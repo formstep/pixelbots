@@ -2,10 +2,12 @@
 //! quotes one may be in, and the code between backticks in a line. How code
 //! looks is the client's to decide, not this module's.
 
+use lists::{Lists, Quoted};
 use std::collections::HashMap;
 use std::ops::Range;
 
-mod table;
+mod lists;
+pub mod table;
 
 /// The columns a tab that starts a line takes.
 const TAB: usize = 4;
@@ -47,17 +49,22 @@ pub fn quotes(words: &str) -> Option<(usize, usize)> {
 pub fn after_lists(mut words: &str) -> &str {
     loop {
         words = words.trim_start_matches([' ', '\t']);
-        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
-        let end = match digits {
-            0 if words.starts_with(['-', '*', '+']) => 1,
-            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
-            _ => return words,
-        };
-        if !words[end..].starts_with(' ') {
+        let Some(end) = marker(words) else {
             return words;
-        }
+        };
         words = &words[end..];
     }
+}
+
+/// A list marker followed by a separating space.
+fn marker(words: &str) -> Option<usize> {
+    let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+    let end = match digits {
+        0 if words.starts_with(['-', '*', '+']) => 1,
+        1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+        _ => return None,
+    };
+    words[end..].starts_with(' ').then_some(end)
 }
 
 /// The marks that open a code block, which as many close.
@@ -109,6 +116,7 @@ struct Block {
     from: usize,
     /// How many quotes it's in.
     levels: usize,
+    column: usize,
     marks: Marks,
 }
 
@@ -119,9 +127,10 @@ struct Block {
 pub fn spans(text: &str) -> Vec<Range<usize>> {
     let text = before_page_card(text);
     let mut spans = Vec::new();
+    let mut lists = Lists::default();
     let mut block: Option<Block> = None;
     let mut next = 0;
-    let mut lists = Lists::default();
+    let mut quoted = Quoted::default();
     let mut written_to = 0;
     let mut table_to = 0;
     let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
@@ -131,17 +140,25 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
         if at.start < table_to {
             continue;
         }
+        // An unquoted fence treats everything as code until its close.
+        if let Some(open) = &block
+            && open.levels == 0
+        {
+            if open.marks.closed_by(line) {
+                spans.push(open.from..at.end);
+                block = None;
+            }
+            continue;
+        }
         let (levels, words) = unquoted(line, lists.limit(line));
+        let column = lists.column(line);
+        let mut inner = quoted.at(levels, column);
         if let Some(open) = &block {
             // The outer list still follows indentation while a quoted
             // fence is open, including its continuation and closing lines.
-            if open.levels > 0 {
-                lists.line(line);
-            }
-            // Outside a quote, a `>` is code like the rest.
-            let its = if open.levels == 0 { line } else { words };
-            if open.levels == 0 || open.levels == levels {
-                if open.marks.closed_by(its) {
+            lists.line(line);
+            if open.levels == levels && open.column == column {
+                if open.marks.closed_by(words) {
                     spans.push(open.from..at.end);
                     block = None;
                 }
@@ -160,43 +177,46 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             continue;
         }
         let indent = indentation(line).1;
-        if indent < lists.limit(line)
-            && let Some(table) = table::read(text, at.start, |row| {
-                inline(row, &(0..row.len()), End::Ended)
-                    .into_iter()
-                    .map(|code| code.at)
-                    .collect()
-            })
+        let readable = inner.as_ref().map_or_else(
+            || indent < lists.limit(line),
+            |inner| indentation(words).1 < inner.limit(words),
+        );
+        if readable
+            && let Some(table) =
+                table::read(text, table_lines(text, at.start, levels, column, &lists))
         {
             lists.place(indent);
-            let cells = match table.rows {
-                table::Rows::Parsed(cells) => cells,
-                table::Rows::Literal => {
-                    written_to = table.end;
-                    continue;
+            if let Some(inner) = &mut inner {
+                inner.place(indentation(words).1);
+            }
+            match table.rows {
+                table::Rows::Parsed { head, rows, .. } => {
+                    table_to = table.end;
+                    let cells = head.into_iter().chain(rows.into_iter().flatten());
+                    spans.extend(cells.flat_map(|cell| cell_code(text, cell)));
                 }
-            };
-            table_to = table.end;
-            spans.extend(cells.into_iter().flat_map(|cell| cell_code(text, cell)));
+                table::Rows::Literal => written_to = table.end,
+            }
             continue;
         }
         // Even a quote dedented out of a list ends that list, including
         // one that opens a quoted fence.
         if levels > 0 {
             lists.line(line);
+            if let Some(inner) = &mut inner {
+                inner.line(words);
+            }
         }
         block = Marks::opening(after_lists(words)).map(|marks| Block {
             from: at.start,
             levels,
+            column,
             marks,
         });
-        if block.is_none() {
-            if levels == 0 {
-                lists.line(line);
-            }
-            if literal_row(words) {
-                continue;
-            }
+        if levels == 0 {
+            lists.line(line);
+        }
+        if block.is_none() && !literal_row(words) {
             spans.extend(line_code(text, at, &mut written_to, last_comment));
         }
     }
@@ -204,60 +224,60 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
     spans
 }
 
-/// Whether the first line of `text` opens a code block, which it does no
-/// longer once words stand before it.
-pub fn comes_first(text: &str) -> bool {
-    let first = text.split('\n').next().unwrap_or_default();
-    Marks::opening(after_lists(unquoted(first, SET_IN).1)).is_some()
+/// The trimmed cells of a pipe row, with or without its outer pipes.
+///
+/// Returns `None` without a real separator. Escapes and inline code cannot
+/// split cells. Layout and routing use these same source ranges.
+pub fn table_row(text: &str, line: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    table::split(text, line)
 }
 
-/// The list items a following quote can be set in under, as the drawing
-/// keeps them: each item's indentation and its hanging column.
-#[derive(Default)]
-struct Lists(Vec<(usize, usize)>);
-
-impl Lists {
-    fn limit(&self, line: &str) -> usize {
-        let indent = indentation(line).1;
-        self.0
-            .iter()
-            .rev()
-            .find(|(at, _)| *at < indent)
-            .map_or(SET_IN, |(_, hang)| hang + SET_IN)
+/// Whether a generated name before `text` needs its own line.
+///
+/// Fences, tables (including sparse ones) and literal pipe/address rows
+/// cannot follow prose. Multi-line lists, quotes, headings, footnotes and
+/// leading comments also keep their first-line identity: changing it can
+/// change which names and card numbers are outside code further below.
+/// Ordinary prose and mail keep a same-line prefix, even across source lines.
+pub fn prefix_on_own_line(text: &str) -> bool {
+    let first = text.split('\n').next().unwrap_or_default();
+    let (levels, words) = unquoted(first, SET_IN);
+    if Marks::opening(after_lists(words)).is_some() || literal_row(words) {
+        return true;
     }
-
-    fn place(&mut self, indent: usize) {
-        while self.0.last().is_some_and(|(at, _)| *at >= indent) {
-            self.0.pop();
-        }
+    if text.contains('\n')
+        && (levels > 0
+            || marker(words).is_some()
+            || heading(words.trim_start())
+            || footnote(words)
+            || words.trim_start().starts_with("<!--"))
+    {
+        return true;
     }
+    indentation(first).1 < SET_IN
+        && table::read(
+            text,
+            table_lines(text, 0, levels, indentation(first).1, &Lists::default()),
+        )
+        .is_some()
+}
 
-    fn line(&mut self, line: &str) {
-        let (bytes, indent) = indentation(line);
-        let words = &line[bytes..];
-        if words.is_empty() {
-            return;
-        }
-        self.place(indent);
-        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
-        let end = match digits {
-            0 if words.starts_with(['-', '*', '+']) => 1,
-            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
-            _ => return,
-        };
-        let rest = &words[end..];
-        if rest.starts_with(' ') && !rest.trim().is_empty() {
-            let spaces = rest.len() - rest.trim_start_matches(' ').len();
-            let task = &rest[spaces..];
-            let boxed = ["[ ] ", "[x] ", "[X] "]
-                .iter()
-                .any(|mark| task.starts_with(mark))
-                && !task[3..].trim().is_empty();
-            let from = if boxed { end + spaces + 3 } else { end };
-            let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
-            self.0.push((indent, indent + from + spaces));
-        }
-    }
+/// Candidate rows stay in one quote at one list placement. Both routing
+/// and generated prefixes ask the same table reader about these ranges.
+fn table_lines<'a>(
+    text: &'a str,
+    mut start: usize,
+    levels: usize,
+    column: usize,
+    lists: &'a Lists,
+) -> impl Iterator<Item = Range<usize>> + 'a {
+    text[start..].split('\n').map_while(move |row| {
+        let end = start + row.len();
+        start = end + 1;
+        let (depth, words) = unquoted(row, lists.limit(row));
+        (depth == levels && (levels == 0 || lists.column(row) == column))
+            .then_some(end - if levels == 0 { row.len() } else { words.len() }..end)
+    })
 }
 
 /// How many quotes `line` is in, and its words right of their `>`s and the
@@ -268,8 +288,7 @@ fn unquoted(line: &str, limit: usize) -> (usize, &str) {
     let (levels, marks) = quotes(words)
         .filter(|_| columns < limit)
         .unwrap_or_default();
-    let words = &words[marks..];
-    (levels, &words[indentation(words).0..])
+    (levels, &words[marks..])
 }
 
 /// Code within one parsed cell: its comments cannot cross cell boundaries.
@@ -297,7 +316,8 @@ fn literal_row(words: &str) -> bool {
             let address = rest.split_whitespace().next().unwrap_or_default();
             !label.is_empty()
                 && !label.contains(['[', ']'])
-                && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
+                && !label.starts_with('^')
+                && address.contains(['/', '.', ':', '#'])
         })
 }
 
@@ -373,11 +393,9 @@ fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Op
     }
     let first = text[line.start..start].trim().is_empty();
     let words = text[line.clone()].trim_start();
-    let hashes = words.len() - words.trim_start_matches('#').len();
-    let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
     let limit = if first {
         last
-    } else if heading {
+    } else if heading(words) || footnote(words) {
         line.end
     } else {
         let mut end = line.end;
@@ -392,6 +410,17 @@ fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Op
     text[start + 4..limit]
         .find("-->")
         .map(|end| start + 4 + end + 3)
+}
+
+/// A footnote's inline words end at its source newline, including in a
+/// quote. An unfinished comment cannot turn code below into a mention.
+fn footnote(words: &str) -> bool {
+    let words = quotes(words).map_or(words, |(_, marks)| &words[marks..]);
+    words
+        .trim_start()
+        .strip_prefix("[^")
+        .and_then(|rest| rest.split_once("]:"))
+        .is_some_and(|(label, _)| !label.is_empty() && !label.contains(['[', ']']))
 }
 
 /// A tag ends at the first `>` outside code, not at one within backticks.
@@ -412,15 +441,20 @@ fn tag_end(text: &str, at: Range<usize>, codes: &[Range<usize>]) -> Option<usize
 /// that start among other words.
 fn starts_paragraph(line: &str) -> bool {
     let words = line.trim();
-    let hashes = words.len() - words.trim_start_matches('#').len();
     words.is_empty()
         || Marks::opening(after_lists(words)).is_some()
         || quotes(words).is_some()
-        || ((1..=6).contains(&hashes) && words[hashes..].starts_with(' '))
+        || heading(words)
         || after_lists(words) != words
-        || words.starts_with('|')
+        || table_row(words, &(0..words.len())).is_some()
+        || footnote(words)
         || (words.len() >= 3 && words.bytes().all(|b| b == b'-'))
         || matches!(words, "***" | "___")
+}
+
+fn heading(words: &str) -> bool {
+    let hashes = words.len() - words.trim_start_matches('#').len();
+    (1..=6).contains(&hashes) && words[hashes..].starts_with(' ')
 }
 
 /// Those of `found`, each with where it is in `text`, that no code has.
@@ -527,6 +561,71 @@ mod tests {
     }
 
     #[test]
+    fn generated_names_stand_apart_from_blocks_that_need_their_first_line() {
+        for text in [
+            "~~~sh\ncode\n~~~",
+            "- ~~~\ncode\n~~~",
+            "| ` #62` |",
+            "> | ` #62` |",
+            "[guide]: /guide ` #62`",
+            "1. item\n    > ~~~\n    > #62",
+            "> first\n> second",
+            "# title <!--\n` #62` -->",
+            "[^note]: text <!--\n` #62` -->",
+            "<!--\n# title\n` #62` -->",
+            "\u{3000}# title <!--\n` #62` -->",
+            "\u{3000}<!--\n# title\n` #62` -->",
+        ] {
+            assert!(prefix_on_own_line(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn generated_names_use_the_shared_table_boundaries_with_optional_outer_pipes() {
+        for quote in ["", "  ", "> ", "> > "] {
+            for left in ["", "| "] {
+                for right in ["", " |"] {
+                    let text = format!(
+                        "{quote}{left}A | B{right}\n{quote}{left}-- | --{right}\n{quote}{left}` #62` | x{right}"
+                    );
+                    assert!(prefix_on_own_line(&text), "{text:?}");
+                }
+            }
+        }
+        let sparse = format!(
+            "A {} | B\n-- | --{}",
+            "a".repeat(1_000),
+            "\n| ` #62` |".repeat(300)
+        );
+        let rows = table_lines(&sparse, 0, 0, 0, &Lists::default()).collect::<Vec<_>>();
+        assert!(matches!(
+            table::read(&sparse, rows.into_iter()).unwrap().rows,
+            table::Rows::Literal
+        ));
+        assert!(prefix_on_own_line(&sparse));
+    }
+
+    #[test]
+    fn generated_names_share_a_line_with_prose_and_mail_but_not_an_opening_fence() {
+        for text in [
+            "ordinary words",
+            "ordinary words\nstill prose",
+            "mail developer@example.test\nabout #63",
+            "A | B\nnot a separator",
+            "\\| ` #62` |",
+            "` @developer #62` is code",
+            "- one item",
+            "> one quote",
+            "# one heading",
+            "[^note]: one note",
+            "<!-- one line -->",
+            "plain first\n~~~\n#62\n~~~",
+        ] {
+            assert!(!prefix_on_own_line(text), "{text:?}");
+        }
+    }
+
+    #[test]
     fn a_block_ends_only_at_as_many_of_its_own_marks() {
         for (text, block) in [
             ("a\n```\nb\n```\nc", "```\nb\n```"),
@@ -564,6 +663,33 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn code_in_a_quoted_table_does_not_call_a_bot_or_a_card() {
+        for prefix in ["> ", "> > ", "  > "] {
+            let text = format!("{prefix}| `@qa #62` |\n{prefix}|---|\n{prefix}| @after #63 |");
+            assert_eq!(code(&text), ["`@qa #62`"], "{text:?}");
+            let inside = text.find("@qa").unwrap();
+            assert!(outside(&text, vec![(inside..inside + 3, ())]).is_empty());
+            let after = text.find("@after").unwrap();
+            assert_eq!(outside(&text, vec![(after..after + 6, ())]).len(), 1);
+        }
+    }
+
+    #[test]
+    fn code_in_outerless_tables_and_footnotes_still_excludes_names() {
+        for text in [
+            "A | B\n---|---\n| `@qa #62` | @after #63",
+            "> A | B\n> ---|---\n> | `@qa #62` | @after #63",
+            "[^a]: note `@qa #62` and @after #63",
+        ] {
+            assert_eq!(code(text), ["`@qa #62`"], "{text:?}");
+            let inside = text.find("@qa").unwrap();
+            assert!(outside(text, vec![(inside..inside + 3, ())]).is_empty());
+            let after = text.find("@after").unwrap();
+            assert_eq!(outside(text, vec![(after..after + 6, ())]).len(), 1);
         }
     }
 
@@ -628,6 +754,22 @@ mod tests {
             ("    a", &[]),
         ] {
             assert_eq!(code(text), codes, "{text:?}");
+        }
+    }
+
+    /// Blank lines end no list, so each is placed among all the items the
+    /// first line opened. Walking those for each line takes over a minute.
+    #[test]
+    fn lines_under_thousands_of_open_list_items_are_placed_at_once() {
+        const MANY: usize = 50_000;
+        let markers = "- ".repeat(MANY);
+        for quote in ["", "> "] {
+            let code = format!("{quote}code\n").repeat(MANY);
+            let blank = format!("{quote}\n").repeat(MANY);
+            let block = format!("{quote}{markers}~~~\n{code}{quote}~~~");
+            let text = format!("{block}\n{blank}@lead #63");
+            let only = 0..block.len();
+            assert_eq!(spans(&text), [only], "{quote:?}");
         }
     }
 

@@ -112,10 +112,15 @@ fn states() -> Vec<(&'static str, Vec<Call>, &'static str)> {
 
 #[test]
 fn list_fences_as_drawn() {
-    for prefix in ["- ", "1. ", "- 1. ", "\t- "] {
-        for (theme, colors, code_line) in [
-            (Theme::color(), "color", "     │   @qa #7"),
-            (Theme::plain(), "NO_COLOR", "     │ │ @qa #7"),
+    for (prefix, marker) in [
+        ("- ", "•"),
+        ("1. ", "1."),
+        ("- 1. ", "• 1."),
+        ("\t- ", "    •"),
+    ] {
+        for (theme, colors, code_edge) in [
+            (Theme::color(), "color", "  "),
+            (Theme::plain(), "NO_COLOR", "│ "),
         ] {
             for size in [(80, 24), (120, 40)] {
                 let mut app = chat("shop", four(), &[]);
@@ -134,7 +139,10 @@ fn list_fences_as_drawn() {
                     size.1,
                     shown.join("\n")
                 );
-                assert_holds(&shown, code_line, "code stays literal");
+                let opening = format!("     │ {marker} {code_edge}sh");
+                assert_holds(&shown, &opening, "the item's marker stands beside code");
+                let code_line = format!("     │ {indent}{code_edge}@qa #7");
+                assert_holds(&shown, &code_line, "code stays literal under its item");
                 let extra = code_line.replace("@qa #7", "  extra indent");
                 assert_holds(&shown, &extra, "extra code indentation survives");
                 assert_holds(

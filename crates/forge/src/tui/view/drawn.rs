@@ -65,6 +65,8 @@ mod forms;
 mod header;
 mod knowledge;
 mod limits;
+mod markdown;
+mod markdown_files;
 mod mentions;
 mod pages;
 mod pointer;

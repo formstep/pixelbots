@@ -1,3 +1,5 @@
+//! Work excerpts keep their edge and row limits, without Markdown marks.
+
 use crate::tui::activity::tests::called;
 use crate::tui::app::{App, Msg};
 use crate::tui::keys::tests::run;
@@ -59,6 +61,23 @@ fn what_is_at_work_says_what_the_bot_wrote_and_did() {
     let ready = at("#88 Tax rates for 2026");
     assert!(rows[ready + 1].contains("#101 Sort customers"), "{shown}");
     assert!(rows[ready + 1].ends_with("backlog"), "{shown}");
+}
+
+#[test]
+fn work_excerpts_read_words_without_changing_the_reply() {
+    let mut app = told();
+    let source = "**Fixed** [the race](https://example.com).\n- ~~not shipped~~\n```\nignored\n```";
+    app.runs[0].said = Some(source.into());
+    let shown = screen(&app, 120, 44);
+    assert!(
+        shown.contains("│ Fixed the race. ~~not shipped~~"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("**") && !shown.contains("ignored"),
+        "{shown}"
+    );
+    assert_eq!(app.runs[0].said.as_deref(), Some(source));
 }
 
 /// The rest is counted with what's below, and the title gives way.

@@ -352,9 +352,10 @@ fn work(app: &App, run: &RunSummary) -> String {
     if let Some(routine) = &run.routine {
         return clean(routine);
     }
-    let asked = asked_of(run);
-    let first = asked.as_deref().and_then(|asked| asked.lines().next());
-    first.map_or_else(|| format!("from {}", place_of(&run.channel)), flowing)
+    asked_of(run).map_or_else(
+        || format!("from {}", place_of(&run.channel)),
+        |asked| crate::tui::markup::brief(&asked),
+    )
 }
 
 /// What a run was asked, without the name of the bot it was asked of.

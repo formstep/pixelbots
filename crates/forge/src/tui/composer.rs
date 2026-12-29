@@ -86,11 +86,7 @@ impl Outgoing {
     /// none, and as its last line the page it's from, unless it stands with
     /// what that shows.
     pub fn whole(&self) -> String {
-        let bot = self
-            .bot
-            .as_ref()
-            .filter(|_| mentions(&self.text).is_empty());
-        let said = match bot {
+        let said = match &self.bot {
             Some(bot) => to_bot(bot, &self.text),
             None => self.text.clone(),
         };
@@ -101,11 +97,21 @@ impl Outgoing {
     }
 }
 
-/// `text` after the name of the `bot` it's for. A code block that starts it
-/// keeps its own line: it would open none after the name, and the names in
-/// it would ask.
+/// `text` for a page's bot, unless it already names someone outside code.
+/// The shared reader keeps any first block whose meaning a same-line name
+/// would change on its own line, in posted messages and restored drafts alike.
+/// It reads what's posted, without the blanks around it: those before the
+/// first line can decide whether that opens a quote or code.
 pub fn to_bot(bot: &str, text: &str) -> String {
-    let apart = if code::comes_first(text) { '\n' } else { ' ' };
+    let text = text.trim();
+    if !mentions(text).is_empty() {
+        return text.into();
+    }
+    let apart = if code::prefix_on_own_line(text) {
+        '\n'
+    } else {
+        ' '
+    };
     format!("@{bot}{apart}{text}")
 }
 
@@ -342,7 +348,7 @@ impl Composer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Whatever code you begin with, only the bot it's for is asked.
@@ -364,6 +370,180 @@ mod tests {
             let named: Vec<&str> = mentions(&said).into_iter().map(|(_, n)| n).collect();
             assert_eq!(named, ["developer"], "{text:?}");
         }
+    }
+
+    /// Drafts whose first block cannot follow a name on the same line.
+    pub(crate) fn structured_drafts() -> Vec<String> {
+        let mut drafts = [
+            "~~~sh | log\n---|---\n@developer #62\n~~~",
+            "| A |\n|---|\n| ` @developer #62` |",
+            "A | B\n-- | --\n` @developer #62` | x",
+            "> | A |\n> |---|\n> | ` @developer #62` |",
+            "> H | B\n-- | --\n| ` #62` | x |",
+            "| ` #62` |",
+            "> | ` #62` |",
+            "[guide]: https://example.test/ ` #62`",
+            "1. item\n    > ~~~\n    > @developer #62\n    > ~~~",
+            "- item\n  ~~~\n@developer #62\n~~~",
+            "> note\n> ~~~\n> @developer #62\n> ~~~",
+            "# title <!--\n` #62` -->\n#63",
+            "[^note]: text <!--\n` #62` -->\n#63",
+            "<!--\n# title\n` #62` -->\n#63",
+        ]
+        .map(String::from)
+        .to_vec();
+        drafts.push(format!(
+            "A {} | B\n-- | --{}",
+            "a".repeat(1_000),
+            "\n| ` #62` |".repeat(300)
+        ));
+        drafts
+    }
+
+    #[test]
+    fn a_page_recipient_keeps_the_first_block_and_its_card_references() {
+        for text in structured_drafts() {
+            let message = Outgoing {
+                bot: Some("qa".into()),
+                ..Outgoing::in_chat("all", &text)
+            };
+            let posted = message.whole();
+            assert_eq!(posted, format!("@qa\n{text}"), "{text:?}");
+            assert_eq!(
+                mentions(&posted)
+                    .into_iter()
+                    .map(|(_, name)| name)
+                    .collect::<Vec<_>>(),
+                ["qa"],
+                "{text:?}"
+            );
+            assert_eq!(
+                forge_text::card_spans(&posted)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                forge_text::card_spans(&text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_recipient_keeps_ordinary_prose_and_mail_on_the_same_line() {
+        for text in [
+            "look at #63",
+            "mail developer@example.test about #63",
+            "one line\nanother with ` #62` and #63",
+            "read A | B\nordinary prose, not a table",
+            "- just one ` #62` item",
+            "> just one ` #62` quote",
+            "` @developer #62` is code",
+            "plain first\n~~~\n@developer #62\n~~~",
+        ] {
+            let message = Outgoing {
+                bot: Some("qa".into()),
+                ..Outgoing::in_chat("all", text)
+            };
+            let posted = message.whole();
+            assert_eq!(posted, format!("@qa {text}"));
+            assert_eq!(
+                mentions(&posted)
+                    .into_iter()
+                    .map(|(_, name)| name)
+                    .collect::<Vec<_>>(),
+                ["qa"],
+                "{text:?}"
+            );
+            assert_eq!(
+                forge_text::card_spans(&posted)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                forge_text::card_spans(text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn adding_a_fallback_never_changes_the_names_or_cards_the_shared_reader_finds() {
+        let leading_spaces = [
+            "\u{3000}# title <!--\n` #62` -->\n#63",
+            "\u{3000}<!--\n# title\n` #62` -->\n#63",
+        ];
+        for text in leading_spaces.map(String::from).into_iter().chain(
+            forge_testkit::random::card_texts().flat_map(|text| [text.replace('@', ""), text]),
+        ) {
+            let message = Outgoing {
+                bot: Some("qa".into()),
+                ..Outgoing::in_chat("all", &text)
+            };
+            let posted = message.whole();
+            // What's posted never has the blanks around a draft.
+            let text = text.trim();
+            let mut named: Vec<_> = mentions(text).into_iter().map(|(_, n)| n).collect();
+            if named.is_empty() {
+                named.push("qa");
+            } else {
+                assert_eq!(
+                    posted, text,
+                    "explicit names win without rewriting the draft"
+                );
+            }
+            assert_eq!(
+                mentions(&posted)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                named,
+                "{text:?}"
+            );
+            assert_eq!(
+                forge_text::card_spans(&posted)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                forge_text::card_spans(text)
+                    .into_iter()
+                    .map(|(_, n)| n)
+                    .collect::<Vec<_>>(),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pipe_in_a_fence_cannot_replace_the_explicit_recipient_with_the_page_bot() {
+        let text = "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63";
+        let message = Outgoing {
+            bot: Some("qa".into()),
+            ..Outgoing::in_chat("all", text)
+        };
+        let posted = message.whole();
+        assert_eq!(
+            posted, text,
+            "an explicit name outside code wins without rewriting the draft"
+        );
+        assert_eq!(
+            mentions(&posted)
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect::<Vec<_>>(),
+            ["lead"]
+        );
+        assert_eq!(
+            forge_text::card_spans(&posted)
+                .into_iter()
+                .map(|(_, number)| number)
+                .collect::<Vec<_>>(),
+            [63]
+        );
     }
 
     #[test]

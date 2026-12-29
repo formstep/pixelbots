@@ -1,6 +1,6 @@
 ---
 name: Forge
-description: A calm terminal interface. One monospace size, two weights, one accent; green and coral for status and diffs only; cool colors for what a bot marks up.
+description: A calm terminal interface. One monospace size, two weights, one accent; green and coral for status and diffs only; cool colors for what a message marks up.
 colors:
   canvas: "#101114"
   panel: "#1B1D22"
@@ -70,11 +70,12 @@ form's field.
 - **Good** and **bad** are for status and diffs only, always with a glyph or a word.
 - **Bots' hues** color a bot's face and its name, nothing else. None is near the accent, green or
   coral.
-- **Marks** color what a bot marks up in its words: a heading and a list's bullets, code between
-  backticks (the backticks themselves are muted), a link's words, and the parts of a code
-  block that names its language; a block that names none is in the color of code. They're cool
-  colors, none near the accent, green or coral, so nothing a bot writes looks like a status or like
-  yours. An added or removed line of a `diff` block is green or coral: it's a diff.
+- **Marks** color what's marked up in a message, a card's text or a file, yours or a bot's:
+  a heading and a list's bullets, code between backticks (the backticks themselves are muted),
+  a link's words, and the parts of a code block that names its language; a block that names none
+  is in the color of code. They're cool colors, none near the accent, green or coral, so nothing
+  marked up looks like a status. Whose words they are, the edge and the head say, never a mark's
+  color. An added or removed line of a `diff` block is green or coral: it's a diff.
 - **Canvas, panel, rule** are the screen, an ask or an open list, and what's picked. The thin
   dividers and a bot's bar have the last one's color too.
 
@@ -94,13 +95,26 @@ One font and one size, the terminal's. Two weights:
 - **Bold** for a name, a title, and what the person must not miss in a sentence.
 - **Regular** for the rest. Underline marks only what can be opened.
 
-In a bot's message, marks are drawn as what they mean. `**bold**` is bold in the text color and
+In a message, a card's text and a file, marks are drawn as what they mean, whoever wrote them.
+`**bold**` is bold in the text color and
 `*italic*` is italic. Headings are bold in their color: a first has a muted rule under it, as wide
 as its words, and those below a second are italic too. A list's bullets are `•`, a list item's rows
 hang under its first word, and a fenced block is set in by 2 cells with its spaces kept. Code is in
 its color between muted backticks, so every word is in the same cell with `NO_COLOR` too. Struck words keep their `~~` and a task its box, muted, and each row of a
 quote starts with a muted `▎`. A link is its words, in their color, then its address in parentheses,
-muted and whole, never underlined: only a card's number opens. Each line the bot wrote stays a line.
+muted and whole, never underlined: only a card's number opens. A bare address has a link's color.
+A picture is the muted word `picture`, its words and its address: nothing is loaded. Code under a
+list item or in a quote is set in from the words it's under. A text cut to a line or two loses its
+marks, but for `~~`. Full Project About text is all muted, retaining block layout, bold and italics.
+
+Each line stays a line in messages, cards and asks. Only `.md` files join hand-broken paragraph
+lines and list continuations, then wrap to the window. Two-space breaks, a line-ending `\`, code,
+tables, headings, quotes' own lines and literal blocks keep their source breaks. Leading front matter
+keeps its source line breaks and indentation. Joining already-read words recognizes no new marks
+across a source break and changes no stored text. Other allowed file endings, including a log kept
+as `.txt`, stay as written. `v` remains Details, not a source switch;
+`forge file show` prints a kept file's source, and Knowledge's source remains at its path.
+
 Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup;
 a mention's message is a message, not an ask, and is drawn as one.
 
