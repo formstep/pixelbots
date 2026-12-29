@@ -292,7 +292,8 @@ open. Nothing calls it yet.
   seconds, and otherwise says to remove it.
 - **The answer first, then the door:** the pairing door stays open until its channel is
   closed, or 2 seconds, for a refusal and for a yes.
-- **Eight phones:** a ninth is refused at `start`, and by `Paired::add` again.
+- **Eight phones, one relay:** a ninth phone, or another relay while a phone is paired, is
+  refused at `start`, before there's a code, and by `Paired::add` again.
 - **A removal** needs no phone and no relay: a removed phone's door is off the list, and an
   `open` by it gets `close`. Removing the last phone ends an open pairing, whose code and
   digits are made of the keys that go with it; a `y` after that does nothing (review 901).
@@ -310,6 +311,7 @@ restored (`phone::pairing::tests::`):
 |---|---|
 | A second pairing starts | `a_second_pairing_waits_until_the_first_is_stopped` |
 | A ninth phone: not checked at the start; one more allowed | `a_ninth_phone_is_refused_before_a_code_is_made`, for the second also `a_ninth_phone_is_refused_until_one_is_removed` |
+| Another relay isn't refused; it's refused also with no phone left | `another_relay_is_refused_before_a_code_is_made`, `another_relay_waits_until_no_phone_is_paired` |
 | Any secret is right | `a_wrong_secret_ends_the_pairing` |
 | An answer key that's none is left out | `any_line_but_the_right_hello_ends_the_pairing` |
 | A second line is passed over | `a_line_after_the_hello_ends_the_pairing_before_your_yes` |

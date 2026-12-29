@@ -14,7 +14,7 @@ use super::calls::{Call, Door, Session};
 use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
 use forge_phone::keys::PublicKey;
 use forge_phone::pairing::{PairingSecret, digits};
-use forge_phone::relay::{Hex, Id};
+use forge_phone::relay::{Hex, Id, RelayAddress};
 use forge_proto::{Incoming, RpcError, code, decode, phone as wire};
 use jiff::{SignedDuration, Timestamp};
 use std::fmt;
@@ -235,20 +235,21 @@ pub(super) struct Pairing {
 }
 
 impl Pairing {
-    /// Open a pairing with a new `secret`; `mac` is the Mac's key. To start
-    /// again, [`Self::stop`] the one before first, and do what that says
-    /// before asking for the keys.
+    /// Open a pairing through `relay` with a new `secret`; `mac` is the
+    /// Mac's key. To start again, [`Self::stop`] the one before first, and
+    /// do what that says before asking for the keys.
     pub(super) fn start(
         &mut self,
         secret: PairingSecret,
         mac: PublicKey,
+        relay: &RelayAddress,
         paired: &Paired,
         now: Timestamp,
     ) -> Result<(), NotStarted> {
         if self.attempt.is_some() {
             return Err(NotStarted::Open);
         }
-        paired.room()?;
+        paired.room(relay)?;
         self.attempt = Some(Attempt {
             secret,
             mac,

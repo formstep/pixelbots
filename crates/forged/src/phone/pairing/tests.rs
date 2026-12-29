@@ -23,6 +23,10 @@ fn at(seconds: i64) -> Timestamp {
     start + SignedDuration::from_secs(seconds)
 }
 
+fn relay() -> RelayAddress {
+    "relay.example".parse().unwrap()
+}
+
 fn door() -> Id {
     PairingSecret::new(SECRET).door()
 }
@@ -47,8 +51,7 @@ impl Mac {
                 answer_key: None,
                 door: Hex([door; 16]),
             };
-            let relay = "relay.example".parse().unwrap();
-            paired.add(&relay, phone, at(-60)).unwrap();
+            paired.add(&relay(), phone, at(-60)).unwrap();
         }
         Self {
             dir,
@@ -61,7 +64,7 @@ impl Mac {
     fn start(&mut self, secret: [u8; 16], seconds: i64) -> Result<(), NotStarted> {
         let secret = PairingSecret::new(secret);
         self.pairing
-            .start(secret, self.key, &self.paired, at(seconds))
+            .start(secret, self.key, &relay(), &self.paired, at(seconds))
     }
 
     /// With a pairing open since 0.
@@ -100,9 +103,8 @@ impl Mac {
     }
 
     fn yes(&mut self, seconds: i64) -> Step {
-        let relay = "relay.example".parse().unwrap();
         self.pairing.yes(NEW_DOOR, at(seconds), |new| {
-            self.paired.add(&relay, new, at(seconds))
+            self.paired.add(&relay(), new, at(seconds))
         })
     }
 
@@ -261,13 +263,35 @@ fn a_ninth_phone_is_refused_before_a_code_is_made() {
     assert_eq!(mac.doors().len(), 9, "as many as a relay opens");
 }
 
+/// Before a code is made, and so before the other relay's pass is kept in
+/// place of the paired phones' one.
+#[test]
+fn another_relay_is_refused_before_a_code_is_made() {
+    let other = "other.example".parse().unwrap();
+    let secret = PairingSecret::new(SECRET);
+    let mut mac = Mac::with_phones(1);
+    let refused = mac
+        .pairing
+        .start(secret, mac.key, &other, &mac.paired, at(0));
+    let refused = refused.unwrap_err();
+    assert!(matches!(refused, NotStarted::NoRoom(Refused::OtherRelay)));
+    let said = "the paired phones use another relay; remove them first";
+    assert_eq!(refused.to_string(), said);
+    assert_eq!(mac.doors(), [Hex([1; 16])]);
+    assert_eq!(mac.opened(1, door(), 1), None);
+    nothing(&mac.remove(1, 2));
+    let started = mac
+        .pairing
+        .start(secret, mac.key, &other, &mac.paired, at(3));
+    started.unwrap();
+}
+
 /// Its keys are another phone's, say: it's told, and nobody is paired.
 #[test]
 fn a_phone_that_cant_be_kept_isnt_paired() {
     let (mut mac, _) = Mac::asking(1);
     let step = mac.pairing.yes(Hex([1; 16]), at(20), |new| {
-        let relay = "relay.example".parse().unwrap();
-        mac.paired.add(&relay, new, at(20))
+        mac.paired.add(&relay(), new, at(20))
     });
     assert!(matches!(step.over, Some(Over::NotKept(Refused::Used))));
     let (id, error) = refusal(step);
