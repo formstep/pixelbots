@@ -164,7 +164,8 @@ pub fn is_opening(message: &ChatMessage) -> bool {
     message.content.starts_with(OPENING)
 }
 
-/// The overview as `factory_overview` gives it to `run`: whole, or one part.
+/// The overview as `factory_overview` gives it to `run`: whole, or one part,
+/// with `secrets` out of all of it but Forge's label and fence.
 pub async fn overview(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -264,6 +265,9 @@ impl Overview<'_> {
         if self.shown.has(Part::Next) {
             self.due(known);
             self.switched_off(known);
+        }
+        if self.shown != Shown::Short {
+            self.telling.clear_facts();
         }
         self.telling.told().0
     }

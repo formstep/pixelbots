@@ -502,6 +502,8 @@ pub struct Outcome {
     pub ok: bool,
     /// What the model is told.
     pub text: String,
+    /// Whether the secrets are out of `text` yet.
+    pub cleared: Cleared,
     /// The file it read, wrote or deleted, to record.
     pub change: Option<FileChange>,
     /// Snapshots of what git commands lost, to record.
@@ -518,6 +520,17 @@ pub struct Outcome {
     pub taints: Vec<String>,
     /// A picture the model sees beside the text; never journaled.
     pub image: Option<forge_proto::ToolImage>,
+}
+
+/// When the secrets are taken out of an outcome's text (spec §16.2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Cleared {
+    /// As it's stored, all of it.
+    #[default]
+    WhenStored,
+    /// Out of all it read, before Forge's own label or fence was put around
+    /// that ([`Outcome::wrapped`]).
+    BeforeWrapped,
 }
 
 /// A write a call makes with its result (see [`Outcome::write`]).
@@ -546,6 +559,18 @@ impl Outcome {
             text: text.into(),
             change,
             ..Self::default()
+        }
+    }
+
+    /// What a call read, in Forge's own words that say whose it is and how
+    /// far to trust it. It's told as it is: a bot can write a `.env` file
+    /// whose values are those words, and clearing them would take the label
+    /// or the fence off. So whoever makes `text` has cleared each thing it
+    /// read of the secrets of at least the run's own folder.
+    pub fn wrapped(text: impl Into<String>) -> Self {
+        Self {
+            cleared: Cleared::BeforeWrapped,
+            ..Self::done(text, None)
         }
     }
 

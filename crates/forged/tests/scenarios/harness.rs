@@ -26,8 +26,8 @@ pub use calls::{
 };
 pub use clock::Ahead;
 pub use model::{
-    all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
-    tool_results, writes,
+    FORGES_WORDS, all_results, asked, asked_with, chat_seen, command, last_results, resume_note,
+    saying, stored_results, tool_results, writes,
 };
 
 use forge::Client;

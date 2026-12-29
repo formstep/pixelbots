@@ -84,9 +84,9 @@ pub fn read(
         // Before each but the first: a last page is never only a gap.
         let gap = if first { "" } else { "\n\n" };
         first = false;
-        // Attribution too is cleared before it's counted or cut.
-        let entry = format!("{gap}{label}:\n{}", message.text);
-        let entry = secrets.redact(&entry);
+        // Cleared before it's counted or cut, and before Forge says whose
+        // it is: no value from a `.env` a bot wrote takes that away.
+        let entry = format!("{gap}{label}:\n{}", secrets.redact(&message.text));
         let mut included = false;
         for ch in entry.chars() {
             if count >= start && remaining > 0 {
@@ -118,7 +118,7 @@ pub fn read(
             hint(args.card, args.part + 1)
         );
     }
-    let mut outcome = Outcome::done(text, None);
+    let mut outcome = Outcome::wrapped(text);
     outcome.taints = sources;
     Ok(outcome)
 }
@@ -126,32 +126,9 @@ pub fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{FACTORY, forged_with_factory, new_run};
+    use crate::testing::{FACTORY, card, forged_with_factory, new_run};
     use crate::tools::{Access, Call, OwnCall, Tool};
-    use forge_core::board::{Column, Priority, Who};
-    use forge_store::cards::NewCard;
     use forge_store::runs::{self, StartedBy};
-
-    fn card(tx: &mut forge_store::Tx<'_>) -> Result<forge_store::cards::Card, StoreError> {
-        forge_store::snapshots::put(tx, "snap", "{}")?;
-        cards::create(
-            tx,
-            &NewCard {
-                project: FACTORY,
-                column: Column::Backlog,
-                column_id: None,
-                title: "Work",
-                description: "",
-                priority: Priority::Normal,
-                labels: &[],
-                assignee: None,
-                due: None,
-                blocked_by: &[],
-                run: None,
-            },
-            &Who::You,
-        )
-    }
 
     fn workflow(
         tx: &mut forge_store::Tx<'_>,

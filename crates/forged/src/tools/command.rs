@@ -419,12 +419,9 @@ pub async fn ran(prepared: &Prepared, cx: Context<'_>) -> Result<Ran, Outcome> {
         outcome: Outcome {
             ok,
             text,
-            change: None,
             snapshots: finished.snapshots,
             moves: finished.moves,
-            write: None,
-            taints: Vec::new(),
-            image: None,
+            ..Outcome::default()
         },
     })
 }

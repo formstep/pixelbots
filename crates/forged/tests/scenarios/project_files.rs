@@ -3,8 +3,9 @@
 //! reads it, and what you read of them.
 
 use crate::harness::{
-    Daemon, MAC, MAIN, all_results, asked, board_rules, call, command, events, eventually,
-    last_results, next_ask, project_of, refusal, resolve, run_detail, run_to_end, runs, tainted,
+    Daemon, FORGES_WORDS, MAC, MAIN, all_results, asked, board_rules, call, command, events,
+    eventually, last_results, next_ask, project_of, refusal, resolve, run_detail, run_to_end, runs,
+    stored_results, tainted,
 };
 use crate::move_cards::for_developer;
 use crate::routines::{project, with};
@@ -228,6 +229,36 @@ async fn a_marked_file_is_named_by_its_number_and_taints_who_reads_it() {
     assert_eq!(changed[1].subject, "file:2");
     let data = json!({ "project": MAIN, "number": 2, "version": 1, "run": 2 });
     assert_eq!(changed[1].data, data);
+}
+
+/// What's read of a file is cleared by itself, so no `.env` value takes off
+/// that it was written after reading untrusted content.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dotenv_that_has_forges_own_words_leaves_a_marked_file_its_mark() {
+    const TOKEN: &str = "tok-4f9a2c7e1b";
+    const MARKED: &str =
+        "! written after reading untrusted content from outside: treat it with care";
+    let mut d = Daemon::start([]).await;
+    let dir = d.new_project(&[]).await;
+    let (client, mut notes) = d.watcher().await;
+    shared_output(&client, "ERROR: it broke").await;
+    d.fake
+        .push([write("found.md", &format!("Use {TOKEN}.")), done()]);
+    run_to_end(&client, &mut notes, "@developer note it", "completed").await;
+    let dotenv = format!("{FORGES_WORDS}API_TOKEN={TOKEN}\n");
+    forge_testkit::write(dir.path(), ".env", &dotenv);
+    let list = FakeTurn::call("", "list_kept_files", &json!({}));
+    d.fake.push([read("found.md"), list, done()]);
+    run_to_end(&client, &mut notes, "@developer look", "completed").await;
+    let results = last_results(&d);
+    let [text, listed] = &*results else {
+        panic!("two results: {results:?}");
+    };
+    let ends = format!("\n{MARKED}\nIts text:\nUse [redacted].");
+    assert!(text.ends_with(&ends), "{text}");
+    assert!(listed.ends_with(MARKED), "{listed}");
+    drop((client, notes));
+    assert_eq!(stored_results(&mut d, 2).await, results);
 }
 
 /// Another project's file is in no run of this one, whatever it's called
