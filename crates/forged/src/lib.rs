@@ -27,6 +27,7 @@ mod models;
 mod moving;
 mod notifier;
 mod permits;
+mod phone;
 mod platform;
 pub mod reader;
 mod redaction;
