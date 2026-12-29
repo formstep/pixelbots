@@ -249,7 +249,7 @@ fn memory(app: &App) -> Vec<Hint> {
     } else {
         "least used first"
     };
-    let mut keys = vec![("↑/↓", "memories")];
+    let mut keys = vec![("↑/↓", "memory")];
     if app.memory.current().is_some() {
         keys.extend([("e", "edit"), ("d", "delete")]);
     }
@@ -272,11 +272,10 @@ fn settings(app: &App) -> Vec<Hint> {
     }
     let mut hints = fixed(&[("↑/↓", "setting")]);
     // Without a factory there's nobody to write to.
-    if app.has_page_prompt() {
-        hints.push(hint::to_prompt(app));
-    }
+    let ask = app.has_page_prompt().then(|| hint::to_prompt(app));
     // Nothing acts on a line you've read past.
     if !crate::tui::view::settings_picked_shown(app) {
+        hints.extend(ask);
         hints.push(hint::out(app));
         return hints;
     }
@@ -315,7 +314,11 @@ fn settings(app: &App) -> Vec<Hint> {
         (_, Some(SecretItem::Server(_))) => keys.push(("⏎", "connect")),
         _ => {}
     }
-    hints.extend(fixed(&keys));
+    let mut keys = fixed(&keys).into_iter();
+    // What the lit line does stays longer than the way to the prompt.
+    hints.extend(keys.next());
+    hints.extend(ask);
+    hints.extend(keys);
     hints.push(hint::out(app));
     hints
 }
@@ -403,7 +406,7 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
             keys
         }
         Step::Picking => {
-            let mut keys = fixed(&[("↑/↓", "bots"), ("space", "tick"), ("p", "permissions")]);
+            let mut keys = fixed(&[("↑/↓", "bot"), ("space", "tick"), ("p", "permissions")]);
             if form.held().is_none() {
                 let n = form.ticked().count();
                 let bots = if n == 1 { "bot" } else { "bots" };
@@ -424,7 +427,7 @@ fn knowledge(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let current = app.knowledge.current();
     if current.is_some() {
-        keys.push(Hint::new("↑/↓", "documents"));
+        keys.push(Hint::new("↑/↓", "document"));
     }
     keys.push(hint::to_prompt(app));
     if let Some(document) = current {
@@ -487,13 +490,12 @@ fn list(app: &App) -> Vec<Hint> {
     if app.can_pause() {
         keys.push(("p", "pause all"));
     }
-    if page && !app.factory.open {
-        keys.push(("esc", Part::Overview.name()));
-    }
     hints.extend(fixed(&keys));
-    if !page && !app.factory.open {
-        hints.push(hint::out(app));
-    }
+    hints.extend(match (app.factory.open, page) {
+        (true, _) => None,
+        (false, true) => Some(hint::way_out(Part::Overview.name())),
+        (false, false) => Some(hint::out(app)),
+    });
     hints
 }
 
@@ -526,9 +528,10 @@ fn log(app: &App) -> Vec<Hint> {
     } else {
         "clear search"
     };
-    let mut keys = fixed(&[("↑/↓", "move")]);
+    let mut keys = fixed(&[("↑/↓", "line")]);
     keys.push(hint::to_prompt(app));
-    keys.extend(fixed(&[("f", "find"), ("esc", esc)]));
+    keys.push(Hint::new("f", "find"));
+    keys.push(hint::way_out(esc));
     keys
 }
 
@@ -556,7 +559,7 @@ fn runs(app: &App) -> Vec<Hint> {
         Some((_, status)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
         _ => {}
     }
-    keys.push(Hint::new("esc", app.factory.back.name()));
+    keys.push(hint::way_out(app.factory.back.name()));
     keys
 }
 

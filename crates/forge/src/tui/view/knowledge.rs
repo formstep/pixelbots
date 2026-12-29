@@ -354,7 +354,7 @@ mod tests {
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 80, 24);
         assert!(shot.contains("its specs show here once it has"), "{shot}");
-        assert!(!shot.contains("↑/↓ documents"), "no key of a list: {shot}");
+        assert!(!shot.contains("↑/↓ document"), "no key of a list: {shot}");
     }
 
     #[test]
@@ -381,7 +381,7 @@ mod tests {
             "CSV export",
             "decision",
             "One writer thread.",
-            "↑/↓ documents",
+            "↑/↓ document",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -404,7 +404,7 @@ mod tests {
 
         let shot = screen(&app, 164, 40);
         for said in [
-            "↑/↓ documents",
+            "↑/↓ document",
             "space unpin",
             "pgup/pgdn read",
             "t by folder",

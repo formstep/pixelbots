@@ -282,7 +282,7 @@ mod tests {
             "Seed the test database first.",
             "The suite assumes it.",
             "! Port 8080 is the staging proxy.",
-            "↑/↓ memories",
+            "↑/↓ memory",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }

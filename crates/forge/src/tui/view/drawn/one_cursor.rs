@@ -211,3 +211,25 @@ fn what_a_list_is_on_without_the_keys_has_a_quiet_mark() {
         }
     }
 }
+
+/// Wherever the keys are in a page, the footer says how to get out of it:
+/// that hint outlasts every other in a narrow terminal.
+#[test]
+fn every_page_names_its_way_out() {
+    for (name, page) in PAGES {
+        for size in SIZES {
+            for focus in [Focus::Within, Focus::Typing] {
+                let mut app = with_keys(*page, focus);
+                let (width, height) = size;
+                app.update(Msg::Resized { width, height });
+                if app.keys_on() == KeysOn::Places {
+                    // A chat has no list to be in, and nothing's further out.
+                    continue;
+                }
+                let shown = rows(&buffer(&app, &Theme::plain(), width, height));
+                let footer = shown.last().expect("a footer");
+                assert!(footer.contains("esc "), "{name}, {size:?}: {footer}");
+            }
+        }
+    }
+}

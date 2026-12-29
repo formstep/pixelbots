@@ -258,7 +258,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         60,
         " ❯ Write to lead · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ documents   tab ask   space pin   esc back    ● on",
+   ↑/↓ document   tab ask   space pin   esc back     ● on",
     ),
     (
         "The list",
@@ -285,7 +285,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   ↑/↓ documents   tab ask   space pin   pgup/pgdn read   esc back       ● on",
+        "   ↑/↓ document   tab ask   space pin   pgup/pgdn read   esc back        ● on",
     ),
     (
         "The list",
