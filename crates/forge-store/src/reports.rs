@@ -59,7 +59,7 @@ pub struct Item {
     pub card: Option<i64>,
     /// A wrap-up must not repeat a card's already reported individual update.
     pub include_card: bool,
-    /// The card's round when this change happened; reopening advances it.
+    /// The card's work generation at this change; continued work advances it.
     pub round: Option<i64>,
 }
 

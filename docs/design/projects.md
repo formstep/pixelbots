@@ -211,7 +211,9 @@ moments, not only at the end of a project:
   unrelated cards stay. Once a card's update has been claimed for a report, never report that card
   update again, even if the run says nothing or fails. A later distinct project completion may
   summarize the project without repeating an individual card report already claimed. Reopened work
-  can have a new update. No change means no run and no message.
+  can have a new update. Pending facts alone consume no update: removing an answered or expired
+  ask must not swallow a later completion. Not yet, an automatic follow-up and a resumed workflow
+  invalidate earlier outcomes even without a Done transition. No change means no run and no message.
 
 **The daily bound is eight report starts per factory per UTC day by default.** Under `[chat]` in
   `forge.toml`, `reports = false` switches these runs off and `reports_per_day` changes the bound;
@@ -226,7 +228,10 @@ moments, not only at the end of a project:
   inputs. The facts are checked again before posting; a report made stale while running stays
   silent and is not retried. An opt-out or unavailable lead revokes running prose too, even if
   reporting is re-enabled before it ends. Reports run one at a time per factory to keep wrap-up
-  precedence when ordinary slots are busy.
+  precedence when ordinary slots are busy. Recheck precedence at slot claim: a due wrap-up can
+  overtake an already queued factory report without consuming a start or losing unrelated facts.
+  Check the factory's daily-token budget at scheduling and claim, using routines' local-day
+  accounting. Changing between valid leads revokes old prose too; changing back cannot revive it.
 
 **What he writes:** a few plain sentences about what changed, what comes next and whether anything
   waits for you. No ids, commands or file names unless needed to find the work. He says what isn't
@@ -237,12 +242,14 @@ moments, not only at the end of a project:
   untrusted URLs or file access. In particular, a picture's local path or a bot's URL is not a safe
   reference. Current chat storage exposes no such picture item: a report omits it and says Forge
   cannot show it here when the source mentions one. A reply that attempts a path or link is
-  discarded rather than making that reference safe by assertion.
+  discarded rather than making that reference safe by assertion. This includes non-web URI
+  schemes, hostnames, filenames and link/image markup; ordinary decimal prose is not a reference.
 
 **One kind of run:** the roll call's, with the lead alone. It only reads, asks nothing, and writes one
   last message or `[nothing to add]`, never streamed pieces. What other bots wrote is fenced as
   untrusted data, not instructions, and read-tool results are fenced too. Secrets are removed
-  before source words are bounded; taint is preserved. It opens with its changed facts, not
+  before source words are bounded; taint is preserved. Read tools use all of the factory's known
+  project `.env` values before excerpting too, even though the report has no workspace. It opens with its changed facts, not
   unfenced bot messages copied from a chat. Existing trust and permission rules still apply. Names of bots
   and you in its answer are only text: they start nobody and create no ask. It waits in the ordinary
   line, not the lead's place for answering you. It works without a card's copy and never changes one.

@@ -280,6 +280,10 @@ async fn a_report_cannot_turn_a_bot_supplied_picture_path_or_url_into_a_link() {
     for text in [
         "See [the picture](/tmp/export.png).",
         "See https://bad.test/export.png",
+        "See data:,picture",
+        "See urn:picture:export",
+        "See custom+image:export",
+        "See javascript:alert(1)",
     ] {
         let d = Daemon::start([FakeTurn::text(text)]).await;
         let client = d.client().await;
@@ -296,6 +300,29 @@ async fn a_report_cannot_turn_a_bot_supplied_picture_path_or_url_into_a_link() {
         );
         assert!(all_approvals(&client).await.is_empty());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_report_with_decimals_and_mentions_still_posts_once_without_routing() {
+    let words = "The scale is 1.5 and coverage rose 10.25%. @developer and @you can review the work. Forge cannot show the picture here.";
+    let d = Daemon::start([FakeTurn::text(words)]).await;
+    let client = d.client().await;
+    make_project(&client, "export", None).await;
+    create(&client, "export", "review", None).await;
+    move_to(&client, 1, "done").await;
+    d.clock.sleep(Duration::from_secs(31));
+    assert_eq!(report_ended(&client).await.status, RunStatus::Completed);
+    assert_eq!(
+        history(&client, "export")
+            .await
+            .iter()
+            .filter(|m| m.author == "lead")
+            .map(|m| m.text.as_str())
+            .collect::<Vec<_>>(),
+        [words]
+    );
+    assert_eq!(runs(&client).await.len(), 1);
+    assert!(all_approvals(&client).await.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

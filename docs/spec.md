@@ -292,11 +292,17 @@ per UTC day, eight by default, zero for none. Wrap-ups have precedence, in chang
 counts at the first slot claim, once per run. Skipped changes are consumed, not held until reports
 are enabled or the next day. Pending batches survive a restart before their run starts; a started
 report is never retried after a crash. A missing lead, limit, login or budget means silence and no
-Waiting item. A factory without a lead is still refused. Reopened work and resolved, superseded
-or expired asks are removed before the first start, preserving unrelated inputs. Facts are checked
+Waiting item. The factory's daily-token budget is checked before scheduling and at slot claim,
+using the same local-day accounting as routines. A factory without a lead is still refused.
+Reopened or continued work (including Not yet, automatic follow-ups and resumed workflows) and
+resolved, superseded or expired asks are removed before the first start, preserving unrelated inputs.
+Pending facts do not consume an update until a start or deliberate skip: pruning an ended ask cannot
+swallow a later completion. Facts are checked
 again before publication: a report made stale while running is consumed silently. Switching reports
-off or losing the lead revokes even running reports; re-enabling cannot revive them. Wrap-up
-precedence is kept by running at most one optional report per factory at once.
+off, losing the lead or changing its identity revokes even running reports; re-enabling or changing
+back cannot revive them. Wrap-up precedence is rechecked at slot claim, not frozen at queue time;
+a queued factory batch yields to now-due wrap-ups without losing unrelated inputs or spending a
+start. At most one optional report per factory runs at once.
 
 The lead writes a few plain sentences: what changed, what comes next, whether anything waits for
 you, and what isn't finished or wasn't checked. No ids, commands or file names unless needed. No
@@ -304,7 +310,8 @@ copy of Forge's line or of the ask beside it. A picture is pointed to only throu
 reference already exposed by Forge to that audience; otherwise omit it and say Forge cannot show
 it here. Existing chat storage exposes no audience-safe picture item, so current reports omit
 pictures and acknowledge that limitation when a source mentions one. A reply that attempts a link
-or path is discarded, not converted into a new reference. This adds no attachments, protocol
+or path is discarded, not converted into a new reference. Non-web URI schemes, hostnames, filenames
+and link/image markup are references too; ordinary decimal prose is not. This adds no attachments, protocol
 changes, local path links, untrusted URLs or file access.
 
 These are `roll_call` runs (§6.2), with the lead alone and no user `@all` trigger: only reads, no

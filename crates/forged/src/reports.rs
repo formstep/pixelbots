@@ -3,6 +3,8 @@
 //! No report is retried and none of its failures asks or notifies anyone.
 
 mod opening;
+mod references;
+use references::plain;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
@@ -181,19 +183,6 @@ pub fn may_post(
     )
 }
 
-/// There is no audience-safe picture item in existing chat storage. Do not
-/// turn a model-supplied URL or local path into one. Reject the whole optional
-/// reply, rather than silently changing the meaning of its prose.
-fn plain(text: &str) -> bool {
-    // Bare hostnames and local filenames share word-internal dots. With
-    // no safe reference to preserve, reject them rather than guess.
-    !text.contains(['/', '\\', '[', ']', '<', '>', '`'])
-        && !text.split_whitespace().any(|word| {
-            word.char_indices()
-                .any(|(at, c)| c == '.' && word[at + 1..].starts_with(char::is_alphanumeric))
-        })
-}
-
 pub async fn skip(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<(), StoreError> {
     let id = run.id.clone();
     host.write(daemon.now_ms(), move |tx| {
@@ -212,6 +201,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordinary_decimal_prose_is_not_an_image_reference() {
+        for text in [
+            "The scale is 1.5 and coverage rose 10.25%.",
+            "Progress: the gain is (1.25), not -2.75 or +3.5.",
+            "The cost was $12.50. Forge cannot show the picture here.",
+            "The work is ready; @developer and @you can review it.",
+        ] {
+            assert!(plain(text), "{text}");
+        }
+    }
+
+    #[test]
     fn reports_cannot_publish_untrusted_urls_or_local_picture_links() {
         for text in [
             "See [picture](https://bad.test/a.png).",
@@ -227,6 +228,14 @@ mod tests {
             "<img src=bad>",
             "[picture][ref]",
             "C:\\temp\\a.png",
+            "data:,picture",
+            "javascript:alert(1)",
+            "urn:picture:export",
+            "custom+image:picture",
+            "mailto:picture",
+            "blob:picture",
+            "8.8.8.8",
+            "bad。test",
         ] {
             assert!(!plain(text), "{text}");
         }

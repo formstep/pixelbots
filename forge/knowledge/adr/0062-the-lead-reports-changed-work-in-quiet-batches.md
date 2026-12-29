@@ -60,6 +60,10 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   that Forge cannot show it here. Existing chat storage has no audience-safe picture item, so
   current reports have none to reference. The optional reply is discarded if it attempts a link,
   image markup or path; it is not converted into an attachment or made safe by model assertion.
+  The reference policy rejects URI schemes with targets (including non-web schemes), path
+  separators, link/image/HTML syntax, and hostname/filename-shaped dotted tokens. Ordinary signed
+  decimals, percentages and currency values inside prose punctuation remain plain text, not
+  references. Prose labels with a colon followed by whitespace are not URI targets.
   No attachments, protocol changes or new file access are added.
 
 The report is a few plain sentences, not a copy of the card log, Forge's line or the ask next to it.
