@@ -266,6 +266,56 @@ async fn a_run_cut_off_is_told_as_waiting_and_a_card_with_its_project() {
     assert!(told.contains(waits), "{told}");
 }
 
+/// A user roll call still works in its project's workspace. Another
+/// factory's checkout of that repository can hold ignored secrets too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_user_roll_call_redacts_shared_checkouts_across_factories() {
+    use crate::harness::{developer_leads, file_permissions, git, incidents, last_results};
+
+    let d = Daemon::start_with([], |f| {
+        developer_leads(f);
+        file_permissions(f, "developer", "read = \"always\"");
+    })
+    .await;
+    let project = crate::routines::project();
+    d.link(project.path()).await;
+    let elsewhere = tempfile::tempdir().expect("a checkout folder");
+    let checkout = elsewhere.path().join("shared");
+    git(
+        project.path(),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "shared",
+            checkout.to_str().unwrap(),
+        ],
+    );
+    let (client, mut notes) = d.watcher().await;
+    incidents(&client).await;
+    let _other = d.another_factory(&checkout, |_| {}).await;
+    let secret = "shared-checkout-dummy-literal";
+    forge_testkit::write(&checkout, ".env", &format!("TOKEN={secret}\n"));
+    forge_testkit::write(project.path(), "notes.txt", &format!("Source {secret}\n"));
+    d.fake.push([
+        FakeTurn::call("", "read_file", &json!({ "path": "notes.txt" })),
+        FakeTurn::text("The work is ready."),
+    ]);
+    let posted: PostResult = call(
+        &client,
+        method::CHANNEL_POST,
+        json!({ "factory": MAIN, "channel": "incidents", "text": ASKED }),
+    )
+    .await;
+    assert_eq!(posted.runs.len(), 1);
+    assert_eq!(posted.runs[0].mode, "roll_call");
+    all_end(&mut notes, &posted).await;
+    let results = last_results(&d);
+    assert_eq!(results, ["Source [redacted]\n"]);
+    assert!(!results.join("").contains(secret));
+}
+
 /// What a bot that read untrusted content wrote taints whoever reads it
 /// (spec §16.1), here too.
 #[tokio::test(flavor = "multi_thread")]
