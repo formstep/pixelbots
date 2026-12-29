@@ -639,7 +639,7 @@ mod tests {
         let mut filled = 0;
         // No name stands over a chat, so an ask has that row too.
         let (place, title) = ("shop", 0);
-        for height in [20, 28, 29, 46] {
+        for height in [20, 29, 30, 46] {
             for lines in 1..60 {
                 let mut app = in_shop();
                 let command = "cargo-test-all ".repeat(lines * 4);

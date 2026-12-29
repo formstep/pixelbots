@@ -60,26 +60,37 @@ use ratatui::style::Color;
 /// sidebar and the header alike; a shorter one gets every row for content.
 const TALL: u16 = 30;
 
+/// The blank rows on top of a terminal `height` rows tall.
+fn on_top(height: u16) -> u16 {
+    u16::from(height >= TALL)
+}
+
 /// The height from which a screen's parts get blank lines around them, as
 /// on the design canvas; a shorter one gets every line for content.
-const ROOMY: u16 = 29;
+const ROOMY: u16 = 30;
+
+/// The rows of `area`, with the blank one over the header counted in: a part
+/// of the screen is as tall for it as in a terminal without that row.
+fn counted(app: &App, area: Rect) -> u16 {
+    area.height + on_top(app.panes.height)
+}
 
 /// Whether the parts of a screen that has `area` get blank lines around
 /// them. What you write in the prompt takes rows of the screen as it grows;
 /// those count here, so that nothing on it jumps as you write on.
 fn roomy(app: &App, area: Rect) -> bool {
-    area.height + page_prompt::grown(app) >= ROOMY
+    counted(app, area) + page_prompt::grown(app) >= ROOMY
 }
 
 /// The height from which a page has a blank row under its header's rule and
 /// blank rows between its parts, and one keeps a chat's newest message off
 /// the prompt's rule: a page of a terminal [`TALL`] rows tall.
-const AIRY: u16 = 23;
+const AIRY: u16 = 24;
 
 /// Whether a page that has `area` has blank rows between its parts, with
 /// what you write counted as in [`roomy`].
 fn airy(app: &App, area: Rect) -> bool {
-    area.height + page_prompt::grown(app) >= AIRY
+    counted(app, area) + page_prompt::grown(app) >= AIRY
 }
 
 /// The blank rows over the first of a page that has `area`: one under a
@@ -354,7 +365,7 @@ struct Parts {
 impl Parts {
     fn of(app: &App, area: Rect) -> Self {
         let [top, all, over, footer] = Layout::vertical([
-            Constraint::Length(u16::from(area.height >= TALL)),
+            Constraint::Length(on_top(area.height)),
             Constraint::Min(0),
             Constraint::Length(1),
             Constraint::Length(1),

@@ -117,7 +117,7 @@ fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it(
                 let top = u16::from(size.1 >= crate::tui::view::TALL);
                 let height = size.1 - 2 - top - header - takes;
                 assert_eq!(left.height, height, "{name}, {size:?}");
-                assert!(takes == 2 || left.height >= crate::tui::view::ROOMY);
+                assert!(takes == 2 || left.height + top >= crate::tui::view::ROOMY);
             }
         }
     }

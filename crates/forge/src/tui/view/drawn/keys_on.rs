@@ -6,6 +6,7 @@ use super::sidebar::acme::{acme, board};
 use super::states::{day_of_runs, logged};
 use super::*;
 use crate::tui::board::tests::arrives;
+use crate::tui::keys::mode::tests::FIXTURES;
 use crate::tui::knowledge::tests::knowledge;
 use crate::tui::places::View;
 use crate::tui::settings::lines::tests::on_factory;
@@ -127,6 +128,14 @@ pub(super) fn with_keys(page: fn() -> App, focus: Focus) -> App {
     app
 }
 
+/// What takes the keys on a page of its own, by its picture's name and what
+/// `FIXTURES` calls it.
+const ON_A_PAGE: [(&str, &str); 3] = [
+    ("models", "choosing factory models"),
+    ("log-search", "searching the log"),
+    ("secret-value", "typing a secret's value"),
+];
+
 /// Each page with the keys in each place, by the name of its pictures.
 pub(super) fn screens() -> Vec<(String, App)> {
     let mut all = Vec::new();
@@ -136,5 +145,10 @@ pub(super) fn screens() -> Vec<(String, App)> {
             all.push((format!("keys-{name}-{place}"), app));
         }
     }
+    let modes = FIXTURES.iter().filter_map(|(mode, app)| {
+        let (name, _) = ON_A_PAGE.iter().find(|(_, called)| called == mode)?;
+        Some((format!("keys-{name}"), app()))
+    });
+    all.extend(modes);
     all
 }

@@ -186,6 +186,8 @@ fn every_page_starts_on_the_same_row() {
             (SMALLEST, 0),
             (SMALL, 0),
             ((120, 24), 0),
+            ((80, 29), 0),
+            ((120, 29), 0),
             ((80, 30), 1),
             ((80, 44), 1),
             (MIDDLING, 1),
