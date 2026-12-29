@@ -131,6 +131,8 @@ pub struct Daemon {
     pub mcp: forge_mcp::Supervisor,
     /// MCP sign-ins under way (`/connect`).
     pub sign_ins: crate::mcp::SignIns,
+    /// The phones paired with this Mac, and pairing one.
+    pub phones: crate::phone::Phones,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
     /// Whether work goes on by itself once your Claude limit resets.
@@ -190,6 +192,7 @@ impl Daemon {
             worktree_turns: crate::worktrees::Turns::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
+            phones: crate::phone::Phones::open(&cfg),
             me: crate::me::Me::open(&cfg.data_dir),
             after_limit: crate::after_limit::AfterLimit::open(&cfg.data_dir),
             limits: crate::limits::Limits::default(),

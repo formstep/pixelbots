@@ -17,6 +17,7 @@ mod github;
 mod mcp;
 mod me;
 mod memory;
+mod phone;
 mod project_files;
 mod projects;
 mod reader;
@@ -208,9 +209,14 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
     }
 }
 
-/// Templates, the starter, settings and workflows (M5, M6).
+/// Phones, templates, the starter, settings and workflows.
 async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
     match name {
+        method::PHONE_PAIR_START => ok(phone::start(daemon, params(p)?).await?),
+        method::PHONE_PAIR_WAIT => ok(phone::wait(daemon, params(p)?).await?),
+        method::PHONE_PAIR_CONFIRM => ok(phone::confirm(daemon, params(p)?).await?),
+        method::PHONE_PAIR_CANCEL => ok(phone::cancel(daemon, params(p)?).await?),
+
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
         method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),

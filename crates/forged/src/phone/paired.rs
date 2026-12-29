@@ -122,6 +122,11 @@ impl TryFrom<String> for Key {
 pub(super) struct At(Timestamp);
 
 impl At {
+    fn second_of(now: Timestamp) -> Self {
+        let second = Timestamp::from_second(now.as_second());
+        Self(second.expect("a time's second is a time"))
+    }
+
     /// `None` for a year before 0, which TOML can't write.
     fn written(self) -> Option<Datetime> {
         self.0.to_string().parse().ok()
@@ -289,14 +294,13 @@ impl Paired {
         next.relay = relay.clone();
         let number = next.next;
         next.next = number.checked_add(1).ok_or(Refused::NoNumber)?;
-        let second = Timestamp::from_second(now.as_second());
         next.phones.push(Phone {
             number,
             name: new.name,
             key: Key(new.key),
             answer_key: new.answer_key.map(Key),
             door: new.door,
-            paired: At(second.expect("a time's second is a time")),
+            paired: At::second_of(now),
             seen: None,
         });
         if next.shares_a_key_or_door() {
@@ -304,6 +308,16 @@ impl Paired {
         }
         self.keep(next)?;
         Ok(number)
+    }
+
+    /// Keep that phone `number` came in by its own door at `now`.
+    pub(super) fn saw(&mut self, number: u32, now: Timestamp) -> Result<(), Refused> {
+        let mut next = self.held.clone().ok_or(Refused::NotPaired(number))?;
+        let mut phones = next.phones.iter_mut();
+        let phone = phones.find(|phone| phone.number == number);
+        phone.ok_or(Refused::NotPaired(number))?.seen = Some(At::second_of(now));
+        self.keep(next)?;
+        Ok(())
     }
 
     /// Forget phone `number`, and give what it was. Its number stays used.

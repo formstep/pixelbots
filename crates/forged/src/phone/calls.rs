@@ -133,6 +133,11 @@ impl Session {
         }
     }
 
+    /// Whether its hello was answered.
+    pub(super) fn is_reading(&self) -> bool {
+        matches!(self.state, State::Reading)
+    }
+
     /// The successful answer to `hello` is queued. Only a regular hello, on
     /// a paired phone's channel, opens reads.
     pub(super) fn hello_answered(&mut self, hello: &Hello) {
@@ -176,6 +181,10 @@ fn read(req: &Request) -> Result<Call<'_>, RpcError> {
 }
 
 /// Applies equally to stored replay and live events, before encoding them.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card #206: events come with the reads")
+)]
 pub(super) fn event(kind: &str) -> bool {
     kind == "factory.loaded"
         || [

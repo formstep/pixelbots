@@ -121,6 +121,7 @@ async fn serve_on(
     daemon.in_background(copies::arriving::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(copies::gone::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));
+    daemon.in_background(phone::keep_connected(Arc::clone(&daemon)));
 
     tokio::select! {
         () = stop => {}

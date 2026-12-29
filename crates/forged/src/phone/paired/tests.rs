@@ -127,6 +127,23 @@ seen = 2026-12-24T18:02:11Z
     assert_eq!(toml::to_string(&paired.held).unwrap(), as_written);
 }
 
+/// Without `seen`, a forged that starts again takes a phone for one that
+/// never came back.
+#[test]
+fn that_a_phone_came_in_is_kept_for_that_phone_alone() {
+    let (dir, mut paired) = with_phones(2);
+    paired.saw(2, now()).unwrap();
+    let seen = |paired: &Paired| paired.phones().iter().map(|p| p.seen).collect::<Vec<_>>();
+    assert_eq!(seen(&open(&dir)), [None, Some(At(now()))]);
+    let refused = paired.saw(3, now()).unwrap_err();
+    assert!(matches!(refused, Refused::NotPaired(3)));
+    // On the disk or not at all.
+    std::fs::remove_file(file(&dir)).unwrap();
+    std::fs::create_dir(file(&dir)).unwrap();
+    assert!(matches!(paired.saw(1, now()), Err(Refused::Io(_))));
+    assert_eq!(seen(&paired), [None, Some(At(now()))]);
+}
+
 #[test]
 fn a_time_is_kept_to_the_second() {
     let dir = tempfile::tempdir().unwrap();

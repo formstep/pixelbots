@@ -1,32 +1,181 @@
-//! A phone's entry into forged (docs/spec-relay.md §5).
+//! A phone's way into forged (docs/spec-relay.md §5): what the rest of
+//! forged calls to pair one.
 //!
-//! The read-only gate, the store of paired phones, the Mac's keys, the
-//! relay's pass and the rules of a pairing are built first, without a socket
-//! or access to the daemon. Transport and dispatch remain on card #206; the
-//! Unix socket and bot-session gates are deliberately separate.
+//! forged connects out to the relay you named, and only while a phone is
+//! paired or you're pairing one. A paired phone gets its hello answered and
+//! can't call anything yet: reads and events are R3's next step (card #206).
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: gate precedes the phone transport")
-)]
 mod calls;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: the keys precede the pairing")
-)]
 mod keys;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: the store precedes the pairing")
-)]
+mod link;
 mod paired;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: the pairing precedes the link")
-)]
 mod pairing;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: the pass precedes the link")
-)]
 mod pass;
+mod serving;
+mod state;
+#[cfg(test)]
+mod tests;
+
+use crate::daemon::{Daemon, DaemonConfig};
+use forge_proto::{
+    PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, RpcError, code,
+};
+use pairing::{AttemptId, NotOpen};
+use serving::Within;
+use state::{Progress, Shared, Start, State, WontStart};
+use std::sync::Arc;
+use tokio::sync::{oneshot, watch};
+
+/// The Mac's phones.
+pub struct Phones {
+    /// Or why `phone.toml` can't be used: then no phone is served.
+    shared: Result<Arc<Shared>, String>,
+    within: Within,
+}
+
+impl std::fmt::Debug for Phones {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Phones").finish_non_exhaustive()
+    }
+}
+
+impl Phones {
+    /// The phones `phone.toml` in forged's folder holds. One that can't be
+    /// used keeps forged from serving phones, and from nothing else.
+    pub fn open(cfg: &DaemonConfig) -> Self {
+        let name = cfg.here.name.as_deref().unwrap_or("Mac");
+        let mac = name.strip_suffix(".local").unwrap_or(name).to_string();
+        let state = paired::Paired::open(&cfg.data_dir)
+            .map(|paired| State::new(cfg.secrets.clone(), paired, mac));
+        let clock = Arc::clone(&cfg.here.clock);
+        let shared = state.map(|state| Arc::new(Shared::new(state, clock)));
+        Self {
+            shared: shared.map_err(|why| {
+                tracing::error!("no phone is served: {why}");
+                why.to_string()
+            }),
+            within: Within::default(),
+        }
+    }
+
+    fn shared(&self) -> Result<&Arc<Shared>, RpcError> {
+        self.shared.as_ref().map_err(conflict)
+    }
+
+    /// Open a pairing through `relay`, or the paired phones' one, in place
+    /// of the pairing that's open. Nothing is sent to anyone before a relay
+    /// is named and has room for the phone here.
+    pub async fn start(
+        &self,
+        relay: Option<&str>,
+        pass: Option<&str>,
+    ) -> Result<PhonePairStarted, RpcError> {
+        let shared = self.shared()?;
+        let relay = relay.map(str::parse).transpose().map_err(invalid)?;
+        let typed = pass.map(pass::typed).transpose().map_err(invalid)?;
+        let is_typed = typed.is_some();
+        let may = shared.with(move |state, _| state.may_start(relay, is_typed));
+        let relay = may.await.map_err(not_started)?;
+        link::is_a_relay(&relay).await.map_err(not_started)?;
+        let (done, begun) = oneshot::channel();
+        let start = Start { relay, typed, done };
+        shared.with(move |state, _| state.ask_for(start)).await;
+        let begun = begun.await.map_err(|_stopping| {
+            RpcError::new(code::SHUTTING_DOWN, "forged is stopping; try again")
+        })?;
+        let begun = begun.map_err(not_started)?;
+        Ok(PhonePairStarted {
+            pairing: begun.id.to_string(),
+            code: begun.code.to_string(),
+            expires_ms: begun.until.as_millisecond(),
+        })
+    }
+
+    /// Wait for a phone that asks in the pairing with this id.
+    pub async fn asks(&self, pairing: &str) -> Result<PhonePairAsks, RpcError> {
+        let shared = self.shared()?;
+        let id = AttemptId::named(pairing).map_err(conflict)?;
+        loop {
+            let asks = shared.with(move |state, now| state.asks(id, now)).await;
+            let mut progress = match asks.map_err(conflict)? {
+                Ok(asks) => return Ok(asks),
+                Err(progress) => progress,
+            };
+            let is_open = *progress.borrow_and_update() == Progress::Open;
+            if is_open {
+                progress
+                    .changed()
+                    .await
+                    .map_err(|_over| conflict(NotOpen))?;
+            }
+            let stands = progress.borrow().clone();
+            match stands {
+                Progress::Open => {}
+                Progress::Paired(_) => return Err(conflict(NotOpen)),
+                Progress::Over(why) => return Err(conflict(why)),
+            }
+        }
+    }
+
+    /// Your answer to the phone that asks. A yes is done once the phone came
+    /// back by its own door and that's saved.
+    pub async fn confirm(&self, pairing: &str, yes: bool) -> Result<PhonePairConfirmed, RpcError> {
+        let shared = self.shared()?;
+        let id = AttemptId::named(pairing).map_err(conflict)?;
+        let confirm = move |state: &mut State, now| state.confirm(id, yes, now);
+        let progress = shared.with(confirm).await.map_err(conflict)?;
+        if !yes {
+            return Ok(PhonePairConfirmed { number: None });
+        }
+        let number = paired(progress).await?;
+        Ok(PhonePairConfirmed {
+            number: Some(number),
+        })
+    }
+
+    /// End the pairing with this id. A phone that asks is told.
+    pub async fn cancel(&self, pairing: &str) -> Result<(), RpcError> {
+        self.confirm(pairing, false).await.map(drop)
+    }
+}
+
+/// The number of the phone, once it's paired.
+async fn paired(mut progress: watch::Receiver<Progress>) -> Result<u32, RpcError> {
+    let is_over = |stands: &Progress| *stands != Progress::Open;
+    let stands = progress.wait_for(is_over).await;
+    match &*stands.map_err(|_over| conflict(NotOpen))? {
+        Progress::Paired(number) => Ok(*number),
+        Progress::Over(why) => Err(conflict(why)),
+        Progress::Open => unreachable!("it was waited for"),
+    }
+}
+
+/// Serve the phones until forged stops.
+pub async fn keep_connected(daemon: Arc<Daemon>) {
+    if let Ok(shared) = &daemon.phones.shared {
+        let (shared, within) = (Arc::clone(shared), daemon.phones.within);
+        link::keep(daemon, shared, within).await;
+    }
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
+fn conflict(why: impl ToString) -> RpcError {
+    RpcError::new(code::CONFLICT, why.to_string())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
+fn invalid(why: impl ToString) -> RpcError {
+    RpcError::new(code::INVALID_PARAMS, why.to_string())
+}
+
+fn not_started(why: WontStart) -> RpcError {
+    let said = conflict(&why);
+    match why {
+        WontStart::NeedsPass(relay) | WontStart::KeptPassRefused(relay) => {
+            said.with_data(PhonePassNeeded {
+                needs_pass_for: relay.to_string(),
+            })
+        }
+        _ => said,
+    }
+}

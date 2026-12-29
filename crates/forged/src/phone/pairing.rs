@@ -28,20 +28,28 @@ const BACK_WITHIN: SignedDuration = SignedDuration::from_secs(30);
 
 /// A wait by the wall clock, which goes on while the Mac sleeps.
 #[derive(Debug, Clone, Copy)]
-struct Wait {
+pub(super) struct Wait {
     from: Timestamp,
     most: SignedDuration,
 }
 
 impl Wait {
+    /// For a phone to come in by its own door, open since `from`.
+    pub(super) fn for_a_phone(from: Timestamp) -> Self {
+        Self {
+            from,
+            most: BACK_WITHIN,
+        }
+    }
+
     /// Also when the clock was set back to before it began. Set back by
     /// less, the wait gets longer by that much.
-    fn is_over(self, now: Timestamp) -> bool {
+    pub(super) fn is_over(self, now: Timestamp) -> bool {
         let waited = now.duration_since(self.from);
         waited.is_negative() || waited >= self.most
     }
 
-    fn until(self) -> Timestamp {
+    pub(super) fn until(self) -> Timestamp {
         self.from.checked_add(self.most).unwrap_or(Timestamp::MAX)
     }
 }
@@ -56,6 +64,18 @@ pub(super) struct AttemptId(Id);
 impl AttemptId {
     pub(super) fn generate() -> Result<Self, KeyError> {
         Id::generate().map(Self)
+    }
+
+    /// The one a client names. What's no id names no open pairing.
+    pub(super) fn named(text: &str) -> Result<Self, NotOpen> {
+        Hex::parse(text).map(Self).ok_or(NotOpen)
+    }
+}
+
+/// For whoever started it, and nobody else.
+impl fmt::Display for AttemptId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
     }
 }
 
@@ -307,6 +327,13 @@ impl Pairing {
             Stage::Waiting(_) | Stage::Asking { .. } => Some(Over::Ended),
             Stage::Answered { back, .. } => back.map(|(number, _)| Over::NotBack(number)),
         })
+    }
+
+    /// Whether all that's left of the pairing is its answer, on the way to
+    /// the phone. To stop it now could lose that: let it arrive.
+    pub(super) fn is_only_delivering(&self) -> bool {
+        let stage = self.attempt.as_ref().map(|attempt| &attempt.stage);
+        matches!(stage, Some(Stage::Answered { back: None, .. }))
     }
 
     /// The open pairing, if it's the one that was named.

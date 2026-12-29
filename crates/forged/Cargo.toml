@@ -13,7 +13,7 @@ clap.workspace = true
 forge-core.workspace = true
 forge-llm.workspace = true
 forge-mcp.workspace = true
-forge-phone.workspace = true
+forge-phone = { workspace = true, features = ["link"] }
 forge-proto.workspace = true
 forge-store.workspace = true
 jiff = { workspace = true, features = ["serde"] }
