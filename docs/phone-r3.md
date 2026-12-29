@@ -433,8 +433,8 @@ Each was broken alone, its test seen failing (exit 101), and restored
 | An answer that can't be read counts as a yes | `cmd::phone::tests::anything_but_a_yes_refuses_the_phone` in `forge` |
 | More than the code goes to an output that's no terminal | `without_a_terminal_the_output_is_the_code_alone` in `forge` |
 
-Five of these tests were too weak at first: they passed without their check, or never ended.
-They were changed until they failed.
+For five of these checks the test was too weak at first: it passed without the check, or never
+ended. Those tests were changed until they failed.
 
 Not shown by a test:
 
