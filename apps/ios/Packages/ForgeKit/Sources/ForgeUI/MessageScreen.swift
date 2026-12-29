@@ -5,7 +5,11 @@ import SwiftUI
 
 /// One text whole, that's too long for its chat.
 struct MessageScreen: View {
+    let session: Session
     let store: FactoryStore
+    let tab: Tabs
+    /// The chat it's from.
+    let talk: Talk
     /// None once it isn't there any more.
     let text: LongText?
 
@@ -15,14 +19,17 @@ struct MessageScreen: View {
     @State private var readings = Readings()
 
     var body: some View {
-        ScrollView {
+        Scrolling(session: session, tab: tab, hint: nil) {
             if let text = text ?? last {
                 let reading = readings.of("whole", text.words)
                 let bots = Set((store.bots.value ?? []).map(\.id))
                 let style = text.isYours ? .yours(naming: bots, hasMenu: false) : MarkdownStyle.read
+                // As in its chat, a card's number opens in a bot's words.
+                let cards = text.isYours ? [] : store.cardNumbers
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(reading.pieces, id: \.self) { parts in
-                        MarkdownPiece(reading: reading, parts: parts, style: style).equatable()
+                        MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style)
+                            .equatable()
                     }
                 }
                 .padding(.vertical, text.isYours ? Fixed.bubbleWords : 0)
@@ -32,13 +39,11 @@ struct MessageScreen: View {
                         RoundedRectangle(cornerRadius: Corner.bubble).fill(Paint.panel)
                     }
                 }
-                .padding(.horizontal, Space.margin)
-                .padding(.vertical, Space.s)
+                .padding(.top, Space.s)
             }
         }
+        .modifier(OpensCards(talk: talk))
         .onChange(of: text, initial: true) { if let text { last = text } }
-        .docked(nil)
-        .background(Paint.canvas)
     }
 }
 
