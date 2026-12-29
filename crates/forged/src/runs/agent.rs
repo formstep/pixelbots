@@ -553,7 +553,7 @@ impl Agent {
                 // What came of a write is Forge's own word.
                 let said = match &write {
                     Some(_) => said,
-                    None => crate::reports::read_result(&run, said),
+                    None => crate::unasked::read_result(&run, said),
                 };
                 let message = ChatMessage::tool_result(call_id, said);
                 let status = if ok {

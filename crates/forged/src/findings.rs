@@ -15,9 +15,9 @@ use crate::context;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
-use crate::reports;
 use crate::runs::opening::{Basis, Opening};
 use crate::runs::{self, budgets_for};
+use crate::unasked::within_tokens;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::conversation::ChatMessage;
@@ -99,7 +99,7 @@ impl Passing {
         if left.is_empty() {
             return Ok(None);
         }
-        if !reports::within_tokens(tx, &self.loaded, self.today)? {
+        if !within_tokens(tx, &self.loaded, self.today)? {
             findings::let_go(tx, &left)?;
             return Ok(None);
         }

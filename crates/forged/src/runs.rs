@@ -344,7 +344,7 @@ async fn drive(
         match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
             Prepared::Ready(agent) => break (run, agent),
             Prepared::NotItsTurn => {}
-            Prepared::Skipped => return crate::reports::skip(&daemon, &host, &run).await,
+            Prepared::Skipped => return crate::unasked::skip(&daemon, &host, &run).await,
             Prepared::Cannot(why) => return fail(&daemon, &host, &run, None, &why).await,
         }
     };
