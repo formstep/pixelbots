@@ -918,7 +918,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | A skeleton to its list | Cross fade, 0.2 s |
 | The reach line arriving or leaving | Fade, 0.2 s; the content moves down with it |
 | Progress | The system's `ProgressView`. No bar that fills by itself |
-| Previous-message capsule | Fade, 0.2 s, no lane collapse while browsing. A found target scrolls to its measured top with the system's default scroll animation; with Reduce Motion reposition at once, with no travel animation |
+| Previous-message capsule | Fade, 0.2 s, no lane collapse while browsing. A jump places the message at its measured top at once, with no travel animation, whether or not Reduce Motion is on |
 
 **Reduce Motion:** every move of ours becomes a fade of the same length, the fold opens without a spring, and
 faces stand still. **Nothing pulses, shimmers, bounces or loops** but a looking face and the system's progress view.

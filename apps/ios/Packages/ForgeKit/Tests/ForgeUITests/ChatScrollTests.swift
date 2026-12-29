@@ -97,6 +97,116 @@ struct ChatScrollTests {
         #expect(!scroll.showsPrevious)
     }
 
+    /// The last steps of an animated scroll are shorter than a point.
+    @Test(arguments: [true, false])
+    func aScrollWithoutAFingerToTheEndAfterALandingFollowsAgain(_ tellsItEnded: Bool) {
+        let scroll = landed()
+        for y in [400, 598.5, 599.2, 600] {
+            scroll.stands(geometry(at: y), startsAtTop: false)
+        }
+        if tellsItEnded { scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false) }
+        #expect(scroll.follows && !scroll.browses)
+    }
+
+    @Test func aScrollWithoutAFingerThatStopsNearTheEndFollowsAgain() {
+        let scroll = landed()
+        scroll.stands(geometry(at: 570), startsAtTop: false)
+        #expect(!scroll.follows, "it may still go on")
+        scroll.moves(.idle, in: geometry(at: 570), startsAtTop: false)
+        #expect(scroll.follows)
+    }
+
+    @Test func aLandingNearTheEndDoesNotFollow() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.onMeasure = { _ in }
+        scroll.toMessage("a")
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.lands()
+        scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false)
+        #expect(!scroll.follows)
+    }
+
+    @Test func aFingerLeavesNoStepOfAJumpOwed() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.toMessage("a")
+        scroll.lands()
+        scroll.moves(.interacting, in: geometry(at: 200), startsAtTop: false)
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false)
+        #expect(scroll.follows)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        #expect(!scroll.follows)
+    }
+
+    @Test func goingToTheEndLeavesNoStepOfAJumpOwed() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.toMessage("a")
+        scroll.lands()
+        scroll.toEnd(isStill: true)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        #expect(!scroll.follows)
+    }
+
+    @Test func theTopIsHeldUntilSomebodyScrollsAway() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 400), startsAtTop: false)
+        scroll.toTop(isStill: true)
+        for y in [200, 0] {
+            scroll.stands(geometry(at: CGFloat(y)), startsAtTop: false)
+            #expect(scroll.position.edge == .top, "the app goes there")
+        }
+        scroll.stands(geometry(at: 100), startsAtTop: false)
+        #expect(scroll.position.edge == nil && !scroll.showsPrevious)
+    }
+
+    /// The new height is told first, and then the move that holds the place.
+    @Test(arguments: [true, false])
+    func anOlderPageIsNoScroll(_ isSearch: Bool) {
+        let scroll = ChatScroll()
+        var takeovers = 0
+        scroll.viewport(CGRect(x: 0, y: 0, width: 400, height: 600))
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.laysOut(ChatOrder(rows: ["day", "m51", "m52"], began: "m51"))
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        scroll.measures("m52", frame: CGRect(x: 0, y: 20, width: 400, height: 40))
+        if isSearch { scroll.browse() }
+        scroll.onTakeover = { takeovers += 1 }
+        scroll.laysOut(ChatOrder(rows: ["day", "m50", "m51", "m52"], began: "m50"))
+        scroll.stands(geometry(at: 300, high: 3_200), startsAtTop: false)
+        scroll.stands(geometry(at: 2_300, high: 3_200), startsAtTop: false)
+        #expect(scroll.showsPrevious && takeovers == 0)
+        scroll.stands(geometry(at: 2_400, high: 3_200), startsAtTop: false)
+        #expect(!scroll.showsPrevious && takeovers == 1, "now it's the reader")
+    }
+
+    @Test func goingBackAfterAnOlderPageIsTheReaders() {
+        let scroll = ChatScroll()
+        var takeovers = 0
+        scroll.viewport(CGRect(x: 0, y: 0, width: 400, height: 600))
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        scroll.laysOut(ChatOrder(rows: ["day", "m51"], began: "m51"))
+        scroll.measures("m51", frame: CGRect(x: 0, y: 20, width: 400, height: 40))
+        scroll.browse()
+        scroll.onTakeover = { takeovers += 1 }
+        scroll.laysOut(ChatOrder(rows: ["day", "m50", "m51"], began: "m50"))
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        #expect(takeovers == 1)
+    }
+
+    /// Stands at 200 after a jump that has nothing more to tell.
+    private func landed() -> ChatScroll {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        scroll.onMeasure = { _ in }
+        scroll.toMessage("a")
+        scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.lands()
+        return scroll
+    }
+
     @Test func whatMovesByItselfIsNoScroll() {
         // A reply grows, a guess of what's above is corrected, the prompt
         // grows or the keyboard comes, and the last line goes.

@@ -218,7 +218,7 @@ struct PreviousPictures {
     }
 
     @Test func draggingUpAfterALandingNearTheTopReadsWhatIsBefore() async throws {
-        let link = HistoryLink(total: 100, yours: [51])
+        let link = HistoryLink(total: 100, yours: [11, 51])
         let demo = try await Demo(link: link)
         let stage = try await stage(demo.session)
         try await stage.scrollUp(by: 300)
@@ -233,6 +233,40 @@ struct PreviousPictures {
         let after = try #require(
             heard.first { $0.label == before.label }, "\(heard.map { ($0.label, $0.frame.minY) })")
         #expect(abs(after.frame.minY - before.frame.minY) < 1, "\(before.frame) \(after.frame)")
+        #expect(heard.contains { $0.label == "To your previous message" }, "holding it is no scroll")
+    }
+
+    @Test(arguments: [100, -100])
+    func aScrollThatIsNoFingersEndsTheSearch(_ points: Int) async throws {
+        let link = HistoryLink(total: 100, yours: [35])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 500)
+        link.hold()
+        try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
+        try await until { link.isHolding }
+        try await stage.scrollUp(by: CGFloat(points), byFinger: false)
+        let scrolled = try await stage.heard()
+        let read = try #require(scrolled.first { $0.label.hasPrefix("Message ") && $0.frame.minY > 300 })
+        link.release()
+        try await until { !demo.store.chat(.lead).isReadingOlder }
+        let heard = try await stage.heard()
+        let stayed = try #require(heard.first { $0.label == read.label }, "\(heard.map(\.label))")
+        #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
+    }
+
+    @Test func olderPagesLoadAgainOnceAScrollThatIsNoFingersLeavesTheResult() async throws {
+        let link = HistoryLink(total: 600, yours: [])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 300)
+        try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
+        // Pages that come while it looks are no scroll, and don't end it.
+        #expect(try await stage.heard().contains { $0.label == "None in 250 older messages." })
+        #expect(link.older.count == 5)
+        for _ in 0..<3 { try await stage.scrollUp(by: 100_000, byFinger: false) }
+        #expect(link.older.count > 5)
+        #expect(!(try await stage.heard().contains { $0.label == "None in 250 older messages." }))
     }
 
     @Test func aCardThatFitsReadsItsOlderMessages() async throws {
@@ -257,6 +291,29 @@ struct PreviousPictures {
         #expect(heard.contains { $0.label == "No earlier message of yours here." })
         let stayed = try #require(heard.first { $0.label == read.label })
         #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
+    }
+
+    /// Each page takes a moment, as from a Mac.
+    @Test func aSearchThroughManyPagesLeavesWhatYouReadInItsPlace() async throws {
+        let link = HistoryLink(total: 600, yours: [])
+        let demo = try await Demo(link: link)
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 300)
+        let browsing = try await stage.heard()
+        let read = try #require(browsing.first { $0.label == "Message 592." }, "\(browsing.map(\.label))")
+        link.hold()
+        try #require(browsing.first { $0.label == "To your previous message" }).press()
+        for page in 1...5 {
+            try await until { link.older.count == page && link.isHolding }
+            try await stage.settle()
+            link.release()
+            if page < 5 { link.hold() }
+        }
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "None in 250 older messages." })
+        withKnownIssue("after more than one page the chat keeps its offset, not what you read") {
+            #expect(heard.contains { $0.label == read.label })
+        }
     }
 
     @Test(arguments: [Setting.dark, .light])

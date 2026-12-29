@@ -44,6 +44,8 @@ struct ChatBrowsing: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Whoever scrolls ends the search and the jump.
+            .onAppear { scroll.onTakeover = { previous.cancel() } }
             .onChange(of: scroll.firstVisible, initial: true) { previous.sees($1) }
             .onChange(of: lane, initial: true) {
                 previous.keepsLane(browses: $1.browses, hasOlder: $1.hasOlder)

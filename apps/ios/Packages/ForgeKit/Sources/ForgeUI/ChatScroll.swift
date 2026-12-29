@@ -21,10 +21,39 @@ final class ChatScroll {
     /// Until you scroll up, and again once you're back at the newest line.
     private(set) var follows = true
     private var isMoving = false
-    /// An animated return is corrected only once it has stopped moving.
-    private var isReturning = false
-    private var isLanding = false
     private var isManual = false
+
+    /// What the app does with the chat's place. Until it's over, or somebody
+    /// scrolls, the chat's position may be held.
+    private enum Move: Equatable {
+        /// The reader moves the chat, or it follows.
+        case none
+        /// To a message, last asked for while the chat stood there.
+        case jump(from: CGFloat?)
+        /// Stays where you asked to be, or looks for it, also at the end.
+        case stay(owes: Step?)
+        /// To the newest, animated. It's corrected only once it stopped.
+        case toEnd
+        case toTop
+        /// Holds what's read while older messages come over it.
+        case hold(owes: Step?)
+    }
+    /// A step of the app's that is still to be told, and is nobody's scroll.
+    private enum Step {
+        /// The last of a jump: a row is measured before the scroll tells
+        /// that it moved.
+        case any
+        /// Older messages came over what's read: the new height is told
+        /// first, and then the move that holds the place.
+        case down
+
+        func isPaid(by moved: CGFloat) -> Bool {
+            self == .down ? moved > 1 : abs(moved) > 1
+        }
+    }
+    @ObservationIgnored private var move = Move.none
+    /// Told when the reader takes the chat over from the app.
+    @ObservationIgnored var onTakeover: (() -> Void)?
     private(set) var browses = false
     private(set) var showsPrevious = false
     private(set) var firstVisible: VisibleRow?
@@ -34,11 +63,6 @@ final class ChatScroll {
     /// Told after a row was measured, by its id, and after anything else that
     /// changes where the rows stand. A jump finishes with it.
     @ObservationIgnored var onMeasure: ((String?) -> Void)?
-    /// Where the chat stood when a jump last asked it to move.
-    @ObservationIgnored private var askedAt: CGFloat?
-    /// A row is measured before the scroll tells that it moved. So a jump can
-    /// be over with its last step still to be told, which is nobody's scroll.
-    @ObservationIgnored private var owesMove = false
     @ObservationIgnored private var frames: [String: CGRect] = [:]
     /// None before there are any lines to lay out.
     @ObservationIgnored private var rows: [String]?
@@ -76,6 +100,7 @@ final class ChatScroll {
     /// Rebuild rank only when reading order changes, not during scrolling.
     func laysOut(_ order: ChatOrder) {
         let under = began != order.began && seesDayOverBeginning ? began : nil
+        if began != order.began, !follows, seesMessages { owesStepDown() }
         (rows, began, later) = (order.rows, order.began, order.later)
         if let began { starts.insert(began) }
         ranks = Dictionary(
@@ -86,6 +111,24 @@ final class ChatScroll {
         if !follows, let group = under.flatMap({ order.groups[$0] }) {
             position = ScrollPosition(id: group, anchor: .top)
         }
+    }
+
+    private func owesStepDown() {
+        // The steps under a finger aren't read, so then none is owed.
+        let step: Step? = isManual ? nil : .down
+        switch move {
+        case .none, .hold: move = .hold(owes: step)
+        case .stay: move = .stay(owes: step)
+        case .jump, .toEnd, .toTop: break
+        }
+    }
+
+    /// Whether the top of what's in view is a message or the day over the
+    /// first, and not what a card asks for: older ones come over it then.
+    private var seesMessages: Bool {
+        guard let at = began.flatMap({ ranks[$0] }), let first = firstVisible.flatMap({ ranks[$0.id] })
+        else { return false }
+        return first >= at - 1
     }
 
     /// Lower than where the chat's first line rests, something stands over the
@@ -156,9 +199,15 @@ final class ChatScroll {
 
     /// The jump is over, and whoever moves the chat now is the reader.
     func lands() {
-        onMeasure = nil
+        endsJump()
         position = ScrollPosition()
-        owesMove = askedAt != nil && askedAt == geometry?.contentOffset.y
+    }
+
+    /// Without letting go of the place, which something else may hold by now.
+    func endsJump() {
+        onMeasure = nil
+        guard case .jump(let from) = move else { return }
+        move = .stay(owes: from != nil && from == geometry?.contentOffset.y ? .any : nil)
     }
 
     /// Finish a jump using the target's actual frame, after the lazy
@@ -166,7 +215,7 @@ final class ChatScroll {
     /// estimate decides arrival.
     func alignMessage(_ id: String) {
         guard !isMoving, frames[id] != nil else { return }
-        askedAt = geometry?.contentOffset.y
+        move = .jump(from: geometry?.contentOffset.y)
         atOnce { position.scrollTo(id: id, anchor: .top) }
     }
 
@@ -182,7 +231,7 @@ final class ChatScroll {
         follows = false
         browses = true
         showsPrevious = true
-        isLanding = true
+        move = .stay(owes: nil)
     }
 
     /// Told at each step of a scroll, so it writes only what's new.
@@ -196,7 +245,7 @@ final class ChatScroll {
         if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
         // Rows not drawn yet have guessed heights. Correct only while the
         // reader follows, never while a finger or an animation moves them.
-        if !isMoving, !isReturning { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
+        if !isMoving, move != .toEnd { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
         onMeasure?(nil)
     }
 
@@ -205,30 +254,61 @@ final class ChatScroll {
     /// and so is what moves by itself: a line that grows leaves the offset,
     /// and a corrected guess of what's above leaves how far the end is.
     private func reads(from before: ScrollGeometry, to now: ScrollGeometry, startsAtTop: Bool) {
-        guard onMeasure == nil, !isReturning else { return }
         let moved = now.contentOffset.y - before.contentOffset.y
-        if owesMove, abs(moved) > 1 {
-            owesMove = false
-            return
-        }
-        guard before.containerSize == now.containerSize, before.contentInsets == now.contentInsets
+        guard !isOurs(moved), before.containerSize == now.containerSize,
+            before.contentInsets == now.contentInsets
         else { return }
         if moved < -1, now.offEnd - before.offEnd < -1, !now.isAtEnd {
-            if follows {
-                // Until it once stood at the end it's still being opened.
-                guard startsAtTop || abs(before.offEnd) <= 1 else { return }
-                follows = false
-                position = ScrollPosition()
-            }
-            isLanding = false
+            // Until it once stood at the end it's still being opened.
+            guard !follows || startsAtTop || abs(before.offEnd) <= 1 else { return }
+            takesOver()
             if !browses { browses = true }
             if !showsPrevious { showsPrevious = true }
-        } else if moved > 1, before.contentSize == now.contentSize {
-            if showsPrevious { showsPrevious = false }
-            guard !follows, abs(now.offEnd) <= 1 else { return }
-            follows = true
-            isLanding = false
-            browses = false
+        } else if moved > 0, !follows, before.contentSize == now.contentSize {
+            if moved > 1 {
+                takesOver()
+                if showsPrevious { showsPrevious = false }
+            }
+            // The last steps of an animated scroll are shorter than a point.
+            if move == .none, abs(now.offEnd) <= 1 { resumes() }
+        }
+    }
+
+    /// Whether the app itself moved the chat by so much. A step that's owed
+    /// is told once.
+    private func isOurs(_ moved: CGFloat) -> Bool {
+        switch move {
+        case .jump, .toEnd: return true
+        case .toTop: return moved < 0
+        case .stay(let step?) where step.isPaid(by: moved): move = .stay(owes: nil)
+        case .hold(let step?) where step.isPaid(by: moved): move = .hold(owes: nil)
+        case .none, .stay, .hold: return false
+        }
+        return true
+    }
+
+    /// The reader moves the chat now, with a finger or without. Whatever the
+    /// app held or looked for is over: a position kept would pin the chat.
+    private func takesOver() {
+        guard follows || move != .none else { return }
+        (move, follows) = (.none, false)
+        position = ScrollPosition()
+        onTakeover?()
+    }
+
+    /// The reader came back to the newest line.
+    private func resumes() {
+        (move, follows) = (.none, true)
+        browses = false
+        showsPrevious = false
+    }
+
+    /// Whether a scroll that ends at the newest line is the reader's return:
+    /// a place you asked for isn't left by itself.
+    private var isReaders: Bool {
+        switch move {
+        case .none, .hold: true
+        case .jump, .stay, .toEnd, .toTop: false
         }
     }
 
@@ -238,14 +318,9 @@ final class ChatScroll {
         switch phase {
         case .interacting:
             if !browses { showsPrevious = true }
-            follows = false
-            isLanding = false
-            // A retained programmatic edge/identity must no longer pin
-            // the viewport once the person takes over.
-            position = ScrollPosition()
+            takesOver()
         case .idle:
-            follows = follows || (!isLanding && geometry.isAtEnd)
-            if follows, geometry.isAtEnd { browses = false; showsPrevious = false }
+            if isReaders, geometry.isAtEnd { resumes() }
             keepsEnd(geometry.offEnd, startsAtTop: startsAtTop)
             onMeasure?(nil)
         default: break
@@ -264,18 +339,15 @@ final class ChatScroll {
     }
 
     func toEnd(isStill: Bool) {
-        follows = true
-        isLanding = false
-        browses = false
-        showsPrevious = false
+        resumes()
         if isStill { return jumpToEnd() }
-        isReturning = true
+        move = .toEnd
         // Removed, not merely complete: before that the scroll still moves,
         // and a jump has no effect.
         withAnimation(.default, completionCriteria: .removed) {
             position.scrollTo(edge: .bottom)
         } completion: {
-            self.isReturning = false
+            if self.move == .toEnd { self.move = .none }
             // The system ends up to three points short, and the end may
             // have moved meanwhile. A later browse must still win.
             if self.follows { self.jumpToEnd() }
@@ -284,6 +356,7 @@ final class ChatScroll {
 
     func toTop(isStill: Bool) {
         browse()
+        move = .toTop
         if isStill { return position.scrollTo(edge: .top) }
         withAnimation(.default, completionCriteria: .removed) {
             position.scrollTo(edge: .top)
@@ -299,7 +372,7 @@ final class ChatScroll {
     /// once for everyone: nothing shows yet that an animated jump lands.
     func toMessage<ID: Hashable & Sendable>(_ id: ID) {
         browse()
-        (askedAt, owesMove) = (geometry?.contentOffset.y, false)
+        move = .jump(from: geometry?.contentOffset.y)
         // A fresh request each time. Reusing the old position can resolve to
         // the chat's start once older rows came.
         atOnce { position = ScrollPosition(id: id, anchor: .top) }

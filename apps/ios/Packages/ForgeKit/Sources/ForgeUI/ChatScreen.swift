@@ -158,7 +158,6 @@ struct ChatScreen: View {
             scroll.stands($1, startsAtTop: startsAtTop)
         }
         .onScrollPhaseChange { _, phase, context in
-            if phase == .interacting { previous.cancel() }
             scroll.moves(phase, in: context.geometry, startsAtTop: startsAtTop)
         }
         .modifier(ChatBrowsing(

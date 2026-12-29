@@ -150,8 +150,7 @@ final class PreviousMessage {
         scroll.onMeasure = { [weak self, weak scroll] measured in
             guard let scroll else { return }
             guard let self, generation == ticket, destination == id else {
-                scroll.onMeasure = nil
-                return
+                return scroll.endsJump()
             }
             guard measured == nil || measured == id else { return }
             if scroll.hasArrived(at: id) {
