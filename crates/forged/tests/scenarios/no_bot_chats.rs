@@ -105,6 +105,7 @@ const AS_BEFORE: &str = "
     DROP TABLE report_cards;
     DROP TABLE report_batches;
     ALTER TABLE messages DROP COLUMN limit_reset_said;
+    ALTER TABLE memories DROP COLUMN project;
     ALTER TABLE runs ADD COLUMN setup INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE setups (
         bot TEXT PRIMARY KEY,

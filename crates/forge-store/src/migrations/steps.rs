@@ -938,8 +938,14 @@ pub(super) const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX report_items_batch ON report_items(batch);
     ",
+    // 53: a memory says which project it's from (ADR 52). NULL for yours, and
+    // for each from before: projects were set up after many of those runs, so
+    // the name their run has now may not be what they were about.
+    r"
+    ALTER TABLE memories ADD COLUMN project TEXT;
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 52;
+pub const SCHEMA_VERSION: u32 = 53;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

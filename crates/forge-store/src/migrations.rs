@@ -124,6 +124,33 @@ mod tests {
         );
     }
 
+    /// Its run has a project, which may be one it was only given later.
+    #[test]
+    fn a_memory_from_before_projects_were_kept_says_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..52] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 52).unwrap();
+        // A bare run, without the channel and config it belongs to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(
+            "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                 workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                 project)
+             VALUES ('r', 1, 'qa', 'all', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'r', 's', 1, 1, 1, 'shop');
+             INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
+                 created_at, updated_at)
+             VALUES ('qa', 'Seed it.', '', 'r', 0, 'bot', 1, 1);",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kept = crate::memories::list(&conn, "qa", 10).unwrap();
+        assert_eq!((kept[0].run, kept[0].project.as_deref()), (Some(1), None));
+    }
+
     #[test]
     fn old_model_turn_steps_become_model_calls() {
         let dir = tempfile::tempdir().unwrap();

@@ -44,11 +44,14 @@ pub fn recalled(found: &[Memory], secrets: &Redactor) -> Option<Recalled> {
         if !ids.is_empty() && used > MEMORY_CHARS {
             break;
         }
-        let from = match (m.created_by.as_str(), m.run) {
+        let mut from = match (m.created_by.as_str(), m.run) {
             ("you", _) => "written by the person".to_string(),
             (_, Some(run)) => format!("saved by you in run #{run}"),
             (_, None) => "saved by you".to_string(),
         };
+        if let Some(project) = &m.project {
+            let _ = write!(from, ", from {project}");
+        }
         let edited = if m.created_by != "you" && m.user_actor_id.is_some() {
             ", edited by the person"
         } else {
@@ -196,6 +199,7 @@ mod tests {
             tags: Vec::new(),
             source_run_id: Some("r".into()),
             run: Some(4),
+            project: None,
             tainted,
             created_by: "bot".into(),
             user_actor_id: None,
@@ -229,6 +233,28 @@ mod tests {
         let third = "あ".repeat(MEMORY_CHARS / 3);
         let found = [1, 2, 3, 4].map(|id| memory(id, &third, false));
         assert_eq!(recalled(&found, &none).expect("three").ids, [1, 2, 3]);
+    }
+
+    /// So that a choice made for one feature isn't taken for a rule in
+    /// another.
+    #[test]
+    fn a_memory_says_which_project_its_from_and_an_older_one_nothing() {
+        let none = Redactor::new(Vec::<String>::new());
+        let told = |m: Memory| recalled(&[m], &none).expect("a memory").text;
+        let from_export = Memory {
+            project: Some("csv-export".into()),
+            ..memory(1, "Semicolons, not commas.", false)
+        };
+        let new = told(from_export);
+        assert!(
+            new.contains("Memory 1 (saved by you in run #4, from csv-export):"),
+            "{new}"
+        );
+        let older = told(memory(2, "Semicolons, not commas.", false));
+        assert!(
+            older.contains("Memory 2 (saved by you in run #4):"),
+            "{older}"
+        );
     }
 
     /// A tag may be a word that became a secret since the memory was saved.

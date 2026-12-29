@@ -1,8 +1,8 @@
 //! Memories (spec §5.3, Appendix A `memories`): a bot's private notes,
 //! found by full-text search over their text and tags (`memories_fts`).
 //!
-//! Each records the run that saved it and whether that run had read
-//! untrusted text by then (`tainted`, shown as `!`). A deleted memory is
+//! Each records the run that saved it, that run's project, and whether it
+//! had read untrusted text by then (`tainted`, shown as `!`). A deleted memory is
 //! kept out of every list and search. Texts are checked before they come
 //! here (`forge_core::memory::checked`).
 
@@ -21,6 +21,9 @@ pub struct Memory {
     /// The run that saved it, by id and number; `None` if you wrote it.
     pub source_run_id: Option<String>,
     pub run: Option<i64>,
+    /// The project of that run; `None` for yours and for one saved before
+    /// this was kept.
+    pub project: Option<String>,
     pub tainted: bool,
     /// `bot` or `you`.
     pub created_by: String,
@@ -50,7 +53,8 @@ pub struct NewMemory<'a> {
 pub struct Full;
 
 const COLUMNS: &str = "m.id, m.bot_id, m.body, m.tags, m.source_run_id, r.number, m.tainted, \
-     m.created_by, m.user_actor_id, m.created_at, m.updated_at, m.last_used_at, m.use_count";
+     m.created_by, m.user_actor_id, m.created_at, m.updated_at, m.last_used_at, m.use_count, \
+     m.project";
 const FROM: &str = "memories m LEFT JOIN runs r ON r.id = m.source_run_id";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
@@ -69,6 +73,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
         updated_at_ms: r.get(10)?,
         last_used_at_ms: r.get(11)?,
         use_count: r.get(12)?,
+        project: r.get(13)?,
     })
 }
 
@@ -95,8 +100,9 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Full>>
     let now = tx.now_ms();
     tx.conn().execute(
         "INSERT INTO memories (bot_id, user_actor_id, body, tags, source_run_id, tainted,
-             created_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+             created_by, created_at, updated_at, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8,
+             (SELECT project FROM runs WHERE id = ?5))",
         params![
             new.bot,
             new.you,
@@ -366,6 +372,7 @@ mod tests {
         let mine = store.read(|c| list(c, "qa", 10)).await.unwrap();
         assert_eq!(mine.len(), 2);
         assert_eq!(mine[0].run, Some(1), "with the run that saved it");
+        assert!(mine[0].project.is_some(), "and that run's project");
         assert_eq!(mine[0].created_by, "bot");
     }
 

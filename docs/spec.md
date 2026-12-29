@@ -238,7 +238,7 @@ A run's context is built in this order, each part only if the bot's config lists
 
 ### 5.3 Memory
 
-Bots save memories with the `memory.save` tool; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it and what that run had read. A memory saved after reading untrusted text is marked `!`. Memories are local to your Mac and private to the bot. Retrieval in v1 is SQLite full-text search with scope and recency filters.
+Bots save memories with the `memory.save` tool; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it, that run's project and what the run had read. A memory saved after reading untrusted text is marked `!`. Memories are local to your Mac and private to the bot. A bot has one memory in every project (ADR 52): a run that's given one is told the project it's from (`from csv-export`), so that a choice made for one feature isn't taken for a rule in another. One you wrote is from no project, and one from before Forge kept this doesn't say. Retrieval in v1 is SQLite full-text search with scope and recency filters.
 
 ### 5.4 Getting better over time
 
@@ -1192,7 +1192,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, delivered_run_id, created_at, applied_at)`
-- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
+- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
 - `projects(name PK, about, folder, columns_json, bots_json, main, created_at)` (at most one has `main`; `folder` is a name in `local.toml`; `columns_json` is empty for the five)
 - `watched_refs(folder, ref, sha)`: what forged saw last of each folder's branches
 - `cards(number, project, column_key, column_id, title, description, priority, labels_json, assignee_actor_id, workflow_id, blocked_by_json, incident_id, version, created_by, created_at, updated_at)`

@@ -28,6 +28,7 @@ const AS_BEFORE: &str = "
     ALTER TABLE messages DROP COLUMN news;
     ALTER TABLE messages DROP COLUMN limit_resets_at;
     ALTER TABLE messages DROP COLUMN limit_reset_said;
+    ALTER TABLE memories DROP COLUMN project;
     ALTER TABLE runs DROP COLUMN limit_over_at;
     ALTER TABLE watched_refs RENAME COLUMN folder TO project;
     ALTER TABLE file_changes DROP COLUMN shown;
