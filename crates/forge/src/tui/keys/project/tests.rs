@@ -324,6 +324,7 @@ fn working(app: &mut App, status: WorkflowStatus, you_paused: bool) {
         workflow: "feature".into(),
         status,
         you_paused,
+        standing: crate::tui::stands::workflow(status, you_paused),
     });
     app.update(Msg::Board(BoardMsg::Loaded(board)));
 }

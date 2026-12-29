@@ -14,6 +14,7 @@ use crate::tui::factory::Item;
 use crate::tui::project::tests::{cards_of, forty, forty_cards};
 use crate::tui::settings::Setting;
 use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::stands;
 use crate::tui::view::factory::tests::{noon, on};
 use crate::tui::view::tests::flat;
 use forge_proto::{CardInfo, WaitReason};
@@ -106,7 +107,7 @@ fn factory(item: &Item, size: (u16, u16), why: WaitReason) -> App {
     let mut runs = app.runs.clone();
     let run = runs.iter_mut().find(|run| run.number == 152);
     let run = run.expect("listed");
-    (run.status, run.wait_reason) = (RunStatus::Waiting, Some(why));
+    stands::now(run, RunStatus::Waiting, Some(why));
     app.update(Msg::Runs(runs));
     app.update(asks_you());
     let mut all = app.factory.limits.clone().expect("told").expect("read");

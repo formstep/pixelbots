@@ -16,24 +16,13 @@ public final class DemoLink: Link {
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation
     private let factories: [FactorySummary]
-    /// By factory and method, each answer as it is on the wire.
+    /// By factory and method, each answer as it is on the wire. The Mac's own
+    /// have no factory.
     private let answers: [String: [String: Data]]
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
     private let clock: WallClock
-
-    /// Its limits in the mockups. They aren't among a phone's methods.
-    public static let limits: @Sendable () async throws -> KnownLimits = {
-        struct File: Decodable {
-            var limits: UsageLimits
-            var settings: MacSettings
-        }
-        guard let data = file("limits"), let its = try? Wire.decode(File.self, from: data) else {
-            throw LinkError.unreadable
-        }
-        return KnownLimits(its.limits, goesOn: its.settings.goOnAfterLimit)
-    }
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
@@ -47,8 +36,10 @@ public final class DemoLink: Link {
         let list = Self.file("factories")
         factories = list.flatMap { try? Wire.decode([FactorySummary].self, from: $0) } ?? []
         let ids = factories.map(\.id)
+        let macs = Self.answers(in: Self.file("limits"))
+            .merging([Method.factoryList.rawValue: list ?? Data()]) { $1 }
         answers = Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.answers(of: $0)) })
-            .merging(["": ["factory.list": list ?? Data()]]) { ours, _ in ours }
+            .merging(["": macs]) { $1 }
         chats = Mutex(Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.chats(of: $0)) }))
     }
 
@@ -61,13 +52,9 @@ public final class DemoLink: Link {
         state.yield(.closed(.left))
     }
 
-    public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
-        _ method: ForgeWire.Method, _ params: P
-    ) async throws -> R {
+    public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
         do {
-            let asked = try Wire.decode(Asked.self, from: Wire.encode(params))
-            let answer = try answer(to: method, asked)
-            return try Wire.decode(R.self, from: answer)
+            return try answer(to: method, Wire.decode(Asked.self, from: params))
         } catch let error as LinkError {
             throw error
         } catch {
@@ -90,7 +77,7 @@ public final class DemoLink: Link {
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
-        guard method != .factoryList else { return try known("", method.rawValue) }
+        if let macs = answers[""]?[method.rawValue] { return macs }
         let id = asked.factory ?? ""
         guard let factory = factories.first(where: { $0.id == id }) else {
             throw refused("there's no factory \(id) on this Mac")
@@ -219,7 +206,10 @@ public final class DemoLink: Link {
         let posted = its(factory) { its in
             let plan = its.plan(text, in: channel, cards: cards)
             let message = its.write(text, by: "you", kind: "you", in: channel, at: now)
-            let runs = plan.runs.map { its.start($0.bot, in: channel, card: $0.card, at: now) }
+            let runs = plan.runs.map { run in
+                let card = cards.first { $0.number == run.card }
+                return its.start(run.bot, in: channel, card: card, at: now)
+            }
             return DemoPosted(message: message, runs: runs, note: plan.note)
         }
         say("message.posted", "channel:\(channel)", in: factory, seq: posted.message.seq)
@@ -260,7 +250,9 @@ public final class DemoLink: Link {
             say("message.posted", "channel:\(run.channel)", in: factory, seq: message.seq)
         }
         let seq = its(factory) { its in
-            if !its.stopped.contains(run.number) { its.end(run.number, as: "completed", at: now) }
+            if !its.stopped.contains(run.number) {
+                its.end(run.number, as: "completed", standing: "finished", at: now)
+            }
             return its.happened()
         }
         say("run.completed", "run:\(run.number)", in: factory, seq: seq)
@@ -270,7 +262,7 @@ public final class DemoLink: Link {
         let now = now
         let (run, seq) = its(factory) { its in
             its.stopped.insert(number)
-            its.end(number, as: "cancelled", at: now)
+            its.end(number, as: "cancelled", standing: "stopped", at: now)
             return (its.runs.first { $0.number == number }, its.happened())
         }
         say("run.cancelled", "run:\(number)", in: factory, seq: seq)
@@ -309,11 +301,20 @@ public final class DemoLink: Link {
             lead: file?.projects.first(where: \.main)?.answers, seq: before + 1)
     }
 
+    private static func object(in data: Data?) -> [String: Any] {
+        let read = data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return read as? [String: Any] ?? [:]
+    }
+
+    /// A file's answers, by method.
+    private static func answers(in data: Data?) -> [String: Data] {
+        object(in: data).compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }
+    }
+
     private static func answers(of factory: String) -> [String: Data] {
-        guard let data = file(factory),
-            let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [:] }
-        var answers = file.compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }
+        let data = file(factory)
+        let file = object(in: data)
+        var answers = answers(in: data)
         let boards = file[Method.boardShow.rawValue] as? [String: Any] ?? [:]
         let cards = boards["cards"] as? [[String: Any]] ?? []
         for project in file[Method.projectList.rawValue] as? [[String: Any]] ?? [] {

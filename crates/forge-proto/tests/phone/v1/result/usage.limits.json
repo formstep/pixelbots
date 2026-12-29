@@ -1,0 +1,16 @@
+{
+  "providers": [
+    {
+      "name": "Claude",
+      "read": {
+        "at_ms": 1798376400000,
+        "limits": [
+          { "name": "session", "percent": 100, "resets_at_ms": 1798380000000 },
+          { "name": "week", "percent": 47, "resets_at_ms": 1798700000000 },
+          { "name": "week, Fable", "percent": 12, "resets_at_ms": null }
+        ]
+      },
+      "unread": "Claude Code didn't answer in time"
+    }
+  ]
+}

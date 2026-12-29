@@ -1,0 +1,150 @@
+[
+  {
+    "seq": 2201,
+    "id": "0193e0c2-0001-7a10-9c3e-5b1f0a6d2e01",
+    "channel": "#80",
+    "author": "you",
+    "author_kind": "you",
+    "text": "Export the orders as CSV.",
+    "ts_ms": 1798376400000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": null
+  },
+  {
+    "seq": 2202,
+    "id": "0193e0c2-0002-7a10-9c3e-5b1f0a6d2e02",
+    "channel": "#80",
+    "author": "developer",
+    "author_kind": "bot",
+    "text": "It's in `src/csv.rs`:\n\n- one row per order\n- dates as `2026-12-27`",
+    "ts_ms": 1798376460000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": 0,
+    "visibility": "all",
+    "approval": null,
+    "news": null
+  },
+  {
+    "seq": 2203,
+    "id": "0193e0c2-0003-7a10-9c3e-5b1f0a6d2e03",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "developer asks to run `npx playwright test`",
+    "ts_ms": 1798376470000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": { "asks": { "id": 812, "what": "developer asks to run `npx playwright test`" } },
+    "news": null
+  },
+  {
+    "seq": 2204,
+    "id": "0193e0c2-0004-7a10-9c3e-5b1f0a6d2e04",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "You allowed it once",
+    "ts_ms": 1798376480000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": { "answers": { "id": 812 } },
+    "news": null
+  },
+  {
+    "seq": 2205,
+    "id": "0193e0c2-0005-7a10-9c3e-5b1f0a6d2e05",
+    "channel": "#80",
+    "author": "you",
+    "author_kind": "shell",
+    "text": "$ ls\nCargo.toml\nsrc",
+    "ts_ms": 1798376490000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "humans",
+    "approval": null,
+    "news": null
+  },
+  {
+    "seq": 2206,
+    "id": "0193e0c2-0006-7a10-9c3e-5b1f0a6d2e06",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "Your Claude limit is reached",
+    "ts_ms": 1798376500000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": null,
+    "limit_resets_at_ms": 1798380000000
+  },
+  {
+    "seq": 2207,
+    "id": "0193e0c2-0007-7a10-9c3e-5b1f0a6d2e07",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "Its work didn't come into main",
+    "ts_ms": 1798376510000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": {
+      "didnt_come_in": {
+        "onto": "main",
+        "why": {
+          "check": {
+            "command": "cargo test",
+            "ran_out_ms": null,
+            "printed": "test csv::dates ... FAILED"
+          }
+        },
+        "at_ms": 1798376510000,
+        "again": false
+      }
+    }
+  },
+  {
+    "seq": 2208,
+    "id": "0193e0c2-0008-7a10-9c3e-5b1f0a6d2e08",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "Its work is in main",
+    "ts_ms": 1798376520000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": {
+      "came_in": {
+        "onto": "main",
+        "merge": "3f6f845c1e7a2b9d0c4e5f60718293a4b5c6d7e8",
+        "checks": ["cargo test"],
+        "folder": "/Users/ada/git/shop",
+        "files": "along"
+      }
+    }
+  },
+  {
+    "seq": 2209,
+    "id": "0193e0c2-0009-7a10-9c3e-5b1f0a6d2e09",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "What the run left isn't committed",
+    "ts_ms": 1798376530000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": { "not_committed": { "why": "a hook refused the commit" } }
+  }
+]

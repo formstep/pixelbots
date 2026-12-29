@@ -42,7 +42,7 @@ mod tests {
     use crate::tui::keys::tests::run;
     use crate::tui::view::factory::tests::{local, noon};
     use crate::tui::view::tests::{app, buffer, screen};
-    use forge_proto::{RunStatus, RunSummary, WaitReason};
+    use forge_proto::{RunStatus, RunSummary, Standing, WaitReason};
     use jiff::ToSpan;
 
     const MINUTE: i64 = 60_000;
@@ -50,6 +50,7 @@ mod tests {
     fn waits(number: u64, resets: Option<i64>) -> RunSummary {
         RunSummary {
             wait_reason: Some(WaitReason::Provider),
+            standing: Standing::WaitsForClaude,
             limit_resets_at_ms: resets,
             ..run(number, "all", RunStatus::Waiting)
         }

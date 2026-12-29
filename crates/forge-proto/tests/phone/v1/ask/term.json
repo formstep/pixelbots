@@ -1,0 +1,21 @@
+{
+  "id": 817,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "term",
+    "bot": "lead",
+    "term": "Order",
+    "avoid": ["purchase"],
+    "file": "knowledge/GLOSSARY.md",
+    "reason": "both words are used for it",
+    "tainted": false,
+    "diff": [{ "kind": "added", "line": 9, "text": "| **Order** | What a customer bought at once |" }],
+    "more": 0,
+    "stale": false
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

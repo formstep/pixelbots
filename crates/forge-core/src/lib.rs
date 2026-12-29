@@ -65,6 +65,7 @@ pub mod routine;
 pub mod run;
 pub mod schedule;
 pub mod secret;
+pub mod standing;
 pub mod starter;
 pub mod template;
 pub mod text;

@@ -1,0 +1,33 @@
+{
+  "id": 806,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "edit_card",
+    "target": {
+      "kind": "edit",
+      "card": 80,
+      "project": "shop",
+      "title": "Export CSV",
+      "new_title": "Export orders",
+      "description": {
+        "new": true,
+        "empty": false,
+        "added": 1,
+        "removed": 0,
+        "diff": [{ "kind": "added", "line": 1, "text": "One row per order." }],
+        "more": 0
+      },
+      "labels": { "was": [], "now": ["api"] },
+      "priority": { "was": "normal", "now": "urgent" },
+      "assignee": { "was": { "bot": "qa" }, "now": null }
+    },
+    "reason": null,
+    "keep": { "rules": ["board.edit_card"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

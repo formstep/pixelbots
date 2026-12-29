@@ -190,6 +190,46 @@ wire_enum!(
 );
 
 wire_enum!(
+    /// How a run, a bot or a card stands, in one word (spec §17.2). forged
+    /// works it out, and a client shows its own mark, color and word for it.
+    /// Those from `WaitsForCards` on are a card's only.
+    Standing {
+        /// It hasn't begun: another run has its place.
+        Queued => "queued",
+        /// It's at work, or waits for another bot's answer.
+        Working => "working",
+        /// It goes on once you answer.
+        AsksYou => "asks_you",
+        /// Your Claude limit has reset, and it goes on once you say so.
+        CanGoOn => "can_go_on",
+        /// It goes on once your Claude limit resets.
+        WaitsForClaude => "waits_for_claude",
+        /// Claude Code was started and says nothing.
+        NotStarting => "not_starting",
+        Finished => "finished",
+        Failed => "failed",
+        /// You stopped it.
+        Stopped => "stopped",
+        /// You said no to it before it began.
+        NotStarted => "not_started",
+        /// It's held, and goes on by itself or once you let it.
+        Paused => "paused",
+        /// forged died under it, and you say whether it goes on.
+        Interrupted => "interrupted",
+        /// It starts once the cards in its `waits_for` are done.
+        WaitsForCards => "waits_for_cards",
+        /// It's where a card's bot starts, and has none.
+        NeedsABot => "needs_a_bot",
+        /// It can't start: your checkout, its `on_no_branch`, is on none.
+        OnNoBranch => "on_no_branch",
+        /// Its work comes into your branch, as its `coming` says.
+        ComingIn => "coming_in",
+        /// Its work didn't come in twice, and you say what now.
+        DidntComeIn => "didnt_come_in",
+    }
+);
+
+wire_enum!(
     /// The result of one `forge doctor` check.
     CheckStatus {
         Ok => "ok",
@@ -382,6 +422,33 @@ mod tests {
                 "refused"
             ]
         );
+    }
+
+    #[test]
+    fn how_something_stands_is_pinned() {
+        assert_eq!(
+            wire_strings(Standing::ALL),
+            [
+                "queued",
+                "working",
+                "asks_you",
+                "can_go_on",
+                "waits_for_claude",
+                "not_starting",
+                "finished",
+                "failed",
+                "stopped",
+                "not_started",
+                "paused",
+                "interrupted",
+                "waits_for_cards",
+                "needs_a_bot",
+                "on_no_branch",
+                "coming_in",
+                "didnt_come_in"
+            ]
+        );
+        refuses::<Standing>("working");
     }
 
     #[test]

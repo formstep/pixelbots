@@ -30,6 +30,7 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         channel: channel.into(),
         status,
         wait_reason: None,
+        standing: crate::tui::stands::run(status, None),
         authorization: "you_confirmed".into(),
         mode: "chat".into(),
         created_at_ms: 0,

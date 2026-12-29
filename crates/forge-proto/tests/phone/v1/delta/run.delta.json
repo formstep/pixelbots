@@ -1,0 +1,9 @@
+{
+  "factory": "acme",
+  "run": 152,
+  "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+  "reply": 1,
+  "bot": "developer",
+  "channel": "#80",
+  "text": "It's in `src/"
+}

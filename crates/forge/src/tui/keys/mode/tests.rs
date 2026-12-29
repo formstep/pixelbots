@@ -185,6 +185,7 @@ pub(crate) fn worked() -> App {
         description: String::new(),
         face: face_of(id),
         status,
+        standing: crate::tui::stands::bot(status),
         run: Some(run),
         card: None,
         notes: 0,

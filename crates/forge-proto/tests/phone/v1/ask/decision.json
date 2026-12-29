@@ -1,0 +1,20 @@
+{
+  "id": 818,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "decision",
+    "bot": "lead",
+    "name": "dates-are-iso",
+    "file": "knowledge/adr/0012-dates-are-iso.md",
+    "reason": "it was asked twice",
+    "tainted": true,
+    "diff": [{ "kind": "added", "line": 1, "text": "# Dates are ISO 8601" }],
+    "more": 0,
+    "stale": false
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

@@ -111,7 +111,7 @@ fn recent_runs<'a>(
     const MOST: usize = 200;
     let mut rows = vec![Row::blank(), Row::text(0, "earlier", t.muted)];
     rows.extend(runs.take(MOST).map(|run| {
-        let look = forge::cards::look(run.status, run.wait_reason);
+        let look = forge::glyphs::standing(run.standing);
         let number = format!("run #{} {}", run.number, run.status);
         let mut words = vec![clean(&run.bot), number];
         if run.card.is_some() {

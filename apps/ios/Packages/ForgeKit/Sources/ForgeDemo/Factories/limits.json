@@ -1,10 +1,10 @@
 {
-  "limits": { "providers": [
+  "usage.limits": { "providers": [
     { "name": "Claude", "unread": null, "read": { "at_ms": 1798108860000, "limits": [
       { "name": "session", "percent": 47, "resets_at_ms": 1798160400000 },
       { "name": "week", "percent": 49, "resets_at_ms": 1798538400000 },
       { "name": "week, Fable", "percent": 41, "resets_at_ms": 1798538400000 }
     ] } }
   ] },
-  "settings": { "go_on_after_limit": true }
+  "settings.get": { "go_on_after_limit": true }
 }

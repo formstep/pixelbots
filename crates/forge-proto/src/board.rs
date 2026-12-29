@@ -8,7 +8,7 @@ use crate::approvals::FilesChanged;
 use crate::arrivals::CardComing;
 use crate::columns::{BoardColumn, ColumnInfo};
 use crate::events::EventRecord;
-use crate::status::{CardColumn, CardPriority, RunStatus, WaitReason};
+use crate::status::{CardColumn, CardPriority, RunStatus, Standing, WaitReason};
 use serde::{Deserialize, Serialize};
 
 /// Who did something on the board, or is responsible for a card. On the
@@ -95,6 +95,11 @@ pub struct CardInfo {
     pub created_by: Actor,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    /// How it stands, if there's more to say than its column does. It's its
+    /// workflow run's or its newest run's where one of them stands so, or
+    /// else an older run's that asks you.
+    #[serde(default)]
+    pub standing: Option<Standing>,
     /// The newest run the card started, if any (spec §10.1): while it
     /// goes, the card doesn't start another; once it ends, the card stays
     /// where it is and shows how it ended.
@@ -145,6 +150,7 @@ pub struct CardWorkflowRun {
     /// Paused because you paused it, not because a step asks you.
     #[serde(default)]
     pub you_paused: bool,
+    pub standing: Standing,
 }
 
 /// A run a card started.
@@ -156,6 +162,7 @@ pub struct CardRun {
     /// Why it waits, when it does.
     #[serde(default)]
     pub wait_reason: Option<WaitReason>,
+    pub standing: Standing,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -399,8 +406,10 @@ mod tests {
         });
         let old: CardInfo = serde_json::from_value(card.clone()).expect("a card");
         assert_eq!((old.run, old.waits_for), (None, Vec::new()));
+        assert_eq!(old.standing, None);
         let mut started = card.clone();
-        started["run"] = json!({ "number": 152, "bot": "developer", "status": "running" });
+        started["run"] = json!({ "number": 152, "bot": "developer", "status": "running",
+            "standing": "working" });
         started["waits_for"] = json!([60]);
         let started: CardInfo = serde_json::from_value(started).expect("a started card");
         assert_eq!(
@@ -409,13 +418,17 @@ mod tests {
                 number: 152,
                 bot: "developer".into(),
                 status: RunStatus::Running,
-                wait_reason: None
+                wait_reason: None,
+                standing: Standing::Working,
             })
         );
         for bad in [
-            json!({ "number": 152, "bot": "developer", "status": "going" }),
-            json!({ "number": -1, "bot": "developer", "status": "running" }),
-            json!({ "number": 152, "status": "running" }),
+            json!({ "number": 152, "bot": "developer", "status": "going",
+                "standing": "working" }),
+            json!({ "number": -1, "bot": "developer", "status": "running",
+                "standing": "working" }),
+            json!({ "number": 152, "status": "running", "standing": "working" }),
+            json!({ "number": 152, "bot": "developer", "status": "running" }),
         ] {
             let mut wrong = card.clone();
             wrong["run"] = bad.clone();

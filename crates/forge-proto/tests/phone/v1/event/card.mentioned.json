@@ -1,0 +1,13 @@
+{
+  "seq": 4204,
+  "factory": "acme",
+  "ts_ms": 1798376620000,
+  "kind": "card.mentioned",
+  "subject": "card:80",
+  "data": {
+    "number": 80,
+    "channel": "shop",
+    "message": "0193e0c2-0010-7a10-9c3e-5b1f0a6d2e10",
+    "by": "you"
+  }
+}

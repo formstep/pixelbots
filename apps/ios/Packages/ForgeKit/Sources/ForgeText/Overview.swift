@@ -135,9 +135,9 @@ public enum Work: Hashable, Sendable {
     case card(Int, title: String?)
     case words(String)
 
-    public init(_ run: RunSummary, _ leader: Leader, title: (Int) -> String?) {
+    public init(_ run: RunSummary, _ leader: Leader) {
         if let card = run.card {
-            self = .card(card, title: title(card).map(inALine))
+            self = .card(card, title: run.cardTitle.map(inALine))
         } else if let routine = run.routine {
             self = .words(inALine(routine))
         } else if let asked = Self.asked(run) {

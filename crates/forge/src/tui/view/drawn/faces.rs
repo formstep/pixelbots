@@ -17,6 +17,7 @@ use crate::tui::mouse::tests::at;
 use crate::tui::places::View;
 use crate::tui::project::tests::{SMALL, SMALLEST};
 use crate::tui::projects::tests::{listed as projects, shop};
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::tests::bot;
@@ -380,6 +381,7 @@ fn works(app: &mut App) {
     let developer = bots.iter_mut().find(|bot| bot.id == "developer");
     let developer = developer.expect("developer");
     (developer.status, developer.run) = (BotStatus::Queued, Some(151));
+    developer.standing = stands::bot(developer.status);
     app.update(Msg::Bots(bots));
 }
 
@@ -428,7 +430,11 @@ fn the_big_face_moves_in_quadrants_too() {
         works(&mut app);
         assert!(moves(&mut app, characters), "{characters:?}, at work");
         let mut asks_a_bot = run(150, "shop", RunStatus::Waiting);
-        asks_a_bot.wait_reason = Some(WaitReason::Question);
+        stands::now(
+            &mut asks_a_bot,
+            RunStatus::Waiting,
+            Some(WaitReason::Question),
+        );
         app.update(Msg::Runs(vec![asks_a_bot]));
         assert!(moves(&mut app, characters), "{characters:?}, still at work");
     }

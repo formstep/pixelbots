@@ -3,6 +3,7 @@
 use crate::tui::app::{App, Msg, Part};
 use crate::tui::factory::Item;
 use crate::tui::mouse::tests::click_on;
+use crate::tui::stands;
 use crate::tui::view::factory::tests::{NARROW, WIDE, WIDEST, acme, in_order, on, says, usage};
 use crate::tui::view::tests::{beside, flat, screen};
 use forge_proto::{RunStatus, RunSummary, WaitReason};
@@ -101,8 +102,7 @@ fn a_run_that_waits_says_what_for() {
         (Some(WaitReason::Start), "Claude Code doesn't start"),
     ] {
         let app = with(152, |run| {
-            run.status = RunStatus::Waiting;
-            run.wait_reason = why;
+            stands::now(run, RunStatus::Waiting, why);
         });
         let line = line(&app, "developer");
         assert!(line.ends_with(&format!(" · {said}")), "{why:?}: {line}");
@@ -112,10 +112,11 @@ fn a_run_that_waits_says_what_for() {
     }
     for (status, said) in [
         (RunStatus::Queued, "queued"),
-        (RunStatus::Suspended, "suspended"),
+        // As a workflow run that's held (card #180).
+        (RunStatus::Suspended, "paused"),
         (RunStatus::Interrupted, "interrupted"),
     ] {
-        let app = with(152, |run| run.status = status);
+        let app = with(152, |run| stands::now(run, status, None));
         let line = line(&app, "developer");
         assert!(line.ends_with(&format!(" · {said}")), "{line}");
     }
@@ -131,8 +132,7 @@ fn a_tainted_run_says_so_whole_in_a_small_window() {
     let small = |why, width| {
         let mut app = with(152, |run| {
             run.tainted = true;
-            run.status = RunStatus::Waiting;
-            run.wait_reason = Some(why);
+            stands::now(run, RunStatus::Waiting, Some(why));
         });
         app.update(Msg::Resized { width, height: 20 });
         app.pick_item_of_factory(Item::Run(152));
@@ -213,7 +213,7 @@ fn a_run_without_a_reply_says_what_it_was_for() {
     let app = with(149, |run| run.said = None);
     let text = drawn(&app);
     says(&text, &["why is the test red?"]);
-    let app = with(149, |run| run.status = RunStatus::Cancelled);
+    let app = with(149, |run| stands::now(run, RunStatus::Cancelled, None));
     says(&drawn(&app), &["cancelled · why is the test red?"]);
 }
 

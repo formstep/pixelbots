@@ -1,0 +1,24 @@
+{
+  "seq": 4246,
+  "factory": "acme",
+  "ts_ms": 1798377030000,
+  "kind": "message.posted",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2214,
+    "id": "0193e0c2-0014-7a10-9c3e-5b1f0a6d2e14",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "trust": "factory",
+    "text": "Your Claude limit is reached",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "ts_ms": 1798377030000,
+    "visibility": "all",
+    "approval": null,
+    "tainted": false,
+    "news": null,
+    "limit_resets_at_ms": 1798380000000
+  }
+}

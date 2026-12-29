@@ -1,0 +1,30 @@
+{
+  "card": {
+    "number": 83,
+    "project": "shop",
+    "column": "in_progress",
+    "place": null,
+    "title": "Logo",
+    "description": "",
+    "priority": "normal",
+    "labels": [],
+    "assignee": { "bot": "developer" },
+    "due": null,
+    "blocked_by": [],
+    "version": 2,
+    "created_by": "you",
+    "created_at_ms": 1798370000000,
+    "updated_at_ms": 1798370500000,
+    "standing": null,
+    "run": null,
+    "waits_for": [],
+    "workflow": null,
+    "workflow_run": null,
+    "coming": null,
+    "on_no_branch": null
+  },
+  "description_by": "you",
+  "columns": ["backlog", "ready", "in_progress", "review", "done"],
+  "activity": [],
+  "works": { "checkout": { "folder": "/Users/ada/git/shop", "why": "it uses Git LFS" } }
+}

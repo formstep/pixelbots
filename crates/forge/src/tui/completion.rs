@@ -11,9 +11,8 @@
 
 use super::app::{App, Composer, Focus, Screen};
 use super::commands;
-use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{at_place, clean};
-use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary};
+use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary, Standing};
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -347,9 +346,10 @@ pub fn resumable_runs(app: &App, before: &[&str]) -> Vec<Item> {
         return Vec::new();
     }
     runs(app, |r| {
-        r.status == RunStatus::Interrupted
-            || waits_for_claude(r.status, r.wait_reason)
-            || asks_to_go_on(r.status, r.wait_reason)
+        matches!(
+            r.standing,
+            Standing::Interrupted | Standing::WaitsForClaude | Standing::CanGoOn
+        )
     })
 }
 
@@ -683,6 +683,7 @@ mod tests {
         let mut app = with_ops();
         let waits = |number, why| RunSummary {
             wait_reason: Some(why),
+            standing: crate::tui::stands::run(RunStatus::Waiting, Some(why)),
             ..run(number, "all", RunStatus::Waiting)
         };
         app.update(Msg::Runs(vec![

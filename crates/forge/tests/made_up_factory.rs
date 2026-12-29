@@ -3,8 +3,8 @@
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
 use forge_proto::{
-    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MessageInfo, ProjectInfo,
-    RoutineList, RunSummary, StepInfo, UsageSummary,
+    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MacSettings, MessageInfo,
+    ProjectInfo, RoutineList, RunSummary, StepInfo, UsageLimits, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -32,6 +32,10 @@ fn is_wire<T: Serialize + DeserializeOwned>(what: &str, value: &Value) {
 #[test]
 fn the_made_up_factory_is_in_the_wires_shape() {
     is_wire::<Vec<FactorySummary>>("factory.list", &read("factories.json"));
+    // The whole Mac's, and no factory's.
+    let mac = read("limits.json");
+    is_wire::<UsageLimits>("usage.limits", &mac["usage.limits"]);
+    is_wire::<MacSettings>("settings.get", &mac["settings.get"]);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         // The app makes each project's board out of this one.

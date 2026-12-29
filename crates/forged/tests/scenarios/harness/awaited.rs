@@ -2,7 +2,7 @@
 //! no event tells of, by looking until it's so.
 
 use super::calls::{approval, post, resolve, run_detail};
-use super::{Daemon, WAIT};
+use super::{Daemon, WAIT, phone};
 use forge::Client;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, EventRecord, GrantScope, Notification, RunDetail, notify,
@@ -55,6 +55,7 @@ pub async fn next_event(
         let n = n.expect("notification");
         if n.method == notify::EVENT {
             let e: EventRecord = serde_json::from_value(n.params).expect("an event");
+            phone::is_as_recorded(&e);
             if wanted(&e) {
                 return e;
             }

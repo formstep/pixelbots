@@ -93,7 +93,7 @@ the contrast below.
   them: the one forward button of a first-run screen, and a switch that's on (the system's switch,
   tinted `accent-fill`). It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask is never amber.**
-- **Green is "working" and "added". Red is "stopped", a warning and "removed".** What failed or
+- **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
   always stands beside a word. In a status only the mark has the color.
 - **A bot's hue belongs to its face and to its name over a message.** Never to its
@@ -375,14 +375,14 @@ diamond doesn't say that something waits.
 | Tab: Bots | A face and no icon ([Faces](#faces)) |
 | The Chat row of a project and of the Bots tab | `chats` |
 | Tab: Projects, chosen and not | `kanban-fill`, `kanban` |
-| "asks you", an ask's notice, the head of an ask that no bot asks | `tray` |
-| Working, queued | `circle-fill` |
+| "asks you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks | `tray` |
+| Working, queued, comes in | `circle-fill` |
 | Quiet | `circle` |
 | Done, "answered" | `check` |
 | Failed, refused, not sent, a read that failed | `warning-circle` |
 | Taking a picture off a message | `x` |
 | Stopped, interrupted, paused, the Stop button | `stop-fill` |
-| A warning in an ask, a limit nearly used or reached | `exclamation-mark` |
+| A warning in an ask, a limit nearly used or reached, a card that can't start | `exclamation-mark` |
 | A row that opens something | `caret-right` |
 | A menu's button | `caret-down` |
 | A fold, closed and open | `caret-right`, `caret-down` |
@@ -425,7 +425,7 @@ diamond doesn't say that something waits.
   "failed" or what went wrong, in `text`, and VoiceOver reads those words. A refusal's words
   are `text` too, not red: one soft mark, then plain words. A warning is another thing:
   `exclamation-mark` has no ring, is `bad`, and stands in a sentence that warns before
-  something happens.
+  something happens, or before "can't start", where nothing has failed yet.
 - **An icon never stands alone** where it carries meaning: a word is beside it. The exceptions
   are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
   yet", and the buttons to go back, close, share, send and add. Each has a VoiceOver label.
@@ -502,7 +502,8 @@ or a `Button` in a `LazyVStack`.
   line: "#83 Semicolons, not commas · working". The title gives way with "…", the state never does and
   stands right after it. Without work it's what the bot is for. At work outside a card it's where: "The
   factory's chat", a routine's name. With several at once it's the one that needs you first: asks you,
-  finished, failed, working, queued.
+  finished or didn't come in, can go on, Claude Code doesn't start or can't start, failed, working,
+  comes in, queued, waits for Claude, and last paused or interrupted.
 - **A project's second line** is "asks you" with its mark if something in it waits, then "3 cards
   left". With no card left it's how its instructions begin. The quiet projects are one line at the
   list's end, "4 quiet" (`.show-more.in-list`), which opens a page of them. If the last one wakes
@@ -531,8 +532,8 @@ or a `Button` in a `LazyVStack`.
   rows under it and starts at `margin`, left of their text. There's one level of label, never two.
 - **A column with no cards** isn't there. A project with no card at all has one sentence instead.
 - **Backlog and Done show five cards,** then "Show all 23", so that what's going on isn't under what isn't:
-  the backlog's first five, done's newest. A card that asks you, or is finished and waits for your word,
-  is never behind that line. In a column that acts as done, a run that completed says nothing: the column does.
+  the backlog's first five, done's newest. A card that waits for you is never behind that line: one
+  that asks you, is finished, didn't come in, can go on, or whose Claude Code doesn't start. In a column that acts as done, a run that completed says nothing: the column does.
 
 ### Status (`.status`)
 
@@ -543,15 +544,23 @@ A mark and a word, always both, in Subheadline. The pairs are the terminal's and
 |---|---|---|---|---|
 | Asks you | `tray` | `accent-fill` | asks you | `text` |
 | Finished, or its work didn't come in twice in a row: a card that waits for your word | `tray` | `accent-fill` | finished, didn't come in | `text` |
+| Can go on: the Claude limit has reset, and the run goes on once you say so on the Mac | `tray` | `accent-fill` | can go on | `text` |
 | Working | `circle-fill` | `good` | working | `muted` |
+| Comes in: a card's work comes into your branch, on your yes | `circle-fill` | `good` | comes in, comes in after #81 | `muted` |
 | Queued | `circle-fill` | `muted` | queued | `muted` |
 | Waits for Claude: a limit is reached | none | | waits for Claude | `muted` |
 | A limit from 90%, a limit at 100% | `exclamation-mark` | `bad` | nearly used, reached | `text` |
 | Done | `check` | `muted` | done | `muted` |
 | Failed | `warning-circle` | `bad-soft` | failed | `text` |
+| Claude Code was started and says nothing | `warning-circle` | `bad-soft` | Claude Code doesn't start | `text` |
+| A card in Ready can't start: your checkout is on no branch | `exclamation-mark` | `bad` | can't start | `text` |
 | Stopped, interrupted, paused, not started | `stop-fill` | `bad` | the state's word | `text` |
 | Quiet | none | | the bot's role in its place | `muted` |
 | A word the app doesn't know | none | | the word as sent | `muted` |
+
+A card without a bot and one that waits for other cards have no status: "no bot yet" and "waits for
+#83" say it. "Claude Code doesn't start" isn't "asks you", as on the Mac's board: the phone has no ask
+to open for it. No time follows "comes in" or "can't start": the one the app has is the last run's.
 
 What follows a state on the same line is joined with " · " in muted: "working · 2 min". A round or square mark is set out by the room its symbol has inside,
 so that it starts where text would. A mark's middle is the middle of the small letters beside it (half
@@ -816,7 +825,8 @@ One accent button on a screen at most, and never in an ask.
 - **A bot's page is no chat.** Its head (`.page-head.who-is`) is the face at 8 points a pixel, and beside
   it the bot's name in Title 2 over what it's for in Subheadline, muted. Under it is what it works on, by
   project: a section label for each, the one with work going on first, and in it what goes on before what
-  waits, and that before what's done. A row has no lead, as the whole page is that bot's: the card, how
+  waits, and that before what's done. What can go on, comes in or doesn't start is among what goes on;
+  a card that can't start is among what waits. A row has no lead, as the whole page is that bot's: the card, how
   it stands and since when, and at work or after a failure how the bot's last words begin
   (`.row-sub.two`), two lines. Five done cards, then "Show all 12".
 - **What isn't there:** what the bot may do, its instructions, its tokens and its old messages. Nothing on

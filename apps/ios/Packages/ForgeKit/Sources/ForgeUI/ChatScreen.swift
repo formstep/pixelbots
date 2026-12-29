@@ -426,7 +426,7 @@ struct ChatScreen: View {
         case .asks(_, _, let what): AskNotice(what: what)
         case .ended(let run):
             ForgeLine(
-                standing: run.standing,
+                standing: run.state,
                 words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
             )
             // It's the last of what stands over it.
@@ -449,7 +449,7 @@ struct ChatScreen: View {
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
                 time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
                 // Nobody knows how a run stands that isn't listed yet.
-                isWriting: run(of: reply).map { $0.standing == .working } ?? true)
+                isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }
@@ -467,7 +467,7 @@ struct ChatScreen: View {
             .buttonStyle(.plain)
         } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
             ForgeLine(
-                standing: run.standing,
+                standing: run.state,
                 words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
             )
             .padding(.top, Space.m)
@@ -518,7 +518,7 @@ struct ChatScreen: View {
         _ run: RunSummary, isNamed: Bool, isSaid: Bool, _ seen: Seen
     ) -> some View {
         LiveLine(
-            standing: isSaid ? nil : run.standing,
+            standing: isSaid ? nil : run.state,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
             bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
             canStop: store.isConnected
@@ -546,11 +546,7 @@ struct ChatScreen: View {
 
     /// Whether its bot is done with it, and it's yours to look at.
     private var state: Writing.Card {
-        guard let card = card?.card else { return .open }
-        if case .done(let done)? = asksIfDone?.ask { return done.didntComeIn ? .missed : .finished }
-        let runs = card.run.map { [.known(.queued), .known(.running), .known(.waiting)].contains($0.status) }
-        let isPast = [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
-        return runs != true && isPast ? .finished : .open
+        card?.card.writing(isAsked: asksIfDone != nil) ?? .open
     }
 
     private var hint: Hint? {

@@ -120,21 +120,27 @@ import Testing
         #expect(try await page("developer", demo.session, moving).ways == 1, "nobody knows now")
     }
 
-    /// While its page is open.
+    /// While its page is open. It's how the run stands that says so, whatever
+    /// its status: one that waits for another bot's answer works.
     @Test func aFaceBeginsAndStopsWithTheWork() async throws {
         let link = StagedLink()
         let demo = try await Demo(link: link)
         let shown = try await page("lead", demo.session, moving)
         #expect(shown.ways == 1)
-        for (status, count) in [("running", looks), ("waiting", 1), ("running", looks), ("completed", 1)] {
+        for (status, standing, count) in [
+            ("running", "working", looks), ("waiting", "asks_you", 1), ("waiting", "working", looks),
+            ("running", "queued", 1),
+        ] {
             link.answer(.runList, """
-                [{"id": "r", "number": 900, "bot": "lead", "status": "\(status)", "channel": "all",
+                [{"id": "r", "number": 900, "bot": "lead", "status": "\(status)",
+                  "standing": "\(standing)", "channel": "all",
                   "created_at_ms": 1798109000000, "updated_at_ms": 1798109000000}]
                 """)
             demo.store.retry([.runs])
             await demo.session.settled()
             try await shown.stage.settle()
-            #expect(try await shown.stage.ways(in: [shown.face], wanted: [count]) == [count], "\(status)")
+            let ways = try await shown.stage.ways(in: [shown.face], wanted: [count])
+            #expect(ways == [count], "\(status), \(standing)")
         }
     }
 

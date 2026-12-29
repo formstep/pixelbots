@@ -9,13 +9,15 @@ private let hour = 3_600_000
 
 private func run(
     _ number: Int, _ status: RunStatus, ago: Int = hour, bot: String = "developer",
-    channel: String = "all", card: Int? = nil, routine: String? = nil, asked: String? = nil,
-    error: String? = nil, said: String? = nil
+    channel: String = "all", card: Int? = nil, title: String? = nil, routine: String? = nil,
+    asked: String? = nil, error: String? = nil, said: String? = nil
 ) -> RunSummary {
     let at = thursday.ms - ago
+    // Where a run is listed goes by its status, not by its standing.
     return RunSummary(
-        number: number, bot: bot, channel: channel, status: .known(status), createdAtMs: at,
-        updatedAtMs: at, error: error, card: card, routine: routine, asked: asked, said: said)
+        number: number, bot: bot, channel: channel, status: .known(status),
+        standing: .other("x"), createdAtMs: at, updatedAtMs: at, error: error, card: card,
+        cardTitle: title, routine: routine, asked: asked, said: said)
 }
 
 private func routine(_ name: String, _ on: RoutineSwitch, due: Int? = nil) -> RoutineInfo {
@@ -156,9 +158,9 @@ func aRunIsListedOnceByHowItStands(status: RunStatus, kind: Overview.Kind) {
 }
 
 @Test func whatARunIsFor() {
-    let titles = { (number: Int) in number == 62 ? "Export\u{202E} button" : nil }
-    let work = { (run: RunSummary) in Work(run, .nobody, title: titles) }
-    #expect(work(run(1, .running, card: 62)) == .card(62, title: "Export⟨U+202E⟩ button"))
+    let work = { (run: RunSummary) in Work(run, .nobody) }
+    let titled = run(1, .running, card: 62, title: "Export\u{202E} button")
+    #expect(work(titled) == .card(62, title: "Export⟨U+202E⟩ button"))
     #expect(work(run(1, .running, card: 9)) == .card(9, title: nil))
     #expect(work(run(1, .running, routine: "scan", asked: "x")) == .words("scan"))
     let asked = run(1, .running, asked: " @developer  fix\tit\nand more")

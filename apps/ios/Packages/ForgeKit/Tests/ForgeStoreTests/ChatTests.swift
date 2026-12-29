@@ -102,8 +102,8 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
             let chat = ChatStore(.lead)
             _ = chat.take(piece("One "))
             var run = RunSummary(
-                number: 9, bot: "lead", channel: "all", status: .known(status), createdAtMs: 0,
-                updatedAtMs: 0)
+                number: 9, bot: "lead", channel: "all", status: .known(status),
+                standing: .other("x"), createdAtMs: 0, updatedAtMs: 0)
             run.id = "r"
             chat.forget([run])
             #expect(chat.replies.count == 1, "not until the chat was read again")

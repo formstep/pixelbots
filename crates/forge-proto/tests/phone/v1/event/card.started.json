@@ -1,0 +1,8 @@
+{
+  "seq": 4198,
+  "factory": "acme",
+  "ts_ms": 1798376560000,
+  "kind": "card.started",
+  "subject": "card:80",
+  "data": { "number": 80, "run": 152, "bot": "developer", "by": "forge" }
+}

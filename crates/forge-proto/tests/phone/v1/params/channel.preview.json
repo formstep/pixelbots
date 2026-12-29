@@ -1,0 +1,5 @@
+{
+  "factory": "acme",
+  "channel": "shop",
+  "text": "@developer export the orders as CSV"
+}

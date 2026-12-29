@@ -1,0 +1,20 @@
+{
+  "seq": 4227,
+  "factory": "acme",
+  "ts_ms": 1798376840000,
+  "kind": "run.tainted",
+  "subject": "run:153",
+  "data": {
+    "run": 153,
+    "id": "0193e0c2-1153-7a10-9c3e-5b1f0a6d2e53",
+    "bot": "qa",
+    "channel": "@qa",
+    "status": "waiting",
+    "wait_reason": "question",
+    "authorization": "standing_policy",
+    "error": null,
+    "card": null,
+    "routine": "nightly",
+    "source": "the page example.com/orders"
+  }
+}

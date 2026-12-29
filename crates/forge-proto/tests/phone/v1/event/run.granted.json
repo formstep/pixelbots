@@ -1,0 +1,11 @@
+{
+  "seq": 4223,
+  "factory": "acme",
+  "ts_ms": 1798376800000,
+  "kind": "run.granted",
+  "subject": "run:152",
+  "data": {
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "grant": "{\"kind\":\"command\",\"rule\":\"npx playwright test\",\"mode\":\"always\"}"
+  }
+}

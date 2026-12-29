@@ -31,11 +31,12 @@ struct DemoRun: Codable, Sendable {
     var bot: String
     var channel: String
     var status: String
-    var waitReason: String?
+    var standing: String
     var createdAtMs: Int
     var updatedAtMs: Int
     var error: String?
     var card: Int?
+    var cardTitle: String?
     var routine: String?
     var asked: String?
     var said: String?
@@ -218,20 +219,19 @@ struct DemoChats: Sendable {
         return seq
     }
 
-    mutating func start(_ bot: String, in channel: String, card: Int?, at ms: Int) -> DemoRun {
+    mutating func start(_ bot: String, in channel: String, card: CardInfo?, at ms: Int) -> DemoRun {
         let number = (runs.map(\.number).max() ?? 0) + 1
         let run = DemoRun(
             number: number, id: "demo-run-\(number)", bot: bot, channel: channel, status: "running",
-            createdAtMs: ms, updatedAtMs: ms, card: card)
+            standing: "working", createdAtMs: ms, updatedAtMs: ms, card: card?.number,
+            cardTitle: card?.title)
         runs.insert(run, at: 0)
         return run
     }
 
-    mutating func end(_ run: Int, as status: String, at ms: Int) {
+    mutating func end(_ run: Int, as status: String, standing: String, at ms: Int) {
         guard let at = runs.firstIndex(where: { $0.number == run }) else { return }
-        runs[at].status = status
-        runs[at].waitReason = nil
-        runs[at].updatedAtMs = ms
+        (runs[at].status, runs[at].standing, runs[at].updatedAtMs) = (status, standing, ms)
     }
 
     /// What `text` would start, as forged plans it.

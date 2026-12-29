@@ -15,10 +15,12 @@ use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
+use crate::tui::stands;
 use crate::tui::view::tests::{beside, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, Standing,
+    StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -84,6 +86,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         description: String::new(),
         face: crate::tui::view::tests::face_of(id),
         status,
+        standing: stands::bot(status),
         run: None,
         card: None,
         notes: 0,
@@ -119,7 +122,7 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
     app.update(Msg::Runs(runs));
     let its = |card| CardInfo {
         project: PROJECT.into(),
-        ..card
+        ..stands::card(card)
     };
     let cards: Vec<_> = cards.into_iter().map(its).collect();
     let opens = cards[0].clone();
@@ -167,6 +170,7 @@ pub(crate) fn change(app: &mut App, how: impl FnOnce(&mut CardInfo)) {
     let card = card.expect("the open card");
     how(card);
     card.version += 1;
+    *card = stands::card(card.clone());
     let changed = card.clone();
     on_the_board(app, cards);
     let activity = app.board.detail.as_ref().map(|d| d.activity.clone());
@@ -247,6 +251,7 @@ pub(crate) fn at_work() -> App {
         bot: "developer".into(),
         status: RunStatus::Running,
         wait_reason: None,
+        standing: Standing::Working,
     });
     let second = "The separator is an argument of the writer, so that's one line. The quotes are \
                   the real work: an address has commas in it.";
@@ -340,6 +345,7 @@ pub(crate) fn ended_twice() -> App {
         bot: "developer".into(),
         status: RunStatus::Completed,
         wait_reason: None,
+        standing: Standing::Finished,
     });
     let first = [
         "I'll read how the other endpoints page through orders.",

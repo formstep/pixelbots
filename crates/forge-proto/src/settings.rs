@@ -17,8 +17,8 @@ pub struct MacSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::method;
-    use crate::testing::{on_the_wire, refused, what_a_phone_may_call};
+    use crate::testing::{on_the_wire, refused};
+    use crate::{method, phone};
     use serde_json::json;
 
     #[test]
@@ -34,13 +34,8 @@ mod tests {
         refused::<MacSettings>(json!({ "go_on_after_limit": true, "for": "developer" }));
     }
 
-    /// A paired phone is refused what the relay's spec doesn't list (§5.4).
     #[test]
-    fn a_paired_phone_may_not_read_or_switch_this_macs_settings() {
-        let listed = what_a_phone_may_call();
-        assert!(listed.contains(&method::RUN_CANCEL), "{listed:?}");
-        for not in [method::SETTINGS_GET, method::SETTINGS_SET] {
-            assert!(!listed.contains(&not), "{listed:?}");
-        }
+    fn a_paired_phone_may_not_switch_this_macs_settings() {
+        assert_eq!(phone::access(method::SETTINGS_SET), None);
     }
 }

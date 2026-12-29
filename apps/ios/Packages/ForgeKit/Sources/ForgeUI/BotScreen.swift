@@ -135,9 +135,14 @@ extension CardInfo {
     /// Where it comes among a bot's cards that aren't done.
     fileprivate var turn: Int {
         switch standing {
-        case .working, .asksYou, .queued, .waitsForClaude: 0
-        case .some: 1
-        case nil: column == .known(.backlog) ? 3 : 2
+        case .known(.working), .known(.asksYou), .known(.canGoOn), .known(.queued),
+            .known(.waitsForClaude), .known(.notStarting), .known(.comingIn):
+            0
+        case .known(.finished), .known(.didntComeIn), .known(.failed), .known(.stopped),
+            .known(.notStarted), .known(.paused), .known(.interrupted), .other:
+            1
+        case .known(.onNoBranch): 2
+        case nil, .known(.waitsForCards), .known(.needsABot): column == .known(.backlog) ? 3 : 2
         }
     }
 }
@@ -165,12 +170,15 @@ extension Seen {
         var words: String?
         if card.isDone {
             line = SecondLine(.status(.done), .words(moment.when(card.updatedAtMs)))
-        } else if let standing = standing(of: card) {
-            let since = run.flatMap { run in
+        } else if let state = card.state {
+            // The time there is one of is the last run's: a card that comes
+            // in or can't start is past that.
+            let isRuns = ![.known(.comingIn), .known(.onNoBranch)].contains(card.standing)
+            let since = (isRuns ? run : nil).flatMap { run in
                 run.isActive ? lasted(since: run.createdAtMs) : moment.when(run.updatedAtMs)
             }
-            line = SecondLine(.status(standing), since.map(SecondLine.Part.words))
-            if [.working, .failed].contains(standing) {
+            line = SecondLine(.status(state), since.map(SecondLine.Part.words))
+            if [.known(.working), .known(.failed)].contains(card.standing) {
                 words = run?.said.map(flowing)
             }
         } else {

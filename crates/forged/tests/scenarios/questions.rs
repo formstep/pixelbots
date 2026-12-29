@@ -15,7 +15,8 @@ use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, RunStatus};
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, BotInfo, BotStatus, FactoryParams, GrantScope, RunParams, RunSummary, method,
+    ApprovalKind, BotInfo, BotStatus, FactoryParams, GrantScope, RunParams, RunSummary, Standing,
+    method,
 };
 use serde_json::json;
 
@@ -350,10 +351,14 @@ async fn a_stopped_answer_is_said_and_a_stopped_asker_stops_its_questions() {
         .call(method::BOT_LIST, FactoryParams { factory: None })
         .await
         .expect("bot.list");
-    let status = |id: &str| bots.iter().find(|b| b.id == id).expect("the bot").status;
+    let bot = |id: &str| bots.iter().find(|b| b.id == id).expect("the bot");
+    let status = |id: &str| (bot(id).status, bot(id).standing);
     assert_eq!(
         (status("developer"), status("qa")),
-        (BotStatus::Running, BotStatus::Waiting)
+        (
+            (BotStatus::Running, Some(Standing::Working)),
+            (BotStatus::Waiting, Some(Standing::AsksYou))
+        )
     );
     cancel(&client, 2).await;
     event(&mut notes, "run.completed", "run:1").await;

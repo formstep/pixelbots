@@ -68,8 +68,8 @@ import Testing
         #expect([ChatRow]().opening == 0)
         // How a run goes changes: what's kept to isn't that.
         var run = RunSummary(
-            number: 1, bot: "qa", channel: "all", status: .known(.running), createdAtMs: 0,
-            updatedAtMs: 0)
+            number: 1, bot: "qa", channel: "all", status: .known(.running),
+            standing: .known(.working), createdAtMs: 0, updatedAtMs: 0)
         run.id = "r"
         let going = short + Array(repeating: ChatRow(line: .live(run, isNamed: false)), count: 60)
         #expect(going.opening == short.count - 1)

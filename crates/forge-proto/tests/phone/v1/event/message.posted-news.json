@@ -1,0 +1,32 @@
+{
+  "seq": 4245,
+  "factory": "acme",
+  "ts_ms": 1798377020000,
+  "kind": "message.posted",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2213,
+    "id": "0193e0c2-0013-7a10-9c3e-5b1f0a6d2e13",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "trust": "factory",
+    "text": "Its work is in main",
+    "run_id": null,
+    "reply": null,
+    "ts_ms": 1798377020000,
+    "visibility": "all",
+    "approval": null,
+    "tainted": false,
+    "news": {
+      "came_in": {
+        "onto": "main",
+        "merge": "3f6f845c1e7a2b9d0c4e5f60718293a4b5c6d7e8",
+        "checks": ["cargo test"],
+        "folder": "/Users/ada/git/shop",
+        "files": "along"
+      }
+    },
+    "limit_resets_at_ms": null
+  }
+}

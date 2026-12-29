@@ -9,10 +9,6 @@ struct ActivityScreen: View {
     let store: FactoryStore
     let tab: Tabs
 
-    private var needs: Set<Need> {
-        store.boardsOfRuns.union(Need.ofActivity).union([.bots, .projects, .boards])
-    }
-
     /// Whether each of what the groups are made of is there, or won't come:
     /// a group that came later would push the others down.
     private var isRead: Bool {
@@ -29,7 +25,8 @@ struct ActivityScreen: View {
 
     var body: some View {
         Page(
-            session, store, tab, needs: needs, writer: Writer(store, from: "from factory"),
+            session, store, tab, needs: Need.ofActivity.union([.bots, .projects]),
+            writer: Writer(store, from: "from factory"),
             problems: problems, isRead: isRead
         ) { _ in
         } content: { seen in

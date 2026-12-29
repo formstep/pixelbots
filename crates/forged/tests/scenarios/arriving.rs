@@ -17,7 +17,7 @@ use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, Ask, CameIn, CardColumn, CardDetail, CardNews, ComesIn, ComingNow,
-    DidntComeIn, DoneAsk, FolderInfo, GrantScope, Notification, YourFiles, method,
+    DidntComeIn, DoneAsk, FolderInfo, GrantScope, Notification, Standing, YourFiles, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -474,6 +474,7 @@ async fn every_board_says_what_becomes_of_your_files() {
     for project in [json!({}), json!({ "project": "all" })] {
         let shown = call(&shop.client, method::BOARD_SHOW, project.clone()).await;
         let shown: forge_proto::BoardInfo = shown;
+        assert_eq!(shown.cards[0].standing, Some(Standing::ComingIn));
         let coming = shown.cards[0].coming.as_ref().expect("it comes in");
         let stays = YourFiles::OnBranch("fix-login".into());
         assert_eq!(coming.files, stays, "{project}");

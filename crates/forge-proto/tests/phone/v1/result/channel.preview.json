@@ -1,0 +1,14 @@
+{
+  "mentioned": true,
+  "channel": "#80",
+  "runs": [
+    {
+      "bot": "developer",
+      "model": "sonnet",
+      "card": 80,
+      "project": "shop"
+    }
+  ],
+  "note": "It waits for run #152, which works on the card",
+  "unknown_mentions": ["devloper"]
+}

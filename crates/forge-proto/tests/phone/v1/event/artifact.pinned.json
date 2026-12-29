@@ -1,0 +1,8 @@
+{
+  "seq": 4194,
+  "factory": "acme",
+  "ts_ms": 1798376520000,
+  "kind": "artifact.pinned",
+  "subject": "artifact:14",
+  "data": { "id": 14, "pinned": true }
+}

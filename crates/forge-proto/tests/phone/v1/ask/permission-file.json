@@ -1,0 +1,33 @@
+{
+  "id": 802,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "write_file",
+    "target": {
+      "kind": "file",
+      "op": "write",
+      "path": "src/csv.rs",
+      "write": {
+        "new": false,
+        "empty": false,
+        "added": 1,
+        "removed": 1,
+        "diff": [
+          { "kind": "gap", "line": 12, "text": "" },
+          { "kind": "kept", "line": 13, "text": "fn date(day: Date) -> String {" },
+          { "kind": "removed", "line": 14, "text": "    day.to_string()" },
+          { "kind": "added", "line": 14, "text": "    day.iso()" }
+        ],
+        "more": 0
+      }
+    },
+    "reason": null,
+    "keep": { "only_once": "a rule can't name this file" }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

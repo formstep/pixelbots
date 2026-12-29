@@ -212,9 +212,11 @@ impl Board {
 
     /// An event, if it changes what the board shows: a card's, a run's,
     /// which may be a card's run, or a workflow run's, which may be a
-    /// card's work. A new version of the factory may change its workflows
-    /// and its boards' columns, and a routine switched on or off what
-    /// a card that comes into one starts.
+    /// card's work. An ask, too: whether a card's work came in stands in the
+    /// ask whether it's done, and a new one takes its place without a word of
+    /// the card's. A new version of the factory may change its workflows and
+    /// its boards' columns, and a routine switched on or off what a card that
+    /// comes into one starts.
     pub fn heard(&mut self, e: &EventRecord) -> Vec<BoardCall> {
         if !self.visited {
             return Vec::new();
@@ -224,7 +226,14 @@ impl Board {
             calls.push(BoardCall::Workflows);
             return calls;
         }
-        let shown = ["card.", "run.", "workflow.", "project.", "routine."];
+        let shown = [
+            "card.",
+            "run.",
+            "approval.",
+            "workflow.",
+            "project.",
+            "routine.",
+        ];
         if !shown.iter().any(|k| e.kind.starts_with(k)) {
             return Vec::new();
         }
@@ -486,6 +495,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{App, Msg};
     use crate::tui::messages::Page;
+    use crate::tui::stands;
     use forge_proto::{Actor, CardPriority, CardRun, RunStatus};
 
     /// Where the five stand on a board that doesn't name its own.
@@ -510,6 +520,7 @@ pub(crate) mod tests {
             number,
             project: "shop".into(),
             column,
+            standing: None,
             place: None,
             title: title.into(),
             description: String::new(),
@@ -537,8 +548,9 @@ pub(crate) mod tests {
             bot: "developer".into(),
             status,
             wait_reason: None,
+            standing: stands::run(status, None),
         });
-        card
+        stands::card(card)
     }
 
     /// What's written on card `number` came: by whom, of what kind, and
@@ -553,7 +565,8 @@ pub(crate) mod tests {
     }
 
     /// forged sends the board `info`, and which cards each project has.
-    pub fn arrives(app: &mut App, info: BoardInfo) {
+    pub fn arrives(app: &mut App, mut info: BoardInfo) {
+        info.cards = stands::cards(info.cards);
         let mut boards: Vec<BoardSummary> = Vec::new();
         for card in &info.cards {
             match boards.iter_mut().find(|b| b.project == card.project) {
@@ -598,7 +611,7 @@ pub(crate) mod tests {
             cards: vec![
                 yours,
                 nobodys,
-                waiting,
+                stands::card(waiting),
                 running(
                     card(
                         61,
@@ -694,7 +707,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_board_reloads_on_card_run_and_workflow_events_once_visited() {
+    fn the_board_reloads_on_card_run_ask_and_workflow_events_once_visited() {
         let event = |kind: &str| EventRecord {
             seq: 1,
             factory: "acme".into(),
@@ -719,6 +732,9 @@ pub(crate) mod tests {
             "a card's work held"
         );
         assert_eq!(b.heard(&event("workflow.completed")), both);
+        for asked in ["approval.superseded", "approval.requested"] {
+            assert_eq!(b.heard(&event(asked)), both, "its work may come in now");
+        }
         assert_eq!(
             b.heard(&event("project.changed")),
             both,

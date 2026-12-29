@@ -9,7 +9,7 @@ use crate::workflows::{get, tried, until, workflow};
 use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
-use forge_proto::{AttemptStatus, CardColumn, CardInfo, WorkflowStatus, code, method};
+use forge_proto::{AttemptStatus, CardColumn, CardInfo, Standing, WorkflowStatus, code, method};
 use serde_json::json;
 
 /// A workflow for cards: developer builds it on a branch.
@@ -354,8 +354,14 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
         call(&client, method::CARD_EDIT, to).await
     };
     let held = async |number: u64| {
-        let run = show(&client, number).await.workflow_run.expect("its run");
-        (run.status, run.you_paused)
+        let card = show(&client, number).await;
+        let run = card.workflow_run.expect("its run");
+        assert_eq!(
+            card.standing,
+            Some(run.standing),
+            "the card stands as it does"
+        );
+        (run.status, run.standing)
     };
 
     let asks = card(&client, "Open the pull request").await;
@@ -364,7 +370,7 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
     until(&client, 1, WorkflowStatus::Paused).await;
     assert_eq!(
         held(asks.number).await,
-        (forge_proto::WorkflowStatus::Paused, false),
+        (forge_proto::WorkflowStatus::Paused, Standing::AsksYou),
         "its step paused it"
     );
 
@@ -376,13 +382,15 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
         call(&client, method::WORKFLOW_PAUSE, json!({ "number": 2 })).await;
     assert_eq!(
         held(yours.number).await,
-        (forge_proto::WorkflowStatus::Paused, true)
+        (forge_proto::WorkflowStatus::Paused, Standing::Paused)
     );
     let _: forge_proto::WorkflowRunInfo =
         call(&client, method::WORKFLOW_RESUME, json!({ "number": 2 })).await;
+    let run = show(&client, yours.number).await.workflow_run;
+    let run = run.expect("its run");
     assert_eq!(
-        held(yours.number).await,
-        (forge_proto::WorkflowStatus::Running, false)
+        (run.status, run.standing),
+        (forge_proto::WorkflowStatus::Running, Standing::Working)
     );
     crate::harness::resolve(&client, asked, forge_proto::GrantScope::Once, None)
         .await

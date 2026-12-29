@@ -23,9 +23,8 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge::runs::{asks_to_go_on, waits_for_claude};
 use forge::text::{card_of, clean, place};
-use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, RunStatus};
+use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, Standing};
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -540,21 +539,21 @@ fn runs(app: &App) -> Vec<Hint> {
         keys.push(Hint::new("pgup/pgdn", "steps"));
     }
     keys.push(hint::to_prompt(app));
-    match app.selected_run().map(|run| (run.status, run.wait_reason)) {
-        Some((RunStatus::Interrupted, _)) => {
+    match app.selected_run().map(|run| (run.standing, run.status)) {
+        Some((Standing::Interrupted, _)) => {
             keys.extend(fixed(&[("r", "resume"), ("d", "discard")]));
         }
         // Both outlast the keys that only move, beside a footer that says
         // you're at the limit.
-        Some((status, wait)) if waits_for_claude(status, wait) => {
+        Some((Standing::WaitsForClaude, _)) => {
             let both = fixed(&[("r", "go on now"), ("^c", "stop")]).into_iter();
             keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
         }
-        Some((status, wait)) if asks_to_go_on(status, wait) => {
+        Some((Standing::CanGoOn, _)) => {
             let both = fixed(&[("r", "go on"), ("^c", "stop")]).into_iter();
             keys.extend(both.map(|hint| hint.going(Goes::NextToLast)));
         }
-        Some((status, _)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
+        Some((_, status)) if status.is_active() => keys.push(Hint::new("^c", "stop")),
         _ => {}
     }
     keys.push(Hint::new("esc", app.factory.back.name()));
@@ -763,6 +762,7 @@ mod tests {
         ] {
             app.update(Msg::Runs(vec![RunSummary {
                 wait_reason,
+                standing: crate::tui::stands::run(status, wait_reason),
                 ..run(1, "all", status)
             }]));
             let all = format!("↑/↓ run · tab ask · {keys}esc activity");
