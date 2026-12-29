@@ -73,11 +73,16 @@ async fn context(input: Input, filler: &str) -> (RunSummary, String) {
                     )?;
                 }
                 Input::RunError => {
+                    let before = forge_store::events::last_seq(tx.conn())?;
                     tx.conn().execute(
-                        "UPDATE runs SET error = ?1 WHERE id = ?2",
-                        (&text, &run.id),
+                        "UPDATE runs SET error = ?1, tainted = 1, taint_sources = ?2 WHERE id = ?3",
+                        (&text, json!(["synthetic error source"]).to_string(), &run.id),
                     )?;
-                    stored_runs::taint(tx, &run.id, "synthetic error source")?;
+                    assert_eq!(
+                        forge_store::events::last_seq(tx.conn())?,
+                        before,
+                        "seeding a stopped fixture must not emit its raw error as a live event"
+                    );
                 }
                 Input::WorkflowError => {
                     let number = workflow_runs::number(tx)?;
