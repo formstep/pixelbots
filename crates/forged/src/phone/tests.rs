@@ -7,7 +7,7 @@
 use super::link;
 use super::paired::{Name, NewPhone, Paired};
 use super::serving::Within;
-use super::state::Shared;
+use super::state::{Shared, Start};
 use crate::daemon::{Daemon, DaemonConfig};
 use crate::platform::notify::{Notice, Notices};
 use crate::platform::secrets::Store;
@@ -31,6 +31,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
@@ -297,6 +298,11 @@ async fn a_phone_is_paired_once_its_digits_were_compared_and_its_back() {
     assert_eq!(mac.numbers(), [(1, false)]);
     assert!(!yes.is_finished(), "it isn't paired before it's back");
     mac.noticed.try_recv().unwrap_err();
+    let said = "you said yes already; the phone has 30 seconds to come back";
+    for second in [true, false] {
+        let answer = mac.daemon.phones.confirm(&started.id, second).await;
+        assert_eq!(why(answer), said);
+    }
 
     let connected = phone.connect().await.unwrap();
     assert_eq!(yes.await.unwrap(), Ok(Some(1)));
@@ -481,20 +487,44 @@ async fn what_isnt_a_relay_gets_no_pass() {
 
 #[tokio::test]
 async fn a_ninth_phone_and_another_relay_are_refused_before_anything_is_sent() {
-    let elsewhere = "relay.example";
-    let mac = Mac::with(|home| with_phones(home, elsewhere, 8)).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap().to_string();
+    let mac = Mac::with(|home| with_phones(home, &at, 8)).await;
+    // Off, or forged connects for the phones that are paired.
+    mac.keeping.abort();
     let full = mac.daemon.phones.start(None, None).await;
     assert_eq!(why(full), "8 phones are paired; remove one first");
 
-    let mac = Mac::with(|home| with_phones(home, elsewhere, 1)).await;
-    let other = mac.start().await.err().unwrap().message;
-    assert_eq!(
-        other,
-        "the paired phones use another relay; remove them first"
-    );
+    let theirs = "relay.example";
+    let mac = Mac::with(|home| with_phones(home, theirs, 1)).await;
+    mac.keeping.abort();
+    let pass = PASS.0.to_string();
+    let other = mac.daemon.phones.start(Some(&at), Some(&pass)).await;
+    assert_eq!(why(other), OTHER_RELAY);
+    let asked = timeout(Duration::from_millis(50), listener.accept()).await;
+    assert!(asked.is_err(), "nobody was asked anything");
+}
+
+const OTHER_RELAY: &str = "the paired phones use another relay; remove them first";
+
+/// A phone may be paired while the relay for the next one is asked whether
+/// it's one.
+#[tokio::test]
+async fn a_pairing_that_starts_late_leaves_the_paired_phones_their_pass() {
+    let theirs = "127.0.0.1:9";
+    let mac = Mac::with(|home| with_phones(home, theirs, 1)).await;
+    let (done, begun) = oneshot::channel();
+    let start = Start {
+        relay: mac.relay.named(),
+        typed: Some(PASS),
+        done,
+    };
+    mac.shared().with(|state, _| state.ask_for(start)).await;
+    let refused = timeout(SOON, begun).await.unwrap().unwrap();
+    assert_eq!(refused.err().unwrap().to_string(), OTHER_RELAY);
     let store = Store::files(mac.home.path());
-    let its = super::pass::read(&store, &elsewhere.parse().unwrap());
-    assert_eq!(its.unwrap(), Some(PASS), "and theirs is still kept");
+    let kept = super::pass::read(&store, &theirs.parse().unwrap());
+    assert_eq!(kept.unwrap(), Some(PASS));
 }
 
 /// It serves no phone then, and does everything else.
@@ -635,8 +665,8 @@ async fn an_answer_names_the_open_pairing_or_does_nothing() {
 async fn a_yes_before_a_phone_asks_does_nothing() {
     let mac = Mac::new().await;
     let started = mac.start().await.unwrap();
-    let early = mac.daemon.phones.confirm(&started.id, true).await;
-    assert_eq!(why(early), "no phone asks to be paired yet");
+    let early = timeout(SOON, mac.yes(&started.id)).await.unwrap();
+    assert_eq!(why(early.unwrap()), "no phone asks to be paired yet");
     ask(&started.code, "iPhone 15").await;
     mac.daemon.phones.cancel(&started.id).await.unwrap_or(());
 }
@@ -689,10 +719,11 @@ async fn a_phone_that_cant_be_removed_is_shut_out_and_tried_again() {
         refused,
         "the phone that didn't come back can't be removed yet; try again"
     );
+    // Tried again by itself, a second later.
     mac.may_write(true);
-    mac.later(1);
+    let said = timeout(SOON, yes).await.unwrap();
     assert_eq!(
-        why(yes.await.unwrap()),
+        why(said.unwrap()),
         "the phone didn't come back; start again"
     );
     assert_eq!(mac.numbers(), []);
@@ -785,10 +816,11 @@ async fn a_channel_that_says_nothing_is_closed_by_either_door() {
     mac.restart(within(SHORT, SOON)).await;
     soon(async || phone.connect().await.ok()).await;
     // Not even TLS.
-    assert_eq!(mute(phone.way()).await, Some(Why::Closed));
+    let muted = async |way| timeout(SOON, mute(way)).await.expect("it's closed");
+    assert_eq!(muted(phone.way()).await, Some(Why::Closed));
     let started = Started::of(mac.daemon.phones.start(None, None).await.unwrap());
     let pairing = pairing_way(&started.code);
-    let closed = async || Some(mute(&pairing).await).filter(|why| *why != Some(Why::Door));
+    let closed = async || Some(muted(&pairing).await).filter(|why| *why != Some(Why::Door));
     assert_eq!(soon(closed).await, Some(Why::Closed));
     // TLS and no hello.
     let key = Arc::new(MacKey::generate().unwrap());
