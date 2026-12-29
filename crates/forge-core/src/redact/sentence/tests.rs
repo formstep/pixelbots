@@ -179,6 +179,9 @@ fn a_sentence_with_more_of_a_hidden_key_isnt_told() {
         format!("It's {sk}\n**d4E5**f6G7."),
         format!("It's {sk}\nd4E5__f6G7__."),
         format!("It's Bearer {line}\n{line}."),
+        // Signs a token may have in it leave no part of it long.
+        format!("It's {sk}\na1B2c/d3E4f+g5H6i."),
+        format!("It's Bearer {line}\na1B2c.d3E4f=g5H6i."),
         format!("It's {pem} {line} and {line}."),
         // It can't be told from more of the key.
         format!("It's {sk}, gone since 81141f17."),
@@ -189,10 +192,15 @@ fn a_sentence_with_more_of_a_hidden_key_isnt_told() {
         assert_eq!(none().told(&clear, &reply), MARK, "{reply:?}");
     }
     // Only words, names and numbers follow it.
-    let words = "from Anthropic, for the DOCUMENTATION on 2026-12-29, see #228";
-    let reply = format!("Since 81141f17 it's {sk} {words}.");
-    let told = format!("Since 81141f17 it's [redacted] {words}.");
-    assert_eq!(none().told(&reply, &reply), told);
+    for words in [
+        "from Anthropic, for the DOCUMENTATION on 2026-12-29, see #228",
+        "in crates/forge-core/src/redact.rs",
+        "in docs/spec.md, and/or README.md",
+    ] {
+        let reply = format!("Since 81141f17 it's {sk} {words}.");
+        let told = format!("Since 81141f17 it's [redacted] {words}.");
+        assert_eq!(none().told(&reply, &reply), told);
+    }
 }
 
 /// A commit's hash is hidden for no other reason than a key before it: not

@@ -7,6 +7,7 @@
 
 use super::{
     MARK, MIN_LITERAL, Redactor, SHAPES, Shape, alnum, pem_spans, shape_spans, tells_of_key, token,
+    token_or_dot,
 };
 use crate::text::is_blank;
 use std::borrow::Cow;
@@ -82,7 +83,7 @@ fn more_may_follow(clear: &str) -> bool {
     };
     after
         .replace(|c| c != '_' && is_mark(c), "")
-        .split(|c| !token(c))
+        .split(|c| !token_or_dot(c))
         .any(|word| word.len() >= LONG_PART && !reads_as_words(word))
 }
 
