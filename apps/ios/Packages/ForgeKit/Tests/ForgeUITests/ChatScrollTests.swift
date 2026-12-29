@@ -67,6 +67,21 @@ struct ChatScrollTests {
         #expect(scroll.showsPrevious, "nobody moved it")
     }
 
+    /// The guessed heights go on changing while the chat opens.
+    @Test func aFingerWhileTheChatOpensIsntPulledBack() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 0, high: 3_000), startsAtTop: false)
+        #expect(scroll.position.edge == .bottom, "it isn't at the end yet")
+        scroll.moves(.interacting, in: geometry(at: 0, high: 3_000), startsAtTop: false)
+        for high in [4_000, 9_000, 6_000] as [CGFloat] {
+            scroll.stands(geometry(at: 1_000, high: high), startsAtTop: false)
+            #expect(scroll.position.edge == nil && !scroll.follows)
+        }
+        scroll.moves(.idle, in: geometry(at: 1_000, high: 6_000), startsAtTop: false)
+        scroll.stands(geometry(at: 1_000, high: 8_000), startsAtTop: false)
+        #expect(scroll.position.edge == nil && !scroll.follows)
+    }
+
     /// Nothing tells of it but the geometry.
     @Test func aScrollWithoutAPhaseBrowsesAndComesBack() {
         let scroll = ChatScroll()

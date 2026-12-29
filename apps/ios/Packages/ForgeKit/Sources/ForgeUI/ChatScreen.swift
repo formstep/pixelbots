@@ -145,7 +145,9 @@ struct ChatScreen: View {
             room.viewport = $0.height
             scroll.viewport($0)
         }
-        .defaultScrollAnchor(startsAtTop ? .top : .bottom)
+        // The end is held only for whoever follows. SwiftUI lets go of it by
+        // itself for a finger, but not for a scroll without one.
+        .defaultScrollAnchor(startsAtTop || !scroll.follows ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollPosition($scroll.position)
@@ -322,8 +324,9 @@ struct ChatScreen: View {
     /// The rows of what the card asks for, as `asksFor` tracks them.
     private var descriptionRows: [String] {
         guard let words = card?.card.description, !words.isEmpty else { return [] }
-        let count = descriptionIsYours ? 1 : cut("asks for", words).pieces.count
-        return (0..<count).map(PreviousMessage.description(piece:))
+        let reading = cut("asks for", words)
+        let pieces = descriptionIsYours ? reading.bubbles : reading.pieces
+        return pieces.indices.map(PreviousMessage.description(piece:))
     }
 
     /// The first message of a card is what it asks for.
@@ -333,10 +336,17 @@ struct ChatScreen: View {
             let reading = cut("asks for", words)
             let showAll = { whereabouts.push(.asked(card: detail.card.number)) }
             if case .you = detail.descriptionBy {
-                tracked(
-                    Bubble(reading: reading, bots: bots, wide: wide, showAll: showAll)
-                        .accessibilityFocused($focusedMessage, equals: PreviousMessage.description)
-                        .apart(), id: PreviousMessage.description)
+                let pieces = reading.bubbles
+                ForEach(pieces.indices, id: \.self) { piece in
+                    let id = PreviousMessage.description(piece: piece)
+                    tracked(
+                        Bubble(
+                            reading: reading, parts: pieces[piece], bots: bots, wide: wide,
+                            showAll: showAll
+                        )
+                        .accessibilityFocused($focusedMessage, equals: id)
+                        .apart(piece == pieces.count - 1), id: id)
+                }
             } else {
                 // The pieces of a text are its places in it: none ever moves.
                 ForEach(reading.pieces.indices, id: \.self) { piece in
@@ -389,7 +399,7 @@ struct ChatScreen: View {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 if let reading = row.reading {
                     if case .yours(let message) = row.line {
-                        yours(message, reading, seen)
+                        yours(message, row, of: reading, seen)
                     } else {
                         piece(row, of: reading, messages, seen)
                     }
@@ -428,15 +438,17 @@ struct ChatScreen: View {
         }
     }
 
+    /// Your bubble, or some of a high one.
     private func yours(
-        _ message: MessageInfo, _ reading: Reading, _ seen: Seen
+        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen
     ) -> some View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
-                reading: reading, bots: bots, time: seen.moment.when(message.tsMs), wide: wide
+                reading: reading, parts: row.parts, bots: bots,
+                time: seen.moment.when(message.tsMs), wide: wide
             ) { whereabouts.push(.message(talk, message.id)) }
-            .accessibilityFocused($focusedMessage, equals: message.id)
-            if let note = chat.notes[message.id], runs.contains(where: \.isActive) {
+            .accessibilityFocused($focusedMessage, equals: row.id)
+            if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                 ForgeLine(words: flowing(note))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.trailing)

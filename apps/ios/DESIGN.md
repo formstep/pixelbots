@@ -619,7 +619,7 @@ anchored at the bottom.
 | Part | Class | Look |
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
-| Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide |
+| Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
 | Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `text` after `warning-circle` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart |
 | A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
 | What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `warning-circle`, in `bad-soft`, hangs before its verb |

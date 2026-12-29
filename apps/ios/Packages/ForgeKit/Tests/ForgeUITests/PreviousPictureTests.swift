@@ -189,23 +189,104 @@ struct PreviousPictures {
         #expect(newest.contains { $0.label == "Message 100." })
     }
 
-    /// It's many times as high as SwiftUI guessed from the others.
-    @Test(arguments: [61, 69, 75, 83])
-    func aChatWithALongMessageOfYoursOpensAtItsLastLine(_ long: Int) async throws {
+    /// It's many times as high as SwiftUI guessed from the others, wherever it
+    /// stands.
+    @Test(arguments: [Setting.dark, .narrow], [51, 55, 61, 65, 69, 73, 77, 81, 83, 91])
+    func aChatWithALongMessageOfYoursOpensAtItsLastLine(_ setting: Setting, _ long: Int) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [long], long: [long]))
-        let heard = try await stage(demo.session).heard()
+        try await expectAtEnd(try await stage(demo.session, setting), setting, "Message 100.")
+    }
+
+    /// What a card asks for stands over all its messages.
+    @Test(arguments: [15, 21, 25, 29, 35, 43])
+    func aCardWithALongDescriptionOfYoursOpensAtItsLastLine(_ count: Int) async throws {
+        let said = (1...count).map { """
+            {"seq": \($0), "id": "m\($0)", "channel": "#83", "ts_ms": 1798109000000, "author": "developer",
+             "author_kind": "bot", "text": "Message \($0)."}
+            """ }
+        let asks = "Asked for." + String(repeating: "\\n\\nMore of a long message.", count: 600)
+        let link = StagedLink(answers: [
+            .cardShow: """
+            {"card": {"number": 83, "column": "in_progress", "title": "Semicolons, not commas",
+                      "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
+                      "description": "\(asks)",
+                      "created_at_ms": 1798100000000, "updated_at_ms": 1798109000000,
+                      "run": {"number": 151, "bot": "developer", "status": "completed"}},
+             "description_by": "you"}
+            """,
+            .channelHistory: "[\(said.joined(separator: ","))]", .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        try await expectAtEnd(
+            try await stage(demo.session, place: .card(83)), .dark, "Message \(count).")
+    }
+
+    private func expectAtEnd(_ stage: Stage, _ setting: Setting, _ label: String) async throws {
+        let heard = try await stage.heard()
         let prompt = try #require(heard.first { $0.role == "AXTextField" })
-        withKnownIssue("#162, open: the chat opens empty, as the groups of history lead SwiftUI's guess astray") {
-            let last = try #require(heard.first { $0.label == "Message 100." })
-            #expect(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
+        let last = try #require(heard.first { $0.label == label }, "\(heard.map { ($0.label, $0.frame) })")
+        #expect(last.frame.minY > setting.head && last.frame.maxY < prompt.frame.minY)
+    }
+
+    /// The rows over the newest are made as you come to them, and among them
+    /// is a message far higher than the others.
+    @Test(arguments: [true, false])
+    func whoeverScrollsUpToALongMessageOfYoursStaysThere(_ byFinger: Bool) async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [83], long: [83]))
+        let stage = try await stage(demo.session)
+        try await stage.scrollUp(by: 200, byFinger: byFinger)
+        for step in 1...3 {
+            let before = try #require(try await stage.heard().first {
+                $0.label.hasPrefix("Message ") && $0.frame.minY > 200
+            })
+            try await stage.scrollUp(by: 200, byFinger: byFinger)
+            let after = try #require(try await stage.heard().first { $0.label == before.label })
+            #expect(abs(after.frame.minY - before.frame.minY - 200) < 1, "step \(step): \(before.label)")
+        }
+        for _ in 1...3 { try await stage.scrollUp(by: 500, byFinger: byFinger) }
+        let there = try await stage.heard()
+        #expect(there.contains { $0.label == "More of a long message." && $0.frame.minY > 300 })
+        #expect(there.contains { $0.label == "To the newest message" })
+        // Nor does what's written meanwhile take you back.
+        let read = CGRect(x: 0, y: 200, width: Setting.dark.screen.width, height: 400)
+        let place = try stage.picture()
+        demo.store.take(RunDelta(
+            factory: "acme", run: 901, runId: "stream", reply: 0, bot: "lead", channel: "all",
+            text: String(repeating: "Words that make this reply longer. ", count: 45)))
+        _ = try await stage.heard()
+        #expect(try stage.picture().looksLike(place, in: read))
+    }
+
+    /// It's laid out in pieces, and looks like one bubble.
+    @Test(arguments: [Setting.dark, .narrow])
+    func aLongMessageOfYoursLooksLikeOneBubble(_ setting: Setting) async throws {
+        let demo = try await Demo(link: HistoryLink(total: 100, yours: [75], long: [75]))
+        let stage = try await stage(demo.session, setting)
+        try await stage.scrollUp(by: 300)
+        try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()
+        for step in 0..<4 {
+            let heard = try await stage.heard()
+            let words = heard.filter { $0.label == "More of a long message." && $0.frame.minY > 250 }
+            let first = try #require(words.first)
+            let down = try #require(heard.first { $0.label == "To the newest message" })
+            // Between the bubble's edge and its words, from the first of them
+            // to where the chat fades.
+            let side = CGRect(
+                x: first.frame.minX - Space.l + 1, y: first.frame.minY, width: Space.l - 2,
+                height: down.frame.minY - Space.m - Space.xxl - first.frame.minY)
+            let picture = try stage.picture()
+            #expect(picture.isOnly(.panel, in: side), "step \(step)")
+            #expect(words.allSatisfy { $0.frame.minX == first.frame.minX })
+            try picture.keep("previous-long-\(step)-\(setting.name)")
+            try await stage.scrollUp(by: -333.25)
         }
     }
 
     /// One that's cut is heard in parts, and a jump still begins at its first.
-    /// On the narrow phone, as on the others such a chat opens empty.
-    @Test func aJumpLandsOnTheBeginningOfAMessageThatIsCut() async throws {
+    @Test(arguments: [Setting.dark, .narrow])
+    func aJumpLandsOnTheBeginningOfAMessageThatIsCut(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75], long: [65]))
-        let stage = try await stage(demo.session, .narrow)
+        let stage = try await stage(demo.session, setting)
         try await stage.scrollUp(by: 300)
         try await expectJump(stage, to: 75)
         try #require(try await stage.heard().first { $0.label == "To your previous message" }).press()

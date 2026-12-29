@@ -63,6 +63,35 @@ struct ChatPageTests {
         }
     }
 
+    /// In one view it would be many times as high as SwiftUI guesses.
+    @Test func aHighBubbleIsLaidOutInPieces() throws {
+        let words = (1...300).map { "Line \($0) of what you wrote." }.joined(separator: "\n\n")
+        let long = yours("long", words)
+        #expect(long.isFirst && long.isLast, "it's one row all the same")
+        let pages = ChatPage.all([row("before", height: 3), long, row("after", height: 3)][...])
+        #expect(pages.allSatisfy { $0.rows.reduce(0) { $0 + $1.leastHeight } <= ChatPage.highest })
+        #expect(Set(pages.map(\.id)).count == pages.count)
+        let pieces = pages.flatMap(\.rows).filter(\.line.isYours)
+        #expect(pieces.count > 5 && pieces.first?.id == "long")
+        #expect(pieces.flatMap { Array($0.parts) } == Array(try #require(long.reading).parts.indices))
+        // A jump goes to where it begins, and to no other piece.
+        let order = ChatOrder(pages, description: [], isYours: false)
+        #expect(order.yours == ["long"])
+        #expect(order.later == Set(pieces.dropFirst().map(\.id)))
+        #expect(order.rows == ["before"] + pieces.map(\.id) + ["after"])
+    }
+
+    @Test func aBubbleNoHigherThanAGroupStaysWhole() {
+        let list = { (count: Int) in Array(repeating: "- Milk", count: count).joined(separator: "\n") }
+        #expect(yours("m", list(ChatPage.highest)).pieces.map(\.id) == ["m"])
+        #expect(yours("m", list(ChatPage.highest + 1)).pieces.count > 1)
+    }
+
+    @Test func aHighDescriptionOfYoursBeginsOnce() {
+        let order = ChatOrder([], description: ["card", "card 1", "card 2"], isYours: true)
+        #expect(order.yours == ["card"] && order.later == ["card 1", "card 2"])
+    }
+
     /// SwiftUI holds the top of the group you read. Rows that came into it
     /// from above would push yours down.
     @Test func aPrependNeverFillsAGroupThatIsThereAlready() {
@@ -82,6 +111,12 @@ struct ChatPageTests {
         ChatRow(line: .forges(MessageInfo(
             seq: 0, id: id, author: "forge", authorKind: .known(.forge),
             text: String(repeating: "x", count: (height - 2) * 60), tsMs: 0)))
+    }
+
+    private func yours(_ id: String, _ words: String) -> ChatRow {
+        let message = MessageInfo(
+            seq: 0, id: id, author: "you", authorKind: .known(.you), text: words, tsMs: 0)
+        return ChatRow.all([.yours(message)]) { _ in Reading(words) }[0]
     }
 
     private func rows(_ range: Range<Int>) -> [ChatRow] {

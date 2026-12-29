@@ -22,6 +22,9 @@ struct DayLine: View {
 /// Mac has them as you wrote them, and so has Copy.
 struct Bubble: View {
     let reading: Reading
+    /// Which of its parts are in it. With the piece before it right over it,
+    /// it's as if they were one bubble.
+    let parts: Range<Int>
     let bots: Set<String>
     /// When it was written. None before the Mac has it.
     var time: String?
@@ -42,33 +45,49 @@ struct Bubble: View {
         if isWide || reading.hasLinks || reading.cutFrom != nil {
             bubble
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text(verbatim: who))
+                .accessibilityLabel(Text(verbatim: isFirst ? who : ""))
         } else {
             bubble
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(who), \(spoken)"))
+                .accessibilityLabel(Text(verbatim: isFirst ? "\(who), \(spoken)" : spoken))
         }
+    }
+
+    private var isFirst: Bool { parts.lowerBound == 0 }
+    private var isLast: Bool { parts.upperBound == reading.parts.count }
+
+    private var shape: UnevenRoundedRectangle {
+        let (top, bottom) = (isFirst ? Corner.bubble : 0, isLast ? Corner.bubble : 0)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
+            topTrailingRadius: top)
     }
 
     private func bubble(isWide: Bool) -> some View {
         Narrowed(width: isWide ? wide : wide * Fixed.bubbleShare) {
             VStack(alignment: .leading, spacing: 0) {
                 MarkdownPiece(
-                    reading: reading, parts: 0..<reading.parts.count,
-                    style: .yours(naming: bots, hasMenu: true), isWide: isWide
+                    reading: reading, parts: parts, style: .yours(naming: bots, hasMenu: true),
+                    // The pieces of a high one are all as wide.
+                    isWide: isWide || reading.isHigh
                 )
                 .equatable()
-                if let count = reading.cutFrom {
+                if isLast, let count = reading.cutFrom {
                     ShowAllCharacters(count: count, open: showAll)
                 }
             }
             // Offered its whole height at once, it would cut the lines
             // that need more than their share of it.
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, Fixed.bubbleWords)
+            .padding(.top, isFirst ? Fixed.bubbleWords : 0)
+            .padding(.bottom, isLast ? Fixed.bubbleWords : 0)
             .padding(.horizontal, Space.l)
-            .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-            .lifts(as: .rect(cornerRadius: Corner.bubble))
+            // Between two pixels their edges would let the canvas through, so
+            // each reaches under the next.
+            .background {
+                shape.fill(Paint.panel).padding(.bottom, isLast ? 0 : -Space.hair)
+            }
+            .lifts(as: shape)
             .contextMenu {
                 CopyButton(words: reading.text)
                 if let time { Section(time) {} }
@@ -83,7 +102,7 @@ struct Bubble: View {
     /// Its lines, without their marks.
     private var spoken: String {
         let ink = Ink(markup: reading.markup, cards: [], measures: measures, scheme: scheme)
-        return reading.parts.compactMap { part in
+        return reading.parts[parts].compactMap { part in
             guard case .line(let line) = part.block, line.rule != .across else { return nil }
             let marks = part.own.compactMap(\.spoken).map { $0.hasSuffix(" ") ? $0 : "\($0), " }
             return marks.joined() + ink.spoken(ink.words(of: line))
@@ -118,7 +137,9 @@ struct OutgoingView: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.s) {
-            Bubble(reading: reading, bots: bots, wide: wide, showAll: showAll)
+            Bubble(
+                reading: reading, parts: reading.parts.indices, bots: bots, wide: wide,
+                showAll: showAll)
             switch message.state {
             case .going: EmptyView()
             case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)

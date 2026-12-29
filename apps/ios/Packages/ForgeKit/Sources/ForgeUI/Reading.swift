@@ -15,6 +15,8 @@ struct Reading: Equatable {
     /// The parts of each piece. What's written after them changes none but
     /// the last. A text without a word is one piece with nothing in it.
     let pieces: [Range<Int>]
+    /// Whether it's higher than a group of a chat's rows may be.
+    let isHigh: Bool
     /// The part the caret stands after.
     let caret: Int?
 
@@ -33,21 +35,26 @@ struct Reading: Equatable {
         parts = MarkdownPart.all(of: markup)
         // Until a code block has a character it's after the words before it.
         caret = isWriting ? parts.lastIndex { !$0.block.isEmptyFence } : nil
-        var (pieces, from, height) = ([Range<Int>](), 0, 0)
+        var (pieces, from, height, all) = ([Range<Int>](), 0, 0, 0)
         for (at, part) in parts.enumerated() {
             if height >= Self.high {
                 pieces.append(from..<at)
                 (from, height) = (at, 0)
             }
             height += part.leastHeight
+            all += part.leastHeight
         }
         self.pieces = pieces + [from..<parts.count]
+        isHigh = all > ChatPage.highest
     }
 
     /// The rest is made of these.
     static func == (one: Reading, other: Reading) -> Bool {
         one.isWriting == other.isWriting && one.cutFrom == other.cutFrom && one.text == other.text
     }
+
+    /// The pieces of a bubble with it in a lazy list: one, unless it's high.
+    var bubbles: [Range<Int>] { isHigh ? pieces : [parts.indices] }
 
     /// How many lines of text high some of its parts are at least.
     func leastHeight(of some: Range<Int>) -> Int {
@@ -109,6 +116,16 @@ struct ChatRow: Identifiable {
             return pieces.enumerated().map {
                 ChatRow(line: line, reading: reading, piece: $0, parts: $1)
             }
+        }
+    }
+
+    /// The rows a lazy list has for it. Your bubble is one row, but a high
+    /// one in a single view leads SwiftUI's guess of all that isn't laid out
+    /// so far astray that it draws nothing where the chat's end should be.
+    var pieces: [ChatRow] {
+        guard let reading, line.isYours else { return [self] }
+        return reading.bubbles.enumerated().map {
+            ChatRow(line: line, reading: reading, piece: $0, parts: $1)
         }
     }
 
