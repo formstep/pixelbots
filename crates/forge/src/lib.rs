@@ -13,6 +13,7 @@ pub mod faces;
 pub mod folders;
 pub mod glyphs;
 pub mod mentions;
+pub mod pairing;
 pub mod routines;
 pub mod runs;
 pub mod templates;

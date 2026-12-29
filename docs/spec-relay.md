@@ -800,7 +800,7 @@ pairing door = the first 16 bytes of SHA-256("forge-phone pairing door v1" ‖ 0
 
 With an address of 40 characters the text is 175 characters, a QR code of 41 modules a side at
 error correction L. Drawn with half blocks, two modules to a line, and a margin, that's 23 lines
-and 45 columns. The longest address makes it 49 modules: 29 lines and 57 columns.
+and 45 columns. The longest address makes it 49 modules: 27 lines and 53 columns.
 [§5.10](#510-the-tui) says what happens in a smaller terminal.
 
 `parsePairingCode` refuses, each with its own words: another prefix, a character outside the
