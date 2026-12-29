@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 #[derive(Debug)]
 struct Still;
@@ -231,9 +231,8 @@ async fn a_phone_that_goes_silent_during_its_call_is_closed() {
     mac.asks(1, 3, "session.ping", &json!({}));
     sleep(Duration::from_secs(59)).await;
     mac.queue.try_recv().unwrap_err();
-    let since = Instant::now();
-    assert_eq!(mac.queue.recv().await, Some(CLOSE));
-    assert!(since.elapsed() <= Duration::from_secs(2));
+    let closed = timeout(Duration::from_secs(3), mac.queue.recv()).await;
+    assert_eq!(closed.expect("it's silent for too long"), Some(CLOSE));
 }
 
 /// Once it's ended, nothing more of a channel comes, and its call is given

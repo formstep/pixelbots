@@ -138,8 +138,8 @@ impl Channels {
         }
     }
 
-    /// End channel `ch`. Its task has stopped once this is done, so nothing
-    /// of it comes after what's said next.
+    /// End channel `ch`. Its task has stopped once this is done. One piece of
+    /// it may still be in the queue: the relay has no use for it any more.
     pub(super) async fn end(&mut self, ch: u32) {
         if let Some(mut open) = self.open.remove(&ch) {
             open.task.abort();
