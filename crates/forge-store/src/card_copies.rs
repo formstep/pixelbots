@@ -122,14 +122,6 @@ pub fn there(conn: &Connection) -> Result<Vec<Copy>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Recorded copy folders, including ones being made or removed: ignored
-/// values can still be there and in the card's stored conversation.
-pub fn paths(conn: &Connection) -> Result<Vec<String>> {
-    let mut st = conn.prepare_cached("SELECT path FROM card_copies ORDER BY card")?;
-    let rows = st.query_map([], |row| row.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
 fn found(conn: &Connection, card: i64) -> Result<Copy> {
     of_card(conn, card)?.ok_or_else(|| StoreError::NotFound(format!("card #{card} has no copy")))
 }

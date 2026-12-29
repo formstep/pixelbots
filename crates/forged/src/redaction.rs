@@ -10,6 +10,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
 use crate::platform::sandbox::walled;
+use crate::worktrees;
 use forge_core::redact::Redactor;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -53,7 +54,8 @@ fn linked_roots(daemon: &Daemon) -> Vec<PathBuf> {
 
 /// A redactor for text about any project of the factory, such as a bot's
 /// memories: with the `.env` values of every folder linked to it here, now
-/// or before, since what bots wrote then stays, and of every card's copy.
+/// or before, since what bots wrote then stays, and of every worktree Forge
+/// made for its runs, a card's copy included.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
     for_factory_in(daemon, host, None).await
 }
@@ -64,17 +66,15 @@ pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
 pub async fn for_factory_in(daemon: &Daemon, host: &FactoryHost, root: Option<&Path>) -> Redactor {
     let root = root.map(Path::to_path_buf);
     let folders = linked_roots(daemon);
-    let mut factory = host.local.once_worked_in();
+    let factory = host.local.once_worked_in();
     // What a run starts from is written before it's placed in its card's
-    // copy: the values there have to be known without its root.
-    let copies = host.store.read(forge_store::card_copies::paths).await;
-    match copies {
-        Ok(copies) => factory.extend(copies.into_iter().map(PathBuf::from)),
-        Err(error) => tracing::warn!(%error, "could not read copy paths for redaction"),
-    }
+    // copy or its workflow run's worktree: the values there have to be known
+    // without its root.
+    let made = worktrees::folder(daemon, host);
     with_dotenv(daemon, move || {
         let mut roots = workspace_roots(root.as_deref(), folders);
         roots.extend(factory);
+        roots.extend(worktrees::all_in(&made));
         roots.sort();
         roots.dedup();
         roots
