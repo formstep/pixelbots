@@ -119,6 +119,10 @@ fn the_routing_reader_protects_exactly_the_code_drawn() {
         "a <!--\nA | `@qa #62`\n-->",
         "A | B\n---|---\n| x<br>`@qa #62` | @after #63",
         "> A | B\n> ---|---\n> | `@qa #62` | @after #63",
+        // A blank line leaves the list open, also right after a quote.
+        "1. item\n\n    > ~~~\n    > @qa #62\n    > ~~~\n@after #63",
+        "1. item\n    > quote\n\n    > ~~~\n    > @qa #62\n    > ~~~\n@after #63",
+        "1. item\n\n    | `@qa #62` |\n    |---|\n@after #63",
         "> - a\n>       | `@qa #62` |\n>       |---|",
         "- a\n    > | `@qa #62` |\n    > |---|",
         "> <!--\n> | `@qa #62` |\n> |---|\n> -->",

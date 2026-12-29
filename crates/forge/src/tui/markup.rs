@@ -326,17 +326,21 @@ impl<'a> Reader<'a> {
         }
         let first = &self.text[lines[0].clone()];
         let (blanks, indent) = indentation(first);
+        // Only a quote is placed here: a blank line leaves its list open.
+        let (levels, _) = quotes(&first[blanks..])?;
         let place = self.items.place(indent);
-        let (levels, _) = quotes(&first[blanks..]).filter(|_| !place.set_in)?;
+        if place.set_in {
+            return None;
+        }
         let mut inner = Vec::new();
         for at in lines {
             let raw = &self.text[at.clone()];
             let (blanks, indent) = indentation(raw);
-            let next = self.items.place(indent);
-            let Some((depth, marks)) = quotes(&raw[blanks..]).filter(|_| !next.set_in) else {
+            let Some((depth, marks)) = quotes(&raw[blanks..]) else {
                 break;
             };
-            if depth != levels || next.indent != place.indent {
+            let next = self.items.place(indent);
+            if next.set_in || depth != levels || next.indent != place.indent {
                 break;
             }
             inner.push(at.start + blanks + marks..at.end);

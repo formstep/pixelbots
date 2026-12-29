@@ -79,8 +79,11 @@ fn flows(text: &str, line: &Line, at: &Range<usize>, reader: &Reader<'_>) -> boo
         .iter()
         .any(|p| p.look.voice == Voice::Words && text[p.at.clone()].contains('<'));
     let indent = indentation(raw).1;
-    let parent = reader.items.0.iter().rfind(|item| item.indent < indent);
-    let extra_indent = indent >= parent.map_or(0, |item| item.hang) + SET_IN;
+    // Each item is set in further than the last, and there may be thousands.
+    let items = &reader.items.0;
+    let within = items.partition_point(|item| item.indent < indent);
+    let hang = items[..within].last().map_or(0, |item| item.hang);
+    let extra_indent = indent >= hang + SET_IN;
     !line.is_blank()
         && !line.heading
         && line.rule.is_none()
@@ -255,6 +258,16 @@ mod tests {
             self::lines("- ```\n  code\n  ```\n  words\n  continued"),
             ["words continued"]
         );
+    }
+
+    /// Blank lines leave every item open. Walking those for each line takes
+    /// over a minute.
+    #[test]
+    fn blank_lines_under_thousands_of_open_list_items_are_read_at_once() {
+        const MANY: usize = 500_000;
+        let fence = format!("{}~~~\n~~~\n", "- ".repeat(MANY));
+        let blocks = joined(&(fence + &"\n".repeat(MANY)));
+        assert_eq!(blocks.len(), 1 + MANY + 1);
     }
 
     #[test]
