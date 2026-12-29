@@ -60,8 +60,8 @@ fn waits(app: &App) -> Option<Hint> {
 }
 
 /// What `⏎` goes into, which the footer says and the key goes by. Nothing once
-/// the page is here and has nothing to do in it. What a page has while it
-/// loads, or when it can't be read, isn't known: `⏎` goes in there.
+/// the page is here and has nothing to do in it. What it has while it loads,
+/// or when its list can't be read, isn't known: `⏎` goes in there.
 pub(super) fn into(app: &App) -> Option<&'static str> {
     if app.connection == Connection::NoFactory && app.screen == Screen::Chat {
         return Some("make a factory");

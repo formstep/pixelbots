@@ -854,7 +854,8 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
   in the list over the prompt or among an ask's answers, they `pick`; in a form they `move`.
 - **`⏎` says what it goes into,** by the page: `cards`, `write`, `answer`, `files`, `documents`, `settings`,
   `memories`, `activity`, and `read` where a text doesn't fit. A page that's here with nothing to do in it isn't
-  gone into, and `⏎` isn't named there. While a page loads, or can't be read, it's named and goes in.
+  gone into, and `⏎` isn't named there: a board without cards, a text that shows whole, also where that says what
+  couldn't be read. While a page loads, or its list can't be read, `⏎` is named and goes in.
 - **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right
   after `⏎ send to …`, while there's something to stop.
 - **What a key on a card came to** is left on the prompt's rule until the next key: `── #64 · ready ──` in `muted`,
