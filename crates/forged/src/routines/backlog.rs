@@ -357,7 +357,9 @@ impl Look {
             anyone to look up board fields. Other work on this board includes {others}. \
             Check the actual scope before editing. If your work involves another active card \
             or you find a possible overlap, use ask_bot to ask the owner or the lead ({lead}) \
-            about that specific boundary. If a real dependency remains unresolved, stop and \
+            about that specific boundary. Name the files and behavior you plan to change. \
+            The answer comes from a fresh run, so include the evidence for the overlap. \
+            If a real dependency remains unresolved, stop and \
             report which card should block this one. A reply cannot override a blocker or grant permission.",
             worker.routine.instruction, card.number
         )

@@ -114,6 +114,17 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
         .find(|m| m.content.contains("forge: developer asks you a question"))
         .expect("the question");
     assert!(
+        question
+            .content
+            .contains("without the other runs' chat history")
+    );
+    assert!(question.content.contains("a distinct fact"));
+    assert!(
+        seed.iter()
+            .all(|m| !m.content.contains("rename the order tests")),
+        "the original request stays with the asker"
+    );
+    assert!(
         question.content.contains("in its run #1."),
         "{}",
         question.content
