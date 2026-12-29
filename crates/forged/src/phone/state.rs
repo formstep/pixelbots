@@ -65,9 +65,11 @@ impl Shared {
     }
 
     fn locked<T>(&self, what: impl FnOnce(&mut State, Timestamp) -> T) -> T {
-        let now = Timestamp::from_millisecond(self.clock.now_ms());
         let mut state = self.state.lock().expect("the phones' lock");
-        what(&mut state, now.expect("the clock's time is a time"))
+        // Not before the lock is held: to a wait that began meanwhile, the
+        // clock would seem set back, and it would end.
+        let now = self.now();
+        what(&mut state, now)
     }
 
     pub(super) fn now(&self) -> Timestamp {
@@ -671,3 +673,6 @@ impl State {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
