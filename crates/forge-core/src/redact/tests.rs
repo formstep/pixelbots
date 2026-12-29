@@ -93,6 +93,134 @@ fn marks_and_a_line_end_in_a_key_dont_hide_it() {
     }
 }
 
+/// However short its lines are, a key is one over all of them: after its
+/// prefix, a word with a capital or a digit is taken for a part of it.
+#[test]
+fn a_key_over_many_lines_is_known() {
+    let body = "a1B2c3D4e5F6".repeat(3);
+    let over = |prefix: &str, len: usize| {
+        let parts: Vec<&str> = (0..body.len())
+            .step_by(len)
+            .map(|at| &body[at..body.len().min(at + len)])
+            .collect();
+        format!("It's {prefix}{}, as you said.", parts.join("\n"))
+    };
+    for text in [
+        over("ghp_", 12),
+        over("ghp_", 9),
+        over("ghp_\n", 12),
+        over("(ghp_", 9),
+        over("KEY=ghp_", 4),
+        over("sk-", 6),
+        over("Bearer ", 7),
+        over("ghp_", 9).replace('\n', "** **"),
+        over("ghp_", 9).replace('\n', "\u{2800}"),
+        over("ghp___", 9),
+    ] {
+        assert!(none().holds_marked_secret(&text), "{text:?}");
+    }
+    for text in [
+        "sk-learn is a library",
+        "sk-learn is a library that works well with others",
+        "sk-learn 1 is a library that works with Python 3 and NumPy 2",
+        "The ghp_ prefix, then 36 letters: GitHub makes them",
+        "ghp_a1B2, ghp_c3D4 and ghp_e5F6 are cut short",
+        "task-sk-A1 B2 C3 D4 E5 F6 G7 H8 I9 J10 K11",
+        "Bearer of bad news",
+    ] {
+        assert!(!none().holds_marked_secret(text), "{text:?}");
+    }
+}
+
+/// Bold with `__` puts letters in a key that end it, or that keep its
+/// prefix from starting a word. The one its prefix ends with stays.
+#[test]
+fn bold_with_underscores_in_a_key_doesnt_hide_it() {
+    let (half, rest) = ("a1B2".repeat(5), "c3D4".repeat(5));
+    for text in [
+        format!("It's ghp___{half}__{rest}."),
+        format!("It's ghp_{half}__{rest}__."),
+        format!("It's __ghp_{half}__{rest}."),
+        format!("It's ghp_{half}__\n{rest}__."),
+    ] {
+        assert!(none().holds_marked_secret(&text), "{text:?}");
+    }
+    for text in [
+        "`ghp___init__` is a name.",
+        "sk-learn's `__init__` is long.",
+    ] {
+        assert!(!none().holds_marked_secret(text), "{text:?}");
+    }
+}
+
+/// A bot may write a `.env` file. A value that's nearly all marks and
+/// blanks would hide each sentence with the few letters left of it, so
+/// it's known only as it's written. No bot chooses what Forge keeps.
+#[test]
+fn a_found_value_with_few_letters_hides_no_sentence() {
+    let found = |value: &str| Redactor::default().and_found([value.to_string()]);
+    let ran = "It ran 100 tests, seven more.";
+    for value in [
+        "0 0 * * *",
+        "e*******",
+        "s*e*v*e*n",
+        "s\u{2800}e\u{2800}v e n",
+    ] {
+        let r = found(value);
+        assert_eq!(r.told(ran), ran, "{value}");
+        let written = format!("It's {value}.");
+        assert_eq!(r.told(&written), "It's [redacted].");
+    }
+    let eight = found("ab*cd_ef~gh");
+    assert_eq!(eight.told("It's abcd**efgh**."), MARK);
+    let kept = Redactor::new(["s*e*v*e*n".to_string()]);
+    assert_eq!(kept.told(ran), MARK);
+    // Found in a file too, it's still one Forge keeps.
+    let both = kept.and_found(["s*e*v*e*n".to_string()]);
+    assert_eq!(both.told(ran), MARK);
+}
+
+/// What's spelled out is hidden first, where it stands: only a secret
+/// that's left after that takes the sentence with it.
+#[test]
+fn a_sentence_is_told_with_its_plain_secrets_hidden_in_place() {
+    let r = Redactor::new(["tok-4f9a2c7e1b", "correct horse battery"].map(String::from));
+    for (sentence, told) in [
+        ("**It** works.", "**It** works."),
+        ("It's tok-4f9a2c7e1b, ~~all~~.", "It's [redacted], ~~all~~."),
+        ("It's tok-**4f9a**2c7e1b, ~~all~~.", MARK),
+        ("It's tok-4f9a2c7e1b or tok-4f9a 2c7e1b.", MARK),
+        // Drawn as a space, and told as one.
+        ("It's correct\u{2800}horse battery.", MARK),
+    ] {
+        assert_eq!(r.told(sentence), told, "{sentence:?}");
+    }
+    assert!(matches!(r.told("It works."), Cow::Borrowed(_)));
+}
+
+/// The first sentence of a reply may be all of a long one, and is read as
+/// the factory's lead is told of it. A word is joined to no more words than
+/// the shortest key has letters.
+#[test]
+fn telling_takes_no_longer_for_what_the_sentence_is_made_of() {
+    let nearly = format!("ghp_ {}a ", "A ".repeat(29));
+    let known = Redactor::new(["aaaaaaaa".to_string()]).and_found(["b_b_b_b_b_b_b_b_".to_string()]);
+    let parts = [
+        "ghp_ ", "ghp_A ", "sk- ", "Bearer ", "A", "A ", "__", "*", "\u{2800}",
+    ];
+    for part in parts.into_iter().chain([nearly.as_str()]) {
+        let text = part.repeat((1 << 20) / part.len());
+        let (done, is_done) = std::sync::mpsc::channel();
+        let known = known.clone();
+        std::thread::spawn(move || {
+            known.told(&text);
+            let _ = done.send(());
+        });
+        let limit = std::time::Duration::from_secs(20);
+        is_done.recv_timeout(limit).expect(part);
+    }
+}
+
 /// Without its marks and blanks nothing is left of it, and nothing is in
 /// every text.
 #[test]

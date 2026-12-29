@@ -7,6 +7,7 @@
 //! key blocks), matched by shape. This module only transforms text; finding
 //! the known values is the daemon's job.
 
+use crate::text::is_blank;
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -187,25 +188,45 @@ impl Redactor {
         matches!(self.redact(text), Cow::Owned(_))
     }
 
+    /// `sentence`, whose Markdown was read, as it may be told: a secret
+    /// that's spelled out is hidden where it stands. One that marks or
+    /// blanks still stand in isn't known by its place, so then [`MARK`] is
+    /// all that's told, and struck words can't read as if they stood.
+    ///
+    /// It takes time linear in the sentence, for as many values as there
+    /// are.
+    pub fn told<'t>(&self, sentence: &'t str) -> Cow<'t, str> {
+        let clear = self.redact(sentence);
+        if self.holds_marked_secret(&clear) {
+            return Cow::Borrowed(MARK);
+        }
+        clear
+    }
+
     /// Whether `text`, a sentence whose Markdown was read, holds a secret
     /// that [`Self::redact`] may not know, as marks or blanks stand in it:
     /// `tok-**4f9a**`, or one over two lines. There's no saying which
     /// letters are the secret's, so all of the sentence is to be hidden.
     ///
     /// Known values are compared without marks and blanks on both sides, as
-    /// a mark may be a letter of theirs. A key is known by its underscore,
-    /// so for its shape those stay, and two words are read as one.
-    pub fn holds_marked_secret(&self, text: &str) -> bool {
-        let tight = |s: &str| s.replace(|c: char| is_mark(c) || c.is_whitespace(), "");
+    /// a mark may be a letter of theirs. A found value with few letters left
+    /// isn't: a bot that wrote `e*******` in a `.env` file would hide each
+    /// sentence with an `e`. A key is known by its underscore, so for its
+    /// shape those stay, or only the pairs that make words bold go.
+    fn holds_marked_secret(&self, text: &str) -> bool {
+        let tight = |s: &str| s.replace(|c| is_mark(c) || is_blank(c), "");
         let told = tight(text);
-        let mut known = self.literals.iter().map(|value| tight(value));
-        if known.any(|value| !value.is_empty() && told.contains(&value)) {
+        let kept = self.kept.iter().map(|value| tight(value));
+        let kept = kept.filter(|value| !value.is_empty());
+        let found = self.found.iter().map(|value| tight(value));
+        let found = found.filter(|value| value.chars().count() >= MIN_LITERAL);
+        if kept.chain(found).any(|value| told.contains(&value)) {
             return true;
         }
         let bare = text.replace(|c| c != '_' && is_mark(c), "");
-        let words: Vec<&str> = bare.split_whitespace().collect();
-        let is_split = |pair: &[&str]| !shape_spans(&pair.concat()).is_empty();
-        self.holds_secret(text) || self.holds_secret(&bare) || words.windows(2).any(is_split)
+        let unbold = bare.replace("__", "");
+        let holds = |text: &str| self.holds_secret(text) || holds_split_key(text);
+        self.holds_secret(text) || holds(&bare) || holds(&unbold)
     }
 
     /// The text with every known value and key-shaped token replaced by
@@ -649,8 +670,13 @@ fn key_word(at: &str) -> Option<usize> {
     let base64 = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/');
     let word = at.bytes().take_while(base64).count();
     let padding = at[word..].bytes().take_while(|b| *b == b'=').count();
-    let telling = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
-    at[..word].bytes().any(telling).then_some(word + padding)
+    tells_of_key(&at[..word]).then_some(word + padding)
+}
+
+/// Whether `word` has a capital or a digit, as a part of a key has; one
+/// without any is more likely a word to read.
+fn tells_of_key(word: &str) -> bool {
+    word.contains(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
 /// Tokens in a known format. A token starts at a word boundary.
@@ -682,6 +708,56 @@ fn shaped_len(s: &Shape, at: &str) -> Option<usize> {
         .map(char::len_utf8)
         .sum();
     (body.get(..body_len)?.chars().count() >= s.min_body).then_some(s.prefix.len() + body_len)
+}
+
+/// Whether a key-shaped token is split over words of `text`: over two side
+/// by side, whatever they look like, or over as many as look like parts of
+/// it.
+fn holds_split_key(text: &str) -> bool {
+    let words: Vec<&str> = text.split(is_blank).filter(|w| !w.is_empty()).collect();
+    let in_two = |pair: &[&str]| !shape_spans(&pair.concat()).is_empty();
+    let from = |at: usize| {
+        SHAPES
+            .iter()
+            .any(|s| goes_on(s, words[at], &words[at + 1..]))
+    };
+    words.windows(2).any(in_two) || (0..words.len()).any(from)
+}
+
+/// Whether a token of shape `s` that `first` ends in goes on over `rest`,
+/// each word a part of it, until it's long enough to be one. Each part has
+/// a letter or more, so no more than `s.min_body` of them are read.
+fn goes_on(s: &Shape, first: &str, rest: &[&str]) -> bool {
+    let Some(mut body) = open_body(s, first) else {
+        return false;
+    };
+    for word in rest {
+        let part = word.trim_start_matches(s.body);
+        let len = word.len() - part.len();
+        if !tells_of_key(&word[..len]) {
+            return false;
+        }
+        body += len;
+        if body >= s.min_body || !part.is_empty() {
+            return body >= s.min_body;
+        }
+    }
+    false
+}
+
+/// How long the body is of the token of shape `s` that `word` ends in,
+/// before its end maybe; `None` if there's none.
+fn open_body(s: &Shape, word: &str) -> Option<usize> {
+    // A blank it ends with is where the word does.
+    let prefix = s.prefix.trim_end();
+    let ends_word = prefix.len() < s.prefix.len();
+    word.match_indices(prefix).find_map(|(at, _)| {
+        let body = &word[at + prefix.len()..];
+        let is_open = !word[..at].ends_with(token)
+            && body.chars().all(s.body)
+            && (body.is_empty() || !ends_word);
+        is_open.then_some(body.len())
+    })
 }
 
 #[cfg(test)]

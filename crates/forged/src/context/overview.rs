@@ -20,7 +20,7 @@ use forge_core::Slug;
 use forge_core::board::{Column, Who};
 use forge_core::config::Factory;
 use forge_core::conversation::ChatMessage;
-use forge_core::redact::{MARK, Redactor};
+use forge_core::redact::Redactor;
 use forge_core::routine::{Routine, Switch};
 use forge_core::run::RunMode;
 use forge_store::StoreError;
@@ -402,13 +402,8 @@ impl Overview<'_> {
                 match gist(&secrets.redact(said)) {
                     Some(gist) => {
                         let what = format!("what run #{} said", run.number);
-                        // One spelled out now is hidden where it stands. One
-                        // that marks or a line's end still stand in isn't
-                        // known by its place, so the whole sentence goes.
-                        let words = secrets.redact(&gist.words);
-                        let holds = secrets.holds_marked_secret(&words);
-                        let sentence = if holds { MARK } else { &words };
-                        self.telling.wrote(&what, sentence, tainted)
+                        let sentence = secrets.told(&gist.words);
+                        self.telling.wrote(&what, &sentence, tainted)
                     }
                     None => "",
                 }

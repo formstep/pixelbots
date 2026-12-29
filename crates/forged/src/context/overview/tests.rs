@@ -642,6 +642,8 @@ async fn a_sentence_with_a_secret_in_marks_or_over_lines_isnt_told() {
         "Yes.\nThe key is **tok-4f9a**2c7e1b, as you said.",
         "The key is tok-4f9a\n2c7e1b, as you said.",
         "tok-4f9a\n\n2c7e1b",
+        // A key, each of its lines too short to be known.
+        "The key is ghp_4f9aB1c2D3e4\nF5g6H7i8J9k0\nL1m2N3o4P5q6, as you said.",
         "~~The key is tok-**4f9a**2c7e1b.~~ It's gone.",
         // One with a mark of its own.
         "The key is pass***4f9a***2c7e, as you said.",
