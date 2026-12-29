@@ -271,7 +271,7 @@ fn why<T: std::fmt::Debug>(said: Result<T, RpcError>) -> String {
 
 /// Put `count` phones that came back in `home`, paired through `relay`, and
 /// the relay's pass.
-fn with_phones(home: &Path, relay: &str, count: u8) {
+pub(super) fn with_phones(home: &Path, relay: &str, count: u8) {
     let relay = relay.parse().unwrap();
     let mut paired = Paired::open(home).unwrap();
     let now = "2026-12-24T10:20:00Z".parse().unwrap();
@@ -340,6 +340,23 @@ async fn the_second_phone_needs_no_relay_and_no_pass_and_the_first_stays() {
     assert_eq!(came_of(yes).await, Ok(Some(2)));
     first.connect().await.unwrap();
     assert_eq!(mac.numbers(), [(1, true), (2, true)]);
+}
+
+/// Its hello comes after forged looked who asks, and before it waits.
+#[tokio::test]
+async fn a_phone_that_asks_just_before_the_wait_isnt_missed() {
+    let mac = Mac::new().await;
+    let started = mac.start().await.unwrap();
+    let id = AttemptId::named(&started.id).unwrap();
+    let asks = async || {
+        let asks = move |state: &mut State, now| state.asks(id, now);
+        mac.shared().with(asks).await.unwrap()
+    };
+    let progress = asks().await.expect_err("nobody asks yet");
+    let _asking = ask(&started.code, "iPhone 15").await;
+    soon(async || asks().await.ok()).await;
+    let went_on = timeout(SOON, super::went_on(progress)).await;
+    went_on.expect("the hello was missed").unwrap();
 }
 
 // ---------------------------------------------------- what a phone may call

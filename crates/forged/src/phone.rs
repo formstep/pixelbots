@@ -97,22 +97,9 @@ impl Phones {
         let id = AttemptId::named(pairing).map_err(conflict)?;
         loop {
             let asks = shared.with(move |state, now| state.asks(id, now)).await;
-            let mut progress = match asks.map_err(conflict)? {
+            match asks.map_err(conflict)? {
                 Ok(asks) => return Ok(asks),
-                Err(progress) => progress,
-            };
-            let is_open = *progress.borrow_and_update() == Progress::Open;
-            if is_open {
-                progress
-                    .changed()
-                    .await
-                    .map_err(|_over| conflict(NotOpen))?;
-            }
-            let stands = progress.borrow().clone();
-            match stands {
-                Progress::Open => {}
-                Progress::Paired(_) => return Err(conflict(NotOpen)),
-                Progress::Over(why) => return Err(conflict(why)),
+                Err(progress) => went_on(progress).await?,
             }
         }
     }
@@ -136,6 +123,22 @@ impl Phones {
     /// End the pairing with this id. A phone that asks is told.
     pub async fn cancel(&self, pairing: &str) -> Result<(), RpcError> {
         self.confirm(pairing, false).await.map(drop)
+    }
+}
+
+/// Wait until something happened in an open pairing since `progress` was
+/// taken: a phone may ask now. An error if the pairing is over.
+async fn went_on(mut progress: watch::Receiver<Progress>) -> Result<(), RpcError> {
+    // Not marked as seen: a phone may have asked since.
+    let is_open = *progress.borrow() == Progress::Open;
+    if is_open {
+        let changed = progress.changed().await;
+        changed.map_err(|_over| conflict(NotOpen))?;
+    }
+    match &*progress.borrow() {
+        Progress::Open => Ok(()),
+        Progress::Paired(_) => Err(conflict(NotOpen)),
+        Progress::Over(why) => Err(conflict(why)),
     }
 }
 
