@@ -187,11 +187,6 @@ public struct CardParams: Codable, Hashable, Sendable {
     }
 }
 
-/// An answer the app has nothing to read of.
-public struct Taken: Decodable, Hashable, Sendable {
-    public init(from decoder: any Decoder) throws {}
-}
-
 public struct SubscribeParams: Codable, Hashable, Sendable {
     public var factory: String
     public var sinceSeq: Int?

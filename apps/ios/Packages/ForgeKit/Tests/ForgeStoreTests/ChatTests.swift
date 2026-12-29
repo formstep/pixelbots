@@ -297,6 +297,26 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(await store.stop(run) == "it ended")
     }
 
+    @Test(arguments: ["{}", "null", "wrong id", "wrong number"])
+    func anUnreadableStopKeepsTheRequestForRetry(reply: String) async throws {
+        let (world, store) = try await world()
+        let run = try #require(store.runs(in: .card(86)).first { $0.isActive })
+        let number = reply == "wrong number" ? run.number + 1 : run.number
+        let id = reply == "wrong id" ? "other" : run.id
+        let other = """
+            {"number":\(number),"id":"\(id)","bot":"developer","channel":"#86",
+             "status":"cancelled","standing":"stopped","created_at_ms":0,"updated_at_ms":0}
+            """
+        world.link.answer(.runCancel, reply.hasPrefix("wrong") ? other : reply)
+        for _ in 0..<2 {
+            #expect(await store.stop(run) == "This app can't read what your Mac answered.")
+            #expect(store.chat(.card(86)).stopped[run.id] == nil)
+        }
+        let requests = world.link.requests()
+        #expect(requests.count == 2)
+        #expect(Set(requests).count == 1)
+    }
+
     @Test func whatABotDidIsBetweenItsMessages() async throws {
         let (world, store) = try await world(on: .card(85))
         store.want(.run(149))
