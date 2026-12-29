@@ -146,6 +146,8 @@ const PEM_END: &str = "-----END ";
 /// The shortest word that's surely a key's: they have 64 letters or more a
 /// line, all but the last.
 const LONG_WORD: usize = 16;
+/// The shortest word that's taken for more of a key hidden before it.
+const LONG_PART: usize = 8;
 /// The headers an encrypted key has above its text.
 const PEM_HEADERS: [&str; 2] = ["Proc-Type: ", "DEK-Info: "];
 
@@ -191,13 +193,18 @@ impl Redactor {
     /// `sentence`, whose Markdown was read, as it may be told: a secret
     /// that's spelled out is hidden where it stands. One that marks or
     /// blanks still stand in isn't known by its place, so then [`MARK`] is
-    /// all that's told, and struck words can't read as if they stood.
+    /// all that's told, and struck words can't read as if they stood. So it
+    /// is where more of a hidden key may follow it.
     ///
-    /// It takes time linear in the sentence, for as many values as there
-    /// are.
-    pub fn told<'t>(&self, sentence: &'t str) -> Cow<'t, str> {
+    /// `reply` is what the sentence is from, as it was written: the
+    /// sentence may have its secrets hidden already, and only the reply
+    /// says whether a key was among them.
+    ///
+    /// It takes time linear in both, for as many values as there are.
+    pub fn told<'t>(&self, sentence: &'t str, reply: &str) -> Cow<'t, str> {
         let clear = self.redact(sentence);
-        if self.holds_marked_secret(&clear) {
+        let had_key = holds_key(reply) || holds_key(sentence);
+        if (had_key && more_may_follow(&clear)) || self.holds_marked_secret(&clear) {
             return Cow::Borrowed(MARK);
         }
         clear
@@ -710,6 +717,38 @@ fn shaped_len(s: &Shape, at: &str) -> Option<usize> {
     (body.get(..body_len)?.chars().count() >= s.min_body).then_some(s.prefix.len() + body_len)
 }
 
+/// Whether `text` holds a key by its shape, whatever values are known.
+fn holds_key(text: &str) -> bool {
+    !shape_spans(text).is_empty() || !pem_spans(text).is_empty()
+}
+
+/// Whether a word that could be more of a key stands after the first
+/// [`MARK`] of `clear`, a sentence that had a key in it: of one over many
+/// lines, only the first may be long enough to be known. A commit's hash
+/// can't be told from it.
+fn more_may_follow(clear: &str) -> bool {
+    let Some((_, after)) = clear.split_once(MARK) else {
+        return false;
+    };
+    after
+        .replace(|c| c != '_' && is_mark(c), "")
+        .split(|c| !token(c))
+        .any(|word| word.len() >= LONG_PART && !reads_as_words(word))
+}
+
+/// Whether `word` is made of ordinary words, names and numbers: each of its
+/// parts in lowercase, with a capital first, all capitals or all digits, as
+/// in `Token-Based` and `2026-12-29`. A key's letters are mixed.
+fn reads_as_words(word: &str) -> bool {
+    word.split(|c| !alnum(c)).all(|part| {
+        let all = |is: fn(&u8) -> bool| part.bytes().all(|b| is(&b));
+        let tail_is_lower = part.bytes().skip(1).all(|b| b.is_ascii_lowercase());
+        all(u8::is_ascii_digit)
+            || all(u8::is_ascii_uppercase)
+            || (all(u8::is_ascii_alphabetic) && tail_is_lower)
+    })
+}
+
 /// Whether a key-shaped token is split over words of `text`: over two side
 /// by side, whatever they look like, or over as many as look like parts of
 /// it.
@@ -727,19 +766,24 @@ fn holds_split_key(text: &str) -> bool {
 /// Whether a token of shape `s` that `first` ends in goes on over `rest`,
 /// each word a part of it, until it's long enough to be one. Each part has
 /// a letter or more, so no more than `s.min_body` of them are read.
+///
+/// `Bearer` is a word to read too, and a title may go on after it in
+/// capitals: there, one of the parts has to be none of [`reads_as_words`].
 fn goes_on(s: &Shape, first: &str, rest: &[&str]) -> bool {
     let Some(mut body) = open_body(s, first) else {
         return false;
     };
+    let mut may_be_token = !s.prefix.ends_with(' ');
     for word in rest {
-        let part = word.trim_start_matches(s.body);
-        let len = word.len() - part.len();
-        if !tells_of_key(&word[..len]) {
+        let after = word.trim_start_matches(s.body);
+        let part = &word[..word.len() - after.len()];
+        if !tells_of_key(part) {
             return false;
         }
-        body += len;
-        if body >= s.min_body || !part.is_empty() {
-            return body >= s.min_body;
+        body += part.len();
+        may_be_token |= !reads_as_words(part);
+        if body >= s.min_body || !after.is_empty() {
+            return body >= s.min_body && may_be_token;
         }
     }
     false

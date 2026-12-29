@@ -402,7 +402,7 @@ impl Overview<'_> {
                 match gist(&secrets.redact(said)) {
                     Some(gist) => {
                         let what = format!("what run #{} said", run.number);
-                        let sentence = secrets.told(&gist.words);
+                        let sentence = secrets.told(&gist.words, said);
                         self.telling.wrote(&what, &sentence, tainted)
                     }
                     None => "",

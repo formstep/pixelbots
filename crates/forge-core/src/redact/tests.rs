@@ -167,17 +167,92 @@ fn a_found_value_with_few_letters_hides_no_sentence() {
         "s\u{2800}e\u{2800}v e n",
     ] {
         let r = found(value);
-        assert_eq!(r.told(ran), ran, "{value}");
+        assert_eq!(r.told(ran, ran), ran, "{value}");
         let written = format!("It's {value}.");
-        assert_eq!(r.told(&written), "It's [redacted].");
+        assert_eq!(r.told(&written, &written), "It's [redacted].");
     }
     let eight = found("ab*cd_ef~gh");
-    assert_eq!(eight.told("It's abcd**efgh**."), MARK);
+    let bold = "It's abcd**efgh**.";
+    assert_eq!(eight.told(bold, bold), MARK);
     let kept = Redactor::new(["s*e*v*e*n".to_string()]);
-    assert_eq!(kept.told(ran), MARK);
+    assert_eq!(kept.told(ran, ran), MARK);
     // Found in a file too, it's still one Forge keeps.
     let both = kept.and_found(["s*e*v*e*n".to_string()]);
-    assert_eq!(both.told(ran), MARK);
+    assert_eq!(both.told(ran, ran), MARK);
+}
+
+/// A key's first line may be long enough to be known by itself. Then what
+/// goes on after it is more of it, side by side or with words between.
+#[test]
+fn a_sentence_with_more_of_a_hidden_key_isnt_told() {
+    let line = "a1B2c3D4e5F6g7H8i9J0k1L2";
+    let sk = format!("sk-{line}");
+    let ghp = format!("ghp_{}", "a1B2c3".repeat(5));
+    let pem = "-----BEGIN PRIVATE KEY-----";
+    for reply in [
+        format!("It's {sk}\n{line}\n{line}, as you said."),
+        format!("It's {sk} and {line}."),
+        format!("It's {ghp}\n{line}."),
+        format!("It's {ghp} and then {line}."),
+        format!("It's {ghp}\nd4E5f6G7."),
+        format!("It's {sk}\n**d4E5**f6G7."),
+        format!("It's {sk}\nd4E5__f6G7__."),
+        format!("It's Bearer {line}\n{line}."),
+        format!("It's {pem} {line} and {line}."),
+        // It can't be told from more of the key.
+        format!("It's {sk}, gone since 81141f17."),
+    ] {
+        assert_eq!(none().told(&reply, &reply), MARK, "{reply:?}");
+        // As the sentence is once the reply was cleared.
+        let clear = none().redact(&reply);
+        assert_eq!(none().told(&clear, &reply), MARK, "{reply:?}");
+    }
+    // Only words, names and numbers follow it.
+    let words = "from Anthropic, for the DOCUMENTATION on 2026-12-29, see #228";
+    let reply = format!("Since 81141f17 it's {sk} {words}.");
+    let told = format!("Since 81141f17 it's [redacted] {words}.");
+    assert_eq!(none().told(&reply, &reply), told);
+}
+
+/// A commit's hash is hidden for no other reason than a key before it: not
+/// for a value, which a bot may have written in a `.env` file.
+#[test]
+fn a_commits_hash_without_a_key_is_told() {
+    let hash = "81141f17c4f0d2b5a6e7980b1c2d3e4f5a6b7c8d";
+    let r = none().and_found(["developer".to_string()]);
+    for (reply, told) in [
+        (format!("It's in {hash}."), format!("It's in {hash}.")),
+        (
+            format!("The developer has it in {hash}."),
+            format!("The [redacted] has it in {hash}."),
+        ),
+    ] {
+        assert_eq!(r.told(&reply, &reply), told);
+        assert_eq!(r.told(&r.redact(&reply), &reply), told);
+    }
+}
+
+/// `Bearer` starts a title as well as a token. With ordinary words after
+/// it, in capitals or not, it's told; one that mixes capitals or digits in
+/// could be a part of a token.
+#[test]
+fn a_title_that_starts_with_bearer_is_told() {
+    for title in [
+        "Bearer Tokens Explained For New Team Members",
+        "Bearer Token-Based Authentication Explained",
+        "Bearer API Tokens Explained For 2026",
+        "BEARER TOKENS EXPLAINED FOR NEW TEAM MEMBERS",
+        "Bearer Tokens. Everything You Need To Know",
+    ] {
+        assert_eq!(none().told(title, title), title);
+    }
+    for title in [
+        "Bearer a1B2c3D4 e5F6g7H8",
+        "Bearer Abcdefgh i9J0k1L2",
+        "Bearer OAuth2 Tokens Explained",
+    ] {
+        assert_eq!(none().told(title, title), MARK, "{title}");
+    }
 }
 
 /// What's spelled out is hidden first, where it stands: only a secret
@@ -193,9 +268,10 @@ fn a_sentence_is_told_with_its_plain_secrets_hidden_in_place() {
         // Drawn as a space, and told as one.
         ("It's correct\u{2800}horse battery.", MARK),
     ] {
-        assert_eq!(r.told(sentence), told, "{sentence:?}");
+        assert_eq!(r.told(sentence, sentence), told, "{sentence:?}");
     }
-    assert!(matches!(r.told("It works."), Cow::Borrowed(_)));
+    let plain = "It works.";
+    assert!(matches!(r.told(plain, plain), Cow::Borrowed(_)));
 }
 
 /// The first sentence of a reply may be all of a long one, and is read as
@@ -204,16 +280,17 @@ fn a_sentence_is_told_with_its_plain_secrets_hidden_in_place() {
 #[test]
 fn telling_takes_no_longer_for_what_the_sentence_is_made_of() {
     let nearly = format!("ghp_ {}a ", "A ".repeat(29));
+    let key = format!("sk-{} Explained ", "a1B2".repeat(6));
     let known = Redactor::new(["aaaaaaaa".to_string()]).and_found(["b_b_b_b_b_b_b_b_".to_string()]);
     let parts = [
         "ghp_ ", "ghp_A ", "sk- ", "Bearer ", "A", "A ", "__", "*", "\u{2800}",
     ];
-    for part in parts.into_iter().chain([nearly.as_str()]) {
+    for part in parts.into_iter().chain([nearly.as_str(), key.as_str()]) {
         let text = part.repeat((1 << 20) / part.len());
         let (done, is_done) = std::sync::mpsc::channel();
         let known = known.clone();
         std::thread::spawn(move || {
-            known.told(&text);
+            known.told(&text, &text);
             let _ = done.send(());
         });
         let limit = std::time::Duration::from_secs(20);
