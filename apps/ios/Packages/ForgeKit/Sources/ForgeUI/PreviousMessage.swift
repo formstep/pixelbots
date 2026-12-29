@@ -143,7 +143,7 @@ final class PreviousMessage {
 
     /// Starts for the destination once its row is there. Without room to
     /// read there's none, and room that comes back doesn't start one either.
-    func goes(in scroll: ChatScroll, isReadable: Bool, isStill: Bool) {
+    func goes(in scroll: ChatScroll, isReadable: Bool) {
         guard let id = ready else { return }
         guard isReadable else { return cancel() }
         let ticket = generation
@@ -163,9 +163,9 @@ final class PreviousMessage {
         }
         // The group first: the row in it may not be laid out yet.
         if let group = order.groups[id] {
-            scroll.toMessage(group, isStill: isStill)
+            scroll.toMessage(group)
         } else {
-            scroll.toMessage(id, isStill: isStill)
+            scroll.toMessage(id)
         }
     }
 

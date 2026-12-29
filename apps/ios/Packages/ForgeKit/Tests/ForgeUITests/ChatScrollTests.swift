@@ -7,7 +7,7 @@ import Testing
 struct ChatScrollTests {
     @Test func aMessageJumpStopsFollowingBeforeGeometryChanges() {
         let scroll = ChatScroll()
-        scroll.toMessage("your-message", isStill: true)
+        scroll.toMessage("your-message")
         #expect(!scroll.follows)
         #expect(scroll.position.viewID(type: String.self) == "your-message")
         // The bottom moves away when a reply grows. It cannot replace the
@@ -23,13 +23,13 @@ struct ChatScrollTests {
     @Test func aGroupCanBeVisitedAgainAfterARowJump() {
         let scroll = ChatScroll()
         let group = ChatAnchor.history("group-end")
-        scroll.toMessage(group, isStill: true)
+        scroll.toMessage(group)
         #expect(scroll.position.viewID(type: ChatAnchor.self) == group)
-        scroll.toMessage("message", isStill: true)
+        scroll.toMessage("message")
         #expect(scroll.position.viewID(type: String.self) == "message")
         // The screen interleaves group and row destinations, and can visit
         // the same group again after a prepend. Each keeps its own identity.
-        scroll.toMessage(group, isStill: true)
+        scroll.toMessage(group)
         #expect(scroll.position.viewID(type: ChatAnchor.self) == group)
         #expect(scroll.position.viewID(type: String.self) == nil)
         #expect(!scroll.follows)
@@ -83,14 +83,14 @@ struct ChatScrollTests {
     @Test func aJumpsLastStepIsNoScrollOfTheReaders() {
         let scroll = ChatScroll()
         scroll.stands(geometry(at: 200), startsAtTop: false)
-        scroll.toMessage("a", isStill: true)
+        scroll.toMessage("a")
         scroll.lands()
         scroll.stands(geometry(at: 240), startsAtTop: false)
         #expect(scroll.showsPrevious)
         scroll.stands(geometry(at: 280), startsAtTop: false)
         #expect(!scroll.showsPrevious, "now it's the reader")
         // Told in time, there's nothing left of it.
-        scroll.toMessage("a", isStill: true)
+        scroll.toMessage("a")
         scroll.stands(geometry(at: 240), startsAtTop: false)
         scroll.lands()
         scroll.stands(geometry(at: 280), startsAtTop: false)

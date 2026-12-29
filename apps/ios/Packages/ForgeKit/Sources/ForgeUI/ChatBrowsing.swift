@@ -12,8 +12,6 @@ struct ChatBrowsing: ViewModifier {
     let isReadable: Bool
     let focus: AccessibilityFocusState<String?>.Binding
 
-    @Environment(\.accessibilityReduceMotion) private var isStill
-
     private struct Top: Equatable {
         /// Whether what's before it is wanted.
         let isWanted: Bool
@@ -55,7 +53,7 @@ struct ChatBrowsing: ViewModifier {
                 if $1.isWanted { Task { await store.readOlder(in: talk) } }
             }
             .onChange(of: previous.ready) {
-                previous.goes(in: scroll, isReadable: isReadable, isStill: isStill)
+                previous.goes(in: scroll, isReadable: isReadable)
             }
             // Once, so that nobody who reads on is pulled back.
             .onChange(of: previous.landed) { _, id in

@@ -355,8 +355,8 @@ struct PreviousPictures {
         #expect(try #require(followed.first { $0.label == "The end." }).frame.maxY < prompt.frame.minY)
     }
 
-    /// With motion, as most people have it.
-    @Test func animatedJumpsLandToo() async throws {
+    /// With motion, as most people have it: a jump goes at once all the same.
+    @Test func jumpsLandWithMotionOnToo() async throws {
         let link = HistoryLink(total: 100, yours: [35, 65, 75])
         let demo = try await Demo(link: link)
         let stage = try await stage(demo.session, .dark.with { $0.isStill = false })

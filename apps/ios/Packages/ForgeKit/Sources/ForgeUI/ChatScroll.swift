@@ -63,7 +63,6 @@ final class ChatScroll {
         let before = frames[id]
         guard before != frame else { return }
         frames[id] = frame
-        if ["m75", "m65", "m35"].contains(id) { print("TRACE row", id, frame?.minY as Any) }
         // The rows tell which way a finger moves them. The scroll's offset
         // doesn't, as it changes with the guessed heights too.
         if isManual, let before, let frame, abs(frame.minY - before.minY) > Space.hair {
@@ -158,7 +157,6 @@ final class ChatScroll {
     /// The jump is over, and whoever moves the chat now is the reader.
     func lands() {
         onMeasure = nil
-        print("TRACE lands")
         position = ScrollPosition()
         owesMove = askedAt != nil && askedAt == geometry?.contentOffset.y
     }
@@ -168,15 +166,14 @@ final class ChatScroll {
     /// estimate decides arrival.
     func alignMessage(_ id: String) {
         guard !isMoving, frames[id] != nil else { return }
-        jump(to: id)
+        askedAt = geometry?.contentOffset.y
+        atOnce { position.scrollTo(id: id, anchor: .top) }
     }
 
-    private func jump<ID: Hashable & Sendable>(to id: ID) {
-        askedAt = geometry?.contentOffset.y
-        print("TRACE jump", id)
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) { position.scrollTo(id: id, anchor: .top) }
+    private func atOnce(_ move: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, move)
     }
 
     /// A deliberate search must stop following before its first page, not
@@ -190,7 +187,6 @@ final class ChatScroll {
 
     /// Told at each step of a scroll, so it writes only what's new.
     func stands(_ now: ScrollGeometry, startsAtTop: Bool) {
-        if browses { print("TRACE stands", now.contentOffset.y, now.contentSize.height, isMoving, owesMove) }
         if isManual, !now.isAtEnd, !browses { browses = true }
         if let geometry, !isManual { reads(from: geometry, to: now, startsAtTop: startsAtTop) }
         geometry = now
@@ -264,9 +260,7 @@ final class ChatScroll {
     }
 
     private func jumpToEnd() {
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) { position.scrollTo(edge: .bottom) }
+        atOnce { position.scrollTo(edge: .bottom) }
     }
 
     func toEnd(isStill: Bool) {
@@ -294,33 +288,21 @@ final class ChatScroll {
         withAnimation(.default, completionCriteria: .removed) {
             position.scrollTo(edge: .top)
         } completion: {
-            // As with a jump: it's there, unless somebody went elsewhere.
+            // Then it's there, unless somebody went elsewhere.
             guard self.position.edge == .top else { return }
-            var atOnce = Transaction()
-            atOnce.disablesAnimations = true
-            withTransaction(atOnce) { self.position.scrollTo(edge: .top) }
+            self.atOnce { self.position.scrollTo(edge: .top) }
         }
     }
 
     /// Stop following before asking SwiftUI to find this row. Later deltas
-    /// cannot turn a deliberate landing into a return to the end.
-    func toMessage<ID: Hashable & Sendable>(_ id: ID, isStill: Bool) {
+    /// cannot turn a deliberate landing into a return to the end. It goes at
+    /// once for everyone: nothing shows yet that an animated jump lands.
+    func toMessage<ID: Hashable & Sendable>(_ id: ID) {
         browse()
-        print("TRACE toMessage", id)
         (askedAt, owesMove) = (geometry?.contentOffset.y, false)
         // A fresh request each time. Reusing the old position can resolve to
         // the chat's start once older rows came.
-        let fresh = ScrollPosition(id: id, anchor: .top)
-        if isStill { return position = fresh }
-        withAnimation(.default, completionCriteria: .removed) {
-            position = fresh
-        } completion: {
-            print("TRACE completed", id)
-            // An animated scroll can end where it began. The jump still goes
-            // on then, and nobody has asked for another place.
-            guard self.onMeasure != nil, self.position.viewID(type: ID.self) == id else { return }
-            self.jump(to: id)
-        }
+        atOnce { position = ScrollPosition(id: id, anchor: .top) }
     }
 }
 
