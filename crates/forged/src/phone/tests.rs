@@ -638,7 +638,11 @@ async fn a_code_nobody_used_ends_after_120_seconds() {
     let (daemon, id) = (Arc::clone(&mac.daemon), started.id.clone());
     let waiting = tokio::spawn(async move { daemon.phones.asks(&id).await });
     // Until it waits, a pairing that ends is just over.
-    sleep(Duration::from_millis(50)).await;
+    soon(async || {
+        let is_waited_on = mac.shared().with(|state, _| state.is_waited_on());
+        is_waited_on.await.then_some(())
+    })
+    .await;
     mac.later(120);
     assert_eq!(why(waiting.await.unwrap()), "the time is up; start again");
     let late = soon(async || Asking::start(started.code.clone(), "x").await.err()).await;
@@ -705,8 +709,15 @@ async fn a_yes_before_a_phone_asks_does_nothing() {
     let started = mac.start().await.unwrap();
     let early = came_of(mac.yes(&started.id)).await;
     assert_eq!(why(early), "no phone asks to be paired yet");
-    ask(&started.code, "iPhone 15").await;
-    mac.daemon.phones.cancel(&started.id).await.unwrap_or(());
+    // It's still open: a phone may ask, and is told that you ended it.
+    let asking = ask(&started.code, "iPhone 15").await;
+    mac.daemon.phones.asks(&started.id).await.unwrap();
+    mac.daemon.phones.cancel(&started.id).await.unwrap();
+    assert_eq!(
+        refused(asking.wait().await).1,
+        "pairing was refused on the Mac"
+    );
+    assert_eq!(mac.numbers(), []);
 }
 
 /// To start again at once would close the door it's on its way by.
@@ -732,6 +743,37 @@ async fn starting_again_lets_the_refusal_before_arrive() {
     assert_eq!(said.1, "pairing was refused on the Mac");
     let again = timeout(SOON, begun).await.unwrap().unwrap();
     ask(&again.ok().unwrap().code, "iPhone 15").await;
+}
+
+/// Else it looks over and over for as long as a refusal is on its way.
+#[tokio::test]
+async fn the_link_is_rung_only_when_something_changed() {
+    let mut mac = Mac::new().await;
+    let (first, _asking, _) = mac.asked("iPhone 15").await;
+    // Without the link, nobody else takes the ring.
+    mac.keeping.abort();
+    let _ = (&mut mac.keeping).await;
+    let shared = mac.shared();
+    let is_rung = async || {
+        let rung = timeout(Duration::ZERO, shared.changed.notified()).await;
+        rung.is_ok()
+    };
+    is_rung().await;
+    let id = AttemptId::named(&first.id).unwrap();
+    let (done, _begun) = oneshot::channel();
+    let start = Start {
+        relay: mac.relay.named(),
+        typed: Some(PASS),
+        done,
+    };
+    let no = move |state: &mut State, now| state.confirm(id, false, now).map(drop);
+    shared.with(no).await.unwrap();
+    assert!(is_rung().await, "there's an answer to send");
+    shared.with(|state, _| state.ask_for(start)).await;
+    assert!(is_rung().await, "somebody wants to start");
+    let is_started = shared.with(|state, now| state.next_start(now).is_some());
+    assert!(!is_started.await, "the refusal is still on its way");
+    assert!(!is_rung().await, "nothing changed");
 }
 
 // ------------------------------------------------------ a phone that's away

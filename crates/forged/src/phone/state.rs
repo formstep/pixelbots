@@ -43,16 +43,23 @@ impl Shared {
         }
     }
 
-    /// Do `what` with the lock held, and have the link look at what came of
-    /// it. It's done to the end, also when nobody waits for it any more.
+    /// Do `what` with the lock held, and have the link look if it finds
+    /// something else then. It's done to the end, also when nobody waits for
+    /// it any more.
     pub(super) async fn with<T: Send + 'static>(
         self: &Arc<Self>,
         what: impl FnOnce(&mut State, Timestamp) -> T + Send + 'static,
     ) -> T {
         let shared = Arc::clone(self);
         blocking(move || {
-            let done = shared.locked(what);
-            shared.changed.notify_one();
+            let (done, is_changed) = shared.locked(|state, now| {
+                let before = state.for_the_link();
+                let done = what(state, now);
+                (done, state.for_the_link() != before)
+            });
+            if is_changed {
+                shared.changed.notify_one();
+            }
             done
         })
         .await
@@ -461,8 +468,7 @@ impl State {
             self.forget_unused();
         }
         let retry = (!self.leaving.is_empty()).then(|| now.checked_add(TRIED_AGAIN).ok());
-        let unseen = self.unseen.values().flatten().map(|wait| wait.until());
-        let until = unseen.chain(self.pairing.until()).chain(retry.flatten());
+        let until = self.until().into_iter().chain(retry.flatten());
         Look {
             until: until.min(),
             doors,
@@ -473,6 +479,25 @@ impl State {
             paired: std::mem::take(&mut self.new),
             starts: self.start.is_some(),
         }
+    }
+
+    /// What [`Self::look`] would find, to see whether it's something else
+    /// than before. Answers and new phones only get more until a look takes
+    /// them, so their number says it.
+    fn for_the_link(&self) -> impl PartialEq + use<> {
+        (
+            self.doors(),
+            self.answers.len(),
+            self.new.len(),
+            self.start.is_some(),
+            self.until(),
+        )
+    }
+
+    /// When the first wait ends.
+    fn until(&self) -> Option<Timestamp> {
+        let unseen = self.unseen.values().flatten().map(|wait| wait.until());
+        unseen.chain(self.pairing.until()).min()
     }
 
     fn doors(&self) -> Vec<Id> {
@@ -526,6 +551,13 @@ impl State {
     #[cfg(test)]
     pub(super) fn is_waited_for(&self, number: u32) -> bool {
         self.unseen.get(&number).is_some_and(Option::is_some)
+    }
+
+    /// Whether somebody waits for what comes of the pairing.
+    #[cfg(test)]
+    pub(super) fn is_waited_on(&self) -> bool {
+        let open = self.open.as_ref();
+        open.is_some_and(|open| open.progress.receiver_count() > 0)
     }
 
     /// The relay says channel `ch` came in by `door`: whom to expect there.
