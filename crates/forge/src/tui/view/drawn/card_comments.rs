@@ -35,7 +35,10 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ("card-comments-expanded", State::Expanded),
         ("card-comments-failed", State::Failed),
         ("card-comments-long", State::Long),
-    ].into_iter().map(|(name, state)| (name, fixture(state))).collect()
+    ]
+    .into_iter()
+    .map(|(name, state)| (name, fixture(state)))
+    .collect()
 }
 
 #[test]
@@ -54,15 +57,24 @@ fn card_comments_as_drawn() {
                         assert!(text.contains("1 read"));
                         assert!(!text.contains("comments on"));
                     }
-                    "card-comments-expanded" => assert!(words.contains("read comments on #185 part 2")),
-                    "card-comments-failed" => assert!(words.contains("read comments on #185 part 2 · failed")),
+                    "card-comments-expanded" => {
+                        assert!(words.contains("read comments on #185 part 2"));
+                    }
+                    "card-comments-failed" => {
+                        assert!(words.contains("read comments on #185 part 2 · failed"));
+                    }
                     "card-comments-long" => {
-                        assert!(text.contains("comments on #9223372036854775807"));
-                        if width == 60 {
-                            assert!(text.contains('…'), "long target is visibly clipped");
-                        } else {
-                            assert!(text.contains("part 18446744073709551615 · failed"));
-                        }
+                        // Cut where it's too long, but it says it failed.
+                        let said = match width {
+                            60 => "read comments on #922337203685477580… · failed",
+                            80 => {
+                                "read comments on #9223372036854775807 part 1844674407370… · failed"
+                            }
+                            _ => {
+                                "read comments on #9223372036854775807 part 18446744073709551615 · failed"
+                            }
+                        };
+                        assert!(words.contains(said), "{width}: {words}");
                     }
                     _ => unreachable!("only the four registered fixtures"),
                 }
