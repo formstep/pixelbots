@@ -70,7 +70,20 @@ final class ModelsLink: Link {
             json = "{\"mentioned\":false,\"channel\":\"all\",\"runs\":\(snapshot.planned ? "[{\"bot\":\"lead\"}]" : "[]"),\"note\":\(note),\"unknown_mentions\":[]}"
         } else {
             #expect(params.requestId != nil)
-            json = "{\"message\":{\"seq\":1,\"id\":\"m1\",\"channel\":\"all\",\"ts_ms\":0,\"author\":\"you\",\"author_kind\":\"you\",\"text\":\"saved\"},\"runs\":\(snapshot.postRuns ? "[{\"bot\":\"lead\",\"run_id\":1}]" : "[]")}"
+            let run = """
+                {"number":1,"id":"run-1","bot":"lead","channel":"all","status":"queued",
+                 "standing":"queued","created_at_ms":0,"updated_at_ms":0}
+                """
+            json = """
+                {"message":{"seq":1,"id":"m1","channel":"all","ts_ms":0,
+                 "author":"you","author_kind":"you","text":"saved"},
+                 "runs":[\(snapshot.postRuns ? run : "")]}
+                """
+            // A malformed reply would bypass the store's check for unexpected runs.
+            if snapshot.postRuns {
+                let result = try? Wire.decode(PostResult.self, from: Data(json.utf8))
+                #expect(result?.runs.map(\.id) == ["run-1"])
+            }
         }
         return Data(json.utf8)
     }

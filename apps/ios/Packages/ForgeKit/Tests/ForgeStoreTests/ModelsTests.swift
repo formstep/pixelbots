@@ -292,15 +292,14 @@ import Testing
         #expect(link.posts.count == 1)
     }
 
-    @Test(arguments: [false, true])
-    func mismatchOrUnexpectedPostRunsRequiresReload(postRuns: Bool) async {
+    @Test func aMismatchedConfirmationRequiresReload() async {
         let link = ModelsLink()
         let store = ModelsStore(factory: "acme", link: link, connected: true)
         await store.reload()
         store.choose(.claude)
         link.applies = false
-        link.postRuns = postRuns
         await store.save()
+        #expect(link.factories.count == 3, "read, write and confirmation")
         #expect(store.saveFailed)
         #expect(!store.confirmed)
         #expect(!store.canSave)
@@ -309,6 +308,27 @@ import Testing
         #expect(link.posts.count == 1)
         await store.reload()
         #expect(store.canSave)
+        #expect(link.posts.count == 1)
+    }
+
+    @Test func unexpectedRunsStopConfirmationEvenWhenTheSettingApplied() async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        store.choose(.claude)
+        link.postRuns = true
+        await store.save()
+        #expect(link.note == ":model claude opus")
+        #expect(link.factories.count == 2, "initial read and write only")
+        #expect(store.saveFailed)
+        #expect(!store.confirmed)
+        #expect(!store.canSave)
+        #expect(store.draft == .selected(.claude, "opus"))
+        await store.save()
+        #expect(link.posts.count == 1)
+        await store.reload()
+        #expect(!store.saveFailed)
+        #expect(!store.canSave)
         #expect(link.posts.count == 1)
     }
 }
