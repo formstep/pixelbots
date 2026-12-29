@@ -259,6 +259,14 @@ impl Paired {
         self.held.as_ref().map_or(&[], |held| &held.phones)
     }
 
+    /// Whether one more phone may be paired.
+    pub(super) fn room(&self) -> Result<(), Refused> {
+        if self.phones().len() >= MOST {
+            return Err(Refused::Full);
+        }
+        Ok(())
+    }
+
     /// Keep `new`, paired at `now` through `relay`, and give its number: one
     /// no phone had before.
     pub(super) fn add(
@@ -267,15 +275,13 @@ impl Paired {
         new: NewPhone,
         now: Timestamp,
     ) -> Result<u32, Refused> {
+        self.room()?;
         let mut next = self.held.clone().unwrap_or_else(|| PhoneToml {
             relay: relay.clone(),
             signed_answers: true,
             next: 1,
             phones: Vec::new(),
         });
-        if next.phones.len() >= MOST {
-            return Err(Refused::Full);
-        }
         if next.phones.is_empty() {
             next.relay = relay.clone();
         } else if next.relay != *relay {

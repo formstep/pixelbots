@@ -1,0 +1,562 @@
+//! The rules of pairing a phone (docs/spec-relay.md §4.5) and of who comes
+//! in by which door.
+//!
+//! It's a state alone: it has no socket, clock, file or randomness. Each
+//! call is something that happened, with the time it happened at, and says
+//! what to do about it as a [`Step`]. Afterwards the caller sends the relay
+//! [`Pairing::doors`] if they changed, drops the pairing's `Channel` once
+//! its door is gone, and calls [`Pairing::tick`] at [`Pairing::until`].
+//!
+//! One lock holds this, the paired phones and the Mac's keys, so that no
+//! phone is removed and no key made between a question and its answer.
+
+use super::calls::{Call, Door, Session};
+use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
+use forge_phone::keys::PublicKey;
+use forge_phone::pairing::{PairingSecret, digits};
+use forge_phone::relay::{Hex, Id};
+use forge_proto::{Incoming, RpcError, code, decode, phone as wire};
+use jiff::{SignedDuration, Timestamp};
+use std::fmt;
+
+/// How long a pairing code is good, your answer included.
+const GOOD_FOR: SignedDuration = SignedDuration::from_secs(120);
+/// How long the pairing door stays open for its answer to arrive.
+const DELIVERED_WITHIN: SignedDuration = SignedDuration::from_secs(2);
+/// How long a phone that's paired now has to come in by its own door.
+const BACK_WITHIN: SignedDuration = SignedDuration::from_secs(30);
+
+/// A wait by the wall clock, which goes on while the Mac sleeps.
+#[derive(Debug, Clone, Copy)]
+struct Wait {
+    from: Timestamp,
+    most: SignedDuration,
+}
+
+impl Wait {
+    /// Also when the clock was set back to before it began: a wait never
+    /// gets longer that way.
+    fn is_over(self, now: Timestamp) -> bool {
+        let waited = now.duration_since(self.from);
+        waited.is_negative() || waited >= self.most
+    }
+
+    fn until(self) -> Timestamp {
+        self.from.checked_add(self.most).unwrap_or(Timestamp::MAX)
+    }
+}
+
+/// Why no pairing was started.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum NotStarted {
+    #[error("a pairing is still open")]
+    Open,
+    #[error(transparent)]
+    NoRoom(#[from] Refused),
+}
+
+/// How a pairing ended, in the Mac's words. None has any of the phone's.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum Over {
+    #[error("paired as phone {0}")]
+    Paired(u32),
+    /// The caller removes that phone again.
+    #[error("the phone didn't come back; start again")]
+    NotBack(u32),
+    #[error("the phone was removed before it came back")]
+    Removed,
+    #[error("the pairing was ended on this Mac")]
+    Ended,
+    #[error("the time is up; start again")]
+    TimeUp,
+    #[error("the phone left; start again")]
+    Left,
+    #[error("what came in couldn't be paired; start again")]
+    TurnedAway,
+    #[error("the last phone was removed, and this Mac's keys with it; start again")]
+    KeysGone,
+    #[error("the phone couldn't be kept: {0}")]
+    NotKept(Refused),
+}
+
+/// The one answer a pairing's channel gets. The caller sends it and then
+/// ends the channel's TLS; the door stays open a little for it to arrive.
+#[derive(Debug, PartialEq)]
+pub(super) struct Answer {
+    pub(super) ch: u32,
+    /// `None`: what came was no request.
+    pub(super) id: Option<u64>,
+    pub(super) said: Result<wire::Paired, RpcError>,
+}
+
+/// What came of something that happened.
+#[derive(Debug, Default)]
+#[must_use]
+pub(super) struct Step {
+    pub(super) answer: Option<Answer>,
+    pub(super) over: Option<Over>,
+}
+
+impl Step {
+    fn over(over: Over) -> Self {
+        Self {
+            answer: None,
+            over: Some(over),
+        }
+    }
+}
+
+/// A phone that showed the secret and waits for your answer.
+pub(super) struct Asks {
+    /// Its hello's, to answer it by.
+    id: u64,
+    name: Name,
+    key: PublicKey,
+    answer_key: Option<PublicKey>,
+    digits: String,
+}
+
+impl Asks {
+    pub(super) fn name(&self) -> &Name {
+        &self.name
+    }
+
+    /// What the phone shows too, if nobody stands between.
+    pub(super) fn digits(&self) -> &str {
+        &self.digits
+    }
+}
+
+/// Without the digits, so that no log holds them.
+impl fmt::Debug for Asks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Asks")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The channel that's in by the pairing door.
+#[derive(Debug)]
+struct In {
+    ch: u32,
+    session: Session,
+    /// Its hello was read and was right.
+    asks: Option<Asks>,
+}
+
+#[derive(Debug)]
+enum Stage {
+    /// The code is good. The door is open to one channel after another
+    /// until one says something.
+    Waiting(Option<In>),
+    /// The one hello was answered, or whatever came in its place. Over once
+    /// neither is waited for.
+    Answered {
+        /// The channel its answer is on the way by.
+        delivering: Option<(u32, Wait)>,
+        /// The phone that's paired now and has to come in by its own door.
+        back: Option<(u32, Wait)>,
+    },
+}
+
+#[derive(Debug)]
+struct Attempt {
+    secret: PairingSecret,
+    /// The Mac's key, which the digits are made of.
+    mac: PublicKey,
+    good: Wait,
+    stage: Stage,
+}
+
+impl Attempt {
+    /// Answer channel `ch`. Nothing else is read from it.
+    fn answer(
+        &mut self,
+        ch: u32,
+        id: Option<u64>,
+        said: Result<wire::Paired, RpcError>,
+        now: Timestamp,
+    ) -> Answer {
+        let wait = |most| Wait { from: now, most };
+        let number = said.as_ref().ok().map(|paired| paired.number);
+        self.stage = Stage::Answered {
+            delivering: Some((ch, wait(DELIVERED_WITHIN))),
+            back: number.map(|number| (number, wait(BACK_WITHIN))),
+        };
+        Answer { ch, id, said }
+    }
+
+    /// The phone behind a hello, if it shows this pairing's secret.
+    fn asks(
+        &self,
+        id: u64,
+        hello: &wire::HelloParams,
+        key: PublicKey,
+        now: Timestamp,
+    ) -> Result<Asks, RpcError> {
+        let pair = hello.pair.as_ref().filter(|pair| {
+            let shown = Hex::parse(&pair.secret).map(|hex| PairingSecret::new(hex.0));
+            !self.good.is_over(now) && shown == Some(self.secret)
+        });
+        let pair = pair.ok_or_else(|| {
+            forbidden("this pairing code is used up or wrong; make a new one with forge phone pair")
+        })?;
+        let answer_key = pair.answer_key.clone().map(Key::try_from).transpose();
+        let answer_key = answer_key
+            .map_err(|why| RpcError::new(code::INVALID_PARAMS, format!("answer_key: {why}")))?
+            .map(|key| key.0);
+        Ok(Asks {
+            id,
+            name: Name::claimed(&pair.name),
+            key,
+            answer_key,
+            digits: digits(&self.mac, &key, answer_key.as_ref(), &self.secret),
+        })
+    }
+}
+
+fn forbidden(why: &str) -> RpcError {
+    RpcError::new(code::FORBIDDEN, why)
+}
+
+/// Who came in by a door, and so whose key the channel expects.
+#[derive(Debug, PartialEq)]
+pub(super) enum Who<'a> {
+    Paired(&'a Phone),
+    /// Whoever has the code: any key, and nothing but its hello.
+    Pairing,
+}
+
+/// The one pairing there may be.
+#[derive(Debug, Default)]
+pub(super) struct Pairing {
+    attempt: Option<Attempt>,
+}
+
+impl Pairing {
+    /// Open a pairing with a new `secret`; `mac` is the Mac's key. To start
+    /// again, [`Self::stop`] the one before first, and do what that says
+    /// before asking for the keys.
+    pub(super) fn start(
+        &mut self,
+        secret: PairingSecret,
+        mac: PublicKey,
+        paired: &Paired,
+        now: Timestamp,
+    ) -> Result<(), NotStarted> {
+        if self.attempt.is_some() {
+            return Err(NotStarted::Open);
+        }
+        paired.room()?;
+        self.attempt = Some(Attempt {
+            secret,
+            mac,
+            good: Wait {
+                from: now,
+                most: GOOD_FOR,
+            },
+            stage: Stage::Waiting(None),
+        });
+        Ok(())
+    }
+
+    /// End the pairing at once, for a new one. A phone that waits gets no
+    /// answer: its door goes.
+    pub(super) fn stop(&mut self) -> Option<Over> {
+        match self.attempt.take()?.stage {
+            Stage::Waiting(_) => Some(Over::Ended),
+            Stage::Answered { back, .. } => back.map(|(number, _)| Over::NotBack(number)),
+        }
+    }
+
+    /// The doors that are open now, for the relay: the paired phones' and,
+    /// until its answer has arrived, the pairing's.
+    pub(super) fn doors(&self, paired: &Paired) -> Vec<Id> {
+        let phones = paired.phones().iter().map(|phone| phone.door);
+        phones.chain(self.door()).collect()
+    }
+
+    fn door(&self) -> Option<Id> {
+        let attempt = self.attempt.as_ref()?;
+        let is_open = match &attempt.stage {
+            Stage::Waiting(_) => true,
+            Stage::Answered { delivering, .. } => delivering.is_some(),
+        };
+        is_open.then(|| attempt.secret.door())
+    }
+
+    /// When to [`Self::tick`] next.
+    pub(super) fn until(&self) -> Option<Timestamp> {
+        let attempt = self.attempt.as_ref()?;
+        let waits = match &attempt.stage {
+            Stage::Waiting(_) => [Some(attempt.good), None],
+            Stage::Answered { delivering, back } => {
+                [delivering.map(|(_, wait)| wait), back.map(|(_, wait)| wait)]
+            }
+        };
+        waits.into_iter().flatten().map(Wait::until).min()
+    }
+
+    /// The phone that asks to be paired, for your screen.
+    pub(super) fn asks(&self) -> Option<&Asks> {
+        match &self.attempt.as_ref()?.stage {
+            Stage::Waiting(Some(by)) => by.asks.as_ref(),
+            Stage::Waiting(None) | Stage::Answered { .. } => None,
+        }
+    }
+
+    /// The relay says channel `ch` came in by `door`. `None`: answer it with
+    /// `close` and make no `Channel`, as nobody is let in there now.
+    pub(super) fn opened<'a>(
+        &mut self,
+        ch: u32,
+        door: Id,
+        paired: &'a Paired,
+        now: Timestamp,
+    ) -> Option<Who<'a>> {
+        if let Some(phone) = paired.phones().iter().find(|phone| phone.door == door) {
+            return Some(Who::Paired(phone));
+        }
+        let attempt = self.attempt.as_mut()?;
+        if door != attempt.secret.door() || attempt.good.is_over(now) {
+            return None;
+        }
+        match &mut attempt.stage {
+            // One hello was read, whatever the answer to it will be.
+            Stage::Waiting(Some(In { asks: Some(_), .. })) | Stage::Answered { .. } => None,
+            Stage::Waiting(by) => {
+                *by = Some(In {
+                    ch,
+                    session: Session::new(Door::Pairing),
+                    asks: None,
+                });
+                Some(Who::Pairing)
+            }
+        }
+    }
+
+    /// `line` came on the pairing's channel `ch`, whose handshake proved
+    /// `key`. Anything but the right hello, and anything after it, ends the
+    /// pairing.
+    pub(super) fn line(&mut self, ch: u32, line: &str, key: PublicKey, now: Timestamp) -> Step {
+        let Some(attempt) = &mut self.attempt else {
+            return Step::default();
+        };
+        let Stage::Waiting(Some(by)) = &mut attempt.stage else {
+            return Step::default();
+        };
+        if by.ch != ch {
+            return Step::default();
+        }
+        let (id, asks) = match decode(line) {
+            Ok(Incoming::Request(req)) => {
+                let call = by.session.check(&req);
+                let asks = call.and_then(|call| match call {
+                    Call::Hello(hello) => attempt.asks(req.id, hello.params(), key, now),
+                    Call::Read(_) => Err(forbidden("a pairing channel can't read")),
+                });
+                (Some(req.id), asks)
+            }
+            Ok(Incoming::Notification(_) | Incoming::Response(_)) => {
+                let first = "say session.hello first";
+                (None, Err(RpcError::new(code::HELLO_REQUIRED, first)))
+            }
+            Err(error) => (None, Err(error)),
+        };
+        match asks {
+            Ok(asks) => {
+                if let Stage::Waiting(Some(by)) = &mut attempt.stage {
+                    by.asks = Some(asks);
+                }
+                Step::default()
+            }
+            Err(error) => Step {
+                answer: Some(attempt.answer(ch, id, Err(error), now)),
+                over: Some(Over::TurnedAway),
+            },
+        }
+    }
+
+    /// You said yes to the phone that asks. `keep` writes it down, with
+    /// `door` as its own, and gives its number; it's called only while that
+    /// phone still waits.
+    pub(super) fn yes(
+        &mut self,
+        door: Id,
+        now: Timestamp,
+        keep: impl FnOnce(NewPhone) -> Result<u32, Refused>,
+    ) -> Step {
+        let Some(attempt) = &mut self.attempt else {
+            return Step::default();
+        };
+        if attempt.good.is_over(now) {
+            return self.tick(now);
+        }
+        let Stage::Waiting(Some(In {
+            ch,
+            asks: Some(asks),
+            ..
+        })) = &attempt.stage
+        else {
+            return Step::default();
+        };
+        let (ch, id) = (*ch, Some(asks.id));
+        let kept = keep(NewPhone {
+            name: asks.name.clone(),
+            key: asks.key,
+            answer_key: asks.answer_key,
+            door,
+        });
+        let (said, over) = match kept {
+            Ok(number) => {
+                let door = door.to_string();
+                (Ok(wire::Paired { number, door }), None)
+            }
+            Err(why) => {
+                let said = "the Mac couldn't keep this phone and says why; start again";
+                let said = RpcError::new(code::INTERNAL, said);
+                (Err(said), Some(Over::NotKept(why)))
+            }
+        };
+        Step {
+            answer: Some(attempt.answer(ch, id, said, now)),
+            over,
+        }
+    }
+
+    /// You said no, or ended the pairing before a phone asked. One that's
+    /// paired already stays: it's removed as any other is.
+    pub(super) fn no(&mut self, now: Timestamp) -> Step {
+        self.end("pairing was refused on the Mac", Over::Ended, now)
+    }
+
+    /// The time is `now`: end what waited long enough.
+    pub(super) fn tick(&mut self, now: Timestamp) -> Step {
+        let Some(attempt) = &mut self.attempt else {
+            return Step::default();
+        };
+        let is_over = |wait: &mut (u32, Wait)| wait.1.is_over(now);
+        match &mut attempt.stage {
+            Stage::Waiting(_) if attempt.good.is_over(now) => {
+                self.end("nobody confirmed on the Mac in time", Over::TimeUp, now)
+            }
+            Stage::Waiting(_) => Step::default(),
+            Stage::Answered { delivering, back } => {
+                delivering.take_if(is_over);
+                let late = back.take_if(is_over);
+                self.settle();
+                Step {
+                    answer: None,
+                    over: late.map(|(number, _)| Over::NotBack(number)),
+                }
+            }
+        }
+    }
+
+    /// Channel `ch` is gone, as the relay or its TLS says.
+    pub(super) fn closed(&mut self, ch: u32) -> Step {
+        self.gone(|its| its == ch)
+    }
+
+    /// The connection to the relay is gone, and every channel with it. Only
+    /// a pairing nobody spoke in yet has its door again on the next one.
+    pub(super) fn cut(&mut self) -> Step {
+        self.gone(|_| true)
+    }
+
+    /// Phone `number` came in by its own door and proved its key.
+    pub(super) fn came_in(&mut self, number: u32, now: Timestamp) -> Step {
+        let Some(back) = self.back() else {
+            return Step::default();
+        };
+        if back.is_none_or(|(its, wait)| its != number || wait.is_over(now)) {
+            return self.tick(now);
+        }
+        *back = None;
+        self.settle();
+        Step::over(Over::Paired(number))
+    }
+
+    /// Phone `number` was removed, connected or not, and `paired` are left.
+    /// With the last one go the Mac's keys, which an open pairing's code and
+    /// digits are made of.
+    pub(super) fn removed(&mut self, number: u32, paired: &Paired, now: Timestamp) -> Step {
+        if let Some(back) = self.back() {
+            let was = back.take_if(|(its, _)| *its == number);
+            self.settle();
+            return was.map_or_else(Step::default, |_| Step::over(Over::Removed));
+        }
+        if paired.phones().is_empty() {
+            return self.end("pairing was refused on the Mac", Over::KeysGone, now);
+        }
+        Step::default()
+    }
+
+    /// The phone that has to come back, once the hello was answered.
+    fn back(&mut self) -> Option<&mut Option<(u32, Wait)>> {
+        match &mut self.attempt.as_mut()?.stage {
+            Stage::Waiting(_) => None,
+            Stage::Answered { back, .. } => Some(back),
+        }
+    }
+
+    /// End a pairing that wasn't answered yet: the phone that asks is told
+    /// `why`, and without one the door just closes.
+    fn end(&mut self, why: &str, over: Over, now: Timestamp) -> Step {
+        let Some(attempt) = &mut self.attempt else {
+            return Step::default();
+        };
+        let Stage::Waiting(by) = &attempt.stage else {
+            return Step::default();
+        };
+        let asks = by
+            .as_ref()
+            .and_then(|by| Some((by.ch, by.asks.as_ref()?.id)));
+        let answer = asks.map(|(ch, id)| attempt.answer(ch, Some(id), Err(forbidden(why)), now));
+        if answer.is_none() {
+            self.attempt = None;
+        }
+        Step {
+            answer,
+            over: Some(over),
+        }
+    }
+
+    fn gone(&mut self, is_gone: impl Fn(u32) -> bool) -> Step {
+        let Some(attempt) = &mut self.attempt else {
+            return Step::default();
+        };
+        match &mut attempt.stage {
+            Stage::Waiting(by) => {
+                let left = by.take_if(|by| is_gone(by.ch));
+                if left.is_some_and(|by| by.asks.is_some()) {
+                    self.attempt = None;
+                    return Step::over(Over::Left);
+                }
+            }
+            Stage::Answered { delivering, .. } => {
+                delivering.take_if(|(ch, _)| is_gone(*ch));
+                self.settle();
+            }
+        }
+        Step::default()
+    }
+
+    /// Forget a pairing that waits for nothing more.
+    fn settle(&mut self) {
+        let is_done = |attempt: &mut Attempt| {
+            matches!(
+                attempt.stage,
+                Stage::Answered {
+                    delivering: None,
+                    back: None
+                }
+            )
+        };
+        self.attempt.take_if(is_done);
+    }
+}
+
+#[cfg(test)]
+mod tests;

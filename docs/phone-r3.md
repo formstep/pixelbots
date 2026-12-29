@@ -273,15 +273,71 @@ restored (`phone::pass::tests::`):
 | A store that can't be read counts as empty | `a_store_that_cant_be_read_isnt_one_without_a_pass` |
 | Not redacted when kept; not redacted when read | `the_pass_is_in_no_log` |
 
+## The pairing's rules: `phone/pairing.rs`
+
+`Pairing` is the one pairing there may be (spec-relay §4.5), as a state without a socket,
+clock, file or randomness. Each call is something that happened, with its time from
+outside; what comes back is the answer to send and how the pairing ended. `line` runs the
+gate of `phone/calls.rs` itself, so a refusal on the pairing door can't leave the pairing
+open. Nothing calls it yet.
+
+- **One attempt.** `start` refuses while one is open. To start again, `stop` that one and
+  first do what it says: if it says that a phone didn't come back, remove that phone.
+- **120 seconds** from the start, your answer included. Each call checks the time itself, so
+  a late timer lets nothing through. It's the wall clock, as that goes on while the Mac
+  sleeps; a clock set back to before a wait began ends the wait.
+- **One line** from a phone. A channel that leaves before it said anything uses nothing up.
+- **Your yes** calls `keep` only while that phone still waits. The number and the door are
+  in its answer; the pairing is done when the phone is back by its own door, within 30
+  seconds, and otherwise says to remove it.
+- **The answer first, then the door:** the pairing door stays open until its channel is
+  closed, or 2 seconds, for a refusal and for a yes.
+- **Eight phones:** a ninth is refused at `start`, and by `Paired::add` again.
+- **A removal** needs no phone and no relay: a removed phone's door is off the list, and an
+  `open` by it gets `close`. Removing the last phone ends an open pairing, whose code and
+  digits are made of the keys that go with it; a `y` after that does nothing (review 901).
+- `stop` tells a waiting phone nothing, as its door goes at once. The spec has no words for it.
+
+**For the wiring:** one lock around `Pairing`, `Paired` and the keys, held off the async
+runtime. After removing a phone, call `Pairing::removed`, then `forget_unused`. After each
+call send the relay `doors` if they changed, and drop the pairing's `Channel` once its door
+is gone. `came_in` is for a phone whose handshake proved its key, not for an `open`.
+
+Broken in four rounds, each check failing its own test at its own line (exit 101), and
+restored (`phone::pairing::tests::`):
+
+| Broken check | Test catching it |
+|---|---|
+| A second pairing starts | `a_second_pairing_waits_until_the_first_is_stopped` |
+| A ninth phone: not checked at the start; one more allowed | `a_ninth_phone_is_refused_before_a_code_is_made`, for the second also `a_ninth_phone_is_refused_until_one_is_removed` |
+| Any secret is right | `a_wrong_secret_ends_the_pairing` |
+| An answer key that's none is left out | `any_line_but_the_right_hello_ends_the_pairing` |
+| A second line is passed over | `a_line_after_the_hello_ends_the_pairing_before_your_yes` |
+| Another channel comes in while one asks; while the answer is on the way | `nobody_else_comes_in_once_a_hello_was_read` |
+| A line of the older channel counts | `before_a_hello_the_newer_channel_takes_the_door` |
+| A phone that left still asks | `a_yes_after_the_phone_left_does_nothing` |
+| A used door is open on the next connection | `a_new_connection_to_the_relay_opens_no_used_door` |
+| An `open`, or a hello, after 120 seconds | `after_120_seconds_nothing_waits_for_the_timer` |
+| A `y` after 120 seconds; a clock set back | `a_clock_set_back_doesnt_make_a_code_last` |
+| The time never ends a code nobody used | `a_code_is_good_for_120_seconds` |
+| The door closes with the refusal; it never closes | `a_refusals_door_stays_open_until_it_arrived_or_two_seconds` |
+| A phone that doesn't come back stays | `a_phone_that_doesnt_come_back_in_30_seconds_is_to_be_removed` |
+| `stop` doesn't name the phone that isn't back | `stopping_says_which_phone_didnt_come_back` |
+| Any phone counts as the one that's back | `only_that_phone_coming_in_is_its_coming_back` |
+| Any door is the pairing's | `a_phone_removed_while_its_away_isnt_let_in_again` |
+| A new phone's removal isn't seen | `a_new_phone_removed_before_its_back_ends_its_pairing` |
+| The last phone's removal isn't seen | `removing_the_last_phone_ends_an_open_pairing` |
+| The digits are in the `Debug` output | `the_secret_the_digits_and_the_doors_are_in_no_log` |
+
 ## Remaining R3 work and coordination
 
 The wiring waits until #153 and #185 are in, as they change the same files.
 
 1. Asking for the relay's pass at the first pairing; `seen` written when a phone comes in.
    Whoever pairs and removes calls `Keys::for_pairing` and `forget_unused`, one at a time.
-2. Pairing lifecycle: one attempt/120 seconds, your confirmation, one pairing
-   hello, refusal delivery before door closure, reconnect within 30 seconds,
-   eight-phone cap, and removal/revocation including while offline.
+2. The pairing's rules on a real connection: the relay's health, the code's text, a new
+   phone's random door, the hello's answer, its timer, and removing a phone that didn't
+   come back, also after forged was restarted in those 30 seconds.
 3. A daemon-owned outward link and per-phone serving tasks using the established
    `forge-phone` library. Unknown-door rejection, handshake/hello/silence deadlines,
    bounded queues, Full-channel closure, newer-connection replacement and shutdown.
