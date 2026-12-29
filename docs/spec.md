@@ -289,8 +289,9 @@ report. A later distinct project completion can summarize the project, not repea
 reopened and closed by hand, with no new work on it, brings no outcome of its earlier work.
 
 A workflow run counts as a whole: a step that fails and passes when it's retried is no failure, and
-one that holds the run up is, once each time you resume it. Your pause, and your stop of its step,
-are no failure.
+one that holds the run up is, once each time you resume it. Your pause, your stop of its step and
+your no at its gate are no failure. What its bots said in an earlier round that failed isn't told
+again.
 
 `[chat] reports = false` switches these runs off; `reports_per_day` bounds their starts per factory
 per UTC day, eight by default, zero for none. Wrap-ups have precedence, in change order. A start

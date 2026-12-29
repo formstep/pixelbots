@@ -32,7 +32,11 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
 - A workflow run reports as a whole. A step's run is an attempt, which the workflow may retry, and is
   never a fact by itself. A workflow run on no card is told apart by its round, which resuming
   advances: a second failure is reported, and the first goes stale. A run you paused, or paused by
-  your stop of its step, is no failure; `workflow_runs::failed` is the one place that decides it.
+  your stop of its step or your no at its gate, is no failure; `workflow_runs::failed` is the one
+  place that decides it. The report says the workflow run's status, why it's held up, and the last
+  words of a bot that worked in this round or whose step passed, never an earlier round's fault. Of
+  work from before the upgrade, only a workflow run that completed or failed, or that a failure
+  paused, is an outcome.
 - `[chat] reports` defaults to true; `reports = false` disables them. `reports_per_day` defaults to
   eight starts per factory per UTC day; zero permits none. Project wrap-ups take precedence in
   change order. Count starts once, at the first slot claim. Ineligible changes are consumed, not

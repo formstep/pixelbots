@@ -215,8 +215,9 @@ moments, not only at the end of a project:
   ask must not swallow a later completion. Not yet, an automatic follow-up and a resumed workflow
   invalidate earlier outcomes even without a Done transition. A card reopened and closed by hand has
   no outcome to tell, only its project's new completion. A workflow run counts as a whole: a retried
-  step is no failure, nor is your pause or your stop of a step; what holds it up is one, once each
-  time you resume it. No change means no run and no message.
+  step is no failure, nor is your pause, your stop of a step or your no at a gate; what holds it up
+  is one, once each time you resume it, told without the faults of earlier rounds. No change means
+  no run and no message.
 
 **The daily bound is eight report starts per factory per UTC day by default.** Under `[chat]` in
   `forge.toml`, `reports = false` switches these runs off and `reports_per_day` changes the bound;
