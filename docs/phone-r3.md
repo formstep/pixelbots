@@ -246,13 +246,39 @@ Each was broken alone, its test seen failing (exit 101), and restored
 `the_keys_are_in_no_log` has no mutation of its own: it checks what the store's redaction and
 `forge-phone`'s `Debug` already do.
 
+## The relay's pass: `phone/pass.rs`
+
+`phone/relay-pass` in the same store. The tests use temporary file stores and made-up
+passes. Nothing calls it yet.
+
+- **`typed`** reads what you typed: 64 characters in lowercase hex, with space around them
+  dropped. The refusal doesn't repeat it.
+- **It's kept with its relay,** as `<relay> <pass>`, and `read` gives it for that one alone.
+  `phone.toml` has no relay before the first phone is paired, so without the address a
+  pairing that failed at one relay would have sent its pass to the next `--relay`.
+- **`keep`** replaces the one that's there, **`forget`** deletes it. When the last phone is
+  removed the pass stays: §4.1 has it go only when it's typed anew.
+- The pass alone is redacted too, not only the value with the address.
+
+Broken in two rounds, each check failing its own test at its own line (exit 101), and
+restored (`phone::pass::tests::`):
+
+| Broken check | Test catching it |
+|---|---|
+| It's given for any relay | `a_pass_is_never_given_for_another_relay` |
+| Capitals are taken | `what_was_typed_is_a_pass_in_its_one_spelling` |
+| A file is written over and keeps its mode | `its_file_is_private_also_in_place_of_one_that_wasnt` |
+| It's kept as `phone/PASS` | `no_secret_of_a_bot_is_the_pass` |
+| One that doesn't read counts as none | `what_isnt_a_pass_is_refused_and_left_as_it_is` |
+| A store that can't be read counts as empty | `a_store_that_cant_be_read_isnt_one_without_a_pass` |
+| Not redacted when kept; not redacted when read | `the_pass_is_in_no_log` |
+
 ## Remaining R3 work and coordination
 
 The wiring waits until #153 and #185 are in, as they change the same files.
 
-1. The relay's pass in the secret store, asked for at the first pairing; `seen` written
-   when a phone comes in. Whoever pairs and removes calls `Keys::for_pairing` and
-   `forget_unused`, one at a time.
+1. Asking for the relay's pass at the first pairing; `seen` written when a phone comes in.
+   Whoever pairs and removes calls `Keys::for_pairing` and `forget_unused`, one at a time.
 2. Pairing lifecycle: one attempt/120 seconds, your confirmation, one pairing
    hello, refusal delivery before door closure, reconnect within 30 seconds,
    eight-phone cap, and removal/revocation including while offline.

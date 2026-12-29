@@ -581,7 +581,7 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 |---|---|---|---|---|
 | The Mac's key | forged | Keychain, service `forge`, account `phone/mac-key`, as PKCS#8 in base64 | at the first pairing | when the last phone is removed |
 | The place key | forged | Keychain, account `phone/place-key` | with the Mac's key | with it |
-| The relay pass | forged | Keychain, account `phone/relay-pass` (and `phone/relay-pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
+| The relay pass | forged | Keychain, account `phone/relay-pass`, with the address it was typed for, as it's sent to no other relay (and `phone/relay-pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
 | A phone's connection key, one for each Mac | the app | the Secure Enclave. It never leaves it, is in no backup, and signs only while the phone is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), without Face ID: the app connects only while it's in front | at pairing | when the pairing is deleted in the app |
 | A phone's answer key, one for each Mac | the app | the Secure Enclave, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature needs Face ID or Touch ID, and the key is useless once a face or finger is added or removed | at pairing | with the pairing, or when the phone's biometry changes |
 | The pairing secret | forged | memory only | by `forge phone pair` | at its first use, or after 2 minutes |
@@ -942,6 +942,7 @@ crates/forged/src/
 └── phone/
     ├── paired.rs       phone.toml: the relay, the switch, the paired phones
     ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
+    ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, the channels
     ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
