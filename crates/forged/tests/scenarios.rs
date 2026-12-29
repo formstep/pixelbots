@@ -168,6 +168,8 @@ mod replies;
 mod report_changes;
 #[path = "scenarios/report_lifecycle.rs"]
 mod report_lifecycle;
+#[path = "scenarios/report_redaction.rs"]
+mod report_redaction;
 #[path = "scenarios/reports.rs"]
 mod reports;
 #[path = "scenarios/requests.rs"]

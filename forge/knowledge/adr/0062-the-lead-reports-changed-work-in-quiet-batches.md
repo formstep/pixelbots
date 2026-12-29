@@ -36,7 +36,11 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   last message or `[nothing to add]`, no streaming and no mention routing. Use the ordinary line,
   not the lead's reserved place. Existing permissions, taint, redaction and isolated-copy rules
   remain in force. Source words and read-tool results are redacted and fenced as data, never part
-  of the report's instructions; provenance is preserved. The opening contains its batch's changed
+  of the report's instructions; provenance is preserved. Redact each complete source before
+  clipping its redacted text and then fencing it: clipping first can expose a known secret's
+  prefix. Final replies and run/workflow errors share the 4,000-character excerpt bound. Card
+  titles and descriptions are redacted together in full, without clipping, then fenced.
+  The opening contains its batch's changed
   facts, not ordinary chat history or the general overview. The existing overview tool stays
   available, with its result fenced like every other read result.
 - A picture may be referenced only when Forge already exposes it safely to that audience. Local
