@@ -136,7 +136,7 @@ impl Opening {
     /// `run` starts from this: it's journaled as the run's conversation,
     /// which is returned. Its memories count as used once more, its notes
     /// are delivered into the run, and the run is tainted by what it read.
-    pub(super) fn begin(self, tx: &mut Tx<'_>, run: &Run) -> Result<Vec<ChatMessage>, StoreError> {
+    pub(crate) fn begin(self, tx: &mut Tx<'_>, run: &Run) -> Result<Vec<ChatMessage>, StoreError> {
         let mut messages = self.given;
         messages.extend(self.asked);
         for message in &messages {

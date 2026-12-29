@@ -30,6 +30,7 @@ mod permits;
 mod platform;
 pub mod reader;
 mod redaction;
+mod reports;
 mod requests;
 mod routines;
 mod rpc;
@@ -112,6 +113,7 @@ async fn serve_on(
     tracing::info!(socket = %daemon.cfg.socket.display(), pid = std::process::id(), "forged is listening");
     let server = tokio::spawn(server::serve(Arc::clone(&daemon), listener));
     daemon.in_background(routines::keep_looking(Arc::clone(&daemon)));
+    daemon.in_background(reports::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(notifier::keep_telling(Arc::clone(&daemon)));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
     daemon.in_background(board::held::keep_looking(Arc::clone(&daemon)));

@@ -37,6 +37,17 @@ fn id_for(conn: &Connection, run: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
+/// Whether a report already waits for a slot or runs. The daemon queues
+/// one at a time so wrap-up precedence survives contention and restarts.
+pub fn in_flight(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM report_batches b JOIN runs r ON r.id = b.run_id
+            WHERE r.status IN ('queued', 'running'))",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 /// Claim a queued report's first start against the current settings and
 /// UTC day's bound. A silent, failed or skipped report is never retried.
 pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Batch>> {
@@ -51,6 +62,7 @@ pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Ba
     if closed {
         return Ok(None);
     }
+    super::current::prune(tx, id)?;
     let batch = get(tx.conn(), id)?;
     if !chat.reports
         || started_today(tx.conn(), tx.now_ms())? >= chat.reports_per_day
@@ -71,6 +83,16 @@ pub fn skip(tx: &mut Tx<'_>, batch: i64) -> Result<()> {
     tx.conn().execute(
         "UPDATE report_batches SET closed_at = ?2 WHERE id = ?1 AND closed_at IS NULL",
         params![batch, tx.now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Consume every unstarted batch, including those queued or not yet due.
+/// Ineligible changes never wait for settings or the date to change.
+pub fn skip_pending(tx: &mut Tx<'_>) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE report_batches SET closed_at = ?1 WHERE closed_at IS NULL",
+        [tx.now_ms()],
     )?;
     Ok(())
 }

@@ -892,12 +892,15 @@ impl Agent {
             _ => None,
         };
         let (run, ids) = (self.run.clone(), Arc::clone(&self.daemon.ids));
+        let current = self.host.loaded().ok();
         let starter = self.goes_on_with_its_card().await;
         let left = copies::left::completing(&self.daemon, &self.host, &run).await?;
         let (follows, left) = self
             .host
             .write(self.daemon.now_ms(), move |tx| {
-                if let Some(text) = &answer {
+                if let Some(text) = &answer
+                    && crate::reports::may_post(tx, &run, current.as_deref(), text)?
+                {
                     let id = ids.new_uuid().to_string();
                     messages::insert(tx, reply_of(&run, &id, text, 0))?;
                 }

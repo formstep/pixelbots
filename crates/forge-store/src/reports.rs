@@ -7,8 +7,10 @@
 //! runs and writing their prose belong to the daemon.
 
 pub(crate) mod changes;
+mod current;
 mod starts;
-pub use starts::{for_run, queue, skip, start, started_today};
+pub use current::unchanged;
+pub use starts::{for_run, in_flight, queue, skip, skip_pending, start, started_today};
 
 use crate::cards::Card;
 use crate::{Connection, Result, StoreError, Tx, named};
@@ -57,6 +59,8 @@ pub struct Item {
     pub card: Option<i64>,
     /// A wrap-up must not repeat a card's already reported individual update.
     pub include_card: bool,
+    /// The card's round when this change happened; reopening advances it.
+    pub round: Option<i64>,
 }
 
 /// Changes destined for one chat, with one fixed deadline.
@@ -109,6 +113,7 @@ pub fn record(tx: &mut Tx<'_>, kind: Kind, source: &str, card: Option<i64>) -> R
             source: source.to_string(),
             card,
             include_card: card.is_some(),
+            round,
         },
         round,
     )
@@ -180,7 +185,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Batch> {
         },
     )?;
     let mut stmt = conn.prepare_cached(
-        "SELECT kind, source, card, include_card FROM report_items WHERE batch = ?1
+        "SELECT kind, source, card, include_card, card_round FROM report_items WHERE batch = ?1
          ORDER BY created_at, rowid",
     )?;
     batch.items = stmt
@@ -190,6 +195,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Batch> {
                 source: r.get(1)?,
                 card: r.get(2)?,
                 include_card: r.get(3)?,
+                round: r.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -281,6 +287,7 @@ fn wrap_up(tx: &mut Tx<'_>, card: &Card) -> Result<()> {
             source: card.project.clone(),
             card: Some(card.number),
             include_card: !consumed || replaced > 0,
+            round: Some(round),
         },
         Some(round),
     )

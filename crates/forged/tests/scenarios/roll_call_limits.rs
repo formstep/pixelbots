@@ -21,7 +21,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const SKILL: &str = "---\nname: test-design\ndescription: How to design tests.\n---\n# Tests\n";
 
 /// Rules that let developer do everything without asking.
-const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[permissions]\n\
+pub(crate) const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[permissions]\n\
     commands = [{ rule = \"echo …\", mode = \"always\" },\n\
     { rule = \"forge browser goto …\", mode = \"always\" }]\n\
     files = { read = \"always\", write = \"always\", delete = \"always\" }\n\
@@ -56,7 +56,7 @@ async fn notes_waiting(client: &Client) -> u32 {
 }
 
 /// Every call that does more than read, each allowed by [`EVERYTHING`].
-fn calls_that_do_more() -> Vec<(&'static str, Value)> {
+pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
     let card = json!({ "title": "Fix it", "description": "It fails." });
     let ready = json!({ "title": "Fix it", "description": "It fails.", "assignee": "developer",
         "reason": "you asked" });
