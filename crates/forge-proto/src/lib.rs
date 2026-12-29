@@ -16,6 +16,7 @@ mod mcp;
 mod memory;
 mod methods;
 mod notices;
+mod pairing;
 pub mod paths;
 pub mod phone;
 mod program;
@@ -73,6 +74,10 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use pairing::{
+    PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
+    PhonePairStartParams, PhonePairStarted, PhonePassNeeded,
+};
 pub use program::ProgramFile;
 pub use project_files::{
     FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
@@ -114,9 +119,10 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 35;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 35 has `phone.pair.*`, which an older forged doesn't know.
 /// 34 says how each run, bot and card stands in one word (`standing`), which
 /// an older forged doesn't send; an older client doesn't heed it.
 /// 33: an approval may be a `question` (a bot asks you something), which a

@@ -176,6 +176,10 @@ mod tests {
             "/usr/local/bin/forge card not-done 1 'no header'",
             "forged mcp",
             "forge",
+            "forge phone pair",
+            "forge phone pair --relay relay.example",
+            "echo y | forge phone pair",
+            "forge phone remove 1",
         ] {
             assert_eq!(prepared(&ws, line).err().as_deref(), Some(only), "{line}");
         }

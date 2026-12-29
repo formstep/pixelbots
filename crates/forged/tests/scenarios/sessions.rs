@@ -191,9 +191,29 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::GITHUB_DISCONNECT, Value::Null),
     ]
     .into_iter()
+    .chain(pairing())
     .chain(projects_and_folders())
     .chain(starting_and_installing())
     .collect()
+}
+
+/// Letting a phone in, which then reaches bots as you do. `phone.remove`
+/// isn't there yet, and is refused all the same.
+fn pairing() -> Vec<(&'static str, Value)> {
+    let pairing = "0".repeat(32);
+    vec![
+        (
+            method::PHONE_PAIR_START,
+            json!({ "relay": "localhost:9", "pass": "0".repeat(64) }),
+        ),
+        (method::PHONE_PAIR_WAIT, json!({ "pairing": pairing })),
+        (
+            method::PHONE_PAIR_CONFIRM,
+            json!({ "pairing": pairing, "yes": true }),
+        ),
+        (method::PHONE_PAIR_CANCEL, json!({ "pairing": pairing })),
+        ("phone.remove", json!({ "number": 1 })),
+    ]
 }
 
 /// The projects, which decide the board and the folder a run may touch, and
