@@ -20,13 +20,15 @@ pub(super) enum Rows {
 pub(super) fn read(
     text: &str,
     from: usize,
+    mut contents: impl FnMut(&str) -> Option<&str>,
     mut codes: impl FnMut(&str) -> Vec<Range<usize>>,
 ) -> Option<Table> {
     let mut next = from;
-    let mut lines = text[from..].split('\n').map(|line| {
+    let mut lines = text[from..].split('\n').map_while(|line| {
         let at = next..next + line.len();
         next = at.end + 1;
-        at
+        let words = contents(line)?;
+        Some(at.end - words.len()..at.end)
     });
     let head = lines.next()?;
     let dashes = lines.next()?;

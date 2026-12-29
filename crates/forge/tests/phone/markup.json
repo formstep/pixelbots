@@ -11,23 +11,53 @@
   {
     "text": "1. - ~~~swift\n\t  let x = 1\n   \tline\n~~~",
     "whole": [
-      "fence 8..13 closed: 16..26, 30..35"
+      "fence 5 8..13 closed prefix 0: marker 0..2, words 2..3, marker 3..4, words 4..5: 16..26, 30..35"
     ],
     "writing": [
-      "fence 8..13 closed: 16..26, 30..35"
+      "fence 5 8..13 closed prefix 0: marker 0..2, words 2..3, marker 3..4, words 4..5: 16..26, 30..35"
     ]
   },
   {
     "text": "> - ~~~\n> **code**\n> ~~~",
     "whole": [
-      "line 0 0 quote 0 1: words 2..7",
-      "line 0 0 quote 0 1: words 10..18",
-      "line 0 0 quote 0 1: words 21..24"
+      "fence 2 7..7 closed quote 0 1 prefix 0: marker 2..3, words 3..4: 10..18"
     ],
     "writing": [
-      "line 0 0 quote 0 1: words 2..7",
-      "line 0 0 quote 0 1: words 10..18",
-      "line 0 0 quote 0 1: words 21..24"
+      "fence 2 7..7 closed quote 0 1 prefix 0: marker 2..3, words 3..4: 10..18"
+    ]
+  },
+  {
+    "text": "> > | A | B |\n> > |---|---|\n> > | `x` | **y** |",
+    "whole": [
+      "table 0 [left, left] quote 0 2: words 6..7 bold | words 10..11 bold / ticks 34..35, code 35..36, ticks 36..37 | words 42..43 bold"
+    ],
+    "writing": [
+      "table 0 [left, left] quote 0 2: words 6..7 bold | words 10..11 bold / ",
+      "line 0 0 quote 0 2: words 32..47"
+    ]
+  },
+  {
+    "text": "- [ ] check\n  ```sh\n  cargo test\n  ```\n**after**",
+    "whole": [
+      "line 0 6: marker 0..1, words 1..2, mark 2..5, words 5..11",
+      "fence 6 17..19 closed: 22..32",
+      "line 0 0: words 41..46 bold"
+    ],
+    "writing": [
+      "line 0 6: marker 0..1, words 1..2, mark 2..5, words 5..11",
+      "fence 6 17..19 closed: 22..32",
+      "line 0 0: words 41..46 bold"
+    ]
+  },
+  {
+    "text": "- 1. ```\n     code\n     ```\nafter",
+    "whole": [
+      "fence 5 8..8 closed prefix 0: marker 0..1, words 1..2, marker 2..4, words 4..5: 14..18",
+      "line 0 0: words 28..33"
+    ],
+    "writing": [
+      "fence 5 8..8 closed prefix 0: marker 0..1, words 1..2, marker 2..4, words 4..5: 14..18",
+      "line 0 0: words 28..33"
     ]
   },
   {
@@ -101,17 +131,13 @@
   {
     "text": "> ```\n> **a**\n> ```\n> **b**\n> - x\n>   on",
     "whole": [
-      "line 0 0 quote 0 1: words 2..5",
-      "line 0 0 quote 0 1: words 8..13",
-      "line 0 0 quote 0 1: words 16..19",
+      "fence 0 5..5 closed quote 0 1: 8..13",
       "line 0 0 quote 0 1: words 24..25 bold",
       "line 0 2 quote 0 1: marker 30..31, words 31..33",
       "line 2 2 quote 0 1: words 38..40"
     ],
     "writing": [
-      "line 0 0 quote 0 1: words 2..5",
-      "line 0 0 quote 0 1: words 8..13",
-      "line 0 0 quote 0 1: words 16..19",
+      "fence 0 5..5 closed quote 0 1: 8..13",
       "line 0 0 quote 0 1: words 24..25 bold",
       "line 0 2 quote 0 1: marker 30..31, words 31..33",
       "line 2 2 quote 0 1: words 38..40"
@@ -160,41 +186,41 @@
   {
     "text": "```rust\nfn main() {}\n  let a;\n```\nafter",
     "whole": [
-      "fence 3..7 closed: 8..20, 21..29",
+      "fence 0 3..7 closed: 8..20, 21..29",
       "line 0 0: words 34..39"
     ],
     "writing": [
-      "fence 3..7 closed: 8..20, 21..29",
+      "fence 0 3..7 closed: 8..20, 21..29",
       "line 0 0: words 34..39"
     ]
   },
   {
     "text": "  ~~~ py title\n  a\n    b\n c\n  ~~~~",
     "whole": [
-      "fence 6..14 closed: 17..18, 21..24, 26..27"
+      "fence 2 6..14 closed: 17..18, 21..24, 26..27"
     ],
     "writing": [
-      "fence 6..14 closed: 17..18, 21..24, 26..27"
+      "fence 2 6..14 closed: 17..18, 21..24, 26..27"
     ]
   },
   {
     "text": "```\nnever closed\n",
     "whole": [
-      "fence 3..3 open: 4..16, 17..17"
+      "fence 0 3..3 open: 4..16, 17..17"
     ],
     "writing": [
-      "fence 3..3 open: 4..16, 17..17"
+      "fence 0 3..3 open: 4..16, 17..17"
     ]
   },
   {
     "text": "``` a`b\n```",
     "whole": [
       "line 0 0: words 0..7",
-      "fence 11..11 open: "
+      "fence 0 11..11 open: "
     ],
     "writing": [
       "line 0 0: words 0..7",
-      "fence 11..11 open: "
+      "fence 0 11..11 open: "
     ]
   },
   {
@@ -767,10 +793,10 @@
   {
     "text": "```]: - \t[a](/b)*# ***![[a](/b)1. ](    ]日",
     "whole": [
-      "fence 3..44 open: "
+      "fence 0 3..44 open: "
     ],
     "writing": [
-      "fence 3..44 open: "
+      "fence 0 3..44 open: "
     ]
   },
   {
@@ -974,11 +1000,11 @@
     "text": "-->> b c``<b>.\n```\"[-->)日-  **[x] \"",
     "whole": [
       "line 0 0: words 0..14",
-      "fence 18..37 open: "
+      "fence 0 18..37 open: "
     ],
     "writing": [
       "line 0 0: words 0..14",
-      "fence 18..37 open: "
+      "fence 0 18..37 open: "
     ]
   },
   {
@@ -1113,10 +1139,10 @@
   {
     "text": "~~~# |",
     "whole": [
-      "fence 3..6 open: "
+      "fence 0 3..6 open: "
     ],
     "writing": [
-      "fence 3..6 open: "
+      "fence 0 3..6 open: "
     ]
   },
   {
@@ -1213,10 +1239,10 @@
   {
     "text": "```\n|---|:-:|\n:~~\n|---|:-:|\n\n<!--/x`日```[```é`**",
     "whole": [
-      "fence 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
+      "fence 0 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
     ],
     "writing": [
-      "fence 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
+      "fence 0 3..3 open: 4..13, 14..17, 18..27, 28..28, 29..51"
     ]
   },
   {
@@ -1531,11 +1557,11 @@
     "text": "\\\n```<\né~~\n* [a](/b)['~~~### <b>.",
     "whole": [
       "line 0 0: words 0..1",
-      "fence 5..6 open: 7..11, 12..34"
+      "fence 0 5..6 open: 7..11, 12..34"
     ],
     "writing": [
       "line 0 0: words 0..1",
-      "fence 5..6 open: 7..11, 12..34"
+      "fence 0 5..6 open: 7..11, 12..34"
     ]
   },
   {
@@ -1596,10 +1622,10 @@
   {
     "text": "``` ***]: > /x~~~\t日\n|---|:-:|\n\t",
     "whole": [
-      "fence 4..21 open: 22..31, 32..33"
+      "fence 0 4..21 open: 22..31, 32..33"
     ],
     "writing": [
-      "fence 4..21 open: 22..31, 32..33"
+      "fence 0 4..21 open: 22..31, 32..33"
     ]
   },
   {
@@ -2033,11 +2059,11 @@
     "text": "](```.](](| a | b |-->---\n```[x] ]: \t  ",
     "whole": [
       "line 0 0: words 0..25",
-      "fence 29..35 open: "
+      "fence 0 29..35 open: "
     ],
     "writing": [
       "line 0 0: words 0..25",
-      "fence 29..35 open: "
+      "fence 0 29..35 open: "
     ]
   },
   {
@@ -2326,10 +2352,10 @@
   {
     "text": "```/x\t",
     "whole": [
-      "fence 3..5 open: "
+      "fence 0 3..5 open: "
     ],
     "writing": [
-      "fence 3..5 open: "
+      "fence 0 3..5 open: "
     ]
   },
   {
@@ -2389,10 +2415,10 @@
   {
     "text": "~~~> ### .(a./x    | a | b |- [x] --><b>",
     "whole": [
-      "fence 3..40 open: "
+      "fence 0 3..40 open: "
     ],
     "writing": [
-      "fence 3..40 open: "
+      "fence 0 3..40 open: "
     ]
   },
   {
@@ -2456,11 +2482,11 @@
     "text": "[ -->\"`\n```a",
     "whole": [
       "line 0 0: words 0..7",
-      "fence 11..12 open: "
+      "fence 0 11..12 open: "
     ],
     "writing": [
       "line 0 0: words 0..7",
-      "fence 11..12 open: "
+      "fence 0 11..12 open: "
     ]
   },
   {
@@ -2499,12 +2525,12 @@
     "whole": [
       "line 0 0: ",
       "line 0 0: ",
-      "fence 5..7 open: 8..8, 9..26"
+      "fence 0 5..7 open: 8..8, 9..26"
     ],
     "writing": [
       "line 0 0: ",
       "line 0 0: ",
-      "fence 5..7 open: 8..8, 9..26"
+      "fence 0 5..7 open: 8..8, 9..26"
     ]
   },
   {
@@ -2707,10 +2733,10 @@
   {
     "text": "```***###  [### \n\n",
     "whole": [
-      "fence 3..15 open: 17..17, 18..18"
+      "fence 0 3..15 open: 17..17, 18..18"
     ],
     "writing": [
-      "fence 3..15 open: 17..17, 18..18"
+      "fence 0 3..15 open: 17..17, 18..18"
     ]
   },
   {
@@ -2794,10 +2820,10 @@
   {
     "text": "~~~[a](/b):```\\)<!--> .---(](`a[.*",
     "whole": [
-      "fence 3..34 open: "
+      "fence 0 3..34 open: "
     ],
     "writing": [
-      "fence 3..34 open: "
+      "fence 0 3..34 open: "
     ]
   },
   {
@@ -2908,12 +2934,12 @@
     "whole": [
       "line 0 0: words 0..12",
       "line 0 0: ",
-      "fence 23..34 open: 35..35, 36..44, 45..45"
+      "fence 3 23..34 open prefix 0: marker 14..16, words 16..17: 35..35, 36..44, 45..45"
     ],
     "writing": [
       "line 0 0: words 0..12",
       "line 0 0: ",
-      "fence 23..34 open: 35..35, 36..44, 45..45"
+      "fence 3 23..34 open prefix 0: marker 14..16, words 16..17: 35..35, 36..44, 45..45"
     ]
   },
   {
@@ -3329,10 +3355,10 @@
   {
     "text": "```. )[:***.\"<!--é\n    ",
     "whole": [
-      "fence 3..19 open: 20..24"
+      "fence 0 3..19 open: 20..24"
     ],
     "writing": [
-      "fence 3..19 open: 20..24"
+      "fence 0 3..19 open: 20..24"
     ]
   },
   {
@@ -3643,11 +3669,11 @@
     "text": "``- \n```1. ",
     "whole": [
       "line 0 0: words 0..4",
-      "fence 8..10 open: "
+      "fence 0 8..10 open: "
     ],
     "writing": [
       "line 0 0: words 0..4",
-      "fence 8..10 open: "
+      "fence 0 8..10 open: "
     ]
   },
   {
@@ -3688,14 +3714,14 @@
       "line 0 0: words 4..13",
       "line 0 0: words 14..20",
       "line 0 0: words 21..22",
-      "fence 26..45 open: "
+      "fence 0 26..45 open: "
     ],
     "writing": [
       "line 0 0 across: ",
       "line 0 0: words 4..13",
       "line 0 0: words 14..20",
       "line 0 0: words 21..22",
-      "fence 26..45 open: "
+      "fence 0 26..45 open: "
     ]
   },
   {

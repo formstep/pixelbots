@@ -10,6 +10,9 @@ const TEXTS: &[&str] = &[
     "",
     "1. - ~~~swift\n\t  let x = 1\n   \tline\n~~~",
     "> - ~~~\n> **code**\n> ~~~",
+    "> > | A | B |\n> > |---|---|\n> > | `x` | **y** |",
+    "- [ ] check\n  ```sh\n  cargo test\n  ```\n**after**",
+    "- 1. ```\n     code\n     ```\nafter",
     "One line.\n\nAnother, with `code` and **bold**.\n",
     "# First\n## Second *one*\n### Third **b** c\n#61 #\n    # in",
     "---\n***\n___\n--\n    ---\n--- a",
@@ -162,7 +165,20 @@ fn said(block: &Block) -> String {
             } else {
                 "open"
             };
-            format!("fence {:?} {closed}: {}", fence.language, code.join(", "))
+            let mut said = format!("fence {} {:?} {closed}", fence.indent, fence.language);
+            if let Some(quote) = &fence.quote {
+                write!(said, " quote {} {}", quote.indent, quote.levels).expect("a string");
+            }
+            if let Some(prefix) = &fence.prefix {
+                write!(
+                    said,
+                    " prefix {}: {}",
+                    prefix.indent,
+                    pieces(&prefix.pieces)
+                )
+                .expect("a string");
+            }
+            format!("{said}: {}", code.join(", "))
         }
         Block::Table(table) => {
             let columns = format!("{:?}", table.columns).to_lowercase();
@@ -172,11 +188,11 @@ fn said(block: &Block) -> String {
             };
             let rows: Vec<String> = table.rows.iter().map(row).collect();
             let head = row(&table.head);
-            format!(
-                "table {} {columns}: {head} / {}",
-                table.indent,
-                rows.join(" / ")
-            )
+            let mut said = format!("table {} {columns}", table.indent);
+            if let Some(quote) = &table.quote {
+                write!(said, " quote {} {}", quote.indent, quote.levels).expect("a string");
+            }
+            format!("{said}: {head} / {}", rows.join(" / "))
         }
     }
 }

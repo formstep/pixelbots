@@ -21,7 +21,7 @@ pub use gist::gist;
 pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
-use forge_text::code::{End, Marks, SET_IN, after_lists, indentation, quotes};
+use forge_text::code::{End, Marks, SET_IN, indentation, quotes};
 use inline::Words;
 use std::ops::Range;
 
@@ -114,7 +114,7 @@ pub struct Line {
 impl Line {
     /// Whether the bot left this line empty.
     pub fn is_blank(&self) -> bool {
-        self.quote.is_none() && self.pieces.is_empty() && self.rule.is_none()
+        self.pieces.is_empty() && self.rule.is_none()
     }
 
     pub fn is_heading(&self) -> bool {
@@ -132,13 +132,14 @@ pub enum Rule {
     Across,
 }
 
-/// The quote a line is in.
+/// The quote a block is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Quote {
     /// The columns before its first `>`.
     pub indent: usize,
     pub levels: usize,
-    /// The whole line from that `>`, for where there's no room for so many.
+    /// The original lines of its block from the first `>`, for a window
+    /// with no room for that many quote marks.
     pub line: Range<usize>,
 }
 
@@ -149,23 +150,32 @@ pub enum Block {
     Table(Table),
 }
 
+impl Block {
+    pub fn quote(&self) -> Option<&Quote> {
+        match self {
+            Self::Line(line) => line.quote.as_ref(),
+            Self::Fence(fence) => fence.quote.as_ref(),
+            Self::Table(table) => table.quote.as_ref(),
+        }
+    }
+}
+
 /// What `text` marks up, in order: a block for each line, table and code
 /// block.
 pub fn read(text: &str, reply: Reply) -> Vec<Block> {
     let lines: Vec<Range<usize>> = lines(text).collect();
-    let mut reader = Reader {
-        text,
-        comments: last_comment(text, &(0..text.len())),
-        paragraph: Paragraph::default(),
-        written_to: 0,
-        items: Items::default(),
-        quoted: None,
-    };
+    let mut reader = Reader::new(text, last_comment(text, &(0..text.len())));
     let mut blocks = Vec::new();
     let mut rest = lines.as_slice();
     while !rest.is_empty() {
-        let (block, taken) = reader.block(rest, reply);
-        blocks.push(block);
+        let taken = if let Some((quoted, taken)) = reader.quoted(rest, reply) {
+            blocks.extend(quoted);
+            taken
+        } else {
+            let (block, taken) = reader.block(rest, reply);
+            blocks.push(block);
+            taken
+        };
         rest = &rest[taken..];
     }
     blocks
@@ -286,15 +296,6 @@ fn starts_block(line: &str) -> bool {
         || table::is_row(words)
 }
 
-/// The quote the line above was in, for what goes on in the next.
-#[derive(Debug)]
-struct Quoted {
-    levels: usize,
-    items: Items,
-    /// The marks of a code block that's open in it.
-    fence: Option<Marks>,
-}
-
 /// Reads a message's lines, each after the ones above it.
 struct Reader<'a> {
     text: &'a str,
@@ -306,16 +307,77 @@ struct Reader<'a> {
     /// that's kept as written.
     written_to: usize,
     items: Items,
-    quoted: Option<Quoted>,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn new(text: &'a str, comments: usize) -> Self {
+        Self {
+            text,
+            comments,
+            paragraph: Paragraph::default(),
+            written_to: 0,
+            items: Items::default(),
+        }
+    }
+
+    /// Consecutive lines in one quote. Read their contents only once, with
+    /// their own lists, and keep the original ranges for a narrow window.
+    fn quoted(&mut self, lines: &[Range<usize>], reply: Reply) -> Option<(Vec<Block>, usize)> {
+        if lines[0].start < self.written_to {
+            return None;
+        }
+        let first = &self.text[lines[0].clone()];
+        let (blanks, indent) = indentation(first);
+        let place = self.items.place(indent);
+        let (levels, _) = quotes(&first[blanks..]).filter(|_| !place.set_in)?;
+        let mut inner = Vec::new();
+        for at in lines {
+            let raw = &self.text[at.clone()];
+            let (blanks, indent) = indentation(raw);
+            let next = self.items.place(indent);
+            let Some((depth, marks)) = quotes(&raw[blanks..]).filter(|_| !next.set_in) else {
+                break;
+            };
+            if depth != levels || next.indent != place.indent {
+                break;
+            }
+            inner.push(at.start + blanks + marks..at.end);
+        }
+        let reply = if inner.len() < lines.len() {
+            Reply::Whole
+        } else {
+            reply
+        };
+        let mut reader = Self::new(self.text, self.comments);
+        let mut blocks = Vec::new();
+        let mut from = 0;
+        while from < inner.len() {
+            let (mut block, taken) = reader.block(&inner[from..], reply);
+            let start = lines[from].start;
+            let blanks = indentation(&self.text[lines[from].clone()]).0;
+            let quote = Quote {
+                indent: place.indent,
+                levels,
+                line: start + blanks..lines[from + taken - 1].end,
+            };
+            match &mut block {
+                Block::Line(line) => line.quote = Some(quote),
+                Block::Fence(fence) => fence.quote = Some(quote),
+                Block::Table(table) => table.quote = Some(quote),
+            }
+            blocks.push(block);
+            from += taken;
+        }
+        self.written_to = self.written_to.max(reader.written_to);
+        Some((blocks, inner.len()))
+    }
+
     /// The block the first of `lines` starts, and how many of them it is.
     fn block(&mut self, lines: &[Range<usize>], reply: Reply) -> (Block, usize) {
         let at = lines[0].clone();
-        let quoted = self.quoted.take();
         if at.start >= self.written_to {
-            if let Some((fence, taken)) = fence::read(self.text, lines) {
+            if let Some((mut fence, taken)) = fence::read(self.text, lines) {
+                self.place_fence(&mut fence, &at);
                 return (Block::Fence(fence), taken);
             }
             if let Some((table, taken)) = self.table(lines, reply) {
@@ -332,7 +394,10 @@ impl Reader<'_> {
         let line = if at.start < self.written_to {
             self.written_then_read(&at, end)
         } else {
-            self.line(at, quoted, end)
+            let mut items = std::mem::take(&mut self.items);
+            let line = self.words(at, &mut items, end);
+            self.items = items;
+            line
         };
         (Block::Line(line), 1)
     }
@@ -375,53 +440,45 @@ impl Reader<'_> {
         line
     }
 
-    /// Reads the line at `at`, after a line in the quote `above`.
-    fn line(&mut self, at: Range<usize>, above: Option<Quoted>, end: End) -> Line {
+    /// Place code under its item's words. If its opening line also opens
+    /// items, keep every marker to draw beside the first row of code.
+    fn place_fence(&mut self, fence: &mut Fence, at: &Range<usize>) {
         let (blanks, indent) = indentation(&self.text[at.clone()]);
-        let words = at.start + blanks..at.end;
-        if words.is_empty() {
-            return Line::default();
-        }
-        let mut items = std::mem::take(&mut self.items);
-        let place = items.place(indent);
-        let quote = quotes(&self.text[words.clone()]).filter(|_| !place.set_in);
-        let line = if let Some((levels, marks)) = quote {
-            let mut quoted = above.filter(|q| q.levels == levels).unwrap_or(Quoted {
-                levels,
-                items: Items::default(),
-                fence: None,
-            });
-            let line = self.in_quote(words.start + marks..words.end, &mut quoted, end);
-            self.quoted = Some(quoted);
-            let quote = Quote {
-                indent: place.indent,
-                levels,
-                line: words,
-            };
-            Line {
-                quote: Some(quote),
-                ..line
-            }
-        } else {
-            self.words(at, &mut items, end)
+        let place = self.items.place(indent);
+        let mut prefix = Line {
+            indent: place.indent,
+            ..Line::default()
         };
-        self.items = items;
-        line
-    }
-
-    /// The line at `at`, right of its quote's marks. A code block stays as
-    /// written there.
-    fn in_quote(&mut self, at: Range<usize>, quoted: &mut Quoted, end: End) -> Line {
-        let line = &self.text[at.clone()];
-        let (blanks, indent) = indentation(line);
-        let opening = Marks::opening(after_lists(&line[blanks..]));
-        match quoted.fence {
-            Some(marks) if marks.closed_by(line) => quoted.fence = None,
-            Some(_) => {}
-            None if opening.is_some() => quoted.fence = opening,
-            None => return self.words(at, &mut quoted.items, end),
+        let mut from = at.start + blanks;
+        let mut column = place.indent;
+        while from < fence.opening.start {
+            let Some(marker) = marker(&self.text[from..at.end]) else {
+                break;
+            };
+            let rest = &self.text[from + marker..fence.opening.start];
+            let (spaces, columns) = indentation(rest);
+            let end = from + marker + spaces;
+            prefix.pieces.push(Piece {
+                at: from..from + marker,
+                look: Look::of(Voice::Marker),
+            });
+            prefix.pieces.push(Piece {
+                at: from + marker..end,
+                look: Look::TEXT,
+            });
+            let hang = column + marker + columns;
+            self.items.0.push(Item {
+                indent: column,
+                hang,
+            });
+            column = hang;
+            from = end;
         }
-        written(at.start + blanks..at.end, indent)
+        fence.indent = column;
+        if !prefix.pieces.is_empty() {
+            prefix.hang = column;
+            fence.prefix = Some(prefix);
+        }
     }
 
     /// The line at `at`, after the open list `items`: a rule, a heading, a
@@ -598,10 +655,13 @@ mod tests {
         };
         read(text, reply)
             .into_iter()
-            .map(|block| match block {
-                Block::Line(it) => line(it),
-                Block::Fence(_) => "a fence".into(),
-                Block::Table(_) => "a table".into(),
+            .map(|block| {
+                let quote = block.quote().map_or(0, |q| q.levels);
+                match block {
+                    Block::Line(it) => line(it),
+                    Block::Fence(_) => format!("{}a fence", "> ".repeat(quote)),
+                    Block::Table(_) => format!("{}a table", "> ".repeat(quote)),
+                }
             })
             .collect()
     }
@@ -704,11 +764,9 @@ mod tests {
             (">> a\n> > b", "> > a\n> > b"),
             ("> # A\n> ---\n> - b", "> <A>\u{332}\n> a rule\n> {-} b"),
             ("- a\n  > b", "{-} a\n> b"),
-            ("> ```\n> **a**\n> ```\n> **b**", {
-                "> ```\n> **a**\n> ```\n> <b>"
-            }),
-            ("> ```\n> *a*\n\n> *b*", "> ```\n> *a*\n\n> /b/"),
-            ("> | *a* |\n> |---|", "> | *a* |\n> |---|"),
+            ("> ```\n> **a**\n> ```\n> **b**", "> a fence\n> <b>"),
+            ("> ```\n> *a*\n\n> *b*", "> a fence\n\n> /b/"),
+            ("> | *a* |\n> |---|", "> a table"),
             (">a", ">a"),
             ("> >a", "> >a"),
             ("    > a", "> a"),

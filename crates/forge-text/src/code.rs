@@ -47,17 +47,22 @@ pub fn quotes(words: &str) -> Option<(usize, usize)> {
 pub fn after_lists(mut words: &str) -> &str {
     loop {
         words = words.trim_start_matches([' ', '\t']);
-        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
-        let end = match digits {
-            0 if words.starts_with(['-', '*', '+']) => 1,
-            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
-            _ => return words,
-        };
-        if !words[end..].starts_with(' ') {
+        let Some(end) = marker(words) else {
             return words;
-        }
+        };
         words = &words[end..];
     }
+}
+
+/// A list marker followed by a separating space.
+fn marker(words: &str) -> Option<usize> {
+    let digits = words.bytes().take_while(u8::is_ascii_digit).count();
+    let end = match digits {
+        0 if words.starts_with(['-', '*', '+']) => 1,
+        1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
+        _ => return None,
+    };
+    words[end..].starts_with(' ').then_some(end)
 }
 
 /// The marks that open a code block, which as many close.
@@ -109,7 +114,27 @@ struct Block {
     from: usize,
     /// How many quotes it's in.
     levels: usize,
+    column: usize,
     marks: Marks,
+}
+
+/// Lists within consecutive lines of the same quote, independent of its
+/// outer list. Changing depth or placement ends that inner list scope.
+#[derive(Default)]
+struct Quoted {
+    place: Option<(usize, usize)>,
+    lists: Lists,
+}
+
+impl Quoted {
+    fn at(&mut self, levels: usize, column: usize) -> Option<&mut Lists> {
+        let place = (levels > 0).then_some((levels, column));
+        if self.place != place {
+            self.place = place;
+            self.lists = Lists::default();
+        }
+        place.map(|_| &mut self.lists)
+    }
 }
 
 /// Where code is in `text`, in order, with its opening and closing marks.
@@ -122,6 +147,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
     let mut block: Option<Block> = None;
     let mut next = 0;
     let mut lists = Lists::default();
+    let mut quoted = Quoted::default();
     let mut written_to = 0;
     let mut table_to = 0;
     let last_comment = text.rfind("-->").map_or(0, |at| at + 3);
@@ -132,6 +158,8 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             continue;
         }
         let (levels, words) = unquoted(line, lists.limit(line));
+        let column = lists.column(line);
+        let mut inner = quoted.at(levels, column);
         if let Some(open) = &block {
             // The outer list still follows indentation while a quoted
             // fence is open, including its continuation and closing lines.
@@ -140,7 +168,7 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             }
             // Outside a quote, a `>` is code like the rest.
             let its = if open.levels == 0 { line } else { words };
-            if open.levels == 0 || open.levels == levels {
+            if open.levels == 0 || (open.levels == levels && open.column == column) {
                 if open.marks.closed_by(its) {
                     spans.push(open.from..at.end);
                     block = None;
@@ -160,15 +188,31 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             continue;
         }
         let indent = indentation(line).1;
-        if indent < lists.limit(line)
-            && let Some(table) = table::read(text, at.start, |row| {
-                inline(row, &(0..row.len()), End::Ended)
-                    .into_iter()
-                    .map(|code| code.at)
-                    .collect()
-            })
+        let readable = inner.as_ref().map_or_else(
+            || indent < lists.limit(line),
+            |inner| indentation(words).1 < inner.limit(words),
+        );
+        if readable
+            && let Some(table) = table::read(
+                text,
+                at.start,
+                |row| {
+                    let (depth, words) = unquoted(row, lists.limit(row));
+                    (depth == levels && (levels == 0 || lists.column(row) == column))
+                        .then_some(if levels == 0 { row } else { words })
+                },
+                |row| {
+                    inline(row, &(0..row.len()), End::Ended)
+                        .into_iter()
+                        .map(|code| code.at)
+                        .collect()
+                },
+            )
         {
             lists.place(indent);
+            if let Some(inner) = &mut inner {
+                inner.place(indentation(words).1);
+            }
             let cells = match table.rows {
                 table::Rows::Parsed(cells) => cells,
                 table::Rows::Literal => {
@@ -184,19 +228,20 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
         // one that opens a quoted fence.
         if levels > 0 {
             lists.line(line);
+            if let Some(inner) = &mut inner {
+                inner.line(words);
+            }
         }
         block = Marks::opening(after_lists(words)).map(|marks| Block {
             from: at.start,
             levels,
+            column,
             marks,
         });
-        if block.is_none() {
-            if levels == 0 {
-                lists.line(line);
-            }
-            if literal_row(words) {
-                continue;
-            }
+        if levels == 0 {
+            lists.line(line);
+        }
+        if block.is_none() && !literal_row(words) {
             spans.extend(line_code(text, at, &mut written_to, last_comment));
         }
     }
@@ -217,6 +262,18 @@ pub fn comes_first(text: &str) -> bool {
 struct Lists(Vec<(usize, usize)>);
 
 impl Lists {
+    /// Where the line stands, including the item it goes on from.
+    fn column(&self, line: &str) -> usize {
+        let indent = indentation(line).1;
+        let hang = self
+            .0
+            .iter()
+            .rev()
+            .find(|(at, _)| *at < indent)
+            .map(|(_, hang)| *hang);
+        hang.filter(|hang| indent < hang + SET_IN).unwrap_or(indent)
+    }
+
     fn limit(&self, line: &str) -> usize {
         let indent = indentation(line).1;
         self.0
@@ -233,20 +290,18 @@ impl Lists {
     }
 
     fn line(&mut self, line: &str) {
-        let (bytes, indent) = indentation(line);
-        let words = &line[bytes..];
+        let (bytes, mut indent) = indentation(line);
+        let mut words = &line[bytes..];
         if words.is_empty() {
             return;
         }
         self.place(indent);
-        let digits = words.bytes().take_while(u8::is_ascii_digit).count();
-        let end = match digits {
-            0 if words.starts_with(['-', '*', '+']) => 1,
-            1..=9 if words[digits..].starts_with(['.', ')']) => digits + 1,
-            _ => return,
-        };
-        let rest = &words[end..];
-        if rest.starts_with(' ') && !rest.trim().is_empty() {
+        let fenced = Marks::opening(after_lists(words)).is_some();
+        while let Some(end) = marker(words) {
+            let rest = &words[end..];
+            if rest.trim().is_empty() {
+                break;
+            }
             let spaces = rest.len() - rest.trim_start_matches(' ').len();
             let task = &rest[spaces..];
             let boxed = ["[ ] ", "[x] ", "[X] "]
@@ -254,8 +309,19 @@ impl Lists {
                 .any(|mark| task.starts_with(mark))
                 && !task[3..].trim().is_empty();
             let from = if boxed { end + spaces + 3 } else { end };
-            let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
-            self.0.push((indent, indent + from + spaces));
+            let (blanks, columns) = if fenced {
+                indentation(&words[from..])
+            } else {
+                let spaces = words[from..].len() - words[from..].trim_start_matches(' ').len();
+                (spaces, spaces)
+            };
+            let hang = indent + from + columns;
+            self.0.push((indent, hang));
+            if !fenced {
+                break;
+            }
+            words = &words[from + blanks..];
+            indent = hang;
         }
     }
 }
@@ -268,8 +334,7 @@ fn unquoted(line: &str, limit: usize) -> (usize, &str) {
     let (levels, marks) = quotes(words)
         .filter(|_| columns < limit)
         .unwrap_or_default();
-    let words = &words[marks..];
-    (levels, &words[indentation(words).0..])
+    (levels, &words[marks..])
 }
 
 /// Code within one parsed cell: its comments cannot cross cell boundaries.
@@ -564,6 +629,18 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn code_in_a_quoted_table_does_not_call_a_bot_or_a_card() {
+        for prefix in ["> ", "> > ", "  > "] {
+            let text = format!("{prefix}| `@qa #62` |\n{prefix}|---|\n{prefix}| @after #63 |");
+            assert_eq!(code(&text), ["`@qa #62`"], "{text:?}");
+            let inside = text.find("@qa").unwrap();
+            assert!(outside(&text, vec![(inside..inside + 3, ())]).is_empty());
+            let after = text.find("@after").unwrap();
+            assert_eq!(outside(&text, vec![(after..after + 6, ())]).len(), 1);
         }
     }
 

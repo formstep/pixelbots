@@ -1,12 +1,18 @@
 //! Code blocks: the lines between two rows of backticks or tildes, kept as
 //! they are.
 
+use super::{Line, Quote};
 use forge_text::code::{Marks, SET_IN, after_lists};
 use std::ops::Range;
 
 /// A code block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fence {
+    pub quote: Option<Quote>,
+    /// The columns before the words this code is under, without its padding.
+    pub indent: usize,
+    /// List markers on its opening line, drawn beside its first row.
+    pub prefix: Option<Line>,
     /// Its opening line, without the spaces before it.
     pub opening: Range<usize>,
     /// The language it names; empty if it names none.
@@ -51,6 +57,9 @@ pub(super) fn read(text: &str, lines: &[Range<usize>]) -> Option<(Fence, usize)>
         })
         .collect();
     let fence = Fence {
+        quote: None,
+        indent: columns,
+        prefix: None,
         opening,
         language,
         code,

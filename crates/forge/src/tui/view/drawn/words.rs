@@ -3,6 +3,59 @@
 
 use super::*;
 
+/// List code and quoted blocks from markdown-screens.md, at each requested
+/// width, with color and without. The remaining reader marks have their own
+/// fixtures when they are built.
+#[test]
+fn list_code_and_quoted_blocks_as_drawn() {
+    let cases = [
+        (
+            "Code opened on an item's line",
+            "- ```sh\n  cargo test export\n  ```\nAfter.",
+            "•",
+        ),
+        (
+            "Code under an item",
+            "- [ ] check\n  ```sh\n  cargo test export\n  ```\nAfter.",
+            "[ ] check",
+        ),
+        (
+            "Code inside a quote",
+            "> The log says:\n> ```\n> 2 passed\n> ```\n> after",
+            "▎",
+        ),
+        (
+            "A source blank takes code's quote level",
+            "outside\n\n> ```\n> 2 passed\n> ```\n\noutside",
+            "▎",
+        ),
+        (
+            "Adjacent code in different quote levels",
+            "> ```\n> 2 passed\n> ```\n> > ```\n> > 3 passed\n> > ```",
+            "▎ ▎",
+        ),
+        (
+            "A table inside a quote",
+            "> | Country | Separator |\n> |---|---|\n> | Norway | `;` |",
+            "▎",
+        ),
+    ];
+    for (name, text, mark) in cases {
+        for size in [(60, 20), (80, 24), (120, 40), (164, 40)] {
+            for shown in super::sidebar::print(name, &mut said(text), size) {
+                assert!(
+                    shown.iter().any(|row| row.contains(mark)),
+                    "{name}, {size:?}"
+                );
+                assert!(
+                    shown.iter().all(|row| !row.contains("```")),
+                    "{name}, {size:?}"
+                );
+            }
+        }
+    }
+}
+
 /// Drawn in time with the square of its length, this would take minutes.
 #[test]
 fn a_letter_with_thousands_of_marks_is_drawn_whole() {

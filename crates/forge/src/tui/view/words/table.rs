@@ -25,9 +25,9 @@ type Spans = Vec<Span<'static>>;
 
 impl Words<'_> {
     /// A table's rows.
-    pub(super) fn table(&self, table: &Table) -> Vec<Spans> {
-        let indent = table.indent.min(self.width / 2);
-        let room = self.width - indent;
+    pub(super) fn table(&self, table: &Table, width: usize) -> Vec<Spans> {
+        let indent = table.indent.min(width / 2);
+        let room = width - indent;
         let head = self.measured(&table.head);
         let body: Vec<Vec<Measured<'_>>> =
             table.rows.iter().map(|row| self.measured(row)).collect();

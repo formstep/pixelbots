@@ -2,7 +2,7 @@
 //! messages that exercise code, mentions and card references.
 
 use super::{Block, Piece, Reply, Voice, read};
-use forge_text::code::{Marks, after_lists, quotes, spans};
+use forge_text::code::spans;
 use std::ops::Range;
 
 fn inline(pieces: &[Piece], code: &mut Vec<Range<usize>>) {
@@ -13,46 +13,23 @@ fn inline(pieces: &[Piece], code: &mut Vec<Range<usize>>) {
 
 fn drawn(text: &str) -> Vec<Range<usize>> {
     let mut code = Vec::new();
-    let mut quoted: Option<(usize, Marks)> = None;
     for block in read(text, Reply::Whole) {
         match block {
             Block::Fence(fence) => {
-                quoted = None;
-                let end = fence.closing.map_or(text.len(), |line| line.end);
+                let until = fence
+                    .quote
+                    .as_ref()
+                    .map_or(text.len(), |quote| quote.line.end);
+                let end = fence.closing.map_or(until, |line| line.end);
                 code.push(fence.opening.start..end);
             }
             Block::Table(table) => {
-                quoted = None;
                 for cell in table.head.iter().chain(table.rows.iter().flatten()) {
                     inline(cell, &mut code);
                 }
             }
             Block::Line(line) => {
-                if let Some(quote) = line.quote {
-                    quoted = quoted.filter(|(levels, _)| *levels == quote.levels);
-                    let raw = &text[quote.line.clone()];
-                    let (_, count) = quotes(raw).unwrap();
-                    let words = &raw[count..];
-                    // Quoted fences deliberately draw their syntax literally.
-                    // Check that instead of pretending their voice is Code.
-                    let opening = Marks::opening(after_lists(words));
-                    if let Some((_, marks)) = quoted {
-                        assert!(line.pieces.iter().all(|p| p.look.voice == Voice::Words));
-                        code.push(quote.line.clone());
-                        if marks.closed_by(words) {
-                            quoted = None;
-                        }
-                    } else if let Some(marks) = opening {
-                        assert!(line.pieces.iter().all(|p| p.look.voice == Voice::Words));
-                        code.push(quote.line);
-                        quoted = Some((quote.levels, marks));
-                    } else {
-                        inline(&line.pieces, &mut code);
-                    }
-                } else {
-                    quoted = None;
-                    inline(&line.pieces, &mut code);
-                }
+                inline(&line.pieces, &mut code);
             }
         }
     }
@@ -62,7 +39,16 @@ fn drawn(text: &str) -> Vec<Range<usize>> {
 #[test]
 fn the_routing_reader_protects_exactly_the_code_drawn() {
     let mut checked = 0;
-    for text in forge_testkit::random::card_texts() {
+    let boundaries = [
+        "> - a\n>       | `@qa #62` |\n>       |---|",
+        "- a\n    > | `@qa #62` |\n    > |---|",
+        "> <!--\n> | `@qa #62` |\n> |---|\n> -->",
+        "> ```\n> @qa #62\n  > ```\n  > @new #64\n@after #63",
+        "> - a\n>     | `@qa #62` |\n>     |---|\n> #63",
+        "- 1. ```\n     code\n     ```\n      | `@qa #62` |\n      |---|",
+        "> - 1. ```\n>      code\n>      ```\n>       | `@qa #62` |\n>       |---|",
+    ];
+    for text in forge_testkit::random::card_texts().chain(boundaries.map(String::from)) {
         // Generated context belongs to your plain-text message, not to the
         // bot's markup being drawn. Compare only the words above that line.
         let body = text

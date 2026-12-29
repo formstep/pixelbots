@@ -169,6 +169,8 @@ The reader's changes, in a bot's message:
 - **Whose words:** `▌` in the accent stands on every row of yours, blank rows and code too. A bot has the muted `│`. Marks have the same colors in both.
 - **Code:** 2 cells in from the words it's under, with one blank row around it. Opened on the bullet's line, its first row stands beside the bullet, with no blank row between.
 - **Quotes:** `▎` on every row, once for each level, also on the blank rows around code. Past half the width a quote stays as written, as today.
+  A written blank merges with code's required blank, using the code's quote level, even if that source blank is outside the quote.
+  Adjacent code blocks at the same quote level share a blank; at different levels they keep two, first at the ending block's level, then at the next block's.
 - **Muted texts at a page's top:** bold, italics and lists are drawn, without the marks' colors or a heading's rule. They fold to two rows as now.
 - **A line or two:** marks, bullets and a link's address go. `~~` stays, because without it struck words say the opposite. Tables and code are passed over.
 - **`about`:** where it's cut, its last row ends in `…`.

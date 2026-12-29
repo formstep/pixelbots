@@ -2,7 +2,7 @@
 //! below that start with `|`. How wide its columns are is the view's.
 
 use super::inline::Words;
-use super::{Look, Piece, last_comment};
+use super::{Look, Piece, Quote, last_comment};
 use forge_text::code::{End, inline};
 use std::ops::Range;
 
@@ -19,6 +19,7 @@ pub type Cell = Vec<Piece>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
+    pub quote: Option<Quote>,
     /// The columns before it.
     pub indent: usize,
     /// As many as its longest row has cells.
@@ -78,6 +79,7 @@ pub(super) fn read(text: &str, lines: &[Range<usize>], indent: usize) -> Option<
     }
     let heading = Look::BOLD;
     let table = Table {
+        quote: None,
         indent,
         columns,
         head: cells(text, head_cells, heading),
@@ -223,11 +225,11 @@ mod tests {
             "| *a* |\n|-x-|",
             "a | b\n---|---",
             "    | *a* |\n    |---|",
-            "> | *a* |\n> |---|",
             "|\n|",
         ] {
             assert_eq!(look(text), text.replace("    ", ""), "{text:?}");
         }
+        assert_eq!(looks("> | *a* |\n> |---|"), ["> a table"]);
         assert_eq!(looks("|a|\n|-|\n|b|\nc"), ["a table", "c"]);
         assert_eq!(looks("- x\n\n  |a|\n  |-|"), ["{-} x", "", "a table"]);
     }
