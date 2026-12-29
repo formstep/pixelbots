@@ -85,6 +85,13 @@ impl FactoryPage {
         }
     }
 
+    /// Whether forged said what was used and how much of your limits is, or
+    /// why it can't.
+    pub fn use_is_here(&self) -> bool {
+        let loads = |its: &ProviderLimits| its.read.is_none() && its.unread.is_none();
+        self.usage.is_some() && self.limits.is_some() && !self.limits().iter().any(loads)
+    }
+
     /// What the day's work used, once it could be read.
     pub fn used(&self) -> Option<&UsageSummary> {
         self.usage.as_ref()?.as_ref().ok()

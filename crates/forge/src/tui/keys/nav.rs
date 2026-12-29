@@ -336,6 +336,8 @@ impl App {
             KeyCode::Enter if over_the_screen && !self.views_of(&self.place_lit()).is_empty() => {
                 self.put_keys(Focus::Navigating);
             }
+            // There's nothing to do in the page, and the footer names no `⏎`.
+            KeyCode::Enter if !over_the_screen && hints::into(self).is_none() => {}
             KeyCode::Enter => self.go_in(),
             KeyCode::Esc => self.put_keys(Focus::Places),
             _ => {}
