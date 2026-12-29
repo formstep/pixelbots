@@ -406,6 +406,7 @@ diamond doesn't say that something waits.
 | Back | `chevron.left` |
 | Closing a sheet or a picture shown whole | `xmark` |
 | A menu: Activity, Used, Settings, a factory with a problem, the chosen factory | `list.bullet`, `chart.bar`, `gearshape`, `exclamationmark`, `checkmark` |
+| The factory menu: Knowledge | `book.closed` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | An answer that's signed | `faceid`, or `touchid` on a phone with Touch ID |
@@ -647,12 +648,31 @@ project's chat and the factory's have none: the bar says where you are.
 
 ### A project's page
 
-One list, pushed from the Projects tab: the Chat [row](#row-row), then its cards under their columns'
-labels: Ready, In progress, Review, Backlog, Done. So what's going on comes before what isn't. Last
-stands "About" in Body `text`, with how the project's instructions begin under it, two lines in
-Subheadline, muted. It opens them whole, in a sheet, with the project's bots and folder. A project
-without instructions has no such row. The prompt writes to the project, as in its chat. A tap on a
-card pushes the card, so back leads to its project.
+One list, pushed from the Projects tab: the Chat [row](#row-row), then its cards under their columns' labels: Ready, In progress, Review, Backlog, Done. So what's going on comes before what isn't. After the columns a group of no-lead rows opens Files, Routines, Used and About, in that order. Files remains when empty; Routines is omitted when no routine belongs to the project; Used remains. About has how the instructions begin under it, two lines in Subheadline, muted, and opens the existing sheet with the instructions, bots and folder. A project without instructions has no About row. All four rows use Body text and no arrow. The prompt writes to the project. A tap on a card pushes it, so back leads to its project.
+
+### A project's Files (`.file-list`, `.file-preview`, `.file-reader`)
+
+One newest-first list for maintained project texts and delivered pictures/files, in month groups. It isn't a view of the repository. A maintained text appears once, by its newest write. A delivered item is its sent version. Its name is Body text, whole, its author and time Subheadline muted; the card number follows when known. Its preview occupies a `tap` square in the row lead (`--lead: tap` in `.file-list`), with `r-box` corners on `raised`. An image thumbnail may crop, but the image opened from it never does. A text's preview is its real extension in Footnote monospaced, muted. The whole row is one button, not two. No bot hue is used for a file's name. At accessibility text sizes decorative previews are omitted, the name starts at `margin`, and all author/time/warning words wrap; this trades a tiny preview for room to read provenance.
+
+The preview’s top aligns with the filename’s first line box. Its glyph is centered within the `tap` square, not on the filename’s first line. This exception applies only inside `.file-list .row-lead > .file-preview`; ordinary row leads retain first-line centering.
+
+`.file-reader` has a Title 2 serif file name in the content, not repeated in the bar, then its author and time in Subheadline muted. After `space-l` comes Show in chat, a standard text button, when a source message is recorded. Without one, a known card can be opened by Show card #83; nothing invents a message. After `space-l` the Markdown is Reading; other text is Footnote monospaced, literal, selectable and wrapped. There is no HTML execution. The normal long-text rule applies. Neither file content nor a picture has approval controls.
+
+A marked text carries the Mac's sentence, "Written after its run read untrusted content", after `exclamation-mark` in `bad`, before its text. Its row has the same sentence after its author/time. The mark isn't amber. “no longer kept” belongs to expired pictures; a removed maintained text instead says "that file was removed · its versions stay 30 days". No versions browser or restore button.
+
+**Show in chat** pushes the source's real chat at that message. `.source-mark` is the Forge line "From Files", Footnote muted, immediately before its author. No panel, border, amber or bubble marks it. VoiceOver announces it and focuses the source. Back restores the file/version and reading position, and Back from there restores Files' position. A stale or missing source is reported as missing, not guessed.
+
+### A whole file picture (`.file-stage`)
+
+Uses the existing black `stage`, Close and system Share, without the dock. Inside `.file-stage-content` the fitted whole image and `.file-stage-about` are in one vertical scroll, not overlapping absolute layers. Attribution is the existing who line; the filename is Subheadline, the warning Footnote, and Show in chat a text button. Their gaps are `space-m`, with `space-2xl` between image and metadata. At large accessibility sizes all metadata remains reachable by scrolling, and none covers or cuts the image. On stage neutral copy is `on-stage`; bot hues keep their dark values. With expired pixels Share is absent but attribution and Show in chat stay. Close pops to Files; Show in chat pushes on the same stack and Back returns to the viewer. System transitions; no added haptic.
+
+### Knowledge
+
+Reached from the factory menu. Plain no-lead rows under Pinned, Documents, Decisions and Specs, empty groups omitted, a pinned item only under Pinned. Titles wrap whole; second lines are Git author/time, Subheadline muted. Missing commit metadata says "not committed", never an invented bot or time. The reader uses the file reader's layout without Show in chat or a file's external flag. Markdown remains faithful to its source. No pin control, repository browser, edit or acceptance action. Its prompt writes to the lead in the factory's chat.
+
+### A project's routines and use
+
+Each is a pushed page with the project prompt. Routines uses the existing rows and routine/history destination, filtered by actual project membership, without a switch or Run now. Used has Today and This week as no-lead rows with tokens and runs in their second lines; no share of a factory budget, no Claude limits and no account. Known zero uses the terminal's "nothing today" or "nothing this week". Cached use carries its as-of time and actual interval. These pages follow the normal load/failure/reach rules independently.
 
 ### Waiting (`.ask-list`)
 
@@ -836,8 +856,7 @@ One accent button on a screen at most, and never in an ask.
 
 The factory's name in the bar of a tab's first screen opens the system's `Menu`, in three sections:
 
-1. **Activity**, with "2 need a look" as its subtitle when something failed, and **Used**. Each pushes a
-   page on the tab you're on.
+1. **Activity**, with "2 need a look" as its subtitle when something failed, **Used**, and **Knowledge**. Each pushes a page on the tab you're on. Knowledge is shared by all projects and never a fourth tab.
 2. **The factories,** the chosen one with the check, each with "3 wait for you" or why it isn't loaded.
 3. **Settings,** a sheet.
 
@@ -980,7 +999,7 @@ Draw and build each for every screen. A screen isn't done without them.
   the file in Excel, asks you, button"). A page's name and a section label are headings, so the
   rotor goes from group to group; on Waiting each ask's head is one too, so it goes from ask to ask. The
   tabs read as a tab bar: "Waiting, 3", "Bots, new messages". The factory's button reads "Factory acme,
-  asks wait in another factory. Its activity, what was used, factories and settings, button". "Sending
+  asks wait in another factory. Its activity, what was used, knowledge, factories and settings, button". "Sending
   starts developer" is read when it changes, not at every letter, and so is the line after
   sending. The reach line is read when it comes. Skeletons are hidden. A face is hidden; the name
   says who. A status reads its word once, not its mark. An ask reads in its order: head, warning,
@@ -1091,6 +1110,24 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `project-writing` | Your words and the pictures over them | The line over the prompt says which bot sending starts, and on which card |
 | `project-pictures` | The pictures | "from outside" stands under a picture that is. A picture not kept says so |
 | `project-mention` | The bots that can be named | Each chip is 44 high |
+| `project-files` | Project-only files, newest first, with author and time | See the component rules above. |
+| `project-files-empty`, `project-files-loading`, `project-files-failed`, `project-files-mac-away` | No files, first load, a failed refresh, the Mac away | See the component rules above. |
+| `project-files-many`, `project-files-many-end` | Many files in months, top and end | See the component rules above. |
+| `project-files-gone`, `project-files-unknown` | An expired image still has its source; an unknown kind | See the component rules above. |
+| `project-file` | A maintained Markdown file, whole, with source action | See the component rules above. |
+| `project-file-outside` | A marked maintained text, in the Mac's words | See the component rules above. |
+| `project-file-empty`, `project-file-long` | Empty text; the existing long-text limit and way on | See the component rules above. |
+| `project-file-loading`, `project-file-failed`, `project-file-mac-away` | Reader first load, failed read, kept text with Mac away | See the component rules above. |
+| `project-file-removed`, `project-file-unknown` | Removed maintained text; a type the phone cannot show | See the component rules above. |
+| `project-file-picture`, `project-file-picture-outside` | Whole picture, attribution and source; from outside | See the component rules above. |
+| `project-file-picture-gone`, `project-file-picture-loading`, `project-file-picture-failed`, `project-file-picture-mac-away` | No pixels kept, whole picture loading, read failure, kept picture with Mac away | See the component rules above. |
+| `project-file-source`, `project-file-source-chat`, `project-file-source-gone` | Exact source message on a card, in project chat, or no longer there | See the component rules above. |
+| `project-files-writing`, `project-files-sent` | Writing from Files and where the answer comes | See the component rules above. |
+| `project-routines`, `project-routines-empty`, `project-routines-loading`, `project-routines-failed`, `project-routines-mac-away` | Project membership, empty, load, failure, reach | See the component rules above. |
+| `project-used`, `project-used-empty`, `project-used-loading`, `project-used-failed`, `project-used-mac-away` | Project tokens/runs, zero, load, failure, kept numbers | See the component rules above. |
+| `knowledge`, `knowledge-pinned` | Shared documents in their groups; pinned only once | See the component rules above. |
+| `knowledge-empty`, `knowledge-loading`, `knowledge-failed`, `knowledge-mac-away` | Empty, load, failed refresh, the Mac away | See the component rules above. |
+| `knowledge-document`, `knowledge-document-gone` | Shared Markdown read faithfully; missing document | See the component rules above. |
 | `picture`, `picture-outside` | The picture, whole | The line under it says a bot made it, and that Forge never asks anything inside one |
 | `ask-question`, `ask-question-words` | The question in its box | Every choice whole. The warning about content from outside stands above the choices |
 | `ask-command`, `ask-command-light` | The command | Whole, wrapped at spaces. Both answers alike, both with Face ID's symbol, neither amber |

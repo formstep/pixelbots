@@ -46,6 +46,37 @@ docs/design/ios/render.sh /tmp/shots-ax3 393 dark ax3 projects ask-command
 How to write a page is in the designer's skill,
 [ios-design](../../../forge/skills/ios-design/references/mockups.md).
 
+### Files/Knowledge scroll checks
+
+The docked Files/Knowledge drawings opt into `.screen.files-page`: their last content clears
+`space-2xl` above the dock's actual height, including a wrapped hint or the sent line. The scroll
+viewport reaches the dock so intermediate lines pass through its fade; `space-xs` of extra end
+padding protects serif descenders outside their line box. This is a mockup layout correction,
+not a change to ordinary chats. Writing and whole-picture drawings keep their existing layouts.
+Source-message filename actions wrap without reducing their text size.
+
+Check the committed layout, **without injecting CSS, adding wrappers or moving the dock**. At
+375 AX5, 393 AX3 and 375/393/402/440 Large, in both appearances, load the repository fonts before
+scrolling the existing `.content`:
+
+```js
+await Promise.all([...document.fonts].map(font => font.load()));
+await document.fonts.ready;
+const content = document.querySelector('.content');
+const dock = document.querySelector('.dock');
+const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--space-2xl'));
+content.scrollTop = content.scrollHeight;
+console.assert(content.scrollWidth <= content.clientWidth + 1, 'horizontal overflow');
+console.assert(content.lastElementChild.getBoundingClientRect().bottom <=
+  dock.getBoundingClientRect().top - gap + 1, 'last row under dock/fade');
+```
+
+In `project-file-source`, check the whole final message, “qa can use the same order on #85.”;
+in `project-files`, the final date, “22 December 09:10”. Scroll to `.source-mark` in both source
+drawings and then to `.says .text-button`, keeping each target whole inside the viewport. Check
+the entire filename and its tap area, not just the button's box. Keep base, end and target
+pictures separate. These are browser-layout checks, not proof of app navigation or scrolling.
+
 ## The pages, by flow
 
 ### First run
@@ -108,6 +139,21 @@ How to write a page is in the designer's skill,
 | [project-mac-away](project-mac-away.html) | The Mac isn't connected |
 | [project-sent](project-sent.html) | After writing to it from here: who is on it and where the answer comes |
 | [project-about](project-about.html) | Its instructions whole, and its bots, a sheet |
+| [project-files](project-files.html) | Project-only files, newest first, with author and time |
+| [project-files-empty](project-files-empty.html), [project-files-loading](project-files-loading.html), [project-files-failed](project-files-failed.html), [project-files-mac-away](project-files-mac-away.html) | No files, first load, a failed refresh, the Mac away |
+| [project-files-many](project-files-many.html), [project-files-many-end](project-files-many-end.html) | Many files in months, top and end |
+| [project-files-gone](project-files-gone.html), [project-files-unknown](project-files-unknown.html) | An expired image still has its source; an unknown kind |
+| [project-file](project-file.html) | A maintained Markdown file, whole, with source action |
+| [project-file-outside](project-file-outside.html) | A marked maintained text, in the Mac's words |
+| [project-file-empty](project-file-empty.html), [project-file-long](project-file-long.html) | Empty text; the existing long-text limit and way on |
+| [project-file-loading](project-file-loading.html), [project-file-failed](project-file-failed.html), [project-file-mac-away](project-file-mac-away.html) | Reader first load, failed read, kept text with Mac away |
+| [project-file-removed](project-file-removed.html), [project-file-unknown](project-file-unknown.html) | Removed maintained text; a type the phone cannot show |
+| [project-file-picture](project-file-picture.html), [project-file-picture-outside](project-file-picture-outside.html) | Whole picture, attribution and source; from outside |
+| [project-file-picture-gone](project-file-picture-gone.html), [project-file-picture-loading](project-file-picture-loading.html), [project-file-picture-failed](project-file-picture-failed.html), [project-file-picture-mac-away](project-file-picture-mac-away.html) | No pixels kept, whole picture loading, read failure, kept picture with Mac away |
+| [project-file-source](project-file-source.html), [project-file-source-chat](project-file-source-chat.html), [project-file-source-gone](project-file-source-gone.html) | Exact source message on a card, in project chat, or no longer there |
+| [project-files-writing](project-files-writing.html), [project-files-sent](project-files-sent.html) | Writing from Files and where the answer comes |
+| [project-routines](project-routines.html), [project-routines-empty](project-routines-empty.html), [project-routines-loading](project-routines-loading.html), [project-routines-failed](project-routines-failed.html), [project-routines-mac-away](project-routines-mac-away.html) | Project membership, empty, load, failure, reach |
+| [project-used](project-used.html), [project-used-empty](project-used-empty.html), [project-used-loading](project-used-loading.html), [project-used-failed](project-used-failed.html), [project-used-mac-away](project-used-mac-away.html) | Project tokens/runs, zero, load, failure, kept numbers |
 
 ### A project's chat
 
@@ -190,7 +236,7 @@ How to write a page is in the designer's skill,
 
 | Page | Shows |
 |---|---|
-| [factories](factories.html) | The menu: Activity, Used, the factories, Settings |
+| [factories](factories.html) | The menu: Activity, Used, Knowledge, the factories, Settings |
 | [activity](activity.html), [activity-end](activity-end.html) | What goes on in the factory, top and end |
 | [activity-empty](activity-empty.html) | Nothing going on |
 | [used](used.html) | What was used: the limits of the Claude subscription, all well, and the factory's tokens |
@@ -200,3 +246,11 @@ How to write a page is in the designer's skill,
 | [routines](routines.html), [routine](routine.html) | The routines, and one |
 | [runs](runs.html), [run](run.html), [run-failed](run-failed.html) | The runs, one at work, and one that failed |
 | [settings](settings.html), [settings-forget](settings-forget.html) | Settings, and forgetting this Mac |
+
+### Knowledge
+
+| Page | Shows |
+|---|---|
+| [knowledge](knowledge.html), [knowledge-pinned](knowledge-pinned.html) | Shared documents in their groups; pinned only once |
+| [knowledge-empty](knowledge-empty.html), [knowledge-loading](knowledge-loading.html), [knowledge-failed](knowledge-failed.html), [knowledge-mac-away](knowledge-mac-away.html) | Empty, load, failed refresh, the Mac away |
+| [knowledge-document](knowledge-document.html), [knowledge-document-gone](knowledge-document-gone.html) | Shared Markdown read faithfully; missing document |

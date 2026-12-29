@@ -367,6 +367,7 @@ b, strong { font-weight: 600; }
 
 /* A status: always a mark and a word, the terminal's pairs. */
 .status { white-space: nowrap; color: var(--muted); }
+.status.wrap { white-space: normal; }
 .status .sym { font-size: 0.8em; vertical-align: -0.19em; margin-right: 0.4em; }
 .status .ph-tray { font-size: 1em; vertical-align: -0.25em; margin-right: 0.3em; }
 .status .ph-warning-circle { font-size: 0.86em; vertical-align: -0.21em; margin-right: 0.35em; }
@@ -612,6 +613,13 @@ b, strong { font-weight: 600; }
 .menu-item { display: flex; align-items: center; gap: var(--space-m); min-height: 46px; padding: var(--space-s) var(--space-l) var(--space-s) 14px; }
 .menu-item .check { width: 16px; flex: none; font-size: 15px; }
 .menu-item .words { flex: 1; min-width: 0; }
+.menu {
+  max-height: calc(100% - var(--top) - var(--bar) - var(--space-s) - var(--foot) - var(--space-l));
+  overflow-y: auto;
+}
+.menu-item .words {
+  overflow-wrap: anywhere;
+}
 .menu-item .words .row-sub { white-space: normal; }
 .menu-item .status { font: 400 var(--subheadline) var(--sans); }
 .menu-item > .sym { width: 16px; font-size: 16px; color: var(--muted); }
@@ -625,7 +633,12 @@ b, strong { font-weight: 600; }
 /* ---------- a picture, whole */
 
 .stage { position: absolute; inset: 0; background: var(--stage); color: var(--on-stage); }
-.stage .bar-button { background: rgba(42, 45, 52, 0.80); border-color: rgba(217, 219, 224, 0.10); color: var(--on-stage); }
+.stage .bar-button,
+.screen:has(.file-stage) > .bar .bar-button {
+  background: rgba(42, 45, 52, 0.80);
+  border-color: rgba(217, 219, 224, 0.10);
+  color: var(--on-stage);
+}
 .stage .whole { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-56%); }
 .stage .whole svg { display: block; width: 100%; height: auto; }
 .stage .about { position: absolute; left: var(--margin); right: var(--margin); bottom: calc(var(--foot) + var(--space-2xl)); display: flex; flex-direction: column; gap: 6px; }
@@ -841,3 +854,52 @@ html[data-device="se"] { --keyboard: 260px; }
 
 /* How a message begins, on the row that opens its chat: one line, and at the largest sizes three. */
 [data-size^="ax"] .row-sub.begins { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+
+/* #165 Files/Knowledge drawings reserve the dock's actual height, including wrapped hints
+   and the sent line. The last content/tap area clears its fade by space-2xl. Opt-in only:
+   ordinary chats, keyboard drawings and the whole-picture stage keep their own layouts. */
+.screen.files-page { display: grid; grid-template-rows: calc(var(--top) + var(--bar) + var(--space-s)) minmax(0, 1fr) var(--space-2xl) auto var(--foot); }
+/* The viewport reaches the dock so intermediate lines pass through its fade. The extra
+   space-xs keeps serif descenders that extend below their line box clear at the end too. */
+.files-page > .content { position: static; grid-row: 2 / 4; min-height: 0; min-width: 0; overflow-y: auto; padding-bottom: calc(var(--space-2xl) + var(--space-xs)); }
+.files-page > .dock { position: relative; grid-row: 4; left: auto; right: auto; bottom: auto; margin: 0 var(--space-l); }
+/* A delivered filename in its source message is content, not a one-line action label. */
+.files-page .says .text-button { white-space: normal; overflow-wrap: anywhere; min-width: var(--tap); }
+
+/* #165: Files reuses the row; a tap-sized preview replaces its ordinary lead. */
+.file-list { --lead: var(--tap); }
+.file-list .row-lead { height: var(--tap); align-items: flex-start; }
+.file-preview { display: flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); flex: none; overflow: hidden; border-radius: var(--r-box); background: var(--raised); color: var(--muted); }
+.file-preview svg { display: block; width: 100%; height: 100%; }
+.file-preview .sym { font-size: var(--space-xl); }
+.file-type { font: 400 var(--footnote) var(--mono); }
+.file-list .skeleton .dot { height: var(--tap); }
+.file-list .status { white-space: normal; }
+/* At accessibility sizes the decorative previews give their room to the words. */
+[data-size^="ax"] .file-list .row-lead { display: none; }
+[data-size^="ax"] .file-list .row { column-gap: 0; }
+[data-size^="ax"] .file-list .show-more.in-list { padding-left: 0; }
+/* A file name is content: always whole, including at ordinary text sizes. */
+.file-reader .page-head h1 { overflow-wrap: anywhere; }
+.file-reader .md { gap: var(--space-m); }
+.file-reader .text-button { white-space: normal; overflow-wrap: anywhere; min-width: var(--tap); }
+/* From Files is Forge's line, not a new container around the bot's message. */
+.source-mark { color: var(--muted); font: 400 var(--footnote) var(--sans); }
+/* Whole picture, with all metadata reachable even at AX5. No absolute overlay on the image. */
+.file-stage-content { position: absolute; inset: calc(var(--top) + var(--bar) + var(--space-s)) 0 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-2xl); padding-bottom: calc(var(--foot) + var(--space-2xl)); }
+.file-stage-whole { flex: none; margin: auto 0; }
+.file-stage-whole svg { display: block; width: 100%; height: auto; }
+.file-stage-about { flex: none; display: flex; flex-direction: column; gap: var(--space-m); margin: 0 var(--margin); overflow-wrap: anywhere; }
+.file-stage-about .text-button { color: var(--on-stage); white-space: normal; min-width: var(--tap); }
+.file-stage .file-stage-about .picture-note, .file-stage .file-stage-about .who .muted { color: var(--on-stage); }
+.screen:has(.file-stage) > .bar .bar-button[aria-disabled="true"] {
+  opacity: 0.4;
+}
+/* Stand-in for the system Menu's Knowledge symbol, book.closed. */
+.sf-book-closed { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3h13v18H6a3 3 0 0 1 0-6h13M6 3a3 3 0 0 0-3 3v12M7 3v12' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.file-stage .reach .sym, .file-stage .reach b { color: var(--on-stage); }
+.file-stage .reach { color: var(--on-stage); }
+
+/* File Markdown keeps the existing chat Markdown list treatment. */
+.file-reader .md ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
+.file-reader .md ul ::marker { color: var(--muted); }

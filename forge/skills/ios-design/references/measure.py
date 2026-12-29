@@ -42,7 +42,7 @@ addEventListener("load", function () {
   });
   document.querySelectorAll(".row, .item").forEach(function (e) {
     var l = e.querySelector(".row-lead"), t = e.querySelector(".row-title"); if (!l || !t || !seen(e)) return;
-    var g = l.querySelector(".sym"); if (!g) return; var lh = parseFloat(getComputedStyle(t).lineHeight);
+    var g = l.querySelector(".sym"); if (!g || g.closest(".file-list .row-lead > .file-preview")) return; var lh = parseFloat(getComputedStyle(t).lineHeight);
     var d = (r(g).top + r(g).height / 2) - (r(t).top + lh / 2);
     if (Math.abs(d) > 1.5) say("lead", e, "its lead sits " + d.toFixed(1) + " off the first line's middle");
   });
