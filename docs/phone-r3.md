@@ -10,10 +10,10 @@ No dogfood integration, deployment, real device or personal configuration change
 `forged/src/phone/calls.rs` checks requests independently of transport and storage:
 
 - Before the hello is answered, only `session.hello` is accepted. A validated
-  `Hello` must be consumed by `hello_answered` after the successful reply is
-  queued; validating a hello alone never opens reads. Only a regular hello opens
-  reads. Answering a pairing hello makes this session terminal: no reads or new
-  hellos are accepted on it; the future server must close the pairing channel.
+  `Hello` is given to `hello_answered` after the successful reply is queued;
+  validating a hello alone never opens reads. Only a regular hello, on a paired
+  phone's own door, opens reads. A pairing channel has one line and never reads
+  ("The door a hello came in by", below).
 - Hello uses the existing `forge_proto::phone` types and version constants. A
   `session` field is forbidden even if null or other params are malformed.
   `protocol` is rejected: it belongs to the Mac's socket, not a phone. Params must
@@ -68,12 +68,11 @@ independent security review.
 The gate remains unwired. The follow-up changes only `phone/calls.rs` and this
 record; it preserves the reviewed protocol types, lists and fixtures.
 
-1. A checked hello now distinguishes regular and pairing params internally.
-   Only the regular kind can enter `Reading`; an answered pairing hello enters
-   terminal `PairingAnswered`. The existing pairing fixture proves it cannot
-   unlock any read or accept a later regular hello. A previously checked regular
-   hello cannot reopen that terminal state either. `Hello` keeps its constructor
-   private so callers cannot manufacture either checked kind.
+1. A hello with a `pair` never enters `Reading`. The existing pairing fixture
+   proves it cannot unlock any read or accept a later regular hello. A previously
+   checked regular hello cannot reopen a pairing channel either. `Hello` keeps
+   its constructor private so callers cannot manufacture a checked one. (The
+   states have since been divided by door, below.)
 2. Non-object hello params and any `request_id` give `INVALID_PARAMS`. Tests
    include arrays serde otherwise accepts as structs, scalar params, both hello
    fixtures, null/other request IDs, and session refusal before invalid fields.
@@ -188,7 +187,9 @@ Each was broken alone, its test seen failing (exit 101), and restored
 | The group's access isn't looked at | `a_file_others_may_read_or_write_is_refused` |
 | Not only a file is read; a link is followed | `a_link_a_pipe_or_a_folder_is_refused` |
 | Nine phones, a number twice, `next = 0`, a number not given out, a key or door twice, in the file | `a_file_that_contradicts_itself_is_refused` |
-| A field it doesn't know, of the file or of a phone; a name not as forged keeps it | `a_file_that_doesnt_read_is_refused_and_left_as_it_is` |
+| A field it doesn't know, of the file or of a phone; a time that can't be written back | `a_file_that_doesnt_read_is_refused_and_left_as_it_is` |
+| A stored name isn't cleaned | `a_stored_name_todays_rules_write_differently_is_cleaned` |
+| A pipe's refusal isn't told from a disk's failure | `a_link_a_pipe_or_a_folder_is_refused` |
 | The parser's own words in the error | `a_refusal_says_nothing_the_file_holds` |
 | A ninth phone is added | `a_ninth_phone_is_refused_until_one_is_removed` |
 | A used key or door is added; answer keys aren't compared; doors aren't compared | `a_key_or_a_door_of_another_phone_is_refused` |
@@ -199,8 +200,19 @@ Each was broken alone, its test seen failing (exit 101), and restored
 | The file is written into | `a_change_replaces_the_file_and_never_writes_into_it` |
 | The new file has mode 0644 | `the_file_is_private_also_in_place_of_one_that_wasnt` |
 
-Not shown by a test: that the bytes reach the disk before the rename (a power cut), and
-`O_NONBLOCK`, without which the pipe's test would hang instead of failing.
+Not shown by a test: that the bytes reach the disk before the rename (a power cut).
+
+After review 894 of `beeca521`:
+
+- The file is opened by `platform::realpath::open_read`, as elsewhere in forged. Its own
+  test shows that a pipe is refused without waiting.
+- `paired = 0000-01-01T00:00:00+01:00` is in the year −1 in UTC. It was accepted, and
+  writing the file again would have panicked. Now a time that can't be written back is
+  refused.
+- A name is only shown (Onur's decision): one that today's rules would write differently
+  is cleaned on reading, and the file changes with its next write. One that isn't a text
+  still makes the file unusable. The cases of an empty, a long and an escaped name moved
+  from the refusals to the test of the cleaning for that.
 
 ## Remaining R3 work and coordination
 

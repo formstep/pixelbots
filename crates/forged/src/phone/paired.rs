@@ -5,18 +5,18 @@
 //! and what a removal ends besides, is for the pairing and the link. All of
 //! it blocks on the disk, so call it off the async runtime.
 
+use crate::platform::realpath;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use forge_core::text::hides;
 use forge_phone::keys::PublicKey;
 use forge_phone::relay::{DOORS, Id, RelayAddress};
 use jiff::Timestamp;
-use nix::fcntl::OFlag;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use toml::value::Datetime;
 
@@ -59,9 +59,10 @@ pub(super) enum Refused {
 }
 
 /// A phone's own claim of its name: at most 40 characters, none of them one
-/// you wouldn't see (§4.5).
+/// you wouldn't see (§4.5). It's only shown, so one in the file that these
+/// rules would write differently is cleaned as it's read, not refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(into = "String", try_from = "String")]
+#[serde(into = "String", from = "String")]
 pub(super) struct Name(String);
 
 impl Name {
@@ -86,14 +87,9 @@ impl From<Name> for String {
     }
 }
 
-impl TryFrom<String> for Name {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        let name = Self::claimed(&text);
-        (name.0 == text)
-            .then_some(name)
-            .ok_or("not a phone's name as forged keeps it")
+impl From<String> for Name {
+    fn from(text: String) -> Self {
+        Self::claimed(&text)
     }
 }
 
@@ -119,23 +115,33 @@ impl TryFrom<String> for Key {
     }
 }
 
-/// A time as the file has it: TOML's own, to the second.
+/// A time as the file has it: TOML's own, to the second, and one that can
+/// be written back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Datetime", try_from = "Datetime")]
 pub(super) struct At(Timestamp);
 
+impl At {
+    /// `None` for a year before 0, which TOML can't write.
+    fn written(self) -> Option<Datetime> {
+        self.0.to_string().parse().ok()
+    }
+}
+
 impl From<At> for Datetime {
     fn from(at: At) -> Self {
-        let text = at.0.to_string();
-        text.parse().expect("jiff writes a time as TOML reads it")
+        at.written().expect("a time that was read or is now")
     }
 }
 
 impl TryFrom<Datetime> for At {
-    type Error = jiff::Error;
+    type Error = &'static str;
 
     fn try_from(at: Datetime) -> Result<Self, Self::Error> {
-        at.to_string().parse().map(Self)
+        // A time near the year 0 may be before it in UTC.
+        let at = at.to_string().parse().ok().map(Self);
+        at.filter(|at| at.written().is_some())
+            .ok_or("not a time forged can keep")
     }
 }
 
@@ -332,12 +338,10 @@ impl Paired {
 /// The text of the file at `path`, if there is one: a file itself, not a
 /// link to one, that nobody else may read or write.
 fn read_private(path: &Path) -> Result<Option<String>, Unusable> {
-    // Without O_NONBLOCK a pipe in its place would hold forged up.
-    let flags = OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK;
-    let mut options = File::options();
-    let opened = options.read(true).custom_flags(flags.bits()).open(path);
-    let mut file = match opened {
+    let mut file = match realpath::open_read(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        // A pipe, a socket or a device.
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => return Err(Unusable::NotPrivate),
         opened => opened?,
     };
     let is = file.metadata()?;

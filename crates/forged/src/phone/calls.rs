@@ -9,13 +9,7 @@ use forge_proto::{Request, RpcError, code, method, phone};
 
 /// A hello checked for this phone surface, not an authenticated phone.
 #[derive(Debug)]
-pub(super) struct Hello(HelloKind);
-
-#[derive(Debug)]
-enum HelloKind {
-    Regular(phone::HelloParams),
-    Pairing(phone::HelloParams),
-}
+pub(super) struct Hello(phone::HelloParams);
 
 impl Hello {
     fn read(params: &serde_json::Value) -> Result<Self, RpcError> {
@@ -58,11 +52,7 @@ impl Hello {
                 "the Forge on your Mac is older than this app; update Forge on the Mac",
             )
         } else {
-            return Ok(Self(if params.pair.is_some() {
-                HelloKind::Pairing(params)
-            } else {
-                HelloKind::Regular(params)
-            }));
+            return Ok(Self(params));
         };
         Err(
             RpcError::new(code::VERSION_MISMATCH, message).with_data(phone::Mismatch {
@@ -74,9 +64,11 @@ impl Hello {
     }
 
     pub(super) fn params(&self) -> &phone::HelloParams {
-        match &self.0 {
-            HelloKind::Regular(params) | HelloKind::Pairing(params) => params,
-        }
+        &self.0
+    }
+
+    fn is_pairing(&self) -> bool {
+        self.0.pair.is_some()
     }
 }
 
@@ -144,7 +136,7 @@ impl Session {
     /// The successful answer to `hello` is queued. Only a regular hello, on
     /// a paired phone's channel, opens reads.
     pub(super) fn hello_answered(&mut self, hello: &Hello) {
-        if let (State::AwaitingHello, HelloKind::Regular(_)) = (&self.state, &hello.0) {
+        if matches!(self.state, State::AwaitingHello) && !hello.is_pairing() {
             self.state = State::Reading;
         }
     }
@@ -159,15 +151,13 @@ fn first_line(door: Door, req: &Request) -> Result<Call<'_>, RpcError> {
         ));
     }
     let hello = Hello::read(&req.params)?;
-    match (door, &hello.0) {
-        (Door::Regular, HelloKind::Regular(_)) | (Door::Pairing, HelloKind::Pairing(_)) => {
-            Ok(Call::Hello(hello))
-        }
-        (Door::Pairing, HelloKind::Regular(_)) => Err(RpcError::new(
+    match (door, hello.is_pairing()) {
+        (Door::Regular, false) | (Door::Pairing, true) => Ok(Call::Hello(hello)),
+        (Door::Pairing, false) => Err(RpcError::new(
             code::FORBIDDEN,
             "a pairing door takes only a pairing hello",
         )),
-        (Door::Regular, HelloKind::Pairing(_)) => Err(RpcError::new(
+        (Door::Regular, true) => Err(RpcError::new(
             code::FORBIDDEN,
             "a paired phone can't send a pairing hello",
         )),

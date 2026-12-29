@@ -377,7 +377,6 @@ fn a_file_that_doesnt_read_is_refused_and_left_as_it_is() {
         der[90] ^= 1;
         format!("key = \"{}\"", STANDARD.encode(der))
     };
-    let long = format!("name = \"{}\"", "a".repeat(41));
     for (what, text) in [
         ("nothing", String::new()),
         ("no TOML", "[[[".to_string()),
@@ -416,17 +415,35 @@ fn a_file_that_doesnt_read_is_refused_and_left_as_it_is() {
             "a door in capitals",
             change(&line("door"), &format!("door = \"{}\"", "AB".repeat(16))),
         ),
-        ("no name", change("iPhone 15", "")),
-        ("a long name", change("name = \"iPhone 15\"", &long)),
-        (
-            "a name with an escape",
-            change("iPhone 15", "iPhone\\u001b[2J"),
-        ),
+        ("no name", change(&line("name"), "")),
+        ("a name that's a number", change(&line("name"), "name = 15")),
         ("a time in quotes", change(TIME, &format!("\"{TIME}\""))),
         ("a time of no zone", change(TIME, "2026-12-24T10:20:00")),
+        (
+            "a time in no year TOML can write",
+            change(TIME, "0000-01-01T00:00:00+01:00"),
+        ),
     ] {
         let refused = opened(&text);
         assert!(matches!(refused, Err(Unusable::Malformed { .. })), "{what}");
+    }
+}
+
+/// It's only shown, so it never costs you your phones: an update of Forge
+/// may hide a character that one before it kept.
+#[test]
+fn a_stored_name_todays_rules_write_differently_is_cleaned() {
+    let (dir, _) = with_phones(1);
+    let good = text(&dir);
+    let long = "a".repeat(41);
+    for (stored, shown) in [
+        ("iPhone\u{200b} 15", "iPhone 15"),
+        ("iPhone\\u001b[2J", "iPhone[2J"),
+        ("", "a phone"),
+        (&long, &long[..40]),
+    ] {
+        let paired = opened(&good.replacen("iPhone 15", stored, 1)).unwrap();
+        assert_eq!(paired.phones()[0].name.as_str(), shown, "{stored:?}");
     }
 }
 
@@ -514,5 +531,5 @@ fn a_claimed_name_is_cut_and_has_nothing_hidden() {
     assert_eq!(Name::claimed(&"ä".repeat(41)).as_str(), "ä".repeat(40));
     // Cut in front of a space, it still reads back.
     let cut = Name::claimed(&format!("{} b", "a".repeat(39)));
-    assert_eq!(Name::try_from(cut.as_str().to_string()), Ok(cut));
+    assert_eq!(Name::claimed(cut.as_str()), cut);
 }
