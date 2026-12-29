@@ -109,9 +109,10 @@ marks, but for `~~`. Full Project About text is all muted, retaining block layou
 
 Each line stays a line in messages, cards and asks. Only `.md` files join hand-broken paragraph
 lines and list continuations, then wrap to the window. Two-space breaks, a line-ending `\`, code,
-tables, headings, quotes' own lines and literal blocks keep their source breaks. Joining already-read
-words recognizes no new marks across a source break and changes no stored text. Other allowed file
-endings, including a log kept as `.txt`, stay as written. `v` remains Details, not a source switch;
+tables, headings, quotes' own lines and literal blocks keep their source breaks. Leading front matter
+keeps its source line breaks and indentation. Joining already-read words recognizes no new marks
+across a source break and changes no stored text. Other allowed file endings, including a log kept
+as `.txt`, stay as written. `v` remains Details, not a source switch;
 `forge file show` prints a kept file's source, and Knowledge's source remains at its path.
 
 Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup;

@@ -29,6 +29,15 @@ fn yours() -> App {
     app
 }
 
+fn empty_chat() -> App {
+    let mut app = in_shop();
+    app.update(Msg::History {
+        channel: "shop".into(),
+        page: crate::tui::messages::Page::new(Vec::new()),
+    });
+    app
+}
+
 fn note() -> App {
     let mut app = in_backlog();
     change(&mut app, |card| card.description.clear());
@@ -182,7 +191,7 @@ const STATES: &[State] = &[
         },
         "can't be read: the database is busy",
     ),
-    ("An empty chat", in_shop, "shop"),
+    ("An empty chat", empty_chat, "Nothing here yet."),
 ];
 
 #[test]
@@ -216,6 +225,9 @@ fn markdown_surfaces_as_drawn() {
             }
             for rows in print(name, &mut app, size) {
                 let shown = rows.join("\n");
+                if *name == "An empty chat" {
+                    assert!(!shown.contains("loading…"), "{name}, {size:?}: {shown}");
+                }
                 assert!(shown.contains(expected), "{name}, {size:?}: {shown}");
                 if !name.contains("literal") {
                     assert!(!shown.contains("**"), "{name}, {size:?}: {shown}");

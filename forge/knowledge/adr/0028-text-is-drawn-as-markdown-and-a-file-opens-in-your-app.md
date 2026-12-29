@@ -29,9 +29,10 @@ at who a card is for. Cards have labels, and a bot may set them on a card it mak
 - **Only `.md` files join soft source breaks.** Paragraphs and continuations of one list item
   flow and wrap to the window. Blank rows, two-space breaks, a line-ending `\`, code, tables,
   headings/rules, quotes' own lines, new items, intentional indentation and literal definitions,
-  tags and comments keep their source breaks. Already-read pieces join with one space, without
-  reparsing: marks split across source lines remain literal, and word ranges keep pointing at
-  the original source. Messages, cards, asks, memories and project instructions never join.
+  tags and comments keep their source breaks. Leading front matter keeps its source line breaks
+  and indentation. Already-read pieces join with one space, without reparsing: marks split across
+  source lines remain literal, and word ranges keep pointing at the original source. Messages,
+  cards, asks, memories and project instructions never join.
 - **Source is unchanged.** Bots receive exactly what was typed. Prompts, command output, saved
   run steps, Factory Log and `its description was` stay literal, as do asks. ADR 55 removes the
   old file kinds, including logs: `.md` means Markdown and other allowed endings mean literal

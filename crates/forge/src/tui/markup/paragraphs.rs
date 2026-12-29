@@ -8,6 +8,7 @@ use std::ops::Range;
 /// A file's paragraphs and list continuations flow as one line each.
 pub fn joined(text: &str) -> Vec<Block> {
     let source: Vec<_> = lines(text).collect();
+    let front = front_matter(text, &source);
     let mut rest = source.as_slice();
     let mut reader = Reader::new(text, last_comment(text, &(0..text.len())));
     let mut blocks = Vec::new();
@@ -22,7 +23,7 @@ pub fn joined(text: &str) -> Vec<Block> {
         let at = &rest[0];
         let (block, taken) = reader.block(rest, Reply::Whole);
         let flows = match &block {
-            Block::Line(line) => flows(text, line, at, &reader),
+            Block::Line(line) => at.start >= front && flows(text, line, at, &reader),
             Block::Fence(_) | Block::Table(_) => false,
         };
         match (blocks.last_mut(), block) {
@@ -46,6 +47,19 @@ pub fn joined(text: &str) -> Vec<Block> {
         rest = &rest[taken..];
     }
     blocks
+}
+
+/// Leading front matter keeps the ordinary reader's layout through its
+/// closing `---`, or the end of an unfinished block. No YAML is parsed.
+fn front_matter(text: &str, source: &[Range<usize>]) -> usize {
+    let delimiter = |at: &Range<usize>| text[at.clone()].trim_end() == "---";
+    if !source.first().is_some_and(delimiter) {
+        return 0;
+    }
+    source[1..]
+        .iter()
+        .find(|at| delimiter(at))
+        .map_or(text.len(), |at| at.end)
 }
 
 fn item(line: &Line) -> bool {
@@ -123,6 +137,44 @@ mod tests {
             lines("**bold over\ntwo lines** and `code\nover two`"),
             ["**bold over two lines** and `code over two`"]
         );
+    }
+
+    #[test]
+    fn leading_front_matter_keeps_each_source_line_and_indent() {
+        let front = "---\nname: Forge\ndescription: **A calm terminal**\ncolors:\n  canvas: dark\n  panel: raised\nspacing:\n  margin: 3 cells\n---";
+        let source = format!("{front}\n\nBody broken\nby hand.");
+        let expected = read(front, Reply::Whole);
+        let blocks = joined(&source);
+        assert_eq!(blocks.get(..expected.len()), Some(expected.as_slice()));
+    }
+
+    #[test]
+    fn front_matter_ends_at_its_first_closing_delimiter_and_is_only_leading() {
+        assert_eq!(
+            lines(
+                "---\nname: Forge\n---\nBody broken\nby hand.\n\n---\nAnother paragraph\nflows too.\n---"
+            ),
+            [
+                "",
+                "name: Forge",
+                "",
+                "Body broken by hand.",
+                "",
+                "",
+                "Another paragraph flows too.",
+                ""
+            ]
+        );
+    }
+
+    #[test]
+    fn front_matter_with_crlf_or_no_closing_delimiter_keeps_source_layout() {
+        for source in [
+            "---\r\nname: Forge\r\ncolors:\r\n  canvas: dark\r\n  panel: raised\r\n---",
+            "---\nname: Forge\ncolors:\n  canvas: dark\n  panel: raised",
+        ] {
+            assert_eq!(joined(source), read(source, Reply::Whole), "{source}");
+        }
     }
 
     #[test]

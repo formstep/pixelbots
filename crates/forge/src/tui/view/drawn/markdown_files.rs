@@ -64,6 +64,16 @@ fn markdown_files_as_drawn() {
     }
 }
 
+#[test]
+fn design_front_matter_keeps_source_breaks_and_indentation() {
+    let source = include_str!("../../../../../../DESIGN.md");
+    let front = source.split_once("\n\n").unwrap().0;
+    assert!(front.starts_with("---\n") && front.ends_with("\n---"));
+    let expected = markup::read(front, Reply::Whole);
+    let blocks = markup::joined(source);
+    assert_eq!(blocks.get(..expected.len()), Some(expected.as_slice()));
+}
+
 /// A changed break must not change which words were recognized, their
 /// styles, or any block that wasn't a paragraph, even in our longest docs.
 #[test]
