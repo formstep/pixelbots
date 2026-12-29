@@ -56,13 +56,16 @@ private func project(
 @Test func aProjectSaysWhatsLeftAndWhatItsAbout() {
     #expect([0, 1, 3].map { project("x", open: $0).left } == [nil, "1 card left", "3 cards left"])
     #expect(project("x", about: "\n  Find an  order.\nMore").start == "Find an order.")
+    #expect(project("x", about: "```\nls\n```\n## **Find** an [order](http://x.y)\nMore").start == "Find an order")
     #expect(project("x", about: " \n").start == nil)
 }
 
-@Test func aProjectsInstructionsAreItsParagraphs() {
-    let about = "One\nline.\n\n \t\nTwo\u{202E}.\r\n\r\n- a\n- b\n"
-    #expect(project("x", about: about).paragraphs == ["One\nline.", "Two⟨U+202E⟩.", "- a\n- b"])
-    #expect(project("x", about: " \n").paragraphs == [])
+@Test func theRowOfAProjectsInstructionsHasNoMarks() {
+    let about = "**One**\nline.\n\n \t\nTwo\u{202E}.\r\n\r\n- a\n- `b`\n"
+    #expect(project("x", about: about).words == "One line. Two⟨U+202E⟩. a b")
+    #expect(project("x", about: " \n").words == "")
+    // The row is the only way to them, so code alone still has one.
+    #expect(project("x", about: "```\nls\n```").words == "``` ls ```")
 }
 
 @Test func aProjectsBotsAreItsOwnAndTheLeadFirst() {

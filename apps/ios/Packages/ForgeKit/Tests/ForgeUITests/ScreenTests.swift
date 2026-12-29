@@ -72,7 +72,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
         #expect(
             drawn(seen.second(ofChat: "all"))?.hasPrefix(
-                "lead: Yes. It touches the till and the checkout") == true)
+                "lead: It touches the till and the checkout") == true)
     }
 
     @Test func aProjectReadsAsInTheMockup() async throws {
@@ -80,7 +80,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(!demo.store.asks(in: "shop"), "its cards ask, and not its chat")
         #expect(
             drawn(demo.seen().second(ofChat: "shop"))
-                == "lead: qa checks exactly that on #85. It needs your yes for one command before it can.")
+                == "lead: qa checks exactly that on #85.")
         let board = try #require(demo.store[board: "shop"].value)
         let columns = BoardList(board).columns
         #expect(columns.map(\.name) == ["Ready", "In progress", "Review", "Backlog", "Done"])
@@ -173,7 +173,7 @@ private func drawn(_ lead: Lead) -> String {
                 "rose | nightly-e2e | qa · tomorrow 02:00",
                 "Done lately",
                 "orchid | It reads well and its tests pass. | reviewer · 10:36",
-                "sky | Yes. It touches the till and the checkout, so I'd make it a project of its own, **gift cards**: designer first, developer after. #97 would move there from shop's backlog. | lead · 10:33",
+                "sky | It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after. | lead · 10:33",
                 "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
                 "lime | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
@@ -586,7 +586,7 @@ private func drawn(_ lead: Lead) -> String {
     ]
     let about = About(project: project, leader: .bot(bot)).facts.map(\.value)
     let title = [inALine(card.title), Leader.bot(bot).called ?? ""]
-    for words in told + others.map({ $0?.spoken ?? "" }) + about + title + project.paragraphs {
+    for words in told + others.map({ $0?.spoken ?? "" }) + about + title + [project.words] {
         #expect(words.contains("a⟨U+202E⟩b") && !words.unicodeScalars.contains("\u{202E}"))
     }
 }

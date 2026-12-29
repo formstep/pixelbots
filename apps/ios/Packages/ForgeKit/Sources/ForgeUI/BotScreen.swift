@@ -93,9 +93,7 @@ private struct BotHead: View {
                     .type(.title2)
                     .foregroundStyle(Paint.text)
                     .accessibilityAddTraits(.isHeader)
-                Text(verbatim: flowing(bot.description))
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.muted)
+                MarkdownView(text: bot.description, style: .muted).equatable()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -179,7 +177,7 @@ extension Seen {
             }
             line = SecondLine(.status(state), since.map(SecondLine.Part.words))
             if [.known(.working), .known(.failed)].contains(card.standing) {
-                words = run?.said.map(flowing)
+                words = run?.said.map { brief($0) ?? flowing($0) }
             }
         } else {
             line = SecondLine()
