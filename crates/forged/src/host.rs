@@ -300,6 +300,12 @@ impl FactoryHost {
         let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();
         let (ignored, main) = (factory.ignored(), self.main_chat());
         let reports_off = !factory.forge.chat.reports || factory.forge.chat.reports_per_day == 0;
+        let lead_changed = match &*self.config.read().expect("config lock poisoned") {
+            Config::Ready(previous) => previous.factory.team().lead != factory.team().lead,
+            // Degrading already revoked prose; cold loading must preserve
+            // pending work that has never started.
+            Config::Loading | Config::Degraded(_) => false,
+        };
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // The first load makes the lead's chat, where all are, and
@@ -308,7 +314,7 @@ impl FactoryHost {
                 // before is a new load too, also after some that couldn't
                 // be loaded.
                 snapshots::put(tx, &snap, &body)?;
-                if reports_off {
+                if reports_off || lead_changed {
                     forge_store::reports::silence(tx)?;
                 }
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);

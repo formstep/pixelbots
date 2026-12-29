@@ -38,6 +38,8 @@ Follow [the projects design](../../../docs/design/projects.md#what-a-projects-ch
   means no report; it does not relax the rule that a factory without a lead cannot load. Opt-outs
   and unavailable configurations consume inputs in the reload transaction too, not just on a
   scheduler tick. They revoke running report inputs, so re-enabling cannot revive old prose.
+  Changing the lead's identity revokes pending and running inputs in the same reload transaction,
+  even when both leads are valid and the previous lead is restored before the run finishes.
   Cold-start loading is distinct from an unavailable factory: valid pending batches still survive.
 - Reuse mode `roll_call`, without a user `@all` trigger: read-only tools, no permission asks, one
   last message or `[nothing to add]`, no streaming and no mention routing. Use the ordinary line,
@@ -68,7 +70,10 @@ work only when needed.
 
 The daemon needs durable batching and consumed-update bookkeeping, not a model that polls the
 board. One optional report runs per factory at a time, preserving wrap-up precedence across slot
-contention and restarts. Before its first claim, stale card rounds and ended asks are removed while
+contention and restarts. At slot claim, an earlier queued factory batch yields to any now-due
+wrap-up without spending a start. Its run is cancelled in the same transaction as detaching the
+batch, so a crash cannot recover it as an ordinary roll call. Unrelated factory facts retain their
+original batch and deadline, subject to the same budgets. Before its first claim, stale card rounds and ended asks are removed while
 unrelated items remain. Before posting, every remaining fact must still hold; otherwise the report
 stays silent and is not retried. The daily count bounds report runs, not output messages or model
 turns. A silent or failed report can lose an update, deliberately: avoiding duplicate and stale

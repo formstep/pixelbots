@@ -428,6 +428,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_queued_factory_batch_yields_to_a_later_due_wrap_up_without_losing_other_cards() {
+        for claim_at in [60_099, 60_100] {
+            let (_dir, store) = store().await;
+            let ((last, batch), _) = store
+                .write(100, |tx| {
+                    project(tx, "export")?;
+                    let last = card(tx, "export", Column::Review)?;
+                    let other = make(tx, "Small fix", Column::Review)?;
+                    record(tx, Kind::Finished, "export-run", Some(last))?;
+                    record(tx, Kind::Finished, "other-run", Some(other))?;
+                    Ok((last, ready(tx.conn(), 30_100)?[0].id))
+                })
+                .await
+                .unwrap();
+            store
+                .write(30_100, move |tx| {
+                    crate::testing::insert_run(tx, "factory-report")?;
+                    assert!(queue(tx, batch, "factory-report")?);
+                    move_to(tx, last, Column::Done)?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            store
+                .write(claim_at, move |tx| {
+                    let started = start(
+                        tx,
+                        "factory-report",
+                        &forge_core::config::ChatSection::default(),
+                    )?;
+                    if claim_at < 60_100 {
+                        assert!(
+                            started.is_some(),
+                            "an undued wrap-up doesn't preempt unrelated work"
+                        );
+                    } else {
+                        assert!(started.is_none(), "due wrap-up gets the next start");
+                        assert_eq!(started_today(tx.conn(), tx.now_ms())?, 0);
+                        assert!(for_run(tx.conn(), "factory-report")?.is_none());
+                        assert_eq!(
+                            crate::runs::get(tx.conn(), "factory-report")?
+                                .unwrap()
+                                .status,
+                            forge_core::run::RunStatus::Cancelled,
+                            "detach and cancellation survive together"
+                        );
+                        let due = ready(tx.conn(), tx.now_ms())?;
+                        assert_eq!(
+                            due.iter().map(|b| b.place.as_str()).collect::<Vec<_>>(),
+                            ["export", "all"]
+                        );
+                        assert_eq!(due[1].id, batch);
+                        assert_eq!(due[1].items[0].source, "other-run");
+                        assert!(queue(tx, due[0].id, "wrap-up")?);
+                        assert!(
+                            start(tx, "wrap-up", &forge_core::config::ChatSection::default())?
+                                .is_some()
+                        );
+                        assert!(queue(tx, batch, "next-factory-report")?);
+                        assert_eq!(
+                            start(
+                                tx,
+                                "next-factory-report",
+                                &forge_core::config::ChatSection::default()
+                            )?
+                            .unwrap()
+                            .items[0]
+                                .source,
+                            "other-run"
+                        );
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn an_empty_factory_batch_cannot_be_queued_after_replacement() {
         let (_dir, store) = store().await;
         let (n, _) = store

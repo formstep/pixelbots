@@ -197,7 +197,12 @@ fn plain(text: &str) -> bool {
 pub async fn skip(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<(), StoreError> {
     let id = run.id.clone();
     host.write(daemon.now_ms(), move |tx| {
-        forge_store::runs::set_status(tx, &id, RunStatus::Cancelled, None, None).map(drop)
+        // Yielding to a due wrap-up cancels with its durable batch detach;
+        // a user cancellation can also have won the race for this slot.
+        if forge_store::runs::get(tx.conn(), &id)?.is_some_and(|r| !r.status.is_terminal()) {
+            forge_store::runs::set_status(tx, &id, RunStatus::Cancelled, None, None)?;
+        }
+        Ok(())
     })
     .await
 }

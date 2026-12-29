@@ -71,6 +71,31 @@ pub fn start(tx: &mut Tx<'_>, run: &str, chat: &ChatSection) -> Result<Option<Ba
         skip(tx, id)?;
         return Ok(None);
     }
+    if batch.place == "all"
+        && super::ready(tx.conn(), tx.now_ms())?
+            .iter()
+            .any(|b| b.place != "all")
+    {
+        // Yield this run's slot, not its facts or daily allowance. The
+        // scheduler can queue the now-due wrap-up first; unrelated factory
+        // items keep their original deadline for a later permitted start.
+        // Cancel with the detach: a crash must not recover the old queued
+        // run as an unbound, user-requested roll call.
+        if let Some(queued) = crate::runs::get(tx.conn(), run)? {
+            crate::runs::set_status(
+                tx,
+                &queued.id,
+                forge_core::run::RunStatus::Cancelled,
+                None,
+                None,
+            )?;
+        }
+        tx.conn().execute(
+            "UPDATE report_batches SET run_id = NULL WHERE id = ?1",
+            [id],
+        )?;
+        return Ok(None);
+    }
     super::consume(tx, id)?;
     tx.conn().execute(
         "UPDATE report_batches SET started_at = ?2, closed_at = ?2 WHERE id = ?1",

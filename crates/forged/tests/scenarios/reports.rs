@@ -3,6 +3,10 @@
 
 #[path = "reports/continued.rs"]
 mod continued;
+#[path = "reports/leads.rs"]
+mod leads;
+#[path = "reports/priority.rs"]
+mod priority;
 #[path = "reports/reads.rs"]
 mod reads;
 #[path = "reports/tokens.rs"]
