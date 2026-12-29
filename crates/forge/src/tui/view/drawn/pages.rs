@@ -229,7 +229,9 @@ fn page(drawn: &Buffer) -> String {
 #[ignore = "writes pages to look at: scripts/tui_pages.sh runs it"]
 fn write_every_screen() {
     let folder = std::env::var("FORGE_TUI_PAGES").expect("FORGE_TUI_PAGES names a folder");
-    for (name, mut app) in screens() {
+    let named = screens().into_iter();
+    let named = named.map(|(name, app)| (name.to_string(), app));
+    for (name, mut app) in named.chain(keys_on::screens()) {
         for (width, height) in SIZES {
             app.update(Msg::Resized { width, height });
             for (theme, colors) in [(Theme::color(), ""), (Theme::plain(), "-plain")] {

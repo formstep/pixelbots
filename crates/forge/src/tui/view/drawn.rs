@@ -63,6 +63,7 @@ mod done;
 mod faces;
 mod forms;
 mod header;
+mod keys_on;
 mod knowledge;
 mod limits;
 mod mentions;
