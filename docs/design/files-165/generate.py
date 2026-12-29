@@ -29,12 +29,15 @@ def head(title, css):
 KEYS = """<details><summary>Drawing key — proposed keyboard, mouse, focus and return</summary>
 <p>All controls inside the frame are inert spans, not working links. ↑/↓ selects without opening;
 Enter or an underlined filename would safely open in an eligible default viewer, or reveal an unsafe/unknown
-kind in Finder. r is separate Finder reveal. o uses an exact recorded source message; card-only uses o card.
+kind in Finder. r is separate Finder reveal on Files/Knowledge; on a failed source read it is r retry.
+o uses an exact recorded source message; card-only uses o card. #85 is an ordinary card link, not an external file.
 No source means no source action. pgup/pgdn and home/end read the preview; v shows source and facts,
 not a version browser. tab focuses the existing composer; esc follows the existing outward route.</p>
 <p>Clicking the rest of a row selects only. The wheel reads its pane; overflow rows would be clickable.
 No click sends a message, answers a request, starts a bot or changes a routine. /open would list only registered
-conversation outputs, never paths parsed from prose. This command, source navigation, output indexing,
+conversation outputs, never paths parsed from prose. Both picker specimens originate on card #83:
+the board header and card prompt remain, and esc card restores that card's scroll and draft.
+This command, source navigation, output indexing,
 viewer opening and Finder reveal are future proposals, not shipped features.</p>
 <p>Source jumps open the real card/chat in read focus with a muted “from files” line before the source author.
 esc files restores selection, list/preview positions and draft. Deliberately choosing another place ends
@@ -86,7 +89,7 @@ def outputs():
     result = {}
     manifest = []
     for name, width, height, mode in variants():
-        grid, meta = drawing(name, width, height)
+        grid, meta = drawing(name, width, height, mode)
         path = f'{width}x{height}-{mode}/{name}.html'
         result[path] = document(name, grid, mode, meta)
         manifest.append({'path': path, 'scene': name, 'width': width, 'height': height, 'mode': mode, **meta})
@@ -94,7 +97,7 @@ def outputs():
         result[which + '.html'] = standin(which)
     intro = (head('#165 terminal drawings · local index', 'terminal.css') +
              '<body class="index"><h1>#165 · terminal Files, Knowledge and About</h1>'
-             '<p>Local static drawings from designer run 832, on base 141172fa. '
+             '<p>Local static drawings from designer run 832, corrected after run 838 and the three-row selection check, on base 141172fa. '
              'Not an implementation, specification amendment or visual sign-off.</p>'
              '<p>Every state: 80×24 and 140×32, Theme color and NO_COLOR. Representative 60×20 and 120×32 states follow. '
              'Sidebar starts at 110; split starts at 140 (64/1/45 page cells); otherwise stacked. '
@@ -104,6 +107,7 @@ def outputs():
              '<p><a href="mac-default-viewer.html">Mac default viewer — drawing only</a> · '
              '<a href="mac-reveal-finder.html">Finder — drawing only</a> · '
              '<a href="README.md">Scope, current/future and remaining gaps</a> · '
+             '<a href="review-838.md">Correction evidence and Rust comparison</a> · '
              '<a href="coverage.json">Exact coverage manifest</a></p><table><thead><tr>'
              '<th>State</th><th>Coverage</th><th>Drawings</th></tr></thead><tbody>')
     rows = []
@@ -113,6 +117,9 @@ def outputs():
         rows.append(f'<tr><th>{name}</th><td>{escape(description)}</td><td>{links}</td></tr>')
     result['index.html'] = intro + '\n'.join(rows) + '</tbody></table>' + KEYS + '</body></html>\n'
     result['coverage.json'] = json.dumps({'base': '141172fa', 'handoff': 'designer run 832',
+                                         'corrections': 'designer run 838; operator three-row selection verification',
+                                         'structural_matrix': {'scenes': len(SCENES), 'sizes': [[60, 20], [80, 24], [120, 32], [140, 32]],
+                                                               'modes': ['color', 'no-color'], 'grids': len(SCENES) * 8},
                                          'status': 'drawing only; no visual sign-off',
                                          'terminal_drawings': manifest,
                                          'system_standins': ['mac-default-viewer.html', 'mac-reveal-finder.html']}, indent=2) + '\n'
@@ -126,9 +133,10 @@ def main():
     action.add_argument('--print', dest='printed', choices=list(SCENES), help='print a fixture grid without writing')
     parser.add_argument('--width', type=int, choices=[60, 80, 120, 140], default=80)
     parser.add_argument('--height', type=int, choices=[20, 24, 32], default=24)
+    parser.add_argument('--mode', choices=['color', 'no-color'], default='color')
     args = parser.parse_args()
     if args.printed:
-        grid, _ = drawing(args.printed, args.width, args.height)
+        grid, _ = drawing(args.printed, args.width, args.height, args.mode)
         print('\n'.join(grid.lines()))
         return
     files = outputs()

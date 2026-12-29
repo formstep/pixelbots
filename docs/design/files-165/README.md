@@ -7,6 +7,10 @@ Base: `141172fa`, in the existing `forge/card-165` copy. The iPhone direction is
 these terminal drawings are **not visually approved**. All changes stay in this directory.
 No app, renderer, spec, shared composer, phone drawing or permission changes.
 
+**Correction pass after `d4b3effd`:** all 13 findings from designer run 838 and the operator's
+60×20 stale-list selection finding are addressed in the local drawings. Exact corrections,
+regression evidence and differences from current Rust: **[review-838.md](review-838.md)**.
+
 ## Read / regenerate
 
 No server, package installation, browser automation or external viewer is needed by the generator.
@@ -38,11 +42,11 @@ Markdown parser or terminal emulator.
 
 ## Coverage
 
-- **53 states × 2 sizes × 2 modes = 212** standard terminal drawings: `80x24-{color,no-color}/`
+- **54 states × 2 sizes × 2 modes = 216** standard terminal drawings: `80x24-{color,no-color}/`
   and `140x32-{color,no-color}/`.
-- **12 representative states × 2 sizes × 2 modes = 48** additional drawings:
+- **13 representative states × 2 sizes × 2 modes = 52** additional drawings:
   `60x20-{color,no-color}/` and `120x32-{color,no-color}/`.
-- **260 terminal frames total**, plus **2 separate system stand-ins**:
+- **268 terminal frames total**, plus **2 separate system stand-ins**:
   `mac-default-viewer.html` and `mac-reveal-finder.html`.
 - Each index row names the state, its purpose and every actual variant. Base, intermediate,
   scroll-end and source-target drawings are separate pages, not simulated scrolling.
@@ -58,8 +62,9 @@ Markdown parser or terminal emulator.
   with retry. `project-files` pairs with `file-source-card` for export-notes.md's fictional
   developer 10:12 message on #83, invoked at version 9. The manifest names this fixture target;
   these are not real message IDs or an RPC proposal. No nearby-message fallback.
-- Future named-files picker: registered references in message order and empty state. No general
-  filesystem picker. Existing conversation draft and scroll would survive return.
+- Future named-files picker: registered references in message order and empty state. Both retain
+  their originating card #83, its prompt and `esc card` return. No general filesystem picker.
+  Existing conversation draft and scroll would survive return.
 - Knowledge: Documents, Decisions and Specs; Pinned before the rest without duplicate Glossary;
   pinned kind and reader end; empty, first/stale failure, confirmed missing document. Git author
   and time, not delivery provenance or invented trust.
@@ -83,8 +88,11 @@ before a name is cut. The long-name example is a **future delivered output**, no
 maintained name: ADR 55's 40-character name limit is unchanged.
 
 Selected backgrounds cover **every cell** of the pane row, including marker, filename and metadata.
-NO_COLOR has no hues or panel fills; selection is reversed with `›` and bold title, links stay
-underlined, and document/status/trust glyphs remain. Geometry is identical between modes.
+The split gutter is a space in color, continuing the selected row's fill; NO_COLOR shows `│`.
+Document/quote bars fill their whole cell in color and retain their glyph without color. Code uses
+its existing inset and plain-only edge. NO_COLOR has no hues or panel fills; selection is reversed
+with `›` and bold title, links stay underlined, and document/status/trust glyphs remain. Geometry
+is identical between modes.
 
 **Review correction from Onur:** ordinary prompts have `❯` in the middle cell of the existing
 three-cell margin, muted when idle and accent when typing; text still begins at cell 4 of the
@@ -147,7 +155,14 @@ full-name restoration, whole-row picked styles including metadata, idle/typing m
 recipient style, hidden/form marker exclusion, static markup, escaped literal content, missing-byte
 control omission, local stand-ins and reproducibility. No production deny case was changed.
 
-**Remaining:** independent rendering/visual inspection of the final 260 frames and both stand-ins;
+The correction suite additionally checks all **432** compositions (every state at 60×20, 80×24,
+120×32 and 140×32, in both modes), including non-emitted small/medium variants. Every populated list
+must retain its selected item, including a three-row stale-failure list. Content may not cross pane
+margins or overwrite reserved chrome; selection backgrounds and full-width dividers remain valid.
+Complete Markdown source and preview derive from one fixture, with separate source-base/end pages
+and truthful wrapped-row overflow counts. Self-contained links and SVG dependencies are checked.
+
+**Remaining:** independent rendering/visual inspection of the final 268 frames and both stand-ins;
 font/glyph rasterization across actual terminal fonts; actual terminal input, mouse hit areas,
 scrolling, focus/draft/return and accessibility behavior; file storage/indexing, source mapping,
 viewer policy, exports and Finder implementation. The drawings cannot verify any of these runtime
@@ -156,8 +171,8 @@ simulator, real bot launch, merge, deployment, publication or card-status move w
 
 Checks passed before the local commit:
 
-- `python3 -B docs/design/files-165/generate.py --check`: all 260 terminal frames and both stand-ins current.
-- `python3 -B -m unittest discover -s docs/design/files-165 -p test_drawings.py`: **14 passed**.
+- `python3 -B docs/design/files-165/generate.py --check`: all 268 terminal frames and both stand-ins current.
+- `python3 -B -m unittest discover -s docs/design/files-165 -p test_drawings.py`: **30 passed**.
 - `cargo fmt --all`: passed; no source changes.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: passed.
 - `cargo test --workspace --locked`: passed (the workspace's existing ignored tests remain ignored).

@@ -28,7 +28,8 @@ SCENES = {
     'project-file-removed-before': 'Selected maintained text before removal.',
     'project-file-removed': 'Next text selected; exact prompt-rule notice; draft not transferred.',
     'project-file-removed-last': 'Last text removed: return to board; Files still available.',
-    'project-file-details': 'Source Markdown and run/card/version facts; no version browser.',
+    'project-file-details': 'Complete source of the preview fixture and run/card/version facts; no version browser.',
+    'project-file-details-end': 'Same complete Markdown source at its actual end; truthful wrapped-row counts.',
     'project-picture': 'Image metadata only; no pixels or terminal image protocol.',
     'project-picture-outside': 'qa attribution and whole outside-content explanation.',
     'project-picture-gone': 'Confirmed expiry; name/source retained, no open or Finder.',
@@ -59,7 +60,7 @@ SCENES = {
 }
 
 REPRESENTATIVES = [
-    'project-files', 'project-files-many-end', 'project-files-hidden-prompt',
+    'project-files', 'project-files-many-end', 'project-files-hidden-prompt', 'project-files-stale-failed',
     'project-picture', 'project-file-outside-end', 'project-file-long-name',
     'project-file-markdown-end', 'file-source-card', 'knowledge-pinned',
     'knowledge-document-end', 'project-about', 'project-about-long',
@@ -99,7 +100,8 @@ KNOWLEDGE = [
     ('Specs', 'CSV export', 'lead · yesterday'),
 ]
 
-# Already-rendered Markdown fixture, not a second Markdown parser.
+# Semantic fixture blocks produce both literal source and illustrative preview.
+# This is not a Markdown parser; no arbitrary document is interpreted here.
 MARKDOWN = [
     ('heading', 'Checking the export'),
     ('text', 'Open the CSV in Excel. Every amount is in cents, and the fields are separated by semicolons.'),
@@ -110,17 +112,30 @@ MARKDOWN = [
     ('bullet', "A customer's name with an accent and an order with two different tax rates."),
     ('bullet', 'An order with no email address.'),
     ('text', ''),
-    ('code', 'amount_cents = 1200'),
-    ('code', 'separator = ";"'),
+    ('code', 'amount_cents = 1200\nseparator = ";"'),
+    ('text', ''),
     ('quote', 'Keep every total unchanged.'),
     ('text', ''),
-    ('text', 'Case       Expected'),
-    ('text', '─────────  ───────────────'),
-    ('text', 'Refund     -1200 cents'),
-    ('text', 'Accent     José'),
+    ('table', [('Case', 'Expected'), ('Refund', '-1200 cents'), ('Accent', 'José')]),
     ('text', ''),
     ('bullet', 'Final check: an order with no email address.'),
 ]
+
+def markdown_source(blocks):
+    """Spell the fixed semantic fixture as Markdown, without a second text copy."""
+    lines = []
+    for role, content in blocks:
+        if role == 'code':
+            lines += ['```text', *content.splitlines(), '```']
+        elif role == 'table':
+            head, *body = content
+            row = lambda values: '| ' + ' | '.join(values) + ' |'
+            lines += [row(head), row(['---'] * len(head)), *(row(values) for values in body)]
+        else:
+            prefix = {'heading': '# ', 'bullet': '- ', 'quote': '> ', 'text': ''}[role]
+            lines.append(prefix + content)
+    return lines
+
 
 KNOWLEDGE_TEXT = [
     ('text', 'The words of the shop, and what each one means.'),

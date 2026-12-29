@@ -21,12 +21,19 @@ def wrapped(text, width):
 class Part:
     text: str
     role: str = 'text'
+    # Inline fixture styles: start/end character offsets, then a Theme role.
+    styles: tuple[tuple[int, int, str], ...] = ()
+
+    def prefixed(self, prefix):
+        return Part(prefix + self.text, self.role,
+                    tuple((start + len(prefix), end + len(prefix), role) for start, end, role in self.styles))
 
 
 class Grid:
-    def __init__(self, width, height):
+    def __init__(self, width, height, mode='color'):
         self.width = width
         self.height = height
+        self.mode = mode
         self.rows = [[(' ', 'text') for _ in range(width)] for _ in range(height)]
 
     def put(self, x, y, text, role='text'):

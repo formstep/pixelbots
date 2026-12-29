@@ -1,6 +1,33 @@
 {
   "base": "141172fa",
   "handoff": "designer run 832",
+  "corrections": "designer run 838; operator three-row selection verification",
+  "structural_matrix": {
+    "scenes": 54,
+    "sizes": [
+      [
+        60,
+        20
+      ],
+      [
+        80,
+        24
+      ],
+      [
+        120,
+        32
+      ],
+      [
+        140,
+        32
+      ]
+    ],
+    "modes": [
+      "color",
+      "no-color"
+    ],
+    "grids": 432
+  },
   "status": "drawing only; no visual sign-off",
   "terminal_drawings": [
     {
@@ -2588,12 +2615,12 @@
       "pane_columns": null,
       "list_rows": 6,
       "preview_rows": 11,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "shop chat",
         "author": "lead",
-        "time": "22 dec 09:10",
+        "time": "yesterday 15:20",
         "exact_message": "fictional-recorded-message"
       },
       "retained": true,
@@ -2616,12 +2643,12 @@
       "pane_columns": null,
       "list_rows": 6,
       "preview_rows": 11,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "shop chat",
         "author": "lead",
-        "time": "22 dec 09:10",
+        "time": "yesterday 15:20",
         "exact_message": "fictional-recorded-message"
       },
       "retained": true,
@@ -2648,12 +2675,12 @@
       ],
       "list_rows": 11,
       "preview_rows": 25,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "shop chat",
         "author": "lead",
-        "time": "22 dec 09:10",
+        "time": "yesterday 15:20",
         "exact_message": "fictional-recorded-message"
       },
       "retained": true,
@@ -2680,12 +2707,12 @@
       ],
       "list_rows": 11,
       "preview_rows": 25,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "shop chat",
         "author": "lead",
-        "time": "22 dec 09:10",
+        "time": "yesterday 15:20",
         "exact_message": "fictional-recorded-message"
       },
       "retained": true,
@@ -2772,7 +2799,7 @@
       "pane_columns": null,
       "list_rows": 6,
       "preview_rows": 11,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "card #83",
@@ -2800,7 +2827,7 @@
       "pane_columns": null,
       "list_rows": 6,
       "preview_rows": 11,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "card #83",
@@ -2832,7 +2859,7 @@
       ],
       "list_rows": 12,
       "preview_rows": 25,
-      "reading": false,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "card #83",
@@ -2864,7 +2891,127 @@
       ],
       "list_rows": 12,
       "preview_rows": 25,
-      "reading": false,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "80x24-color/project-file-details-end.html",
+      "scene": "project-file-details-end",
+      "width": 80,
+      "height": 24,
+      "mode": "color",
+      "kind": "files",
+      "page_x": 0,
+      "page_width": 80,
+      "body_top": 2,
+      "body_rows": 18,
+      "content_end": 19,
+      "prompt_row": 21,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 6,
+      "preview_rows": 11,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "80x24-no-color/project-file-details-end.html",
+      "scene": "project-file-details-end",
+      "width": 80,
+      "height": 24,
+      "mode": "no-color",
+      "kind": "files",
+      "page_x": 0,
+      "page_width": 80,
+      "body_top": 2,
+      "body_rows": 18,
+      "content_end": 19,
+      "prompt_row": 21,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 6,
+      "preview_rows": 11,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "140x32-color/project-file-details-end.html",
+      "scene": "project-file-details-end",
+      "width": 140,
+      "height": 32,
+      "mode": "color",
+      "kind": "files",
+      "page_x": 30,
+      "page_width": 110,
+      "body_top": 3,
+      "body_rows": 25,
+      "content_end": 27,
+      "prompt_row": 29,
+      "split": true,
+      "pane_columns": [
+        64,
+        1,
+        45
+      ],
+      "list_rows": 12,
+      "preview_rows": 25,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "140x32-no-color/project-file-details-end.html",
+      "scene": "project-file-details-end",
+      "width": 140,
+      "height": 32,
+      "mode": "no-color",
+      "kind": "files",
+      "page_x": 30,
+      "page_width": 110,
+      "body_top": 3,
+      "body_rows": 25,
+      "content_end": 27,
+      "prompt_row": 29,
+      "split": true,
+      "pane_columns": [
+        64,
+        1,
+        45
+      ],
+      "list_rows": 12,
+      "preview_rows": 25,
+      "reading": true,
       "source": "message",
       "source_target": {
         "conversation": "card #83",
@@ -3381,7 +3528,7 @@
         "exact_message": "fictional-export-message-1012"
       },
       "retained": true,
-      "finder_only": false
+      "finder_only": true
     },
     {
       "path": "80x24-no-color/project-file-open-failed.html",
@@ -3409,7 +3556,7 @@
         "exact_message": "fictional-export-message-1012"
       },
       "retained": true,
-      "finder_only": false
+      "finder_only": true
     },
     {
       "path": "140x32-color/project-file-open-failed.html",
@@ -3441,7 +3588,7 @@
         "exact_message": "fictional-export-message-1012"
       },
       "retained": true,
-      "finder_only": false
+      "finder_only": true
     },
     {
       "path": "140x32-no-color/project-file-open-failed.html",
@@ -3473,7 +3620,7 @@
         "exact_message": "fictional-export-message-1012"
       },
       "retained": true,
-      "finder_only": false
+      "finder_only": true
     },
     {
       "path": "80x24-color/project-file-card-only.html",
@@ -4073,7 +4220,12 @@
       "content_end": 19,
       "prompt_row": 21,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "80x24-no-color/named-files-picker.html",
@@ -4089,7 +4241,12 @@
       "content_end": 19,
       "prompt_row": 21,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "140x32-color/named-files-picker.html",
@@ -4105,7 +4262,12 @@
       "content_end": 27,
       "prompt_row": 29,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "140x32-no-color/named-files-picker.html",
@@ -4121,7 +4283,12 @@
       "content_end": 27,
       "prompt_row": 29,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "80x24-color/named-files-picker-empty.html",
@@ -4137,7 +4304,12 @@
       "content_end": 19,
       "prompt_row": 21,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "80x24-no-color/named-files-picker-empty.html",
@@ -4153,7 +4325,12 @@
       "content_end": 19,
       "prompt_row": 21,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "140x32-color/named-files-picker-empty.html",
@@ -4169,7 +4346,12 @@
       "content_end": 27,
       "prompt_row": 29,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "140x32-no-color/named-files-picker-empty.html",
@@ -4185,7 +4367,12 @@
       "content_end": 27,
       "prompt_row": 29,
       "split": false,
-      "pane_columns": null
+      "pane_columns": null,
+      "origin": {
+        "conversation": "card #83",
+        "return": "esc card",
+        "preserve": "conversation scroll and draft"
+      }
     },
     {
       "path": "80x24-color/knowledge.html",
@@ -5524,6 +5711,118 @@
       "pane_columns": null,
       "list_rows": 9,
       "preview_rows": 17,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "60x20-color/project-files-stale-failed.html",
+      "scene": "project-files-stale-failed",
+      "width": 60,
+      "height": 20,
+      "mode": "color",
+      "kind": "files",
+      "page_x": 0,
+      "page_width": 60,
+      "body_top": 2,
+      "body_rows": 14,
+      "content_end": 15,
+      "prompt_row": 17,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 4,
+      "preview_rows": 9,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "60x20-no-color/project-files-stale-failed.html",
+      "scene": "project-files-stale-failed",
+      "width": 60,
+      "height": 20,
+      "mode": "no-color",
+      "kind": "files",
+      "page_x": 0,
+      "page_width": 60,
+      "body_top": 2,
+      "body_rows": 14,
+      "content_end": 15,
+      "prompt_row": 17,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 4,
+      "preview_rows": 9,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "120x32-color/project-files-stale-failed.html",
+      "scene": "project-files-stale-failed",
+      "width": 120,
+      "height": 32,
+      "mode": "color",
+      "kind": "files",
+      "page_x": 30,
+      "page_width": 90,
+      "body_top": 3,
+      "body_rows": 25,
+      "content_end": 27,
+      "prompt_row": 29,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 8,
+      "preview_rows": 16,
+      "reading": true,
+      "source": "message",
+      "source_target": {
+        "conversation": "card #83",
+        "author": "developer",
+        "time": "today 10:12",
+        "exact_message": "fictional-export-message-1012"
+      },
+      "retained": true,
+      "finder_only": false
+    },
+    {
+      "path": "120x32-no-color/project-files-stale-failed.html",
+      "scene": "project-files-stale-failed",
+      "width": 120,
+      "height": 32,
+      "mode": "no-color",
+      "kind": "files",
+      "page_x": 30,
+      "page_width": 90,
+      "body_top": 3,
+      "body_rows": 25,
+      "content_end": 27,
+      "prompt_row": 29,
+      "split": false,
+      "pane_columns": null,
+      "list_rows": 8,
+      "preview_rows": 16,
       "reading": true,
       "source": "message",
       "source_target": {

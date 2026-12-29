@@ -19,12 +19,14 @@ main { width: max-content; margin-bottom: 24px; }
 .good { color: #86c79a; }
 .bad { color: #e39187; }
 .rule { color: #24272d; }
-.theirs { color: #24272d; }
+.theirs { color: #24272d; background: #24272d; }
+.mine { color: #d9a55b; background: #d9a55b; }
 .picked { background: #24272d; }
 .sidebar-picked, .panel { background: #1b1d22; }
-.action, .selected-action { color: #d9a55b; text-decoration: underline; text-underline-offset: 2px; }
+.action, .selected-action, .card-link { color: #d9a55b; text-decoration: underline; text-underline-offset: 2px; }
 .selected-action { font-weight: 700; }
 .heading { color: #a4b4f4; font-weight: 700; }
+.marker { color: #a4b4f4; }
 .code { color: #8ccbda; }
 .bot-lead { color: #7fb4e0; }
 .bot-developer { color: #b79be8; }

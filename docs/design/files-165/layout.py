@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from grid import Grid, Part, prose, window, wrapped
-from scenes import FILES, KNOWLEDGE, KNOWLEDGE_TEXT, MARKDOWN, File
+from scenes import FILES, KNOWLEDGE, KNOWLEDGE_TEXT, MARKDOWN, File, markdown_source
 
 
 FACES = [('▟█▙', 'lead'), ('▙█▟', 'developer'), ('▚█▞', 'mobile'),
@@ -54,8 +54,13 @@ def composer(grid, x, row, text, state='idle'):
         grid.put(x + 3 + len('Write to '), row, recipient, 'text')
 
 
-def scaffold(name, width, height):
-    grid = Grid(width, height)
+EMPTY_FILES = {'project-files-empty', 'project-files-loading', 'project-files-loading-initial', 'project-files-failed'}
+CARD_CONTEXT = {'file-source-card', 'file-source-missing', 'file-source-failed',
+                'named-files-picker', 'named-files-picker-empty'}
+
+
+def scaffold(name, width, height, mode='color'):
+    grid = Grid(width, height, mode)
     kind = page_kind(name)
     x = 30 if width >= 110 else 0
     page = width - x
@@ -72,7 +77,7 @@ def scaffold(name, width, height):
         if x:
             grid.put(29, 1, '├', 'rule')
         active = {'files': 'files', 'about': 'about', 'source': 'board' if name != 'file-source-chat' else 'chat',
-                  'board': 'board', 'picker': 'chat'}.get(kind)
+                  'board': 'board', 'picker': 'board'}.get(kind)
         if active:
             at = x + 3 + title.index(active)
             grid.put(at, 0, active, 'strong')
@@ -87,8 +92,9 @@ def scaffold(name, width, height):
         if x:
             grid.put(29, height - 4, '├', 'rule')
         prompt = ('Write to lead · @ another bot' if kind == 'knowledge' else
-                  'Write to shop on #83 · @ a bot' if name in ['file-source-card', 'file-source-missing', 'file-source-failed'] else
-                  'Write to shop about this file · @ a bot' if kind == 'files' and width >= 80 else
+                  'Write to shop on #83 · @ a bot' if name in CARD_CONTEXT else
+                  'Write to shop about this file · @ a bot' if kind == 'files' and width >= 80 and
+                  name not in EMPTY_FILES and name != 'project-file-removed' else
                   'Write to shop · @ a bot')
         composer(grid, x, height - 3,
                  'Check the refund too. ▏' if name == 'project-files-typing' else prompt,
@@ -107,30 +113,53 @@ def scaffold(name, width, height):
 
 def paint(grid, x, y, width, lines):
     for index, line in enumerate(lines):
+        skip = 2 if line.text.startswith(('› ', '│ ', '▌ ')) else 0
         if line.text.startswith('› '):
             grid.put(x, y + index, ' ' * width, 'picked')
             grid.put(x + 1, y + index, '›', 'accent')
-            grid.put(x + 3, y + index, line.text[2:], line.role)
         elif line.text.startswith(('│ ', '▌ ')):
-            grid.put(x + 1, y + index, line.text[0], 'theirs' if line.text[0] == '│' else 'accent')
-            grid.put(x + 3, y + index, line.text[2:], line.role)
-        else:
-            grid.put(x + 3, y + index, line.text, line.role)
+            grid.put(x + 1, y + index, line.text[0], 'theirs' if line.text[0] == '│' else 'mine')
+        grid.put(x + 3, y + index, line.text[skip:], line.role)
+        for start, end, role in line.styles:
+            if not skip <= start < end <= len(line.text):
+                raise ValueError('inline fixture style is outside its text')
+            grid.put(x + 3 + start - skip, y + index, line.text[start:end], role)
 
 
-def markdown(data, width):
+def split_edge(grid, x, top, height):
+    """chrome::edge: space in color, picked row fills up to it; a line in plain."""
+    for y in range(top, top + height):
+        picked = 'picked' in grid.rows[y][x - 1][1].split()
+        grid.put(x, y, '│' if grid.mode == 'no-color' else ' ',
+                 'rule' if grid.mode == 'no-color' else 'picked' if picked else 'text')
+
+
+def markdown(data, width, mode='color'):
+    """Draw only semantic fixtures, with the existing words.rs / Theme roles."""
     result = []
     for role, text in data:
         if role == 'bullet':
             parts = wrapped(text, width - 2)
-            result += [Part(('• ' if at == 0 else '  ') + line, 'text') for at, line in enumerate(parts)]
+            result += [Part(('• ' if at == 0 else '  ') + line, 'text',
+                            ((0, 1, 'marker'),) if at == 0 else ()) for at, line in enumerate(parts)]
         elif role == 'quote':
-            result += prose(text, width, 'muted', '│ ')
+            result += [Part('▎ ' + line, 'text', ((0, 1, 'theirs'),)) for line in wrapped(text, width - 2)]
         elif role == 'code':
-            result += prose(text, width, 'code', '  ')
+            # A named fence has a muted language row; code is inset two cells.
+            edge = '│ ' if mode == 'no-color' else '  '
+            result += [Part(edge + 'text', 'muted')]
+            for line in text.splitlines():
+                result += [Part(edge + part, 'code', ((0, 2, 'muted'),)) for part in wrapped(line, width - 4)]
+        elif role == 'table':
+            sizes = [max(len(row[i]) for row in text) for i in range(len(text[0]))]
+            for at, row in enumerate(text):
+                result += [Part('  '.join(cell.ljust(size) for cell, size in zip(row, sizes)).rstrip(),
+                                'strong' if at == 0 else 'text')]
+                if at == 0:
+                    result += [Part('  '.join('─' * size for size in sizes), 'muted')]
         else:
             result += prose(text, width, role)
-    return [Part('│ ' + line.text, line.role) for line in result]
+    return [line.prefixed('│ ') for line in result]
 
 
 def list_row(grid, x, y, width, file, picked, openable=True):
@@ -182,6 +211,16 @@ def list_window(rows, selected, height):
     result = ([Part(f'↑ {before} above', 'muted')] if before else [])
     if len(chunk) + len(result) <= height:
         return result + chunk
+    if height < 3:
+        raise ValueError('file list needs room for its month, selection and overflow')
+    if height == 3:
+        # A retained-data error can leave only three list rows. Combine the
+        # two item counts, never replace the selected row with an overflow row.
+        before = sum(isinstance(row, File) for row in rows[:at])
+        after = sum(isinstance(row, File) for row in rows[at + 1:])
+        counts = ' · '.join(p for p in [f'↑ {before} above' if before else '',
+                                       f'↓ {after} more' if after else ''] if p)
+        return [rows[group], selected, Part(counts, 'muted')]
     # Very long single month: keep its heading and selected row, counting both tails.
     first = max(group + 1, at - height + 4)
     before = sum(isinstance(row, File) for row in rows[:first])
@@ -211,7 +250,7 @@ def selected_file(name):
     if name == 'project-file-no-source':
         return replace(FILES[1], source='', card='')
     if name == 'project-file-removed':
-        return FILES[3]
+        return FILES[2]
     return FILES[1]
 
 
@@ -221,7 +260,7 @@ def actions(file, gone=False):
     return '   '.join(p for p in [route, '' if gone else 'show in Finder'] if p)
 
 
-def file_body(name, file, width):
+def file_body(name, file, width, mode='color'):
     if name.startswith('project-picture'):
         if name.endswith('gone'):
             return prose('This picture is no longer kept.', width, 'muted')
@@ -242,15 +281,11 @@ def file_body(name, file, width):
                          ('text', '{"command":"allow", "run":false}'),
                          ('text', '<button>Never a Forge approval</button>'),
                          ('text', '![Example](https://invalid.example/image.png)')], width)
-    if name == 'project-file-details':
-        return (prose('run #412 · card #83 · version 9', width, 'muted') +
-                markdown([('text', '# Checking the export'), ('text', '- An order with no email address.'),
-                          ('text', '> Keep every total unchanged.'), ('text', '```text'),
-                          ('text', 'amount_cents = 1200'), ('text', '```')], width))
+    if name.startswith('project-file-details'):
+        return markdown([('text', line) for line in markdown_source(MARKDOWN)], width, mode)
     if file.name.endswith('.csv'):
         return markdown([('text', 'site,asked,answer'), ('text', 'tills.example,oct 31,yes')], width)
-    data = MARKDOWN
-    return markdown(data, width)
+    return markdown(MARKDOWN, width, mode)
 
 
 def files(grid, meta, name):
@@ -297,8 +332,7 @@ def files(grid, meta, name):
     meta['list_rows'] = len(rows) + list_top - top
     if split:
         dx, dy, dw, dh = x + 65, top, 45, body
-        for y in range(top, top + body):
-            grid.put(x + 64, y, '│', 'rule')
+        split_edge(grid, x + 64, top, body)
     else:
         line = list_top + len(rows)
         grid.rule(x, line, page)
@@ -313,11 +347,13 @@ def files(grid, meta, name):
     if file.outside and not name.startswith('project-picture'):
         warning = wrapped('Written after its run read untrusted content', room - 2)
         fixed += [Part(('! ' if at == 0 else '  ') + line, 'accent') for at, line in enumerate(warning)] + [Part('')]
+    if name.startswith('project-file-details'):
+        fixed += prose('run #412 · card #83 · version 9', room, 'muted')
     if name == 'project-file-open-failed':
         fixed += prose("× can't open it: no eligible viewer is available", room, 'bad')
     if name == 'project-file-stale-failed':
         fixed += prose("× can't read it: the database is busy", room, 'bad')
-    content = file_body(name, file, room)
+    content = file_body(name, file, room, grid.mode)
     position = 'end' if name.endswith('end') else 'middle' if name.endswith('middle') else 'base'
     # Metadata and warning remain outside the scrolling document portion.
     shown = window(content, dh - len(fixed), position)
@@ -331,7 +367,7 @@ def files(grid, meta, name):
                                  'exact_message': 'fictional-export-message-1012' if file.name == 'export-notes.md' and file.source == 'message' else
                                  'fictional-recorded-message' if file.source == 'message' else None}
     meta['retained'] = retained
-    meta['finder_only'] = name in ['project-file-unsupported', 'project-file-literal']
+    meta['finder_only'] = name in ['project-file-unsupported', 'project-file-literal', 'project-file-open-failed']
 
 
 def knowledge(grid, meta, name):
@@ -365,8 +401,7 @@ def knowledge(grid, meta, name):
     meta['list_rows'] = len(rows) + list_top - top
     if split:
         dx, dy, dw, dh = x + 65, top, 45, body
-        for y in range(top, top + body):
-            grid.put(x + 64, y, '│', 'rule')
+        split_edge(grid, x + 64, top, body)
     else:
         line = list_top + len(rows)
         grid.rule(x, line, page)
@@ -375,7 +410,7 @@ def knowledge(grid, meta, name):
     fixed = [Part('Documents', 'muted')] if name == 'knowledge-pinned' else []
     gone = name == 'knowledge-document-gone'
     fixed += [Part("Glossary isn't there any more.", 'muted')] if gone else [Part('show in Finder', 'action'), Part('')]
-    content = [] if gone else markdown(KNOWLEDGE_TEXT, room)
+    content = [] if gone else markdown(KNOWLEDGE_TEXT, room, grid.mode)
     paint(grid, dx, dy, dw, fixed + window(content, dh - len(fixed), 'end' if name.endswith('end') else 'base'))
     meta['reading'] = len(content) > dh - len(fixed)
     meta['retained'] = not gone
@@ -395,17 +430,24 @@ def source(grid, meta, name):
     if name == 'file-source-missing':
         lines += [Part("This message isn't there any more.", 'muted')]
     elif name == 'file-source-failed':
-        lines += prose("× can't read the message: the request timed out", room, 'bad') + [Part('retry', 'action')]
+        lines += prose("× can't read the message: the request timed out", room, 'bad') + [Part('r retry', 'action')]
     else:
+        following = 'qa can use the same order on #85.'
+        card_at = following.index('#85')
         lines += [Part('▙█▟ developer 10:12', 'bot-developer'), Part('│ The export checks are in the notes.'),
                   Part('│ export-notes.md', 'action'), Part(''), Part('▙█▟ developer 10:13', 'bot-developer'),
-                  Part('│ qa can use the same order on #85.')]
+                  Part(following, styles=((card_at, card_at + 3, 'card-link'),)).prefixed('│ ')]
+    if name == 'file-source-chat':
+        top += max(0, meta['body_rows'] - len(lines))
     paint(grid, x, top, page, lines)
 
 
 def picker(grid, meta, name):
     x, top, page = meta['page_x'], meta['body_top'], meta['page_width']
-    lines = [Part('Named files · shop on #83', 'strong'), Part('')]
+    meta['origin'] = {'conversation': 'card #83', 'return': 'esc card',
+                      'preserve': 'conversation scroll and draft'}
+    lines = [Part('#83 Semicolons, not commas', 'strong'),
+             Part('Named files · shop on #83', 'muted'), Part('')]
     if name.endswith('empty'):
         lines += [Part('No files named here.', 'muted')]
     else:
@@ -471,7 +513,7 @@ def about(grid, meta, name):
 def footer(grid, meta, name):
     kind, width = meta['kind'], grid.width
     if kind == 'files':
-        empty = name in ['project-files-empty', 'project-files-loading', 'project-files-loading-initial', 'project-files-failed']
+        empty = name in EMPTY_FILES
         hints = [] if empty else ['↑/↓ file']
         if meta.get('retained'):
             hints += ['⏎ Finder' if meta.get('finder_only') else '⏎ open']
@@ -483,11 +525,13 @@ def footer(grid, meta, name):
             hints += ['pgdn read']
         hints += ['tab ask', 'esc back']
     elif kind == 'source':
-        hints = ['pgup/pgdn read', '/open files', 'tab ask', 'esc files']
+        hints = (['r retry', 'tab ask', 'esc files'] if name.endswith('failed') else
+                 ['tab ask', 'esc files'] if name.endswith('missing') else
+                 ['pgup/pgdn read', '/open files', 'tab ask', 'esc files'])
     elif kind == 'picker':
-        hints = ['↑/↓ file', '⏎ open', 'r Finder', 'esc chat'] if not name.endswith('empty') else ['esc chat']
+        hints = ['↑/↓ file', '⏎ open', 'r Finder', 'esc card'] if not name.endswith('empty') else ['esc card']
     elif kind == 'knowledge':
-        hints = ['↑/↓ document']
+        hints = [] if name in ['knowledge-empty', 'knowledge-failed'] else ['↑/↓ document']
         if meta.get('retained'):
             hints += ['⏎ open', 'r Finder']
         if meta.get('reading'):
@@ -501,10 +545,12 @@ def footer(grid, meta, name):
         hints = ['⏎ send', 'esc read', '⇧tab hide']
     if width >= 110:
         hints = ['esc projects and bots' if hint == 'esc back' else hint for hint in hints]
-    status = '× Forge is off · waiting for it…' if name == 'project-files-off' else '● Forge is on'
-    if width < 80:
-        status = '× off · waiting…' if name == 'project-files-off' else '● on'
-    # Hide low-priority hints as whole facts, preserving source-specific return.
+    statuses = (['× Forge stopped · waiting for it…', '× Forge is off · waiting for it…', '× off']
+                if name == 'project-files-off' else ['● Forge is on', '● on'])
+    # Run 838 correction: try every service form before dropping useful hints.
+    # Three-cell outer margins and two cells between hints and service, as chrome.rs.
+    status = next((state for state in statuses if len('  '.join(hints)) + len(state) + 8 <= width), statuses[-1])
+    # Then hide low-priority hints as whole facts, preserving source-specific return.
     while len('  '.join(hints)) + len(status) + 8 > width and len(hints) > 1:
         remove = next((h for h in ['pgdn read', 'tab ask', 'r Finder', '/open files', 'o source', '↑/↓ document'] if h in hints), hints[0])
         hints.remove(remove)
@@ -512,8 +558,8 @@ def footer(grid, meta, name):
     grid.put(width - 3 - len(status), grid.height - 1, status, 'bad' if name == 'project-files-off' else 'good')
 
 
-def drawing(name, width, height):
-    grid, meta = scaffold(name, width, height)
+def drawing(name, width, height, mode='color'):
+    grid, meta = scaffold(name, width, height, mode)
     kind = meta['kind']
     if kind == 'files':
         files(grid, meta, name)
