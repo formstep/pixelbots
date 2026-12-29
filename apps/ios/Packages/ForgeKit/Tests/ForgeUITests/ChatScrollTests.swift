@@ -20,6 +20,21 @@ struct ChatScrollTests {
         #expect(scroll.position.edge == .bottom)
     }
 
+    @Test func aGroupCanBeVisitedAgainAfterARowJump() {
+        let scroll = ChatScroll()
+        let group = ChatAnchor.history("group-end")
+        scroll.toMessage(group, isStill: true)
+        #expect(scroll.position.viewID(type: ChatAnchor.self) == group)
+        scroll.toMessage("message", isStill: true)
+        #expect(scroll.position.viewID(type: String.self) == "message")
+        // The screen interleaves group and row destinations, and can visit
+        // the same group again after a prepend. Each keeps its own identity.
+        scroll.toMessage(group, isStill: true)
+        #expect(scroll.position.viewID(type: ChatAnchor.self) == group)
+        #expect(scroll.position.viewID(type: String.self) == nil)
+        #expect(!scroll.follows)
+    }
+
     @Test func onlyAReaderAtTheEndResumesFollowing() {
         let scroll = ChatScroll()
         let browsing = geometry(at: 200)

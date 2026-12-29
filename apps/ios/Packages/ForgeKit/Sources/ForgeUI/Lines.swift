@@ -44,6 +44,7 @@ struct EmptyLine: View {
 /// stays under it.
 struct FailureLine: View {
     let words: String
+    var retryLabel: LocalizedStringKey = "Try again"
     /// None where trying again can't help.
     var retry: (() -> Void)?
 
@@ -87,6 +88,7 @@ struct FailureLine: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(retryLabel)
     }
 }
 

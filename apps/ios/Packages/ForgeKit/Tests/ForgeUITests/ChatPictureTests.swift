@@ -347,7 +347,8 @@ import Testing
     private func expectAtEnd(_ stage: Stage, _ setting: Setting, _ when: String) async throws {
         let heard = try await stage.heard()
         let last = try #require(
-            heard.first { $0.label == "The very last line." }, "\(setting.name), \(when)")
+            heard.first { $0.label == "The very last line." },
+            "\(setting.name), \(when): \(heard.map { ($0.label.prefix(50), $0.frame) })")
         let dock = try #require(heard.first { $0.role == "AXTabGroup" }).frame.minY
         let over = dock - last.frame.maxY
         #expect(over >= Space.xxl && over < Space.xxl + Space.tap, "\(setting.name), \(when): \(over)")

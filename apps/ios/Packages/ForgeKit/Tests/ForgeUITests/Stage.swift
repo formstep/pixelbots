@@ -239,6 +239,10 @@ final class Stage {
         try await settle()
     }
 
+    /// The editor in this offscreen window, which need not be the Mac's
+    /// global key window. Tests can check its actual insertion point.
+    var draftEditor: NSTextView? { window.firstResponder as? NSTextView }
+
     /// Closes the keyboard.
     func putAway() throws {
         try #require(window.makeFirstResponder(nil))
