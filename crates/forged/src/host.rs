@@ -253,19 +253,6 @@ impl FactoryHost {
     /// One load at a time: the next begins once this one's config is set.
     pub async fn reload(&self, daemon: &Daemon) -> Result<Arc<Loaded>, Vec<Issue>> {
         let _one_at_a_time = self.loading.lock().await;
-        // Changes made while reporting was unavailable must not be revived
-        // by a quick re-enable between scheduler ticks. A cold start differs:
-        // its still-valid pending batches deliberately survive.
-        let was_unavailable = match &*self.config.read().expect("config lock poisoned") {
-            Config::Loading => false,
-            Config::Degraded(_) => true,
-            Config::Ready(l) => {
-                !l.factory.forge.chat.reports || l.factory.forge.chat.reports_per_day == 0
-            }
-        };
-        if was_unavailable {
-            self.consume_reports(daemon).await;
-        }
         let verified = match trust::check(daemon, self).await {
             Ok(v) => v,
             Err(e) => {
@@ -299,13 +286,19 @@ impl FactoryHost {
         let snap = snapshot.clone();
         let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();
         let (ignored, main) = (factory.ignored(), self.main_chat());
-        let reports_off = !factory.forge.chat.reports || factory.forge.chat.reports_per_day == 0;
-        let lead_changed = match &*self.config.read().expect("config lock poisoned") {
-            Config::Ready(previous) => previous.factory.team().lead != factory.team().lead,
-            // Degrading already revoked prose; cold loading must preserve
-            // pending work that has never started.
-            Config::Loading | Config::Degraded(_) => false,
-        };
+        // What changed under a config that had no reports, or another lead,
+        // is told by none: up to the write that makes this config the one,
+        // since checking and reading the files take a while. A cold start
+        // differs: its still-valid pending batches deliberately survive.
+        let silenced = !factory.forge.chat.has_reports()
+            || match &*self.config.read().expect("config lock poisoned") {
+                Config::Loading => false,
+                Config::Degraded(_) => true,
+                Config::Ready(previous) => {
+                    !previous.factory.forge.chat.has_reports()
+                        || previous.factory.team().lead != factory.team().lead
+                }
+            };
         let stored = self
             .write(daemon.now_ms(), move |tx| {
                 // The first load makes the lead's chat, where all are, and
@@ -314,7 +307,7 @@ impl FactoryHost {
                 // before is a new load too, also after some that couldn't
                 // be loaded.
                 snapshots::put(tx, &snap, &body)?;
-                if reports_off || lead_changed {
+                if silenced {
                     forge_store::reports::silence(tx)?;
                 }
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
@@ -828,6 +821,63 @@ mod tests {
             .unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].items[0].source, "after");
+    }
+
+    /// A load that makes reports available again is held where it reads the
+    /// files: the runtime's one thread for that is taken. What changed
+    /// meanwhile changed while there were no reports, so none tells it.
+    #[test]
+    fn what_changed_while_reports_were_being_switched_on_is_not_reported() {
+        use forge_store::reports::{self, Kind};
+        let broken = forge_testkit::FORGE_TOML
+            .replace("default_bot = \"lead\"", "default_bot = \"missing\"");
+        let off = forge_testkit::FORGE_TOML.replace("[chat]", "[chat]\nreports = false");
+        let test = async |before: &str| {
+            let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+            let loaded = approved_chat(&host, &daemon, before).await;
+            assert_eq!(loaded.is_err(), before == broken);
+            forge_testkit::write(&host.path, "forge.toml", forge_testkit::FORGE_TOML);
+            let approved = Version::new(forge_testkit::FORGE_TOML.into());
+            host.write(10, move |tx| {
+                factory_files::trust(tx, "forge.toml", &approved, TrustSource::You)
+            })
+            .await
+            .unwrap();
+
+            let (let_go, held) = std::sync::mpsc::channel::<()>();
+            let holding = tokio::task::spawn_blocking(move || held.recv());
+            let load = {
+                let (daemon, host) = (Arc::clone(&daemon), Arc::clone(&host));
+                tokio::spawn(async move { host.reload(&daemon).await.map(drop) })
+            };
+            while host.loading.try_lock().is_ok() {
+                tokio::task::yield_now().await;
+            }
+            host.write(20, |tx| reports::record(tx, Kind::Failed, "during", None))
+                .await
+                .unwrap();
+            assert!(!load.is_finished(), "it's held");
+            let_go.send(()).expect("it holds the load until now");
+            holding.await.expect("no panic").expect("let go");
+            load.await.expect("no panic").expect("it loads");
+
+            host.write(30, |tx| reports::record(tx, Kind::Failed, "after", None))
+                .await
+                .unwrap();
+            let pending = host.store.read(|c| reports::ready(c, i64::MAX)).await;
+            let pending = pending.unwrap();
+            let told = pending.iter().flat_map(|b| &b.items);
+            let told: Vec<&str> = told.map(|i| i.source.as_str()).collect();
+            assert_eq!(told, ["after"], "{before}");
+        };
+        for before in [&broken, &off] {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .max_blocking_threads(1)
+                .build()
+                .expect("a runtime")
+                .block_on(test(before));
+        }
     }
 
     #[tokio::test]

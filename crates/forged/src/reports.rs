@@ -94,8 +94,7 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
 }
 
 fn eligible(loaded: &Loaded) -> bool {
-    loaded.factory.forge.chat.reports
-        && loaded.factory.forge.chat.reports_per_day > 0
+    loaded.factory.forge.chat.has_reports()
         && loaded.factory.bots.contains_key(loaded.factory.team().lead)
 }
 

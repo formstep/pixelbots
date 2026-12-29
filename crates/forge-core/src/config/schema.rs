@@ -95,6 +95,13 @@ impl Default for ChatSection {
     }
 }
 
+impl ChatSection {
+    /// Whether the lead reports at all: they're on, and a day has some.
+    pub fn has_reports(&self) -> bool {
+        self.reports && self.reports_per_day > 0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RoutinesSection {
