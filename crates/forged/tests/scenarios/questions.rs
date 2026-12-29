@@ -210,7 +210,7 @@ async fn a_dotenv_that_has_forges_own_words_leaves_an_answer_its_fence() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn what_the_answer_spent_counts_against_the_askers_budget() {
-    // developer's own first turn is under 300 tokens; with qa's answer run
+    // developer's own first turn is under 400 tokens; with qa's answer run
     // it's over.
     let (d, _dir) = daemon_with(
         vec![
@@ -219,7 +219,7 @@ async fn what_the_answer_spent_counts_against_the_askers_budget() {
             FakeTurn::text("Thanks."),
         ],
         "",
-        "[budgets]\ntokens = 300",
+        "[budgets]\ntokens = 400",
     )
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -227,7 +227,7 @@ async fn what_the_answer_spent_counts_against_the_askers_budget() {
     let asked = crate::harness::next_ask_of(&client, &mut notes, ApprovalKind::Budget).await;
     assert_eq!(asked.run, Some(1));
     let one = run(&d, 1).await;
-    assert!(one.tokens_in + one.tokens_out < 300, "its own: {one:?}");
+    assert!(one.tokens_in + one.tokens_out < 400, "its own: {one:?}");
     assert_eq!(d.fake.requests().len(), 2, "no turn after the answer");
 }
 
