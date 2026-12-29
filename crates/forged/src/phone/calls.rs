@@ -87,22 +87,35 @@ pub(super) enum Call<'a> {
     Read(&'a Request),
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 enum State {
-    #[default]
     AwaitingHello,
     Reading,
+    ConfirmingPairing,
     PairingAnswered,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Session {
+    door: Door,
     state: State,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Door {
+    Regular,
+    Pairing,
+}
+
 impl Session {
-    pub(super) fn check<'a>(&self, req: &'a Request) -> Result<Call<'a>, RpcError> {
-        // Pairing ends this channel, even after a successful answer (§4.5).
+    /// The future server must supply the door authenticated by the channel,
+    /// never a kind inferred from the hello's untrusted params.
+    pub(super) fn new(door: Door) -> Self {
+        Self { door, state: State::AwaitingHello }
+    }
+
+    pub(super) fn check<'a>(&mut self, req: &'a Request) -> Result<Call<'a>, RpcError> {
+        // Pairing permits one hello, including while confirmation waits (§4.5).
         if matches!(self.state, State::PairingAnswered) {
             return Err(RpcError::new(
                 code::FORBIDDEN,
@@ -110,7 +123,18 @@ impl Session {
             ));
         }
         if req.method == method::HELLO {
-            return Hello::read(&req.params).map(Call::Hello);
+            let hello = Hello::read(&req.params)?;
+            match (self.door, &hello.0) {
+                (Door::Pairing, HelloKind::Regular(_)) => return Err(RpcError::new(
+                    code::FORBIDDEN, "a pairing door requires a pairing hello",
+                )), 
+                (Door::Regular, HelloKind::Pairing(_)) => return Err(RpcError::new(
+                    code::FORBIDDEN, "a paired phone can't send a pairing hello",
+                )),
+                (Door::Pairing, HelloKind::Pairing(_)) => self.state = State::ConfirmingPairing,
+                (Door::Regular, HelloKind::Regular(_)) => {}
+            }
+            return Ok(Call::Hello(hello));
         }
         if matches!(self.state, State::AwaitingHello) {
             return Err(RpcError::new(
@@ -129,9 +153,10 @@ impl Session {
     }
 
     pub(super) fn hello_answered(&mut self, hello: Hello) {
-        self.state = match (&self.state, hello.0) {
-            (State::PairingAnswered, _) | (_, HelloKind::Pairing(_)) => State::PairingAnswered,
-            (_, HelloKind::Regular(_)) => State::Reading,
+        self.state = match (self.door, &self.state, hello.0) {
+            (Door::Regular, State::AwaitingHello | State::Reading, HelloKind::Regular(_)) => State::Reading,
+            // A hello checked elsewhere cannot grant this pairing door reads.
+            _ => State::PairingAnswered,
         };
     }
 }
@@ -174,8 +199,35 @@ mod tests {
         Request::new(1, method::HELLO, params)
     }
 
+    #[test]
+    fn a_pairing_door_refuses_a_missing_or_null_pair() {
+        for pair in [None, Some(Value::Null)] {
+            let mut session = Session::new(Door::Pairing);
+            let mut req = hello();
+            if let Some(pair) = pair {
+                req.params["pair"] = pair;
+            }
+            assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN);
+        }
+    }
+
+    #[test]
+    fn a_regular_door_refuses_a_pairing_hello() {
+        let mut session = Session::new(Door::Regular);
+        assert_eq!(session.check(&pairing_hello()).unwrap_err().code, code::FORBIDDEN);
+    }
+
+    #[test]
+    fn a_pairing_door_refuses_every_second_line_while_confirmation_is_pending() {
+        for req in [hello(), pairing_hello(), Request::new(2, method::CHANNEL_HISTORY, json!({}))] {
+            let mut session = Session::new(Door::Pairing);
+            assert!(matches!(session.check(&pairing_hello()), Ok(Call::Hello(_))));
+            assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN, "{req:?}");
+        }
+    }
+
     fn reading() -> Session {
-        let mut session = Session::default();
+        let mut session = Session::new(Door::Regular);
         let Call::Hello(hello) = session.check(&hello()).unwrap() else {
             panic!("hello must be checked before it can be answered");
         };
@@ -185,7 +237,7 @@ mod tests {
 
     #[test]
     fn every_method_but_hello_requires_an_answered_hello() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         for name in method::ALL
             .iter()
             .copied()
@@ -202,7 +254,7 @@ mod tests {
 
     #[test]
     fn a_checked_hello_does_not_open_reads_until_its_answer_is_queued() {
-        let mut session = Session::default();
+        let mut session = Session::new(Door::Regular);
         let Call::Hello(hello) = session.check(&hello()).unwrap() else {
             panic!("hello is not an ordinary read");
         };
@@ -218,7 +270,7 @@ mod tests {
 
     #[test]
     fn an_answered_pairing_hello_never_opens_reads() {
-        let mut session = Session::default();
+        let mut session = Session::new(Door::Pairing);
         let Call::Hello(hello) = session.check(&pairing_hello()).unwrap() else {
             panic!("the reviewed pairing fixture must be checked as a hello");
         };
@@ -239,7 +291,7 @@ mod tests {
 
     #[test]
     fn a_pairing_channel_cannot_restart_with_a_regular_hello() {
-        let mut session = Session::default();
+        let mut session = Session::new(Door::Pairing);
         let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
             panic!("the reviewed pairing fixture must be checked as a hello");
         };
@@ -249,10 +301,13 @@ mod tests {
 
     #[test]
     fn an_earlier_checked_hello_cannot_reopen_an_answered_pairing_session() {
-        let mut session = Session::default();
+        let mut session = Session::new(Door::Regular);
         let Call::Hello(regular) = session.check(&hello()).unwrap() else {
             panic!("the regular hello must be checked");
         };
+        // The authenticated doors now prevent both kinds on one session.
+        // Still prove that even a foreign checked hello cannot reopen it.
+        let mut session = Session::new(Door::Pairing);
         let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
             panic!("the pairing hello must be checked");
         };
@@ -264,7 +319,7 @@ mod tests {
 
     #[test]
     fn every_listed_read_reaches_the_server_after_hello() {
-        let session = reading();
+        let mut session = reading();
         for name in phone::READS
             .iter()
             .copied()
@@ -277,7 +332,7 @@ mod tests {
 
     #[test]
     fn every_method_outside_the_list_is_forbidden_after_hello() {
-        let session = reading();
+        let mut session = reading();
         for name in method::ALL
             .iter()
             .copied()
@@ -293,7 +348,7 @@ mod tests {
 
     #[test]
     fn even_listed_writes_are_refused_while_the_phone_is_read_only() {
-        let session = reading();
+        let mut session = reading();
         for name in phone::WRITES {
             let req = Request::new(
                 2,
@@ -308,7 +363,7 @@ mod tests {
 
     #[test]
     fn unknown_names_and_near_misses_are_not_reads() {
-        let session = reading();
+        let mut session = reading();
         for name in [
             "",
             "future.read",
@@ -335,7 +390,7 @@ mod tests {
 
     #[test]
     fn a_phone_cannot_name_a_bots_session_even_with_invalid_other_params() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         for value in [
             json!("synthetic-token"),
             Value::Null,
@@ -360,14 +415,14 @@ mod tests {
         let mut req = hello();
         req.params["protocol"] = json!(forge_proto::PROTOCOL_VERSION);
         assert_eq!(
-            Session::default().check(&req).unwrap_err().code,
+            Session::new(Door::Regular).check(&req).unwrap_err().code,
             code::INVALID_PARAMS
         );
     }
 
     #[test]
     fn malformed_hello_params_do_not_open_the_gate() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         for params in [
             Value::Null,
             json!([]),
@@ -390,7 +445,7 @@ mod tests {
 
     #[test]
     fn a_hello_requires_object_params_even_when_an_array_would_deserialize() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         for params in [
             Value::Null,
             json!(false),
@@ -419,7 +474,7 @@ mod tests {
 
     #[test]
     fn a_hello_cannot_have_a_request_id_even_when_it_is_null() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         for id in [
             json!("00000000-0000-4000-8000-000000000001"),
             Value::Null,
@@ -448,7 +503,7 @@ mod tests {
 
     #[test]
     fn a_version_too_old_says_to_update_the_app() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         let mut req = hello();
         req.params["phone"] = json!(phone::MIN_PHONE_VERSION - 1);
         let error = session.check(&req).unwrap_err();
@@ -474,7 +529,7 @@ mod tests {
 
     #[test]
     fn a_version_too_new_says_to_update_the_mac() {
-        let session = Session::default();
+        let mut session = Session::new(Door::Regular);
         let mut req = hello();
         req.params["phone"] = json!(phone::PHONE_VERSION + 1);
         let error = session.check(&req).unwrap_err();
@@ -500,11 +555,11 @@ mod tests {
 
     #[test]
     fn the_reviewed_hello_fixtures_are_accepted_without_changing_their_fields() {
-        let session = Session::default();
-        for text in [
-            include_str!("../../../forge-proto/tests/phone/v1/params/session.hello.json"),
-            include_str!("../../../forge-proto/tests/phone/v1/params/session.hello-pairing.json"),
+        for (door, text) in [
+            (Door::Regular, include_str!("../../../forge-proto/tests/phone/v1/params/session.hello.json")),
+            (Door::Pairing, include_str!("../../../forge-proto/tests/phone/v1/params/session.hello-pairing.json")),
         ] {
+            let mut session = Session::new(door);
             let params: Value = serde_json::from_str(text).unwrap();
             let req = Request::new(1, method::HELLO, params.clone());
             let Call::Hello(checked) = session.check(&req).unwrap() else {
