@@ -17,6 +17,8 @@ public final class Session {
     /// no factory's.
     public private(set) var limits = Loaded<KnownLimits>()
     public let clock: WallClock
+    /// Connection availability is distinct from a factory's load state.
+    public var macConnected: Bool { isOpen }
 
     /// How long the Mac may be gone before a screen says so.
     private static let grace: Duration = .seconds(2)
@@ -149,6 +151,7 @@ public final class Session {
             open()
         case .closed(let why):
             opening?.cancel()
+            following?.cancel()
             isOpen = false
             stores.values.forEach { $0.isConnected = false }
             // Tries that fail one after the other lose it once.
@@ -202,9 +205,13 @@ public final class Session {
     private func loadFactories() async {
         do {
             let list: [FactorySummary] = try await link.call(.factoryList, NoParams())
+            guard isOpen, !Task.isCancelled else { return }
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
                 stores[factory.id] = FactoryStore(id: factory.id, link: link, clock: clock)
+            }
+            for (id, store) in stores where !isLoaded(id) {
+                store.isConnected = false
             }
             stores = stores.filter { id, _ in list.contains { $0.id == id } }
             if shownFactory == nil {
@@ -243,6 +250,16 @@ public final class Session {
         if event.kind == "factory.loaded", !store.isCatchingUp, event.seq > store.caughtUpAt {
             follow { [self] in
                 await loadFactories()
+                guard isOpen, !Task.isCancelled else { return }
+                for recovered in stores.values where isLoaded(recovered.id) && !recovered.isConnected {
+                    _ = await subscribe(recovered)
+                    guard isOpen, !Task.isCancelled else { return }
+                    recovered.isConnected = true
+                    if recovered.id != store.id {
+                        recovered.startOver(isShown: recovered.id == shown?.id)
+                    }
+                    recovered.sendHeld()
+                }
                 store.startOver(isShown: store.id == shown?.id)
             }
         }

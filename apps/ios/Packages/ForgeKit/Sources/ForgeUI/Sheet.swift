@@ -17,6 +17,9 @@ struct Sheet<Content: View>: View {
     @State private var settled: CGFloat = 0
     /// What the medium detent gives, which the sheet opens at.
     @State private var medium: CGFloat?
+    @State private var pageHeight: CGFloat?
+
+    private var requestedHeight: CGFloat { pageHeight ?? (bar + needs) }
 
     var body: some View {
         NavigationStack {
@@ -52,14 +55,15 @@ struct Sheet<Content: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
             if medium == nil { medium = height }
         }
-        .task(id: bar + needs) {
+        .task(id: requestedHeight) {
             // While the sheet comes, its text is first laid out far too
             // narrow. A sheet that took that height stays at large: the
             // system doesn't follow it back.
             try? await Task.sleep(for: Motion.layout)
-            if !Task.isCancelled { settled = bar + needs }
+            if !Task.isCancelled { settled = requestedHeight }
         }
         .presentationBackground(Paint.panel)
+        .onPreferenceChange(SheetPageHeight.self) { pageHeight = $0 }
         .presentationDetents([detent])
         .presentationDragIndicator(.visible)
     }

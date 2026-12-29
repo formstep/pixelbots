@@ -846,6 +846,8 @@ A limit that's nearly used isn't said in the menu: the Mac reads the limits only
 **Activity** is rows under section labels ("Needs a look", "Now", "Next", "Done lately"). Its last
 group, Routines and Runs, has no label: it stands `space-3xl` under the rest (`.group`), without leads.
 
+Settings contains a Models row under the selected factory’s name. It pushes a factory-wide draft editor within the same sheet. Provider and Model are separate native menus with two-line row triggers. Values wrap whole. Restore defaults edits the draft only. The exact command precedes the standard Save button and plain Cancel button. No change is sent until Save. Unknown support and an unreachable Mac disable writes with a reason; neither is shown as defaults. A failed save preserves the draft and requires a read-only reload before another Save.
+
 ### Used
 
 What's used, in two parts, all rows without leads. Nothing here is tapped, and nothing is a meter: a

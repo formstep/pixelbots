@@ -55,7 +55,18 @@ public final class FactoryStore: Identifiable {
     private var runsWhole: [Int: Loaded<RunDetail>] = [:]
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
-    public internal(set) var isConnected = false
+    public internal(set) var isConnected = false {
+        didSet { models?.connection(isConnected) }
+    }
+    private var models: ModelsStore?
+
+    /// Each presentation starts a new draft, never a remembered command.
+    public func editModels() -> ModelsStore {
+        models?.close()
+        let editor = ModelsStore(factory: id, link: link, connected: isConnected)
+        models = editor
+        return editor
+    }
 
     /// The newest message in each chat this phone was told of, and the
     /// newest it had when it was last open, by event number.

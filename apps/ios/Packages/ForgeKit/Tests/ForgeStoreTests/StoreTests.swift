@@ -270,6 +270,24 @@ import Testing
         #expect(world.link.asked().contains("board.show acme shop"))
     }
 
+    @Test func factoryRecoveryRestoresWritesWithoutReconnectingTheMac() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        let editor = store.editModels()
+        world.link.answer(.factoryList, "[{\"id\":\"acme\",\"name\":\"acme\",\"state\":\"degraded\",\"problem\":\"Invalid bot configuration\"}]")
+        _ = try await world.happen("factory.loaded", "factory")
+        #expect(world.session.macConnected)
+        #expect(!store.isConnected)
+        #expect(!editor.connected)
+        #expect(world.session.shownFactory?.problem == "Invalid bot configuration")
+        world.link.answer(.factoryList, "[{\"id\":\"acme\",\"name\":\"acme\",\"state\":\"ok\"}]")
+        let asked = try await world.happen("factory.loaded", "factory")
+        #expect(store.isConnected)
+        #expect(editor.connected)
+        #expect(world.session.shownFactory?.problem == nil)
+        #expect(asked.contains { $0.hasPrefix("session.subscribe acme") })
+    }
+
     @Test func aFactoryLoadedAgainIsReadWhole() async throws {
         let world = try await World.open()
         #expect(

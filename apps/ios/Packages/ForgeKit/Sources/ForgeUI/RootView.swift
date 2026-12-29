@@ -169,7 +169,18 @@ private struct SettingsSheet: View {
 
     var body: some View {
         Sheet(session: session, title: Text("Settings")) {
-            EmptyLine("This screen isn't built yet.")
+            if let factory = session.shownFactory, let store = session.shown {
+                SectionLabel(name: factory.name, isFirst: true)
+                NavigationLink {
+                    ModelsDestination(session: session, store: store, name: factory.name)
+                } label: {
+                    Row(hasLead: false) {} main: {
+                        RowText(title: Text("Models"), second: SecondLine(.words("Default provider and model")))
+                    } tail: {}
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Models, default provider and model for this factory, button"))
+            }
         }
     }
 }
