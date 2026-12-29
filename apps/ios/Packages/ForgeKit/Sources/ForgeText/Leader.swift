@@ -62,16 +62,15 @@ extension ProjectInfo {
         open > 0 ? "\(open) \(open == 1 ? "card" : "cards") left" : nil
     }
 
-    /// How its instructions begin.
+    /// How its instructions begin, in a line. Code alone has no words: then
+    /// it's their first line as written.
     public var start: String? {
-        ForgeText.start(of: about)
+        firstLine(of: about) ?? ForgeText.start(of: about)
     }
 
-    /// Its instructions whole, a paragraph each, with what hides marked.
-    public var paragraphs: [String] {
-        let lines = about.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        let blocks = lines.split { $0.allSatisfy(\.isWhitespace) }
-        return blocks.map { marked($0.joined(separator: "\n"), .many) }
+    /// Its instructions in the line or two of the row that opens them.
+    public var words: String {
+        briefOrWritten(about)
     }
 
     /// The bots that work in it, the lead first.

@@ -5,12 +5,13 @@
 
 use super::avatar::Look;
 use super::chat::told;
+use super::cursor::Cursor;
 use super::panes::Listing;
 use super::project::{state_now, style_of, unread};
 use super::rows::{Row, paint};
 use super::text::{tail_cut, wrap};
 use super::words::{EDGE, HANG};
-use super::{MARGIN, Theme, airy, avatar, lit};
+use super::{MARGIN, Theme, airy, avatar};
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Part, Task, of_run};
@@ -80,7 +81,7 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
         t,
         text: text.into(),
     };
-    let at = app.work_at();
+    let at = app.work_lit();
     listing.spare = 1;
     let put = |listing: &mut Listing, item: Item, times: usize, rows: Vec<Row>| {
         let from = listing.rows.len();
@@ -88,7 +89,7 @@ fn fill(listing: &mut Listing, app: &App, t: &Theme, width: u16) {
         listing.lines.extend(vec![own; times]);
         let is_lit = at.as_ref() == Some(&item);
         let rows = if is_lit {
-            lit(app, t, rows, width)
+            Cursor::on_page(app).rows(t, rows, width)
         } else {
             rows
         };
@@ -232,12 +233,12 @@ impl Drawn<'_> {
     fn said(&self, run: &RunSummary) -> Vec<Row> {
         let t = self.t;
         let said = run.said.as_deref().map(clean).unwrap_or_default();
-        let words: Vec<&str> = said.split_whitespace().collect();
-        if words.is_empty() {
+        let said = crate::tui::markup::brief(&said);
+        if said.is_empty() {
             return Vec::new();
         }
         let room = self.text.saturating_sub(2).max(1);
-        let mut lines = wrap(&words.join(" "), room);
+        let mut lines = wrap(&said, room);
         if lines.len() > SAID {
             lines.truncate(SAID);
             let last = lines.pop().unwrap_or_default();

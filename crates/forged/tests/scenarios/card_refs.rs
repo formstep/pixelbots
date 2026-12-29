@@ -92,6 +92,30 @@ async fn all_ended(notes: &mut UnboundedReceiver<Notification>, runs: &[RunSumma
 }
 
 #[test]
+fn fence_precedence_and_quote_boundaries_keep_the_exact_recipients_and_cards() {
+    for (text, names, cards) in [
+        (
+            "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+            vec!["lead"],
+            vec![63],
+        ),
+        (
+            "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+            vec!["qa", "lead"],
+            vec![62, 63],
+        ),
+        (
+            "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
+            vec!["lead"],
+            vec![63],
+        ),
+    ] {
+        assert_eq!(forge_core::chat::mentions(text), names, "{text:?}");
+        assert_eq!(forge_core::chat::card_refs(text), cards, "{text:?}");
+    }
+}
+
+#[test]
 fn comment_covered_lines_update_list_position_without_opening_items() {
     for covered in ["-->", "ordinary\n  -->", "\n  -->", "- item\n  -->"] {
         let text = format!("1. item\n  <!--\n{covered}\n    > ```\n    > @qa #62\n@after");
@@ -248,7 +272,10 @@ fn literal_backticks_count_references_but_table_cell_code_does_not() {
     for (text, heard) in [
         ("| ` @qa #62` |", true),
         ("[a]: /url ` @qa #62`", true),
-        ("[^a]: note ` @qa #62`", true),
+        ("[^a]: note ` @qa #62`", false),
+        ("A | B\n---|---\n| ` @qa #62` | end", false),
+        ("> A | B\n> ---|---\n> | ` @qa #62` | end", false),
+        ("A | B\n---|---\n| x<br>` @qa #62` | end", false),
         ("> | ` @qa #62` |", true),
         ("    | ` @qa #62` |\n    |---|", true),
         ("| ` @qa #62` |\n|---|", false),
@@ -260,7 +287,9 @@ fn literal_backticks_count_references_but_table_cell_code_does_not() {
         ("| ` @qa #62 | x` |\n|:---:|", false),
         ("| escaped \\| ` @qa #62` |\n|---:|", false),
         ("| ` @qa #62` |\n|-x-|", true),
-        ("> | ` @qa #62` |\n> |---|", true),
+        ("> | ` @qa #62` |\n> |---|", false),
+        ("> > | ` @qa #62` |\n> > |---|", false),
+        ("- item\n  > | ` @qa #62` |\n  > |---|", false),
         ("| heading |\n|---|\n    | ` @qa #62` |", false),
         ("| heading |\n|---|\n| [a]: /url ` @qa #62` |", false),
         ("| heading |\n|---|\n| <!--\n` @qa #62` -->", false),

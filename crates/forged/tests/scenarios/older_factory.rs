@@ -14,6 +14,9 @@ const AS_BEFORE: &str = "
     UPDATE cards SET project = CASE number WHEN 1 THEN NULL ELSE 'app' END
         WHERE project = 'test-factory';
     UPDATE runs SET project = NULL;
+    DROP TABLE report_items;
+    DROP TABLE report_cards;
+    DROP TABLE report_batches;
     DROP TABLE project_file_versions;
     DROP TABLE project_files;
     DROP TABLE projects;

@@ -230,6 +230,31 @@ pub(crate) mod tests {
         assert!(app.composer.is_empty(), "that draft is in the factory's");
     }
 
+    /// From 30 rows up a blank one stands over the places and the views: a
+    /// click is on what's drawn under it, and on nothing in that row.
+    #[test]
+    fn a_click_is_on_what_is_drawn_there_under_a_blank_row_too() {
+        for (width, height, blank) in [
+            (80, 29, false),
+            (80, 30, true),
+            (120, 29, false),
+            (120, 30, true),
+            (164, 44, true),
+        ] {
+            let mut app = in_shop(width, height);
+            screen(&app, width, height);
+            let none = (0..width).all(|x| app.spots.at(Position::new(x, 0)).is_none());
+            assert_eq!(none, blank, "{width}×{height}");
+            click_on(&mut app, "about");
+            let there = (Screen::About, Focus::Navigating);
+            assert_eq!((app.screen, app.focus()), there, "{width}×{height}");
+            if app.panes.has_sidebar() {
+                click_on(&mut app, "knowledge");
+                assert_eq!(app.screen, Screen::Knowledge, "{width}×{height}");
+            }
+        }
+    }
+
     /// Where the sidebar is hidden the header counts what waits. There the
     /// keys go into the page: it has no views to be on.
     #[test]

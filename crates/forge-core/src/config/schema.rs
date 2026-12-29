@@ -45,6 +45,33 @@ pub struct FactorySection {
 pub struct Defaults {
     /// A model Claude Code knows, e.g. `sonnet`, `opus` or a full model id.
     pub model: Option<String>,
+    /// How hard the model thinks; without it, Claude Code's own default.
+    pub effort: Option<Effort>,
+}
+
+/// How hard a bot's model thinks in Claude Code. Only its own levels: the
+/// value goes on `claude`'s command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    /// Its name in `forge.toml` and in Claude Code.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,12 +100,33 @@ impl Default for Budgets {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ChatSection {
     /// The factory's lead (spec §6.1): in every project, and who a message
     /// of yours that names no bot is for. The bot `lead` if absent.
     pub default_bot: Option<Slug>,
+    /// Whether the lead reports changed work without being asked (§6.1).
+    pub reports: bool,
+    /// Report starts per factory per UTC day. Zero permits none.
+    pub reports_per_day: u32,
+}
+
+impl Default for ChatSection {
+    fn default() -> Self {
+        Self {
+            default_bot: None,
+            reports: true,
+            reports_per_day: 8,
+        }
+    }
+}
+
+impl ChatSection {
+    /// Whether the lead reports at all: they're on, and a day has some.
+    pub fn has_reports(&self) -> bool {
+        self.reports && self.reports_per_day > 0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -374,6 +422,43 @@ pub struct PolicyToml {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_default_to_on_and_eight_starts_a_day() {
+        let chat: ChatSection = toml::from_str("").unwrap();
+        let value = serde_json::to_value(chat).unwrap();
+        assert_eq!(value["reports"], true);
+        assert_eq!(value["reports_per_day"], 8);
+    }
+
+    #[test]
+    fn reports_can_be_switched_off_or_given_a_different_bound() {
+        for (text, enabled, per_day) in [
+            ("reports = false", false, 8),
+            ("reports_per_day = 0", true, 0),
+            ("reports = true\nreports_per_day = 3", true, 3),
+        ] {
+            let chat: ChatSection = toml::from_str(text).unwrap();
+            let value = serde_json::to_value(chat).unwrap();
+            assert_eq!(value["reports"], enabled, "{text}");
+            assert_eq!(value["reports_per_day"], per_day, "{text}");
+        }
+    }
+
+    #[test]
+    fn report_settings_refuse_misspellings_and_wrong_types() {
+        for refused in [
+            "report = false",
+            "reports_per_days = 3",
+            "reports = 0",
+            "reports = \"false\"",
+            "reports_per_day = -1",
+            "reports_per_day = 1.5",
+            "reports_per_day = 4294967296",
+        ] {
+            toml::from_str::<ChatSection>(refused).expect_err(refused);
+        }
+    }
 
     #[test]
     fn a_bots_board_rules_name_only_the_board_actions() {

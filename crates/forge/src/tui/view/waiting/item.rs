@@ -5,11 +5,12 @@
 use super::go_on;
 use super::quoted::with_its_message;
 use super::{PAD, SET_IN};
-use crate::tui::app::{App, Focus};
+use crate::tui::app::App;
 use crate::tui::spots::Listed;
 use crate::tui::view::Theme;
 use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS};
 use crate::tui::view::avatar::{self, Look};
+use crate::tui::view::cursor::Cursor;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled};
 use crate::tui::waiting::Item;
@@ -34,24 +35,25 @@ struct Said<'a> {
     keys: &'a [(&'a str, &'a str)],
 }
 
-/// What an item is drawn with: whether it's the lit one, and how wide.
+/// What an item is drawn with: whether it's the one the page is on, and how
+/// wide.
 pub(super) struct Drawn<'a> {
     app: &'a App,
     t: &'a Theme,
     /// What's on it is on the page's ground, unless it's lit.
     own: Theme,
     item: Item,
-    lit: bool,
+    /// How it shows that the page is on it; none if it's another one.
+    on_it: Option<Cursor>,
     width: u16,
 }
 
 impl<'a> Drawn<'a> {
-    /// `item` in rows `width` wide, lit if it's the one `picked` and the
-    /// page has the keys.
+    /// `item` in rows `width` wide; the page is on it if it's `picked`.
     pub fn new(app: &'a App, t: &'a Theme, item: Item, picked: bool, width: u16) -> Self {
-        let lit = picked && matches!(app.focus(), Focus::Within | Focus::Typing);
+        let on_it = picked.then(|| Cursor::on_page(app));
         let mut own = *t;
-        if !lit {
+        if on_it != Some(Cursor::Lit) {
             own.panel = Style::new();
         }
         Self {
@@ -59,17 +61,24 @@ impl<'a> Drawn<'a> {
             t,
             own,
             item,
-            lit,
+            on_it,
             width,
         }
+    }
+
+    /// Whether the keys are on it.
+    fn lit(&self) -> bool {
+        self.on_it == Some(Cursor::Lit)
     }
 
     /// Its first row alone.
     pub fn head(&self) -> Row {
         let (app, t) = (self.app, self.t);
         let who = app.who_waits(self.item).unwrap_or(FORGE);
-        let mark = if self.lit { PICKED } else { UNPICKED };
-        let mut spans = vec![Span::styled(mark, t.accent)];
+        let mut spans = vec![match self.on_it {
+            Some(cursor) => Span::styled(PICKED, cursor.mark(t)),
+            None => Span::raw(UNPICKED),
+        }];
         if app.bots.iter().any(|bot| bot.id == who) {
             spans.extend(avatar::named(app, t, who, Look::Still));
         } else {
@@ -79,7 +88,11 @@ impl<'a> Drawn<'a> {
         let used: usize = spans.iter().map(Span::width).sum();
         let room = usize::from(self.width.saturating_sub(PAD)).saturating_sub(used);
         spans.extend(self.stands(room));
-        self.finished(Row::new(0, spans))
+        let row = Row::new(0, spans);
+        self.finished(match self.on_it {
+            Some(cursor) => row.fill(0, self.width, cursor.ground(t)),
+            None => row,
+        })
     }
 
     /// Where it arose, after who it's from: its card's title is cut to the
@@ -224,7 +237,7 @@ impl<'a> Drawn<'a> {
         let explains = explains.into_iter();
         rows.extend(explains.map(|line| Row::text(PAD, line, t.muted)));
 
-        let key_style = if self.lit && self.app.focus() == Focus::Within {
+        let key_style = if self.lit() {
             t.accent.add_modifier(Modifier::BOLD)
         } else {
             t.muted
@@ -244,14 +257,14 @@ impl<'a> Drawn<'a> {
     /// A row under the first one: further in than it, behind the edge that
     /// the lit one has where nothing is told by color.
     fn set_in(&self, row: Row) -> Row {
-        let edge = if self.lit { self.t.edge } else { "" };
+        let edge = if self.lit() { self.t.edge } else { "" };
         let blank = " ".repeat(usize::from(SET_IN) - wide(edge));
         self.finished(row.after([Span::styled(edge, self.t.muted), Span::raw(blank)]))
     }
 
     /// The row on the lit item's ground, if this is that; a click lights it.
     fn finished(&self, row: Row) -> Row {
-        let row = if self.lit {
+        let row = if self.lit() {
             row.over(self.width, self.t.panel)
         } else {
             row

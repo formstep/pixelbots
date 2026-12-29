@@ -5,6 +5,7 @@ use super::*;
 use crate::tui::app::{Msg, Request, Screen};
 use crate::tui::board::tests::{arrives, card, shop_board as cards, workflows};
 use crate::tui::board::{BoardCall, BoardMsg, Hold};
+use crate::tui::keys::KeyMode;
 use crate::tui::keys::asks::tests::{ask, settle, show};
 use crate::tui::keys::tests::{ctrl, hint_line, press, type_text, with_bots};
 use crate::tui::mouse::tests::click_on;
@@ -57,6 +58,8 @@ fn enter_goes_one_in_and_esc_one_out() {
     press(&mut app, KeyCode::Tab);
     assert_eq!(app.focus(), Focus::Typing);
     press(&mut app, KeyCode::Esc);
+    assert_eq!((app.card_page(), app.focus()), (Some(83), Focus::Within));
+    press(&mut app, KeyCode::Esc);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
     press(&mut app, KeyCode::Esc);
     let on_the_views = (Screen::Project, Focus::Navigating, None);
@@ -68,6 +71,39 @@ fn enter_goes_one_in_and_esc_one_out() {
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Enter);
     assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(83)));
+}
+
+/// Out of the prompt you're on the card, or at the ask it shows, and what
+/// you wrote is still in the prompt, also when you come back from the board.
+#[test]
+fn esc_in_a_cards_prompt_goes_to_the_card_and_drops_no_draft() {
+    let words = "only in the tests";
+    for asks in ["", "ls"] {
+        let mut app = in_83(asks);
+        resize(&mut app, SMALL);
+        settle(&mut app);
+        // An answer, where it asks.
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Tab);
+        type_text(&mut app, words);
+        let says = hint_line(&app);
+        assert!(says.ends_with("esc back to the page"), "{says}");
+
+        assert_eq!(press(&mut app, KeyCode::Esc), []);
+        assert_eq!((app.card_page(), app.focus()), (Some(83), Focus::Within));
+        let at_the_ask = matches!(app.key_mode(), KeyMode::Card { id: 7, .. });
+        assert_eq!(at_the_ask, !asks.is_empty());
+        assert_eq!(press(&mut app, KeyCode::Enter), [], "and gives no answer");
+        let shown = screen(&app, SMALL.0, SMALL.1);
+        assert!(shown.contains(&format!(" ❯ {words}")), "{shown}");
+
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.screen, app.focus()), (Screen::Project, Focus::Within));
+        assert_eq!(app.composer.text(), "", "the project's prompt");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.card_page(), Some(83));
+        assert_eq!(app.composer.text(), words, "and the card's still has it");
+    }
 }
 
 /// In the page they stay on the board; the views are a step out.

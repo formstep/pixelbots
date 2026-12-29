@@ -10,6 +10,8 @@ pub enum StartedBy<'a> {
     /// This message, which asks its bot where it's posted: yours, or a
     /// bot's you approved.
     Message(&'a str),
+    /// The lead's optional report: no asking message, card or routine.
+    Report,
     /// The card it works on.
     Card {
         number: i64,
@@ -71,7 +73,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Question(asker) => Some(asker),
             Self::Card { by, .. } | Self::Routine { by, .. } => by,
-            Self::Message(_) | Self::Step(_) | Self::Backlog { .. } => None,
+            Self::Message(_) | Self::Report | Self::Step(_) | Self::Backlog { .. } => None,
         }
     }
 
@@ -79,7 +81,11 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Message(message) => Some(message),
             Self::Card { message, .. } => message,
-            Self::Question(_) | Self::Routine { .. } | Self::Step(_) | Self::Backlog { .. } => None,
+            Self::Question(_)
+            | Self::Report
+            | Self::Routine { .. }
+            | Self::Step(_)
+            | Self::Backlog { .. } => None,
         }
     }
 
@@ -88,7 +94,7 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Card { number, .. } | Self::Backlog { number, .. } => Some(number),
             Self::Step(workflow) => workflow.card,
-            Self::Message(_) | Self::Question(_) | Self::Routine { .. } => None,
+            Self::Message(_) | Self::Report | Self::Question(_) | Self::Routine { .. } => None,
         }
     }
 

@@ -11,7 +11,7 @@ use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
 use crate::tui::messages::Page;
 use crate::tui::messages::tests::{SIZES, older, opened};
 use crate::tui::mouse::tests::{at, click, click_on};
-use crate::tui::view::tests::{beside, screen};
+use crate::tui::view::tests::{beside, first_row, screen};
 use forge_proto::Actor;
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
 use ratatui::layout::Position;
@@ -39,10 +39,11 @@ fn says_previous(app: &App) -> bool {
 fn on_top(app: &App, size: Size) -> i64 {
     let rows = rows(app, size);
     // Under the header, and its blank row where there's room for one.
-    let mut under = rows.iter().skip(2);
+    let head = first_row(size.1) + 2;
+    let mut under = rows.iter().skip(head);
     let blank = under.position(|row| !beside(row).trim().is_empty());
-    let top = 2 + blank.expect("a message");
-    assert!(top <= 3, "{}", rows.join("\n"));
+    let top = head + blank.expect("a message");
+    assert!(top <= head + 1, "{}", rows.join("\n"));
     assert!(rows[top].contains("▌ you"), "{}", rows.join("\n"));
     let said = rows[top + 1].rsplit(' ').next();
     said.and_then(|n| n.parse().ok()).expect("its number")

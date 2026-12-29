@@ -20,6 +20,7 @@ use crate::bridge;
 use crate::daemon::Daemon;
 use crate::platform::process;
 use events::Events;
+use forge_core::config::Effort;
 use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -82,6 +83,7 @@ pub struct Launch<'a> {
     pub start: Start,
     pub system_prompt: &'a str,
     pub model: Option<&'a str>,
+    pub effort: Option<Effort>,
     /// The session's first message.
     pub message: &'a str,
 }
@@ -135,6 +137,9 @@ fn run_args(launch: &Launch<'_>, config: &Path) -> Vec<String> {
     own.extend(["--system-prompt".into(), launch.system_prompt.to_string()]);
     if let Some(model) = launch.model {
         own.extend(["--model".into(), model.to_string()]);
+    }
+    if let Some(effort) = launch.effort {
+        own.extend(["--effort".into(), effort.as_str().to_string()]);
     }
     match &launch.start {
         Start::New(id) => own.extend(["--session-id".into(), id.clone()]),
@@ -564,6 +569,7 @@ mod tests {
             start,
             system_prompt: "You are QA.",
             model: Some("sonnet"),
+            effort: Some(Effort::Medium),
             message: "hi",
         }
     }
@@ -590,6 +596,7 @@ mod tests {
             ("--allowedTools", "mcp__forge__*"),
             ("--system-prompt", "You are QA."),
             ("--model", "sonnet"),
+            ("--effort", "medium"),
             ("--session-id", "s1"),
         ] {
             assert!(pairs.contains(&pair), "{pair:?} in {args:?}");
@@ -607,6 +614,15 @@ mod tests {
                 .any(|w| w[0] == "--resume" && w[1] == "s1")
         );
         assert!(!resumed.iter().any(|a| a == "--session-id"));
+        let mut plain = launch(
+            Path::new("/d/run"),
+            Path::new("/bin/claude"),
+            &login,
+            Start::New("s1".into()),
+        );
+        plain.effort = None;
+        let plain = run_args(&plain, Path::new("/c"));
+        assert!(!plain.iter().any(|a| a == "--effort"), "its own default");
     }
 
     #[test]

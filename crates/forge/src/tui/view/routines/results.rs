@@ -139,7 +139,7 @@ fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
         cells.collect::<String>().trim_end().to_string()
     };
     let tall = u16::from(app.panes.height >= 34);
-    let head = 2 + tall;
+    let head = 2 + 2 * tall;
     let way_back = row(head).starts_with("   activity · ");
     let first = head + if way_back { 1 + tall } else { 0 };
     let body = (first..app.panes.height - 2).map(row);

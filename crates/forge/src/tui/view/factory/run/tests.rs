@@ -145,6 +145,42 @@ fn a_done_run_goes_on_where_its_line_stops() {
     );
 }
 
+#[test]
+fn a_run_summary_and_its_selected_detail_never_reverse_struck_words() {
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let source = "~~Ship today~~";
+        let mut app = read(153, size, Vec::new(), Some(source));
+        let mut runs = app.runs.clone();
+        runs.iter_mut().find(|run| run.number == 153).unwrap().said = Some(source.into());
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        assert!(text.contains(source), "{size:?}: {text}");
+        assert_eq!(
+            text.matches("Ship today").count(),
+            1,
+            "the list and detail complement each other: {text}"
+        );
+    }
+}
+
+/// Beside its line, the detail starts after the struck words; alone, it has
+/// them all, struck.
+#[test]
+fn a_run_never_shows_half_of_what_was_struck_as_if_it_stood() {
+    let source = "~~Ship **today.** Not tomorrow.~~ Wait for review.";
+    let struck = "~~Ship today. Not tomorrow.~~";
+    for size in [WIDE, (120, 40), NARROW, (60, 20)] {
+        let mut app = read(153, size, Vec::new(), Some(source));
+        let mut runs = app.runs.clone();
+        runs.iter_mut().find(|run| run.number == 153).unwrap().said = Some(source.into());
+        app.update(Msg::Runs(runs));
+        let text = drawn(&app);
+        assert_eq!(text.matches(struck).count(), 1, "{size:?}: {text}");
+        assert_eq!(text.matches("Not tomorrow").count(), 1, "{size:?}: {text}");
+        says(&text, &["Wait for review."]);
+    }
+}
+
 /// What a waiting run asks of you, so that you know before you go there.
 #[test]
 fn a_run_that_asks_you_says_what() {
@@ -180,6 +216,27 @@ fn a_run_says_what_tainted_it_and_opens_its_card() {
     arrives(&mut app, board());
     click_on(&mut app, "card     #61");
     assert_eq!(app.card_page(), Some(61));
+}
+
+#[test]
+fn asked_previews_read_words_without_changing_the_original_ask() {
+    use crate::tui::view::{Theme, panes::Shown};
+    let app = read(149, WIDE, Vec::new(), None);
+    let mut run = app.run_numbered(149).unwrap().clone();
+    run.card = None;
+    run.routine = None;
+    let source = "@developer **Why** [now](https://example.com)?\n- ~~not yet~~";
+    run.asked = Some(source.into());
+    assert_eq!(super::super::work(&app, &run), "Why now? ~~not yet~~");
+    let t = Theme::color();
+    let rows = super::whole(&app, &run, &t, 80, &Shown::default()).rows(0, (80, 100), &t);
+    let text = rows
+        .iter()
+        .map(|row| row.line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("asked    Why now? ~~not yet~~"), "{text}");
+    assert_eq!(run.asked.as_deref(), Some(source));
 }
 
 /// None of what it says is an escape the terminal acts on.

@@ -5,13 +5,14 @@
 //! screen's details (spec §17.1).
 
 use super::chrome::{edge, hrule};
+use super::cursor::Cursor;
 use super::links::note_links;
 use super::panes::{Listing, Shown};
 use super::reading::{Reading, Whole};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, whole_parts, wrap, wrap_under, wrap_whole};
 use super::words::Words;
-use super::{BESIDE, MARGIN, PICKED, Theme, inside, list_and_detail};
+use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::knowledge::{Group, kind_name, placed};
@@ -59,10 +60,10 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
 }
 
 /// The list, what stands beside or under it, and the selected document, in
-/// the screen's `area`, under a blank row where the terminal is tall.
+/// the screen's `area`, under the blank row a page has under a header.
 fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
     let tab = &app.knowledge;
-    let pad = Constraint::Length(u16::from(super::airy(app, area)));
+    let pad = Constraint::Length(super::over_page(app, area));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
     let [list, rule, detail] = if area.width >= BESIDE {
         list_and_detail(area, body, pad.height, LIST)
@@ -116,8 +117,8 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
         if Some(a.id) == selected {
             picked = own;
             let row = line(name, &made, t.strong, t.muted, width);
-            let row = row.marked(PICKED, t.accent).on(Listed::Document(a.id));
-            rows.push(row.fill(0, across, t.picked));
+            let row = row.on(Listed::Document(a.id));
+            rows.push(Cursor::on_page(app).row(t, row, across));
         } else {
             let row = line(name, &made, t.text, t.muted, width);
             rows.push(row.on(Listed::Document(a.id)));
@@ -246,7 +247,7 @@ pub(super) fn text_rows(app: &App, path: &str, text: &str, t: &Theme, width: usi
         t,
         width: width.clamp(1, READABLE),
     };
-    words.page()
+    words.file()
 }
 
 /// What the selected document is, over its text: its title, then its kind
@@ -289,6 +290,7 @@ fn head_rows(
 #[cfg(test)]
 mod tests {
     use super::super::tests::screen;
+    use super::{Theme, text_rows};
     use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::knowledge::KnowledgeMsg;
@@ -353,7 +355,7 @@ mod tests {
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 80, 24);
         assert!(shot.contains("its specs show here once it has"), "{shot}");
-        assert!(!shot.contains("↑/↓ documents"), "no key of a list: {shot}");
+        assert!(!shot.contains("↑/↓ document"), "no key of a list: {shot}");
     }
 
     #[test]
@@ -380,7 +382,7 @@ mod tests {
             "CSV export",
             "decision",
             "One writer thread.",
-            "↑/↓ documents",
+            "↑/↓ document",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -403,7 +405,7 @@ mod tests {
 
         let shot = screen(&app, 164, 40);
         for said in [
-            "↑/↓ documents",
+            "↑/↓ document",
             "space unpin",
             "pgup/pgdn read",
             "t by folder",
@@ -552,7 +554,8 @@ mod tests {
     fn narrow_the_document_goes_under_the_list_and_reads_on() {
         let mut app = on_knowledge();
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
-        let long = (1..=60).fold(String::new(), |all, n| all + &format!("line {n}\n"));
+        // Explicit hard breaks keep the paging fixture sixty rows long.
+        let long = (1..=60).fold(String::new(), |all, n| all + &format!("line {n}  \n"));
         app.update(Msg::Knowledge(KnowledgeMsg::Shown {
             id: 1,
             text: Ok(long),
@@ -673,6 +676,80 @@ mod tests {
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         let shot = screen(&app, 120, 30);
         assert!(shot.contains("The factory's glossary, its"), "{shot}");
+    }
+
+    #[test]
+    fn text_files_keep_their_marks_and_only_md_files_are_read() {
+        let app = on_knowledge();
+        let source = "# heading\n**literal**  `ticks`\n- item\n```sh\n  cargo test\n```";
+        for t in [Theme::color(), Theme::plain()] {
+            let rows = text_rows(&app, "run.txt", source, &t, 80);
+            let shown: Vec<_> = rows.iter().map(|row| row.line.to_string()).collect();
+            assert_eq!(shown, source.lines().collect::<Vec<_>>());
+            assert!(
+                rows.iter()
+                    .flat_map(|r| &r.line.spans)
+                    .all(|s| s.style == t.text)
+            );
+            // ADR 55 has no file kind. Even a log.md is Markdown, by its ending.
+            let rows = text_rows(&app, "log.md", source, &t, 80);
+            let shown = rows
+                .iter()
+                .map(|row| row.line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(!shown.contains("**") && !shown.contains("```"), "{shown}");
+        }
+    }
+
+    #[test]
+    fn only_markdown_files_join_source_lines_and_links_keep_their_places() {
+        use crate::tui::markup::Reply;
+        use crate::tui::view::words::Words;
+        let mut app = on_knowledge();
+        let mut board = crate::tui::board::tests::board();
+        board.project = "shop".into();
+        app.update(Msg::Board(crate::tui::board::BoardMsg::Loaded(board)));
+        let source = "Read **#61**\nand the second line.\n\n- item\n  continued";
+        let t = Theme::color();
+        let rows = text_rows(&app, "notes.md", source, &t, 80);
+        let shown: Vec<_> = rows.iter().map(|row| row.line.to_string()).collect();
+        assert_eq!(
+            shown,
+            ["Read #61 and the second line.", "", "• item continued"]
+        );
+        let linked = rows
+            .iter()
+            .flat_map(|r| &r.line.spans)
+            .filter(|s| {
+                s.style
+                    .add_modifier
+                    .contains(ratatui::style::Modifier::UNDERLINED)
+            })
+            .map(|s| s.content.as_ref())
+            .collect::<Vec<_>>();
+        assert_eq!(linked, ["#61"]);
+        let rows = text_rows(&app, "notes.txt", source, &t, 80);
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.line.to_string())
+                .collect::<Vec<_>>(),
+            source.lines().collect::<Vec<_>>()
+        );
+        let words = Words {
+            text: source,
+            links: app.links(source),
+            you: Vec::new(),
+            t: &t,
+            width: 80,
+        };
+        for rows in [words.page(), words.yours(), words.bots(Reply::Whole)] {
+            assert_eq!(
+                rows.len(),
+                5,
+                "chats, cards, memories and About stay unjoined"
+            );
+        }
     }
 
     /// What a Markdown file marks up is drawn; any other file is as it is.

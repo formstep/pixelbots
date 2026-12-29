@@ -14,9 +14,10 @@ pub(super) mod models;
 #[cfg(test)]
 pub(super) mod tests;
 
+use super::cursor::Cursor;
 use super::rows::{Row, paint_targets};
 use super::text::wrap;
-use super::{PICKED, Theme};
+use super::{Theme, over_page};
 use crate::tui::after_limit::Switch;
 use crate::tui::app::App;
 use crate::tui::settings::Setting;
@@ -46,8 +47,19 @@ pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) 
     if app.settings.models.form.is_some() {
         models::form::draw(frame, app, t, area);
     } else {
+        let area = ground(app, area);
         let (page, top) = shown(app, t, size(area));
         paint_targets(frame, &app.spots, area, &page.rows[top..]);
+    }
+}
+
+/// Where the page's rows stand in its `area`.
+fn ground(app: &App, area: Rect) -> Rect {
+    let over = over_page(app, area);
+    Rect {
+        y: area.y + over,
+        height: area.height.saturating_sub(over),
+        ..area
     }
 }
 
@@ -89,7 +101,7 @@ pub enum Walk {
 /// or from the first line until the page's top shows. Else it moves.
 pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     let t = Theme::plain();
-    let (width, height) = size(area);
+    let (width, height) = size(ground(app, area));
     let (page, top) = shown(app, &t, (width, height));
     let Some(Range { start, .. }) = page.picked else {
         return Walk::Stay;
@@ -139,6 +151,7 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
 /// The page's row on top that leaves `line`, clicked on row `y` of the
 /// screen, under the pointer, or as near it as shows what's said of it.
 pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
+    let area = ground(app, area);
     let (width, height) = size(area);
     let page = page(app, &Theme::plain(), line, width);
     let Range { start, end } = page.to_show().unwrap_or_default();
@@ -151,24 +164,24 @@ pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
 /// Whether the selected line is on screen in the body `area`: the keys
 /// act on it only then.
 pub fn picked_shown(app: &App, area: Rect) -> bool {
-    let (_, height) = size(area);
-    let (page, top) = shown(app, &Theme::plain(), size(area));
+    let size = size(ground(app, area));
+    let (page, top) = shown(app, &Theme::plain(), size);
     page.picked
-        .is_some_and(|rows| (top..top + height).contains(&rows.start))
+        .is_some_and(|rows| (top..top + size.1).contains(&rows.start))
 }
 
 /// Whether every row of the selected line is on screen in the body
 /// `area`; what's said of it under its part doesn't count.
 pub fn picked_whole(app: &App, area: Rect) -> bool {
-    let (_, height) = size(area);
-    let (page, top) = shown(app, &Theme::plain(), size(area));
+    let size = size(ground(app, area));
+    let (page, top) = shown(app, &Theme::plain(), size);
     page.picked
-        .is_some_and(|rows| top <= rows.start && rows.end <= top + height)
+        .is_some_and(|rows| top <= rows.start && rows.end <= top + size.1)
 }
 
 /// The whole screen at `width`, with `line` selected.
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
-    let mut page = Page::new(width, line.clone());
+    let mut page = Page::new(app, width, line.clone());
     mac(&mut page, app, t, line);
     factory::projects(&mut page, app, t);
     factory::routines(&mut page, app, t, line);
@@ -200,8 +213,9 @@ pub(super) type Value = (String, Style);
 /// The screen's rows as its parts add them, and which of them hold the
 /// selected line and what's said of it.
 pub(super) struct Page {
-    /// The line selected.
+    /// The line selected, and how it's shown.
     on: Line,
+    cursor: Cursor,
     rows: Vec<Row>,
     width: usize,
     /// The first row of each line the keys can be on, from the top.
@@ -213,9 +227,10 @@ pub(super) struct Page {
 }
 
 impl Page {
-    fn new(width: usize, on: Line) -> Self {
+    fn new(app: &App, width: usize, on: Line) -> Self {
         Self {
             on,
+            cursor: Cursor::on_page(app),
             rows: Vec::new(),
             width,
             lines: Vec::new(),
@@ -261,10 +276,13 @@ impl Page {
         self.rows.extend(rows);
     }
 
-    /// A part's heading after a blank row, under it what the part is and
-    /// where it's changed, each a paragraph of its own, and a blank row.
+    /// A part's heading, after a blank row if another part is over it, under
+    /// it what the part is and where it's changed, each a paragraph of its
+    /// own, and a blank row.
     pub(super) fn heading(&mut self, t: &Theme, title: &str, about: &[&str]) {
-        self.rows.push(Row::blank());
+        if !self.rows.is_empty() {
+            self.rows.push(Row::blank());
+        }
         self.rows.push(Row::text(EDGE, title, t.strong));
         for said in about {
             self.say(said, t.muted);
@@ -281,13 +299,18 @@ impl Page {
         let rows = self.laid(t, name, value, picked).into_iter();
         let rows = rows.map(|row| row.on(Listed::Setting(line.clone())));
         if picked {
-            let across = u16::try_from(self.width).unwrap_or(u16::MAX);
-            let lit = |row: Row| row.fill(0, across, t.picked);
-            self.rows.extend(rows.map(lit));
+            let rows = self.on_them(t, rows.collect());
+            self.rows.extend(rows);
             self.picked = Some(at..self.rows.len());
         } else {
             self.rows.extend(rows);
         }
+    }
+
+    /// `rows` as those of the line selected.
+    fn on_them(&self, t: &Theme, rows: Vec<Row>) -> Vec<Row> {
+        let across = u16::try_from(self.width).unwrap_or(u16::MAX);
+        self.cursor.rows(t, rows, across)
     }
 
     /// A row Settings can't change: `name` and its `value`, never marked.
@@ -296,9 +319,9 @@ impl Page {
         self.rows.extend(rows);
     }
 
-    /// `name` at the text edge, after the mark if it's `picked`, and each
-    /// paragraph of `value` wrapped in the value column: beside the name
-    /// if it fits there, else under it. Nothing is cut.
+    /// `name` at the text edge, bold if it's `picked`, and each paragraph of
+    /// `value` wrapped in the value column: beside the name if it fits there,
+    /// else under it. Nothing is cut.
     fn laid(&self, t: &Theme, name: &str, value: &[Value], picked: bool) -> Vec<Row> {
         let room = self.text_width().saturating_sub(VALUE).max(1);
         let mut values = value
@@ -314,19 +337,14 @@ impl Page {
             wrap(&name, self.text_width())
         };
         let mut rows = Vec::new();
-        for (n, name) in names.into_iter().enumerate() {
+        for name in names {
             let gap = VALUE - wide(&name).min(VALUE);
             let mut spans = vec![Span::styled(name, style)];
             if let Some((text, style)) = beside.then(|| values.next()).flatten() {
                 spans.push(Span::raw(" ".repeat(gap)));
                 spans.push(Span::styled(text, style));
             }
-            let row = Row::new(EDGE, spans);
-            rows.push(if picked && n == 0 {
-                row.marked(PICKED, t.accent)
-            } else {
-                row
-            });
+            rows.push(Row::new(EDGE, spans));
         }
         let column = EDGE + u16::try_from(VALUE).unwrap_or(u16::MAX);
         rows.extend(values.map(|(text, style)| Row::text(column, text, style)));

@@ -109,8 +109,7 @@ import Testing
         let project = try await heard(.projects, "shop")
         #expect(
             project.first?.label
-                == "Chat, lead: qa checks exactly that on #85. It needs your yes for one command "
-                + "before it can., new messages")
+                == "Chat, lead: qa checks exactly that on #85., new messages")
         #expect(project.first?.role == "AXButton")
         #expect(
             labels(project, "AXHeading").prefix(4)

@@ -456,7 +456,14 @@ impl Starter {
             opening.push(ChatMessage::user(brief.to_owned()));
         }
         let authors = cards::authors(conn, card.number)?;
-        let said = said::on_card(conn, card.number, None, asked.map(|m| m.id.as_str()))?;
+        let said = said::on_card(
+            conn,
+            card.number,
+            None,
+            asked.map(|m| m.id.as_str()),
+            bot.config.bot.id.as_str(),
+            &self.secrets,
+        )?;
         let task = context::card_task(card, &authors, &said.text);
         opening.push(ChatMessage::user(task));
         opening.read(runs::trust::of_cards([card]));

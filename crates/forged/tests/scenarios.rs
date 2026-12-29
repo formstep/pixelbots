@@ -32,8 +32,12 @@ mod browser;
 mod budgets;
 #[path = "scenarios/build_feature.rs"]
 mod build_feature;
+#[path = "scenarios/card_comments.rs"]
+mod card_comments;
 #[path = "scenarios/card_follows.rs"]
 mod card_follows;
+#[path = "scenarios/card_history.rs"]
+mod card_history;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
 #[path = "scenarios/card_task_refs.rs"]
@@ -166,6 +170,14 @@ mod refs;
 mod regression_proofs;
 #[path = "scenarios/replies.rs"]
 mod replies;
+#[path = "scenarios/report_changes.rs"]
+mod report_changes;
+#[path = "scenarios/report_lifecycle.rs"]
+mod report_lifecycle;
+#[path = "scenarios/report_redaction.rs"]
+mod report_redaction;
+#[path = "scenarios/reports.rs"]
+mod reports;
 #[path = "scenarios/requests.rs"]
 mod requests;
 #[path = "scenarios/restore.rs"]

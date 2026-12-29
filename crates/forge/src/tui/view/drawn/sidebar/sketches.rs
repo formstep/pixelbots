@@ -21,22 +21,22 @@ const CURSOR: &str = "▏";
 
 /// The views of a bot's page that are drawn and not built yet, each a card
 /// of its own.
-const TO_COME: &str = "instructions   permissions   skills   ";
+const TO_COME: &str = "instructions    permissions    skills    ";
 /// The header of a bot's page as it is without them where there's no
 /// sidebar: it has room for more words.
 const UNTIL_THEN: [((u16, u16), [&str; 2]); 2] = [
     (
         (60, 20),
         [
-            "   developer   work  memory                ◆ 3 waiting ^o",
-            "───────────────━━━━─────────────────────────────────────────",
+            "   developer  › work    memory             ◆ 3 waiting ^o",
+            "────────────────────────────────────────────────────────────",
         ],
     ),
     (
         (80, 24),
         [
-            "   developer   work  memory                                    ◆ 3 waiting ^o",
-            "───────────────━━━━─────────────────────────────────────────────────────────────",
+            "   developer  › work    memory                                 ◆ 3 waiting ^o",
+            "────────────────────────────────────────────────────────────────────────────────",
         ],
     ),
 ];
@@ -95,7 +95,9 @@ pub fn all() -> Vec<Sketch> {
                 rows = on_from(before, rows, size.1);
             }
             if page == "A bot's work" {
-                rows[0] = rows[0].replace(TO_COME, "");
+                for row in rows.iter_mut().take(2) {
+                    *row = row.replace(TO_COME, "");
+                }
                 if let Some((_, header)) = UNTIL_THEN.iter().find(|(at, _)| *at == size) {
                     rows.splice(..2, header.map(String::from));
                 }

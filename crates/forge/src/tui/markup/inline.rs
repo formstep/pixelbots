@@ -10,9 +10,13 @@ use std::ops::Range;
 
 /// What may stand right before a mark that opens, besides a space.
 const OPENING: [char; 4] = ['(', '[', '"', '\''];
-/// What a mark that opens may stand right before, besides a letter or a
-/// digit.
-const OPENED: [char; 6] = ['`', '#', '@', '"', '\'', '('];
+
+/// Only table cells interpret an explicit HTML line break.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Line,
+    Cell,
+}
 
 /// Words of one line, to be read for marks.
 #[derive(Debug)]
@@ -22,6 +26,7 @@ pub(super) struct Words<'a> {
     /// How they look where nothing in them says otherwise.
     pub look: Look,
     pub end: End,
+    pub scope: Scope,
     /// Where in `text` the last `-->` a comment here may end with ends; 0
     /// if there's none.
     pub comments: usize,
@@ -38,6 +43,8 @@ pub(super) struct Token {
     /// Whether something may open here: at the line's start or after a
     /// space, an opening mark or other marks that may open.
     pub clear: bool,
+    /// The byte after the most recent whitespace, for paired underscores.
+    space: usize,
 }
 
 impl Token {
@@ -49,11 +56,15 @@ impl Token {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Stars,
+    Underscores,
     Tildes,
     Bracket,
     BracketEnd,
     Parenthesis,
     ParenthesisEnd,
+    Escape,
+    Address,
+    Break,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,8 +78,8 @@ enum Emphasis {
 impl Emphasis {
     fn of(token: &Token) -> Option<Self> {
         match (token.kind, token.len) {
-            (Kind::Stars, 1) => Some(Self::Italic),
-            (Kind::Stars, 2) => Some(Self::Bold),
+            (Kind::Stars | Kind::Underscores, 1) => Some(Self::Italic),
+            (Kind::Stars | Kind::Underscores, 2) => Some(Self::Bold),
             (Kind::Stars, 3) => Some(Self::BoldItalic),
             (Kind::Tildes, 2) => Some(Self::Struck),
             _ => None,
@@ -99,6 +110,10 @@ enum Act {
     /// One blank column, between a link's words and its address.
     Blank,
     Address,
+    Bare,
+    Break,
+    Picture,
+    Muted,
     Start(Emphasis),
     Stop(Emphasis),
 }
@@ -109,23 +124,51 @@ impl Words<'_> {
     /// Adds their pieces to `pieces`. Returns where the last comment that
     /// starts in them ends, which may be lines below; 0 if none does.
     pub(super) fn read(&self, pieces: &mut Vec<Piece>) -> usize {
-        let codes = inline(self.text, &self.at, self.end);
+        let reference = self.scope == Scope::Line && link::defines(&self.text[self.at.clone()]);
+        let codes = if reference {
+            Vec::new()
+        } else {
+            inline(self.text, &self.at, self.end)
+        };
         let (tokens, comments) = self.tokens(&codes);
-        let comment = comments.last().map_or(0, |at| at.end);
-        let found = link::read(self.text, &tokens);
+        let comment = if reference {
+            0
+        } else {
+            comments.last().map_or(0, |at| at.end)
+        };
+        let mut found = if reference {
+            Found::default()
+        } else {
+            link::read(self.text, &tokens)
+        };
         let mut acts: Vec<Stretch> = codes
             .into_iter()
             .map(|code| (code.at.clone(), Act::Code(code)))
             .collect();
+        if let Some(label) = link::footnote(&self.text[self.at.clone()]) {
+            acts.push((self.at.start..self.at.start + label, Act::Muted));
+        }
         acts.extend(
             comments
                 .into_iter()
                 .map(|at| (at.start..at.end.min(self.at.end), Act::Written)),
         );
-        self.emphasis(&tokens, &found, &mut acts);
+        self.addresses(&tokens, &mut found, &mut acts);
+        if !reference {
+            self.emphasis(&tokens, &found, &mut acts);
+            acts.extend(tokens.iter().filter_map(|token| match token.kind {
+                Kind::Escape => Some((token.at..token.at + 1, Act::Hidden)),
+                Kind::Break => Some((token.at..token.end(), Act::Break)),
+                _ => None,
+            }));
+        }
         for link in found.links {
             let (open, close) = (link.open(), link.words.end);
-            acts.push((open..open + 1, Act::Opens));
+            if link.picture {
+                acts.push((open - 1..open + 1, Act::Picture));
+            } else {
+                acts.push((open..open + 1, Act::Opens));
+            }
             if link.says_its_address(self.text) {
                 acts.push((link.words, Act::Written));
                 acts.push((close..link.address.end, Act::Closes));
@@ -149,6 +192,11 @@ impl Words<'_> {
         let mut tags = true;
         let mut codes_left = codes;
         let mut pos = self.at.start;
+        let mut spaces = self.text[self.at.clone()]
+            .match_indices(char::is_whitespace)
+            .map(|(at, space)| self.at.start + at + space.len())
+            .peekable();
+        let mut space = self.at.start;
         while pos < self.at.end {
             while let Some((code, rest)) = codes_left.split_first()
                 && code.at.start <= pos
@@ -165,32 +213,49 @@ impl Words<'_> {
             let mut len = 1;
             let kind = match bytes[pos] {
                 b'*' => Some(Kind::Stars),
+                b'_' => Some(Kind::Underscores),
                 b'~' => Some(Kind::Tildes),
                 b'[' => Some(Kind::Bracket),
                 b']' => Some(Kind::BracketEnd),
                 b'(' => Some(Kind::Parenthesis),
                 b')' => Some(Kind::ParenthesisEnd),
+                b'h' if self.text[pos..self.at.end].starts_with("http")
+                    && self.text[self.at.start..pos]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !c.is_alphanumeric() && !"_/".contains(c)) =>
+                {
+                    Some(Kind::Address)
+                }
                 b'\\' => {
                     let next = bytes[pos + 1..self.at.end].first();
-                    len += usize::from(next.is_some_and(u8::is_ascii_punctuation));
-                    None
+                    next.is_some_and(|c| b"*_~[]<>#\\|`".contains(c)).then(|| {
+                        len = 2;
+                        Kind::Escape
+                    })
                 }
                 b'<' => {
-                    if let Some(end) = self.comment(pos) {
-                        comments.push(pos..end);
-                        len = end - pos;
-                    } else if tags && self.names_a_tag(pos) {
-                        match closing_tag(self.text, pos..self.at.end, codes_left) {
-                            Some(end) => len = end - pos,
-                            None => tags = false,
+                    if self.scope == Scope::Cell && self.text[pos..self.at.end].starts_with("<br>")
+                    {
+                        len = "<br>".len();
+                        Some(Kind::Break)
+                    } else {
+                        if let Some(end) = self.comment(pos) {
+                            comments.push(pos..end);
+                            len = end - pos;
+                        } else if tags && self.names_a_tag(pos) {
+                            match closing_tag(self.text, pos..self.at.end, codes_left) {
+                                Some(end) => len = end - pos,
+                                None => tags = false,
+                            }
                         }
+                        None
                     }
-                    None
                 }
                 _ => None,
             };
             if let Some(kind) = kind {
-                if matches!(kind, Kind::Stars | Kind::Tildes) {
+                if matches!(kind, Kind::Stars | Kind::Underscores | Kind::Tildes) {
                     let run = bytes[pos..self.at.end].iter();
                     len = run.take_while(|b| **b == bytes[pos]).count();
                 }
@@ -201,16 +266,46 @@ impl Words<'_> {
                         before.is_none_or(|c| c.is_whitespace() || OPENING.contains(&c))
                     }
                 };
+                while let Some(end) = spaces.next_if(|end| *end <= pos) {
+                    space = end;
+                }
                 tokens.push(Token {
                     at: pos,
                     len,
                     kind,
                     clear,
+                    space,
                 });
             }
             pos += len;
         }
         (tokens, comments)
+    }
+
+    /// Bare addresses outside explicit links and reference labels. Each
+    /// address is scanned once, even when it contains another scheme.
+    fn addresses(&self, tokens: &[Token], found: &mut Found, acts: &mut Vec<Stretch>) {
+        let mut unread = found.written.clone();
+        unread.extend(found.links.iter().map(|link| link.open()..link.address.end));
+        unread.sort_by_key(|at| at.start);
+        let mut unread = unread.into_iter().peekable();
+        let mut until = if self.scope == Scope::Line && link::defines(&self.text[self.at.clone()]) {
+            self.at.start + self.text[self.at.clone()].find("]:").expect("a definition") + 2
+        } else {
+            self.at.start
+        };
+        for token in tokens.iter().filter(|token| token.kind == Kind::Address) {
+            while let Some(at) = unread.next_if(|at| at.start <= token.at) {
+                until = until.max(at.end);
+            }
+            if token.at >= until
+                && let Some(at) = link::address(self.text, token.at, self.at.end)
+            {
+                until = at.end;
+                acts.push((at.clone(), Act::Bare));
+                found.written.push(at);
+            }
+        }
     }
 
     /// Where the comment that starts at `pos` ends, if one does.
@@ -255,7 +350,9 @@ impl Words<'_> {
             let Some(emphasis) = Emphasis::of(token) else {
                 continue;
             };
-            let same = open.iter().position(|(_, e)| *e == emphasis);
+            let same = open
+                .iter()
+                .position(|(start, e)| *e == emphasis && start.kind == token.kind);
             let overlaps = open.iter().any(|(_, e)| emphasis.overlaps(*e));
             let at = token.at..token.end();
             if self.closes(token)
@@ -264,12 +361,19 @@ impl Words<'_> {
                 // What opened in it and didn't close stays as written.
                 open.truncate(from + 1);
                 let (start, _) = open.pop().expect("the one found");
+                if token.kind == Kind::Underscores && token.space <= start.end() {
+                    continue;
+                }
                 acts.push((start.at..start.end(), Act::Start(emphasis)));
                 acts.push((at, Act::Stop(emphasis)));
             } else if self.closes(token)
                 && emphasis == Emphasis::BoldItalic
-                && let Some(bold) = open.iter().position(|(_, e)| *e == Emphasis::Bold)
-                && let Some(italic) = open.iter().position(|(_, e)| *e == Emphasis::Italic)
+                && let Some(bold) = open
+                    .iter()
+                    .position(|(t, e)| t.kind == Kind::Stars && *e == Emphasis::Bold)
+                && let Some(italic) = open
+                    .iter()
+                    .position(|(t, e)| t.kind == Kind::Stars && *e == Emphasis::Italic)
             {
                 for (start, each) in [open[bold], open[italic]] {
                     acts.push((start.at..start.end(), Act::Start(each)));
@@ -286,11 +390,15 @@ impl Words<'_> {
         acts.extend(waits.map(|last| (last.at..last.end(), Act::Hidden)));
         if self.end == End::Open {
             let still = open.into_iter();
-            acts.extend(still.map(|(t, e)| (t.at..t.end(), Act::Start(e))));
+            acts.extend(
+                still
+                    .filter(|(t, _)| t.kind != Kind::Underscores)
+                    .map(|(t, e)| (t.at..t.end(), Act::Start(e))),
+            );
         }
     }
 
-    /// The `*`s and `~`s among `tokens` that are read, each with whether
+    /// The `*`s, `_`s and `~`s among `tokens` that are read, each with whether
     /// words that may be emphasized follow it.
     fn runs<'t>(&self, tokens: &'t [Token], found: &Found) -> Vec<(&'t Token, bool)> {
         let mut unread: Vec<&Range<usize>> = found.written.iter().collect();
@@ -308,7 +416,9 @@ impl Words<'_> {
             while let Some(at) = unread.next_if(|at| at.start <= token.at) {
                 until = until.max(at.end);
             }
-            if token.at >= until && matches!(token.kind, Kind::Stars | Kind::Tildes) {
+            if token.at >= until
+                && matches!(token.kind, Kind::Stars | Kind::Underscores | Kind::Tildes)
+            {
                 runs.push((token, false));
             }
         }
@@ -321,7 +431,7 @@ impl Words<'_> {
                     _ => {
                         let next = self.text[end..self.at.end].chars().next();
                         let links = &found.links;
-                        next.is_some_and(|c| c.is_alphanumeric() || OPENED.contains(&c))
+                        next.is_some_and(|c| !c.is_whitespace() && !r"*_~/\.".contains(c))
                             || links.binary_search_by_key(&end, link::Link::open).is_ok()
                     }
                 };
@@ -380,6 +490,16 @@ impl Words<'_> {
                     add(at, Look::of(Voice::Blank));
                 }
                 Act::Address => add(at, Look::of(Voice::Address)),
+                Act::Bare => add(
+                    at,
+                    Look {
+                        voice: Voice::Link,
+                        ..look
+                    },
+                ),
+                Act::Break => add(at, Look::of(Voice::Break)),
+                Act::Picture => add(at, Look::of(Voice::Picture)),
+                Act::Muted => add(at, Look::MARK),
                 Act::Start(emphasis) | Act::Stop(emphasis) => {
                     let on = matches!(act, Act::Start(_));
                     match emphasis {
@@ -437,6 +557,41 @@ mod tests {
     }
 
     #[test]
+    fn emphasis_can_open_before_symbols_and_curly_quotes() {
+        for (text, shown) in [
+            ("**✓ Done**", "<✓ Done>"),
+            ("**“Export”**", "<“Export”>"),
+            ("*⚠ check* and **日本語**", "/⚠ check/ and <日本語>"),
+            ("**…** 2 * 3 and *.rs", "<…> 2 * 3 and *.rs"),
+        ] {
+            assert_eq!(look(text), shown, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn underscores_emphasize_only_words_with_a_space_inside() {
+        for (text, shown) in [
+            ("_two words_", "/two words/"),
+            ("__two words__", "<two words>"),
+            ("__✓ Done__ and _“two words”_", "<✓ Done> and /“two words”/"),
+            ("__a *b* c__", "<a ></b/>< c>"),
+            (
+                "__init__ _name_ foo_two words_bar",
+                "__init__ _name_ foo_two words_bar",
+            ),
+            ("__two words__suffix", "__two words__suffix"),
+            ("___two words___", "___two words___"),
+            ("_over\ntwo lines_", "_over\ntwo lines_"),
+            ("_one_ _two words_", "_one_ /two words/"),
+            ("_two words*", "_two words*"),
+            ("__a *b***", "__a *b***"),
+        ] {
+            assert_eq!(look(text), shown, "{text:?}");
+        }
+        assert_eq!(writing("__two words"), "__two words");
+    }
+
+    #[test]
     fn italic_and_struck_words_open_and_close_as_bold_does() {
         for (text, shown) in [
             ("*x* and (*y*).", "/x/ and (/y/)."),
@@ -469,14 +624,31 @@ mod tests {
             "****x****",
             "__x__ _x_ __init__ [a](b) ## x",
             "~x~ ~~~x~~~",
-            "\\*x* \\~~x~~ \\**x**",
             "`never closed",
-            "\\`x`",
             "``two` then one",
             "&amp; &#42;x&#42;",
         ] {
             assert_eq!(look(text), text, "{text:?}");
         }
+    }
+
+    #[test]
+    fn only_supported_backslash_escapes_lose_their_backslash() {
+        for (text, shown) in [
+            (r"\*x* \~~x~~ \**x**", "*x* ~~x~~ **x**"),
+            (r"\# heading \[a](/b) \_name_", "# heading [a](/b) _name_"),
+            (r"\<tag> \> quote \| cell \`x`", "<tag> > quote | cell `x`"),
+            (r"\\*x*", "\\*x*"),
+            (
+                r"keep \! \/ \a \: and a trailing ",
+                r"keep \! \/ \a \: and a trailing ",
+            ),
+            ("last\\", "last\\"),
+            (r"`\*`", r"{`}\*{`}"),
+        ] {
+            assert_eq!(look(text), shown, "{text:?}");
+        }
+        assert_eq!(writing(r"a \*"), "a *");
     }
 
     #[test]
@@ -563,7 +735,7 @@ mod tests {
             ("a `b *c*", "a {`}b *c*"),
             ("a `b *", "a {`}b *"),
             ("a `", "a {`}"),
-            ("a \\*", "a \\*"),
+            ("a \\*", "a *"),
             ("see [the guide](https://do", "see [the guide](https://do"),
             ("**a\nb **c", "**a\nb <c>"),
             ("a *\nb", "a *\nb"),

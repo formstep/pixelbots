@@ -116,7 +116,7 @@ struct ChatScreen: View {
 
     private var bots: Set<String> { Set((store.bots.value ?? []).map(\.id)) }
 
-    private var cards: Set<Int> { Set((store.boards.value ?? []).flatMap(\.numbers)) }
+    private var cards: Set<Int> { store.cardNumbers }
 
     // MARK: The screen
 
@@ -309,9 +309,13 @@ struct ChatScreen: View {
         ForEach(Array(rows.dropLast(atEnd.count)), content: view)
         asks()
         ForEach(chat.outgoing) { message in
+            let id = message.id.uuidString
             OutgoingView(
-                message: message, bots: bots, wide: wide, isConnected: store.isConnected
+                message: message, reading: cut(id, message.text), bots: bots, wide: wide,
+                isConnected: store.isConnected
             ) {
+                whereabouts.push(.message(talk, id))
+            } send: {
                 Task { _ = await store.sendAgain(message.id, in: talk) }
             } delete: {
                 chat.delete(message.id)
@@ -333,17 +337,23 @@ struct ChatScreen: View {
     @ViewBuilder
     private func asksFor(_ detail: CardDetail, _ seen: Seen) -> some View {
         if let words = detail.card.description, !words.isEmpty {
+            let reading = cut("asks for", words)
+            let showAll = { whereabouts.push(.asked(card: detail.card.number)) }
             if case .you = detail.descriptionBy {
-                Bubble(text: words, bots: bots, wide: wide).apart()
+                Bubble(reading: reading, bots: bots, wide: wide, showAll: showAll).apart()
             } else {
-                let reading = readings.of("asks for", words)
                 ForEach(reading.pieces, id: \.self) { parts in
                     VStack(alignment: .leading, spacing: Space.m) {
                         if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
                             Who(name: inALine(bot), look: seen.looks[bot],
                                 time: detail.card.createdAtMs.map(seen.moment.when))
                         }
-                        MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
+                        VStack(alignment: .leading, spacing: 0) {
+                            MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
+                            if parts == reading.pieces.last, let count = reading.cutFrom {
+                                ShowAllCharacters(count: count, open: showAll)
+                            }
+                        }
                     }
                     .apart(parts == reading.pieces.last)
                 }
@@ -351,10 +361,15 @@ struct ChatScreen: View {
         }
     }
 
-    /// What a bot wrote in it, read.
+    /// A text as far as a chat shows it.
+    private func cut(_ id: String, _ text: String) -> Reading {
+        readings.of(id, text, most: Self.longest)
+    }
+
+    /// What a bot or you wrote in it, read.
     private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
         switch line {
-        case .bots(let message, _): return readings.of(line.id, message.text, most: Self.longest)
+        case .bots(let message, _), .yours(let message): return cut(line.id, message.text)
         case .writing(let id):
             let reply = chat.replies.first { $0.id == id }
             return reply.map {
@@ -371,7 +386,11 @@ struct ChatScreen: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Space.xxl) {
             if let reading = row.reading {
-                piece(row, of: reading, messages, seen)
+                if case .yours(let message) = row.line {
+                    yours(message, reading, seen)
+                } else {
+                    piece(row, of: reading, messages, seen)
+                }
             } else {
                 view(row.line, lines, seen)
             }
@@ -389,7 +408,7 @@ struct ChatScreen: View {
                 VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
                     .padding(.bottom, Space.m)
             }
-            MarkdownPiece(reading: reading, parts: reading.pieces[row.piece], cards: cards)
+            MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
                 .equatable()
             if row.isLast { foot(row.line, reading, seen) }
         }
@@ -398,13 +417,28 @@ struct ChatScreen: View {
         }
     }
 
+    private func yours(
+        _ message: MessageInfo, _ reading: Reading, _ seen: Seen
+    ) -> some View {
+        VStack(alignment: .trailing, spacing: Space.s) {
+            Bubble(
+                reading: reading, bots: bots, time: seen.moment.when(message.tsMs), wide: wide
+            ) { whereabouts.push(.message(talk, message.id)) }
+            if let note = chat.notes[message.id], runs.contains(where: \.isActive) {
+                ForgeLine(words: flowing(note))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+    }
+
     @ViewBuilder
     private func view(
         _ line: ChatLine, _ lines: [ChatLine], _ seen: Seen
     ) -> some View {
         switch line {
-        // Those are a bot's words, in pieces.
-        case .writing, .bots: EmptyView()
+        // Those have a reading, and are drawn from it.
+        case .writing, .bots, .yours: EmptyView()
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
@@ -412,16 +446,6 @@ struct ChatScreen: View {
             }
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)
-        case .yours(let message):
-            VStack(alignment: .trailing, spacing: Space.s) {
-                Bubble(
-                    text: message.text, bots: bots, time: seen.moment.when(message.tsMs), wide: wide)
-                if let note = chat.notes[message.id], runs.contains(where: \.isActive) {
-                    ForgeLine(words: flowing(note))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
         case .forges(let message): ForgeLine(words: flowing(message.text))
         case .asks(_, _, let what): AskNotice(what: what)
         case .ended(let run):
@@ -459,12 +483,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private func foot(_ line: ChatLine, _ reading: Reading, _ seen: Seen) -> some View {
         if case .bots(let message, _) = line, let count = reading.cutFrom {
-            Button {
-                whereabouts.push(.message(talk, message.id))
-            } label: {
-                ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
-            }
-            .buttonStyle(.plain)
+            ShowAllCharacters(count: count) { whereabouts.push(.message(talk, message.id)) }
         } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
             ForgeLine(
                 standing: run.state,
@@ -628,9 +647,14 @@ extension Seen {
     }
 }
 
+extension FactoryStore {
+    /// The cards a text may name, which open.
+    var cardNumbers: Set<Int> { Set((boards.value ?? []).flatMap(\.numbers)) }
+}
+
 /// A card's number opens the card. An address was asked about by then. It's
 /// a view of its own because every link of the chat is made anew with it.
-private struct OpensCards: ViewModifier {
+struct OpensCards: ViewModifier {
     let talk: Talk
     @Environment(Whereabouts.self) private var whereabouts
 
@@ -638,10 +662,15 @@ private struct OpensCards: ViewModifier {
         content.environment(
             \.openURL,
             OpenURLAction { url in
-                guard let number = Ink.card(of: url) else { return .systemAction }
-                if talk != .card(number) { whereabouts.push(.card(number)) }
-                return .handled
+                Self.open(url, from: talk, on: whereabouts) ? .handled : .systemAction
             })
+    }
+
+    /// Whether it's a card's number, which opens unless you're on that card.
+    static func open(_ url: URL, from talk: Talk, on whereabouts: Whereabouts) -> Bool {
+        guard let number = Ink.card(of: url) else { return false }
+        if talk != .card(number) { whereabouts.push(.card(number)) }
+        return true
     }
 }
 

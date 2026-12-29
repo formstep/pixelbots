@@ -32,7 +32,7 @@ use crate::redaction;
 use crate::rpc;
 use crate::tools::command::{Prepared, given};
 use crate::tools::{
-    self, Access, Call, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
+    self, Access, Call, Cleared, FileMemory, Outcome, OverviewArgs, OwnCall, SkillCall, Tool, Write,
 };
 use crate::workspace::Workspace;
 use forge_core::browser::{BrowserCommand, BrowserLine};
@@ -499,8 +499,10 @@ impl Agent {
         outcome: Outcome,
     ) -> Result<(String, bool), StoreError> {
         // Nothing a tool returns reaches the model, the journal or the log
-        // before secrets are removed from it (spec §16.2).
+        // before secrets are removed from it (spec §16.2): here, or by the
+        // tool from what it read, before Forge's words went around that.
         let secrets = self.secrets().await;
+        let cleared = outcome.cleared;
         let number = self.run.number;
         let (run_id, subject, project) = (
             self.run.id.clone(),
@@ -544,7 +546,12 @@ impl Agent {
                 };
                 // What it read taints the run as the result reaches it.
                 super::trust::taint(tx, &run_id, &taints)?;
-                let message = ChatMessage::tool_result(call_id, secrets.redact(&said).into_owned());
+                let said = match cleared {
+                    Cleared::WhenStored => secrets.redact(&said).into_owned(),
+                    Cleared::BeforeWrapped => said,
+                };
+                let said = crate::reports::read_result(tx.conn(), &run_id, said)?;
+                let message = ChatMessage::tool_result(call_id, said);
                 let status = if ok {
                     StepStatus::Finished
                 } else {
@@ -606,9 +613,22 @@ impl Agent {
 
     /// What to remove from text this run shows: secrets forged knows and
     /// the project's `.env` values. Built again each time, since a command
-    /// may have changed a `.env` file.
+    /// may have changed a `.env` file. Automatic reports have no triggering
+    /// message or workspace; user roll calls retain the workspace redactor,
+    /// including other factories' checkouts of the same repository.
     async fn secrets(&self) -> Redactor {
-        redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        if self.run.is_report() {
+            redaction::for_factory(&self.daemon, &self.host).await
+        } else {
+            redaction::redactor(&self.daemon, self.workspace.as_ref().map(Workspace::root)).await
+        }
+    }
+
+    /// [`Self::secrets`], and those of every folder of the factory: for what
+    /// this run is shown that others wrote.
+    async fn factory_secrets(&self) -> Redactor {
+        let root = self.workspace.as_ref().map(Workspace::root);
+        redaction::for_factory_in(&self.daemon, &self.host, root).await
     }
 
     /// The tools offered: the file and command tools only with a project
@@ -628,6 +648,7 @@ impl Agent {
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
                 Access::Own | Access::ProjectFiles | Access::You => true,
+                Access::CurrentCard => self.run.card.is_some(),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
             })
@@ -677,6 +698,18 @@ impl Agent {
             }
             OwnCall::ProjectFile(call) => return self.project_file(call).await,
             OwnCall::Overview(args) => return self.overview(args).await,
+            OwnCall::CardComments(args) => {
+                let secrets = self.factory_secrets().await;
+                let run = self.run.clone();
+                let read = self
+                    .host
+                    .store
+                    .read(move |conn| tools::card_comments::read(conn, &run, &args, &secrets));
+                return read.await.unwrap_or_else(|e| {
+                    tracing::error!(run = self.run.number, error = %e, "card comments can't be read");
+                    Outcome::refused("The card comments can't be read now; Forge logged why.")
+                });
+            }
         };
         let skills = match self.bot() {
             Ok(bot) => bot.skills.clone(),
@@ -698,11 +731,11 @@ impl Agent {
     /// project, so it's without the secrets of each.
     async fn overview(&self, args: OverviewArgs) -> Outcome {
         let (daemon, host, factory) = (&self.daemon, &self.host, &self.loaded.factory);
-        let secrets = redaction::for_factory(daemon, host).await;
+        let secrets = self.factory_secrets().await;
         let told =
             context::overview::overview(daemon, host, factory, &self.run, args.part, &secrets);
         match told.await {
-            Ok(text) => Outcome::done(text, None),
+            Ok(text) => Outcome::wrapped(text),
             Err(e) => {
                 tracing::error!(run = self.run.number, error = %e, "no overview could be made");
                 Outcome::refused("The overview can't be made now; Forge logged why.")

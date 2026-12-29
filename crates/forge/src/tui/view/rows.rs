@@ -45,8 +45,11 @@ impl Row {
 
     /// The row after `edge`, what's painted behind it moved with it.
     #[must_use]
-    pub fn after<const N: usize>(mut self, edge: [Span<'static>; N]) -> Self {
-        let wide = edge.iter().map(Span::width).sum::<usize>();
+    pub fn after<E>(mut self, edge: E) -> Self
+    where
+        E: AsRef<[Span<'static>]> + IntoIterator<Item = Span<'static>>,
+    {
+        let wide = edge.as_ref().iter().map(Span::width).sum::<usize>();
         let by = u16::try_from(wide).unwrap_or(u16::MAX);
         self.line.spans.splice(0..0, edge);
         for (from, _, _) in &mut self.fills {

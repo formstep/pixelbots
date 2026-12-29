@@ -7,7 +7,6 @@
 use super::{Agent, Gate, Settle};
 use crate::asks;
 use crate::host::post_approval_notice;
-use crate::tools::Outcome;
 use crate::tools::questions::you::{self, AskYouArgs};
 use forge_core::approval::{ApprovalStatus, Ask, Notice, QuestionAsk};
 use forge_core::run::{RunStatus, WaitReason};
@@ -32,8 +31,8 @@ impl Agent {
         if asked.status == ApprovalStatus::Pending {
             return Ok(Gate::Wait);
         }
-        Ok(Gate::now(match you::told(&asked) {
-            Some(answer) => Settle::Done(Box::new(Outcome::done(answer, None))),
+        Ok(Gate::now(match you::told(&asked, &self.secrets().await) {
+            Some(answer) => Settle::Done(Box::new(answer)),
             None => refused(NO_ANSWER.into()),
         }))
     }

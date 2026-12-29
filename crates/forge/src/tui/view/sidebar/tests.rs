@@ -142,12 +142,15 @@ fn a_group_without_places_has_no_heading() {
     );
 }
 
-/// Without color the lit place is reversed only while the keys are there.
+/// Without color the place you're in is reversed only while the keys are
+/// among the places.
 #[test]
 fn without_color_the_lit_place_says_whether_the_keys_are_there() {
     use ratatui::style::Modifier;
     let mut app = sketched();
-    app.settings.colors = false;
+    let (width, height) = (120, 24);
+    app.update(Msg::Resized { width, height });
+    app.put_keys(Focus::Navigating);
     let reversed = |app: &App| {
         let drawn = drawn(app, &Theme::plain(), 18);
         assert_eq!(drawn[(1, 3)].symbol(), "›");

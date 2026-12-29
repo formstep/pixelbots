@@ -2,10 +2,11 @@
 //! field or a list for each thing it takes, and the line that says what
 //! it's about to do, which is always in view.
 
+use super::super::Theme;
+use super::super::cursor::{Cursor, MARK};
 use super::super::field::{self, At, Keys};
 use super::super::rows::Row;
 use super::super::text::{tail_cut, wrap};
-use super::super::{PICKED, Theme};
 use super::{Boxed, PAD};
 use crate::tui::app::App;
 use crate::tui::commands::Takes;
@@ -275,11 +276,7 @@ impl Page<'_> {
         let cut = (!cut.is_empty()).then(|| cut.join(" "));
         let shown = rows.into_iter().enumerate().skip(top).take(lines);
         let shown = shown.map(|(row, written)| {
-            let mark = if here && row == cursor.row {
-                PICKED
-            } else {
-                ""
-            };
+            let mark = if here && row == cursor.row { MARK } else { "" };
             let mark = format!("{mark:<width$}", width = usize::from(PAD));
             let set_in = [Span::styled(mark, self.t.accent)];
             written.after(set_in).on(Target::Form(Line::Field(at)))
@@ -400,8 +397,7 @@ impl Page<'_> {
         }
         let across = u16::try_from(self.width).unwrap_or(u16::MAX);
         let across = across.saturating_add(PAD * 2);
-        row.marked(PICKED, self.t.accent)
-            .fill(0, across, self.t.picked)
+        Cursor::Lit.row(self.t, row, across)
     }
 }
 

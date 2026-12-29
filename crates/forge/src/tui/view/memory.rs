@@ -4,12 +4,15 @@
 //! Memory screen's details (spec §17.1); its text and `!` always do.
 
 use super::avatar::Look;
+use super::cursor::Cursor;
 use super::panes::{Listing, Shown};
 use super::rows::{Row, paint, paint_targets};
 use super::text::{tail_cut, wrap, wrap_under};
-use super::{MARGIN, PICKED, Theme, airy, avatar, inside};
+use super::words::Words;
+use super::{MARGIN, Theme, airy, avatar, inside};
 use crate::tui::app::App;
 use crate::tui::details::Level;
+use crate::tui::markup::brief;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -56,20 +59,35 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let all = &list.memories;
     let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
     let lines = all.iter();
-    let lines = lines.map(|m| line(t, m, m.id == selected.id, page.width, level));
+    let lines = lines.map(|m| {
+        let picked = m.id == selected.id;
+        let row = line(t, m, picked, page.width, level);
+        if picked {
+            Cursor::on_page(app).row(t, row, page.width)
+        } else {
+            row
+        }
+    });
     let listing = Listing {
         rows: lines.collect(),
         picked: at..at + 1,
         lines: (0..all.len()).map(|at| at..at + 1).collect(),
         ..Listing::unpicked(Vec::new())
     };
-    // The page always has a row for the picked line.
-    let mut full = detail(t, selected, width, level, &listing.shown(1));
+    // Two rows stand over the list. Keep its picked line and the blank
+    // before the detail; the body must leave room for the taint explanation.
+    let height = usize::from(page.height).saturating_sub(rows.len() + 2);
+    let mut full = detail(
+        t,
+        selected,
+        width,
+        level,
+        &listing.shown(1),
+        height.saturating_sub(2),
+    );
     if !full.is_empty() {
         full.insert(0, Row::blank());
     }
-    // Two rows are still to come over the list.
-    let height = usize::from(page.height).saturating_sub(rows.len() + 2);
     let shown = height.saturating_sub(full.len()).max(1).min(all.len());
     // How many there are, the list says, unless too few of its rows show to
     // count the others.
@@ -126,9 +144,9 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> R
     let source = tail_cut(&source(m, level), width / 3);
     let flag = if m.tainted { "! " } else { "" };
     let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
-    let text = tail_cut(&first_line(m), room);
+    let text = tail_cut(&preview(m), room);
     let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&source));
-    let row = Row::new(
+    Row::new(
         MARGIN,
         vec![
             Span::styled(flag, t.accent),
@@ -137,16 +155,11 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> R
             Span::styled(source, t.muted),
         ],
     )
-    .on(Listed::Memory(m.id));
-    if picked {
-        row.marked(PICKED, t.accent).fill(0, across, t.picked)
-    } else {
-        row
-    }
+    .on(Listed::Memory(m.id))
 }
 
-fn first_line(m: &MemoryInfo) -> String {
-    clean(m.text.lines().next().unwrap_or_default())
+fn preview(m: &MemoryInfo) -> String {
+    brief(&clean(&m.text))
 }
 
 /// Where a memory came from, in a few words.
@@ -170,33 +183,52 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
 /// What the selected memory's line hasn't `shown` whole: its text, where it
 /// came from, and what its `!` means; with details, its id, its tags and when
 /// it was last used too.
-fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) -> Vec<Row> {
+fn detail(
+    t: &Theme,
+    m: &MemoryInfo,
+    width: usize,
+    level: Level,
+    shown: &Shown,
+    room: usize,
+) -> Vec<Row> {
+    let warning: Vec<_> = if m.tainted {
+        wrap(
+            "! Saved after its run read untrusted content; a run given it counts as having \
+             read it too.",
+            width,
+        )
+        .into_iter()
+        .map(|line| Row::text(MARGIN, line, t.accent))
+        .collect()
+    } else {
+        Vec::new()
+    };
+    let limit = TEXT_ROWS.min(room.saturating_sub(warning.len()));
     let mut rows: Vec<Row> = Vec::new();
-    let mut text = Vec::new();
-    if m.text.lines().count() > 1 || !shown.says(&first_line(m)) {
-        for line in m.text.lines() {
-            text.extend(wrap(&clean(line), width));
+    let text = clean(&m.text);
+    let preview = preview(m);
+    if text != preview || !shown.says(&preview) {
+        let words = Words {
+            text: &text,
+            links: Vec::new(),
+            you: Vec::new(),
+            t,
+            width,
+        };
+        let mut text = words.page();
+        if text.len() > limit {
+            text.truncate(limit);
+            if let Some(last) = text.last_mut() {
+                ellipsis(last, width, t);
+            }
         }
-    }
-    if text.len() > TEXT_ROWS {
-        text.truncate(TEXT_ROWS);
-        if let Some(last) = text.last_mut() {
-            *last = format!("{}…", tail_cut(last, width.saturating_sub(1)));
-        }
-    }
-    rows.extend(text.into_iter().map(|l| Row::text(MARGIN, l, t.text)));
-    // Before what's only good to know: a small window cuts from the end.
-    if m.tainted {
         rows.extend(
-            wrap(
-                "! Saved after its run read untrusted content; a run given it counts as having \
-                 read it too.",
-                width,
-            )
-            .into_iter()
-            .map(|l| Row::text(MARGIN, l, t.accent)),
+            text.into_iter()
+                .map(|row| row.after([Span::raw(" ".repeat(usize::from(MARGIN)))])),
         );
     }
+    // Before what's only good to know: a small window cuts from the end.
+    rows.extend(warning);
     let details = level == Level::Details;
     let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
     about.extend(Some(source(m, level)).filter(|source| !shown.says(source)));
@@ -214,6 +246,29 @@ fn detail(t: &Theme, m: &MemoryInfo, width: usize, level: Level, shown: &Shown) 
     rows
 }
 
+/// End a cut detail with an ellipsis, keeping the retained words' styles.
+fn ellipsis(row: &mut Row, width: usize, t: &Theme) {
+    let mut room = width.saturating_sub(1);
+    let spans = std::mem::take(&mut row.line.spans);
+    for mut span in spans {
+        let mut kept = String::new();
+        for (piece, wide) in forge::columns::drawn(&span.content) {
+            if wide > room {
+                break;
+            }
+            kept.push_str(piece);
+            room -= wide;
+        }
+        let cut = kept.len() < span.content.len();
+        span.content = kept.into();
+        row.line.spans.push(span);
+        if cut || room == 0 {
+            break;
+        }
+    }
+    row.line.push_span(Span::styled("…", t.muted));
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{buffer, screen};
@@ -222,6 +277,80 @@ mod tests {
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::memory::tests::{listed, memory};
     use ratatui::crossterm::event::KeyCode;
+
+    #[test]
+    fn a_memorys_line_has_words_and_its_detail_reads_the_marks() {
+        let text = "**Seed** [the database](https://example.com).\n\n- [x] checked\n\n```sh\ncargo test\n```\n~~do not ship~~";
+        let m = memory(1, text);
+        assert_eq!(preview(&m), "Seed the database. checked ~~do not ship~~");
+        let t = Theme::color();
+        let rows = detail(&t, &m, 60, Level::Overview, &Shown::default(), usize::MAX);
+        let said = rows
+            .iter()
+            .map(|row| row.line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            said.contains("• [x] checked") && said.contains("cargo test"),
+            "{said}"
+        );
+        assert!(!said.contains("**") && !said.contains("```"), "{said}");
+        let seed = rows
+            .iter()
+            .flat_map(|row| &row.line.spans)
+            .find(|s| s.content == "Seed")
+            .unwrap();
+        assert_eq!(seed.style, t.strong);
+        assert_eq!(m.text, text, "the memory that bots receive is unchanged");
+        let long = memory(1, &format!("**{}end**", "long words ".repeat(300)));
+        let rows = detail(
+            &t,
+            &long,
+            20,
+            Level::Overview,
+            &Shown::default(),
+            usize::MAX,
+        );
+        let words = &rows[..TEXT_ROWS];
+        assert!(words.last().unwrap().line.to_string().ends_with('…'));
+        assert!(
+            words
+                .iter()
+                .all(|row| row.line.width() <= 20 + usize::from(MARGIN))
+        );
+        assert!(
+            words[TEXT_ROWS - 1]
+                .line
+                .spans
+                .iter()
+                .any(|s| s.style == t.strong)
+        );
+    }
+
+    #[test]
+    fn a_whole_preview_omits_only_an_unchanged_single_line_memory() {
+        for (source, repeated) in [
+            ("Seed the database.", false),
+            ("https://example.com", false),
+            ("[guide](https://example.com)", true),
+            ("**Seed** the database.", true),
+        ] {
+            let m = memory(1, source);
+            let t = Theme::color();
+            let listing = Listing {
+                picked: 0..1,
+                ..Listing::unpicked(vec![line(&t, &m, true, 100, Level::Overview)])
+            };
+            let rows = detail(&t, &m, 90, Level::Overview, &listing.shown(1), usize::MAX);
+            assert_eq!(!rows.is_empty(), repeated, "{source}");
+            if source.starts_with("[guide]") {
+                assert!(
+                    rows.iter()
+                        .any(|r| r.line.to_string().contains("guide (https://example.com)"))
+                );
+            }
+        }
+    }
 
     /// What a memory's `!` means stays in a small window, whatever else there
     /// is to say of it.
@@ -240,6 +369,43 @@ mod tests {
             let shot = screen(&app, width, height);
             let said = "! Saved after its run read untrusted content";
             assert!(shot.contains(said), "{width}×{height}: {shot}");
+        }
+    }
+
+    #[test]
+    fn expanded_markdown_cannot_push_the_taint_explanation_offscreen() {
+        for t in [Theme::color(), Theme::plain()] {
+            for details in [Level::Overview, Level::Details] {
+                let mut app = with_bots();
+                app.open_memory("developer");
+                app.details = details;
+                app.update(crate::tui::app::Msg::Resized {
+                    width: 60,
+                    height: 20,
+                });
+                let mut tainted = memory(2, "# One\n# Two\n# Three\n# Four\n# Five");
+                tainted.tainted = true;
+                app.update(listed(vec![tainted]));
+                let shown = buffer(&app, &t, 60, 20);
+                let shot = shown
+                    .content()
+                    .chunks(60)
+                    .map(|row| {
+                        row.iter()
+                            .map(ratatui::buffer::Cell::symbol)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                for said in [
+                    "! Saved after its run read untrusted content",
+                    "a run",
+                    "given it counts as having read it too.",
+                ] {
+                    assert!(shot.contains(said), "{details:?}: {shot}");
+                }
+                assert!(shot.contains('…'), "the body is visibly truncated: {shot}");
+            }
         }
     }
 
@@ -272,13 +438,13 @@ mod tests {
         }
         let shot = screen(&app, 100, 24);
         for said in [
-            "developer   work  memory",
+            "developer    work  › memory",
             "newest first",
             "› ",
             "Seed the test database first.",
             "The suite assumes it.",
             "! Port 8080 is the staging proxy.",
-            "↑/↓ memories",
+            "↑/↓ memory",
         ] {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
@@ -328,7 +494,7 @@ mod tests {
         let t = Theme::color();
         let shown = buffer(&app, &t, 100, 24);
         let row = |y: u16| (0..100).map(move |x| (x, y));
-        let picked = (0..24).find(|y| row(*y).any(|at| shown[at].symbol() == "›"));
+        let picked = (0..24).find(|y| Some(shown[(0, *y)].bg) == t.picked.bg);
         let picked = picked.expect("a picked memory");
         let lit: Vec<u16> = row(picked)
             .filter(|at| Some(shown[*at].bg) == t.picked.bg)
@@ -338,7 +504,7 @@ mod tests {
         assert_eq!(shown[(1, picked)].symbol(), "›");
         assert_eq!(shown[(3, picked)].symbol(), "S", "on the text's edge");
 
-        click_on(&mut app, "work  memory");
+        click_on(&mut app, "work  › memory");
         assert_eq!(app.screen, Screen::Work);
     }
 

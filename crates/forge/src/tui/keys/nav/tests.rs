@@ -9,7 +9,7 @@ use forge_proto::RunStatus;
 
 /// `shop` and `checkout` and two bots, on `shop`'s board in a terminal
 /// `width` wide, the keys out of the page.
-fn on_shop(width: u16) -> App {
+pub(super) fn on_shop(width: u16) -> App {
     let mut app = with_bots();
     app.board.visit();
     app.update(listed(vec![project("checkout", &[]), shop(&[])]));
@@ -379,7 +379,8 @@ fn page_keys_read_the_document_on_its_screen_and_the_chat_in_it() {
     app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
     app.update(Msg::Knowledge(KnowledgeMsg::Shown {
         id: 1,
-        text: Ok("a line\n".repeat(60)),
+        // Explicit hard breaks keep the paging fixture sixty rows long.
+        text: Ok("a line  \n".repeat(60)),
     }));
     press(&mut app, KeyCode::PageDown);
     let on = app.knowledge.scroll;

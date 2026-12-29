@@ -3,13 +3,14 @@
 //! written after its run read untrusted content has `!` before its name
 //! wherever that stands, which is never cut off, and its text says why.
 
+use super::super::cursor::Cursor;
 use super::super::knowledge::text_rows;
 use super::super::links::{linked_in, note_links};
 use super::super::panes::{Listing, Panes, Shown};
 use super::super::reading::{Reading, Whole};
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{tail_cut, whole_parts, wrap, wrap_under};
-use super::super::{MARGIN, Theme, inside, lit};
+use super::super::{MARGIN, Theme, inside};
 use super::Spans;
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
@@ -84,8 +85,8 @@ fn listing(app: &App, t: &Theme, width: u16) -> Listing {
         let on = Listed::ProjectFile(file.number);
         if is_lit == Some(file.number) {
             picked = at..at + 1;
-            let row = vec![line(app, file, t.strong, t, width).on(on)];
-            rows.extend(lit(app, t, row, width));
+            let row = line(app, file, t.strong, t, width).on(on);
+            rows.push(Cursor::on_page(app).row(t, row, width));
         } else {
             rows.push(line(app, file, t.text, t, width).on(on));
         }

@@ -16,8 +16,8 @@ answer it, or what an answer does.
   asks you in Waiting and the run waits, `waiting_gate`. Nothing else in the file: the ask says
   the workflow, the run, the step, the card it works on and the commit its branch is at, in
   Forge's words; no step's output, which a bot wrote, is put in it.
-- **Only your answer passes it.** `once` passes the step and the run goes on; `deny` fails it,
-  and the run pauses for you (it has one attempt). Resuming the run asks again; nothing passes
+- **Only your answer passes it.** `once` passes the step and the run goes on; `deny` stops it,
+  which is no failure, and the run pauses for you. Resuming the run asks again; nothing passes
   a gate by itself. A run that waits at a gate can't be paused or resumed, only cancelled,
   which closes the ask; an answer to an ask whose run is over, or whose step isn't the one
   waiting, is refused. `run`, `mac` and `team` answers are refused: a gate is one OK, kept by

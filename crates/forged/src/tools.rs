@@ -9,6 +9,7 @@
 pub mod answering;
 pub mod board;
 pub mod briefs;
+pub mod card_comments;
 pub mod command;
 pub(crate) mod files;
 pub mod knowledge;
@@ -55,6 +56,7 @@ pub enum Tool {
     CreateCard,
     CreateReadyCard,
     CommentOnCard,
+    ReadCardComments,
     MoveCard,
     EditCard,
     ReadSkill,
@@ -90,6 +92,8 @@ pub enum Access {
     /// None: the project's own files (ADR 55), which every run reads and
     /// a run that does work writes.
     ProjectFiles,
+    /// None: only the run's trusted working card, checked on each read.
+    CurrentCard,
     /// None: a question to another bot, within depth (§5.5).
     Ask,
     /// None: a question to you, which only your answer settles (§5.5).
@@ -108,7 +112,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -119,6 +123,7 @@ impl Tool {
         Self::CreateCard,
         Self::CreateReadyCard,
         Self::CommentOnCard,
+        Self::ReadCardComments,
         Self::MoveCard,
         Self::EditCard,
         Self::ReadSkill,
@@ -140,7 +145,9 @@ impl Tool {
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
-        use Access::{Ask, Board, Command, Files, Lead, Own, ProjectFiles, Skills, You};
+        use Access::{
+            Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Skills, You,
+        };
         use Effect::{Changes, Reads};
         match self {
             Self::ReadFile => ("read_file", Files(FileOp::Read), Reads),
@@ -153,6 +160,7 @@ impl Tool {
             Self::CreateCard => ("create_card", Board(BoardAction::CreateCard), Changes),
             Self::CreateReadyCard => ("create_ready_card", Board(BoardAction::ReadyCard), Changes),
             Self::CommentOnCard => ("comment_on_card", Board(BoardAction::Comment), Changes),
+            Self::ReadCardComments => ("read_card_comments", CurrentCard, Reads),
             Self::MoveCard => ("move_card", Board(BoardAction::MoveCard), Changes),
             Self::EditCard => ("edit_card", Board(BoardAction::EditCard), Changes),
             Self::ReadSkill => ("read_skill", Skills, Reads),
@@ -226,6 +234,7 @@ impl Tool {
             Self::AskBot => questions::spec(),
             Self::AskYou => questions::you::spec(),
             Self::FactoryOverview => overview::spec(),
+            Self::ReadCardComments => card_comments::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
             Self::SearchFiles => files::search::spec(),
@@ -288,6 +297,7 @@ pub enum OwnCall {
     LeaveNote(LeaveNoteArgs),
     ProjectFile(ProjectFileCall),
     Overview(OverviewArgs),
+    CardComments(card_comments::ReadCardCommentsArgs),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -359,6 +369,7 @@ impl Call {
             Tool::AskBot => Self::Ask(args(name, arguments)?),
             Tool::AskYou => Self::AskYou(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
+            Tool::ReadCardComments => Self::Own(OwnCall::CardComments(args(name, arguments)?)),
         })
     }
 
@@ -400,6 +411,7 @@ impl Call {
                 ProjectFileCall::Remove(_) => Tool::RemoveKeptFile,
             },
             Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
+            Self::Own(OwnCall::CardComments(_)) => Tool::ReadCardComments,
             Self::Ask(_) => Tool::AskBot,
             Self::AskYou(_) => Tool::AskYou,
             Self::Mcp(_) => return None,
@@ -439,6 +451,9 @@ impl Call {
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Own(OwnCall::ProjectFile(f)) => Cow::Borrowed(f.target()),
+            Self::Own(OwnCall::CardComments(a)) => {
+                Cow::Owned(format!("#{} part {}", a.card, a.part))
+            }
             Self::Own(OwnCall::Overview(o)) => {
                 Cow::Borrowed(o.part.map_or("", crate::context::overview::Part::name))
             }
@@ -487,6 +502,8 @@ pub struct Outcome {
     pub ok: bool,
     /// What the model is told.
     pub text: String,
+    /// Whether the secrets are out of `text` yet.
+    pub cleared: Cleared,
     /// The file it read, wrote or deleted, to record.
     pub change: Option<FileChange>,
     /// Snapshots of what git commands lost, to record.
@@ -503,6 +520,17 @@ pub struct Outcome {
     pub taints: Vec<String>,
     /// A picture the model sees beside the text; never journaled.
     pub image: Option<forge_proto::ToolImage>,
+}
+
+/// When the secrets are taken out of an outcome's text (spec §16.2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Cleared {
+    /// As it's stored, all of it.
+    #[default]
+    WhenStored,
+    /// Out of all it read, before Forge's own label or fence was put around
+    /// that ([`Outcome::wrapped`]).
+    BeforeWrapped,
 }
 
 /// A write a call makes with its result (see [`Outcome::write`]).
@@ -531,6 +559,18 @@ impl Outcome {
             text: text.into(),
             change,
             ..Self::default()
+        }
+    }
+
+    /// What a call read, in Forge's own words that say whose it is and how
+    /// far to trust it. It's told as it is: a bot can write a `.env` file
+    /// whose values are those words, and clearing them would take the label
+    /// or the fence off. So whoever makes `text` has cleared each thing it
+    /// read of the secrets of at least the run's own folder.
+    pub fn wrapped(text: impl Into<String>) -> Self {
+        Self {
+            cleared: Cleared::BeforeWrapped,
+            ..Self::done(text, None)
         }
     }
 
@@ -609,6 +649,7 @@ mod tests {
                 Tool::ReadFile,
                 Tool::ListFiles,
                 Tool::SearchFiles,
+                Tool::ReadCardComments,
                 Tool::ReadSkill,
                 Tool::ListKeptFiles,
                 Tool::ReadKeptFile,

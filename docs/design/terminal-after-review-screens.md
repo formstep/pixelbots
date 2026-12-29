@@ -486,10 +486,10 @@ Decided by designer as card #179 was built:
 
 The list over the prompt and its rows stay as they are. Once the whole name is there, the footer says what `⏎` does, at 80 and at 60:
 ```
-   ↑/↓ select   tab fill in   ⏎ open the project   esc close    ● Forge is on
+   ↑/↓ pick   tab fill in   ⏎ open the project   esc close      ● Forge is on
 ```
 ```
-   ↑/↓ select   tab fill in   ⏎ open the project     ● on
+   ↑/↓ pick   tab fill in   ⏎ open the project       ● on
 ```
 
 At 164 it's the 80-column row, with Forge's state in full.

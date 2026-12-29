@@ -331,6 +331,7 @@ pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Effort;
     use crate::ids::Slug;
     use crate::permissions::{Mode, Verdict};
     use std::fs;
@@ -554,6 +555,30 @@ commands = [{ rule = "cargo test …", mode = "always" }]
             let forge = format!("{FORGE}\n[defaults]\nmodel = {good:?}\n");
             let dir = factory(&[("forge.toml", &forge)]);
             assert!(!messages(&dir).join("\n").contains("model"), "{good}");
+        }
+    }
+
+    #[test]
+    fn an_effort_is_one_of_claude_codes_levels() {
+        let defaults = |effort: &str| {
+            let forge = format!("{FORGE}\n[defaults]\neffort = {effort:?}\n");
+            factory(&[
+                ("forge.toml", &forge),
+                (
+                    "bots/lead/bot.toml",
+                    "[bot]\nid = \"lead\"\nname = \"Lead\"\n",
+                ),
+                ("bots/lead/system.md", "You lead."),
+            ])
+        };
+        for bad in ["", "Medium", "medium ", "highest", "--effort", "-p", "3"] {
+            let msgs = messages(&defaults(bad)).join("\n");
+            assert!(msgs.contains("unknown variant"), "{bad:?}: {msgs}");
+        }
+        for good in ["low", "medium", "high", "xhigh", "max"] {
+            let dir = defaults(good);
+            let effort = load_factory(dir.path()).unwrap().forge.defaults.effort;
+            assert_eq!(effort.map(Effort::as_str), Some(good));
         }
     }
 

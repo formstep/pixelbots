@@ -24,7 +24,6 @@ use forge_core::arrival::Missed;
 use forge_core::board::columns::Spot;
 use forge_core::board::{self, Column, Due, Priority, Who};
 use forge_core::standing::{CardNow, Coming, Standing};
-use forge_core::workflow::WorkflowStatus;
 use forge_core::{Slug, config::Factory};
 use forge_proto::{
     ALL, Actor, BoardColumn, BoardInfo, BoardParams, BoardSummary, CardColumn, CardCreateParams,
@@ -588,16 +587,12 @@ fn card_info(
             number: wire(w.number),
             workflow: w.workflow.clone(),
             status: super::workflows::status(w.status),
-            you_paused: you_paused(w),
+            you_paused: w.you_paused(),
             standing: super::standing(workflow_standing(w)),
         }),
     }
 }
 
-fn you_paused(w: &WorkflowRun) -> bool {
-    w.status == WorkflowStatus::Paused && w.error.as_deref() == Some(crate::workflows::YOU_PAUSED)
-}
-
 fn workflow_standing(w: &WorkflowRun) -> Standing {
-    Standing::of_workflow_run(w.status, you_paused(w))
+    Standing::of_workflow_run(w.status, w.you_paused())
 }

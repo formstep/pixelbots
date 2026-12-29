@@ -8,8 +8,18 @@ use std::fmt::Write as _;
 /// One of each thing a message marks up, and what only looks like it.
 const TEXTS: &[&str] = &[
     "",
+    "**✓ Done** **“Export”** _two words_ __two words__ __init__ 2 * 3 *.rs",
+    "\\*stars\\* \\# hash \\| pipe \\`ticks\\` \\! stays",
+    "https://x/a_(b). [ref]: https://x/y",
+    "![Export *button*](https://x/a.png)\n[^1]: a **note** `code`",
+    "[^a]: note <!--\n`@qa #62`\n-->\n> [^a]: <!-- *literal* --> **read**",
+    "A | B\n---|---\none<br>two | `three<br>four` \\<br>",
+    "> A | B\n> ---|---\n> one<br>two | **three**",
     "1. - ~~~swift\n\t  let x = 1\n   \tline\n~~~",
     "> - ~~~\n> **code**\n> ~~~",
+    "> > | A | B |\n> > |---|---|\n> > | `x` | **y** |",
+    "- [ ] check\n  ```sh\n  cargo test\n  ```\n**after**",
+    "- 1. ```\n     code\n     ```\nafter",
     "One line.\n\nAnother, with `code` and **bold**.\n",
     "# First\n## Second *one*\n### Third **b** c\n#61 #\n    # in",
     "---\n***\n___\n--\n    ---\n--- a",
@@ -125,6 +135,8 @@ fn pieces(pieces: &[Piece]) -> String {
             Voice::Mark => "mark",
             Voice::Address => "address",
             Voice::Blank => "blank",
+            Voice::Picture => "picture",
+            Voice::Break => "break",
         };
         let mut said = format!("{voice} {}..{}", at.start, at.end);
         for (is, mark) in [(bold, " bold"), (italic, " italic"), (struck, " struck")] {
@@ -139,12 +151,18 @@ fn pieces(pieces: &[Piece]) -> String {
 fn said(block: &Block) -> String {
     match block {
         Block::Line(line) => {
+            #[expect(
+                clippy::unneeded_field_pattern,
+                reason = "whether the app is told of a new field is decided here, not by `..`"
+            )]
             let Line {
                 quote,
                 indent,
                 hang,
                 pieces: words,
                 rule,
+                // The pinned fixture says nothing of it.
+                heading: _,
             } = line;
             let mut said = format!("line {indent} {hang}");
             if let Some(quote) = quote {
@@ -162,7 +180,20 @@ fn said(block: &Block) -> String {
             } else {
                 "open"
             };
-            format!("fence {:?} {closed}: {}", fence.language, code.join(", "))
+            let mut said = format!("fence {} {:?} {closed}", fence.indent, fence.language);
+            if let Some(quote) = &fence.quote {
+                write!(said, " quote {} {}", quote.indent, quote.levels).expect("a string");
+            }
+            if let Some(prefix) = &fence.prefix {
+                write!(
+                    said,
+                    " prefix {}: {}",
+                    prefix.indent,
+                    pieces(&prefix.pieces)
+                )
+                .expect("a string");
+            }
+            format!("{said}: {}", code.join(", "))
         }
         Block::Table(table) => {
             let columns = format!("{:?}", table.columns).to_lowercase();
@@ -172,13 +203,37 @@ fn said(block: &Block) -> String {
             };
             let rows: Vec<String> = table.rows.iter().map(row).collect();
             let head = row(&table.head);
-            format!(
-                "table {} {columns}: {head} / {}",
-                table.indent,
-                rows.join(" / ")
-            )
+            let mut said = format!("table {} {columns}", table.indent);
+            if let Some(quote) = &table.quote {
+                write!(said, " quote {} {}", quote.indent, quote.levels).expect("a string");
+            }
+            format!("{said}: {head} / {}", rows.join(" / "))
         }
     }
+}
+
+#[test]
+fn reviewed_block_boundaries_have_an_additive_phone_fixture() {
+    let texts = [
+        "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+        "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+        "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
+    ];
+    let cases: Vec<_> = texts.into_iter().map(|text| {
+        let blocks = |reply| read(text, reply).iter().map(said).collect::<Vec<_>>();
+        serde_json::json!({
+            "text": text,
+            "whole": blocks(Reply::Whole),
+            "writing": blocks(Reply::Writing),
+            "mentions": forge_text::mention_spans(text).into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
+            "cards": forge_text::card_spans(text).into_iter().map(|(_, number)| number).collect::<Vec<_>>(),
+        })
+    }).collect();
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/phone/markup-review.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.into());
 }
 
 #[test]

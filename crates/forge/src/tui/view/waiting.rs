@@ -12,7 +12,7 @@ mod quoted;
 use super::ask::WIDEST;
 use super::links::note_links;
 use super::rows::{Row, paint, paint_targets};
-use super::{MARGIN, Theme, airy};
+use super::{MARGIN, Theme, over_page};
 use crate::tui::app::App;
 use crate::tui::spots::{Listed, Pane};
 use crate::tui::waiting::Item;
@@ -75,7 +75,7 @@ pub(super) fn next_folded(app: &App, area: Rect, down: bool) -> Option<Item> {
 
 /// Where the items stand in the page's `area`.
 fn ground(app: &App, area: Rect) -> Rect {
-    let top = u16::from(airy(app, area));
+    let top = over_page(app, area);
     Rect {
         x: area.x + (MARGIN - PAD),
         y: area.y + top,

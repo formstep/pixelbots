@@ -201,7 +201,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ switch on   esc back"),
+                footer.starts_with("   ↑/↓ setting   ⏎ switch on   tab ask   esc back"),
                 "{footer}"
             );
         }
@@ -306,7 +306,7 @@ mod the_settings_screens_as_drawn {
             assert_holds(&drawn, LAST, "the page's end");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   tab ask   ⏎ change   esc back"),
+                footer.starts_with("   ↑/↓ setting   ⏎ change   tab ask   esc back"),
                 "{footer}"
             );
         }

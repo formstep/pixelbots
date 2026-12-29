@@ -19,9 +19,10 @@ use crate::tui::project::tests::{SMALL, SMALLEST};
 use crate::tui::projects::tests::{listed as projects, shop};
 use crate::tui::stands;
 use crate::tui::theme::Theme;
+use crate::tui::view::cursor::Cursor;
 use crate::tui::view::rows::{Row, paint};
 use crate::tui::view::tests::bot;
-use crate::tui::view::{MARGIN, avatar, draw, lit};
+use crate::tui::view::{MARGIN, avatar, draw};
 use forge::faces::Characters;
 use forge_proto::{BoardInfo, BotStatus, Face, LEAD_CHAT, ProjectInfo, RunStatus, WaitReason};
 use ratatui::Terminal;
@@ -238,7 +239,7 @@ fn every_face(app: &App, t: &Theme) -> Buffer {
     };
     let on_panel = rows(app).into_iter().map(|row| row.over(width, t.panel));
     let on_panel: Vec<Row> = on_panel.collect();
-    let all = [rows(app), on_panel, lit(app, t, rows(app), width)].concat();
+    let all = [rows(app), on_panel, Cursor::Lit.rows(t, rows(app), width)].concat();
     let height = u16::try_from(all.len()).expect("a few rows");
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a terminal");
     let paint_all = |frame: &mut ratatui::Frame<'_>| {

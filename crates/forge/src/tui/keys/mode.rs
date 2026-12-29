@@ -148,6 +148,8 @@ mod fit;
 mod held;
 #[cfg(test)]
 mod silent;
+#[cfg(test)]
+mod words;
 
 #[cfg(test)]
 pub(crate) mod tests;

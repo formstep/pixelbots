@@ -887,8 +887,59 @@ pub(super) const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN limit_reset_said INTEGER
         CHECK (limit_reset_said IN (0, 1));
     ",
+    // 52: optional lead reports (ADR 62). Pending batches survive a restart;
+    // consumed card rounds and report starts prevent repeated updates. What
+    // each card's work came to last is its first round's outcome, so that a
+    // card finished before this upgrade still has one to tell when done:
+    // its bot's run, or its workflow run, whichever began later. A workflow
+    // run that still goes, waits at a gate or is held up by you has none.
+    r"
+    CREATE TABLE report_batches (
+        id         INTEGER PRIMARY KEY,
+        place      TEXT NOT NULL,
+        opened_at  INTEGER NOT NULL,
+        ready_at   INTEGER NOT NULL,
+        run_id     TEXT UNIQUE,
+        started_at INTEGER,
+        closed_at  INTEGER
+    );
+    CREATE INDEX report_batches_pending ON report_batches(closed_at, ready_at);
+    CREATE TABLE report_cards (
+        card     INTEGER PRIMARY KEY REFERENCES cards(number),
+        round    INTEGER NOT NULL DEFAULT 0,
+        consumed INTEGER NOT NULL DEFAULT 0 CHECK (consumed IN (0, 1)),
+        outcome  TEXT
+    );
+    INSERT INTO report_cards (card, outcome)
+        SELECT card, 'run:' || id FROM runs
+            WHERE status IN ('completed', 'failed') AND card IN (SELECT number FROM cards)
+                AND number IN (SELECT MAX(number) FROM runs
+                    WHERE mode <> 'workflow_step' GROUP BY card)
+                AND NOT EXISTS (SELECT 1 FROM workflow_runs AS later
+                    WHERE later.card = runs.card AND later.started_at > runs.created_at);
+    INSERT INTO report_cards (card, outcome)
+        SELECT card, 'workflow:' || id FROM workflow_runs
+            WHERE (status IN ('completed', 'failed') OR (status = 'paused'
+                    AND error <> 'you paused it' AND error NOT LIKE 'you stopped %'))
+                AND card IN (SELECT number FROM cards)
+                AND number IN (SELECT MAX(number) FROM workflow_runs GROUP BY card)
+                AND NOT EXISTS (SELECT 1 FROM runs AS later
+                    WHERE later.card = workflow_runs.card AND later.mode <> 'workflow_step'
+                        AND later.created_at >= workflow_runs.started_at);
+    CREATE TABLE report_items (
+        key          TEXT PRIMARY KEY,
+        batch        INTEGER NOT NULL REFERENCES report_batches(id),
+        kind         TEXT NOT NULL CHECK (kind IN ('finished', 'failed', 'needs_you', 'project_done')),
+        source       TEXT NOT NULL,
+        card         INTEGER REFERENCES cards(number),
+        round        INTEGER,
+        include_card INTEGER NOT NULL CHECK (include_card IN (0, 1)),
+        created_at   INTEGER NOT NULL
+    );
+    CREATE INDEX report_items_batch ON report_items(batch);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 51;
+pub const SCHEMA_VERSION: u32 = 52;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

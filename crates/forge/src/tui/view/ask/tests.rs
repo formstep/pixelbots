@@ -709,7 +709,9 @@ fn the_picked_answer_is_marked_and_alone() {
     );
     let marked = |app: &App| -> Vec<String> {
         let text = screen(app, 100, 40);
-        let rows = text.lines().filter(|row| row.contains("› "));
+        // Under the header, whose view has the mark too.
+        let page = text.lines().skip(3);
+        let rows = page.filter(|row| row.contains("› "));
         rows.map(|row| {
             row.split("› ")
                 .nth(1)
