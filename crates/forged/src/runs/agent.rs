@@ -679,7 +679,12 @@ impl Agent {
             OwnCall::ProjectFile(call) => return self.project_file(call).await,
             OwnCall::Overview(args) => return self.overview(args).await,
             OwnCall::CardComments(args) => {
-                let secrets = self.secrets().await;
+                let secrets = redaction::for_factory_in(
+                    &self.daemon,
+                    &self.host,
+                    self.workspace.as_ref().map(Workspace::root),
+                )
+                .await;
                 let run = self.run.clone();
                 let read = self
                     .host

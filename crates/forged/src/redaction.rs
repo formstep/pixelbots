@@ -24,6 +24,12 @@ const MAX_DOTENV: u64 = 256 * 1024;
 /// but its commands can read your checkout's: those values too, also once
 /// that checkout is unlinked.
 pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
+    with_dotenv(daemon, workspace_roots(daemon, root)).await
+}
+
+/// The workspace and linked checkouts of the same repository, even once
+/// unlinked: a copy's commands can still read their ignored `.env` files.
+fn workspace_roots(daemon: &Daemon, root: Option<&Path>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = root.map(Path::to_path_buf).into_iter().collect();
     if let Some(repo) = root.and_then(walled::shared) {
         let hosts = daemon.hosts().into_iter();
@@ -32,14 +38,25 @@ pub async fn redactor(daemon: &Daemon, root: Option<&Path>) -> Redactor {
             |at: &PathBuf| root != Some(at.as_path()) && walled::shared(at).as_ref() == Some(&repo);
         roots.extend(folders.filter(shares));
     }
-    with_dotenv(daemon, roots).await
+    roots
 }
 
 /// A redactor for text about any project of the factory, such as a bot's
 /// memories: with the `.env` values of every folder linked to it here, now
 /// or before, since what bots wrote then stays.
 pub async fn for_factory(daemon: &Daemon, host: &FactoryHost) -> Redactor {
-    with_dotenv(daemon, host.local.once_worked_in()).await
+    for_factory_in(daemon, host, None).await
+}
+
+/// Factory-wide text read in a workspace, such as stored card comments.
+/// Keep both scopes before clipping or paging: a copy can have `.env`
+/// values of its own, beyond those of the factory's linked checkouts.
+pub async fn for_factory_in(daemon: &Daemon, host: &FactoryHost, root: Option<&Path>) -> Redactor {
+    let mut roots = workspace_roots(daemon, root);
+    roots.extend(host.local.once_worked_in());
+    roots.sort();
+    roots.dedup();
+    with_dotenv(daemon, roots).await
 }
 
 async fn with_dotenv(daemon: &Daemon, roots: Vec<PathBuf>) -> Redactor {
@@ -218,6 +235,32 @@ fn parse_dotenv(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn factory_text_in_a_workspace_keeps_both_sets_of_secrets() {
+        let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+        let linked = tempfile::tempdir().expect("linked checkout");
+        let workspace = tempfile::tempdir().expect("unlinked workspace");
+        host.local
+            .link(
+                forge_core::Slug::new("other").expect("folder name"),
+                linked.path().to_path_buf(),
+            )
+            .expect("linked");
+        forge_testkit::write(linked.path(), ".env", "TOKEN=dummy-linked-value\n");
+        forge_testkit::write(workspace.path(), ".env", "TOKEN=dummy-workspace-value\n");
+        let secrets = for_factory_in(&daemon, &host, Some(workspace.path())).await;
+        assert_eq!(
+            secrets.redact("before dummy-linked-value / dummy-workspace-value after"),
+            "before [redacted] / [redacted] after"
+        );
+        let factory = for_factory(&daemon, &host).await;
+        assert_eq!(
+            factory.redact("before dummy-linked-value / dummy-workspace-value after"),
+            "before [redacted] / dummy-workspace-value after",
+            "the workspace's value is not already in the factory scope"
+        );
+    }
 
     #[test]
     fn dotenv_values_are_read_as_written() {

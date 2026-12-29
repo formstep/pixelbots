@@ -84,7 +84,7 @@ pub async fn placed(
             Works::InCopy(copy) => Path::new(&copy.path),
             Works::InCheckout(_) => folder.path.as_path(),
         };
-        let secrets = crate::redaction::redactor(daemon, Some(root)).await;
+        let secrets = crate::redaction::for_factory_in(daemon, host, Some(root)).await;
         let placing = run.clone();
         let written = host.write(daemon.now_ms(), move |tx| match works {
             Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
