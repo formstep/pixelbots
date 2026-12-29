@@ -411,6 +411,23 @@ mod tests {
         }
     }
 
+    /// The list has the hello, but it's never answered as a read is.
+    #[test]
+    fn a_second_hello_is_checked_as_the_first() {
+        let mut a_bots = hello();
+        a_bots.params["session"] = json!("synthetic-token");
+        let mut old = hello();
+        old.params["phone"] = json!(phone::MIN_PHONE_VERSION - 1);
+        for (second, refusal) in [
+            (a_bots, code::FORBIDDEN),
+            (pairing_hello(), code::FORBIDDEN),
+            (old, code::VERSION_MISMATCH),
+        ] {
+            let error = reading().check(&second).unwrap_err();
+            assert_eq!(error.code, refusal, "{second:?}");
+        }
+    }
+
     #[test]
     fn every_method_outside_the_list_is_forbidden_after_hello() {
         let mut session = reading();

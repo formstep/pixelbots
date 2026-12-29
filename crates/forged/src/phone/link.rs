@@ -474,3 +474,6 @@ async fn send(outbox: &Outbox, what: Option<&Out>) -> Result<(), LinkError> {
         None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+mod tests;

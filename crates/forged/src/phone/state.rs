@@ -215,7 +215,8 @@ pub(super) enum Expected {
     Pairing,
 }
 
-/// What the link has to do now.
+/// What the link has to do now. Whatever is added here belongs in
+/// [`State::for_the_link`] too, or the link sleeps through it.
 pub(super) struct Look {
     /// The doors the relay is to have open.
     pub(super) doors: Vec<Id>,
@@ -473,7 +474,7 @@ impl State {
 
     /// What [`Self::look`] would find, to see whether it's something else
     /// than before. Answers and new phones only get more until a look takes
-    /// them, so their number says it.
+    /// them all, or [`Self::cut`] clears the answers, so their number says it.
     fn for_the_link(&self) -> impl PartialEq + use<> {
         (
             self.doors(),

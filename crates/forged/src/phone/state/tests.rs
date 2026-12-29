@@ -2,6 +2,9 @@
 
 use super::*;
 use crate::phone::tests::with_phones;
+use forge_phone::keys::MacKey;
+use forge_phone::relay::{Hex, PlaceKey};
+use serde_json::json;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
@@ -66,15 +69,178 @@ fn a_phone_thats_to_be_removed_isnt_let_in() {
     };
     let now = "2026-12-24T18:00:00Z".parse().unwrap();
     let mut state = state(home.path());
+    let door = state.paired.phones()[0].door;
     // It can't be removed while nothing can be written. It came in before,
     // so that alone wouldn't keep it out.
     may_write(0o500);
+    let opened_before = state.opened(1, door, now);
     let before = state.came_in(1, now);
     state.ended(Over::NotBack(1));
+    let opened_after = state.opened(2, door, now);
     let after = state.came_in(1, now);
     may_write(0o700);
+    assert!(matches!(opened_before, Some(Expected::Phone(1, _))));
     assert!(before, "it's let in as long as it's to stay");
+    assert_eq!(opened_after, None, "its door was opened");
     assert!(!after, "it was let in");
     assert!(!state.came_in(1, now));
     assert_eq!(Paired::open(home.path()).unwrap().phones(), []);
+}
+
+/// `seconds` after the pairings here begin.
+fn at(seconds: i64) -> Timestamp {
+    let start: Timestamp = "2026-12-24T18:00:00Z".parse().unwrap();
+    start + SignedDuration::from_secs(seconds)
+}
+
+fn relay() -> RelayAddress {
+    "relay.example".parse().unwrap()
+}
+
+type Begins = oneshot::Receiver<Result<Begun, WontStart>>;
+
+fn start(typed: Option<Pass>) -> (Start, Begins) {
+    let (done, begins) = oneshot::channel();
+    let relay = relay();
+    (Start { relay, typed, done }, begins)
+}
+
+fn not_begun(begins: Begins) -> String {
+    let said = begins.blocking_recv().expect("an answer");
+    said.err().expect("a refusal").to_string()
+}
+
+fn way() -> Way {
+    Way {
+        relay: relay(),
+        pass: Pass(Hex([0xa1; 32])),
+        keys: Keys {
+            mac: MacKey::generate().unwrap(),
+            place: PlaceKey::generate().unwrap(),
+        },
+    }
+}
+
+/// With a phone on channel 1 that asks since second 0, in this pairing.
+fn asking(home: &Path) -> (State, AttemptId) {
+    let mut state = state(home);
+    let (start, begins) = start(None);
+    state.begin(start, way(), at(0));
+    let begun = begins.blocking_recv().unwrap().expect("it's open");
+    let secret = begun.code.secret;
+    let who = state.opened(1, secret.door(), at(0));
+    assert_eq!(who, Some(Expected::Pairing));
+    let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+        "client": "forge-ios/test", "phone": 1,
+        "pair": { "secret": secret.to_hex().to_string(), "name": "iPhone 15" } } });
+    let key = MacKey::generate().unwrap().public_key();
+    state.line(1, &hello.to_string(), key, at(0));
+    assert!(matches!(state.asks(begun.id, at(0)), Ok(Ok(_))));
+    (state, begun.id)
+}
+
+/// The timer may be late, so each call looks at the time itself. This one
+/// was paired by the forged that runs.
+#[test]
+fn a_phone_that_comes_back_too_late_isnt_let_in() {
+    let paired = |home: &Path| {
+        let (mut state, id) = asking(home);
+        state.confirm(id, true, at(0)).unwrap();
+        state
+    };
+    let home = tempfile::tempdir().unwrap();
+    assert!(paired(home.path()).came_in(1, at(29)));
+
+    let home = tempfile::tempdir().unwrap();
+    assert!(!paired(home.path()).came_in(1, at(30)));
+    assert_eq!(Paired::open(home.path()).unwrap().phones(), []);
+
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path());
+    let door = state.paired.phones()[0].door;
+    assert_eq!(state.opened(2, door, at(30)), None);
+}
+
+/// And this one by a forged that stopped before it came back.
+#[test]
+fn a_phone_that_comes_back_too_late_after_a_restart_isnt_let_in() {
+    let restarted = |home: &Path| {
+        let (mut before, id) = asking(home);
+        before.confirm(id, true, at(0)).unwrap();
+        let mut state = state(home);
+        state.doors_are_open(at(60));
+        state
+    };
+    let home = tempfile::tempdir().unwrap();
+    assert!(restarted(home.path()).came_in(1, at(89)));
+
+    let home = tempfile::tempdir().unwrap();
+    assert!(!restarted(home.path()).came_in(1, at(90)));
+    assert_eq!(Paired::open(home.path()).unwrap().phones(), []);
+
+    let home = tempfile::tempdir().unwrap();
+    let mut state = restarted(home.path());
+    let door = state.paired.phones()[0].door;
+    assert_eq!(state.opened(1, door, at(90)), None);
+}
+
+#[test]
+fn digits_arent_shown_once_the_time_is_up() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut state, id) = asking(home.path());
+    assert!(matches!(state.asks(id, at(119)), Ok(Ok(_))));
+    assert!(!matches!(state.asks(id, at(120)), Ok(Ok(_))));
+}
+
+/// On the next connection channel 1 is another phone's, and a yes has the
+/// new phone's door in it.
+#[test]
+fn an_answer_goes_with_the_connection_it_was_for() {
+    for yes in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let (mut state, id) = asking(home.path());
+        state.confirm(id, yes, at(1)).unwrap();
+        state.cut();
+        assert_eq!(state.look(at(1)).answers.len(), 0, "{yes}");
+    }
+}
+
+/// Whoever wanted it left before there was a code: nobody would see who asks.
+#[test]
+fn a_pairing_nobody_waits_for_isnt_open() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = state(home.path());
+    let (start, begins) = start(None);
+    drop(begins);
+    state.begin(start, way(), at(0));
+    assert_eq!(state.look(at(0)).doors, []);
+}
+
+#[test]
+fn of_two_that_want_to_start_the_first_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = state(home.path());
+    let (first, begins) = start(None);
+    state.ask_for(first);
+    state.ask_for(start(None).0);
+    assert_eq!(not_begun(begins), "a pairing is still open; try again");
+    assert!(state.look(at(0)).starts, "the second still waits");
+}
+
+/// The pass may go between the question whether there's one and the start.
+#[test]
+fn without_a_pass_nothing_connects() {
+    let needs = "relay.example takes a Mac by its pass, and none is kept for it here";
+    let home = tempfile::tempdir().unwrap();
+    let mut fresh = state(home.path());
+    let (start, begins) = start(None);
+    fresh.ask_for(start);
+    assert!(fresh.next_start(at(0)).is_none());
+    assert_eq!(not_begun(begins), needs);
+
+    with_phones(home.path(), "relay.example", 1);
+    let mut paired = state(home.path());
+    pass::forget(&paired.store).unwrap();
+    let refused = paired.way().err().expect("no way there");
+    assert_eq!(refused.to_string(), needs);
 }
