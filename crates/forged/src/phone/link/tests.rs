@@ -15,6 +15,7 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 
 // ------------------------------------------------------- what's no relay
@@ -124,20 +125,11 @@ impl Near {
             keys,
         };
         let linked = MacLink::connect(&way.relay, END, &way.pass, &way.keys.place).await;
-        let (link, outbox) = linked.unwrap();
         let mac = way.keys.mac.public_key().hash();
-        let connection = Connection {
-            way,
-            link,
-            outbox,
-            served: BTreeMap::new(),
-            out: VecDeque::new(),
-            sending: None,
-            doors: None,
-            shared: Arc::new(Shared::new(state, Arc::new(Still))),
-            daemon: Daemon::start(config(home.path())).await.unwrap(),
-            within: Within::default(),
-        };
+        let shared = Arc::new(Shared::new(state, Arc::new(Still)));
+        let daemon = Daemon::start(config(home.path())).await.unwrap();
+        let within = Within::default();
+        let connection = Connection::new(way, linked.unwrap(), shared, daemon, within);
         Self {
             connection,
             phone: Channel::phone(mac, Arc::new(its_key)).unwrap(),
@@ -151,6 +143,18 @@ impl Near {
         while let Some(piece) = self.phone.to_send() {
             self.connection.piece(1, &piece).await;
         }
+    }
+
+    /// The phone says `line` once it's in.
+    async fn says(&mut self, line: &str) {
+        while !self.phone.is_open() {
+            self.phone_sends().await;
+            while let Some(Out::Piece(1, piece)) = self.connection.next_out() {
+                self.phone.received(&piece).unwrap();
+            }
+        }
+        self.phone.send_line(line).unwrap();
+        self.phone_sends().await;
     }
 
     /// The phone says `line` once it's in, and hears what it's answered.
@@ -200,6 +204,45 @@ async fn a_door_has_one_channel_the_newer() {
     near.connection.opened(2, DOOR).await;
     assert_eq!(near.channels(), [2]);
     assert_eq!(near.closes(), [1]);
+}
+
+/// Only a relay that breaks its own numbering does that. The pairing's answer
+/// has a door in it, and would go to whoever has the number now.
+#[tokio::test]
+async fn a_number_given_out_again_ends_the_channel_that_had_it() {
+    let mut near = Near::new().await;
+    let (done, begun) = oneshot::channel();
+    let start = Start {
+        relay: near.connection.way.relay.clone(),
+        typed: None,
+        done,
+    };
+    let way = near.connection.way.clone();
+    let shared = Arc::clone(&near.connection.shared);
+    let open = move |state: &mut State, now| state.begin(start, way, now);
+    shared.with(open).await;
+    let begun = begun.await.unwrap().expect("it's open");
+    let asks = async || {
+        shared
+            .with(move |state, now| state.asks(begun.id, now))
+            .await
+    };
+
+    let secret = begun.code.secret;
+    near.connection.opened(1, secret.door()).await;
+    let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": {
+        "client": "forge-ios/test", "phone": 1,
+        "pair": { "secret": secret.to_hex().to_string(), "name": "iPad" } } });
+    let key = Arc::new(MacKey::generate().unwrap());
+    let mac = near.connection.way.keys.mac.public_key().hash();
+    let paired = std::mem::replace(&mut near.phone, Channel::phone(mac, key).unwrap());
+    near.says(&hello.to_string()).await;
+    assert!(matches!(asks().await, Ok(Ok(_))), "it asks");
+
+    near.phone = paired;
+    near.connection.opened(1, DOOR).await;
+    assert!(asks().await.is_err(), "the pairing goes on");
+    assert_eq!(near.channels(), [1]);
 }
 
 /// The relay closes its socket too, but isn't relied on for it.

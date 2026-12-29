@@ -108,18 +108,9 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, within: Withi
         };
         tracing::info!(relay = %way.relay, "connected to the relay");
         let since = Instant::now();
-        let connection = Connection {
-            way: way.clone(),
-            link,
-            outbox,
-            served: BTreeMap::new(),
-            out: VecDeque::new(),
-            sending: None,
-            doors: None,
-            shared: Arc::clone(&shared),
-            daemon: Arc::clone(&daemon),
-            within,
-        };
+        let link = (link, outbox);
+        let (its, whose) = (Arc::clone(&shared), Arc::clone(&daemon));
+        let connection = Connection::new(way.clone(), link, its, whose, within);
         if let Some(start) = start {
             shared
                 .with(move |state, now| state.begin(start, way, now))
@@ -264,6 +255,29 @@ struct Connection {
 }
 
 impl Connection {
+    /// The `link` that was made by `way`, with nobody in yet.
+    fn new(
+        way: Way,
+        link: (MacLink, Outbox),
+        shared: Arc<Shared>,
+        daemon: Arc<Daemon>,
+        within: Within,
+    ) -> Self {
+        let (link, outbox) = link;
+        Self {
+            way,
+            link,
+            outbox,
+            served: BTreeMap::new(),
+            out: VecDeque::new(),
+            sending: None,
+            doors: None,
+            shared,
+            daemon,
+            within,
+        }
+    }
+
     async fn run(mut self) -> Ended {
         let mut looks = Instant::now();
         let mut is_wanted = true;
