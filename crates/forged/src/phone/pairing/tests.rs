@@ -35,6 +35,8 @@ struct Mac {
     dir: TempDir,
     paired: Paired,
     pairing: Pairing,
+    /// Of the pairing that was started last.
+    id: AttemptId,
     key: PublicKey,
 }
 
@@ -57,14 +59,26 @@ impl Mac {
             dir,
             paired,
             pairing: Pairing::default(),
+            id: AttemptId::generate().unwrap(),
             key: key(),
         }
     }
 
     fn start(&mut self, secret: [u8; 16], seconds: i64) -> Result<(), NotStarted> {
-        let secret = PairingSecret::new(secret);
+        self.start_at(&relay(), secret, seconds)
+    }
+
+    fn start_at(
+        &mut self,
+        relay: &RelayAddress,
+        secret: [u8; 16],
+        seconds: i64,
+    ) -> Result<(), NotStarted> {
+        let (id, secret) = (AttemptId::generate().unwrap(), PairingSecret::new(secret));
         self.pairing
-            .start(secret, self.key, &relay(), &self.paired, at(seconds))
+            .start(id, secret, self.key, relay, &self.paired, at(seconds))?;
+        self.id = id;
+        Ok(())
     }
 
     /// With a pairing open since 0.
@@ -81,8 +95,40 @@ impl Mac {
         assert_eq!(mac.opened(1, door(), 10), Some(Who::Pairing));
         let step = mac.line(1, &phone.hello(), &phone, 10);
         assert!(step.answer.is_none() && step.over.is_none(), "{step:?}");
-        assert!(mac.pairing.asks().is_some());
+        assert!(mac.asks().is_some());
         (mac, phone)
+    }
+
+    /// With a pairing that was started again at second 11 and whose phone
+    /// asks since second 12; and the id of the one before, whose phone asked
+    /// too.
+    fn asking_again() -> (Self, AttemptId) {
+        let (mut mac, _) = Self::asking(1);
+        let before = mac.id;
+        mac.pairing.stop(before).unwrap().unwrap();
+        mac.start([8; 16], 11).unwrap();
+        let phone = Phone::new();
+        let mut params = phone.params();
+        params["pair"]["secret"] = json!(Hex([8; 16]).to_string());
+        let door = PairingSecret::new([8; 16]).door();
+        mac.opened(2, door, 12).unwrap();
+        nothing(&mac.line(2, &said(params), &phone, 12));
+        assert!(mac.asks().is_some());
+        (mac, before)
+    }
+
+    /// Nobody was paired, and the phone that asks still does: your `y` to
+    /// its own pairing pairs it.
+    fn still_asks(mut self) {
+        assert_eq!(self.numbers(), [1]);
+        assert!(self.asks().is_some());
+        self.yes(13).answer.unwrap().said.unwrap();
+        assert_eq!(self.numbers(), [1, 2]);
+    }
+
+    /// The phone that asks in the pairing started last.
+    fn asks(&self) -> Option<&Asks> {
+        self.pairing.asks(self.id).ok().flatten()
     }
 
     /// With that phone paired at second 20, its answer on the way.
@@ -102,10 +148,21 @@ impl Mac {
         self.pairing.line(ch, line, phone.key, at(seconds))
     }
 
+    /// To the pairing started last. Nothing, if that one is over.
     fn yes(&mut self, seconds: i64) -> Step {
-        self.pairing.yes(NEW_DOOR, at(seconds), |new| {
+        self.yes_to(self.id, seconds).unwrap_or_default()
+    }
+
+    fn yes_to(&mut self, id: AttemptId, seconds: i64) -> Result<Step, NotOpen> {
+        self.pairing.yes(id, NEW_DOOR, at(seconds), |new| {
             self.paired.add(&relay(), new, at(seconds))
         })
+    }
+
+    /// As [`Self::yes`].
+    fn no(&mut self, seconds: i64) -> Step {
+        let said = self.pairing.no(self.id, at(seconds));
+        said.unwrap_or_default()
     }
 
     fn remove(&mut self, number: u32, seconds: i64) -> Step {
@@ -172,7 +229,7 @@ fn nothing(step: &Step) {
 #[test]
 fn a_phone_is_paired_after_your_yes_and_once_its_back() {
     let (mut mac, phone) = Mac::asking(1);
-    let asks = mac.pairing.asks().unwrap();
+    let asks = mac.asks().unwrap();
     assert_eq!(asks.name().as_str(), "iPhone 15");
     let secret = PairingSecret::new(SECRET);
     let both_show = digits(&mac.key, &phone.key, Some(&phone.answer_key), &secret);
@@ -219,7 +276,7 @@ fn a_phone_without_an_answer_key_is_paired_as_one() {
     nothing(&mac.line(1, &said(params), &phone, 1));
     let secret = PairingSecret::new(SECRET);
     let shown = digits(&mac.key, &phone.key, None, &secret);
-    assert_eq!(mac.pairing.asks().unwrap().digits(), shown);
+    assert_eq!(mac.asks().unwrap().digits(), shown);
     mac.yes(2).answer.unwrap().said.unwrap();
     assert_eq!(mac.paired.phones()[0].answer_key, None);
 }
@@ -230,9 +287,12 @@ fn a_second_pairing_waits_until_the_first_is_stopped() {
     for mut mac in [Mac::pairing(1), Mac::asking(1).0, paired] {
         let before = mac.doors();
         let refused = mac.start([8; 16], 21);
-        assert!(matches!(refused, Err(NotStarted::Open)));
+        let Err(NotStarted::Open(open)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(open, mac.id);
         assert_eq!(mac.doors(), before);
-        mac.pairing.stop().unwrap();
+        mac.pairing.stop(open).unwrap().unwrap();
         mac.start([8; 16], 21).unwrap();
         // The first one's code is worth nothing now.
         assert_eq!(mac.opened(3, door(), 22), None);
@@ -244,10 +304,88 @@ fn a_second_pairing_waits_until_the_first_is_stopped() {
 #[test]
 fn stopping_says_which_phone_didnt_come_back() {
     let (mut mac, number) = Mac::paired(1);
-    let over = mac.pairing.stop();
+    let over = mac.pairing.stop(mac.id).unwrap();
     assert!(matches!(over, Some(Over::NotBack(it)) if it == number));
-    assert!(mac.pairing.stop().is_none());
-    assert!(matches!(Mac::pairing(1).pairing.stop(), Some(Over::Ended)));
+    assert_eq!(mac.pairing.stop(mac.id).unwrap_err(), NotOpen);
+    let mut mac = Mac::pairing(1);
+    let over = mac.pairing.stop(mac.id).unwrap();
+    assert!(matches!(over, Some(Over::Ended)));
+}
+
+/// Terminal 1 shows the digits of a phone. Terminal 2 starts again, and
+/// another phone asks there: what's typed in terminal 1 isn't meant for it.
+#[test]
+fn a_yes_to_the_pairing_before_pairs_nobody() {
+    let (mut mac, before) = Mac::asking_again();
+    let refused = mac.yes_to(before, 13).unwrap_err();
+    assert_eq!(refused.to_string(), "this pairing is over");
+    mac.still_asks();
+}
+
+#[test]
+fn a_no_to_the_pairing_before_refuses_nobody() {
+    let (mut mac, before) = Mac::asking_again();
+    assert_eq!(mac.pairing.no(before, at(13)).unwrap_err(), NotOpen);
+    mac.still_asks();
+}
+
+/// Or terminal 1 would show the other phone's digits, for you to say yes to.
+#[test]
+fn waiting_on_the_pairing_before_shows_no_other_phone() {
+    let (mac, before) = Mac::asking_again();
+    assert_eq!(mac.pairing.asks(before).unwrap_err(), NotOpen);
+    mac.still_asks();
+}
+
+#[test]
+fn stopping_the_pairing_before_leaves_the_open_one() {
+    let (mut mac, before) = Mac::asking_again();
+    assert_eq!(mac.pairing.stop(before).unwrap_err(), NotOpen);
+    mac.still_asks();
+}
+
+#[test]
+fn the_id_of_a_pairing_that_ended_does_nothing() {
+    let time_up = || {
+        let mut mac = Mac::pairing(1);
+        assert!(mac.pairing.tick(at(120)).over.is_some());
+        mac
+    };
+    let left = || {
+        let (mut mac, _) = Mac::asking(1);
+        assert!(mac.pairing.closed(1).over.is_some());
+        mac
+    };
+    let refused = || {
+        let (mut mac, _) = Mac::asking(1);
+        refusal(mac.no(12));
+        nothing(&mac.pairing.closed(1));
+        mac
+    };
+    let done = || {
+        let (mut mac, number) = Mac::paired(0);
+        nothing(&mac.pairing.closed(1));
+        assert!(mac.pairing.came_in(number, at(21)).over.is_some());
+        mac
+    };
+    let ended: [fn() -> Mac; 4] = [time_up, left, refused, done];
+    for mac in ended {
+        let mut mac = mac();
+        assert_eq!(mac.pairing.asks(mac.id).unwrap_err(), NotOpen);
+        assert_eq!(mac.yes_to(mac.id, 22).unwrap_err(), NotOpen);
+        assert_eq!(mac.pairing.no(mac.id, at(22)).unwrap_err(), NotOpen);
+        assert_eq!(mac.pairing.stop(mac.id).unwrap_err(), NotOpen);
+        assert_eq!(mac.numbers(), [1]);
+    }
+}
+
+#[test]
+fn every_id_is_another() {
+    let ids: Vec<_> = std::iter::repeat_with(|| AttemptId::generate().unwrap().0)
+        .take(8)
+        .collect();
+    let different: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(different.len(), ids.len());
 }
 
 #[test]
@@ -268,31 +406,25 @@ fn a_ninth_phone_is_refused_before_a_code_is_made() {
 #[test]
 fn another_relay_is_refused_before_a_code_is_made() {
     let other = "other.example".parse().unwrap();
-    let secret = PairingSecret::new(SECRET);
     let mut mac = Mac::with_phones(1);
-    let refused = mac
-        .pairing
-        .start(secret, mac.key, &other, &mac.paired, at(0));
-    let refused = refused.unwrap_err();
+    let refused = mac.start_at(&other, SECRET, 0).unwrap_err();
     assert!(matches!(refused, NotStarted::NoRoom(Refused::OtherRelay)));
     let said = "the paired phones use another relay; remove them first";
     assert_eq!(refused.to_string(), said);
     assert_eq!(mac.doors(), [Hex([1; 16])]);
     assert_eq!(mac.opened(1, door(), 1), None);
     nothing(&mac.remove(1, 2));
-    let started = mac
-        .pairing
-        .start(secret, mac.key, &other, &mac.paired, at(3));
-    started.unwrap();
+    mac.start_at(&other, SECRET, 3).unwrap();
 }
 
 /// Its keys are another phone's, say: it's told, and nobody is paired.
 #[test]
 fn a_phone_that_cant_be_kept_isnt_paired() {
     let (mut mac, _) = Mac::asking(1);
-    let step = mac.pairing.yes(Hex([1; 16]), at(20), |new| {
+    let step = mac.pairing.yes(mac.id, Hex([1; 16]), at(20), |new| {
         mac.paired.add(&relay(), new, at(20))
     });
+    let step = step.unwrap();
     assert!(matches!(step.over, Some(Over::NotKept(Refused::Used))));
     let (id, error) = refusal(step);
     assert_eq!((id, error.code), (Some(5), code::INTERNAL));
@@ -324,7 +456,7 @@ fn a_wrong_secret_ends_the_pairing() {
         // No second try: not on this channel, not on another.
         nothing(&mac.line(1, &phone.hello(), &phone, 1));
         assert_eq!(mac.opened(2, door(), 1), None);
-        assert!(mac.pairing.asks().is_none());
+        assert!(mac.asks().is_none());
         nothing(&mac.yes(1));
         assert_eq!(mac.numbers(), [1]);
     }
@@ -387,8 +519,8 @@ fn nobody_else_comes_in_once_a_hello_was_read() {
     let (mut mac, phone) = Mac::asking(1);
     assert_eq!(mac.opened(2, door(), 11), None);
     nothing(&mac.line(2, &phone.hello(), &phone, 11));
-    assert!(mac.pairing.asks().is_some(), "the first still asks");
-    refusal(mac.pairing.no(at(12)));
+    assert!(mac.asks().is_some(), "the first still asks");
+    refusal(mac.no(12));
     assert!(mac.doors().contains(&door()));
     assert_eq!(mac.opened(3, door(), 12), None);
 
@@ -406,9 +538,9 @@ fn before_a_hello_the_newer_channel_takes_the_door() {
     assert_eq!(mac.opened(2, door(), 2), Some(Who::Pairing));
     nothing(&mac.pairing.closed(1));
     nothing(&mac.line(1, &phone.hello(), &phone, 3));
-    assert!(mac.pairing.asks().is_none(), "the older says nothing");
+    assert!(mac.asks().is_none(), "the older says nothing");
     nothing(&mac.line(2, &phone.hello(), &phone, 3));
-    assert!(mac.pairing.asks().is_some());
+    assert!(mac.asks().is_some());
 }
 
 #[test]
@@ -440,7 +572,7 @@ fn a_new_connection_to_the_relay_opens_no_used_door() {
     assert_eq!(mac.opened(1, door(), 2), Some(Who::Pairing));
 
     let (mut refused, _) = Mac::asking(1);
-    refusal(refused.pairing.no(at(11)));
+    refusal(refused.no(11));
     let (accepted, _) = Mac::paired(1);
     for mut mac in [refused, accepted] {
         nothing(&mac.pairing.cut());
@@ -452,7 +584,7 @@ fn a_new_connection_to_the_relay_opens_no_used_door() {
 #[test]
 fn a_no_is_told_to_the_phone_before_its_door_closes() {
     let (mut mac, _) = Mac::asking(1);
-    let step = mac.pairing.no(at(20));
+    let step = mac.no(20);
     assert!(matches!(step.over, Some(Over::Ended)));
     let (id, error) = refusal(step);
     assert_eq!((id, error.code), (Some(5), code::FORBIDDEN));
@@ -476,7 +608,7 @@ fn a_refusals_door_stays_open_until_it_arrived_or_two_seconds() {
     };
     let no = || {
         let (mut mac, _) = Mac::asking(1);
-        refusal(mac.pairing.no(at(20)));
+        refusal(mac.no(20));
         (mac, 20)
     };
     let late = || {
@@ -585,17 +717,14 @@ fn only_that_phone_coming_in_is_its_coming_back() {
 
     let (mut mac, _) = Mac::asking(1);
     nothing(&mac.pairing.came_in(1, at(11)));
-    assert!(
-        mac.pairing.asks().is_some(),
-        "another phone's comes and goes"
-    );
+    assert!(mac.asks().is_some(), "another phone's comes and goes");
 }
 
 /// A `no` that comes after your `yes`: the phone may have its answer.
 #[test]
 fn a_no_doesnt_undo_a_yes() {
     let (mut mac, number) = Mac::paired(1);
-    nothing(&mac.pairing.no(at(21)));
+    nothing(&mac.pairing.no(mac.id, at(21)).unwrap());
     let over = mac.pairing.came_in(number, at(22)).over;
     assert!(matches!(over, Some(Over::Paired(it)) if it == number));
 }
@@ -662,19 +791,19 @@ fn nothing_happens_without_a_pairing() {
     let phone = Phone::new();
     assert_eq!(mac.opened(1, door(), 0), None);
     nothing(&mac.line(1, &phone.hello(), &phone, 0));
-    nothing(&mac.yes(0));
-    nothing(&mac.pairing.no(at(0)));
+    assert_eq!(mac.yes_to(mac.id, 0).unwrap_err(), NotOpen);
+    assert_eq!(mac.pairing.no(mac.id, at(0)).unwrap_err(), NotOpen);
     nothing(&mac.pairing.tick(at(0)));
     nothing(&mac.pairing.closed(1));
     nothing(&mac.pairing.cut());
-    assert!(mac.pairing.stop().is_none());
+    assert_eq!(mac.pairing.stop(mac.id).unwrap_err(), NotOpen);
     assert_eq!(mac.numbers(), [1]);
 }
 
 #[test]
 fn the_secret_the_digits_and_the_doors_are_in_no_log() {
     let (mac, _) = Mac::asking(1);
-    let digits = mac.pairing.asks().unwrap().digits().to_string();
+    let digits = mac.asks().unwrap().digits().to_string();
     let shown = format!("{:?}", mac.pairing);
     assert!(shown.contains("iPhone 15"), "{shown}");
     for hidden in [digits, Hex(SECRET).to_string(), door().to_string()] {

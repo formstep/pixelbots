@@ -67,13 +67,18 @@ pub struct PlaceKey(pub Hex<32>);
 impl PlaceKey {
     /// A new one, from the system's randomness.
     pub fn generate() -> Result<Self, KeyError> {
-        let mut key = [0; 32];
-        rand::fill(&mut key).map_err(|_unspecified| KeyError::NotMade)?;
-        Ok(Self(Hex(key)))
+        Hex::generate().map(Self)
     }
 }
 
 impl<const N: usize> Hex<N> {
+    /// New ones, from the system's randomness.
+    pub fn generate() -> Result<Self, KeyError> {
+        let mut bytes = [0; N];
+        rand::fill(&mut bytes).map_err(|_unspecified| KeyError::NotMade)?;
+        Ok(Self(bytes))
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         let digit = |c: u8| match c {
             b'0'..=b'9' => Some(c - b'0'),

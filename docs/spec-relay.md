@@ -1223,12 +1223,21 @@ says "no relay yet; name one with forge phone pair --relay <address>". The clien
 | Method | |
 |---|---|
 | `phone.status` | the relay and its state, the switch, the phones |
-| `phone.pair.start { relay?, pass? }` | opens a pairing; gives `{ code, expires_ms }`. Without a kept pass it says that one is needed, and the client asks for it without showing it |
-| `phone.pair.wait` | answers when a phone has shown the secret: `{ name, digits }`; or that the time is up |
-| `phone.pair.confirm { yes }` | your answer; gives `{ number }` |
-| `phone.pair.cancel` | ends the pairing |
+| `phone.pair.start { relay?, pass? }` | opens a pairing; gives `{ pairing, code, expires_ms }`. Without a kept pass it says that one is needed, and the client asks for it without showing it |
+| `phone.pair.wait { pairing }` | answers when a phone has shown the secret: `{ name, digits }`; or that the time is up |
+| `phone.pair.confirm { pairing, yes }` | your answer; gives `{ number }` |
+| `phone.pair.cancel { pairing }` | ends the pairing |
 | `phone.remove { number }` | |
 | `phone.set { relay?, pass?, signed_answers? }` | |
+
+**`pairing` is the pairing's id:** 16 random bytes as hex, new at each start, and made neither of
+the code nor of the digits. Without it your `y` would go to whichever phone asks at that moment. If
+one terminal shows a phone's digits and another starts again, a second phone may ask by then, and
+the `y` typed in the first terminal would pair it with nobody having compared its digits. The digits
+can't be the id, as there are only a million: keys can be tried until they match. With an id that
+isn't the open pairing's, `wait`, `confirm` and `cancel` change nothing and say only "this pairing
+is over". Starting again takes no id: it ends the one before
+([§4.5](#45-pairing-step-by-step)).
 
 They're refused on a phone's channel (not on its list) and on a bot's session, which may call only
 `tool.list` and `tool.call` (`server.rs`). A bot's command can't run `forge phone …` either: a line
@@ -1842,7 +1851,7 @@ and none is ever removed or weakened.
 | The gateway | every row of [§9.2](#92-the-gateway); a `kind` of its own words; a body over the size |
 | `forge-phone`, TLS | a Mac with another key; a phone with another key; a phone with no key; TLS 1.2; a certificate in place of a raw key; another ALPN; a resumed session; a relay's certificate that nobody signed, or for another name; a line over 6 MiB; a line while 16 MiB wait to be sent; a line before the handshake; a stream cut without `close_notify` |
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
-| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again); a ninth phone |
+| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again); a ninth phone |
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)) |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |

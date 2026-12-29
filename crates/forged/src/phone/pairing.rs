@@ -12,7 +12,7 @@
 
 use super::calls::{Call, Door, Hello, Session};
 use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
-use forge_phone::keys::PublicKey;
+use forge_phone::keys::{KeyError, PublicKey};
 use forge_phone::pairing::{PairingSecret, digits};
 use forge_phone::relay::{Hex, Id, RelayAddress};
 use forge_proto::{Incoming, Request, RpcError, code, decode, phone as wire};
@@ -46,11 +46,32 @@ impl Wait {
     }
 }
 
+/// Which pairing somebody on this Mac means. Whoever started one has its
+/// id, so a `y` typed under one phone's digits never pairs the phone of a
+/// later pairing. It's random: the digits are few enough to be tried for,
+/// and the code may have been seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct AttemptId(Id);
+
+impl AttemptId {
+    pub(super) fn generate() -> Result<Self, KeyError> {
+        Id::generate().map(Self)
+    }
+}
+
+/// The pairing that was named isn't the open one: it ended, or never was.
+/// Whether another is open isn't said.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("this pairing is over")]
+pub(super) struct NotOpen;
+
 /// Why no pairing was started.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum NotStarted {
+    /// The one to [`Pairing::stop`] first. Its id is for forged alone, not
+    /// for whoever wanted to start.
     #[error("a pairing is still open")]
-    Open,
+    Open(AttemptId),
     #[error(transparent)]
     NoRoom(#[from] Refused),
 }
@@ -163,6 +184,7 @@ enum Stage {
 
 #[derive(Debug)]
 struct Attempt {
+    id: AttemptId,
     secret: PairingSecret,
     /// The Mac's key, which the digits are made of.
     mac: PublicKey,
@@ -244,22 +266,24 @@ pub(super) struct Pairing {
 }
 
 impl Pairing {
-    /// Open a pairing through `relay` with a new `secret`; `mac` is the
-    /// Mac's key. To start again, [`Self::stop`] the one before first, and
-    /// do what that says before asking for the keys.
+    /// Open a pairing through `relay` with a new `id` and a new `secret`;
+    /// `mac` is the Mac's key. To start again, [`Self::stop`] the one before
+    /// first, and do what that says before asking for the keys.
     pub(super) fn start(
         &mut self,
+        id: AttemptId,
         secret: PairingSecret,
         mac: PublicKey,
         relay: &RelayAddress,
         paired: &Paired,
         now: Timestamp,
     ) -> Result<(), NotStarted> {
-        if self.attempt.is_some() {
-            return Err(NotStarted::Open);
+        if let Some(open) = &self.attempt {
+            return Err(NotStarted::Open(open.id));
         }
         paired.room(relay)?;
         self.attempt = Some(Attempt {
+            id,
             secret,
             mac,
             good: Wait {
@@ -271,13 +295,21 @@ impl Pairing {
         Ok(())
     }
 
-    /// End the pairing at once, for a new one. A phone that waits gets no
-    /// answer: its door goes.
-    pub(super) fn stop(&mut self) -> Option<Over> {
-        match self.attempt.take()?.stage {
+    /// End the pairing `id` at once, for a new one. A phone that waits gets
+    /// no answer: its door goes. When you end it yourself, that's
+    /// [`Self::no`].
+    pub(super) fn stop(&mut self, id: AttemptId) -> Result<Option<Over>, NotOpen> {
+        let its = self.attempt.take_if(|attempt| attempt.id == id);
+        Ok(match its.ok_or(NotOpen)?.stage {
             Stage::Waiting(_) | Stage::Asking { .. } => Some(Over::Ended),
             Stage::Answered { back, .. } => back.map(|(number, _)| Over::NotBack(number)),
-        }
+        })
+    }
+
+    /// The open pairing, if it's the one that was named.
+    fn named(&self, id: AttemptId) -> Result<&Attempt, NotOpen> {
+        let open = self.attempt.as_ref();
+        open.filter(|attempt| attempt.id == id).ok_or(NotOpen)
     }
 
     /// The doors that are open now, for the relay: the paired phones' and,
@@ -308,12 +340,13 @@ impl Pairing {
         waits.into_iter().flatten().map(Wait::until).min()
     }
 
-    /// The phone that asks to be paired, for your screen.
-    pub(super) fn asks(&self) -> Option<&Asks> {
-        match &self.attempt.as_ref()?.stage {
+    /// The phone that asks to be paired in the pairing `id`, for the screen
+    /// it was started on. `None`: none does now.
+    pub(super) fn asks(&self, id: AttemptId) -> Result<Option<&Asks>, NotOpen> {
+        Ok(match &self.named(id)?.stage {
             Stage::Asking { asks, .. } => Some(asks),
             Stage::Waiting(_) | Stage::Answered { .. } => None,
-        }
+        })
     }
 
     /// The relay says channel `ch` came in by `door`. `None`: answer it with
@@ -385,25 +418,25 @@ impl Pairing {
         }
     }
 
-    /// You said yes to the phone that asks. `keep` writes it down, with
-    /// `door` as its own, and gives its number; it's called only while that
-    /// phone still waits.
+    /// You said yes to the phone that asks in the pairing `id`. `keep`
+    /// writes it down, with `door` as its own, and gives its number; it's
+    /// called only while that phone still waits.
     pub(super) fn yes(
         &mut self,
+        id: AttemptId,
         door: Id,
         now: Timestamp,
         keep: impl FnOnce(NewPhone) -> Result<u32, Refused>,
-    ) -> Step {
-        let Some(attempt) = &mut self.attempt else {
-            return Step::default();
-        };
+    ) -> Result<Step, NotOpen> {
+        let its = self.attempt.as_mut().filter(|attempt| attempt.id == id);
+        let attempt = its.ok_or(NotOpen)?;
         if attempt.good.is_over(now) {
-            return self.tick(now);
+            return Ok(self.tick(now));
         }
         let Stage::Asking { ch, asks } = &attempt.stage else {
-            return Step::default();
+            return Ok(Step::default());
         };
-        let (ch, id) = (*ch, Some(asks.id));
+        let (ch, hello) = (*ch, Some(asks.id));
         let kept = keep(NewPhone {
             name: asks.name.clone(),
             key: asks.key,
@@ -421,16 +454,17 @@ impl Pairing {
                 (Err(said), Some(Over::NotKept(why)))
             }
         };
-        Step {
-            answer: Some(attempt.answer(ch, id, said, now)),
+        Ok(Step {
+            answer: Some(attempt.answer(ch, hello, said, now)),
             over,
-        }
+        })
     }
 
-    /// You said no, or ended the pairing before a phone asked. One that's
-    /// paired already stays: it's removed as any other is.
-    pub(super) fn no(&mut self, now: Timestamp) -> Step {
-        self.end("pairing was refused on the Mac", Over::Ended, now)
+    /// You said no in the pairing `id`, or ended it before a phone asked.
+    /// One that's paired already stays: it's removed as any other is.
+    pub(super) fn no(&mut self, id: AttemptId, now: Timestamp) -> Result<Step, NotOpen> {
+        self.named(id)?;
+        Ok(self.end("pairing was refused on the Mac", Over::Ended, now))
     }
 
     /// The time is `now`: end what waited long enough.
