@@ -216,7 +216,10 @@ pub fn list(conn: &Connection, project: &str, secrets: &Redactor) -> Result<Outc
         let none = format!("Project `{project}` has no files yet; `write_kept_file` makes one.");
         return Ok(Outcome::done(none, None));
     }
-    let mut text = format!("Project `{project}`'s files, the last written first:");
+    let mut text = format!(
+        "Project `{}`'s files, the last written first:",
+        secrets.redact(project)
+    );
     for file in &files {
         let newest = &file.newest;
         let _ = write!(
@@ -232,7 +235,7 @@ pub fn list(conn: &Connection, project: &str, secrets: &Redactor) -> Result<Outc
             let _ = write!(text, " {MARKED}");
         }
     }
-    let mut outcome = Outcome::done(text, None);
+    let mut outcome = Outcome::wrapped(text);
     if files.iter().any(|file| file.newest.tainted) {
         outcome.taints =
             vec!["names of project files, written after reading untrusted content".into()];
@@ -296,7 +299,7 @@ pub fn read(
     if version.tainted {
         let _ = write!(head, "\n{MARKED}");
     }
-    let mut outcome = Outcome::done(format!("{head}\nIts text:\n{shown}"), None);
+    let mut outcome = Outcome::wrapped(format!("{head}\nIts text:\n{shown}"));
     if version.tainted {
         outcome.taints = vec![taint(&file)];
     }

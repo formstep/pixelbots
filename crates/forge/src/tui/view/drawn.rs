@@ -59,6 +59,7 @@ mod after_review;
 mod arriving;
 mod asks;
 mod card;
+mod card_comments;
 mod done;
 mod faces;
 mod forms;

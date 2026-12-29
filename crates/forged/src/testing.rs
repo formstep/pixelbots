@@ -4,8 +4,11 @@
 use crate::daemon::{Daemon, DaemonConfig};
 use crate::host::FactoryHost;
 use forge_core::authz::Authorization;
+use forge_core::board::{Column, Priority, Who};
 use forge_core::run::{RunMode, WorkspaceKind};
+use forge_store::cards::{self, Card, NewCard};
 use forge_store::runs::{NewRun, StartedBy};
+use forge_store::{StoreError, Tx};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -42,6 +45,26 @@ pub async fn forged_with_factory() -> (tempfile::TempDir, Arc<Daemon>, Arc<Facto
         .await
         .expect("registered");
     (home, daemon, host)
+}
+
+/// A card of yours in Backlog, for nobody, and the config `snap` that
+/// [`new_run`]'s runs name.
+pub fn card(tx: &mut Tx<'_>) -> Result<Card, StoreError> {
+    forge_store::snapshots::put(tx, "snap", "{}")?;
+    let new = NewCard {
+        project: FACTORY,
+        column: Column::Backlog,
+        column_id: None,
+        title: "Work",
+        description: "",
+        priority: Priority::Normal,
+        labels: &[],
+        assignee: None,
+        due: None,
+        blocked_by: &[],
+        run: None,
+    };
+    cards::create(tx, &new, &Who::You)
 }
 
 /// A run of `bot` in `channel` with its config kept as `snap`, a small

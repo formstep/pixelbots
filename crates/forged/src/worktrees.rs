@@ -37,6 +37,20 @@ pub fn folder(daemon: &Daemon, host: &FactoryHost) -> PathBuf {
     daemon.factory_dir(&host.id).join("worktrees")
 }
 
+/// The worktrees that are in `folder` now, whoever each was made for, those
+/// being made or removed too. It blocks.
+pub fn all_in(folder: &Path) -> Vec<PathBuf> {
+    match std::fs::read_dir(folder) {
+        Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
+        // None was ever made.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => {
+            tracing::warn!(folder = %folder.display(), %error, "worktrees can't be listed");
+            Vec::new()
+        }
+    }
+}
+
 /// Where the worktree of the run `run_id` is, or will be.
 pub fn of_run(daemon: &Daemon, host: &FactoryHost, run_id: &str) -> PathBuf {
     folder(daemon, host).join(run_id)
