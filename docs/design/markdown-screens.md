@@ -57,6 +57,13 @@ One correction to the card: files a run made are drawn as Markdown today, logs i
 | `<br>` in a cell | shows | a new row in the cell |
 | Table without outer `\|` | as written | a table |
 
+Reader details agreed with designer for #166:
+- An opening star run before ASCII `/`, `\` or `.` stays literal, so globs still do; Unicode symbols and punctuation may open emphasis.
+- Underscores match on one line only when the enclosed words contain whitespace; single-word names stay literal.
+- Bare `http://` and `https://` addresses keep balanced brackets. Sentence punctuation and unmatched closing brackets remain visible, outside link styling. Code, tags, comments and explicit link addresses aren't bare links.
+- A complete picture reads its alternative words and shows its whole address; incomplete syntax stays literal. A footnote mutes only its `[^label]`, retaining the colon and reading the words after it. Its inline block ends at the source newline, not a wrapped screen row: same-line comments remain literal and visible, but an unclosed comment cannot consume code on the next line (drawing and routing alike).
+- Only unescaped ASCII `<br>` breaks a table cell, outside code, comments and other tags. `\<br>` is literal `<br>`. Outerless tables need a real pipe in both the header and separator; escaped pipes and pipes in code don't divide cells.
+
 **Stays as written:**
 - **Links by reference, `[a][b]`:** developer calls them the costliest and riskiest, and I found none in `forge/knowledge`. The address on their `[b]:` line does become a link.
 - **`&amp;`, tags and comments:** hiding them would hide text.

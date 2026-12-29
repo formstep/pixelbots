@@ -16,12 +16,11 @@ pub(super) enum Rows {
 }
 
 /// A table starting at `from`, with the same column and size rules as the
-/// drawing. `codes` finds inline code so a pipe inside it cannot split a cell.
+/// drawing. Inline code's pipes cannot split a cell.
 pub(super) fn read(
     text: &str,
     from: usize,
     mut contents: impl FnMut(&str) -> Option<&str>,
-    mut codes: impl FnMut(&str) -> Vec<Range<usize>>,
 ) -> Option<Table> {
     let mut next = from;
     let mut lines = text[from..].split('\n').map_while(|line| {
@@ -32,11 +31,8 @@ pub(super) fn read(
     });
     let head = lines.next()?;
     let dashes = lines.next()?;
-    if !is_row(&text[head.clone()]) || !is_row(&text[dashes.clone()]) {
-        return None;
-    }
-    let mut cells = split(text, &head, &mut codes);
-    let columns = split(text, &dashes, &mut codes);
+    let mut cells = split(text, &head)?;
+    let columns = split(text, &dashes)?;
     if cells.is_empty()
         || cells.len() != columns.len()
         || columns.iter().any(|at| !alignment(&text[at.clone()]))
@@ -46,8 +42,8 @@ pub(super) fn read(
     let mut end = dashes.end;
     let mut rows = 0usize;
     let mut widest = columns.len();
-    for at in lines.take_while(|at| is_row(&text[at.clone()])) {
-        let row = split(text, &at, &mut codes);
+    for at in lines {
+        let Some(row) = split(text, &at) else { break };
         widest = widest.max(row.len());
         cells.extend(row);
         rows += 1;
@@ -63,30 +59,28 @@ pub(super) fn read(
     Some(Table { end, rows })
 }
 
-fn is_row(line: &str) -> bool {
-    line.trim_start_matches([' ', '\t']).starts_with('|')
-}
-
 fn alignment(cell: &str) -> bool {
     let cell = cell.strip_prefix(':').unwrap_or(cell);
     let dashes = cell.strip_suffix(':').unwrap_or(cell);
     !dashes.is_empty() && dashes.bytes().all(|b| b == b'-')
 }
 
-/// The trimmed cells between unescaped pipes outside code.
-fn split(
-    text: &str,
-    line: &Range<usize>,
-    codes: &mut impl FnMut(&str) -> Vec<Range<usize>>,
-) -> Vec<Range<usize>> {
+/// The trimmed cells between unescaped pipes outside code. A real pipe is
+/// required, but neither outer pipe is; even backslashes leave a pipe free.
+pub(super) fn split(text: &str, line: &Range<usize>) -> Option<Vec<Range<usize>>> {
     let row = text[line.clone()].trim();
+    if !row.contains('|') {
+        return None;
+    }
     let start = line.end - text[line.clone()].trim_start().len();
-    let code = codes(row);
-    let mut code = code.iter().peekable();
+    let code = super::inline(row, &(0..row.len()), super::End::Ended);
+    let mut code = code.iter().map(|code| &code.at).peekable();
     let bytes = row.as_bytes();
     let mut cells = Vec::new();
-    let mut from = 1;
+    let outer = row.starts_with('|');
+    let mut from = usize::from(outer);
     let mut pos = from;
+    let mut pipe = outer;
     let mut add = |from: usize, end: usize| {
         let cell = &row[from..end];
         let at = start + end - cell.trim_start().len();
@@ -99,10 +93,17 @@ fn split(
         }
         match bytes[pos] {
             b'|' => {
+                pipe = true;
                 add(from, pos);
                 from = pos + 1;
             }
-            b'\\' if bytes[pos + 1..].first() == Some(&b'|') => pos += 1,
+            b'\\'
+                if bytes[pos + 1..]
+                    .first()
+                    .is_some_and(|b| matches!(b, b'|' | b'\\')) =>
+            {
+                pos += 1;
+            }
             _ => {}
         }
         pos += 1;
@@ -110,5 +111,5 @@ fn split(
     if from < row.len() {
         add(from, row.len());
     }
-    cells
+    pipe.then_some(cells)
 }

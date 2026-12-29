@@ -3,7 +3,7 @@
 //! line after its heading. No cell is ever cut.
 
 use super::{Cell, Words, after, columns, flow};
-use crate::tui::markup::{Align, Piece, Table};
+use crate::tui::markup::{Align, Piece, Table, Voice};
 use ratatui::text::Span;
 
 /// Blank columns between two columns, and after a stacked row's heading.
@@ -15,7 +15,7 @@ const LEAST: usize = 12;
 /// What a cell says, measured.
 struct Measured<'a> {
     cells: Vec<Cell<'a>>,
-    /// The columns all of it takes on one row.
+    /// The columns its longest explicit line takes.
     whole: usize,
     /// The columns its longest word takes.
     word: usize,
@@ -163,9 +163,14 @@ impl Words<'_> {
 }
 
 fn measure(cells: Vec<Cell<'_>>) -> Measured<'_> {
-    let words = cells.split(|cell| cell.shown == " ");
+    let words = cells.split(|cell| cell.shown == " " || cell.voice == Voice::Break);
+    let whole = cells
+        .split(|cell| cell.voice == Voice::Break)
+        .map(columns)
+        .max()
+        .unwrap_or(0);
     Measured {
-        whole: columns(&cells),
+        whole,
         word: words.map(columns).max().unwrap_or(0),
         cells,
     }
@@ -242,6 +247,28 @@ mod tests {
             ]
         );
         assert_eq!(drawn("|a|b|\n|-|-|", 40), ["a  b", "─  ─"], "head only");
+    }
+
+    #[test]
+    fn br_breaks_only_a_cell_and_measures_each_of_its_lines() {
+        let text = "A | B\n---|---\nfirst<br>second | last";
+        assert_eq!(
+            drawn(text, 40),
+            ["A       B", "──────  ────", "first   last", "second"]
+        );
+        assert_eq!(drawn(text, 10), ["A  first", "second", "B  last"]);
+        assert_eq!(
+            drawn("a<br>b | c\n---|---\nx<br><br>y | z", 40),
+            ["a  c", "b", "─  ─", "x  z", "", "y",]
+        );
+        assert_eq!(
+            drawn("| A |\n|---|\n| `a<br>b` \\<br> <!-- <br> --> |", 80),
+            [
+                "A",
+                "───────────────────────────",
+                "`a<br>b` <br> <!-- <br> -->",
+            ]
+        );
     }
 
     /// One column less and its columns don't fit side by side.

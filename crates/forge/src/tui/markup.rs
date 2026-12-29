@@ -22,7 +22,7 @@ pub use syntax::{Part, Reader as Syntax};
 pub use table::{Align, Table};
 
 use forge_text::code::{End, Marks, SET_IN, indentation, quotes};
-use inline::Words;
+use inline::{Scope, Words};
 use std::ops::Range;
 
 /// The most digits of a list item's number.
@@ -59,6 +59,10 @@ pub enum Voice {
     Address,
     /// One blank column, whatever the message has there.
     Blank,
+    /// A picture's opening marker, drawn as `picture `; nothing is loaded.
+    Picture,
+    /// An explicit line break inside one table cell.
+    Break,
 }
 
 /// What a stretch of a line is.
@@ -272,7 +276,8 @@ struct Paragraph {
 impl Paragraph {
     /// The one the first of `lines` starts.
     fn read(text: &str, lines: &[Range<usize>]) -> Self {
-        let alone = heading(text[lines[0].clone()].trim_start()).is_some();
+        let first = text[lines[0].clone()].trim_start();
+        let alone = heading(first).is_some() || link::footnote(first).is_some();
         let more = lines[1..]
             .iter()
             .take_while(|at| !alone && !starts_block(&text[(*at).clone()]));
@@ -291,6 +296,7 @@ fn starts_block(line: &str) -> bool {
         || Marks::opening(words).is_some()
         || quotes(words).is_some()
         || heading(words).is_some()
+        || link::footnote(words).is_some()
         || marker(words).is_some()
         || is_rule(words)
         || table::is_row(words)
@@ -518,7 +524,7 @@ impl<'a> Reader<'a> {
             return line;
         }
         // A table's columns line up only as it's written.
-        if words.starts_with('|') || link::defines(words) {
+        if words.starts_with('|') {
             return written(at, place.indent);
         }
         self.inline(at, Look::TEXT, end, &mut line.pieces);
@@ -567,6 +573,7 @@ impl<'a> Reader<'a> {
             at,
             look,
             end,
+            scope: Scope::Line,
             comments: self.paragraph.comments,
             first_comment,
         };
@@ -626,6 +633,8 @@ mod tests {
             match p.look.voice {
                 Voice::Mark | Voice::Marker | Voice::Ticks => return format!("{{{words}}}"),
                 Voice::Blank => return "_".into(),
+                Voice::Picture => return "picture ".into(),
+                Voice::Break => return "\n".into(),
                 Voice::Address => return words,
                 Voice::Words | Voice::Heading | Voice::Link | Voice::Code => {}
             }
@@ -730,9 +739,14 @@ mod tests {
         ] {
             assert_eq!(look(text), shown, "{text:?}");
         }
-        for text in ["#61", "#all", "#", "# ", "####### A", "\\# A", "x # A"] {
+        for text in ["#61", "#all", "#", "# ", "####### A", "x # A"] {
             assert_eq!(look(text), text, "{text:?}");
         }
+        assert_eq!(
+            look("\\# A"),
+            "# A",
+            "an escaped hash never opens a heading"
+        );
         assert_eq!(writing("# A"), "<A>", "its rule waits for the line's end");
         assert_eq!(writing("# A\n"), "<A>\u{332}\n");
     }
@@ -837,7 +851,7 @@ mod tests {
     fn a_long_line_of_open_marks_is_read_once() {
         for mark in [
             "**a ", "*a ", "~~a ", "[", "[a](", "[a](/b ", "![a", "[a][", "~ ", "|", "<a ",
-            "<!-- ", "\\", "( ", "**~~", "*a **b ",
+            "<!-- ", "( ", "**~~", "*a **b ", "_a", "__a", "http://", "![a](",
         ] {
             let text = mark.repeat(100_000);
             assert!(look(&text) == text, "{mark:?}");
@@ -863,6 +877,8 @@ mod tests {
             read(&text, Reply::Whole);
             read(&format!("{text}\n-->"), Reply::Whole);
         }
+        assert_eq!(look(&"\\".repeat(100_000)), "\\".repeat(50_000));
+        assert_eq!(look(&"_a_ ".repeat(100_000)), "_a_ ".repeat(100_000));
         let nested = "[a](".repeat(100_000) + &")".repeat(100_000);
         assert!(look(&nested) == nested, "nested parentheses");
         let ticks: String = (1..600).map(|n| "`".repeat(n) + " ").collect();

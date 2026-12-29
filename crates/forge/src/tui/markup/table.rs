@@ -1,9 +1,9 @@
-//! Tables: a row of headings, the row of dashes under it, and the rows
-//! below that start with `|`. How wide its columns are is the view's.
+//! Tables: headings, the dashes under them, and pipe rows below, with or
+//! without outer pipes. How wide the columns are is the view's.
 
-use super::inline::Words;
+use super::inline::{Scope, Words};
 use super::{Look, Piece, Quote, last_comment};
-use forge_text::code::{End, inline};
+use forge_text::code::{End, table_row};
 use std::ops::Range;
 
 /// Where a column's words stand in it.
@@ -46,7 +46,7 @@ const TIMES: usize = 16;
 
 /// Whether `line` is a table's row.
 pub(super) fn is_row(line: &str) -> bool {
-    line.trim_start_matches([' ', '\t']).starts_with('|')
+    table_row(line, &(0..line.len())).is_some()
 }
 
 /// The table the first of `lines` starts, if it does, set in by `indent`,
@@ -94,37 +94,7 @@ pub(super) fn read(text: &str, lines: &[Range<usize>], indent: usize) -> Option<
 /// A row's cells, each without the spaces around it: between its `|`s,
 /// except one after a backslash or in code.
 fn split(text: &str, line: &Range<usize>) -> Vec<Range<usize>> {
-    let bytes = text.as_bytes();
-    let trimmed = |at: Range<usize>| {
-        let words = text[at.clone()].trim_start();
-        let start = at.end - words.len();
-        start..start + words.trim_end().len()
-    };
-    let row = trimmed(line.clone());
-    let codes = inline(text, &row, End::Ended);
-    let mut codes = codes.iter().map(|code| &code.at).peekable();
-    let mut cells = Vec::new();
-    let mut from = row.start + 1;
-    let mut pos = from;
-    while pos < row.end {
-        if let Some(code) = codes.next_if(|code| code.start == pos) {
-            pos = code.end;
-            continue;
-        }
-        match bytes[pos] {
-            b'|' => {
-                cells.push(trimmed(from..pos));
-                from = pos + 1;
-            }
-            b'\\' if bytes[pos + 1..row.end].first() == Some(&b'|') => pos += 1,
-            _ => {}
-        }
-        pos += 1;
-    }
-    if from < row.end {
-        cells.push(trimmed(from..row.end));
-    }
-    cells
+    table_row(text, line).unwrap_or_default()
 }
 
 /// What a cell of the row under the headings says: dashes, with a `:` at
@@ -160,6 +130,7 @@ fn cells(text: &str, all: Vec<Range<usize>>, look: Look) -> Vec<Cell> {
                 at,
                 look,
                 end: End::Ended,
+                scope: Scope::Cell,
             };
             words.read(&mut pieces);
             pieces
@@ -197,11 +168,34 @@ mod tests {
             rows(text),
             [
                 vec!["<A>", "</b/>"],
-                vec!["{`}c|d{`}", "<e> \\| f"],
+                vec!["{`}c|d{`}", "<e> | f"],
                 vec!["g_(/h)", "<i>"],
                 vec![""],
             ]
         );
+    }
+
+    #[test]
+    fn tables_need_no_outer_pipes_and_escaped_pipes_stay_in_the_cell() {
+        for text in [
+            "A | B\n---|---\none | two",
+            "| A | B\n---|---|\n| one | two",
+            "A | B |\n|---|---\none | two |",
+        ] {
+            assert_eq!(rows(text), [vec!["<A>", "<B>"], vec!["one", "two"]]);
+        }
+        assert_eq!(
+            rows("a \\| b | `c|d`\n---|---\n\\\\|**e**"),
+            [vec!["<a ><| b>", "{`}c|d{`}"], vec!["\\", "<e>"],]
+        );
+        for text in ["a \\| b\n---\\|---", "`a|b`\n---", "a | b\n---"] {
+            assert!(
+                !read(text, Reply::Whole)
+                    .iter()
+                    .any(|block| matches!(block, Block::Table(_))),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
@@ -223,7 +217,6 @@ mod tests {
             "| *a* | b |\n|---|",
             "| *a* |\n|---|---|",
             "| *a* |\n|-x-|",
-            "a | b\n---|---",
             "    | *a* |\n    |---|",
             "|\n|",
         ] {

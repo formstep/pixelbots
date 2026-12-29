@@ -248,7 +248,10 @@ fn literal_backticks_count_references_but_table_cell_code_does_not() {
     for (text, heard) in [
         ("| ` @qa #62` |", true),
         ("[a]: /url ` @qa #62`", true),
-        ("[^a]: note ` @qa #62`", true),
+        ("[^a]: note ` @qa #62`", false),
+        ("A | B\n---|---\n| ` @qa #62` | end", false),
+        ("> A | B\n> ---|---\n> | ` @qa #62` | end", false),
+        ("A | B\n---|---\n| x<br>` @qa #62` | end", false),
         ("> | ` @qa #62` |", true),
         ("    | ` @qa #62` |\n    |---|", true),
         ("| ` @qa #62` |\n|---|", false),

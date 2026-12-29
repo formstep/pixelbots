@@ -122,7 +122,12 @@ fn drawn(reply: &str, line: &Line) -> Vec<Drawn> {
                 }));
             }
             Voice::Blank => drawn.push(of(p.at.start, p.at.end, ' ')),
-            Voice::Ticks | Voice::Marker | Voice::Mark | Voice::Address => {}
+            Voice::Ticks
+            | Voice::Marker
+            | Voice::Mark
+            | Voice::Address
+            | Voice::Picture
+            | Voice::Break => {}
         }
     }
     drawn

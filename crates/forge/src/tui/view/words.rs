@@ -5,15 +5,16 @@
 //! aren't drawn here.
 
 mod fence;
+mod marks;
 mod table;
 
 use super::Theme;
 use super::links::link;
-use crate::tui::markup::{self, Block, Line, Look, Piece, Quote, Reply, Rule, Voice};
+use crate::tui::markup::{self, Block, Line, Quote, Reply, Rule, Voice};
 use crate::tui::spots::Broken;
 use crate::tui::view::rows::Row;
 use forge::columns::drawn;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 
@@ -42,11 +43,6 @@ const QUOTE: &str = "▎";
 const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
 const RULE: &str = "─";
-
-/// How your name is drawn where a bot mentions you, as in your own head.
-fn your_name(t: &Theme) -> Style {
-    t.accent.add_modifier(Modifier::BOLD)
-}
 
 /// Words and what they're laid out on.
 pub(super) struct Words<'a> {
@@ -321,59 +317,6 @@ impl Words<'_> {
         Span::styled(RULE.repeat(long), self.t.muted)
     }
 
-    /// The characters of `pieces`, as they're drawn in a line.
-    fn cells(&self, pieces: &[Piece]) -> Vec<Cell<'_>> {
-        let cells = pieces.iter().flat_map(|Piece { at, look }| {
-            let said = matches!(look.voice, Voice::Words | Voice::Heading | Voice::Link);
-            cells(self.text, at, self.style(*look)).map(move |cell| Cell {
-                voice: look.voice,
-                style: if said && self.names_you(cell.at) {
-                    your_name(self.t)
-                } else {
-                    cell.style
-                },
-                ..match (look.voice, cell.shown) {
-                    (_, "\t") | (Voice::Blank, _) => cell.blank(),
-                    (Voice::Marker, "-" | "*" | "+") => Cell {
-                        shown: BULLET,
-                        ..cell
-                    },
-                    _ => cell,
-                }
-            })
-        });
-        cells.collect()
-    }
-
-    /// Whether the character at `byte` is of your name, where a bot
-    /// mentions you.
-    fn names_you(&self, byte: usize) -> bool {
-        let next = self.you.partition_point(|at| at.end <= byte);
-        self.you.get(next).is_some_and(|at| at.contains(&byte))
-    }
-
-    fn style(&self, look: Look) -> Style {
-        let (t, marks) = (self.t, &self.t.marks);
-        let mut style = match (look.voice, look) {
-            (Voice::Mark | Voice::Address | Voice::Blank | Voice::Ticks, _) => return t.muted,
-            (Voice::Marker, _) => return marks.marker,
-            (_, Look { struck: true, .. }) => t.struck,
-            (Voice::Code, _) => return marks.code,
-            (Voice::Link, _) => marks.link,
-            (Voice::Heading, _) => marks.heading,
-            (Voice::Words, Look { bold: true, .. }) => t.strong,
-            (Voice::Words, Look { italic: true, .. }) => t.slanted,
-            (Voice::Words, _) => t.text,
-        };
-        if look.bold {
-            style = style.add_modifier(Modifier::BOLD);
-        }
-        if look.italic {
-            style = style.add_modifier(Modifier::ITALIC);
-        }
-        style
-    }
-
     /// A row's cells as spans, a card's number in it a link if all of it
     /// is in this row.
     fn spans(&self, mut row: Vec<Cell<'_>>) -> Vec<Span<'static>> {
@@ -410,6 +353,14 @@ fn after(indent: usize, mut spans: Vec<Span<'static>>) -> Vec<Span<'static>> {
 /// by `hang`: wrapped at their spaces, a word split only where it's longer
 /// than a row.
 fn flow<'a>(cells: &[Cell<'a>], width: usize, indent: usize, hang: usize) -> Vec<Vec<Cell<'a>>> {
+    cells
+        .split(|cell| cell.voice == Voice::Break)
+        .flat_map(|line| wrap(line, width, indent, hang))
+        .collect()
+}
+
+/// One cell's explicit line, wrapped at its spaces.
+fn wrap<'a>(cells: &[Cell<'a>], width: usize, indent: usize, hang: usize) -> Vec<Vec<Cell<'a>>> {
     let mut rows: Vec<Vec<Cell<'a>>> = vec![Vec::new()];
     let mut used = indent;
     let mut gap: &[Cell<'a>] = &[];
@@ -471,8 +422,9 @@ mod tests {
     use super::*;
     use crate::tui::view::drawn::MARKED;
     use forge::columns::wide;
+    use ratatui::style::Modifier;
 
-    fn words<'a>(text: &'a str, t: &'a Theme, width: usize) -> Words<'a> {
+    pub(super) fn words<'a>(text: &'a str, t: &'a Theme, width: usize) -> Words<'a> {
         let links = crate::tui::cards::named(text);
         Words {
             text,
@@ -485,7 +437,7 @@ mod tests {
 
     /// A message's rows from the bar on, which stands under the middle of
     /// the face over them.
-    fn shown(rows: &[Row]) -> Vec<String> {
+    pub(super) fn shown(rows: &[Row]) -> Vec<String> {
         let row = |row: &Row| {
             let row = row.line.to_string();
             let from_the_bar = row.strip_prefix(BEFORE_BAR).expect("set in");
@@ -774,7 +726,7 @@ mod tests {
     }
 
     /// Each row starts with the edge and is no wider than it may be.
-    fn assert_fits(rows: &[String], width: usize) {
+    pub(super) fn assert_fits(rows: &[String], width: usize) {
         for row in rows {
             assert!(wide(row) <= width + 2, "{width}: {row:?}");
             assert!(row.starts_with('│'), "{width}: {row:?}");
@@ -789,8 +741,8 @@ mod tests {
                     [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
                     [https://p/q](https://p/q)\n| r |\n---\n日本語です";
         let drawn = "Title `a`\nTwo b\n• [x] ~~no~~ yes\n1. [ ] deep\nquoted c\n\
-                     words (https://x.y/z \"a title\") ![pic *d*](/e.png)\n\
-                     [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n\\*n* &amp; __o__\n\
+                     words (https://x.y/z \"a title\") picture pic d (/e.png)\n\
+                     [a][b] <b *f*>\n<!-- *g*\n# h --> i\n[j]: https://k.l/m\n*n* &amp; __o__\n\
                      https://p/q\n| r |\n日本語です";
         for width in 10..=100 {
             let rows = bots(text, width, Reply::Whole);
@@ -810,7 +762,7 @@ mod tests {
 
     /// Wrapped cells stand side by side, so letters are counted, not read in
     /// order. A stacked table says its headings more than once.
-    fn assert_says(rows: &[String], text: &str, what: &str) {
+    pub(super) fn assert_says(rows: &[String], text: &str, what: &str) {
         let drawn = letters(&rows.concat());
         for (c, count) in letters(text) {
             let shown = drawn.get(&c).copied().unwrap_or(0);

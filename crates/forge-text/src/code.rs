@@ -193,21 +193,11 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
             |inner| indentation(words).1 < inner.limit(words),
         );
         if readable
-            && let Some(table) = table::read(
-                text,
-                at.start,
-                |row| {
-                    let (depth, words) = unquoted(row, lists.limit(row));
-                    (depth == levels && (levels == 0 || lists.column(row) == column))
-                        .then_some(if levels == 0 { row } else { words })
-                },
-                |row| {
-                    inline(row, &(0..row.len()), End::Ended)
-                        .into_iter()
-                        .map(|code| code.at)
-                        .collect()
-                },
-            )
+            && let Some(table) = table::read(text, at.start, |row| {
+                let (depth, words) = unquoted(row, lists.limit(row));
+                (depth == levels && (levels == 0 || lists.column(row) == column))
+                    .then_some(if levels == 0 { row } else { words })
+            })
         {
             lists.place(indent);
             if let Some(inner) = &mut inner {
@@ -247,6 +237,14 @@ pub fn spans(text: &str) -> Vec<Range<usize>> {
     }
     spans.extend(block.map(|open| open.from..text.len()));
     spans
+}
+
+/// The trimmed cells of a pipe row, with or without its outer pipes.
+///
+/// Returns `None` without a real separator. Escapes and inline code cannot
+/// split cells. Layout and routing use these same source ranges.
+pub fn table_row(text: &str, line: &Range<usize>) -> Option<Vec<Range<usize>>> {
+    table::split(text, line)
 }
 
 /// Whether the first line of `text` opens a code block, which it does no
@@ -362,7 +360,8 @@ fn literal_row(words: &str) -> bool {
             let address = rest.split_whitespace().next().unwrap_or_default();
             !label.is_empty()
                 && !label.contains(['[', ']'])
-                && (label.starts_with('^') || address.contains(['/', '.', ':', '#']))
+                && !label.starts_with('^')
+                && address.contains(['/', '.', ':', '#'])
         })
 }
 
@@ -442,7 +441,7 @@ fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Op
     let heading = (1..=6).contains(&hashes) && words[hashes..].starts_with(' ');
     let limit = if first {
         last
-    } else if heading {
+    } else if heading || footnote(words) {
         line.end
     } else {
         let mut end = line.end;
@@ -457,6 +456,17 @@ fn comment_end(text: &str, line: &Range<usize>, start: usize, last: usize) -> Op
     text[start + 4..limit]
         .find("-->")
         .map(|end| start + 4 + end + 3)
+}
+
+/// A footnote's inline words end at its source newline, including in a
+/// quote. An unfinished comment cannot turn code below into a mention.
+fn footnote(words: &str) -> bool {
+    let words = quotes(words).map_or(words, |(_, marks)| &words[marks..]);
+    words
+        .trim_start()
+        .strip_prefix("[^")
+        .and_then(|rest| rest.split_once("]:"))
+        .is_some_and(|(label, _)| !label.is_empty() && !label.contains(['[', ']']))
 }
 
 /// A tag ends at the first `>` outside code, not at one within backticks.
@@ -483,7 +493,8 @@ fn starts_paragraph(line: &str) -> bool {
         || quotes(words).is_some()
         || ((1..=6).contains(&hashes) && words[hashes..].starts_with(' '))
         || after_lists(words) != words
-        || words.starts_with('|')
+        || table_row(words, &(0..words.len())).is_some()
+        || footnote(words)
         || (words.len() >= 3 && words.bytes().all(|b| b == b'-'))
         || matches!(words, "***" | "___")
 }
@@ -641,6 +652,21 @@ mod tests {
             assert!(outside(&text, vec![(inside..inside + 3, ())]).is_empty());
             let after = text.find("@after").unwrap();
             assert_eq!(outside(&text, vec![(after..after + 6, ())]).len(), 1);
+        }
+    }
+
+    #[test]
+    fn code_in_outerless_tables_and_footnotes_still_excludes_names() {
+        for text in [
+            "A | B\n---|---\n| `@qa #62` | @after #63",
+            "> A | B\n> ---|---\n> | `@qa #62` | @after #63",
+            "[^a]: note `@qa #62` and @after #63",
+        ] {
+            assert_eq!(code(text), ["`@qa #62`"], "{text:?}");
+            let inside = text.find("@qa").unwrap();
+            assert!(outside(text, vec![(inside..inside + 3, ())]).is_empty());
+            let after = text.find("@after").unwrap();
+            assert_eq!(outside(text, vec![(after..after + 6, ())]).len(), 1);
         }
     }
 

@@ -40,6 +40,13 @@ fn drawn(text: &str) -> Vec<Range<usize>> {
 fn the_routing_reader_protects_exactly_the_code_drawn() {
     let mut checked = 0;
     let boundaries = [
+        "[^1]: note `@qa #62` and @after #63",
+        "[^a]: note <!--\n`@qa #62`\n-->",
+        "> [^a]: note <!--\n> `@qa #62`\n> -->",
+        ">  [^a]: note <!--\n>  `@qa #62`\n>  -->",
+        "a <!--\nA | `@qa #62`\n-->",
+        "A | B\n---|---\n| x<br>`@qa #62` | @after #63",
+        "> A | B\n> ---|---\n> | `@qa #62` | @after #63",
         "> - a\n>       | `@qa #62` |\n>       |---|",
         "- a\n    > | `@qa #62` |\n    > |---|",
         "> <!--\n> | `@qa #62` |\n> |---|\n> -->",

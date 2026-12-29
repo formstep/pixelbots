@@ -8,6 +8,13 @@ use std::fmt::Write as _;
 /// One of each thing a message marks up, and what only looks like it.
 const TEXTS: &[&str] = &[
     "",
+    "**✓ Done** **“Export”** _two words_ __two words__ __init__ 2 * 3 *.rs",
+    "\\*stars\\* \\# hash \\| pipe \\`ticks\\` \\! stays",
+    "https://x/a_(b). [ref]: https://x/y",
+    "![Export *button*](https://x/a.png)\n[^1]: a **note** `code`",
+    "[^a]: note <!--\n`@qa #62`\n-->\n> [^a]: <!-- *literal* --> **read**",
+    "A | B\n---|---\none<br>two | `three<br>four` \\<br>",
+    "> A | B\n> ---|---\n> one<br>two | **three**",
     "1. - ~~~swift\n\t  let x = 1\n   \tline\n~~~",
     "> - ~~~\n> **code**\n> ~~~",
     "> > | A | B |\n> > |---|---|\n> > | `x` | **y** |",
@@ -128,6 +135,8 @@ fn pieces(pieces: &[Piece]) -> String {
             Voice::Mark => "mark",
             Voice::Address => "address",
             Voice::Blank => "blank",
+            Voice::Picture => "picture",
+            Voice::Break => "break",
         };
         let mut said = format!("{voice} {}..{}", at.start, at.end);
         for (is, mark) in [(bold, " bold"), (italic, " italic"), (struck, " struck")] {
