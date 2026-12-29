@@ -87,77 +87,101 @@ pub(super) enum Call<'a> {
     Read(&'a Request),
 }
 
+/// The door a channel came in by, as the relay's `open` and the key proved
+/// in the handshake say, never as the hello's untrusted params do.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Door {
+    /// A paired phone's own.
+    Regular,
+    /// The one open while a pairing waits.
+    Pairing,
+}
+
+/// The two doors share no state, so nothing leads from pairing to reads.
 #[derive(Debug)]
 enum State {
+    /// A paired phone that hasn't had its hello answered.
     AwaitingHello,
     Reading,
-    ConfirmingPairing,
-    PairingAnswered,
+    /// A pairing channel that hasn't sent its one line.
+    AwaitingPairing,
+    /// Its line came: whatever the answer is, there's no second (§4.5).
+    PairingUsed,
 }
 
 #[derive(Debug)]
 pub(super) struct Session {
-    door: Door,
     state: State,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Door {
-    Regular,
-    Pairing,
-}
-
 impl Session {
-    /// The future server must supply the door authenticated by the channel,
-    /// never a kind inferred from the hello's untrusted params.
     pub(super) fn new(door: Door) -> Self {
-        Self { door, state: State::AwaitingHello }
+        let state = match door {
+            Door::Regular => State::AwaitingHello,
+            Door::Pairing => State::AwaitingPairing,
+        };
+        Self { state }
     }
 
+    /// What `req` asks for, if this channel may ask it now. After a refusal
+    /// on the pairing door the server must end the channel and its pairing.
     pub(super) fn check<'a>(&mut self, req: &'a Request) -> Result<Call<'a>, RpcError> {
-        // Pairing permits one hello, including while confirmation waits (§4.5).
-        if matches!(self.state, State::PairingAnswered) {
-            return Err(RpcError::new(
+        match self.state {
+            State::AwaitingHello => first_line(Door::Regular, req),
+            State::AwaitingPairing => {
+                self.state = State::PairingUsed;
+                first_line(Door::Pairing, req)
+            }
+            State::PairingUsed => Err(RpcError::new(
                 code::FORBIDDEN,
                 "a pairing channel can't make calls after its hello",
-            ));
-        }
-        if req.method == method::HELLO {
-            let hello = Hello::read(&req.params)?;
-            match (self.door, &hello.0) {
-                (Door::Pairing, HelloKind::Regular(_)) => return Err(RpcError::new(
-                    code::FORBIDDEN, "a pairing door requires a pairing hello",
-                )), 
-                (Door::Regular, HelloKind::Pairing(_)) => return Err(RpcError::new(
-                    code::FORBIDDEN, "a paired phone can't send a pairing hello",
-                )),
-                (Door::Pairing, HelloKind::Pairing(_)) => self.state = State::ConfirmingPairing,
-                (Door::Regular, HelloKind::Regular(_)) => {}
-            }
-            return Ok(Call::Hello(hello));
-        }
-        if matches!(self.state, State::AwaitingHello) {
-            return Err(RpcError::new(
-                code::HELLO_REQUIRED,
-                "say session.hello first",
-            ));
-        }
-        match phone::access(&req.method) {
-            Some(phone::Access::Read) => Ok(Call::Read(req)),
-            // Writes join with R5, not just because they're on the list.
-            Some(phone::Access::Write) | None => Err(RpcError::new(
-                code::FORBIDDEN,
-                format!("a phone can't call `{}`", req.method),
             )),
+            State::Reading if req.method == method::HELLO => first_line(Door::Regular, req),
+            State::Reading => read(req),
         }
     }
 
-    pub(super) fn hello_answered(&mut self, hello: Hello) {
-        self.state = match (self.door, &self.state, hello.0) {
-            (Door::Regular, State::AwaitingHello | State::Reading, HelloKind::Regular(_)) => State::Reading,
-            // A hello checked elsewhere cannot grant this pairing door reads.
-            _ => State::PairingAnswered,
-        };
+    /// The successful answer to `hello` is queued. Only a regular hello, on
+    /// a paired phone's channel, opens reads.
+    pub(super) fn hello_answered(&mut self, hello: &Hello) {
+        if let (State::AwaitingHello, HelloKind::Regular(_)) = (&self.state, &hello.0) {
+            self.state = State::Reading;
+        }
+    }
+}
+
+/// A hello of the kind this door takes, and no other line.
+fn first_line(door: Door, req: &Request) -> Result<Call<'_>, RpcError> {
+    if req.method != method::HELLO {
+        return Err(RpcError::new(
+            code::HELLO_REQUIRED,
+            "say session.hello first",
+        ));
+    }
+    let hello = Hello::read(&req.params)?;
+    match (door, &hello.0) {
+        (Door::Regular, HelloKind::Regular(_)) | (Door::Pairing, HelloKind::Pairing(_)) => {
+            Ok(Call::Hello(hello))
+        }
+        (Door::Pairing, HelloKind::Regular(_)) => Err(RpcError::new(
+            code::FORBIDDEN,
+            "a pairing door takes only a pairing hello",
+        )),
+        (Door::Regular, HelloKind::Pairing(_)) => Err(RpcError::new(
+            code::FORBIDDEN,
+            "a paired phone can't send a pairing hello",
+        )),
+    }
+}
+
+fn read(req: &Request) -> Result<Call<'_>, RpcError> {
+    match phone::access(&req.method) {
+        Some(phone::Access::Read) => Ok(Call::Read(req)),
+        // Writes join with R5, not just because they're on the list.
+        Some(phone::Access::Write) | None => Err(RpcError::new(
+            code::FORBIDDEN,
+            format!("a phone can't call `{}`", req.method),
+        )),
     }
 }
 
@@ -207,23 +231,81 @@ mod tests {
             if let Some(pair) = pair {
                 req.params["pair"] = pair;
             }
-            assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN);
+            let error = session.check(&req).unwrap_err();
+            assert_eq!(error.code, code::FORBIDDEN);
+            assert_eq!(error.message, "a pairing door takes only a pairing hello");
         }
     }
 
     #[test]
-    fn a_regular_door_refuses_a_pairing_hello() {
+    fn a_regular_door_refuses_a_pairing_hello_and_stays_closed() {
         let mut session = Session::new(Door::Regular);
-        assert_eq!(session.check(&pairing_hello()).unwrap_err().code, code::FORBIDDEN);
+        let error = session.check(&pairing_hello()).unwrap_err();
+        assert_eq!(error.code, code::FORBIDDEN);
+        assert_eq!(error.message, "a paired phone can't send a pairing hello");
+        let error = session.check(&history()).unwrap_err();
+        assert_eq!(error.code, code::HELLO_REQUIRED);
     }
 
     #[test]
     fn a_pairing_door_refuses_every_second_line_while_confirmation_is_pending() {
-        for req in [hello(), pairing_hello(), Request::new(2, method::CHANNEL_HISTORY, json!({}))] {
+        for req in [hello(), pairing_hello(), history()] {
             let mut session = Session::new(Door::Pairing);
-            assert!(matches!(session.check(&pairing_hello()), Ok(Call::Hello(_))));
-            assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN, "{req:?}");
+            assert!(matches!(
+                session.check(&pairing_hello()),
+                Ok(Call::Hello(_))
+            ));
+            let error = session.check(&req).unwrap_err();
+            assert_eq!(error.code, code::FORBIDDEN, "{req:?}");
         }
+    }
+
+    /// One try, whatever came of it: guessing on isn't possible.
+    #[test]
+    fn a_refused_first_line_uses_up_the_pairing_door() {
+        let mut old = pairing_hello();
+        old.params["phone"] = json!(phone::MIN_PHONE_VERSION - 1);
+        let mut a_bots = pairing_hello();
+        a_bots.params["session"] = json!("synthetic-token");
+        let malformed = Request::new(1, method::HELLO, Value::Null);
+        for first in [history(), hello(), malformed, old, a_bots] {
+            let mut session = Session::new(Door::Pairing);
+            session.check(&first).unwrap_err();
+            let error = session.check(&pairing_hello()).unwrap_err();
+            assert_eq!(error.code, code::FORBIDDEN, "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_hello_checked_on_another_channel_opens_no_reads_on_a_pairing_door() {
+        let mut regular = Session::new(Door::Regular);
+        let Call::Hello(regular) = regular.check(&hello()).unwrap() else {
+            panic!("the regular hello must be checked");
+        };
+        for used in [false, true] {
+            let mut session = Session::new(Door::Pairing);
+            if used {
+                session.check(&pairing_hello()).unwrap();
+            }
+            session.hello_answered(&regular);
+            session.check(&history()).unwrap_err();
+        }
+    }
+
+    #[test]
+    fn a_pairing_hello_opens_no_reads_on_a_paired_phones_channel() {
+        let mut pairing = Session::new(Door::Pairing);
+        let Call::Hello(pairing) = pairing.check(&pairing_hello()).unwrap() else {
+            panic!("the pairing hello must be checked");
+        };
+        let mut session = Session::new(Door::Regular);
+        session.hello_answered(&pairing);
+        let error = session.check(&history()).unwrap_err();
+        assert_eq!(error.code, code::HELLO_REQUIRED);
+    }
+
+    fn history() -> Request {
+        Request::new(2, method::CHANNEL_HISTORY, json!({}))
     }
 
     fn reading() -> Session {
@@ -231,7 +313,7 @@ mod tests {
         let Call::Hello(hello) = session.check(&hello()).unwrap() else {
             panic!("hello must be checked before it can be answered");
         };
-        session.hello_answered(hello);
+        session.hello_answered(&hello);
         session
     }
 
@@ -261,7 +343,7 @@ mod tests {
         assert_eq!(hello.params().phone, phone::PHONE_VERSION);
         let req = Request::new(2, method::CHANNEL_HISTORY, json!({}));
         assert_eq!(session.check(&req).unwrap_err().code, code::HELLO_REQUIRED);
-        session.hello_answered(hello);
+        session.hello_answered(&hello);
         let Call::Read(checked) = session.check(&req).unwrap() else {
             panic!("a listed read must reach the server after the hello");
         };
@@ -274,7 +356,7 @@ mod tests {
         let Call::Hello(hello) = session.check(&pairing_hello()).unwrap() else {
             panic!("the reviewed pairing fixture must be checked as a hello");
         };
-        session.hello_answered(hello);
+        session.hello_answered(&hello);
         for name in phone::READS
             .iter()
             .copied()
@@ -295,7 +377,7 @@ mod tests {
         let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
             panic!("the reviewed pairing fixture must be checked as a hello");
         };
-        session.hello_answered(pairing);
+        session.hello_answered(&pairing);
         assert_eq!(session.check(&hello()).unwrap_err().code, code::FORBIDDEN);
     }
 
@@ -311,8 +393,8 @@ mod tests {
         let Call::Hello(pairing) = session.check(&pairing_hello()).unwrap() else {
             panic!("the pairing hello must be checked");
         };
-        session.hello_answered(pairing);
-        session.hello_answered(regular);
+        session.hello_answered(&pairing);
+        session.hello_answered(&regular);
         let req = Request::new(2, method::CHANNEL_HISTORY, json!({}));
         assert_eq!(session.check(&req).unwrap_err().code, code::FORBIDDEN);
     }
@@ -556,8 +638,16 @@ mod tests {
     #[test]
     fn the_reviewed_hello_fixtures_are_accepted_without_changing_their_fields() {
         for (door, text) in [
-            (Door::Regular, include_str!("../../../forge-proto/tests/phone/v1/params/session.hello.json")),
-            (Door::Pairing, include_str!("../../../forge-proto/tests/phone/v1/params/session.hello-pairing.json")),
+            (
+                Door::Regular,
+                include_str!("../../../forge-proto/tests/phone/v1/params/session.hello.json"),
+            ),
+            (
+                Door::Pairing,
+                include_str!(
+                    "../../../forge-proto/tests/phone/v1/params/session.hello-pairing.json"
+                ),
+            ),
         ] {
             let mut session = Session::new(door);
             let params: Value = serde_json::from_str(text).unwrap();
