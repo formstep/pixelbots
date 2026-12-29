@@ -6,8 +6,9 @@
 
 use super::link;
 use super::paired::{Name, NewPhone, Paired};
+use super::pairing::AttemptId;
 use super::serving::Within;
-use super::state::{Shared, Start};
+use super::state::{Shared, Start, State};
 use crate::daemon::{Daemon, DaemonConfig};
 use crate::platform::notify::{Notice, Notices};
 use crate::platform::secrets::Store;
@@ -119,7 +120,7 @@ impl Mac {
     }
 
     /// Say yes; what comes of it, once it does.
-    fn yes(&self, id: &str) -> JoinHandle<Result<Option<u32>, RpcError>> {
+    fn yes(&self, id: &str) -> Yes {
         let (daemon, id) = (Arc::clone(&self.daemon), id.to_string());
         tokio::spawn(async move {
             let confirmed = daemon.phones.confirm(&id, true).await?;
@@ -132,7 +133,7 @@ impl Mac {
         let yes = self.yes(&started.id);
         let phone = asking.wait().await.unwrap();
         phone.connect().await.unwrap();
-        assert_eq!(yes.await.unwrap(), Ok(Some(1)));
+        assert_eq!(came_of(yes).await, Ok(Some(1)));
         phone
     }
 
@@ -257,6 +258,13 @@ fn refused<T: std::fmt::Debug>(said: Result<T, PhoneError>) -> (i64, String) {
     }
 }
 
+type Yes = JoinHandle<Result<Option<u32>, RpcError>>;
+
+async fn came_of(yes: Yes) -> Result<Option<u32>, RpcError> {
+    let done = timeout(SOON, yes).await;
+    done.expect("something comes of it").unwrap()
+}
+
 fn why<T: std::fmt::Debug>(said: Result<T, RpcError>) -> String {
     said.unwrap_err().message
 }
@@ -305,7 +313,7 @@ async fn a_phone_is_paired_once_its_digits_were_compared_and_its_back() {
     }
 
     let connected = phone.connect().await.unwrap();
-    assert_eq!(yes.await.unwrap(), Ok(Some(1)));
+    assert_eq!(came_of(yes).await, Ok(Some(1)));
     assert_eq!(mac.numbers(), [(1, true)]);
     let notice = timeout(SOON, mac.noticed.recv()).await.unwrap().unwrap();
     assert_eq!(notice.body, "A phone was paired with Forge (phone 1)");
@@ -329,7 +337,7 @@ async fn the_second_phone_needs_no_relay_and_no_pass_and_the_first_stays() {
     let yes = mac.yes(&started.id);
     let second = asking.wait().await.unwrap();
     second.connect().await.unwrap();
-    assert_eq!(yes.await.unwrap(), Ok(Some(2)));
+    assert_eq!(came_of(yes).await, Ok(Some(2)));
     first.connect().await.unwrap();
     assert_eq!(mac.numbers(), [(1, true), (2, true)]);
 }
@@ -658,15 +666,15 @@ async fn an_answer_names_the_open_pairing_or_does_nothing() {
     assert_eq!(phones.asks(&second.id).await.unwrap().name, "the second");
     let yes = mac.yes(&second.id);
     asking.wait().await.unwrap().connect().await.unwrap();
-    assert_eq!(yes.await.unwrap(), Ok(Some(1)));
+    assert_eq!(came_of(yes).await, Ok(Some(1)));
 }
 
 #[tokio::test]
 async fn a_yes_before_a_phone_asks_does_nothing() {
     let mac = Mac::new().await;
     let started = mac.start().await.unwrap();
-    let early = timeout(SOON, mac.yes(&started.id)).await.unwrap();
-    assert_eq!(why(early.unwrap()), "no phone asks to be paired yet");
+    let early = came_of(mac.yes(&started.id)).await;
+    assert_eq!(why(early), "no phone asks to be paired yet");
     ask(&started.code, "iPhone 15").await;
     mac.daemon.phones.cancel(&started.id).await.unwrap_or(());
 }
@@ -676,10 +684,24 @@ async fn a_yes_before_a_phone_asks_does_nothing() {
 async fn starting_again_lets_the_refusal_before_arrive() {
     let mac = Mac::new().await;
     let (first, asking, _) = mac.asked("iPhone 15").await;
-    mac.daemon.phones.cancel(&first.id).await.unwrap();
-    let (again, said) = tokio::join!(mac.start(), asking.wait());
-    assert_eq!(refused(said).1, "pairing was refused on the Mac");
-    ask(&again.unwrap().code, "iPhone 15").await;
+    let id = AttemptId::named(&first.id).unwrap();
+    let (done, begun) = oneshot::channel();
+    let start = Start {
+        relay: mac.relay.named(),
+        typed: Some(PASS),
+        done,
+    };
+    let at_once = move |state: &mut State, now| {
+        state.confirm(id, false, now).unwrap();
+        state.ask_for(start);
+        state.next_start(now).is_some()
+    };
+    let is_started = mac.shared().with(at_once).await;
+    assert!(!is_started, "the refusal is still on its way");
+    let said = refused(asking.wait().await);
+    assert_eq!(said.1, "pairing was refused on the Mac");
+    let again = timeout(SOON, begun).await.unwrap().unwrap();
+    ask(&again.ok().unwrap().code, "iPhone 15").await;
 }
 
 // ------------------------------------------------------ a phone that's away
@@ -694,7 +716,7 @@ async fn a_phone_that_doesnt_come_back_is_removed_again() {
     assert_eq!(mac.numbers(), [(1, false)]);
     mac.later(1);
     assert_eq!(
-        why(yes.await.unwrap()),
+        why(came_of(yes).await),
         "the phone didn't come back; start again"
     );
     assert_eq!(mac.numbers(), []);
@@ -719,11 +741,11 @@ async fn a_phone_that_cant_be_removed_is_shut_out_and_tried_again() {
         refused,
         "the phone that didn't come back can't be removed yet; try again"
     );
-    // Tried again by itself, a second later.
+    // Tried again by itself, a second later: nothing else happens now.
+    sleep(Duration::from_millis(100)).await;
     mac.may_write(true);
-    let said = timeout(SOON, yes).await.unwrap();
     assert_eq!(
-        why(said.unwrap()),
+        why(came_of(yes).await),
         "the phone didn't come back; start again"
     );
     assert_eq!(mac.numbers(), []);
@@ -741,7 +763,7 @@ async fn a_phone_isnt_paired_before_its_coming_is_saved() {
     assert!(!yes.is_finished());
     mac.may_write(true);
     phone.connect().await.unwrap();
-    assert_eq!(yes.await.unwrap(), Ok(Some(1)));
+    assert_eq!(came_of(yes).await, Ok(Some(1)));
     assert_eq!(mac.numbers(), [(1, true)]);
 }
 
@@ -801,7 +823,7 @@ async fn starting_again_after_a_restart_removes_the_phone_before() {
     let again = asking.wait().await.unwrap();
     phone.connect().await.unwrap_err();
     again.connect().await.unwrap();
-    assert_eq!(yes.await.unwrap(), Ok(Some(2)));
+    assert_eq!(came_of(yes).await, Ok(Some(2)));
 }
 
 // ------------------------------------------------------------- deadlines
