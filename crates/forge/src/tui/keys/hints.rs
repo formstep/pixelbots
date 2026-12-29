@@ -46,7 +46,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
                     Some(Control::Cancel) => "cancel",
                     _ => "select",
                 };
-                let mut keys = fixed(&[("↑/↓", "choose"), ("⏎", select), ("esc", "cancel")]);
+                let mut keys = fixed(&[("↑/↓", "move"), ("⏎", select), ("esc", "cancel")]);
                 if app.panes.width >= 80 && crate::tui::view::model_error_overflows(app) {
                     keys.push(Hint::new("pgup/pgdn", "error"));
                 }
@@ -157,7 +157,7 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
         What::Commands | What::Arguments | What::Shell => "run",
         What::Mentions | What::References => opens.as_ref().map_or("complete", Named::opens),
     };
-    let mut keys = fixed(&[("↑/↓", "select"), ("tab", "fill in"), ("⏎", enter)]);
+    let mut keys = fixed(&[("↑/↓", "pick"), ("tab", "fill in"), ("⏎", enter)]);
     keys.push(match opens {
         // What `⏎` does then is said nowhere else, so it stays the longest.
         Some(_) => Hint::new("esc", "close"),

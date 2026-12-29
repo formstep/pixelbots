@@ -421,7 +421,7 @@ mod tests {
             "forge",
             "/workflow card workflow",
             "/git [restore snapshot]",
-            "↑/↓ select",
+            "↑/↓ pick",
             "tab fill in",
             "⏎ run",
             "esc close",

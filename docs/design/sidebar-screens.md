@@ -850,6 +850,8 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
 - **In the sidebar and on a page's views** the footer has the hints drawn here and no others. `alt+⏎` and
   `↑ reuse…` are only in `/help`. In the page it has the page's keys, without `←/→ screens`, `⇧tab hide`, `/`, `!` and
   `^q`; `esc` is always there: `esc projects and bots` from 110 columns, `esc back` under that.
+- **`↑/↓` say what they go through** where that has a name: `card`, `ask`, `file`, `memory`. Where it has none, as
+  in the list over the prompt or among an ask's answers, they `pick`; in a form they `move`.
 - **`⏎` says what it goes into,** by the page: `cards`, `write`, `answer`, `files`, `documents`, `settings`,
   `memories`, `activity`, and `read` where a text doesn't fit. Where there's nothing to go into it isn't named.
 - **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right

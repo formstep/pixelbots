@@ -152,10 +152,10 @@ mod after_the_review_as_drawn {
             let name = format!("#csv-export alone, in {open}");
             for ((width, _), drawn) in drawn(&name, &mut app) {
                 let footer = drawn.last().expect("a footer");
-                let keys = "   ↑/↓ select   tab fill in   ⏎ open the project";
+                let keys = "   ↑/↓ pick   tab fill in   ⏎ open the project";
                 let says = match width {
-                    60 => format!("{keys}     ● on"),
-                    80 => format!("{keys}   esc close    ● Forge is on"),
+                    60 => format!("{keys}       ● on"),
+                    80 => format!("{keys}   esc close      ● Forge is on"),
                     _ => format!("{keys}   esc close"),
                 };
                 assert!(footer.starts_with(&says), "{width}: {footer}");
