@@ -438,13 +438,49 @@ ended. Those tests were changed until they failed.
 
 Not shown by a test:
 
-- That typed-ahead input is dropped: that takes a real terminal.
 - That the link closes a channel whose phone takes no answers. That the channel itself gives up
   is shown (`a_channel_that_takes_no_answers_is_given_up`).
-- `State::came_in` refusing a phone that's to be removed. It's a second line: its door is gone.
 - That a camera reads the QR code as drawn. A test compares each module with the code's.
 
+After review 937 of `7ace3515`:
+
+- **A phone that asks just before `phone.pair.wait` waits** was missed until its time was up.
+- **The clock is read once the lock is held.** A call that waited behind your yes had a time from
+  before it, which looked like a clock set back and removed the phone at once.
+- **`State::came_in` does need its check for a phone that's to be removed.** It was called a second
+  line here, behind a door that's gone. But `came_in` looks at the time itself, so the phone can
+  become one in that same call, with its door still open at the relay.
+- **The link is rung only when a look would find something else.** While a refusal was on its way
+  and a new pairing waited, it looked over and over.
+- **`away.rs`** has the phones that didn't come back; no rule changed with it.
+- **The QR code** is drawn only where the whole page fits (designer, run 938; spec-relay §5.9).
+
+Each was broken alone, its test seen failing (exit 101), and restored:
+
+| Broken check | Test catching it |
+|---|---|
+| What came since the look counts as seen | `phone::tests::a_phone_that_asks_just_before_the_wait_isnt_missed` |
+| The clock is read before the lock is held | `phone::state::tests::a_call_that_waited_for_the_lock_has_the_time_it_got_it_at` |
+| `came_in` lets in a phone that's to be removed | `phone::state::tests::a_phone_thats_to_be_removed_isnt_let_in` |
+| Input from before the question is kept | `a_y_typed_before_the_question_pairs_nobody` in `forge`, in a pseudo-terminal |
+| Every call rings the link | `phone::tests::the_link_is_rung_only_when_something_changed` |
+| Only the QR code's own rows, or not its columns, have to fit | `cmd::phone::tests::a_qr_code_is_drawn_only_where_the_whole_page_fits` in `forge` |
+
+In the third, the phone came in once before, so its `seen` is in the file. For one that never came
+in, the check can't be told apart by a test: what keeps it from being removed, a file that can't be
+written, also keeps its coming from being saved, and that alone refuses it.
+
 ## Remaining R3 work
+
+**First, before any read is served** (review 937, point 6):
+
+- **A task for each phone,** as spec-relay §5.2 has it. Now `link.rs` serves all of them in one
+  task and waits for the lock on each line, so a slow Keychain stops every phone.
+- **Fair turns among them.** `next_out` always takes the lowest channel first, so one phone's long
+  answer holds up the others.
+
+`phone/tests.rs` is near the 1000 lines at which it must be split, so the reads' tests go into a
+file of their own.
 
 1. Read dispatch through the gate and the existing RPC handlers; size and open
    request limits, subscription replay/live filtering, delta coalescing, and the
