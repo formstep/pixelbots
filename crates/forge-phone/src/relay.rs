@@ -5,6 +5,8 @@
 //! It knows no socket: that's `link`'s. `relay/src/wire.ts` and
 //! `refusals.ts` hold the same; `relay/test/cases.json` keeps them the same.
 
+use crate::keys::KeyError;
+use aws_lc_rs::rand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -61,6 +63,15 @@ pub struct Pass(pub Hex<32>);
 /// The secret that opens a Mac's place at a relay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaceKey(pub Hex<32>);
+
+impl PlaceKey {
+    /// A new one, from the system's randomness.
+    pub fn generate() -> Result<Self, KeyError> {
+        let mut key = [0; 32];
+        rand::fill(&mut key).map_err(|_unspecified| KeyError::NotMade)?;
+        Ok(Self(Hex(key)))
+    }
+}
 
 impl<const N: usize> Hex<N> {
     pub fn parse(text: &str) -> Option<Self> {

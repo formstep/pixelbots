@@ -214,10 +214,53 @@ After review 894 of `beeca521`:
   still makes the file unusable. The cases of an empty, a long and an escaped name moved
   from the refusals to the test of the cleaning for that.
 
+## The Mac's keys: `phone/keys.rs`
+
+The Mac's key and the place key (spec-relay §4.1) are in `platform::secrets::Store`, whose
+code is unchanged. The tests use its file store in temporary folders and keys made for the
+test, never the Keychain. Nothing calls it yet.
+
+- **`Keys::for_pairing`** gives the keys the paired phones know. With no phone paired it
+  makes new ones, in place of any that were left (§4.7).
+- **`Keys::read`** never makes one. A key that's gone, isn't a key or can't be read is an
+  error, as a new one would lock every paired phone out.
+- **`forget_unused`** deletes both once no phone is paired, and does nothing before.
+- `PlaceKey::generate` is new in `forge-phone`, beside `MacKey::generate`.
+
+**The accounts aren't the spec's.** Spec-relay §4.1 names `phone/key` and `phone/place`. A
+bot's secret is kept as `<factory>/<NAME>`, and a factory may be called `phone`. Where files
+don't tell case apart (APFS, so a development daemon's store), its secret `KEY` would be the
+Mac's private key: a bot granted it could read the key, and setting it would replace the
+key. So they're `phone/mac-key` and `phone/place-key`: a bot's secret has no `-` in its name,
+the same way out as `github-token`'s. §4.1 needs those names, and one with a `-` for
+`phone/pass` too, before the pass is kept. The spec isn't changed here.
+
+**Of the store as it is:** a file is written in place and not synced, so a power cut during
+the first pairing can lose a key of a development daemon. `read` then says so.
+
+Each was broken alone, its test seen failing (exit 101), and restored
+(`phone::keys::tests::`):
+
+| Broken check | Test catching it |
+|---|---|
+| The Mac's key is kept as `phone/key` | `no_secret_of_a_bot_is_one_of_the_keys` |
+| New keys while a phone is paired | `the_first_pairing_makes_keys_that_later_ones_use`, `a_key_thats_gone_isnt_made_again_while_a_phone_is_paired` and one more |
+| Keys that were left are used again; they're written over and not deleted; the place key isn't random | `keys_that_were_left_are_never_used_for_a_new_first_phone` |
+| A new Mac's key, or a new place key, for one that doesn't read | `what_isnt_a_key_is_refused_and_left_as_it_is` |
+| A store that can't be read counts as empty | `a_store_that_cant_be_read_isnt_one_without_keys` |
+| The keys are deleted while a phone is paired | `the_keys_go_with_the_last_phone_and_not_before` |
+| The first key that can't be deleted keeps the second | `a_key_that_cant_be_deleted_is_said_and_doesnt_keep_the_other` |
+
+`the_keys_are_in_no_log` has no mutation of its own: it checks what the store's redaction and
+`forge-phone`'s `Debug` already do.
+
 ## Remaining R3 work and coordination
 
-1. The Mac's key and the place key in the secret store, made at the first pairing and
-   deleted with the last phone; `seen` written when a phone comes in.
+The wiring waits until #153 and #185 are in, as they change the same files.
+
+1. The relay's pass in the secret store, asked for at the first pairing; `seen` written
+   when a phone comes in. Whoever pairs and removes calls `Keys::for_pairing` and
+   `forget_unused`, one at a time.
 2. Pairing lifecycle: one attempt/120 seconds, your confirmation, one pairing
    hello, refusal delivery before door closure, reconnect within 30 seconds,
    eight-phone cap, and removal/revocation including while offline.
