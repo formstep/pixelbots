@@ -38,21 +38,42 @@ extension FactoryStore {
         }
     }
 
-    /// Reads the messages before those that are there.
-    public func readOlder(in talk: Talk) async {
+    /// Reads one older page. An oversized answer is retried at the same
+    /// boundary with half the limit, down to one (spec-ios §4.6). No code
+    /// uniquely identifies that refusal yet; only the spec's exact sentence
+    /// authorizes this retry, never another refusal or an unreadable answer.
+    @discardableResult
+    public func readOlder(in talk: Talk, quietly: Bool = false) async -> OlderPage {
         let chat = chat(talk)
-        guard !chat.isReadingOlder, chat.hasOlder, let before = chat.messages.first?.seq else {
-            return
-        }
+        guard !chat.isReadingOlder else { return .busy }
+        guard chat.hasOlder, let before = chat.messages.first?.seq else { return .ended }
         chat.isReadingOlder = true
         defer { chat.isReadingOlder = false }
-        let params = HistoryParams(
-            factory: id, channel: talk.source, before: before, limit: Self.page)
-        do {
-            let messages: [MessageInfo] = try await link.call(.channelHistory, params)
-            chat.take(older: messages, limit: Self.page)
-        } catch {
-            chat.problem = Self.words(for: error) ?? chat.problem
+        var limit = Self.page
+        while true {
+            let params = HistoryParams(factory: id, channel: talk.source, before: before, limit: limit)
+            do {
+                try Task.checkCancellation()
+                let messages: [MessageInfo] = try await link.call(.channelHistory, params)
+                try Task.checkCancellation()
+                // A refreshed newest page may have replaced this boundary
+                // while the request was away. Never introduce a history gap.
+                guard chat.messages.first?.seq == before else { return .cancelled }
+                let added = messages.filter { $0.seq < before }
+                guard messages.isEmpty || added.count == messages.count else {
+                    throw LinkError.unreadable
+                }
+                chat.take(older: added, limit: limit)
+                return .read(added.count)
+            } catch LinkError.refused(let error)
+                where error.message == "the answer is too long for a phone; ask for less" && limit > 1
+            {
+                limit = max(1, limit / 2)
+            } catch {
+                guard !Task.isCancelled, let words = Self.words(for: error) else { return .cancelled }
+                if !quietly { chat.problem = words }
+                return .failed(words)
+            }
         }
     }
 
