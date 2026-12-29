@@ -1,12 +1,14 @@
-//! `forge phone pair` itself, without a terminal: what goes to its output,
-//! and what it reads (docs/spec-relay.md §5.9). The forged it talks to is
-//! made up here and pairs nobody, in a home of the test's own.
+//! `forge phone pair` itself, without a terminal and in one: what goes to
+//! its output, and what it reads (docs/spec-relay.md §5.9). The forged it
+//! talks to is made up here and pairs nobody, in a home of the test's own.
 
 use forge_proto::{
     PROTOCOL_VERSION, PhonePassNeeded, Request, Response, RpcError, code, encode, method,
 };
+use nix::pty::{Winsize, openpty};
 use serde_json::json;
-use std::io::{BufRead, BufReader, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -80,6 +82,84 @@ fn without_a_terminal_the_output_is_the_code_alone() {
     let question = "iPhone 15 asks to be paired. Does it show 483 921? [y/N] ";
     assert!(said.contains(question), "{said}");
     assert!(said.ends_with("Paired as phone 1.\n"), "{said}");
+}
+
+/// Read what a terminal shows until `end`, or until nobody writes there any
+/// more.
+fn shown_until(terminal: &mut File, end: &str) -> String {
+    let mut shown = Vec::new();
+    let mut some = [0; 1024];
+    while !String::from_utf8_lossy(&shown).contains(end) {
+        match terminal.read(&mut some) {
+            // How a terminal nobody has open ends differs by system.
+            Ok(0) | Err(_) => break,
+            Ok(length) => shown.extend(&some[..length]),
+        }
+    }
+    String::from_utf8_lossy(&shown).into_owned()
+}
+
+/// In a real terminal, as only there something can be typed ahead. The `y`
+/// is there before a phone asks, so nobody compared its digits.
+#[test]
+fn a_y_typed_before_the_question_pairs_nobody() {
+    let home = tempfile::tempdir().expect("a home");
+    let listener = UnixListener::bind(home.path().join("forged.sock")).expect("a socket");
+    let size = Winsize {
+        ws_row: 24,
+        ws_col: 80,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let ends = openpty(&size, None).expect("a terminal");
+    let mut terminal = File::from(ends.master);
+    let mut keyboard = terminal.try_clone().expect("its other half");
+    let forged = thread::spawn(move || {
+        let (stream, _) = listener.accept().expect("a client");
+        let mut write = stream.try_clone().expect("its other half");
+        let mut answers = Vec::new();
+        for line in BufReader::new(stream).lines() {
+            let call: Request = serde_json::from_str(&line.expect("a line")).expect("a request");
+            let answer = match call.method.as_str() {
+                // No pass: it's asked for at the terminal of whoever runs
+                // the tests.
+                method::PHONE_PAIR_START => Response::ok(
+                    call.id,
+                    json!({ "pairing": "1d", "code": CODE, "expires_ms": 1 }),
+                ),
+                method::PHONE_PAIR_WAIT => {
+                    keyboard.write_all(b"y\n").expect("typed");
+                    answer(&call)
+                }
+                _ => answer(&call),
+            };
+            if call.method == method::PHONE_PAIR_CONFIRM {
+                answers.push(call.params["yes"].clone());
+            }
+            let answer = encode(&answer);
+            write.write_all(answer.as_bytes()).expect("written");
+        }
+        answers
+    });
+    let its_end = || Stdio::from(ends.slave.try_clone().expect("its end"));
+    let mut forge = Command::new(env!("CARGO_BIN_EXE_forge"))
+        .args(["phone", "pair", "--relay", "relay.example"])
+        .env("FORGE_HOME", home.path())
+        .env("FORGE_NO_LAUNCHD", "1")
+        .stdin(its_end())
+        .stdout(its_end())
+        .stderr(its_end())
+        .spawn()
+        .expect("it starts");
+    drop(ends.slave);
+    let shown = shown_until(&mut terminal, "[y/N] ");
+    assert!(shown.contains("Does it show 483 921? [y/N] "), "{shown}");
+    // It may be gone already, if it took the first `y`.
+    let _ = terminal.write_all(b"\n");
+    let shown = shown_until(&mut terminal, "paired.");
+    forge.wait().expect("it ends");
+    assert_eq!(forged.join().expect("served"), [json!(false)], "{shown}");
+    assert!(shown.contains("Refused: no phone was paired."), "{shown}");
 }
 
 #[test]
