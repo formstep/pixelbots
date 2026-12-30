@@ -20,6 +20,8 @@ final class HistoryLink: Link {
     let long: Set<Int>
     /// Whether they're of many heights, from a line to most of a screen.
     let isMixed: Bool
+    /// The message that has so many characters without a line break.
+    let unbroken: (seq: Int, count: Int)?
 
     private struct Hand {
         var older: [HistoryParams] = []
@@ -31,10 +33,11 @@ final class HistoryLink: Link {
 
     init(
         total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all", run: String? = nil,
-        long: Set<Int> = [], isMixed: Bool = false
+        long: Set<Int> = [], isMixed: Bool = false,
+        unbroken: (seq: Int, count: Int)? = nil
     ) {
         (self.total, self.yours, self.largest, self.channel) = (total, yours, largest, channel)
-        (self.run, self.long, self.isMixed) = (run, long, isMixed)
+        (self.run, self.long, self.isMixed, self.unbroken) = (run, long, isMixed, unbroken)
     }
 
     func connect() { demo.connect() }
@@ -89,10 +92,15 @@ final class HistoryLink: Link {
         let messages = (first...last).map { seq in
             let own = yours.contains(seq)
             let its = own ? nil : run.map { "\"\($0)\"" }
-            let more = long.contains(seq)
-                ? String(repeating: "\\n\\nMore of a long message.", count: 600)
-                : isMixed
-                    ? (0..<seq * 7 % 13).map { "\\n\\nWords \($0) of \(seq)." }.joined() : ""
+            let more = if let unbroken, unbroken.seq == seq {
+                String(repeating: " and more words", count: unbroken.count / 15)
+            } else if long.contains(seq) {
+                String(repeating: "\\n\\nMore of a long message.", count: 600)
+            } else if isMixed {
+                (0..<seq * 7 % 13).map { "\\n\\nWords \($0) of \(seq)." }.joined()
+            } else {
+                ""
+            }
             return """
                 {"seq": \(seq), "id": "m\(seq)", "channel": "\(channel)", "ts_ms": 1798109000000,
                  "author": "\(own ? "you" : "lead")", "author_kind": "\(own ? "you" : "bot")",

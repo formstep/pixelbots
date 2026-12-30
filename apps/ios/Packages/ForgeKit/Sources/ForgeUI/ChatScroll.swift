@@ -94,6 +94,7 @@ final class ChatScroll {
     /// new frame before their order is known.
     @ObservationIgnored private var read: [ChatAnchor: CGRect] = [:]
     @ObservationIgnored private var groupOf: [String: ChatAnchor] = [:]
+    @ObservationIgnored private var seeksNewest = false
     /// None before there are any lines to lay out.
     @ObservationIgnored private var rows: [String]?
     @ObservationIgnored private var began: String?
@@ -415,8 +416,20 @@ final class ChatScroll {
     /// At once, whatever else moves: an animated scroll while the chat
     /// opens has been seen to stop at the top and never report completion.
     private func keepsEnd(_ off: CGFloat, startsAtTop: Bool) {
-        guard follows, !startsAtTop, abs(off) > 1 else { return }
-        jumpToEnd()
+        guard follows, !startsAtTop else { return }
+        seeksNewest = missesNewest && (seeksNewest || abs(off) <= 1)
+        if seeksNewest {
+            atOnce { position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom) }
+        } else if abs(off) > 1 {
+            jumpToEnd()
+        }
+    }
+
+    /// One very high row leads SwiftUI's guess of the end so far astray that
+    /// it says it's there with the newest group not laid out, and shows
+    /// nothing. Then it's asked for by name, until it is.
+    private var missesNewest: Bool {
+        rows?.isEmpty == false && !groups.isEmpty && groups[.newest] == nil
     }
 
     private func jumpToEnd() {
