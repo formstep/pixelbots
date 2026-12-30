@@ -6,8 +6,9 @@
 //! written since; in a chat it's in or your message names it in, and on the
 //! card it's asked on, the recent ones too ([`reads`]); the card it's asked
 //! on and those your message names; a bot's request you approved, fenced as
-//! the bot's words; in a roll call, what Forge knows of its bot's work; and
-//! for the factory's lead, how the whole factory is ([`overview`]).
+//! the bot's words; in a roll call, what Forge knows of its bot's work, and
+//! in any other run what else its bot has under way ([`under_way`]); and for
+//! the factory's lead, how the whole factory is ([`overview`]).
 //!
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its opening ([`Opening::queue`]), as a card's own is, has a
@@ -15,7 +16,7 @@
 
 use super::opening::{Basis, Opening};
 use super::{journal, trust};
-use crate::context::{self, overview};
+use crate::context::{self, overview, under_way};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
@@ -24,6 +25,7 @@ use forge_core::authz::Authorization;
 use forge_core::chat::{Place, Visibility, card_refs, names};
 use forge_core::config::Factory;
 use forge_core::conversation::{ChatMessage, Role};
+use forge_core::redact::Redactor;
 use forge_core::run::{RunMode, RunStatus};
 use forge_store::cards::{Authors, Card};
 use forge_store::messages::{self, Message};
@@ -51,23 +53,24 @@ pub async fn start(
             .iter()
             .map(journal::to_chat)
             .collect::<Result<_, _>>()?;
-        // One of the lead's queued with its seed is told how the factory is
-        // as it starts.
-        let begun = |m: &ChatMessage| m.role == Role::Assistant || overview::is_opening(m);
-        let mut opening = None;
-        if overview::leads(factory, run) && !conversation.iter().any(begun) {
+        // One queued with its seed is told how things stand as it starts.
+        let begun = |m: &ChatMessage| {
+            m.role == Role::Assistant || overview::is_opening(m) || under_way::is_opening(m)
+        };
+        let mut standing = Vec::new();
+        if !conversation.iter().any(begun) {
             let secrets = redaction::for_factory(daemon, host).await;
-            opening = overview::opening(daemon, host, factory, run, &secrets).await?;
+            standing = how_things_stand(daemon, host, factory, run, &secrets).await?;
         }
-        let (run_id, added) = (run.id.clone(), opening.clone());
+        let (run_id, added) = (run.id.clone(), standing.clone());
         host.write(daemon.now_ms(), move |tx| {
-            if let Some(opening) = &added {
-                journal::append(tx, &run_id, opening)?;
+            for message in &added {
+                journal::append(tx, &run_id, message)?;
             }
             runs::set_status(tx, &run_id, RunStatus::Running, None, None)
         })
         .await?;
-        conversation.extend(opening);
+        conversation.extend(standing);
         return Ok(conversation);
     }
     let projects = host.projects();
@@ -77,8 +80,8 @@ pub async fn start(
         .read(move |c| Read::of(c, &asked, &team.factory, &chats))
         .await?;
     let secrets = redaction::for_factory(daemon, host).await;
-    let overview = overview::opening(daemon, host, factory, run, &secrets).await?;
-    let mut first = read.first(run, &projects, overview);
+    let standing = how_things_stand(daemon, host, factory, run, &secrets).await?;
+    let mut first = read.first(run, &projects, standing);
     if run.mode == RunMode::RollCall {
         let bot = loaded.bot(&run.bot)?;
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
@@ -103,6 +106,20 @@ pub async fn start(
         first.open(tx, &run, opening)
     })
     .await
+}
+
+/// What `run` is told of how things stand as it starts: the factory, for its
+/// lead, and what else its bot has under way.
+async fn how_things_stand(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    factory: &Factory,
+    run: &Run,
+    secrets: &Redactor,
+) -> Result<Vec<ChatMessage>, StoreError> {
+    let overview = overview::opening(daemon, host, factory, run, secrets).await?;
+    let others = under_way::opening(host, run, daemon.now_ms(), secrets).await?;
+    Ok(overview.into_iter().chain(others).collect())
 }
 
 /// Whether the bot of `run` reads what's said where it's asked, by `asked` if
@@ -182,8 +199,8 @@ impl Read {
     }
 
     /// What `run` starts from besides what's in every opening: what it
-    /// reads, what it's asked and, for the factory's lead, its `overview`.
-    fn first(self, run: &Run, projects: &Projects, overview: Option<ChatMessage>) -> First {
+    /// reads, what it's asked and how things are `standing`.
+    fn first(self, run: &Run, projects: &Projects, standing: Vec<ChatMessage>) -> First {
         let Self {
             trigger,
             mut history,
@@ -215,7 +232,7 @@ impl Read {
             sources.extend(trust::of_messages([m]));
         }
         First {
-            overview,
+            standing,
             history,
             after,
             sources,
@@ -227,8 +244,8 @@ impl Read {
 /// What a run a message started starts from, besides its bot's
 /// instructions, memories and notes.
 struct First {
-    /// How the factory is, for its lead.
-    overview: Option<ChatMessage>,
+    /// How things stand ([`how_things_stand`]).
+    standing: Vec<ChatMessage>,
     /// What it reads of its chat.
     history: Vec<Message>,
     /// What comes after what it reads.
@@ -249,8 +266,8 @@ impl First {
         run: &Run,
         mut opening: Opening,
     ) -> Result<Vec<ChatMessage>, StoreError> {
-        if let Some(overview) = self.overview {
-            opening.give(overview);
+        for message in self.standing {
+            opening.give(message);
         }
         for m in self.after {
             opening.push(m);
@@ -576,6 +593,36 @@ mod tests {
             Ok([read_by("a", "hidden")?, read_by("b", "shared")?])
         });
         assert_eq!(made.await.expect("read"), [["shared"], ["shared"]]);
+    }
+
+    /// A run queued with its task is told what else its bot has under way as
+    /// it starts, not as it was queued, and once: not again if forged stops
+    /// before its bot said anything.
+    #[tokio::test]
+    async fn a_queued_run_is_told_its_bots_other_runs_as_it_starts_and_once() {
+        use crate::testing::{forged_with_factory, new_run};
+        let (_home, daemon, host) = forged_with_factory().await;
+        let loaded = host.loaded().expect("it loads");
+        let made = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            let run = runs::insert(tx, new_run("task", "developer", "all"))?;
+            journal::append(tx, &run.id, &ChatMessage::user("Do it."))?;
+            runs::insert(tx, new_run("later", "developer", "all"))?;
+            Ok(run)
+        });
+        let run = made.await.expect("queued");
+        let first = start(&daemon, &host, &run, &loaded).await.expect("starts");
+        let told = |said: &[ChatMessage]| said.iter().filter(|m| under_way::is_opening(m)).count();
+        assert_eq!((first.len(), told(&first)), (2, 1), "{first:?}");
+        assert!(first[1].content.contains("- run #2 "), "{first:?}");
+
+        let stopped = |tx: &mut Tx<'_>| {
+            runs::set_status(tx, "task", RunStatus::Interrupted, None, None)?;
+            runs::set_status(tx, "task", RunStatus::Queued, None, None).map(drop)
+        };
+        host.write(2, stopped).await.expect("stopped");
+        let again = start(&daemon, &host, &run, &loaded).await.expect("resumes");
+        assert_eq!(again, first);
     }
 
     /// `#62` names a card only in what you typed for bots to read: what a

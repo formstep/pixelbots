@@ -236,6 +236,8 @@ mod tainted;
 mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/under_way.rs"]
+mod under_way;
 #[path = "scenarios/unlinking.rs"]
 mod unlinking;
 #[path = "scenarios/updating.rs"]
