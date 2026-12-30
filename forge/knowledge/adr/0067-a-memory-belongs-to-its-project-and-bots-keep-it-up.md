@@ -45,7 +45,10 @@ after it.
 ### How a memory changes
 
 8. **A bot saves, replaces and drops its own memories,** in any run that does work. A roll call and an answer to
-   another bot only read them.
+   another bot only read them. What holds elsewhere needs your word, in a run that may save a general one (point 2):
+   only there does a bot replace a general memory or another project's, or drop an unmarked one of either. Otherwise
+   a card in one project could undo what holds in another, or what you said. Any other run saves its own beside it
+   and says in its reply which one is wrong. (Dropping added on Onur's word on 2026-12-30, card #280.)
 9. **Each has a reason,** a line in the bot's words of what it was learned from. Forge adds the run and the card
    itself.
 10. **One that takes another's place is a new memory** with a link to the old. In one project the newer wins. A
@@ -86,7 +89,8 @@ after it.
     - a marked one never becomes general, by itself or by you;
     - a marked run can't replace, drop or score an unmarked memory. It saves its own beside it;
     - a marked one never pushes out an unmarked one when there are 500: without a marked one to go, it's refused.
-19. A run that has read nothing from outside may drop a marked memory by its number, without reading it.
+19. A run that has read nothing from outside may drop a marked memory by its number, without reading it, whichever
+    project it's of.
 20. The way out of a mark is your own words: tell the bot, in a run that has read nothing from outside, and it saves
     what you said as a new memory.
 

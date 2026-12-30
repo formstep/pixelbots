@@ -102,7 +102,11 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
             "move_card_to_project",
             json!({ "card": 1, "project": MAIN }),
         ),
-        ("save_memory", json!({ "text": "Ship on friday." })),
+        (
+            "save_memory",
+            json!({ "text": "Ship on friday.", "why": "It says so." }),
+        ),
+        ("drop_memory", json!({ "number": 1, "why": "Not friday." })),
         ("leave_note", json!({ "bot": "lead", "text": "Look." })),
         ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),
         ("remove_kept_file", json!({ "file": "plan.md" })),
@@ -154,6 +158,7 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
         "list_files",
         "search_files",
         "read_skill",
+        "find_memories",
         "list_kept_files",
         "read_kept_file",
         // developer leads here.

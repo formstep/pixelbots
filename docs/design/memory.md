@@ -81,7 +81,7 @@ A bot's `memory`, read-only. The groups, the last one and the missing score are 
 | Tool | What it takes | What it does |
 |---|---|---|
 | `save_memory` | the text, tags, why; `every_project`; `replaces` or `same_as` a number, or `new` | Saves one. If others are alike and none of the last three is given, it saves nothing and shows them |
-| `drop_memory` | a number, why | Drops one |
+| `drop_memory` | a number, why | Drops one. An unmarked one that's general or of another project only when you told the bot |
 | `find_memories` | words, or a number | Reads the bot's own, in every project. A marked one is only named, unless asked for by its number |
 | `judge_memories` | the numbers that held, the numbers that were wrong | Moves their scores |
 | `read_knowledge` | nothing, or a name from its list | Lists or reads the glossary, decisions, specs, skills and bots' instructions |

@@ -20,7 +20,7 @@ pub use asked::{Failed, Step, automated, pull_given, question, requested, roll_c
 pub use at_work::at_work;
 pub use came_back::came_back;
 pub use cards::{card_given, card_task, cards_about, cards_given, names_cards, task_refs};
-pub use recalled::{Recalled, files_there, notes_given, recalled};
+pub use recalled::{Recalled, files_there, memory_named, memory_told, notes_given, recalled};
 
 use forge_core::chat::Place;
 use forge_core::config::{Bot, Factory};

@@ -114,6 +114,18 @@
     "verb": "save"
   },
   {
+    "on": "memory docs/A.md: a b",
+    "summary": "drop_memory docs/A.md: a b ",
+    "tool": "drop_memory",
+    "verb": "drop"
+  },
+  {
+    "on": "memory: docs/A.md: a b",
+    "summary": "find_memories docs/A.md: a b ",
+    "tool": "find_memories",
+    "verb": "find"
+  },
+  {
     "on": "note docs/A.md: a b",
     "summary": "leave_note docs/A.md: a b ",
     "tool": "leave_note",

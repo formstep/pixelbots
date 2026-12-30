@@ -3,7 +3,7 @@
 //! and the general ones, and never another project's.
 
 use crate::harness::{Daemon, MAC, MAIN, event, last_results, post, project_of, tainted};
-use crate::memories::{create, list, recalled, save};
+use crate::memories::{WHY, create, find, list, recalled, save};
 use crate::routines;
 use crate::routines_by_hand::by_hand;
 use forge::Client;
@@ -16,7 +16,7 @@ const SEED: &str = "Seed the test database first; the suite assumes it.";
 const SAY: &str = "Say which tests you ran.";
 
 fn save_for_every_project(text: &str) -> FakeTurn {
-    let args = json!({ "text": text, "every_project": true });
+    let args = json!({ "text": text, "every_project": true, "why": WHY });
     FakeTurn::call("", "save_memory", &args)
 }
 
@@ -133,15 +133,15 @@ async fn a_memory_for_every_project_is_refused_unless_you_told_the_bot_so() {
     let tried = || [save_for_every_project(SAY), FakeTurn::text("Not saved.")];
     let mut turns = [tried(), tried()].concat();
     turns.extend([save(SEED, &[]), FakeTurn::text("Saved.")]);
+    turns.push(find(&json!({ "number": 1 })));
     turns.extend(tried());
     let d = Daemon::start_with(turns, routines::with(MAC, &[("nightly", NIGHTLY)])).await;
     let (client, mut notes) = d.watcher().await;
     let refused = |why: &str| {
-        let said = last_results(&d);
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert!(said[0].starts_with("Nothing was saved: "), "{said:?}");
-        assert!(said[0].contains(why), "{why}: {said:?}");
-        assert!(said[0].contains("Leave out `every_project`"), "{said:?}");
+        let said = last_results(&d).pop().expect("a result");
+        assert!(said.starts_with("Nothing was saved: "), "{said}");
+        assert!(said.contains(why), "{why}: {said}");
+        assert!(said.contains("Leave out `every_project`"), "{said}");
     };
 
     by_hand(&client, "nightly").await.expect("a run");
@@ -156,7 +156,7 @@ async fn a_memory_for_every_project_is_refused_unless_you_told_the_bot_so() {
     refused("this run works on a card");
     assert_eq!(list(&client, "developer").await.count, 0);
 
-    // The run is given a marked memory, so it read from outside.
+    // The run reads a marked memory, so it read from outside.
     said_in(&client, &mut notes, MAIN, "@developer remember this").await;
     let mark = |tx: &mut forge_store::Tx<'_>| {
         Ok(tx.conn().execute("UPDATE memories SET tainted = 1", [])?)
