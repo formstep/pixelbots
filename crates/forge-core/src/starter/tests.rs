@@ -71,6 +71,23 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
     }
 }
 
+/// Its tools say what they do; when to use which is the lead's to know. The
+/// words are what `/new-project` begins a message with (`tui/new_project.rs`).
+#[test]
+fn the_lead_is_told_when_to_propose_a_project_and_to_write_on_the_cards_there_are() {
+    let (_, told) = bot("lead").unwrap();
+    for says in [
+        "at most two questions",
+        "One card is enough",
+        "`propose_project`",
+        "\"New project:\"",
+        "change the same files wait for each other",
+        "Write it on each card it concerns, and say in your reply which",
+    ] {
+        assert!(told.contains(says), "{says}");
+    }
+}
+
 /// Only lead changes cards that are there, and starts work on one, for
 /// which it asks you each time unless you keep your answer (ADR 15, ADR
 /// 38). No starter bot writes in the factory's folder by a brief (ADR 19),

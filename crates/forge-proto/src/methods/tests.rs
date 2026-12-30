@@ -705,10 +705,12 @@ fn a_bot_is_listed_with_its_face_and_what_it_does() {
             run: Some(4),
             card: Some(83),
             notes: 2,
+            proposes_projects: true,
         },
         &json!({
             "id": "qa", "name": "QA", "description": "Tests.", "face": { "shape": 5, "hue": 2 },
             "status": "waiting", "standing": "asks_you", "run": 4, "card": 83, "notes": 2,
+            "proposes_projects": true,
         }),
     );
     let idle: BotInfo = read(json!({
@@ -716,7 +718,7 @@ fn a_bot_is_listed_with_its_face_and_what_it_does() {
         "status": "idle",
     }));
     assert_eq!((idle.run, idle.card, idle.notes), (None, None, 0));
-    assert_eq!(idle.standing, None);
+    assert_eq!((idle.standing, idle.proposes_projects), (None, false));
     on_the_wire(&MeInfo { handle: None }, &json!({ "handle": null }));
     refused::<MeSetParams>(json!({ "handle": "onur", "trust": "you" }));
 }

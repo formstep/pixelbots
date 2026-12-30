@@ -1,18 +1,21 @@
 //! A project a bot proposes, and a change to one (spec §8.4, DESIGN.md's
 //! "Plan card"): on Waiting and in a project's chat, from its start and
-//! read to its end, and the new project's board after your yes.
+//! read to its end, and the new project's board after your yes. Before them
+//! `/new-project`, which asks for one.
 
 use super::rows;
-use crate::tui::app::{App, Msg};
+use crate::tui::app::{App, Focus, Msg};
 use crate::tui::board::tests::{card, running};
 use crate::tui::card_page::tests::{BIG, SMALL};
-use crate::tui::keys::tests::press;
+use crate::tui::keys::tests::{press, type_text};
 use crate::tui::plan::tests::{change, in_chat, in_waiting, plan, plan_ask};
 use crate::tui::project::tests::cards_of;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
-use crate::tui::view::tests::buffer;
-use forge_proto::{Actor, CardColumn, CardInfo, PlanAsk, PlanThen, ProjectInfo, RunStatus};
+use crate::tui::view::{self, tests::buffer};
+use forge_proto::{
+    Actor, CardColumn, CardInfo, LEAD_CHAT, PlanAsk, PlanThen, ProjectInfo, RunStatus,
+};
 use ratatui::crossterm::event::KeyCode;
 
 type Size = (u16, u16);
@@ -80,8 +83,17 @@ fn after_your_yes(size: Size) -> App {
     app
 }
 
+/// The factory's chat, with `/new` typed.
+fn the_command(_: Size) -> App {
+    let mut app = view::tests::app();
+    app.go_to_chat(LEAD_CHAT, Focus::Typing);
+    type_text(&mut app, "/new");
+    app
+}
+
 /// Each state, and rows of it at 80×24.
 const STATES: &[State] = &[
+    ("The command", the_command, "/new-project"),
     (
         "On Waiting",
         |size| waiting(plan(), size),

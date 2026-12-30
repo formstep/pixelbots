@@ -90,6 +90,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         run: None,
         card: None,
         notes: 0,
+        proposes_projects: false,
     }
 }
 

@@ -14,9 +14,9 @@ use crate::routines::{REVIEW, project};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalKind, ApprovalStatus, Ask, BoardInfo, CardColumn, CardDetail,
-    CardInfo, GrantScope, Notification, PlanAsk, PlanThen, PlanThen::*, ProjectInfo, RunStatus,
-    code, method,
+    Actor, ApprovalInfo, ApprovalKind, ApprovalStatus, Ask, BoardInfo, BotInfo, CardColumn,
+    CardDetail, CardInfo, GrantScope, Notification, PlanAsk, PlanThen, PlanThen::*, ProjectInfo,
+    RunStatus, code, method,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -252,6 +252,17 @@ async fn a_bot_without_the_rule_proposes_and_changes_nothing() {
     let offered = d.fake.requests()[0].tools.iter().any(is_about_projects);
     assert!(!offered);
     assert_eq!(asked_by_runs(&client).await, []);
+}
+
+/// What `/new-project` goes by.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_list_of_bots_says_who_may_propose_a_project() {
+    let d = Daemon::start_with([], lead).await;
+    let client = d.client().await;
+    let bots: Vec<BotInfo> = call(&client, method::BOT_LIST, json!({})).await;
+    let may = bots.iter().filter(|bot| bot.proposes_projects);
+    let may: Vec<&str> = may.map(|bot| bot.id.as_str()).collect();
+    assert_eq!((may, bots.len()), (vec!["lead"], 3));
 }
 
 fn is_about_projects(tool: &forge_core::conversation::ToolSpec) -> bool {

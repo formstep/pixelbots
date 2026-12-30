@@ -34,6 +34,7 @@ mod mentions;
 mod messages;
 mod mouse;
 mod new_factory;
+mod new_project;
 mod not_done;
 mod notices;
 mod opening;
