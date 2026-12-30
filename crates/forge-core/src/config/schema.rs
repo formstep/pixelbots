@@ -5,7 +5,7 @@
 //! errors everywhere.
 
 use crate::ids::Slug;
-use crate::permissions::Mode;
+use crate::permissions::{Mode, ProjectsRule};
 use crate::run::RunMode;
 use serde::{Deserialize, Serialize};
 
@@ -276,6 +276,9 @@ pub struct PermissionsSection {
     pub git: GitPerms,
     /// What the bot may do on the board; an action left out is asked about.
     pub board: BoardModes,
+    /// Whether the bot may propose projects and change them; never if left
+    /// out, and never without your yes to each.
+    pub projects: ProjectsRule,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -490,7 +493,13 @@ mod tests {
             BoardModes::default(),
             "left out: asked about"
         );
+        assert_eq!(bot("").unwrap().permissions.projects, ProjectsRule::Never);
+        let asks = bot("projects = \"ask\"").expect("its one rule");
+        assert_eq!(asks.permissions.projects, ProjectsRule::Ask);
         for refused in [
+            "projects = \"always\"",
+            "projects = \"sometimes\"",
+            "board = { projects = \"ask\" }",
             "board = { move = \"always\" }",
             "board = { assign = \"always\" }",
             "board = { comment = \"sometimes\" }",

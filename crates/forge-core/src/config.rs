@@ -255,6 +255,7 @@ pub fn bot_rules(perms: &PermissionsSection) -> Result<RuleSet, RuleError> {
         });
     }
     set.hooks.push((git.hooks, RuleSource::Bot));
+    set.projects = perms.projects;
     Ok(set)
 }
 

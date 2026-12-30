@@ -80,7 +80,7 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
 /// waits for you.
 #[test]
 fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
-    use crate::permissions::Mode;
+    use crate::permissions::{Mode, ProjectsRule};
     for id in BOTS {
         let (toml, _) = bot(id).unwrap();
         let read: BotToml = toml::from_str(toml).unwrap();
@@ -96,6 +96,13 @@ fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
             ),
             "{id}"
         );
+        // Only lead proposes projects, each of which you say yes to.
+        let projects = if lead {
+            ProjectsRule::Ask
+        } else {
+            ProjectsRule::Never
+        };
+        assert_eq!(p.projects, projects, "{id}");
         assert_eq!(p.board.propose_brief, None, "{id}");
         let knowledge = (*id == "domain-expert").then_some(Mode::Ask);
         assert_eq!(

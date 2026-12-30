@@ -114,7 +114,9 @@ impl Decided {
         match self.capability {
             Capability::Command => asks::shown::line(&self.target, secrets),
             Capability::Files(_) | Capability::Mcp => secrets.name(&self.target).into_owned(),
-            Capability::Board(_) => secrets.redact(&self.target).into_owned(),
+            Capability::Board(_) | Capability::Projects => {
+                secrets.redact(&self.target).into_owned()
+            }
         }
     }
 }
