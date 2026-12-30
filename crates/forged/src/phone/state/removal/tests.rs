@@ -76,6 +76,9 @@ fn a_phone_that_stays_in_the_file_is_refused_and_said_to_be_there() {
     may_write(home.path(), true);
     let said = "phone 1 is shut out, but not removed yet: phone.toml can't be written: ";
     assert!(why.starts_with(said), "{why}");
+    let ends = ". forged tries again every second; if it restarts before that works, the phone \
+                is let in again: remove it again then";
+    assert!(why.ends_with(ends), "{why}");
     assert!(!is_paired && !came_in);
     assert_eq!(opened, None);
     assert!(!doors.contains(&door));

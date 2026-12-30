@@ -404,6 +404,35 @@ async fn refuses_an_address_where_no_relay_answers() {
     };
 }
 
+/// They stand in `forge phone list`.
+#[test]
+fn what_a_person_can_do_something_about_is_said_in_words() {
+    for (why, said) in [
+        (
+            LinkError::Refused(Refusal::Pass),
+            "the relay refused the connection: it doesn't take this Mac's pass",
+        ),
+        (
+            LinkError::Refused(Refusal::SlowDown),
+            "the relay refused the connection: too many requests from this address",
+        ),
+        (
+            LinkError::Closed(Why::Replaced),
+            "the relay closed the connection: a newer one took its place",
+        ),
+        (
+            LinkError::Closed(Why::TooMany),
+            "the relay closed the connection: too many messages in a minute",
+        ),
+        (
+            LinkError::Closed(Why::BadFrame),
+            "the relay closed the connection: bad_frame",
+        ),
+    ] {
+        assert_eq!(why.to_string(), said);
+    }
+}
+
 #[tokio::test]
 async fn says_who_it_is_and_which_door_in_headers() {
     let server = NoRelay::start().await;

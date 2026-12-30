@@ -28,12 +28,12 @@ pub enum LinkError {
     /// No connection, or no safe one.
     #[error("can't reach the relay: {0}")]
     Unreachable(String),
-    #[error("the relay refused the connection: {}", .0.answer().1)]
+    #[error("the relay refused the connection: {}", refusal_said(*.0))]
     Refused(Refusal),
     #[error("no relay answers at this address: HTTP {0}")]
     NoRelay(u16),
     /// The relay closed it and says why.
-    #[error("the relay closed the connection: {}", .0.close().1)]
+    #[error("the relay closed the connection: {}", close_said(*.0))]
     Closed(Why),
     /// It ended without a reason of the relay's.
     #[error("the connection to the relay was lost")]
@@ -47,6 +47,32 @@ pub enum LinkError {
     /// What the TLS inside says; [`Error::Closed`] is its clean end.
     #[error(transparent)]
     Channel(#[from] Error),
+}
+
+/// For a person. What only a bug brings about keeps the relay's word.
+fn refusal_said(why: Refusal) -> &'static str {
+    match why {
+        Refusal::Pass => "it doesn't take this Mac's pass",
+        Refusal::SlowDown => "too many requests from this address",
+        Refusal::BadRequest | Refusal::NotFound | Refusal::Upgrade | Refusal::Relay => {
+            why.answer().1
+        }
+    }
+}
+
+/// The same for a close.
+fn close_said(why: Why) -> &'static str {
+    match why {
+        Why::Replaced => "a newer one took its place",
+        Why::TooMany => "too many messages in a minute",
+        Why::Relay
+        | Why::BadFrame
+        | Why::Door
+        | Why::NoMac
+        | Why::Closed
+        | Why::Again
+        | Why::TooLarge => why.close().1,
+    }
 }
 
 /// What a Mac hears from its relay.

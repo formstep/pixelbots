@@ -44,17 +44,21 @@ fn three() -> Vec<PhoneInfo> {
         is_here: true,
         ..phone(1, "iPhone 15", Some(at(20, 18, 2)))
     };
-    vec![
-        here,
-        phone(2, "iPad", Some(at(3, 18, 2))),
-        phone(12, "电话", None),
-    ]
+    vec![here, phone(2, "iPad", Some(at(3, 18, 2))), new()]
+}
+
+/// Paired just now, and never here.
+fn new() -> PhoneInfo {
+    PhoneInfo {
+        paired_ms: at(20, 18, 0),
+        ..phone(12, "电话", None)
+    }
 }
 
 fn away() -> PhoneConnection {
     PhoneConnection::Away {
         since_ms: at(20, 18, 2),
-        why: "the connection to the relay was lost".into(),
+        why: "the relay closed the connection: a newer one took its place".into(),
     }
 }
 
@@ -65,19 +69,23 @@ relay    relay.example · connected
 
   1  iPhone 15   paired jan 2   here now
   2  iPad        paired jan 2   seen jan 3 18:02
- 12  电话        paired jan 2   not back yet since it was paired
+ 12  电话        paired today   not connected yet
 ";
     assert_eq!(listed(&status(three()), now()), expected);
 }
 
 #[test]
 fn how_the_connection_is_stands_beside_the_relay() {
-    let lost = "not connected since 18:02: the connection to the relay was lost";
-    for (connection, said) in [(PhoneConnection::Connecting, "connecting"), (away(), lost)] {
+    let replaced = "not connected since 18:02\n         \
+                    the relay closed the connection: a newer one took its place";
+    for (connection, said) in [
+        (PhoneConnection::Connecting, "connecting"),
+        (away(), replaced),
+    ] {
         let mut status = status(three());
         status.connection = connection;
         let listed = listed(&status, now());
-        let first = listed.lines().next().expect("a line");
+        let (first, _) = listed.split_once("\n\n").expect("the phones stand apart");
         assert_eq!(first, format!("relay    relay.example · {said}"));
     }
 }
@@ -87,7 +95,7 @@ fn without_a_phone_the_way_to_pair_one_is_said() {
     let none = "No phone is paired. Pair one with forge phone pair.\n";
     let mut status = status(Vec::new());
     status.connection = PhoneConnection::Off;
-    let relay = "relay    relay.example · not connected, as no phone is paired\n";
+    let relay = "relay    relay.example · not connected\n";
     assert_eq!(listed(&status, now()), format!("{relay}\n{none}"));
     status.relay = None;
     assert_eq!(listed(&status, now()), none);
@@ -96,9 +104,9 @@ fn without_a_phone_the_way_to_pair_one_is_said() {
 #[test]
 fn another_mac_at_this_macs_place_is_said_with_what_to_do() {
     let mut status = status(three());
-    status.another_mac_ms = Some(at(20, 17, 45));
+    status.another_mac_ms = Some(at(19, 17, 45));
     let listed = listed(&status, now());
-    let said = "\n\nAnother Mac uses this Mac's place at the relay, last at 17:45.\n\
+    let said = "\n\nAnother Mac uses this Mac's place at the relay, last seen yesterday 17:45.\n\
                 If it isn't yours, remove every phone and pair again: that gives a new place.\n";
     assert!(listed.ends_with(said), "{listed}");
 }
@@ -107,7 +115,7 @@ fn all_thats_left() -> Vec<PhoneUnfinished> {
     vec![
         PhoneUnfinished::File {
             number: 2,
-            why: "phone.toml can't be written".into(),
+            why: "phone.toml can't be written: Permission denied (os error 13)".into(),
         },
         PhoneUnfinished::Relay { number: 3 },
         PhoneUnfinished::Keys,
@@ -115,9 +123,14 @@ fn all_thats_left() -> Vec<PhoneUnfinished> {
 }
 
 const LEFT: &str = "\
-Phone 2 is shut out, but not removed yet: phone.toml can't be written.
-Forge tries again every second. If forged restarts first, remove it again.
+Phone 2 is shut out, but not removed yet:
+  phone.toml can't be written: Permission denied (os error 13)
+Forge tries again every second. If forged restarts before that works, the
+phone is let in again: remove it again then.
+
 Phone 3 is shut out, but the relay hasn't heard yet that it's gone.
+Forge tells it as soon as it can.
+
 This Mac's keys for its phones aren't deleted yet. No phone needs them.
 Forge tries again every minute.
 ";
@@ -191,23 +204,28 @@ async fn a_removal_asks_for_the_number_you_named_and_fails_as_forged_does() {
     assert_eq!(calls, [asked(2), asked(7)]);
 }
 
-/// Prints what each looks like, for whoever checks it.
+/// Prints what each looks like, for whoever checks it. forged sends each of
+/// these: a phone that's shut out isn't among the phones, and keys are left
+/// only without a phone.
 #[test]
 fn the_list_as_printed() {
-    let mut all = status(three());
-    all.connection = away();
-    all.another_mac_ms = Some(at(20, 17, 45));
-    all.unfinished = all_thats_left();
-    let mut none = status(Vec::new());
-    none.connection = PhoneConnection::Off;
+    let first = phone(1, "iPhone 15", Some(at(20, 18, 2)));
+    let mut is_away = status(vec![first, new()]);
+    is_away.connection = away();
+    is_away.another_mac_ms = Some(at(19, 17, 45));
+    is_away.unfinished = all_thats_left();
+    is_away.unfinished.pop();
+    let mut keys_left = status(Vec::new());
+    keys_left.connection = PhoneConnection::Off;
+    keys_left.unfinished = vec![PhoneUnfinished::Keys];
     let gone = PhoneRemoved {
         name: "iPad".into(),
         unfinished: vec![PhoneUnfinished::Relay { number: 2 }],
     };
     for (what, printed) in [
         ("list", listed(&status(three()), now())),
-        ("list, with all there is to say", listed(&all, now())),
-        ("list, without a phone", listed(&none, now())),
+        ("the relay is away", listed(&is_away, now())),
+        ("no phone, keys left", listed(&keys_left, now())),
         ("remove 2, while the relay is away", removed(2, &gone)),
     ] {
         println!("\n== {what}\n{printed}");

@@ -911,7 +911,9 @@ done. The phone is shut out all the same:
 - **The file can't be written.** The removal is refused with the reason, and forged tries again
   every second. If it restarts before that works, the file still has the phone and lets it in:
   remove it again.
-- **The relay isn't connected.** It hears of it with the next `doors`.
+- **The relay isn't connected.** It hears of it with the next `doors`. A connection may be dead for a
+  while before it says so, so the relay counts as told only once it answered a ping that went out
+  after that `doors`. While forged is connected this isn't said: the relay is being told.
 - **The keys can't be deleted** when the last phone goes.
 
 A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
@@ -1263,8 +1265,8 @@ $ forge phone remove 2
 Removed phone 2 (iPad).
 ```
 
-`seen` is when a phone last came in. While the relay doesn't answer its line says since when and
-why. Under the phones the list says that another Mac uses this Mac's place, with when that was last
+`seen` is when a phone last came in. While the relay doesn't answer its line says since when, and
+the row under it why. Under the phones the list says that another Mac uses this Mac's place, with when that was last
 seen, and what a removal still has to do ([§4.6](#46-removing-a-phone)). That another Mac was there
 is forgotten when the last phone goes and when forged restarts. The switch of
 [§6.1](#61-what-it-may-answer) gets a line, and each phone its notifications, with the steps that
@@ -1329,8 +1331,8 @@ able to do them, so they can't be asked of one from the prompt under the page.
 Phones
   relay      forge-relay.example.workers.dev · connected
   answers    a phone may say yes or no to permission, budget, run start and gate asks     on
-  1          iPhone 15     paired 24 Dec     here now
-  2          iPad          paired 2 Jan      seen 3 Jan 18:02
+  1          iPhone 15     paired dec 24     here now
+  2          iPad          paired jan 2      seen jan 3 18:02
 ```
 
 | Key | On | Does |

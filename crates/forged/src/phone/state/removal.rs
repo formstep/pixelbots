@@ -17,7 +17,7 @@ pub(in crate::phone) enum NotRemoved {
     /// Nobody lets it in any more, for as long as this forged runs.
     #[error(
         "phone {0} is shut out, but not removed yet: {1}. forged tries again every second; \
-         if it restarts before that works, remove the phone again"
+         if it restarts before that works, the phone is let in again: remove it again then"
     )]
     StillThere(u32, String),
 }

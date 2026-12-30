@@ -48,12 +48,13 @@ fn listed(status: &PhoneStatus, now_ms: i64) -> String {
 
 fn stands(connection: &PhoneConnection, now_ms: i64) -> String {
     match connection {
-        PhoneConnection::Off => "not connected, as no phone is paired".into(),
+        // Why, the line about the phones says.
+        PhoneConnection::Off => "not connected".into(),
         PhoneConnection::Connecting => "connecting".into(),
         PhoneConnection::Connected { .. } => "connected".into(),
         PhoneConnection::Away { since_ms, why } => {
             format!(
-                "not connected since {}: {}",
+                "not connected since {}\n         {}",
                 near(*since_ms, now_ms),
                 one_line(why)
             )
@@ -93,13 +94,13 @@ fn seen(phone: &PhoneInfo, now_ms: i64) -> String {
     match phone.seen_ms {
         _ if phone.is_here => "here now".into(),
         Some(at) => format!("seen {}", near(at, now_ms)),
-        None => "not back yet since it was paired".into(),
+        None => "not connected yet".into(),
     }
 }
 
 fn another_mac(at_ms: i64, now_ms: i64) -> String {
     format!(
-        "Another Mac uses this Mac's place at the relay, last at {}.\n\
+        "Another Mac uses this Mac's place at the relay, last seen {}.\n\
          If it isn't yours, remove every phone and pair again: that gives a new place.\n",
         near(at_ms, now_ms)
     )
@@ -110,22 +111,25 @@ fn removed(number: u32, gone: &PhoneRemoved) -> String {
     said + &left(&gone.unfinished).unwrap_or_default()
 }
 
-/// What removals still have to do.
+/// What removals still have to do, each apart.
 fn left(unfinished: &[PhoneUnfinished]) -> Option<String> {
-    let lines = unfinished.iter().map(|what| match what {
+    let parts = unfinished.iter().map(|what| match what {
         PhoneUnfinished::File { number, why } => format!(
-            "Phone {number} is shut out, but not removed yet: {}.\n\
-             Forge tries again every second. If forged restarts first, remove it again.\n",
+            "Phone {number} is shut out, but not removed yet:\n  {}\n\
+             Forge tries again every second. If forged restarts before that works, the\n\
+             phone is let in again: remove it again then.\n",
             one_line(why)
         ),
-        PhoneUnfinished::Relay { number } => {
-            format!("Phone {number} is shut out, but the relay hasn't heard yet that it's gone.\n")
-        }
+        PhoneUnfinished::Relay { number } => format!(
+            "Phone {number} is shut out, but the relay hasn't heard yet that it's gone.\n\
+             Forge tells it as soon as it can.\n"
+        ),
         PhoneUnfinished::Keys => "This Mac's keys for its phones aren't deleted yet. No phone \
                                   needs them.\nForge tries again every minute.\n"
             .into(),
     });
-    (!unfinished.is_empty()).then(|| lines.collect())
+    let parts: Vec<String> = parts.collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 #[cfg(test)]
