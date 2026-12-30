@@ -261,7 +261,7 @@ pub(crate) mod tests {
     fn a_click_on_the_count_opens_what_waits() {
         for (width, says, focus) in [
             (80, "3 waiting", Focus::Within),
-            (120, "◆ waiting", Focus::Navigating),
+            (120, "◆  waiting", Focus::Navigating),
         ] {
             let mut app = with_bots();
             app.open("shop");

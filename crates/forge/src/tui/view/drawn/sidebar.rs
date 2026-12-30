@@ -243,7 +243,8 @@ fn every_other_page_as_drawn() {
         for size in SIZES {
             for shown in print(name, &mut app, size) {
                 let first = &shown[first_row(size.1)];
-                let beside = first.starts_with("   ◆ waiting") || first.starts_with(" › ◆ waiting");
+                let beside =
+                    first.starts_with("    ◆  waiting") || first.starts_with(" ›  ◆  waiting");
                 // Without a factory nothing can wait.
                 let none = name.starts_with("new-factory");
                 if size.0 >= MIDDLING.0 && !none {

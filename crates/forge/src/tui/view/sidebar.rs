@@ -23,8 +23,15 @@ use ratatui::text::Span;
 pub(super) const WIDTH: u16 = 29;
 /// The cells its words have: from the third to the one before the last.
 const WORDS: usize = (WIDTH - MARGIN - 1) as usize;
-/// What a project that waits for you says.
-const ASKS: &str = "◆ asks you";
+/// The cells before every name, so the names share a column: a bot's face, a
+/// mark in the middle of as many cells or nothing, and a blank one.
+const MARKS: usize = 4;
+/// The mark of what waits for you.
+const WAITS: &str = " ◆ ";
+/// No mark.
+const NONE: &str = "   ";
+/// What a project that waits for you says, beside its `◆`.
+const ASKS: &str = "asks you";
 /// The last places, which stay while the others scroll.
 const LAST: usize = 3;
 
@@ -47,22 +54,26 @@ impl Line {
     }
 }
 
-/// The rows for a sidebar `height` rows tall. Where they don't all fit, the
-/// blank rows between the bots go first, then the ones between the groups;
-/// then the projects and the bots scroll as one list between what waits and
-/// the last three.
+/// The rows for a sidebar `height` rows tall. Two bots have a blank row
+/// between them and two groups have two, so a group still shows as one.
+/// Where that doesn't fit, the groups have one; then the bots have none,
+/// then the groups; then the projects and the bots scroll as one list
+/// between what waits and the last three.
 fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
     let height = usize::from(height);
     let groups = groups(app, t);
     let lines: usize = groups.iter().map(Vec::len).sum();
-    let grouped = lines + groups.len().saturating_sub(1);
+    let gaps = groups.len().saturating_sub(1);
+    let grouped = lines + gaps;
     let bots = groups.iter().flatten().filter(|line| line.is_bot()).count();
-    let bots_apart = grouped + bots.saturating_sub(1) <= height;
+    let apart = grouped + bots.saturating_sub(1);
+    let bots_apart = apart <= height;
+    let gap = if apart + gaps <= height { 2 } else { 1 };
     if grouped <= height {
         let mut rows: Vec<Row> = Vec::with_capacity(height);
         for group in groups {
             if !rows.is_empty() {
-                rows.push(Row::blank());
+                rows.extend(vec![Row::blank(); gap]);
             }
             let mut under_bot = false;
             for line in group {
@@ -122,7 +133,7 @@ fn scrolled(app: &App, t: &Theme, listed: Vec<Line>, room: usize) -> Vec<Row> {
         .map(|line| line.row)
         .collect();
     let right = asks.then_some(("asks you", t.accent));
-    let words = vec![Span::styled(format!("↓ {below} more"), t.muted)];
+    let words = vec![Span::styled(format!(" ↓  {below} more"), t.muted)];
     rows.push(Row::new(MARGIN, fitted(words, right)).on(Target::More(1)));
     rows
 }
@@ -164,30 +175,33 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
 fn line(app: &App, t: &Theme, place: Place) -> Line {
     let lit = app.place_lit() == place;
     let name = if lit { t.strong } else { t.text };
-    let spans = match &place {
-        Place::Waiting => waiting(app, t, name),
-        Place::Project(project) => {
-            let asks = asks_you(app, project).then_some((ASKS, t.accent));
-            let words = vec![Span::styled(one_line(project), name)];
-            fitted(words, asks)
+    let (mark, says, right) = match &place {
+        Place::Waiting => {
+            let waits = app.waiting();
+            let style = if waits == 0 { t.muted } else { t.accent };
+            let count = (waits > 0).then(|| (waits.to_string(), t.accent));
+            (Span::styled(WAITS, style), "waiting".into(), count)
         }
-        Place::Bot(bot) => {
-            let face = avatar::still(app, t, bot);
-            let words = vec![face, Span::raw(" "), Span::styled(clean(bot), name)];
-            fitted(words, None)
+        Place::Project(project) if asks_you(app, project) => {
+            let asks = Some((ASKS.into(), t.accent));
+            (Span::styled(WAITS, t.accent), one_line(project), asks)
         }
-        Place::Knowledge => vec![Span::styled("knowledge", name)],
-        Place::Settings => vec![Span::styled("settings", name)],
+        Place::Project(project) => (Span::raw(NONE), one_line(project), None),
+        Place::Bot(bot) => (avatar::still(app, t, bot), clean(bot), None),
+        Place::Knowledge => (Span::raw(NONE), "knowledge".into(), None),
+        Place::Settings => (Span::raw(NONE), "settings".into(), None),
         Place::Factory => {
             let of = match &app.connection {
                 Connection::Connected { factory, .. } => clean(factory),
                 _ => String::new(),
             };
-            let room = WORDS - wide("factory") - 2;
-            let of = tail_cut(&of, room);
-            fitted(vec![Span::styled("factory", name)], Some((&of, t.muted)))
+            let of = tail_cut(&of, WORDS - MARKS - wide("factory") - 2);
+            (Span::raw(NONE), "factory".into(), Some((of, t.muted)))
         }
     };
+    let words = vec![mark, Span::raw(" "), Span::styled(says, name)];
+    let right = right.as_ref().map(|(says, style)| (says.as_str(), *style));
+    let spans = fitted(words, right);
     let mut row = Row::new(MARGIN, spans).on(Target::Place(place.clone()));
     if lit {
         row = Cursor::of(app, KeysOn::Places).row(t, row, WIDTH);
@@ -196,16 +210,6 @@ fn line(app: &App, t: &Theme, place: Place) -> Line {
         row,
         place: Some(place),
     }
-}
-
-/// `◆ waiting` and how many do.
-fn waiting(app: &App, t: &Theme, name: Style) -> Vec<Span<'static>> {
-    let waits = app.waiting();
-    let mark = if waits == 0 { t.muted } else { t.accent };
-    let words = vec![Span::styled("◆", mark), Span::styled(" waiting", name)];
-    let count = waits.to_string();
-    let count = (waits > 0).then_some((count.as_str(), t.accent));
-    fitted(words, count)
 }
 
 /// `words` and what stands `right` of them, which ends in the last cell

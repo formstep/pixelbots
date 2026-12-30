@@ -324,17 +324,17 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, a card lit",
         164,
-        " › shop                      │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
-   csv-export                │
-                             │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
-   bots                      │   ▜█▛ designer               ▚▄▞ waits for #83              commas                     order                      /orders
-   ▟█▙ lead                  │                                                         ▚▄▞ ● working              ▚▀▞ ◆ finished             ▚▄▞ developer
-                             │   #98 Dark mode for the      #90 Unpair a lost phone
-   ▚▄▞ developer             │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
+        "   projects                  │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
+ ›     shop                  │
+       csv-export            │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
+                             │   ▜█▛ designer               ▚▄▞ waits for #83              commas                     order                      /orders
+                             │                                                         ▚▄▞ ● working              ▚▀▞ ◆ finished             ▚▄▞ developer
+   bots                      │   #98 Dark mode for the      #90 Unpair a lost phone
+   ▟█▙ lead                  │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
                              │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
-   ▞▀▚ qa                    │                              #91 Faster search          ▚▄▞ × failed
+   ▚▄▞ developer             │                              #91 Faster search          ▚▄▞ × failed
                              │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
-   ▚▀▞ reviewer              │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
+   ▞▀▚ qa                    │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
     ),
     (
         "Forty cards, a card lit",

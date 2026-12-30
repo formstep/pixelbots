@@ -110,7 +110,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "A project",
         120,
-        "   ◆ waiting               3 │ › board    chat    about
+        "    ◆  waiting             3 │ › board    chat    about
                              ├──────────────────────────────────────────────────────────────────────────────────────────",
     ),
     (
@@ -128,7 +128,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The factory page of forge-dev",
         120,
-        "   ◆ waiting               3 │   chat  › activity    used
+        "    ◆  waiting             3 │   chat  › activity    used
                              ├──────────────────────────────────────────────────────────────────────────────────────────",
     ),
     (

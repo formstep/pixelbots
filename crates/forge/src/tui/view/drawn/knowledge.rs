@@ -315,6 +315,6 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         164,
-        "   ◆ waiting               3 │   Documents                                                    │   Glossary",
+        "    ◆  waiting             3 │   Documents                                                    │   Glossary",
     ),
 ];

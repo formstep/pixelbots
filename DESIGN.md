@@ -140,9 +140,11 @@ Space is counted in cells across and rows down.
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
 - **The sidebar** is 29 cells and its line, at the left from 110 columns; the page has the rest. Its marks are in
-  cell 1, its words start in cell 3, and what stands at the right ends in cell 27. One blank row stands between
-  its groups, and one between two bots, so their faces don't touch. Where not all of it fits, the ones between
-  bots go first, all at once, then the ones between the groups, and then the list scrolls. The place you're on
+  cell 1, its headings start in cell 3, and what stands at the right ends in cell 27. Every name starts in cell 7:
+  cells 3 to 5 hold a bot's face, or the `◆` or `↓` of a row in their middle, or nothing. One blank row stands
+  between two bots, so their faces don't touch, and two between the groups. Where not all of it fits, the groups'
+  second row goes first, then the ones between bots, all at once, then the groups' other one, and then the list
+  scrolls. The place you're on
   has its `›`, its name in bold. Under 110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
