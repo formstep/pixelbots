@@ -47,9 +47,38 @@ impl Requester {
     /// with nothing between, to do what the message says. A roll call's runs
     /// aren't: your `@all` asked every bot there.
     pub fn you_asked(&self) -> bool {
-        self.cause == Cause::YourMessage
-            && self.authorization == Authorization::YouConfirmed
-            && self.mode == RunMode::Interactive
+        self.not_asked().is_none()
+    }
+
+    /// Whether what its bot was told is your own words alone: you asked it
+    /// yourself, and it read nothing untrusted. The error is why not, as the
+    /// bot is told.
+    pub fn you_told(&self) -> Result<(), &'static str> {
+        match self.not_asked() {
+            Some(why) => Err(why),
+            None if self.tainted => {
+                Err("this run read untrusted content, which could be what asks for it")
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Why you didn't ask its bot yourself; `None` if you did.
+    fn not_asked(self) -> Option<&'static str> {
+        match self.cause {
+            Cause::Routine => Some("a routine started this run"),
+            Cause::WorkflowStep => Some("this run is a step of a workflow"),
+            Cause::Run => Some("another run led to this one"),
+            Cause::Card => Some("this run works on a card"),
+            Cause::NotYourMessage => Some("no message the person typed started this run"),
+            Cause::YourMessage if self.authorization != Authorization::YouConfirmed => {
+                Some("the person didn't start this run with their own message")
+            }
+            Cause::YourMessage if self.mode != RunMode::Interactive => {
+                Some("this run isn't one the person talks to")
+            }
+            Cause::YourMessage => None,
+        }
     }
 }
 
@@ -130,26 +159,16 @@ impl YourRequest {
     /// if you say yes to that move. You see which card it is and what it
     /// starts, so what was read can't choose it for you.
     pub fn of(r: &Requester, start: Start) -> Result<Self, NotYours> {
-        let why = match r.cause {
-            Cause::Routine => "a routine started this run",
-            Cause::WorkflowStep => "this run is a step of a workflow",
-            Cause::Run => "another run led to this one",
-            Cause::Card => "this run works on a card",
-            Cause::NotYourMessage => "no message the person typed started this run",
-            Cause::YourMessage if r.authorization != Authorization::YouConfirmed => {
-                "the person didn't start this run with their own message"
-            }
-            Cause::YourMessage if r.mode != RunMode::Interactive => {
-                "this run isn't one the person talks to"
-            }
-            Cause::YourMessage if r.tainted => match start {
+        let why = match r.not_asked() {
+            Some(why) => why,
+            None if r.tainted => match start {
                 Start::Ready if r.approved => return Ok(Self(())),
                 Start::Ready => return Err(NotYours::UntilYouSayYes),
                 Start::NewCard | Start::Done => {
                     "this run read untrusted content, which could be what asks for the work"
                 }
             },
-            Cause::YourMessage => return Ok(Self(())),
+            None => return Ok(Self(())),
         };
         Err(NotYours::Refused(format!(
             "Only a run the person started with their own message {}: {why}. {} Nothing was \
@@ -280,6 +299,7 @@ mod tests {
                     approved,
                     ..requester
                 };
+                assert_eq!(requester.you_told(), Err(why));
                 for start in STARTS {
                     refuses(requester, start, why);
                 }
@@ -307,5 +327,20 @@ mod tests {
             Err(NotYours::UntilYouSayYes)
         );
         YourRequest::of(&tainted(true), ready).expect("your yes");
+    }
+
+    /// Your yes was to a move, so it makes nothing it read your words.
+    #[test]
+    fn a_tainted_request_isnt_told_by_your_words_alone() {
+        assert_eq!(YOURS.you_told(), Ok(()));
+        for approved in [false, true] {
+            let tainted = Requester {
+                tainted: true,
+                approved,
+                ..YOURS
+            };
+            let why = tainted.you_told().expect_err("tainted");
+            assert!(why.contains("read untrusted content"), "{why}");
+        }
     }
 }

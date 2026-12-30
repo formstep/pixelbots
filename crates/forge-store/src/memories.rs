@@ -1,15 +1,31 @@
 //! Memories (spec §5.3, Appendix A `memories`): a bot's private notes,
 //! found by full-text search over their text and tags (`memories_fts`).
 //!
-//! Each records the run that saved it, that run's project, and whether it
-//! had read untrusted text by then (`tainted`, shown as `!`). A deleted memory is
-//! kept out of every list and search. Texts are checked before they come
-//! here (`forge_core::memory::checked`).
+//! Each records whose it is ([`Whose`]), the run that saved it, and whether
+//! that had read untrusted text by then (`tainted`, shown as `!`). A deleted
+//! memory is kept out of every list and search. Texts are checked before they
+//! come here (`forge_core::memory::checked`), and so is whether a run may
+//! save one for every project.
 
 use crate::{Result, Tx};
 use forge_core::memory::MAX_PER_BOT;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
+
+/// The most of its project's memories a run is given.
+const OF_ITS_PROJECT: usize = 8;
+/// The most of the others a run is given.
+const OF_NO_PROJECT: usize = 4;
+
+/// Which projects a memory is for (ADR 67).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Whose {
+    /// The one of the run that saved it.
+    Project(String),
+    EveryProject,
+    /// A bot saved it before its project was kept.
+    NotKnown,
+}
 
 /// A memory as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,9 +37,7 @@ pub struct Memory {
     /// The run that saved it, by id and number; `None` if you wrote it.
     pub source_run_id: Option<String>,
     pub run: Option<i64>,
-    /// The project of that run; `None` for yours and for one saved before
-    /// this was kept.
-    pub project: Option<String>,
+    pub whose: Whose,
     pub tainted: bool,
     /// `bot` or `you`.
     pub created_by: String,
@@ -41,11 +55,42 @@ pub struct NewMemory<'a> {
     pub bot: &'a str,
     pub body: &'a str,
     pub tags: &'a [String],
-    /// The run saving it, whose taint it takes (spec §16.1); `None` when
-    /// you write it.
-    pub run_id: Option<&'a str>,
-    /// Who of you writes it: your handle, or `you`; `None` for a bot.
-    pub you: Option<&'a str>,
+    pub by: By<'a>,
+}
+
+/// Who saves a memory.
+#[derive(Debug, Clone, Copy)]
+pub enum By<'a> {
+    /// The run with this id, whose taint it takes (spec §16.1).
+    Run(&'a str, For),
+    /// You: your handle, or `you`. It's for every project.
+    You(&'a str),
+}
+
+/// What a run saves a memory for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum For {
+    /// The project the run is in.
+    ItsProject,
+    EveryProject,
+}
+
+/// A memory found for a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub memory: Memory,
+    /// Whether it shares words with what the run is asked. One that doesn't
+    /// is there because there was room.
+    pub fits: bool,
+}
+
+/// What a bot's memory has for a run, the best first in each.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ForRun {
+    /// Its project's.
+    pub project: Vec<Found>,
+    /// Those for every project, and those whose project isn't known.
+    pub others: Vec<Found>,
 }
 
 /// The bot keeps [`MAX_PER_BOT`] memories already.
@@ -54,11 +99,16 @@ pub struct Full;
 
 const COLUMNS: &str = "m.id, m.bot_id, m.body, m.tags, m.source_run_id, r.number, m.tainted, \
      m.created_by, m.user_actor_id, m.created_at, m.updated_at, m.last_used_at, m.use_count, \
-     m.project";
+     m.project, m.general";
 const FROM: &str = "memories m LEFT JOIN runs r ON r.id = m.source_run_id";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
     let tags: String = r.get(3)?;
+    let whose = match (r.get(14)?, r.get(13)?) {
+        (true, _) => Whose::EveryProject,
+        (false, Some(project)) => Whose::Project(project),
+        (false, None) => Whose::NotKnown,
+    };
     Ok(Memory {
         id: r.get(0)?,
         bot: r.get(1)?,
@@ -66,6 +116,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
         tags: tags.split_whitespace().map(String::from).collect(),
         source_run_id: r.get(4)?,
         run: r.get(5)?,
+        whose,
         tainted: r.get(6)?,
         created_by: r.get(7)?,
         user_actor_id: r.get(8)?,
@@ -73,7 +124,6 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
         updated_at_ms: r.get(10)?,
         last_used_at_ms: r.get(11)?,
         use_count: r.get(12)?,
-        project: r.get(13)?,
     })
 }
 
@@ -93,25 +143,30 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Full>>
     if count(tx.conn(), new.bot)? >= MAX_PER_BOT {
         return Ok(Err(Full));
     }
-    let tainted = match new.run_id {
+    let (run, you, created_by, kept_for) = match new.by {
+        By::Run(run, kept_for) => (Some(run), None, "bot", kept_for),
+        By::You(you) => (None, Some(you), "you", For::EveryProject),
+    };
+    let tainted = match run {
         Some(run) => crate::runs::tainted(tx.conn(), run)?,
         None => false,
     };
     let now = tx.now_ms();
     tx.conn().execute(
         "INSERT INTO memories (bot_id, user_actor_id, body, tags, source_run_id, tainted,
-             created_by, created_at, updated_at, project)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8,
-             (SELECT project FROM runs WHERE id = ?5))",
+             created_by, created_at, updated_at, general, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9,
+             CASE WHEN ?9 THEN NULL ELSE (SELECT project FROM runs WHERE id = ?5) END)",
         params![
             new.bot,
-            new.you,
+            you,
             new.body,
             new.tags.join(" "),
-            new.run_id,
+            run,
             tainted,
-            if new.run_id.is_some() { "bot" } else { "you" },
-            now
+            created_by,
+            now,
+            kept_for == For::EveryProject
         ],
     )?;
     let id = tx.conn().last_insert_rowid();
@@ -193,6 +248,66 @@ pub fn search(
         ),
         params![words, bot, since_ms.unwrap_or(i64::MIN), limit],
     )
+}
+
+/// `bot`'s memories for a run in `project` that's asked `request`: up to 8
+/// of that project's, and up to 4 others.
+///
+/// In each, those that share words with the request come first, the best
+/// match and then the newest first; the newest of the rest fill the room.
+///
+/// One whose project isn't known is there only if it fits. So is a marked
+/// one: it taints the run, which nothing asked for if it doesn't.
+pub fn for_run(conn: &Connection, bot: &str, project: &str, request: &str) -> Result<ForRun> {
+    // One for every project names none, as one whose project isn't known.
+    Ok(ForRun {
+        project: group(conn, bot, Some(project), request, OF_ITS_PROJECT)?,
+        others: group(conn, bot, None, request, OF_NO_PROJECT)?,
+    })
+}
+
+/// At most `limit` of `bot`'s memories that name `project`, or none, as
+/// [`for_run`] orders them.
+fn group(
+    conn: &Connection,
+    bot: &str,
+    project: Option<&str>,
+    request: &str,
+    limit: usize,
+) -> Result<Vec<Found>> {
+    let kept = "m.bot_id = ?1 AND m.project IS ?2 AND m.deleted_at IS NULL";
+    let fitting = match match_query(request) {
+        Some(words) => query(
+            conn,
+            &format!(
+                "SELECT {COLUMNS} FROM {FROM} JOIN memories_fts f ON f.rowid = m.id
+                 WHERE memories_fts MATCH ?3 AND {kept}
+                 ORDER BY bm25(memories_fts), m.updated_at DESC, m.id DESC LIMIT {limit}"
+            ),
+            params![bot, project, words],
+        )?,
+        None => Vec::new(),
+    };
+    // Some of the newest may fit, and be there already: with those, there
+    // are still enough to fill the room.
+    let newest = query(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM {FROM}
+             WHERE {kept} AND m.tainted = 0 AND (m.general = 1 OR m.project IS NOT NULL)
+             ORDER BY m.updated_at DESC, m.id DESC LIMIT {limit}"
+        ),
+        params![bot, project],
+    )?;
+    let mut found: Vec<Found> = Vec::new();
+    let fitting = fitting.into_iter().map(|memory| (memory, true));
+    let newest = newest.into_iter().map(|memory| (memory, false));
+    for (memory, fits) in fitting.chain(newest) {
+        if found.len() < limit && found.iter().all(|f| f.memory.id != memory.id) {
+            found.push(Found { memory, fits });
+        }
+    }
+    Ok(found)
 }
 
 fn query(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Memory>> {
@@ -305,9 +420,134 @@ mod tests {
             bot,
             body,
             tags,
-            run_id: Some("r"),
-            you: None,
+            by: By::Run("r", For::ItsProject),
         }
+    }
+
+    /// Saves for qa what it learned in a run of `project`, a new one each time.
+    fn learned(tx: &mut Tx<'_>, project: &str, body: &str) -> Result<i64> {
+        let id = format!("{project}: {body}");
+        insert_run(tx, &id)?;
+        let of = "UPDATE runs SET project = ?2 WHERE id = ?1";
+        tx.conn().execute(of, [id.as_str(), project])?;
+        let by = By::Run(&id, For::ItsProject);
+        let new = NewMemory {
+            by,
+            ..by_bot("qa", body, &[])
+        };
+        Ok(save(tx, new)?.expect("room").id)
+    }
+
+    /// Saves for qa what's for every project.
+    fn told(tx: &mut Tx<'_>, body: &str) -> Result<i64> {
+        let new = NewMemory {
+            by: By::You("onur"),
+            ..by_bot("qa", body, &[])
+        };
+        Ok(save(tx, new)?.expect("room").id)
+    }
+
+    /// What qa is given in `project` for "database", and whether each fits.
+    async fn given(
+        store: &crate::Store,
+        project: &'static str,
+    ) -> (Vec<(String, bool)>, Vec<(String, bool)>) {
+        let found = store.read(move |c| for_run(c, "qa", project, "the database?"));
+        let ForRun { project, others } = found.await.unwrap();
+        let said = |found: Vec<Found>| {
+            let each = found.into_iter().map(|f| (f.memory.body, f.fits));
+            each.collect::<Vec<_>>()
+        };
+        (said(project), said(others))
+    }
+
+    #[tokio::test]
+    async fn a_run_has_its_projects_memories_and_the_general_ones_and_no_other_projects() {
+        let (_dir, store) = store().await;
+        let kept = store.write(10, |tx| {
+            learned(tx, "shop", "The database is Postgres.")?;
+            learned(tx, "shop", "Orders export at night.")?;
+            learned(tx, "web", "The database is SQLite.")?;
+            told(tx, "Say what you ran.")?;
+            insert_run(tx, "r")?;
+            let every = NewMemory {
+                by: By::Run("r", For::EveryProject),
+                ..by_bot("qa", "Never drop a database.", &[])
+            };
+            let every = save(tx, every)?.expect("room");
+            assert_eq!(
+                (every.whose, every.run.is_some()),
+                (Whose::EveryProject, true)
+            );
+            Ok(())
+        });
+        kept.await.unwrap();
+        let is = |body: &str, fits| (body.to_string(), fits);
+        let general = vec![
+            is("Never drop a database.", true),
+            is("Say what you ran.", false),
+        ];
+        assert_eq!(
+            given(&store, "shop").await,
+            (
+                vec![
+                    is("The database is Postgres.", true),
+                    is("Orders export at night.", false),
+                ],
+                general.clone()
+            )
+        );
+        let web = vec![is("The database is SQLite.", true)];
+        assert_eq!(given(&store, "web").await, (web, general.clone()));
+        assert_eq!(given(&store, "new").await, (Vec::new(), general));
+    }
+
+    /// What nothing asked for must not taint a run, and Forge doesn't guess
+    /// what one from an unknown project is about.
+    #[tokio::test]
+    async fn one_thats_marked_or_of_no_known_project_is_there_only_if_it_fits() {
+        let (_dir, store) = store().await;
+        let kept = store.write(10, |tx| {
+            for (body, change) in [
+                ("A page on the database.", "tainted = 1"),
+                ("A page on shoes.", "tainted = 1"),
+                ("The old database.", "project = NULL"),
+                ("The old shoes.", "project = NULL"),
+            ] {
+                let id = learned(tx, "shop", body)?;
+                let sql = format!("UPDATE memories SET {change} WHERE id = ?1");
+                tx.conn().execute(&sql, [id])?;
+            }
+            Ok(())
+        });
+        kept.await.unwrap();
+        let (project, others) = given(&store, "shop").await;
+        assert_eq!(project, [("A page on the database.".to_string(), true)]);
+        assert_eq!(others, [("The old database.".to_string(), true)]);
+    }
+
+    /// The best match first, whenever it was written, then the newest.
+    #[tokio::test]
+    async fn a_run_has_at_most_8_of_its_project_and_4_others() {
+        let (_dir, store) = store().await;
+        for n in 0..12 {
+            let kept = store.write(n, move |tx| {
+                let of_it = if n == 1 { "database" } else { "note" };
+                learned(tx, "shop", &format!("{of_it} {n}"))?;
+                told(tx, &format!("{of_it} {n}"))
+            });
+            kept.await.unwrap();
+        }
+        let (project, others) = given(&store, "shop").await;
+        let bodies = |found: Vec<(String, bool)>| {
+            let each = found.into_iter().map(|(body, _)| body);
+            each.collect::<Vec<_>>().join(", ")
+        };
+        assert_eq!(
+            bodies(project),
+            "database 1, note 11, note 10, note 9, note 8, note 7, note 6, note 5"
+        );
+        assert_eq!(bodies(others), "database 1, note 11, note 10, note 9");
     }
 
     #[tokio::test]
@@ -372,7 +612,7 @@ mod tests {
         let mine = store.read(|c| list(c, "qa", 10)).await.unwrap();
         assert_eq!(mine.len(), 2);
         assert_eq!(mine[0].run, Some(1), "with the run that saved it");
-        assert!(mine[0].project.is_some(), "and that run's project");
+        assert!(matches!(mine[0].whose, Whose::Project(_)), "that run's");
         assert_eq!(mine[0].created_by, "bot");
     }
 

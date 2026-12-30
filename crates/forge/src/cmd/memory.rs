@@ -32,7 +32,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         days: Option<u32>,
     },
-    /// Write a memory for a bot.
+    /// Write a memory for a bot, for its runs in every project.
     Add {
         bot: String,
         #[arg(required = true, trailing_var_arg = true)]
