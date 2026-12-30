@@ -6,6 +6,8 @@ opens none yet. Part 5 isn't. What was silent, and agreed with designer as it wa
 [the last part](#agreed-as-it-was-built). It draws what [card-copies.md](card-copies.md) decides and adds to
 parts 1, 2, 3, 5 and 6 of [project-screens.md](project-screens.md). What isn't named here stays as drawn there.
 The sentences for the spec and DESIGN.md of the built parts are in them, and wait for Onur's word.
+Since card #239 a card's line no longer says `without what Git ignores`, and names what was brought along
+as `with .env`; what a card asks for is drawn as `DESIGN.md` says under "A card's page".
 
 The drawings are made by hand. Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md
 gives a tall terminal, and what wraps at 80 stands in one row.

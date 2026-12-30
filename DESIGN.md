@@ -80,9 +80,10 @@ form's field.
   dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
-nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent, and so does a form's field while they write in it; nothing else has
-that. What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
+nothing of Forge's or the person's has one there. Every row of what the person said, in a chat or on
+a card, starts with a thick `▌` there, in the accent, and so does a form's field while they write in
+it; nothing else has that. What a card of theirs asks for has neither: it's the card's own text (see
+"A card's page"). What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
 didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
@@ -420,7 +421,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
 - Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
-  `forge` command has it (ADR 63). Only the steps of a run fold: in a chat by `/details` or a click, on
-  an open card by `v` too.
+  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history: in a
+  chat by `/details` or a click, on an open card by `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.
