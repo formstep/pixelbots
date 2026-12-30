@@ -1,11 +1,13 @@
 //! Approvals (spec §3, §8.4): what waits on you, what it asks, and your
 //! answers (`approval.*`).
 
+mod bot;
 mod cards;
 mod done;
 mod plan;
 mod question;
 
+pub use bot::{BotChangeAsk, NewBot, NewBotAsk};
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
     BranchFile, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid,
@@ -92,6 +94,11 @@ pub enum Ask {
     /// A change a bot proposes to a project: `once` makes it, `deny`
     /// leaves the project as it is.
     ProjectChange(Box<ProjectChangeAsk>),
+    /// A new bot a bot proposes: `once` makes it, `deny` nothing.
+    NewBot(Box<NewBotAsk>),
+    /// New instructions a bot proposes for a bot there is: `once` writes
+    /// them, `deny` leaves it as it is.
+    BotChange(Box<BotChangeAsk>),
 }
 
 impl Ask {
@@ -113,6 +120,8 @@ impl Ask {
             Self::Question(_) => ApprovalKind::Question,
             Self::Plan(_) => ApprovalKind::Plan,
             Self::ProjectChange(_) => ApprovalKind::ProjectChange,
+            Self::NewBot(_) => ApprovalKind::NewBot,
+            Self::BotChange(_) => ApprovalKind::BotChange,
         }
     }
 }

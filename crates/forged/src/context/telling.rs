@@ -272,6 +272,8 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::Question(a) => format!("{by} asks the person about {}: {}", a.about, a.question),
         Ask::Plan(a) => a.what(),
         Ask::ProjectChange(a) => a.what(),
+        Ask::NewBot(a) => a.what(),
+        Ask::BotChange(a) => a.what(),
     }
 }
 

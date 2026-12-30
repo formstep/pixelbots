@@ -9,6 +9,7 @@
     "by": "lead",
     "project": "csv-export",
     "instructions": "Customers export their orders as CSV.",
+    "new_bots": [],
     "bots": ["developer", "qa"],
     "folder": "shop",
     "path": "/Users/onur/git/shop",

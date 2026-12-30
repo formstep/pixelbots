@@ -28,6 +28,7 @@ pub(crate) fn plan() -> PlanAsk {
         instructions: "Customers can export their orders as CSV, so that their bookkeeping opens \
                        them without work by hand."
             .into(),
+        new_bots: Vec::new(),
         bots: ["developer", "qa", "designer"].map(String::from).to_vec(),
         folder: Some("shop".into()),
         path: Some("/src/shop".into()),

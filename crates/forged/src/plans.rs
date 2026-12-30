@@ -9,9 +9,9 @@
 use crate::board::Starter;
 use crate::copies;
 use crate::daemon::Daemon;
-use crate::host::FactoryHost;
+use crate::host::{FactoryHost, Loaded};
 use crate::local::Folder;
-use crate::{redaction, worktrees};
+use crate::{new_bots, redaction, worktrees};
 use forge_core::Slug;
 use forge_core::approval::ProjectChangeAsk;
 use forge_core::approval::plan::{
@@ -23,6 +23,7 @@ use forge_core::text::listed;
 use forge_store::projects::NewProject;
 use forge_store::{Connection, StoreError};
 use std::path::Path;
+use std::sync::Arc;
 
 /// A plan as it would be made now, with the project it makes and what starts
 /// its cards.
@@ -30,6 +31,8 @@ pub struct WorkedOut {
     pub plan: PlanAsk,
     pub project: NewProject,
     pub starter: Starter,
+    /// The factory with the plan's new bots in it.
+    pub loaded: Arc<Loaded>,
 }
 
 /// What `proposed` would make now, or why it can't be made, in a few words
@@ -39,15 +42,24 @@ pub async fn work_out(
     host: &FactoryHost,
     proposed: Proposed,
 ) -> Result<WorkedOut, String> {
-    let loaded = host
-        .loaded()
-        .map_err(|why| format!("the factory can't be used ({why})"))?;
+    let loaded = in_use(host)?;
+    let loaded = match proposed.new_bots.as_slice() {
+        [] => loaded,
+        new => new_bots::joined(daemon, host, &loaded, new)?,
+    };
     let factory = &loaded.factory;
     let name = forge_core::project::name(proposed.project.as_str(), Some(factory))?;
     if host.projects().get(name.as_str()).is_some() {
         return Err(format!("there's a project called `{name}` already"));
     }
     has_bots(factory, &proposed.bots)?;
+    let mut new = proposed.new_bots.iter();
+    if let Some(other) = new.find(|bot| !proposed.bots.contains(&bot.id)) {
+        return Err(format!(
+            "the new bot `{}` isn't one of the project's bots",
+            other.id
+        ));
+    }
     let folder = proposed.folder.as_ref().map(|name| {
         let linked = host.local.folder(name);
         linked.ok_or_else(|| format!("no folder `{name}` is linked on this Mac"))
@@ -62,7 +74,7 @@ pub async fn work_out(
         bots: proposed.bots.clone(),
     };
     let secrets = redaction::for_factory(daemon, host).await;
-    let starter = Starter::new(daemon, host, secrets)?.with_project(&project);
+    let starter = Starter::with(daemon, host, Arc::clone(&loaded), secrets).with_project(&project);
     let cards = cards(&proposed, pace, &starter)?;
     let by = Slug::new(&proposed.by).map_err(|e| e.to_string())?;
     let named = proposed.project.clone();
@@ -78,6 +90,7 @@ pub async fn work_out(
             by: proposed.by,
             project: proposed.project,
             instructions: proposed.instructions,
+            new_bots: proposed.new_bots,
             bots: proposed.bots,
             folder: folder.map(|folder| PlanFolder {
                 name: folder.name,
@@ -90,7 +103,14 @@ pub async fn work_out(
         },
         project,
         starter,
+        loaded,
     })
+}
+
+/// The factory as it's in use, or why it isn't.
+pub fn in_use(host: &FactoryHost) -> Result<Arc<Loaded>, String> {
+    let loaded = host.loaded();
+    loaded.map_err(|why| format!("the factory can't be used ({why})"))
 }
 
 /// The routines that making `cards` in `project` sets off, each with the
@@ -248,8 +268,8 @@ pub fn change_refused(host: &FactoryHost, change: &ProjectChangeAsk) -> Option<S
     if bots.was != project.bots {
         return Some(format!("the bots of `{name}` changed since"));
     }
-    match host.loaded() {
-        Ok(loaded) => has_bots(&loaded.factory, &bots.now).err(),
-        Err(why) => Some(format!("the factory can't be used ({why})")),
-    }
+    let in_use = in_use(host);
+    in_use
+        .and_then(|loaded| has_bots(&loaded.factory, &bots.now))
+        .err()
 }

@@ -110,7 +110,9 @@ fn leaves_no_line(ended: AskEnded) -> bool {
         | ApprovalKind::Done
         | ApprovalKind::Question
         | ApprovalKind::Plan
-        | ApprovalKind::ProjectChange => false,
+        | ApprovalKind::ProjectChange
+        | ApprovalKind::NewBot
+        | ApprovalKind::BotChange => false,
     }
 }
 

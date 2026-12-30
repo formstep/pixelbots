@@ -11,7 +11,7 @@ mod may;
 pub use may::{MayDo, may_do};
 
 use crate::chat::{EVERYONE, FORGE, YOU};
-use crate::config::{BotToml, Factory, LEAD, PermissionsSection};
+use crate::config::{Bot, BotToml, Factory, LEAD, PermissionsSection};
 use crate::ids::Slug;
 use crate::starter;
 use crate::text::{Lines, in_a_line, unseen};
@@ -99,9 +99,20 @@ impl NewBot {
         ]
     }
 
+    /// The bot as a factory with its files in it has it.
+    pub fn loaded(&self) -> Result<Bot, String> {
+        let [(_, toml), (_, system_prompt)] = self.files();
+        Ok(Bot {
+            config: toml::from_str(&toml).map_err(|e| e.to_string())?,
+            system_prompt,
+            skills: Vec::new(),
+            template: None,
+        })
+    }
+
     /// What it may do, read from its `bot.toml` as it would be written.
     pub fn may_do(&self) -> Result<MayDo, String> {
-        let read: BotToml = toml::from_str(&self.bot_toml).map_err(|e| e.to_string())?;
+        let read = self.loaded()?.config;
         told_of(&self.like, &read.permissions)
     }
 

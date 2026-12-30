@@ -7,18 +7,24 @@
 //! run your own typed message started: the gate says so first
 //! (`runs/agent/projects.rs`), and [`put`] again as the ask is written.
 //! What a plan would do is Forge's to work out ([`crate::plans`]), never the
-//! bot's to say.
+//! bot's to say. A bot it proposes ([`super::bots`]) is put in Waiting here
+//! too, and held to more.
 
 use super::board::requester;
+use super::bots::{BotArgs, TAINTED};
 use super::proposals::Proposer;
 use crate::host::post_approval_notice;
+use crate::new_bots;
 use forge_core::Slug;
 use forge_core::approval::plan::{Goes, MAX_CARD_TEXT, Pace, Placed, Proposed, ProposedCard, Then};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, Notice, PlanAsk, ProjectChangeAsk, Was,
+    ApprovalKind, ApprovalStatus, Ask, BotChangeAsk, NewBotAsk, Notice, PlanAsk, ProjectChangeAsk,
+    Was,
 };
 use forge_core::board;
+use forge_core::conversation::ToolSpec;
 use forge_core::diff::Change;
+use forge_core::new_bot::NewBot;
 use forge_core::redact::Redactor;
 use forge_core::text::listed;
 use forge_store::approvals::{self, NewApproval};
@@ -33,6 +39,9 @@ use serde_json::{Value, json};
 pub struct PlanArgs {
     pub name: String,
     pub instructions: String,
+    /// Only for a bot that may propose one by itself (ADR 51).
+    #[serde(default)]
+    pub new_bots: Vec<BotArgs>,
     pub bots: Vec<String>,
     #[serde(default)]
     pub folder: Option<String>,
@@ -98,6 +107,7 @@ pub fn propose_spec() -> (&'static str, Value) {
                 "name": { "type": "string", "description": "What it's called: lowercase letters, digits and `-`, e.g. `csv-export`" },
                 "instructions": { "type": "string", "description": "What every bot in it is told: what it's for and what holds for all of its cards, at most 2000 characters" },
                 "bots": { "type": "array", "items": { "type": "string" }, "description": "The ids of its bots: each that a card is for" },
+                NEW_BOTS: super::bots::in_a_plan(),
                 "folder": { "type": "string", "description": "The name of the folder on this Mac it works in, as the projects you were told of name theirs; left out, it works without files" },
                 "cards": {
                     "type": "array",
@@ -121,6 +131,17 @@ pub fn propose_spec() -> (&'static str, Value) {
             "additionalProperties": false
         }),
     )
+}
+
+/// The field of a plan with the bots it brings.
+const NEW_BOTS: &str = "new_bots";
+
+/// `spec` of [`propose_spec`] for a bot that may propose no bot: it isn't
+/// told of the field. A call that has it all the same is refused.
+pub fn without_new_bots(spec: &mut ToolSpec) {
+    if let Some(fields) = spec.parameters["properties"].as_object_mut() {
+        fields.remove(NEW_BOTS);
+    }
 }
 
 /// What the model is told about `change_project`.
@@ -164,10 +185,16 @@ pub fn plan(a: &PlanArgs, by: &str, tainted: bool, secrets: &Redactor) -> Result
             not_proposed(format!("no folder `{name}` is linked on this Mac"))
         })
     });
+    let new_bots = a.new_bots.iter().map(|bot| {
+        let refused =
+            |why| not_proposed(format!("the new bot `{}`: {why}", secrets.redact(&bot.id)));
+        super::bots::new(bot, secrets).map_err(refused)
+    });
     Ok(Proposed {
         by: by.to_string(),
         project: forge_core::project::name(a.name.trim(), None).map_err(not_proposed)?,
         instructions: instructions(&a.instructions, secrets)?,
+        new_bots: new_bots.collect::<Result<_, _>>()?,
         bots: bots(&a.bots, secrets)?,
         folder: folder.transpose()?,
         cards: cards.collect::<Result<_, _>>()?,
@@ -296,46 +323,73 @@ pub struct ToAsk {
 pub enum Asking {
     Plan(PlanAsk),
     Change(ProjectChangeAsk),
+    NewBot(NewBotAsk),
+    BotChange(BotChangeAsk),
 }
 
 impl Asking {
-    fn project(&self) -> &Slug {
-        match self {
-            Self::Plan(ask) => &ask.project,
-            Self::Change(ask) => &ask.project,
-        }
-    }
-
+    /// Whether its run had read something from outside; one that had
+    /// proposes no bot.
     fn tainted(&self) -> bool {
         match self {
             Self::Plan(ask) => ask.tainted,
             Self::Change(ask) => ask.tainted,
+            Self::NewBot(_) | Self::BotChange(_) => false,
         }
     }
 
+    /// The bots a yes would make.
+    fn new_bots(&self) -> &[NewBot] {
+        match self {
+            Self::Plan(ask) => &ask.new_bots,
+            Self::NewBot(ask) => std::slice::from_ref(&ask.bot),
+            Self::Change(_) | Self::BotChange(_) => &[],
+        }
+    }
+
+    /// Whether it makes a bot, or has one told something else.
+    fn is_about_a_bot(&self) -> bool {
+        matches!(self, Self::BotChange(_)) || !self.new_bots().is_empty()
+    }
+
     /// Why it isn't proposed, if one like it waits for you: two plans for
-    /// one name, or two changes to one project, can't both be made.
+    /// one name, two bots of one, or two changes to one project or bot
+    /// can't both be made.
     fn waits(&self, conn: &Connection) -> Result<Option<String>, StoreError> {
-        let kind = match self {
-            Self::Plan(_) => ApprovalKind::Plan,
-            Self::Change(_) => ApprovalKind::ProjectChange,
+        let waiting = |kind| approvals::of_kind(conn, kind, ApprovalStatus::Pending);
+        let same = match self {
+            Self::Plan(new) => waiting(ApprovalKind::Plan)?
+                .iter()
+                .any(|a| matches!(&a.ask, Ask::Plan(ask) if ask.project == new.project))
+                .then(|| {
+                    format!(
+                        "a plan for a project called `{}` already waits for the person; take \
+                         another name, or wait for their answer",
+                        new.project
+                    )
+                }),
+            Self::Change(new) => waiting(ApprovalKind::ProjectChange)?
+                .iter()
+                .any(|a| matches!(&a.ask, Ask::ProjectChange(ask) if ask.project == new.project))
+                .then(|| changes_wait(&new.project)),
+            Self::BotChange(new) => waiting(ApprovalKind::BotChange)?
+                .iter()
+                .any(|a| matches!(&a.ask, Ask::BotChange(ask) if ask.bot == new.bot))
+                .then(|| changes_wait(&new.bot)),
+            Self::NewBot(_) => None,
         };
-        let waiting = approvals::of_kind(conn, kind, ApprovalStatus::Pending)?;
-        let name = self.project();
-        let same = waiting.iter().any(|a| match &a.ask {
-            Ask::Plan(ask) => ask.project == *name,
-            Ask::ProjectChange(ask) => ask.project == *name,
-            _ => false,
-        });
-        Ok(same.then(|| match self {
-            Self::Plan(_) => not_proposed(format!(
-                "a plan for a project called `{name}` already waits for the person; take another \
-                 name, or wait for their answer"
-            )),
-            Self::Change(_) => not_proposed(format!(
-                "a change to `{name}` already waits for the person; it can be proposed again once \
-                 they answer it"
-            )),
+        if same.is_some() || self.new_bots().is_empty() {
+            return Ok(same.map(not_proposed));
+        }
+        let asked = new_bots::waiting(conn)?;
+        let mut new = self.new_bots().iter();
+        let same = new.find(|bot| asked.iter().any(|other| other.is_called_as(bot)));
+        Ok(same.map(|bot| {
+            not_proposed(format!(
+                "a new bot called `{}` already waits for the person; take another name, or wait \
+                 for their answer",
+                bot.id
+            ))
         }))
     }
 
@@ -353,8 +407,26 @@ impl Asking {
                  the person says yes; go on with your work.",
                 ask.project
             ),
+            Self::NewBot(ask) => format!(
+                "Proposed the new bot `{}` (approval {id}). Nothing is made until the person says \
+                 yes, and a yes starts nothing; go on with your work.",
+                ask.bot.id
+            ),
+            Self::BotChange(ask) => format!(
+                "Proposed the new instructions for `{}` (approval {id}). Nothing changes until the \
+                 person says yes; go on with your work.",
+                ask.bot
+            ),
         }
     }
+}
+
+/// Why a second change to the project or bot `name` isn't proposed.
+fn changes_wait(name: &Slug) -> String {
+    format!(
+        "a change to `{name}` already waits for the person; it can be proposed again once they \
+         answer it"
+    )
 }
 
 /// What your yes to `ask` would start, for the bot that proposed it: so it
@@ -410,6 +482,9 @@ fn what_yes_does(ask: &PlanAsk) -> String {
     format!("{}. {how}{routines}", said.join("; "))
 }
 
+/// The end of a notice that something about a project or a bot would change.
+pub const CHANGES_NOTHING_YET: &str = "Nothing changes until you say yes.";
+
 /// Put a plan or a change in Waiting, in the caller's transaction, with a
 /// notice where the run writes: what the model is told, and whether it was
 /// proposed. Whose request the run is and what it has read are looked at
@@ -420,6 +495,9 @@ pub fn put(tx: &mut Tx<'_>, w: &ToAsk) -> Result<(String, bool), StoreError> {
         .ok_or_else(|| StoreError::NotFound(format!("there's no run {run_id}")))?;
     if !requester(tx.conn(), &run)?.you_asked() {
         return Ok((NOT_ASKED.into(), false));
+    }
+    if run.tainted && w.what.is_about_a_bot() {
+        return Ok((TAINTED.into(), false));
     }
     if run.tainted != w.what.tainted() {
         let again = "this run read something from outside meanwhile; propose it again";
@@ -437,6 +515,14 @@ pub fn put(tx: &mut Tx<'_>, w: &ToAsk) -> Result<(String, bool), StoreError> {
             let what = change.what();
             (Ask::ProjectChange(Box::new(change)), what)
         }
+        Asking::NewBot(new) => {
+            let what = new.what();
+            (Ask::NewBot(Box::new(new)), what)
+        }
+        Asking::BotChange(change) => {
+            let what = change.what();
+            (Ask::BotChange(Box::new(change)), what)
+        }
     };
     let new = NewApproval {
         ask: &ask,
@@ -447,8 +533,8 @@ pub fn put(tx: &mut Tx<'_>, w: &ToAsk) -> Result<(String, bool), StoreError> {
     };
     let id = approvals::ask(tx, new)?.id;
     let until = match &w.what {
-        Asking::Plan(_) => "Nothing is made until you say yes.",
-        Asking::Change(_) => "Nothing changes until you say yes.",
+        Asking::Plan(_) | Asking::NewBot(_) => "Nothing is made until you say yes.",
+        Asking::Change(_) | Asking::BotChange(_) => CHANGES_NOTHING_YET,
     };
     let text = format!("{what}; it's in Waiting (approval {id}). {until}");
     let about = Notice::Asks { id, what };

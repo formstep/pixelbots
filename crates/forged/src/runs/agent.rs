@@ -11,6 +11,7 @@
 
 mod asks_you;
 mod board;
+mod bots;
 mod gate;
 mod mcp;
 mod project_files;
@@ -348,6 +349,7 @@ impl Agent {
                 let refused = || Outcome::refused(NOT_DECIDED);
                 return asks.map_or_else(refused, |asks| Outcome::writing(Write::Projects(asks)));
             }
+            (Ready::Told(text), _) => return Outcome::done(text, None),
             (_, None) => return Outcome::refused(NO_FOLDER),
             (Ready::Browser(call), Some(ws)) => match &call.asked {
                 BrowserLine::Own(command) => {
@@ -650,6 +652,7 @@ impl Agent {
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
         let projects_are_open = self.projects_are_open(&rules).await?;
+        let bots_are_open = self.bots_are_open(&rules).await?;
         let projects = self.host.projects();
         let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
@@ -664,12 +667,19 @@ impl Agent {
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Projects => projects_are_open,
+                Access::Bots => bots_are_open,
                 Access::AnyBoard(action) => {
                     projects_are_open && !rules.never(Action::Board(action))
                 }
             })
             .filter(|t| tools::answering::kept_from(&self.run, Some(*t)).is_none())
-            .map(|t| t.spec(columns))
+            .map(|t| {
+                let mut spec = t.spec(columns);
+                if t == Tool::ProposeProject && !bots_are_open {
+                    tools::projects::without_new_bots(&mut spec);
+                }
+                spec
+            })
             .collect();
         // A roll call asks you nothing, not about a server either.
         if self.run.mode != RunMode::RollCall {

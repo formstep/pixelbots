@@ -21,6 +21,7 @@ use super::text::{wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::asks::answers_shown;
 use crate::tui::focus::KeysOn;
+use crate::tui::plan::is_read_in;
 use crate::tui::spots::Broken;
 use crate::tui::waiting::Item;
 pub(super) use done::InWaiting;
@@ -28,7 +29,7 @@ use fit::Part;
 use forge::asks::{Act, Answer};
 use forge::columns::{cut, wide};
 use forge::text::{Stretch, clean, closed_up, exactly};
-use forge_proto::{ApprovalInfo, Ask, DiffKind, DiffLine, DoneAsk};
+use forge_proto::{ApprovalInfo, DiffKind, DiffLine, DoneAsk};
 pub use plan::Shows;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -740,7 +741,7 @@ pub(super) fn shows(
     room: Room,
     most: usize,
 ) -> Option<Shows> {
-    if !matches!(a.ask, Ask::Plan(_) | Ask::ProjectChange(_)) {
+    if !is_read_in(&a.ask) {
         return None;
     }
     // Its words are the same wherever it stands but for who asks.

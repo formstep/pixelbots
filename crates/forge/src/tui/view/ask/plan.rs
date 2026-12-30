@@ -1,8 +1,9 @@
-//! A project a bot proposes, and a change to one (spec §8.4; "Plan card" in
-//! DESIGN.md): what the bot wrote is in the box, whole, after Forge's own
-//! words for what comes of each card. Taller than its room, its title, its
-//! warning and its answers stay, the rest is read on in, and a yes is taken
-//! only once its end was in view.
+//! A project or a bot a bot proposes, and a change to one (spec §8.4; "Plan
+//! card" and "Instructions change" in DESIGN.md): what the bot wrote is in
+//! the box, whole, after Forge's own words for what comes of each card and
+//! for what a new bot may do. Taller than its room, its title, its warning
+//! and its answers stay, the rest is read on in, and a yes is taken only once
+//! its end was in view.
 
 use super::{Card, GOES_ON, Keys, Last, NAME, PAD, borrowed};
 use crate::tui::app::App;
@@ -12,11 +13,14 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap_whole;
 use crate::tui::wheel;
 use forge::asks::{
-    Act, Answer, before_title, change_title, change_warning, plan_title, plan_warning, then_word,
+    Act, Answer, before_title, bot_change_title, called, change_title, change_warning, may_do,
+    new_bot_title, plan_title, plan_warning, retold_warning, then_word,
 };
 use forge::columns::wide;
 use forge::text::{clean, tilde_home};
-use forge_proto::{ApprovalInfo, GrantScope, PlanAsk, ProjectChangeAsk};
+use forge_proto::{
+    ApprovalInfo, BotChangeAsk, GrantScope, NewBot, NewBotAsk, PlanAsk, ProjectChangeAsk,
+};
 use ratatui::text::Span;
 use std::ops::Range;
 
@@ -26,13 +30,16 @@ const FEWEST: usize = 3;
 /// What a yes says until the end was in view.
 const UNREAD: &str = "make it · read to its end first";
 const UNREAD_CHANGE: &str = "change it · read to its end first";
+const UNREAD_RETOLD: &str = "change them · read to its end first";
 
 /// The part of a card that's read on in, by its rows.
 #[derive(Debug, Default)]
 pub(super) struct Long {
     rows: Range<usize>,
     /// The parts named where they're out of view, from the first row of
-    /// `rows`: what's said of the project, then each card.
+    /// `rows`: each new bot with its name, what's said of the project, then
+    /// each card.
+    bots: Vec<(String, Range<usize>)>,
     project: Range<usize>,
     cards: Vec<Range<usize>>,
     /// How far it's read on, and whether its end was in view before.
@@ -44,10 +51,17 @@ pub(super) struct Long {
 }
 
 impl Long {
-    /// What's wholly in the rows `out` of view: `the project, 4 cards`.
+    /// What's wholly in the rows `out` of view: `docs, the project, 4 cards`.
     fn names(&self, out: &Range<usize>) -> String {
         let is_out = |rows: &Range<usize>| {
             !rows.is_empty() && out.start <= rows.start && rows.end <= out.end
+        };
+        let bots = self.bots.iter().filter(|(_, rows)| is_out(rows));
+        let bots: Vec<&String> = bots.map(|(name, _)| name).collect();
+        let bots = match bots[..] {
+            [] => None,
+            [one] => Some(one.clone()),
+            _ => Some(format!("{} bots", bots.len())),
         };
         let cards = self.cards.iter().filter(|rows| is_out(rows)).count();
         let project = is_out(&self.project).then(|| "the project".to_string());
@@ -56,7 +70,7 @@ impl Long {
             1 => Some("1 card".to_string()),
             n => Some(format!("{n} cards")),
         };
-        let names: Vec<String> = project.into_iter().chain(cards).collect();
+        let names: Vec<String> = [bots, project, cards].into_iter().flatten().collect();
         names.join(", ")
     }
 }
@@ -72,10 +86,19 @@ pub enum Shows {
     Nothing,
 }
 
-/// A project's card: what it is, then each of its cards.
+/// A project's card: each new bot it brings, what it is, then each of its
+/// cards.
 pub(super) fn plan(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PlanAsk) {
     head(card, &plan_title(p), plan_warning(p));
     let from = card.rows.len();
+    let mut bots = Vec::new();
+    for bot in &p.new_bots {
+        let row = card.rows.len() - from;
+        new_bot_rows(card, bot);
+        bots.push((clean(&bot.id), row..card.rows.len() - from));
+        set_apart(card);
+    }
+    let row = card.rows.len() - from;
     card.named("bots", &p.bots.join(", "));
     card.said("are told", &p.instructions);
     let folder = match (&p.path, &p.folder) {
@@ -84,13 +107,11 @@ pub(super) fn plan(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PlanAsk
         (None, None) => "no folder".into(),
     };
     card.named("in", &folder);
-    let project = 0..card.rows.len() - from;
+    let project = row..card.rows.len() - from;
     let mut cards = Vec::new();
     for (at, one) in p.cards.iter().enumerate() {
-        // Where there's room, a blank row stands under what's the project's.
         if at == 0 {
-            card.last = Last::Boxed;
-            card.apart(Last::Named);
+            set_apart(card);
         }
         let row = card.rows.len() - from;
         let words = vec![
@@ -102,6 +123,7 @@ pub(super) fn plan(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, p: &PlanAsk
         cards.push(row..card.rows.len() - from);
     }
     let long = Long {
+        bots,
         project,
         cards,
         ..Long::default()
@@ -120,6 +142,48 @@ pub(super) fn change(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, c: &Proje
     card.diff(c.instructions.as_deref().unwrap_or_default());
     let stale = c.stale.as_deref();
     foot(card, app, a, from, Long::default(), stale, UNREAD_CHANGE);
+}
+
+/// The card of a new bot by itself.
+pub(super) fn new_bot(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, b: &NewBotAsk) {
+    head(card, &new_bot_title(b), None);
+    let from = card.rows.len();
+    new_bot_rows(card, &b.bot);
+    let stale = b.stale.as_deref();
+    foot(card, app, a, from, Long::default(), stale, UNREAD);
+}
+
+/// New instructions for a bot: what changes in them, and nothing else, as
+/// nothing else would.
+pub(super) fn bot_change(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, c: &BotChangeAsk) {
+    head(card, &bot_change_title(c), retold_warning(c));
+    let from = card.rows.len();
+    card.diff(&c.instructions);
+    let stale = c.stale.as_deref();
+    foot(card, app, a, from, Long::default(), stale, UNREAD_RETOLD);
+}
+
+/// A new bot: its name and job, what it may do in Forge's words, then what
+/// it's told, whole.
+fn new_bot_rows(card: &mut Card<'_>, bot: &NewBot) {
+    let job = clean(&bot.job).replace(['\n', '\t'], " ");
+    let words = vec![
+        (called(bot), card.t.strong),
+        (format!(" · {job}"), card.t.text),
+    ];
+    card.beside_name("new bot", words);
+    for (name, does) in may_do(bot) {
+        card.named(name, &does);
+    }
+    card.said("is told", &bot.instructions);
+}
+
+/// A blank row in the box between a new bot, the project and its cards,
+/// where there's room for one.
+fn set_apart(card: &mut Card<'_>) {
+    card.last = Last::Boxed;
+    card.apart(Last::Named);
+    card.last = Last::Named;
 }
 
 fn head(card: &mut Card<'_>, title: &str, warn: Option<String>) {

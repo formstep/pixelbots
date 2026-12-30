@@ -59,6 +59,13 @@ impl Agent {
         if !self.you_asked().await? {
             return Ok(Ok(decided(Check::Deny(NOT_ASKED.into()), refused)));
         }
+        // A plan that brings a bot is held to all that a new bot is.
+        if let ProjectsCall::Propose(plan) = call
+            && !plan.new_bots.is_empty()
+            && let Some(why) = self.no_bot_from_here(rules).await?
+        {
+            return Ok(Ok(decided(Check::Deny(why.into()), refused)));
+        }
         let tainted = self.tainted().await?;
         Ok(self.proposing(call, tainted).await.map(|what| {
             let asks = ToAsk {
