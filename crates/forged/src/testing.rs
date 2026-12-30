@@ -5,9 +5,12 @@ use crate::daemon::{Daemon, DaemonConfig};
 use crate::host::FactoryHost;
 use forge_core::authz::Authorization;
 use forge_core::board::{Column, Priority, Who};
+use forge_core::chat::{Asked, Visibility};
+use forge_core::ids::UuidV7;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::cards::{self, Card, NewCard};
-use forge_store::runs::{NewRun, StartedBy};
+use forge_store::messages::{self, NewMessage};
+use forge_store::runs::{self, NewRun, StartedBy};
 use forge_store::{StoreError, Tx};
 use std::path::Path;
 use std::sync::Arc;
@@ -65,6 +68,37 @@ pub fn card(tx: &mut Tx<'_>) -> Result<Card, StoreError> {
         run: None,
     };
     cards::create(tx, &new, &Who::You)
+}
+
+/// What the run `run` writes in its chat, `text`, put in Waiting as Forge
+/// puts it there: first as a request for work to `bot`, then as a mention
+/// of you.
+pub fn asks_a_bot_and_you(
+    tx: &mut Tx<'_>,
+    run: &str,
+    bot: &str,
+    text: &str,
+) -> Result<(), StoreError> {
+    let run = runs::get(tx.conn(), run)?.expect("the run");
+    let said = NewMessage {
+        id: &format!("said-{}", run.id),
+        channel: &run.channel,
+        author: &run.bot,
+        author_kind: "bot",
+        trust: "bot",
+        text,
+        run_id: Some(&run.id),
+        reply: Some(0),
+        visibility: Visibility::All,
+        approval: None,
+    };
+    let said = messages::insert(tx, said)?;
+    let asked = Asked {
+        bots: vec![bot.into()],
+        you: true,
+        ..Asked::default()
+    };
+    crate::requests::ask(tx, &UuidV7, &run, &asked, &said)
 }
 
 /// A run of `bot` in `channel` with its config kept as `snap`, a small

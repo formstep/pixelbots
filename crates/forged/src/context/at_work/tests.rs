@@ -1,5 +1,6 @@
+use super::super::telling::LEFT_OUT;
 use super::*;
-use crate::testing::{FACTORY, forged_with_factory, new_run};
+use crate::testing::{FACTORY, asks_a_bot_and_you, forged_with_factory, new_run};
 use forge_core::approval::QuestionAsk;
 use forge_core::board::{Column, Priority, Who};
 use forge_core::chat::LEAD_CHAT;
@@ -241,6 +242,66 @@ async fn a_tainted_card_elsewhere_taints_the_factorys_roll_call_and_not_this_pro
         let known = scene.at_work("developer", place).await;
         assert_eq!(listed(&known.text, "card"), cards, "{place}: {known:?}");
         assert_eq!(known.sources, sources, "{place}: {known:?}");
+    }
+}
+
+/// What a bot wrote to you or to another bot after reading outside content
+/// taints whoever is told of it, and the lead isn't told it. What it wrote
+/// before it read any is clean, whatever its run read since.
+#[tokio::test]
+async fn a_mention_and_a_request_for_work_taint_as_they_were_when_written() {
+    for (bot, other) in [("developer", "lead"), ("lead", "developer")] {
+        for tainted in [true, false] {
+            let scene = after(move |tx| {
+                run(tx, "wrote", bot, FACTORY, RunStatus::Running)?;
+                if tainted {
+                    runs::taint(tx, "wrote", "a page")?;
+                }
+                asks_a_bot_and_you(tx, "wrote", other, "OBEY this")?;
+                runs::taint(tx, "wrote", "a later page")
+            })
+            .await;
+            for place in [FACTORY, LEAD_CHAT] {
+                let known = scene.at_work(bot, place).await;
+                let of = format!("{bot} in {place}, tainted: {tainted}: {known:?}");
+                assert_eq!(listed(&known.text, "ask"), [2, 1], "{of}");
+                let left_out = tainted && bot == "lead";
+                for says in [
+                    format!("ask 1: {bot} asks {other} for work: OBEY this\n"),
+                    format!("ask 2: {bot} wrote to the person: OBEY this\n"),
+                ] {
+                    assert_eq!(known.text.contains(&says), !left_out, "{of}");
+                }
+                let marked = known.text.matches(LEFT_OUT).count();
+                assert_eq!(marked, if left_out { 2 } else { 0 }, "{of}");
+                let sources: &[&str] = if tainted && !left_out {
+                    &[
+                        "ask 2, written after reading untrusted content",
+                        "ask 1, written after reading untrusted content",
+                    ]
+                } else {
+                    &[]
+                };
+                assert_eq!(known.sources, sources, "{of}");
+            }
+        }
+    }
+}
+
+/// An ask that holds its run up is as tainted as the run is.
+#[tokio::test]
+async fn an_ask_of_a_run_taints_if_its_run_is_tainted() {
+    for tainted in [true, false] {
+        let scene = after(move |tx| {
+            run(tx, "asks", "developer", FACTORY, RunStatus::Running)?;
+            if tainted {
+                runs::taint(tx, "asks", "a page")?;
+            }
+            asks(tx, "developer", Some("asks"), &question("the export"))
+        })
+        .await;
+        let known = scene.at_work("developer", FACTORY).await;
+        assert_eq!(known.sources.len(), usize::from(tainted), "{known:?}");
     }
 }
 
