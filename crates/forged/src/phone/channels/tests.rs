@@ -331,6 +331,29 @@ async fn an_answer_that_waits_isnt_sent_to_a_removed_phone() {
     assert_eq!(mac.queue.recv().await, Some(CLOSE));
 }
 
+/// Its next line has its task hear of the removal while a long answer goes
+/// out: the rest of that is kept back too.
+#[tokio::test(start_paused = true)]
+async fn a_removed_phone_gets_no_more_of_a_long_answer() {
+    let mut mac = Mac::new().await;
+    mac.asks(1, 2, "card.show", &json!({}));
+    assert_eq!(mac.takes().await, 1, "it's on its way");
+    mac.removed(1).await;
+    mac.asks(1, 3, "session.ping", &json!({}));
+    mac.settled().await;
+    let mut pieces = 0;
+    loop {
+        let next = timeout(Duration::from_secs(1), mac.queue.recv()).await;
+        if next.expect("it's closed") == Some(CLOSE) {
+            break;
+        }
+        pieces += 1;
+    }
+    // The one in the queue. The answer has more than 60.
+    assert_eq!(pieces, 1);
+    assert_eq!(mac.phone(1).next_line().unwrap(), None);
+}
+
 /// A factory whose events phones may follow, as long as this is held.
 struct Factory {
     host: Arc<FactoryHost>,
