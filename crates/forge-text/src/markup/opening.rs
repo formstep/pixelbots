@@ -13,17 +13,15 @@ pub fn opening(reply: &str) -> &str {
     let mut waits = true;
     let mut end = 0;
     while !rest.is_empty() {
-        let (parts, heading, taken) = if let Some((_, taken)) = reader.quoted(rest, Reply::Whole) {
-            (false, false, taken)
-        } else {
-            let (block, taken) = reader.block(rest, Reply::Whole);
-            match block {
-                Block::Line(line) => {
-                    let parts = line.is_blank() || line.rule == Some(Rule::Across);
-                    (parts, line.heading, taken)
-                }
-                Block::Fence(_) | Block::Table(_) => (false, false, taken),
+        let mut blocks = Vec::new();
+        let taken = reader.next(rest, Reply::Whole, &mut blocks);
+        let (parts, heading) = match blocks.as_slice() {
+            // In a quote nothing parts: it's one block of the reply.
+            [Block::Line(line)] if line.quote.is_none() => {
+                let parts = line.is_blank() || line.rule == Some(Rule::Across);
+                (parts, line.heading)
             }
+            _ => (false, false),
         };
         if !parts {
             waits = heading;
