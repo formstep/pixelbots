@@ -329,12 +329,12 @@ const SKETCHES: &[(&str, u16, &str)] = &[
                              │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
    bots                      │   ▜█▛ designer               ▚▄▞ waits for #83              commas                     order                      /orders
    ▟█▙ lead                  │                                                         ▚▄▞ ● working              ▚▀▞ ◆ finished             ▚▄▞ developer
-   ▚▄▞ developer             │   #98 Dark mode for the      #90 Unpair a lost phone
-   ▞▀▚ qa                    │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
-   ▚▀▞ reviewer              │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
-   ▜█▛ designer              │                              #91 Faster search          ▚▄▞ × failed
-   ▙█▟ ios-developer         │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
-                             │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
+                             │   #98 Dark mode for the      #90 Unpair a lost phone
+   ▚▄▞ developer             │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
+                             │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
+   ▞▀▚ qa                    │                              #91 Faster search          ▚▄▞ × failed
+                             │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
+   ▚▀▞ reviewer              │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
     ),
     (
         "Forty cards, a card lit",
