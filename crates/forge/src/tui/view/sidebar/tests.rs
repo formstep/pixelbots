@@ -98,9 +98,18 @@ fn new_project_is_muted_and_lit_as_a_place_is() {
         assert_eq!((cell.symbol(), Some(cell.fg)), (says, t.muted.fg));
         assert!(!cell.modifier.contains(Modifier::BOLD));
     }
+    // `←/→` change the view of a place, and this is none.
+    let views_mark = |app: &App| {
+        let shown = crate::tui::view::tests::buffer(app, &t, 120, 24);
+        let cell = shown[(WIDTH + 2, 0)].clone();
+        assert_eq!(cell.symbol(), "›");
+        Some(cell.fg)
+    };
+    assert_eq!(views_mark(&app), t.accent.fg);
     for _ in 0..3 {
         app.step_place(1);
     }
+    assert_eq!(views_mark(&app), t.muted.fg);
     let marks = |app: &App| {
         let rows = text(app, 19).into_iter();
         let marked = rows.filter(|row| row.starts_with(" ›"));
