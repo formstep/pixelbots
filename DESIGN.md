@@ -306,6 +306,8 @@ column, so nothing a bot wrote starts a row where a name does.
   command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
   out. Every other ask is cut from the end of its box. A done card in Waiting gives up the bot's words, then
   the line of the files, and nothing else: below that the page is read on in, with `… 2 more lines · pgdn`.
+  On its card's page it gives up the files, then `not tested`, then what `y` does from its end, and says so in
+  the `⋯` row; the question, the keys and the warnings stay longest.
   In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
