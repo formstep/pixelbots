@@ -187,7 +187,7 @@ with longer words there:
 ## Texts to change with it
 
 - **docs/spec.md §17.3, a row in the key table:** `| your previous / next message in a chat | ^p / ^n | | |`
-- **`/help`, a new line after the one on projects:** `^p goes to your previous message in a chat, ^n to the next one and then to the newest`
+- **`/help`, a new line after the one on projects:** `^p goes to your previous message in a chat, ^n to the next one and then to the newest · pgup and pgdn scroll, and end goes to the newest message while the prompt is empty`
 - **docs/design/README.md line 89:** `^p` becomes `p` for pause all, as the spec and the code have it.
 
 ## Left out, and what isn't checked

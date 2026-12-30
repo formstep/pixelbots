@@ -621,5 +621,7 @@ fn from_above_the_newest_message_end_or_a_click_goes_to_it() {
         app.composer = "hi".into();
         press(&mut app, KeyCode::End);
         assert_eq!(app.place, up, "it's the end of what you wrote");
+        click_on(&mut app, cue);
+        assert_eq!(app.place, Place::Newest, "a click goes there all the same");
     }
 }

@@ -1072,7 +1072,8 @@ A `/` command written there opens the chat where what comes of it is said: the p
 | shell | `!` | edit | `e` |
 | ask a bot | `@` | delete (confirms) | `d` |
 | stop a run | `^c` | toggle, pin, pause | `space` |
-| back, cancel, later | `esc` | a card's text / its newest message | `home` / `end` |
+| back, cancel, later | `esc` | a card's text / a chat's newest message, while the prompt is empty | `home` / `end` |
+| scroll a page's text | `pgup` / `pgdn` | | |
 | help / quit | `/help` / `^q` | approve, allow, accept | `y` |
 | complete | `tab` (`↑` / `↓` choose) | | |
 | ask a bot from a page | `tab` | pause every routine (`/routines resume-all` ends it) | `p` in the factory's `activity` |
