@@ -1,8 +1,7 @@
 //! The Knowledge screen (spec §10.2, ADR 55): the documents grouped by what
 //! they are, each with who made it and when, or by folder; and the selected
-//! one beside them, or under them where the terminal is narrow. A document's
-//! path, its run and that it isn't committed yet show with the Knowledge
-//! screen's details (spec §17.1).
+//! one beside them, or under them where the terminal is narrow, with its
+//! path over its text.
 
 use super::chrome::{edge, hrule};
 use super::cursor::Cursor;
@@ -14,7 +13,6 @@ use super::text::{tail_cut, whole_parts, wrap, wrap_under, wrap_whole};
 use super::words::Words;
 use super::{BESIDE, MARGIN, Theme, inside, list_and_detail};
 use crate::tui::app::App;
-use crate::tui::details::Level;
 use crate::tui::knowledge::{Group, kind_name, placed};
 use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
@@ -38,16 +36,15 @@ const TEXT: usize = 3;
 
 pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     let tab = &app.knowledge;
-    let level = app.details;
     let beside = area.width >= BESIDE;
-    let [list, rule, detail] = panes(app, t, area, level);
+    let [list, rule, detail] = panes(app, t, area);
     if tab.list.is_none() {
         let loading = Row::text(0, "loading…", t.muted);
         paint(frame, inside(list), &[loading]);
     } else {
-        let listing = listing(app, t, list.width, level);
+        let listing = listing(app, t, list.width);
         listing.draw(frame, app, t, List::Knowledge, list);
-        let read = detail_rows(app, t, detail, level, &listing.shown(list.height));
+        let read = detail_rows(app, t, detail, &listing.shown(list.height));
         paint_targets(frame, &app.spots, detail, &read);
         note_links(app, t, detail, &read);
         app.spots.pane(detail, Pane::Text);
@@ -61,7 +58,7 @@ pub(super) fn knowledge(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect)
 
 /// The list, what stands beside or under it, and the selected document, in
 /// the screen's `area`, under the blank row a page has under a header.
-fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
+fn panes(app: &App, t: &Theme, area: Rect) -> [Rect; 3] {
     let tab = &app.knowledge;
     let pad = Constraint::Length(super::over_page(app, area));
     let [pad, body] = Layout::vertical([pad, Constraint::Min(0)]).areas(area);
@@ -71,7 +68,7 @@ fn panes(app: &App, t: &Theme, area: Rect, level: Level) -> [Rect; 3] {
         [body, Rect::ZERO, Rect::ZERO]
     } else {
         // The list keeps what it needs, up to half; the document goes below.
-        let listed = listing(app, t, body.width, level).rows.len();
+        let listed = listing(app, t, body.width).rows.len();
         let wanted = u16::try_from(listed).unwrap_or(u16::MAX);
         Layout::vertical([
             Constraint::Length(wanted.min(body.height / 2)),
@@ -93,17 +90,16 @@ pub(super) fn reading(app: &App, area: Rect) -> Reading {
     };
     // Where things are doesn't depend on their colours.
     let t = Theme::plain();
-    let level = app.details;
-    let [list, _, detail] = panes(app, &t, area, level);
-    let shown = listing(app, &t, list.width, level).shown(list.height);
-    let head = head_rows(app, a, &t, detail, level, &shown).len();
+    let [list, _, detail] = panes(app, &t, area);
+    let shown = listing(app, &t, list.width).shown(list.height);
+    let head = head_rows(app, a, &t, detail, &shown).len();
     let room = usize::from(detail.height).saturating_sub(head);
     let text = text_rows(app, &a.path, text, &t, usize::from(detail.width));
     Whole::new(text, Vec::new()).reading(room, tab.scroll)
 }
 
 /// The list, in a pane `width` wide.
-fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
+fn listing(app: &App, t: &Theme, width: u16) -> Listing {
     let tab = &app.knowledge;
     let across = width;
     let width = usize::from(width.saturating_sub(MARGIN * 2));
@@ -111,7 +107,7 @@ fn listing(app: &App, t: &Theme, width: u16, level: Level) -> Listing {
     let mut rows = Vec::new();
     let (mut picked, mut lines) = (0..0, Vec::new());
     let mut item = |rows: &mut Vec<Row>, a: &ArtifactInfo, name: &str| {
-        let made = made(app, a, level);
+        let made = made(app, a);
         let own = rows.len()..rows.len() + 1;
         lines.push(own.clone());
         if Some(a.id) == selected {
@@ -179,18 +175,12 @@ fn line(name: &str, made: &str, style: Style, about: Style, width: usize) -> Row
     )
 }
 
-/// Who made a document and when, as far as Forge knows; with details, in which
-/// run too, or that its file isn't committed yet.
-fn made(app: &App, a: &ArtifactInfo, level: Level) -> String {
-    let when = a.at_ms.map(|at| day(at, app.now_ms));
+/// Who made a document and when, as far as Forge knows, or that its file
+/// isn't committed yet.
+fn made(app: &App, a: &ArtifactInfo) -> String {
     let mut parts = Vec::from_iter(a.by.as_deref().map(clean));
-    if let Some(run) = a.run.filter(|_| level == Level::Details) {
-        parts.push(format!("run #{run}"));
-    }
-    if let Some(when) = when {
-        parts.push(when);
-    }
-    if parts.is_empty() && level == Level::Details {
+    parts.extend(a.at_ms.map(|at| day(at, app.now_ms)));
+    if parts.is_empty() {
         return "not committed".into();
     }
     parts.join(" · ")
@@ -198,7 +188,7 @@ fn made(app: &App, a: &ArtifactInfo, level: Level) -> String {
 
 /// The selected document: its head, and its text from where you've read to.
 /// What its line in the list has `shown` isn't said again.
-fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) -> Vec<Row> {
+fn detail_rows(app: &App, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> {
     let tab = &app.knowledge;
     let width = usize::from(area.width);
     let height = usize::from(area.height);
@@ -211,7 +201,7 @@ fn detail_rows(app: &App, t: &Theme, area: Rect, level: Level, shown: &Shown) ->
             .map(|line| Row::text(0, line, t.muted))
             .collect();
     };
-    let mut rows = head_rows(app, a, t, area, level, shown);
+    let mut rows = head_rows(app, a, t, area, shown);
     match tab.text() {
         None => rows.push(Row::text(0, "loading…", t.muted)),
         Some(Err(why)) => {
@@ -252,16 +242,8 @@ pub(super) fn text_rows(app: &App, path: &str, text: &str, t: &Theme, width: usi
 
 /// What the selected document is, over its text: its title, then its kind
 /// while it's pinned, as else its group says it, and who made it and when,
-/// unless its line in the list has `shown` that whole; with details, where it
-/// is too.
-fn head_rows(
-    app: &App,
-    a: &ArtifactInfo,
-    t: &Theme,
-    area: Rect,
-    level: Level,
-    shown: &Shown,
-) -> Vec<Row> {
+/// unless its line in the list has `shown` that whole; then where it is.
+fn head_rows(app: &App, a: &ArtifactInfo, t: &Theme, area: Rect, shown: &Shown) -> Vec<Row> {
     let width = usize::from(area.width);
     let most = usize::from(area.height).saturating_sub(TEXT);
     let mut rows: Vec<Row> = wrap(&clean(&a.title), width)
@@ -269,17 +251,17 @@ fn head_rows(
         .map(|l| Row::text(0, l, t.strong))
         .collect();
     let kind = kind_name(a.kind).filter(|_| a.pinned);
-    let made = Some(made(app, a, level)).filter(|made| !made.is_empty() && !shown.says(made));
+    let made = Some(made(app, a)).filter(|made| !shown.says(made));
     let facts = kind.into_iter().chain(made.as_deref());
     let facts = facts.collect::<Vec<_>>().join(" · ");
     let facts = Some(facts).filter(|facts| !facts.is_empty());
-    let place = (level == Level::Details).then(|| clean(&a.path));
-    let lines = facts.iter().chain(&place);
+    let place = clean(&a.path);
+    let lines = facts.iter().chain([&place]);
     let mut whole: Vec<String> = lines.flat_map(|line| wrap(line, width)).collect();
     if rows.len() + whole.len() + 1 > most {
         let facts = facts.map(|facts| whole_parts(&facts, width));
-        let place = place.map(|place| tail_cut(&place, width));
-        whole = facts.into_iter().chain(place).collect();
+        let place = tail_cut(&place, width);
+        whole = facts.into_iter().chain([place]).collect();
     }
     rows.extend(whole.into_iter().map(|line| Row::text(0, line, t.muted)));
     rows.push(Row::blank());
@@ -392,19 +374,9 @@ mod tests {
             !shot.contains("Decisions"),
             "its only one is pinned: {shot}"
         );
-        // A document's path and its run show with the details.
-        for folded in ["run #12", "knowledge/adr/0001-sqlite.md"] {
-            assert!(!shot.contains(folded), "{folded}:\n{shot}");
-        }
-        app.switch_details();
-        let shot = screen(&app, 164, 40);
-        for said in ["Onur · run #12 · dec 6", "knowledge/adr/0001-sqlite.md"] {
-            assert!(shot.contains(said), "{said}:\n{shot}");
-        }
-        app.switch_details();
-
-        let shot = screen(&app, 164, 40);
+        assert!(!shot.contains("run #12"), "{shot}");
         for said in [
+            "knowledge/adr/0001-sqlite.md",
             "↑/↓ document",
             "space unpin",
             "pgup/pgdn read",
@@ -441,6 +413,7 @@ mod tests {
                 listed.extend(of_the_project("shop"));
                 listed[at].pinned = pinned;
                 let (id, title) = (listed[at].id, listed[at].title.clone());
+                let path = listed[at].path.clone();
                 let mut app = on_knowledge();
                 app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
                 app.pick_document(id);
@@ -453,6 +426,7 @@ mod tests {
                 let head: Vec<&str> = head.take_while(|row| !row.is_empty()).copied().collect();
                 let kind = kind.filter(|_| pinned);
                 let wanted = [title.as_str()].into_iter().chain(kind);
+                let wanted = wanted.chain([path.as_str()]);
                 assert_eq!(head, wanted.collect::<Vec<_>>(), "{pinned}: {shot}");
             }
         }
@@ -495,7 +469,6 @@ mod tests {
         let text: Vec<String> = (1..=40).map(|n| format!("- line {n} of it")).collect();
         for (width, height) in [(60, 20), (66, 20), (80, 20), (80, 24)] {
             let mut app = on_knowledge();
-            app.switch_details();
             app.update(Msg::Resized { width, height });
             app.update(Msg::Knowledge(KnowledgeMsg::Listed(files.clone())));
             app.update(Msg::Knowledge(KnowledgeMsg::Shown {
@@ -560,8 +533,6 @@ mod tests {
             id: 1,
             text: Ok(long),
         }));
-        // Its path shows with the details.
-        app.switch_details();
         let shot = screen(&app, 90, 26);
         for said in [
             "› Glossary",
@@ -615,7 +586,7 @@ mod tests {
         }
     }
 
-    /// Half a fact says less than none: `run #40` isn't the run's number.
+    /// Half a fact says less than none.
     #[test]
     fn a_line_leaves_out_whole_facts_and_the_head_says_them_all() {
         let mut app = on_knowledge();
@@ -623,22 +594,19 @@ mod tests {
             width: 60,
             height: 20,
         });
-        app.switch_details();
         let mut listed = knowledge();
-        listed[1].by = Some("domain-expert".into());
-        listed[1].run = Some(401);
+        listed[1].by = Some("domain-expert-of-the-shop".into());
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(listed)));
         app.pick_document(2);
         let shot = screen(&app, 60, 20);
-        assert!(shot.contains("domain-expert · run #401\n"), "{shot}");
-        assert!(shot.contains("domain-expert · run #401 · dec 6"), "{shot}");
+        assert!(shot.contains(" domain-expert-of-the-shop\n"), "{shot}");
+        let whole = "\n   domain-expert-of-the-shop · dec 6\n";
+        assert!(shot.contains(whole), "{shot}");
         assert!(!shot.contains("·…"), "{shot}");
     }
 
-    /// A document nobody committed yet shows its title and text; that it
-    /// isn't committed, and where it is, show with the details.
     #[test]
-    fn that_a_document_isnt_committed_shows_with_the_details() {
+    fn a_document_that_isnt_committed_says_so_once_and_where_it_is() {
         let mut app = on_knowledge();
         let mut listed = knowledge();
         listed[0].by = None;
@@ -653,11 +621,6 @@ mod tests {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         assert!(!shot.contains("glossary"), "its title says it: {shot}");
-        for folded in ["not committed", "knowledge/GLOSSARY.md"] {
-            assert!(!shot.contains(folded), "{folded}:\n{shot}");
-        }
-        app.switch_details();
-        let shot = screen(&app, 164, 40);
         for said in ["not committed", "knowledge/GLOSSARY.md"] {
             assert_eq!(shot.matches(said).count(), 1, "{said}:\n{shot}");
         }

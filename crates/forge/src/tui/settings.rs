@@ -484,8 +484,8 @@ pub(crate) mod tests {
         assert!(!path.exists(), "nothing changed, nothing written");
 
         let mut app = App::with_display(display, false, path.clone());
-        app.show(Screen::Knowledge, Focus::Within);
-        press(&mut app, KeyCode::Char('v'));
+        type_text(&mut app, "/details");
+        press(&mut app, KeyCode::Enter);
         assert!(kept.differs(app.display()));
         kept.keep(app.display()).unwrap();
         let read = Display::read(&path);
