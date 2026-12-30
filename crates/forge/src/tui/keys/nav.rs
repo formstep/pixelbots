@@ -83,7 +83,7 @@ impl App {
             self.leave_card();
         }
         self.moves.turned = false;
-        self.back_to_the_lit();
+        self.back_to_the_answers();
         self.screen = screen;
         self.hold_the_lit();
         self.put_keys(focus);
@@ -364,7 +364,8 @@ impl App {
     /// `pgup`/`pgdn` from anywhere: the text the screen shows, `by` lines
     /// on (down) or back (up): a page of the document on the Knowledge
     /// screen or of a project's file; what a project is about; on the factory
-    /// page a page of what's picked, or of the selected run's steps; else
+    /// page a page of what's picked, or of the selected run's steps; on
+    /// Waiting a page of the open item; else
     /// what was said on the open card or in the chat. None where the places
     /// stand in the page's stead.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
@@ -382,7 +383,8 @@ impl App {
         };
         match self.screen {
             Screen::Knowledge => self.read_on(page),
-            Screen::Project | Screen::Work | Screen::Waiting | Screen::Memory => {}
+            Screen::Project | Screen::Work | Screen::Memory => {}
+            Screen::Waiting => self.read_open(page),
             Screen::ProjectFiles => self.read_file_on(page),
             Screen::About => self.read_about(by),
             Screen::Factory if self.factory.part.is_list() => self.read_picked(page),

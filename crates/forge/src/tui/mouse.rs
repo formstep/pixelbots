@@ -335,7 +335,7 @@ pub(crate) mod tests {
         let mut app = with_bots();
         let asks = vec![
             ask(1, "all", "cargo test", &[]),
-            ask(2, "all", "cargo doc", &[]),
+            ask(2, "shop", "cargo doc", &[]),
         ];
         app.update(Msg::Asks(asks));
         app.open_waiting();
@@ -343,7 +343,7 @@ pub(crate) mod tests {
         let mut app = drawn(app, 120, 40);
         assert_eq!(app.waiting_selected(), Some(Item::Ask(1)));
         for _ in 0..3 {
-            click_on(&mut app, "cargo doc");
+            click_on(&mut app, "developer · shop");
         }
         assert_eq!(app.waiting_selected(), Some(Item::Ask(2)));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());

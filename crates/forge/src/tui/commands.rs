@@ -407,7 +407,8 @@ pub const COMMANDS: &[Command] = &[
 const HELP: [&str; 10] = [
     "at the left is what waits on you, your projects, the bots, knowledge, the factory and \
      settings: ↑/↓ go through them, ←/→ through the views of one, ⏎ goes into the page and \
-     esc back out · ^o goes to what waits on you from anywhere",
+     esc back out · ^o goes to what waits on you from anywhere: one ask is open there, ↑/↓ open \
+     another",
     "a project has its board, its chat, its files and what it's about · the arrows move \
      between its cards, and ⏎ opens one",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \

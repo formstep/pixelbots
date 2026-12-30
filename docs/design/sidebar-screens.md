@@ -513,7 +513,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
    ◆ 3 waiting
 ────────────────────────────────────────────────────────────
- › ▛█▜ qa · shop · #85 Check the file in Excel
+ › ▛█▜ qa · #85 Check the file in Excel
        ◆ wants to run a command
        $ cargo test --workspace --locked
        in       ~/code/shop
@@ -536,7 +536,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 ```
    ◆ 3 waiting
 ────────────────────────────────────────────────────────────────────────────────
- › ▛█▜ qa · shop · #85 Check the file in Excel
+ › ▛█▜ qa · #85 Check the file in Excel
        ◆ wants to run a command
        $ cargo test --workspace --locked
        in       ~/code/shop
@@ -549,8 +549,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
          n  deny · say why if you like
          e  edit the command first
 
-   ▜█▛ reviewer · shop · #80 Refund a part of an order
-   ▛▀▜ designer · checkout · #40 Apple Pay on the web
+   ▜█▛ reviewer · #80 Refund a part of an order                         done?
+   ▛▀▜ designer · #40 Apple Pay on the web                       mentions you
 
 
 
@@ -562,7 +562,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 120×32
 ```
                              │
- › ◆ waiting               3 │ › ▛█▜ qa · shop · #85 Check the file in Excel
+ › ◆ waiting               3 │ › ▛█▜ qa · #85 Check the file in Excel
                              │       ◆ wants to run a command
    projects                  │       $ cargo test --workspace --locked
    shop           ◆ asks you │       in       ~/code/shop
@@ -575,52 +575,70 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    ▚█▞ mobile                │         n  deny · say why if you like
    ▛█▜ qa                    │         e  edit the command first
    ▜█▛ reviewer              │
-   ▛▀▜ designer              │   ▜█▛ reviewer · shop · #80 Refund a part of an order
-                             │       ◆ finished. Is it done?
-   knowledge                 │       │ It reads well and its tests pass. One note on rounding is on the card.
-   factory              acme │       changed  src/refund.rs  +84 -3
-   settings                  │                tests/refund.rs  +41 -2
-                             │         y  done · brings it into main if `cargo test` passes
-                             │            your files in ~/code/shop change with it
-                             │         n  not yet · say what's missing, and reviewer works on
+   ▛▀▜ designer              │   ▜█▛ reviewer · #80 Refund a part of an order                                   done?
+                             │   ▛▀▜ designer · #40 Apple Pay on the web                                 mentions you
+   knowledge                 │
+   factory              acme │
+   settings                  │
                              │
-                             │   ▛▀▜ designer · checkout · #40 Apple Pay on the web
-                             │       ◆ asks you
-                             │       │ Which button goes on the cart page?
-                             │         y  seen
-                             │         n  dismiss it
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
+                             │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to qa about #85 · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
    ↑/↓ ask   1–4, n, e answer   ⏎ open #85   tab write   esc projects and bots                          ● Forge is on
 ```
-164×44, right of the sidebar: the page's 29 rows at 120, then 10 blank rows, then
+164×44, right of the sidebar
 ```
+│
+│ › ▛█▜ qa · #85 Check the file in Excel
+│       ◆ wants to run a command
+│       $ cargo test --workspace --locked
+│       in       ~/code/shop
+│       reason   check the export
+│       as       you, on this Mac
+│         1  allow once
+│         2  allow for this run · recommended
+│         3  always allow `cargo test …` for qa, on this Mac
+│         4  always allow, and share with the team · proposes qa's bot.toml
+│         n  deny · say why if you like
+│         e  edit the command first
+│
+│   ▜█▛ reviewer · #80 Refund a part of an order                                                 done?
+│   ▛▀▜ designer · #40 Apple Pay on the web                                               mentions you
+[22 blank rows]
 ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 │
 │ ❯ Write to qa about #85 · @ another bot
 │
 ```
 
-- **The asks** stand oldest first, one blank row between them. What else waits stands in the same form: an
-  interrupted run with `r` and `d`, runs that may go on after a limit with `y`.
-- **An ask's first row** says who, in which project and on which card. The rows under it start 4 cells further
-  in, the answers 2 more, and under 80 columns the answers don't.
-- **The lit ask** has `›` in the page's margin, its first row lit as any list's is, the `panel` background from
-  there to its last row and at most 102 cells wide, and its answers' keys in the accent. Only its keys act. The others' keys are `muted`.
-- **Every ask is whole or only its first row.** One that doesn't fit below the lit one stands as its first row
-  alone, and opens whole once lit. Those without room for that are counted: `↓ 2 more`, `↑ 1 more`.
-- **A lit ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
+- **One ask is open,** the lit one. Every other is one row, also where it would fit whole. They stand oldest first, a
+  blank row before the open one and after it. What else waits stands in the same form: an interrupted run with `r`
+  and `d`, runs that may go on after a limit with `y`.
+- **An ask's first row** says who and on which card. The project's name stands there only for an ask from a chat. At
+  the right of one that isn't open stands what it asks, in a word or two: `done?`, `run a command?`, `write a file?`,
+  `start reviewer?`, `go on?`, `asks you`, `try again?`. Before that `!` says its run had read content from outside,
+  and `×` that it failed before. The title gives way first, then the bot's name, never the number or what it asks.
+- **The open ask** has its rows 4 cells further in than its first one, the answers 2 more, and under 80 columns the
+  answers don't. It has `›` in the page's margin, its first row lit as any list's is, the `panel` background from
+  there to its last row and at most 102 cells wide, and its answers' keys in the accent.
+- **Those without room for their row** are counted: `↓ 2 more`, `↑ 1 more`. A click on that opens the next of them.
+- **An ask that comes in or goes** leaves the open one open, and the keys on it.
+- **An open ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
   more lines · forge approval show 7`.
-- **The wheel** opens the next ask that isn't whole, and lights none. The lit one takes keys only while it's whole in
-  view. An answer or `⏎` before that only brings it back.
-- **What an ask holds is what its card shows today,** no less: the command, its folder and secrets, warnings after
-  `!`, the files a finished card changed, and every row of what `y` does.
+- **The wheel** opens no other ask. It reads on in the open one if that's taller than the page.
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the
   sidebar a digit does nothing. A new ask in the place of one that went takes no key for a moment, as today.
-- **While the keys are in the sidebar or the prompt** no ask is lit: the `›` of the one they come back to is quiet, there
-  is no panel, and the answers' keys are `muted`. In the sidebar the footer says `⏎ answer`.
+- **While the keys are in the sidebar or the prompt** no ask is lit: the one they come back to stays open, its `›` is
+  quiet, there is no panel, and the answers' keys are `muted`. In the sidebar the footer says `⏎ answer`.
 - **`⏎`** opens the lit ask's card, or the chat it stands in: `⏎ open shop's chat`. It gives no answer.
 - **The prompt** writes where the ask stands, and Forge puts `@qa` before your words unless you name another bot:
   `Write to qa about #85 · @ another bot`, and without a card `Write to qa in shop's chat · @ another bot`. What

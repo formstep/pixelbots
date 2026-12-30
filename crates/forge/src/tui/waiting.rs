@@ -1,6 +1,7 @@
 //! Waiting (spec §10.4, §17.2; "Waiting" in docs/design/sidebar-screens.md):
 //! everything that waits on you, the oldest first. It's the first place of
-//! the sidebar, and `^o` goes there from anywhere. The arrows light an item.
+//! the sidebar, and `^o` goes there from anywhere. The arrows light an item,
+//! which opens it: no other one is open.
 //!
 //! The lit item has the page's keys: an ask is answered with the keys its
 //! card shows, the runs your Claude limit stopped go on (`y`), an
@@ -11,7 +12,7 @@
 //! The selection is held by what it is, not by its place, so an item
 //! answered elsewhere never moves a key onto another one; the item that
 //! takes its place is new on screen, and its card settles before it takes
-//! a key (spec §17.3). What the wheel opens beside it is `opened`'s.
+//! a key (spec §17.3). How far you've read the open one is `opened`'s.
 
 mod opened;
 
@@ -42,8 +43,8 @@ pub enum Item {
 pub struct Selection {
     picked: Option<Item>,
     place: usize,
-    /// The one the wheel opened since your last key.
-    opened: Option<Item>,
+    /// The first row that shows under its first one.
+    from: usize,
 }
 
 impl App {
@@ -88,6 +89,9 @@ impl App {
         }
         let lit = self.waiting_selected();
         let place = self.waiting_items().iter().position(|n| Some(*n) == lit);
+        if self.waiting_at.picked != lit {
+            self.waiting_at.from = 0;
+        }
         self.waiting_at.picked = lit;
         self.waiting_at.place = place.unwrap_or(0);
     }
@@ -122,9 +126,10 @@ impl App {
     }
 
     /// A key of the selected item's own: what it offers, else an answer its
-    /// ask's card shows. While it isn't whole in view they only bring it back.
+    /// ask's card shows. While its answers aren't in view they only bring
+    /// those back.
     fn item_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        if self.back_to_the_lit() {
+        if self.back_to_the_answers() {
             return Vec::new();
         }
         let Some(lit) = self.waiting_selected() else {
@@ -157,7 +162,7 @@ impl App {
         self.waiting_at = Selection {
             picked: Some(items[next]),
             place: next,
-            opened: None,
+            from: 0,
         };
         Vec::new()
     }
@@ -169,7 +174,7 @@ impl App {
             self.waiting_at = Selection {
                 picked: Some(item),
                 place,
-                opened: None,
+                from: 0,
             };
         }
     }

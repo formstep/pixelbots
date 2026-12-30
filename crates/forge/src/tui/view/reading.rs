@@ -16,11 +16,24 @@ pub(super) struct Whole {
     /// What last happened to it or what it did last, the newest first, under
     /// a heading.
     recent: Vec<Row>,
+    /// The blank columns before a row that says how much is cut.
+    edge: u16,
 }
 
 impl Whole {
     pub fn new(top: Vec<Row>, recent: Vec<Row>) -> Self {
-        Self { top, recent }
+        Self {
+            top,
+            recent,
+            edge: 0,
+        }
+    }
+
+    /// It with what says how much is cut `edge` columns in, where its words
+    /// start.
+    #[must_use]
+    pub fn set_in(self, edge: u16) -> Self {
+        Self { edge, ..self }
     }
 
     /// Which of its rows show in `height` of them, read on to row `from`.
@@ -68,7 +81,8 @@ impl Whole {
         let reading = self.reading(height, from);
         let page = wheel::page(reading.page());
         let cut = |words: String, by: isize| {
-            Row::text(0, tail_cut(&words, width), t.muted).on(Target::More(by))
+            let room = width.saturating_sub(self.edge.into());
+            Row::text(self.edge, tail_cut(&words, room), t.muted).on(Target::More(by))
         };
         let below = |more: usize| {
             let row = cut(format!("… {more} more lines · pgdn"), page);
@@ -112,6 +126,16 @@ impl Reading {
     /// Whether all of it shows.
     pub fn fits(self) -> bool {
         self.len <= self.height
+    }
+
+    /// Whether row `row` shows, of what has no part under the part that's
+    /// cut.
+    pub fn shows(self, row: usize) -> bool {
+        if self.from == 0 {
+            row < self.start
+        } else {
+            (self.from..self.to()).contains(&row)
+        }
     }
 
     /// The first row shown when the last one is at the bottom, under the row
