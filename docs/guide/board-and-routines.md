@@ -24,8 +24,9 @@ bot's you ask.
 
 **Then Forge asks you whether it's done.** Once the run has ended by itself and nobody works on the
 card any more, `Is it done?` is on the card and in Waiting, with what your yes would do, and under that
-what helps you decide. In Waiting that's how the last message begins, with the name of the bot if it's
-another than the card's own, and how many files changed; `⏎` opens the card, which has the
+what helps you decide. It's about all that was done on the card since your last no. In Waiting that's how
+the last message of the newest run that completed begins, with the name of the bot if it's another than the
+card's own, and how many files changed; `⏎` opens the card, which has the
 message whole and names the first five files. `forge approval show` names them all. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
 and the cards that waited for it start. `n` puts you in the
 prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
@@ -40,8 +41,9 @@ If the run asks another bot for a review as it ends, Forge asks you about that f
 card is done after the review, or once you've refused it. If you ask a bot something on a card that
 asks you, the question goes and comes back with the answer.
 
-If the card's own run is stopped or fails before it has finished anything, Forge doesn't ask. If the card, or what your yes would start, changes before
-you answer, nothing happens and Forge asks again with what is true now.
+If the card's own runs since your last no were all stopped or failed, Forge doesn't ask. If the card, or
+what your yes would start, changes before you answer, nothing happens and Forge asks again with what is
+true now, or once nobody works on the card.
 
 Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
@@ -110,7 +112,8 @@ If it doesn't come in, nothing of yours has changed, and the card says why:
   card's folder (`cd "$(forge card folder 41)"`) and write to the bot to go on.
 - **A file you changed is in the way:** commit or stash it, and say yes again.
 
-A card you move to Done yourself is only moved: nothing is merged, and its branch stays.
+A card you move to Done yourself is only moved: nothing is merged, and its branch stays. If its work was
+about to come in and then doesn't, you get a notification and the card says why.
 
 ### Ask a bot to change a card
 

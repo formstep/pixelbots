@@ -1,6 +1,6 @@
 # 65. A finished card asks "done?" once nobody works on it any more
 
-Date: 2026-12-30 · Status: accepted (Onur, 2026-12-30, card #243). Changes when the ask of ADR 46 comes, and
+Date: 2026-12-30 · Status: accepted (the operator, card #243). Changes when the ask of ADR 46 comes, and
 what it's about.
 
 ## Context
@@ -21,11 +21,16 @@ had worked on it since and three newer runs had ended.
    you answer, or the card is in Done. Forge asks in that same transaction if the card is quiet then; else it looks
    as each run ends, as you refuse a request, and every few seconds.
 3. Work that starts there takes the ask away, and the card stays due.
-4. The ask is about every run on the card since you last said that it isn't done: their newest message, whichever
-   bot wrote it and with its name, the files they edited, and a warning if any of them had read content from
-   outside. It's asked in the name of the card's own bot.
+4. The ask is about every run on the card since your last no: the last words of the newest one that completed,
+   whichever bot's and with its name (only if none completed, of one that didn't), the files they edited, and a
+   warning if any of them had read content from outside. It's asked in the name of the card's own bot. An ask that
+   comes again, for whatever reason, is made the same way and also says why.
 5. No bot can hold the ask back. A bot's move of the card takes the open ask away and leaves the card due; only
    your own move of a card that asks you, or Done, ends it.
+6. A card in Done is never asked about. If you put it there while its work comes in, and then that doesn't, the
+   card says so and a notification tells you.
+7. The upgrade ends the asks that are open, as each is about one run alone. Their cards are due, so each comes
+   back once its card is quiet.
 
 ## Reason
 
@@ -44,5 +49,5 @@ had worked on it since and three newer runs had ended.
 - A run that waits long, for your limit or for you, keeps the ask back as long. `forge card move` to Done works at
   any time.
 - A yes that came to nothing doesn't count as your answer to what was done: the warnings before it stay.
-- A card whose own work has only failed or been stopped since your last answer still asks nothing: nothing of it is
+- A card whose own work has only failed or been stopped since your last no still asks nothing: nothing of it is
   finished.
