@@ -12,7 +12,7 @@
 
 use super::Theme;
 use super::rows::Row;
-use super::settings::{EDGE, Page, Value};
+use super::settings::{EDGE, Page, Value, failure};
 use crate::tui::app::App;
 use crate::tui::secrets::{Entry, Item};
 use crate::tui::settings::lines::Line;
@@ -76,12 +76,6 @@ pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         let rows = server_detail(page, app, t, s);
         page.under(rows);
     }
-}
-
-/// Why what you last asked for `line` wasn't done, under what it says now.
-pub(super) fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
-    let why = app.secrets.failed(line)?;
-    Some((format!("× {why}"), t.bad))
 }
 
 /// Whether a secret is set here, which bots it's for and when a command
@@ -162,7 +156,7 @@ fn who_gets_it(s: &SecretInfo) -> Vec<String> {
 /// newer try did, and where it is; then the value being typed for it, as dots.
 fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Row> {
     let mut rows = Vec::new();
-    let newer = app.secrets.failed(&Line::Server(s.id.clone()));
+    let newer = app.settings.failed(&Line::Server(s.id.clone()));
     if let Some(why) = s.last_error.as_ref().filter(|_| newer.is_none()) {
         rows.extend(page.said(&format!("× failed: {}", clean(why)), t.bad));
     }

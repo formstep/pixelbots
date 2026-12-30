@@ -4,6 +4,7 @@ use super::*;
 use crate::tui::app::{Focus, Msg, Screen};
 use crate::tui::keys::tests::{ctrl, hint_line, press};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::new_factory::tests::in_shop;
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::view::tests::{flat, screen};
 
@@ -98,7 +99,7 @@ fn the_keys_go_from_one_to_the_most_and_no_further() {
 #[test]
 fn what_isnt_sent_is_dropped_and_the_same_number_isnt_sent() {
     type Way = (&'static str, fn(&mut App));
-    let ways: [Way; 5] = [
+    let ways: [Way; 6] = [
         ("esc", |app| assert_eq!(press(app, KeyCode::Esc), [])),
         ("another page", |app| {
             app.show(Screen::Knowledge, Focus::Within);
@@ -110,6 +111,12 @@ fn what_isnt_sent_is_dropped_and_the_same_number_isnt_sent() {
         ("the connection", |app| {
             app.update(Msg::Disconnected);
         }),
+        ("no factory once it's back", |app| {
+            app.update(Msg::Disconnected);
+            press(app, KeyCode::Enter);
+            assert_eq!(app.at_once.typed(), Some(4), "it's still known");
+            app.update(Msg::NoFactory(in_shop()));
+        }),
         ("no answer", |app| {
             app.update(Msg::BotsAtOnce(Err("no".into())));
         }),
@@ -120,6 +127,8 @@ fn what_isnt_sent_is_dropped_and_the_same_number_isnt_sent() {
         drop(&mut app);
         assert_eq!(app.at_once.change, Change::None, "{way}");
         assert_eq!(app.screen, Screen::Settings, "{way}");
+        let keys = hint_line(&app);
+        assert!(!keys.contains("number"), "{way}: {keys}");
     }
     let mut app = typing();
     press(&mut app, KeyCode::Char('6'));

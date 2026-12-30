@@ -381,6 +381,12 @@ impl Page {
     }
 }
 
+/// Why what you last asked for `line` wasn't done, under what it says now.
+pub(super) fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
+    let why = app.settings.failed(line)?;
+    Some((format!("× {why}"), t.bad))
+}
+
 /// This Mac's part: how Forge looks and works here.
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if app.settings.no_color {
@@ -430,7 +436,7 @@ fn at_once(app: &App, t: &Theme) -> Vec<Value> {
     }
     let problem = now.problem.as_ref();
     let problem = problem.map(|why| (format!("× {why}"), t.bad));
-    let failure = super::secrets::failure(app, t, &Line::Mac(Setting::AtOnce));
+    let failure = failure(app, t, &Line::Mac(Setting::AtOnce));
     let mut value = vec![(now.runs.to_string(), t.text)];
     value.extend(problem.into_iter().chain(failure));
     value

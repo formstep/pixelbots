@@ -275,6 +275,18 @@ mod tests {
         assert_eq!(free(&slots), 5);
     }
 
+    /// A reload may come while you set the number: neither reads what holds
+    /// before the other is done, so neither puts back an older one.
+    #[test]
+    fn what_a_limit_is_to_be_is_asked_with_the_limit_held() {
+        let slots = FactorySlots::new(1);
+        slots.set_limit(|| {
+            assert!(slots.limit.try_lock().is_err(), "another could change it");
+            2
+        });
+        assert_eq!(slots.at_once(), 2);
+    }
+
     /// Runs, each by its id, and what the chat needs for them: `typed` is a
     /// message of yours, `shell` what a command of yours printed.
     fn made(tx: &mut Tx<'_>) -> Result<Vec<Run>, StoreError> {

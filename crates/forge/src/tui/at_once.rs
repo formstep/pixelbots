@@ -101,7 +101,7 @@ impl App {
         // Where a click left the page, the row may not show whole.
         self.settings.read = None;
         self.settings.selected = LINE;
-        self.secrets.forget_failed(&LINE);
+        self.settings.forget_failed(&LINE);
     }
 
     /// A key while they are: it's all for the number.

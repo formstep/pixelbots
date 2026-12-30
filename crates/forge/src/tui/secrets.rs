@@ -67,10 +67,6 @@ pub struct SecretsPage {
     pub cut_short: bool,
     /// The server `/connect` named, to connect once the page is listed.
     pub connecting: Option<String>,
-    /// Why what you last asked for a line wasn't done, until the next `⏎` on
-    /// it, until it is done or until the page opens again: a secret's or a
-    /// server's, or `bots at once`.
-    failed: Vec<(Line, String)>,
 }
 
 /// A secret or a server, as listed.
@@ -273,7 +269,7 @@ impl App {
             }
             SecretsMsg::Changed { line, note } => {
                 self.note(&note);
-                self.keep_line_shown(|app| app.secrets.forget_failed(&line));
+                self.keep_line_shown(|app| app.settings.forget_failed(&line));
                 vec![load()]
             }
             SecretsMsg::Failed { line, why } => {
@@ -333,7 +329,7 @@ impl App {
         self.settings.read = None;
         // It stays the lit one, whatever is listed meanwhile.
         self.settings.selected = line.clone();
-        self.secrets.forget_failed(line);
+        self.settings.forget_failed(line);
         match self.secrets.find(line) {
             Some(Item::Secret(s)) => {
                 self.secrets.entering = Some(Entry {

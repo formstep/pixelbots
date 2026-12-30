@@ -84,6 +84,14 @@ pub fn follow(slots: &FactorySlots, local: &Local, budgets: &Budgets) {
     slots.set_limit(|| limit(local, budgets));
 }
 
+/// Keep `runs` as your number, and let as many work at once from now on.
+pub fn keep(slots: &FactorySlots, local: &Local, runs: AtOnce) -> anyhow::Result<()> {
+    local.set_at_once(runs)?;
+    // With yours there, no budget has a say.
+    follow(slots, local, &Budgets::default());
+    Ok(())
+}
+
 /// As many as `local` says, or else `budgets`. They may say more than forged
 /// runs in total, which is then as many as there can be.
 pub fn limit(local: &Local, budgets: &Budgets) -> usize {

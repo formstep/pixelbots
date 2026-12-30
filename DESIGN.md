@@ -401,10 +401,12 @@ column, so nothing a bot wrote starts a row where a name does.
   isn't there. No sentence introduces a part. A row is a name at the text edge and its value in one
   column, 28 cells on; what can't be changed there has no mark. One sentence is said of the lit row,
   under its part. A number is typed in its row, in the value's place, and holds only from `⏎`. A
-  secret's sentence names each command that gets it, a server's its address, whole. A failure is `×` and why, in coral, on its row. A server's row says only `× failed`, and why stands
-  under its part, over its address. When a secret wasn't kept or a server wasn't connected just now,
-  `×` and why stand under the row's value, in its column, and wrap there, also once you've moved to
-  another row, if all of that row is in view then; else the chat says it, and only the chat. The
+  secret's sentence names each command that gets it, a server's its address, whole. A failure is
+  `×` and why, in coral, on its row. A server's row says only `× failed`, and why stands under its
+  part, over its address. Why a number in `local.toml` can't be stands under the one that holds. When
+  a secret or a number wasn't kept or a server wasn't connected just now, `×` and why stand under the
+  row's value, in its column, and wrap there, also once you've moved to another row, if all of that
+  row is in view then; else the chat says it, and only the chat. The
   server's older `× failed` and its reason give way to it. The last line, muted, says where
   everything else is.
 - **What came of a key on a line** (`space` or `r` on a routine) stands on the line it's about, under

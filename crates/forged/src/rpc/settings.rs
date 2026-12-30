@@ -37,9 +37,7 @@ pub fn set_bots_at_once(daemon: &Daemon, p: &BotsAtOnceSetParams) -> Result<Bots
     let runs = usize::try_from(p.runs).unwrap_or(usize::MAX);
     let runs = AtOnce::try_from(runs)
         .map_err(|why| Failure::invalid(format!("{} bots at once: {why}", p.runs)))?;
-    host.local.set_at_once(runs)?;
-    host.slots
-        .set_limit(|| host.local.at_once().unwrap_or(runs).get());
+    at_once::keep(&host.slots, &host.local, runs)?;
     tracing::info!(factory = %host.id, runs = runs.get(), "bots at once set");
     Ok(at_once_in(&host))
 }

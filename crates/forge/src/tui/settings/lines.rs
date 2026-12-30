@@ -126,6 +126,7 @@ impl App {
     pub(in crate::tui) fn left_settings(&mut self) {
         self.settings.read = None;
         self.settings.to_secrets = false;
+        self.settings.failed.clear();
         self.at_once.drop_typed();
         self.secrets.left();
     }
