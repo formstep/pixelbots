@@ -546,9 +546,10 @@ Where the spec left something open, the stricter reading:
 - **One call at a time for each phone,** its lines in the order they came. §5.7 allows 16 open
   requests; that comes with the reads. Until then a `session.ping` waits behind a slow call too.
 - **What a phone sends during its call** waits, up to 256 messages (16 MiB). One more closes it.
-- **The 60 seconds of silence go on during a call.** That something came is enough, as it isn't
-  read yet. It's looked at only when the time is up, so such a phone can be there for up to 120
-  seconds after its last message.
+- **The 60 seconds of silence go on during a call,** and while an answer is being sent. That
+  something came since they began is enough, as it isn't read yet. It's looked at only when the time
+  is up, so such a phone can be there for up to 120 seconds after its last message. Before its hello
+  was answered nothing gives a phone more time.
 - **A removed phone** gets no answer and has no further line read, also if the link hasn't heard of
   the removal. What was queued for it before may still go out: one message in the queue and one
   the link is sending.
@@ -600,6 +601,9 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 |---|---|
 | A phone that's to be removed, and is still in the file, is answered | `state::tests::a_phone_thats_to_be_removed_isnt_let_in` |
 | A pairing goes on though the pass typed for it can't be kept | `state::tests::a_typed_pass_that_cant_be_kept_opens_no_pairing` |
+| What came while an answer was sent doesn't count, so a phone that pings is closed | `channels::tests::a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent` |
+| What had come before the silence began counts too | the same, and `channels::tests::a_phone_that_goes_silent_during_its_call_is_closed` |
+| What waits unread puts off the hello's 10 seconds | `channels::tests::a_hello_that_waits_unread_for_10_seconds_is_too_late` |
 
 ## Remaining R3 work
 

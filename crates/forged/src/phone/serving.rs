@@ -181,16 +181,21 @@ impl Served {
         answer: Result<Value, RpcError>,
         now: Instant,
     ) -> Result<(), Error> {
-        self.is_there(now);
+        self.until = Some(now + self.within.silence);
         self.send(&match answer {
             Ok(result) => Response::ok(id, result),
             Err(why) => Response::err(Some(id), why),
         })
     }
 
-    /// The phone said something, though it isn't read yet.
-    pub(super) fn is_there(&mut self, now: Instant) {
-        self.until = Some(now + self.within.silence);
+    /// Something came that isn't read yet. Whether that gives the phone more
+    /// time: not before its hello was answered.
+    pub(super) fn is_there(&mut self, now: Instant) -> bool {
+        let is_in = matches!(&self.by, By::Phone { session, .. } if session.is_reading());
+        if is_in {
+            self.until = Some(now + self.within.silence);
+        }
+        is_in
     }
 
     /// Answer the hello with number `id`.

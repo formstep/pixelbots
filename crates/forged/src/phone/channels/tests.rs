@@ -56,7 +56,14 @@ struct Mac {
     may: Arc<Semaphore>,
     /// Phone 1 is on channel 1, and so on.
     phones: Vec<Channel>,
+    /// Theirs, in that order, and the Mac's.
+    keys: Vec<Arc<MacKey>>,
+    key: MacKey,
     _home: TempDir,
+}
+
+fn hello() -> Value {
+    json!({ "client": "forge-ios/test", "phone": 1 })
 }
 
 impl Mac {
@@ -67,9 +74,9 @@ impl Mac {
         let mut paired = Paired::open(home.path()).unwrap();
         let (relay, now) = ("relay.example", "2026-12-24T10:20:00Z");
         let (relay, now) = (relay.parse().unwrap(), now.parse().unwrap());
-        let mut phones = Vec::new();
+        let (mut phones, mut keys) = (Vec::new(), Vec::new());
         for door in [1, 2] {
-            let its_key = MacKey::generate().unwrap();
+            let its_key = Arc::new(MacKey::generate().unwrap());
             let new = NewPhone {
                 name: Name::claimed("iPhone 15"),
                 key: its_key.public_key(),
@@ -79,7 +86,8 @@ impl Mac {
             let number = paired.add(&relay, new, now).unwrap();
             paired.saw(number, now).unwrap();
             let hash = key.public_key().hash();
-            phones.push(Channel::phone(hash, Arc::new(its_key)).unwrap());
+            phones.push(Channel::phone(hash, Arc::clone(&its_key) as _).unwrap());
+            keys.push(its_key);
         }
         let state = State::new(paired, "studio".into());
         let shared = Shared::new(state, Store::files(home.path()), Arc::new(Still));
@@ -93,24 +101,40 @@ impl Mac {
             shared,
             may,
             phones,
+            keys,
+            key,
             _home: home,
         };
         for ch in [1, 2] {
-            let door = Hex([u8::try_from(ch).unwrap(); 16]);
-            let opened = move |state: &mut State, now| state.opened(ch, door, now);
-            let who = mac.shared.with(opened).await.expect("its door is open");
-            let now = Instant::now();
-            let served = Served::new(&key, door, who, Within::default(), now).unwrap();
-            mac.channels.serve(ch, ch, served);
-            let params = json!({ "client": "forge-ios/test", "phone": 1 });
-            while !mac.phone(ch).is_open() {
-                mac.sends(ch);
-                mac.takes().await;
-            }
-            mac.asks(ch, 1, "session.hello", &params);
+            mac.opens(ch, ch).await;
+            mac.asks(ch, 1, "session.hello", &hello());
             assert_eq!(mac.hears(ch).await["result"]["mac"], "studio");
         }
         mac
+    }
+
+    /// Phone `ch` comes in by its door, and says nothing yet.
+    async fn opens(&mut self, ch: u32, own: u32) {
+        let door = Hex([u8::try_from(ch).unwrap(); 16]);
+        let opened = move |state: &mut State, now| state.opened(own, door, now);
+        let who = self.shared.with(opened).await.expect("its door is open");
+        let now = Instant::now();
+        let served = Served::new(&self.key, door, who, Within::default(), now).unwrap();
+        self.channels.serve(ch, own, served);
+        while !self.phone(ch).is_open() {
+            self.sends(ch);
+            self.takes().await;
+        }
+        self.sends(ch);
+    }
+
+    /// Phone `ch` leaves, and is there again on a new channel.
+    async fn comes_again(&mut self, ch: u32, own: u32) {
+        self.channels.end(ch).await;
+        let key = Arc::clone(&self.keys[ch as usize - 1]);
+        let hash = self.key.public_key().hash();
+        *self.phone(ch) = Channel::phone(hash, key).unwrap();
+        self.opens(ch, own).await;
     }
 
     fn phone(&mut self, ch: u32) -> &mut Channel {
@@ -233,6 +257,66 @@ async fn a_phone_that_goes_silent_during_its_call_is_closed() {
     mac.queue.try_recv().unwrap_err();
     let closed = timeout(Duration::from_secs(3), mac.queue.recv()).await;
     assert_eq!(closed.expect("it's silent for too long"), Some(CLOSE));
+}
+
+/// An answer may take longer to send than a phone may be silent. What it
+/// said meanwhile counts, though it isn't read yet; what it had said before
+/// doesn't.
+#[tokio::test(start_paused = true)]
+async fn a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent() {
+    for pings in [true, false] {
+        let mut mac = Mac::new().await;
+        // It would be closed for its own silence.
+        mac.channels.end(2).await;
+        mac.asks(1, 2, "card.show", &json!({}));
+        mac.asks(1, 3, "bot.list", &json!({}));
+        for _ in 0..3 {
+            sleep(Duration::from_secs(20)).await;
+            if pings {
+                mac.asks(1, 4, "session.ping", &json!({}));
+            }
+        }
+        // 61 seconds in which nobody took anything for the relay.
+        sleep(Duration::from_secs(1)).await;
+        let long = mac.hears(1).await;
+        assert_eq!(long["result"].as_str().map(str::len), Some(4 << 20));
+        if pings {
+            assert_eq!(mac.hears(1).await["id"], 3);
+            assert_eq!(mac.hears(1).await["id"], 4);
+        } else {
+            assert_eq!(mac.queue.recv().await, Some(CLOSE));
+        }
+    }
+}
+
+/// Whatever else it sends: only the answered hello gives a phone more time.
+#[tokio::test(start_paused = true)]
+async fn a_hello_that_waits_unread_for_10_seconds_is_too_late() {
+    for (seconds, is_late) in [(9, false), (11, true)] {
+        let mut mac = Mac::new().await;
+        mac.comes_again(1, 3).await;
+        // Phone 2's long answer fills the queue, so that what phone 1 is
+        // refused can't go out.
+        mac.asks(2, 2, "card.show", &json!({}));
+        mac.settled().await;
+        mac.asks(1, 1, "run.list", &json!({}));
+        mac.settled().await;
+        mac.asks(1, 2, "session.hello", &hello());
+        sleep(Duration::from_secs(seconds)).await;
+        let refused = mac.hears(1).await;
+        assert!(refused["error"].is_object(), "{refused}");
+        if is_late {
+            loop {
+                match mac.queue.recv().await.expect("it's closed") {
+                    CLOSE => break,
+                    Out::Piece(1, _) => panic!("it was let in after all"),
+                    _ => {}
+                }
+            }
+        } else {
+            assert_eq!(mac.hears(1).await["result"]["mac"], "studio");
+        }
+    }
 }
 
 /// Once it's ended, nothing more of a channel comes, and its call is given

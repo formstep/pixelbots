@@ -84,6 +84,7 @@ impl Channels {
             own,
             served,
             pieces: come,
+            counted: 0,
             answer: is_pairing.then_some(said),
             to_relay: self.to_relay.clone(),
             shared: Arc::clone(&self.shared),
@@ -232,6 +233,8 @@ struct Task {
     own: u32,
     served: Served,
     pieces: mpsc::Receiver<Vec<u8>>,
+    /// How many waited there when its silence last began to count.
+    counted: usize,
     answer: Option<oneshot::Receiver<Response>>,
     to_relay: mpsc::Sender<Out>,
     shared: Arc<Shared>,
@@ -269,7 +272,7 @@ impl Task {
             self.send().await?;
             tokio::select! {
                 biased;
-                () = until(self.served.until()) => return Err(Ended::Late),
+                () = until(self.served.until()) => self.time_is_up()?,
                 answer = last(&mut self.answer) => self.served.last_answer(&answer)?,
                 piece = self.pieces.recv() => {
                     let piece = piece.ok_or(Ended::NoRelay)?;
@@ -277,6 +280,23 @@ impl Task {
                 }
             }
         }
+    }
+
+    /// The phone's silence counts from now on.
+    fn counts_silence(&mut self) {
+        self.counted = self.pieces.len();
+    }
+
+    /// Its time is up. A phone whose hello was answered isn't silent if
+    /// something came since that counts, though a call or an answer that's
+    /// slow kept it from being read.
+    fn time_is_up(&mut self) -> Result<(), Ended> {
+        let has_come = self.pieces.len() > self.counted;
+        if has_come && self.served.is_there(Instant::now()) {
+            self.counts_silence();
+            return Ok(());
+        }
+        Err(Ended::Late)
     }
 
     /// Hand what the channel has for the phone to the link, a piece at a
@@ -325,7 +345,9 @@ impl Task {
 
     async fn line(&mut self, number: u32, line: &str) -> Result<(), Ended> {
         self.may_go_on(number).await?;
-        match self.served.line(line, Instant::now())? {
+        let said = self.served.line(line, Instant::now())?;
+        self.counts_silence();
+        match said {
             Said::Hello(id, hello) => {
                 let answer = self.shared.with(move |state, _| state.hello(number));
                 let answer = answer.await;
@@ -334,6 +356,7 @@ impl Task {
             Said::Read(req) => self.read(number, req).await?,
             Said::Answered => {}
         }
+        self.counts_silence();
         Ok(())
     }
 
@@ -342,20 +365,11 @@ impl Task {
     async fn read(&mut self, number: u32, req: Request) -> Result<(), Ended> {
         let id = req.id;
         let mut answer = self.reads.answer(number, req);
-        let mut waited = self.pieces.len();
         let answer = loop {
             tokio::select! {
                 biased;
                 answer = &mut answer => break answer,
-                () = until(self.served.until()) => {
-                    // Its lines aren't read now. That some came says enough.
-                    let waits = self.pieces.len();
-                    if waits == waited {
-                        return Err(Ended::Late);
-                    }
-                    waited = waits;
-                    self.served.is_there(Instant::now());
-                }
+                () = until(self.served.until()) => self.time_is_up()?,
             }
         };
         self.may_go_on(number).await?;
