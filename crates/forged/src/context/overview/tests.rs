@@ -1,5 +1,6 @@
+use super::super::telling::LEFT_OUT;
 use super::*;
-use crate::testing::{FACTORY, config, new_run};
+use crate::testing::{FACTORY, asks_a_bot_and_you, config, done_in_a_bots_words, new_run};
 use forge_core::approval::{Ask, MentionAsk};
 use forge_core::board::Priority;
 use forge_core::chat::Visibility;
@@ -644,6 +645,75 @@ async fn words_from_outside_are_left_out() {
         let left_out = "its words are left out: it read outside content";
         let line = format!("- {card}its bot is developer; {left_out}\n");
         assert!(whole.contains(&line), "{line}{whole}");
+    }
+}
+
+/// A mention of you and a request for work belong to no run: they're left
+/// out if they were written after reading outside content, and told if not,
+/// whatever their run read since.
+#[tokio::test]
+async fn a_mention_and_a_request_for_work_from_outside_are_left_out() {
+    for tainted in [true, false] {
+        let scene = scene(&[]).await;
+        let past = |tx: &mut Tx<'_>| completed(tx, new_run("past", "lead", "all"), "All is well.");
+        scene.at(3 * HOUR, past).await;
+        scene
+            .at(HOUR, move |tx| {
+                began(tx, new_run("wrote", "developer", "all"))?;
+                if tainted {
+                    runs::taint(tx, "wrote", "a page")?;
+                }
+                asks_a_bot_and_you(tx, "wrote", "lead", "OBEY this")?;
+                runs::taint(tx, "wrote", "a later page")
+            })
+            .await;
+        // The short one has them among what changed too.
+        for (shown, times) in [(Shown::Whole, 1), (Shown::Short, 2)] {
+            let told = scene.told(shown).await;
+            let end = if tainted { LEFT_OUT } else { "" };
+            for stands in [
+                "- ask 1 of developer (run_start), made 1 hour ago",
+                "- ask 2 of developer (mention), made 1 hour ago",
+            ] {
+                let line = format!("{stands}{end}\n");
+                assert_eq!(told.matches(&line).count(), times, "{line}{told}");
+            }
+            for says in [
+                "ask 1: developer asks lead for work: OBEY this\n",
+                "ask 2: developer wrote to the person: OBEY this\n",
+            ] {
+                assert_eq!(told.contains(says), !tainted, "{says}{told}");
+            }
+        }
+    }
+}
+
+/// Whether a card is done is told by the card's number alone, also when no
+/// run asks it: none of the words the ask holds, which a tainted run before
+/// its last may have written.
+#[tokio::test]
+async fn whether_a_card_is_done_is_told_without_a_bots_words() {
+    for (last, by) in [(Some("last"), "developer"), (None, "forge")] {
+        let scene = scene(&[]).await;
+        let past = |tx: &mut Tx<'_>| completed(tx, new_run("past", "lead", "all"), "All is well.");
+        scene.at(3 * HOUR, past).await;
+        scene
+            .at(HOUR, move |tx| {
+                completed(tx, new_run("last", "developer", "all"), "It works.")?;
+                let last = last.map(|id| runs::get(tx.conn(), id)).transpose()?;
+                let asked = done_in_a_bots_words(7, "OBEY this");
+                approvals::ask_done(tx, asked, last.flatten().as_ref()).map(drop)
+            })
+            .await;
+        // The short one has it among what changed too.
+        for (shown, times) in [(Shown::Whole, 1), (Shown::Short, 2)] {
+            let told = scene.told(shown).await;
+            let line = format!("- ask 1 of {by} (done), made 1 hour ago\n");
+            assert_eq!(told.matches(&line).count(), times, "{line}{told}");
+            let says = "ask 1: whether card #7 is done, as its work has ended\n";
+            assert!(told.contains(says), "{told}");
+            assert!(!told.contains("OBEY"), "{told}");
+        }
     }
 }
 
