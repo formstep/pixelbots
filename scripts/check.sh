@@ -115,8 +115,14 @@ ios_package() {
   bash apps/ios/scripts/test.sh
 }
 
+# The app's way to the Mac: the Rust in it, built for an iPhone, the simulator
+# and this Mac, and the Swift around it. The app itself joins once it uses it.
+ios_app() {
+  bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone
+}
+
 # forge-phone for the app: a workspace of its own, which `--workspace`
-# doesn't see. Building it for an iPhone is the app's script's.
+# doesn't see. Building it for an iPhone is `ios_app`'s.
 phone_package() {
   local at=(--manifest-path apps/ios/phone/Cargo.toml)
   cargo fmt "${at[@]}" --check &&
@@ -132,6 +138,7 @@ step "test" cargo test --workspace --locked --no-fail-fast
 step "relay" relay
 step "phone package" phone_package
 step "ios package" ios_package
+step "ios app" ios_app
 step "Forge extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies

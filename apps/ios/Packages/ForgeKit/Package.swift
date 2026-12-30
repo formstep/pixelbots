@@ -10,6 +10,8 @@ let package = Package(
     platforms: [.iOS(.v27), .macOS(.v27)],
     products: [
         .library(name: "ForgeKit", targets: ["ForgeStore", "ForgeUI", "ForgeDemo"]),
+        // What the package ForgePhone is written against.
+        .library(name: "ForgeLink", targets: ["ForgeLink", "ForgeWire"]),
     ],
     targets: [
         .target(name: "ForgeWire"),
@@ -30,6 +32,7 @@ let package = Package(
         .target(name: "AskSamples", dependencies: ["ForgeWire"], path: "Tests/AskSamples"),
         .testTarget(
             name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository", "AskSamples"]),
+        .testTarget(name: "ForgeLinkTests", dependencies: ["ForgeLink"]),
         .testTarget(
             name: "ForgeTextTests", dependencies: ["ForgeText", "Repository", "AskSamples"]),
         .testTarget(name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo"]),

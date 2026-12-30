@@ -8,5 +8,8 @@
 /apps/ios/Config/Local.xcconfig
 /apps/ios/Packages/*/.build/
 /apps/ios/Packages/*/.swiftpm/
+# What build-phone.sh makes of apps/ios/phone.
+/apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/
+/apps/ios/Packages/ForgePhone/Sources/ForgePhone/Generated/
 # Local daemon data when FORGE_HOME points inside the repo.
 /.forge-home

@@ -1217,6 +1217,7 @@ never_paths = [
   "crates/forge-proto/**",
   "relay/**",                             # who may pass bytes to a Mac
   "crates/forge-phone/**", "apps/ios/phone/**",  # the keys, the TLS, the pairing code
+  "apps/ios/Packages/ForgePhone/**",      # the iPhone app's end of it
   "crates/forged/src/phone.rs", "crates/forged/src/phone/**", "crates/forged/src/rpc/phone.rs",
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]

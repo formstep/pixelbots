@@ -4,6 +4,8 @@ import Foundation
 /// (docs/spec-relay.md §5.4); a test holds this file against the fixtures,
 /// which have a result of each.
 public enum Method: String, Sendable, CaseIterable {
+    case hello = "session.hello"
+    case ping = "session.ping"
     case factoryList = "factory.list"
     case subscribe = "session.subscribe"
     case botList = "bot.list"
@@ -22,19 +24,53 @@ public enum Method: String, Sendable, CaseIterable {
     case usageSummary = "usage.summary"
     case usageLimits = "usage.limits"
     case settingsGet = "settings.get"
+
+    /// Whether it changes something on the Mac.
+    public var isWrite: Bool {
+        switch self {
+        case .channelPost, .runCancel: true
+        case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
+            .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
+            .routineList, .usageSummary, .usageLimits, .settingsGet:
+            false
+        }
+    }
 }
 
 /// forged's answer to a call it didn't take.
-public struct RpcError: Error, Codable, Hashable, Sendable {
+public struct RpcError: Error, Decodable, Hashable, Sendable {
+    /// Which end is too old for the other.
+    public enum End: String, Sendable, CaseIterable {
+        case app, mac
+    }
+
     public var code: Int
     /// forged's own words, which are shown.
     public var message: String
+    /// Only of a `versionMismatch`.
+    public var update: Word<End>?
 
-    public init(code: Int, message: String) {
-        self.code = code
-        self.message = message
+    public init(code: Int, message: String, update: Word<End>? = nil) {
+        (self.code, self.message, self.update) = (code, message, update)
     }
 
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        code = try fields.decode(Int.self, forKey: .code)
+        message = try fields.decode(String.self, forKey: .message)
+        // What else an error holds is its own, in a shape of its own.
+        update = try? fields.decode(Details.self, forKey: .data).update
+    }
+
+    private enum CodingKeys: CodingKey {
+        case code, message, data
+    }
+
+    private struct Details: Decodable {
+        var update: Word<End>?
+    }
+
+    public static let versionMismatch = 1
     public static let invalidFactory = 3
 }
 

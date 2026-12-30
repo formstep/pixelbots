@@ -1,0 +1,237 @@
+import ForgeLink
+import ForgeWire
+import Foundation
+import Testing
+
+@testable import ForgePhone
+
+/// The made-up Mac of apps/ios/scripts/live.mjs: a throwaway forged with the
+/// fake `claude`, and the relay in workerd.
+private struct Studio {
+    var home, bin, relay, pass: String
+
+    static let here: Studio? = {
+        let of = { (name: String) in ProcessInfo.processInfo.environment["FORGE_LIVE_\(name)"] }
+        guard let home = of("HOME"), let bin = of("BIN"), let relay = of("RELAY"),
+            let pass = of("PASS")
+        else { return nil }
+        return Studio(home: home, bin: bin, relay: relay, pass: pass)
+    }()
+
+    /// `forge` with these words, on that Mac and never on yours.
+    func forge(_ words: String...) throws -> Forge {
+        try Forge(
+            URL(filePath: bin).appending(path: "forge"), words,
+            environment: ["HOME": home, "FORGE_HOME": home, "FORGE_NO_LAUNCHD": "1"])
+    }
+}
+
+/// A `forge` that runs, and what it's told and says.
+private final class Forge {
+    private let process = Process()
+    private let typed = Pipe()
+    private let printed = Pipe()
+    private let asked = Pipe()
+
+    init(_ program: URL, _ words: [String], environment: [String: String]) throws {
+        process.executableURL = program
+        process.arguments = words
+        process.environment = environment
+        (process.standardInput, process.standardOutput) = (typed, printed)
+        process.standardError = asked
+        try process.run()
+    }
+
+    deinit { if process.isRunning { process.terminate() } }
+
+    func type(_ line: String) throws {
+        try typed.fileHandleForWriting.write(contentsOf: Data("\(line)\n".utf8))
+    }
+
+    func firstLine() async throws -> String {
+        for try await line in printed.fileHandleForReading.bytes.lines { return line }
+        throw CancellationError()
+    }
+
+    /// What it says beside its output, up to and with `end`.
+    func says(until end: String) async throws -> String {
+        var said: [UInt8] = []
+        for try await byte in asked.fileHandleForReading.bytes {
+            said.append(byte)
+            if said.suffix(end.utf8.count).elementsEqual(end.utf8) { break }
+        }
+        return String(decoding: said, as: UTF8.self)
+    }
+
+    /// Whether it ended well.
+    func ended() async throws -> Bool {
+        while process.isRunning { try await Task.sleep(for: .milliseconds(20)) }
+        return process.terminationStatus == 0
+    }
+}
+
+/// A pairing on that Mac, up to its question.
+private struct Question {
+    var mac: Forge
+    var key: SoftwareSigner
+    var asking: Asking
+    var words: String
+
+    /// `first` gets the code before the phone asks with it.
+    init(
+        at studio: Studio, name: String,
+        first: (PairingCode) async throws -> Void = { _ in }
+    ) async throws {
+        mac = try studio.forge("phone", "pair", "--relay", studio.relay)
+        // Once it's kept, it isn't asked for again, and the line would be the
+        // answer to the digits.
+        let keeps = URL(filePath: studio.home).appending(path: "secrets/phone/relay-pass")
+        if !FileManager.default.fileExists(atPath: keeps.path) { try mac.type(studio.pass) }
+        let code = try parsePairingCode(text: try await mac.firstLine())
+        #expect(code.relay == studio.relay)
+        try await first(code)
+        key = SoftwareSigner()
+        asking = try await Self.ask(with: code, name: name, key)
+        words = try await mac.says(until: "[y/N] ")
+    }
+
+    /// The code is there a moment before the relay has heard of its door.
+    static func ask(
+        with code: PairingCode, name: String, _ key: SoftwareSigner
+    ) async throws -> Asking {
+        while true {
+            do {
+                return try await Asking.start(
+                    with: code, name: name, connection: key,
+                    answerKey: SoftwareSigner().publicKey(), client: "forge-ios/test")
+            } catch SocketEnd.closed(let why) where [.door, .noMac].contains(why) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+}
+
+private func next(_ link: RelayLink) async throws -> LinkState {
+    for await state in link.states where state != .connecting { return state }
+    throw CancellationError()
+}
+
+/// Milestone R10's first half (docs/spec-relay.md §12), with the real
+/// programs. `apps/ios/scripts/test.sh live` runs it.
+@Suite(.serialized, .enabled(if: Studio.here != nil), .timeLimit(.minutes(2)))
+struct LiveTests {
+    @Test func aPhoneThatsRefusedHearsWhy() async throws {
+        let studio = try #require(Studio.here)
+        let question = try await Question(at: studio, name: "Another phone")
+        try question.mac.type("n")
+        await #expect {
+            try await question.asking.answer()
+        } throws: { error in
+            guard case LinkError.refused(let refusal) = error else { return false }
+            return refusal.message == "pairing was refused on the Mac"
+        }
+    }
+
+    @Test func aPhoneIsPairedReadsAChatAndIsCutOffByItsRemoval() async throws {
+        let studio = try #require(Studio.here)
+        // A Mac with another key than the code's hears no secret, and the
+        // code still pairs afterwards.
+        let question = try await Question(at: studio, name: "Test phone") { code in
+            var other = code
+            other.mac[0] ^= 1
+            await #expect(throws: PhoneError.WrongKey) {
+                _ = try await Question.ask(with: other, name: "Test phone", SoftwareSigner())
+            }
+        }
+        let digits = question.asking.digits
+        #expect(digits.count == 6)
+        let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+        #expect(question.words.hasSuffix("Test phone asks to be paired. Does it show \(shown)? [y/N] "))
+        try question.mac.type("y")
+        let paired = try await question.asking.answer()
+
+        let link = RelayLink(paired.way, signer: question.key, client: "forge-ios/test")
+        link.connect()
+        guard case .open(let hello) = try await next(link) else {
+            Issue.record("it isn't let in")
+            return
+        }
+        #expect(hello.mac == paired.mac && hello.paired == nil)
+        #expect(try await question.mac.says(until: ".\n").hasSuffix("Paired as phone \(paired.number).\n"))
+        #expect(try await question.mac.ended())
+
+        try await reads(link)
+        try await cannotWrite(link)
+
+        link.close()
+        #expect(try await next(link) == .closed(.left))
+        var other = paired.way
+        other.mac[0] ^= 1
+        let elsewhere = RelayLink(other, signer: question.key, client: "forge-ios/test")
+        elsewhere.connect()
+        #expect(try await next(elsewhere) == .closed(.wrongMac))
+
+        link.connect()
+        guard case .open = try await next(link) else {
+            Issue.record("it isn't let in again")
+            return
+        }
+        #expect(try await studio.forge("phone", "remove", "\(paired.number)").ended())
+        #expect(try await next(link) == .closed(.notLetIn))
+        await #expect(throws: LinkError.notConnected) {
+            try await link.call(.botList, Data("{}".utf8))
+        }
+    }
+
+    /// What the app's screens ask for, read by the app's own types.
+    private func reads(_ link: RelayLink) async throws {
+        let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
+        let factory = try #require(factories.first?.id)
+        let history = HistoryParams(factory: factory, channel: "all", limit: 50)
+        let said: [MessageInfo] = try await link.call(.channelHistory, history)
+        #expect(said.map(\.author) == ["you", "developer"])
+        #expect(said.first?.text == "@developer hi")
+
+        let its = FactoryParams(factory: factory)
+        let bots: [BotInfo] = try await link.call(.botList, its)
+        #expect(bots.contains { $0.id == "developer" })
+        let projects: [ProjectInfo] = try await link.call(.projectList, its)
+        let main = try #require(projects.first(where: \.main)?.name)
+        let runs: [RunSummary] = try await link.call(.runList, RunsParams(factory: factory, limit: 50))
+        let run = try #require(runs.first?.number)
+        let _: RunDetail = try await link.call(.runGet, RunParams(factory: factory, run: run))
+        let _: [ApprovalInfo] = try await link.call(
+            .approvalList, ApprovalsParams(factory: factory, limit: 50))
+        let _: [BoardSummary] = try await link.call(.boardList, its)
+        let _: BoardInfo = try await link.call(
+            .boardShow, BoardParams(factory: factory, project: main))
+        let _: RoutineList = try await link.call(.routineList, its)
+        let _: UsageSummary = try await link.call(.usageSummary, its)
+        let _: MacSettings = try await link.call(.settingsGet, NoParams())
+
+        // What happened before is sent again, as events.
+        let subscribed: SubscribeResult = try await link.call(
+            .subscribe, SubscribeParams(factory: factory, sinceSeq: 0, deltas: false))
+        var newest = 0
+        for await note in link.notes {
+            guard case .event(let event) = note else { continue }
+            #expect(event.seq > newest && event.factory == factory)
+            newest = event.seq
+            if event.kind == "run.completed" { break }
+        }
+        #expect(newest <= subscribed.lastSeq)
+    }
+
+    /// Until milestone I7.
+    private func cannotWrite(_ link: RelayLink) async throws {
+        let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
+        let factory = try #require(factories.first?.id)
+        let post = PostParams(factory: factory, channel: "all", text: "x", requestId: UUID())
+        await #expect {
+            try await link.call(.channelPost, try Wire.encode(post))
+        } throws: { error in
+            guard case LinkError.refused(let refusal) = error else { return false }
+            return refusal.message == "a phone can't call `channel.post`"
+        }
+    }
+}
