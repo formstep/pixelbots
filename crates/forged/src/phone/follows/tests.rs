@@ -186,6 +186,36 @@ async fn only_so_much_is_read_ahead() {
     assert!(!batch.is_last && batch.lines.is_empty());
 }
 
+/// The phone is closed for it each time it comes back, so the log has to say
+/// which one it is. What the event holds isn't said.
+#[tokio::test]
+async fn the_log_names_an_event_thats_too_long_for_a_phone() {
+    let mut near = Near::new().await;
+    let log = crate::log::InMemory::default();
+    let to = log.clone();
+    let secrets = near.daemon.cfg.secrets.clone();
+    let subscriber = crate::log::subscriber(move || to.clone(), secrets);
+    let _logging = tracing::subscriber::set_default(subscriber);
+    near.begins(json!({})).await;
+    near.happens(&["card.moved"], json!({ "text": "x".repeat(LINE / 2) }))
+        .await;
+    near.event().await;
+    assert!(!log.text().contains("too long"), "{}", log.text());
+    near.happens(&["message.posted"], json!({ "text": "x".repeat(LINE) }))
+        .await;
+    near.event().await;
+    let said = log.text();
+    let (factory, seq) = (&near.host.id, near.last().await);
+    let names = [
+        format!("factory={factory} seq={seq} "),
+        "message.posted".into(),
+    ];
+    for name in names {
+        assert!(said.contains(&name), "{name}: {said}");
+    }
+    assert!(!said.contains("xxx"), "it holds what was written");
+}
+
 /// It isn't left to wait for events that never come.
 #[tokio::test]
 async fn a_log_that_cant_be_read_is_said() {

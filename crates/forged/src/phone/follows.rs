@@ -10,6 +10,7 @@ use super::{calls, until};
 use crate::host::FactoryHost;
 use crate::rpc;
 use crate::server::{Subscription, next_delta};
+use forge_phone::LINE;
 use forge_proto::{Notification, encode, notify};
 use forge_store::{Connection, StoreError, events};
 use std::collections::BTreeMap;
@@ -126,6 +127,9 @@ async fn follow(begun: Subscription, out: Out) -> Result<(), Gone> {
                 Ok(batch) => batch,
                 Err(why) => return out.hand(Err(why)).await,
             };
+            if let Some((seq, kind)) = &batch.too_long {
+                tracing::warn!(factory = %host.id, seq, kind, "an event is too long for a phone");
+            }
             for line in batch.lines {
                 out.hand(Ok(line)).await?;
             }
@@ -160,6 +164,9 @@ struct Batch {
     to: i64,
     /// There was none after it.
     is_last: bool,
+    /// The number and kind of the last line, if no phone takes one that
+    /// long: it closes the channel, each time the phone comes back.
+    too_long: Option<(i64, String)>,
 }
 
 impl Batch {
@@ -168,6 +175,7 @@ impl Batch {
             lines: Vec::new(),
             to: after,
             is_last: false,
+            too_long: None,
         };
         let mut bytes = 0;
         for _ in 0..LOOKS {
@@ -180,9 +188,13 @@ impl Batch {
             if !calls::event(&event.kind) {
                 continue;
             }
+            let kind = event.kind.clone();
             let record = rpc::event_record(host, event);
             let line = encode(&Notification::new(notify::EVENT, record));
             bytes += line.len();
+            if line.trim_end().len() > LINE {
+                batch.too_long = Some((batch.to, kind));
+            }
             batch.lines.push(line);
             if bytes >= AHEAD {
                 break;
