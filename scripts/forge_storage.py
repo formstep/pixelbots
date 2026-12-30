@@ -50,7 +50,8 @@ def exclusions(relative, folder, names):
 
 def snapshot(source, dest):
     """Get a consistent copy including committed WAL pages, then verify it."""
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as old, \
+    # Read only, SQLite can't open one in WAL that nobody has open.
+    with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True)) as old, \
             closing(sqlite3.connect(dest)) as new:
         old.backup(new)
         # A restore must need only this one file, even when the source uses WAL.

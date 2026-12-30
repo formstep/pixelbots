@@ -88,6 +88,17 @@ class StorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             storage.backup(self.root, "../outside")
 
+    def test_snapshot_of_a_database_nobody_has_open(self):
+        database = sqlite3.connect(self.factory/"forge.db")
+        database.execute("pragma journal_mode=wal")
+        database.execute("create table test(value)")
+        database.close()
+        # forged's SQLite leaves none of these, macOS's own does.
+        for end in ("-wal", "-shm"):
+            Path(str(self.factory/"forge.db")+end).unlink(missing_ok=True)
+        storage.backup(self.root, "stopped")
+        self.assertTrue((self.root/"home.bak-stopped/factories/forge-dev/forge.db").is_file())
+
     @patch.object(storage, "LIMIT", 1)
     def test_report_then_pressure(self):
         self.assertEqual(storage.maintain(self.root), 1)
