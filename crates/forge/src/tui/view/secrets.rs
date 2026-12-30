@@ -4,16 +4,17 @@
 //! server that needs connecting, with whether it's connected here. Under
 //! them the selected line says what matters before you give Forge a value:
 //! which bot's commands get a secret, or where a server's token or sign-in
-//! goes, whole and always (ADR 27), and why it last failed. A value being
-//! typed shows a dot for each character, never the character, and only then
-//! it's said where values are kept. A server that needs nothing isn't here:
+//! goes, whole and always (ADR 27), and why it last failed. Why what you
+//! asked for a line wasn't done stands on it. A value being typed shows a
+//! dot for each character, never the character, and only then it's said
+//! where values are kept. A server that needs nothing isn't here:
 //! the factory page has it, and how each one runs.
 
 use super::Theme;
 use super::rows::Row;
 use super::settings::{EDGE, Page, Value};
 use crate::tui::app::App;
-use crate::tui::secrets::{Entry, Item, connectable};
+use crate::tui::secrets::{Entry, Item};
 use crate::tui::settings::lines::Line;
 use forge::text::{clean, one_line};
 use forge::when::near;
@@ -40,7 +41,13 @@ pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     page.heading(t, "Secrets");
     for s in list {
         let line = Line::Secret(s.name.clone());
-        page.line(t, &line, &s.name, &[secret_value(app, t, s)]);
+        let value = [Some(secret_value(app, t, s)), failure(app, t, &line)];
+        page.line(
+            t,
+            &line,
+            &s.name,
+            &value.into_iter().flatten().collect::<Vec<_>>(),
+        );
     }
     if let Some(Item::Secret(s)) = app.secrets.find(line) {
         let rows = detail(page, app, t, s);
@@ -51,21 +58,30 @@ pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
 /// The servers that need connecting, and under them where the selected one
 /// is.
 pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    let mut servers = app.secrets.servers.iter().filter(|s| connectable(s));
-    let Some(first) = servers.next() else {
+    let mut servers = app.secrets.to_connect().peekable();
+    if servers.peek().is_none() {
         return;
-    };
-    page.heading(t, "MCP servers");
-    for s in std::iter::once(first).chain(servers) {
-        let line = Line::Server(s.id.clone());
-        page.line(t, &line, &s.id, &[server_value(t, s)]);
     }
-    if let Some(Item::Server(s)) = app.secrets.find(line)
-        && connectable(s)
-    {
+    page.heading(t, "MCP servers");
+    for s in servers {
+        let line = Line::Server(s.id.clone());
+        let value = match failure(app, t, &line) {
+            // Its own word for that is of a try before this one.
+            Some(failure) => vec![connected(t, s), failure],
+            None => vec![server_value(t, s)],
+        };
+        page.line(t, &line, &s.id, &value);
+    }
+    if let Some(Item::Server(s)) = app.secrets.find(line) {
         let rows = server_detail(page, app, t, s);
         page.under(rows);
     }
+}
+
+/// Why what you last asked for `line` wasn't done, under what it says now.
+fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
+    let why = app.secrets.failed(line)?;
+    Some((format!("× {why}"), t.bad))
 }
 
 /// Whether a secret is set here, which bots it's for and when a command
@@ -86,15 +102,18 @@ fn secret_value(app: &App, t: &Theme, s: &SecretInfo) -> Value {
 /// Whether a server is connected here, and that it failed: `×` and its word
 /// are one status, which no row's end parts.
 fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
-    let state = if s.connected {
-        "connected"
+    let (state, style) = connected(t, s);
+    match &s.last_error {
+        Some(_) => (format!("{state} · ×\u{a0}failed"), t.bad),
+        None => (state, style),
+    }
+}
+
+fn connected(t: &Theme, s: &McpServerInfo) -> Value {
+    if s.connected {
+        ("connected".into(), t.muted)
     } else {
-        "needs connecting"
-    };
-    match (&s.last_error, s.connected) {
-        (Some(_), _) => (format!("{state} · ×\u{a0}failed"), t.bad),
-        (None, true) => (state.into(), t.muted),
-        (None, false) => (state.into(), t.accent),
+        ("needs connecting".into(), t.accent)
     }
 }
 
@@ -139,11 +158,12 @@ fn who_gets_it(s: &SecretInfo) -> Vec<String> {
         .collect()
 }
 
-/// The selected server: why it last failed and where it is; then the value
-/// being typed for it, as dots.
+/// The selected server: why it last failed, unless its line says why your
+/// newer try did, and where it is; then the value being typed for it, as dots.
 fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Row> {
     let mut rows = Vec::new();
-    if let Some(why) = &s.last_error {
+    let newer = app.secrets.failed(&Line::Server(s.id.clone()));
+    if let Some(why) = s.last_error.as_ref().filter(|_| newer.is_none()) {
         rows.extend(page.said(&format!("× failed: {}", clean(why)), t.bad));
     }
     // ⏎ gives it a credential: where it goes is what you approve, so it

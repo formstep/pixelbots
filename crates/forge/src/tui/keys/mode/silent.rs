@@ -193,6 +193,11 @@ const SILENT: &[Silent] = &[
         at: |app| mode(app) == KeyMode::Within(Screen::Settings),
     },
     Silent {
+        why: "esc does the same, and as the end of the value you typed it does nothing else",
+        keys: "⏎",
+        at: |app| app.secrets.cut_short,
+    },
+    Silent {
         why: "on a run that isn't interrupted, forged says why not, or a warning asks first",
         keys: "r d",
         at: |app| app.factory.part == Part::Runs && mode(app) == KeyMode::Within(Screen::Factory),

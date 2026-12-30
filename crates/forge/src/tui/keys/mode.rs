@@ -136,7 +136,7 @@ impl App {
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
-            Screen::Settings => self.secrets.entering.is_some(),
+            Screen::Settings => self.secrets.takes_every_key(),
             _ => false,
         }
     }

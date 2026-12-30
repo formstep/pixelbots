@@ -260,10 +260,14 @@ fn memory(app: &App) -> Vec<Hint> {
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value or disconnects a server. `space`
 /// and `s` do as `⏎` where they switch or set, unsaid. A value is typed
-/// hidden. While `↑`/`↓` read past the selected line, only they and the
-/// way out are said.
+/// hidden; the rest of one that was cut short goes nowhere until `esc`, or
+/// `⏎` as you'd have ended it. While `↑`/`↓` read past the selected line,
+/// only they and the way out are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
+    if page.cut_short {
+        return vec![hint::way_out("go on")];
+    }
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
     }

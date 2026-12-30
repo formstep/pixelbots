@@ -222,6 +222,46 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
     }
 }
 
+/// A name too long for its column is cut there, and what came of the key
+/// still starts in the column after it, whole and without the name.
+#[test]
+fn a_result_under_a_long_name_is_whole_in_its_column() {
+    let long_name = "look-through-every-open-pull-request-of-the-shop-each-morning";
+    for size in SIZES {
+        for (came, said) in [
+            (Ok("is off on this Mac"), "is off on this Mac".to_string()),
+            (Err(UNREACHED), format!("× {UNREACHED}")),
+        ] {
+            let mut app = fifteen(size, 8);
+            list(&mut app, |l| l.routines[7].name = long_name.into());
+            app.pick_item_of_factory(Item::Routine(long_name.into()));
+            let call = RoutineCall::SwitchOff(long_name.into());
+            match came {
+                Ok(note) => did(&mut app, call, &format!("{long_name} {note}")),
+                Err(why) => failed(&mut app, call, why),
+            }
+            let theme = Theme::color();
+            let (drawn, first, pane) = rows(&app, &theme);
+            let at = pane.iter().position(|row| row.contains("look-through"));
+            let at = at.unwrap_or_else(|| panic!("{size:?}: {pane:?}"));
+            assert!(pane[at].contains('…'), "{size:?}: {pane:?}");
+            // The widest the names' column gets, after the mark.
+            let column = 3 + 4 + 24;
+            let under = |row: &&String| {
+                let row: Vec<char> = row.chars().collect();
+                row.len() > column && row[..column].iter().all(|c| *c == ' ')
+            };
+            let its: Vec<&String> = pane[at + 1..].iter().take_while(under).collect();
+            let words: Vec<&str> = its.iter().map(|row| row.trim()).collect();
+            assert_eq!(words.join(" "), said, "{size:?}: {pane:?}");
+            for row in at..=at + its.len() {
+                let y = first + u16::try_from(row).expect("a row");
+                assert!(lit(&drawn, &theme, y), "{size:?}: row {row}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_one_row_result_adds_one_row() {
     let mut app = fifteen((130, 50), 15);

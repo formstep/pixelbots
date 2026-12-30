@@ -10,7 +10,7 @@ use super::Setting;
 use super::models::Status;
 use crate::tui::app::{App, Connection, Effect, Request};
 use crate::tui::page_prompt::Said;
-use crate::tui::secrets::{SecretCall, connectable};
+use crate::tui::secrets::SecretCall;
 
 /// A part of the Settings screen that has lines, in the order they stand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,7 +66,7 @@ impl App {
     pub fn settings_lines(&self) -> Vec<Line> {
         let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
         let secrets = self.secrets.secrets().iter();
-        let servers = self.secrets.servers.iter().filter(|s| connectable(s));
+        let servers = self.secrets.to_connect();
         mac.map(Line::Mac)
             .chain(self.has_models().then_some(Line::Models))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
@@ -109,10 +109,17 @@ impl App {
         self.settings.selected = lines.swap_remove(at.saturating_add_signed(by).min(last));
     }
 
-    /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it.
+    /// Another page shows, or Settings opens anew: it starts on its selected
+    /// line, with nothing half typed and nothing said of a line, and `/secrets`
+    /// waits for no list any more.
+    pub(in crate::tui) fn left_settings(&mut self) {
+        self.settings.read = None;
+        self.settings.to_secrets = false;
+        self.secrets.left();
+    }
+
+    /// What the Settings screen shows, asked for again.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
-        self.secrets.entering = None;
         vec![
             self.load_models(),
             Effect::Request(Request::LoadMacSettings),

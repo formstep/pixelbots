@@ -423,7 +423,7 @@ fn help(setting: Setting) -> &'static str {
         Setting::Mouse => "Given to the terminal, a drag selects text.",
         Setting::Prompt => "Hidden, it's there again while you write.",
         Setting::AfterLimit => {
-            "Work that stopped at your Claude limit goes on by itself once it resets."
+            "On, work that stopped at your Claude limit goes on by itself once it resets."
         }
     }
 }

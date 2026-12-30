@@ -71,8 +71,7 @@ impl App {
                 .left
                 .insert(self.place_lit(), Left { view, card });
         }
-        // Settings shows its selected line again when you come back.
-        self.settings.read = None;
+        self.left_settings();
         // A chat you left isn't moved behind your back.
         self.search = None;
         if self.screen != screen {

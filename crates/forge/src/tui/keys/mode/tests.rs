@@ -509,6 +509,12 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
         type_text(&mut app, "x");
         app
     }),
+    ("a secret's value cut short", || {
+        let mut app = on_secrets();
+        press(&mut app, KeyCode::Char('s'));
+        app.update(Msg::Disconnected);
+        app
+    }),
     ("in the settings", on_settings),
     ("choosing factory models", || {
         let mut app = on_settings();
@@ -920,6 +926,7 @@ fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         "searching the log",
         "deleting a memory",
         "typing a secret's value",
+        "a secret's value cut short",
         "deleting a secret",
         "disconnecting a server",
         "editing an ask's command",

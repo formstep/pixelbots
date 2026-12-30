@@ -63,6 +63,11 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         Details::Both,
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
+    (
+        "a secret's value cut short",
+        Details::Both,
+        "the servers under the secret stay out of view unsaid until ⏎ or esc ends its value",
+    ),
 ];
 
 /// What a screen says when it holds more than it shows, besides a count

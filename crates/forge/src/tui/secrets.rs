@@ -9,11 +9,14 @@
 //! line that shows a dot for each character; `⏎` keeps it and `esc` drops
 //! it. On a server, `⏎` connects it: you sign in, in your browser, or type
 //! its token or each of its keys the same way. `d` deletes this Mac's value,
-//! or disconnects the server, once you say `y`. A value is never shown, and the page never
-//! holds one after it's sent: it goes to forged and nowhere else (not to
-//! your editor, which would write it to a file).
+//! or disconnects the server, once you say `y`. A value is never shown, and
+//! the page never holds one after it's sent: it goes to forged and nowhere
+//! else (not to your editor, which would write it to a file). What becomes
+//! of one that isn't kept is `not_kept`'s.
 
-use crate::tui::app::{App, Effect, Focus, Request};
+mod not_kept;
+
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use crate::tui::places::Place;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
@@ -57,8 +60,15 @@ pub struct SecretsPage {
     pub servers: Vec<McpServerInfo>,
     /// A value being typed for a secret or a server.
     pub entering: Option<Entry>,
+    /// Whether the value you were typing went without a key of yours. The
+    /// keys until `⏎` or `esc` are the rest of it, and nobody gets them: a
+    /// list would act on them, and the shell or a chat would keep them.
+    pub cut_short: bool,
     /// The server `/connect` named, to connect once the page is listed.
     pub connecting: Option<String>,
+    /// Why what you last asked for a line wasn't done, until the next `⏎` on
+    /// it, until it is done or until the page opens again.
+    failed: Vec<(Line, String)>,
 }
 
 /// A secret or a server, as listed.
@@ -68,11 +78,6 @@ pub enum Item<'a> {
     Server(&'a McpServerInfo),
 }
 
-/// Whether `/connect` gives `server` something to connect it.
-pub fn connectable(server: &McpServerInfo) -> bool {
-    server.connect != McpConnect::Nothing
-}
-
 /// A value being typed: for the secret `name`, or, with `server`, the
 /// server's token or one of its keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +85,16 @@ pub struct Entry {
     pub name: String,
     pub value: Hidden,
     pub server: Option<Connecting>,
+}
+
+impl Entry {
+    /// The line it's typed on.
+    fn line(&self) -> Line {
+        match &self.server {
+            Some(server) => Line::Server(server.id.clone()),
+            None => Line::Secret(self.name.clone()),
+        }
+    }
 }
 
 /// A server being connected: the values typed so far, and the names still
@@ -99,9 +114,22 @@ pub enum SecretsMsg {
     /// Why neither could be listed.
     Unlisted(String),
     /// A value kept or removed, or a server connected, as this note says.
-    Changed(String),
+    Changed { line: Line, note: String },
+    /// Why what was asked for a line wasn't done.
+    Failed { line: Line, why: String },
     /// A sign-in started: its page, to open in your browser.
     SignIn { server: String, page: String },
+}
+
+impl SecretsMsg {
+    /// A call wasn't done, as `why` says: one about `line`, or the one that
+    /// lists them all.
+    pub fn refused(line: Option<Line>, why: String) -> Self {
+        match line {
+            Some(line) => Self::Failed { line, why },
+            None => Self::Unlisted(why),
+        }
+    }
 }
 
 /// A call to forged for the Secrets page.
@@ -125,12 +153,33 @@ pub enum SecretCall {
     Disconnect(String),
 }
 
+impl SecretCall {
+    /// The line it's about; none if it lists them all.
+    pub fn line(&self) -> Option<Line> {
+        match self {
+            Self::Load => None,
+            Self::Set { name, .. } | Self::Delete(name) => Some(Line::Secret(name.clone())),
+            Self::Connect { server, .. }
+            | Self::SignIn(server)
+            | Self::SignedIn(server)
+            | Self::Disconnect(server) => Some(Line::Server(server.clone())),
+        }
+    }
+}
+
 impl SecretsPage {
     pub fn secrets(&self) -> &[SecretInfo] {
         self.list.as_deref().unwrap_or_default()
     }
 
-    /// The secret or server `line` names, if it's listed.
+    /// The servers that need connecting on this Mac: those `/connect` gives
+    /// something.
+    pub fn to_connect(&self) -> impl Iterator<Item = &McpServerInfo> {
+        let servers = self.servers.iter();
+        servers.filter(|s| s.connect != McpConnect::Nothing)
+    }
+
+    /// The secret or the server to connect that `line` names, if it's listed.
     pub fn find(&self, line: &Line) -> Option<Item<'_>> {
         match line {
             Line::Secret(name) => self
@@ -138,9 +187,15 @@ impl SecretsPage {
                 .iter()
                 .find(|s| s.name == *name)
                 .map(Item::Secret),
-            Line::Server(id) => self.servers.iter().find(|s| s.id == *id).map(Item::Server),
+            Line::Server(id) => self.to_connect().find(|s| s.id == *id).map(Item::Server),
             _ => None,
         }
+    }
+
+    /// Whether every key is a value's: of one being typed, or the rest of one
+    /// that was cut short.
+    pub fn takes_every_key(&self) -> bool {
+        self.entering.is_some() || self.cut_short
     }
 
     /// Text pasted while a value is typed: all of it is the value's,
@@ -183,12 +238,12 @@ impl App {
                     app.secrets.servers = servers;
                     app.secrets.unlisted = None;
                 });
+                self.drop_value_without_line();
                 self.land_on_secrets();
                 let Some(id) = self.secrets.connecting.take() else {
                     return self.relisted();
                 };
-                let servers = &self.secrets.servers;
-                let found = servers.iter().find(|s| s.id == id && connectable(s));
+                let found = self.secrets.to_connect().find(|s| s.id == id);
                 let Some(server) = found.cloned() else {
                     self.note(&format!(
                         "no server `{id}` in mcp/servers.toml needs connecting"
@@ -200,16 +255,25 @@ impl App {
                 self.connect(&server)
             }
             SecretsMsg::Unlisted(why) => {
-                self.note(&why);
                 self.unsay_secrets();
                 self.settings.to_secrets = false;
-                self.secrets.connecting = None;
+                // The page says why; elsewhere nothing would say it of the
+                // server you named.
+                let asked = self.secrets.connecting.take().is_some();
+                if asked && self.screen != Screen::Settings {
+                    self.note(&why);
+                }
                 self.keep_line_shown(|app| app.secrets.unlisted = Some(why));
                 Vec::new()
             }
-            SecretsMsg::Changed(note) => {
+            SecretsMsg::Changed { line, note } => {
                 self.note(&note);
+                self.keep_line_shown(|app| app.secrets.forget_failed(&line));
                 vec![load()]
+            }
+            SecretsMsg::Failed { line, why } => {
+                self.say_failed(line, why);
+                Vec::new()
             }
             SecretsMsg::SignIn { server, page } => {
                 self.note(&format!("Sign in to {server} in your browser: {page}"));
@@ -245,9 +309,14 @@ impl App {
         Vec::new()
     }
 
-    /// A key while a value is typed, which takes it whatever it is; `None`
-    /// while none is.
+    /// A key while a value is typed, which takes it whatever it is, or while
+    /// the rest of one that was cut short is, which nobody gets; `None` while
+    /// neither is.
     pub(in crate::tui) fn secrets_entering_key(&mut self, key: KeyEvent) -> Option<Vec<Effect>> {
+        if self.secrets.cut_short {
+            self.secrets.cut_short = !matches!(key.code, KeyCode::Enter | KeyCode::Esc);
+            return Some(Vec::new());
+        }
         let entry = self.secrets.entering.take()?;
         Some(self.entry_key(entry, key))
     }
@@ -257,6 +326,9 @@ impl App {
     pub(in crate::tui) fn set_secret(&mut self, line: &Line) -> Vec<Effect> {
         // Where a click left the page, the row you type in may not show.
         self.settings.read = None;
+        // It stays the lit one, whatever is listed meanwhile.
+        self.settings.selected = line.clone();
+        self.secrets.forget_failed(line);
         match self.secrets.find(line) {
             Some(Item::Secret(s)) => {
                 self.secrets.entering = Some(Entry {
@@ -282,7 +354,7 @@ impl App {
                 let name = s.name.clone();
                 self.warn_of_secret(&name);
             }
-            Some(Item::Server(s)) if s.connected && connectable(s) => {
+            Some(Item::Server(s)) if s.connected => {
                 let server = s.clone();
                 self.warn_of_server(&server);
             }
@@ -341,7 +413,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Msg, Screen};
+    use crate::tui::app::Msg;
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
     use forge_proto::SecretUse;
@@ -393,7 +465,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn typed(app: &mut App, text: &str) {
+    pub(crate) fn typed(app: &mut App, text: &str) {
         for c in text.chars() {
             assert!(press(app, KeyCode::Char(c)).is_empty(), "{c} sends nothing");
         }
@@ -521,7 +593,10 @@ pub(crate) mod tests {
         let mut app = with_bots();
         app.open_secrets();
         let refused = || Msg::Secrets(SecretsMsg::Unlisted("forged: refused".into()));
+        let noted = app.entries().len();
         app.update(refused());
+        app.update(refused());
+        assert_eq!(app.entries().len(), noted, "the page says it");
         let why = "Secrets and servers × can't be read: forged: refused";
         let shown = screen(&app, 80, 24);
         assert!(flat(&shown).contains(why), "{shown}");
@@ -792,6 +867,25 @@ pub(crate) mod tests {
             app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), vec![docs()])));
             let shown = screen(&app, 80, 24);
             assert!(!shown.contains("No bot is granted"), "{ask}: {shown}");
+        }
+    }
+
+    /// What `/secrets` waits to say is said there or not at all; of a server
+    /// you named and left, why it can't be connected is said in the chat.
+    #[test]
+    fn a_page_you_left_before_the_list_came_says_nothing_elsewhere() {
+        for gone_to in [Screen::Knowledge, Screen::Factory] {
+            let mut app = with_bots();
+            app.open_secrets();
+            app.show(gone_to, Focus::Within);
+            app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
+            assert_eq!(app.page_said(), None, "{gone_to:?}");
+
+            let mut app = with_bots();
+            app.connect_server("docs");
+            app.show(gone_to, Focus::Within);
+            app.update(Msg::Secrets(SecretsMsg::Unlisted("refused".into())));
+            assert_eq!(app.entries().last().unwrap().text, "refused");
         }
     }
 

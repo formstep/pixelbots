@@ -370,7 +370,9 @@ column, so nothing a bot wrote starts a row where a name does.
   column, 28 cells on; what can't be changed there has no mark. One sentence is said of the lit row,
   under its part. A secret's names each command that gets it, a server's its address, whole. A
   failure is `×` and why, in coral, on its row. A server's row says only `× failed`, and why stands
-  under its part, over its address. The last line, muted, says where everything else is.
+  under its part, over its address. When a secret wasn't kept or a server wasn't connected just now,
+  `×` and why stand under the row's value, in its column, and wrap there, also once you've moved to
+  another row; the server's older `× failed` and its reason give way to it. The last line, muted, says where everything else is.
 - **What came of a key on a line** (`space` or `r` on a routine) stands on the line it's about, under
   it in the factory's lists, from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
   wraps there and stays when you move, until the next such key in that part or until the screen

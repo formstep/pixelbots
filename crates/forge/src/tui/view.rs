@@ -312,7 +312,7 @@ pub fn settings_picked_shown(app: &App) -> bool {
 }
 
 /// Whether every row of the Settings screen's selected line is on screen
-/// now, what came of `⏎` on it included.
+/// now, why something on it failed included.
 pub fn settings_picked_whole(app: &App) -> bool {
     settings::picked_whole(app, page(app))
 }

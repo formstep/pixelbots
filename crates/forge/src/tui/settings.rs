@@ -2,17 +2,16 @@
 //! whether the TUI takes the mouse and whether the prompt is at the foot of
 //! every screen, and whether chats and open cards show each step, which
 //! `details` switches and the Settings screen doesn't show. The TUI keeps it
-//! in `tui.toml` in Forge's data
-//! folder, never in forged's `local.toml`: it's read once when the TUI
-//! starts and handed to the app, and the runtime writes it again whenever
-//! it changes. A missing or broken file is the defaults. `NO_COLOR` still
-//! wins over colors on. The Settings screen's state and its keys are here:
-//! `⏎` acts on the selected line, and nothing acts on a line `↑`/`↓`
-//! have read past. Its parts and lines are `lines`', and how it's drawn is
-//! `view::settings`'s. The factory's settings that forged reports are read
-//! only here, beyond what their own modules do: a secret's value or a
-//! server's connection (`secrets`), and what becomes of work that stopped at your Claude limit
-//! (`after_limit`).
+//! in `tui.toml` in Forge's data folder, never in forged's `local.toml`:
+//! it's read once when the TUI starts and handed to the app, and the runtime
+//! writes it again whenever it changes. A missing or broken file is the
+//! defaults. `NO_COLOR` still wins over colors on. The Settings screen's
+//! state and its keys are here: `⏎` acts on the selected line, and nothing
+//! acts on a line `↑`/`↓` have read past. Its parts and lines are `lines`',
+//! and how it's drawn is `view::settings`'s. What else is set there has a
+//! module of its own: the models (`models`), a secret's value or a server's
+//! connection (`secrets`), and what becomes of work that stopped at your
+//! Claude limit (`after_limit`).
 
 pub mod lines;
 pub mod models;

@@ -311,8 +311,8 @@ Built by card #183. To print it:
 ```
  › go on after a limit         on
 
-   Work that stopped at your Claude limit goes on by itself once it resets.
-   Off: Forge asks you first.
+   On, work that stopped at your Claude limit goes on by itself once it
+   resets.
 ```
 Forge's line in the chat, with the switch on and then off:
 ```

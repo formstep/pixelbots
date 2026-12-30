@@ -84,7 +84,8 @@ const PAGE: &str = "   colors                      on
    the prompt                  shown
  › go on after a limit         on
 
-   Work that stopped at your Claude limit goes on by itself once it resets.
+   On, work that stopped at your Claude limit goes on by itself once it
+   resets.
 
    Models
    provider                    Claude Code
@@ -124,8 +125,13 @@ mod the_settings_screens_as_drawn {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::AfterLimit));
         for size in [(80, 24), (130, 50), (164, 44)] {
+            // A wider page has the sentence on one row.
+            let page = match size.0 {
+                80 => PAGE.to_string(),
+                _ => PAGE.replace("once it\n   resets.", "once it resets."),
+            };
             for drawn in print("everything", &mut app, size) {
-                assert_holds(&drawn, PAGE, "everything");
+                assert_holds(&drawn, &page, "everything");
                 assert!(!drawn.join("\n").contains("files.example"));
             }
         }
@@ -300,6 +306,69 @@ mod the_settings_screens_as_drawn {
                                ×\u{a0}failed";
         for drawn in print("a server that failed", &mut app, (60, 20)) {
             assert_holds(&drawn, narrow, "its status");
+        }
+    }
+
+    /// Why stands under what the line says now, in the value column, and only
+    /// there.
+    #[test]
+    fn what_wasnt_kept_or_connected() {
+        let failed = |app: &mut App, line: &Line, why: &str| {
+            let (line, why) = (line.clone(), why.into());
+            app.update(Msg::Secrets(SecretsMsg::Failed { line, why }));
+        };
+        let short = "a secret's value is at least 8 characters: Forge couldn't tell a shorter \
+                     one from other text, to keep it out of what bots and you see";
+        let mut app = sketched();
+        let stripe = Line::Secret("STRIPE_TEST_KEY".into());
+        select(&mut app, &stripe);
+        failed(&mut app, &stripe, short);
+        for (size, says) in [
+            (
+                (60, 20),
+                " › STRIPE_TEST_KEY             set · for qa · not given
+                               yet
+                               × a secret's value is at
+                               least 8 characters: Forge",
+            ),
+            (
+                (80, 24),
+                " › STRIPE_TEST_KEY             set · for qa · not given yet
+                               × a secret's value is at least 8 characters:
+                               Forge couldn't tell a shorter one from other
+                               text, to keep it out of what bots and you see",
+            ),
+        ] {
+            for drawn in print("a value that wasn't kept", &mut app, size) {
+                assert_holds(&drawn, says, "why, on its line");
+            }
+        }
+
+        let mut app = sketched();
+        let sentry = Line::Server("sentry".into());
+        select(&mut app, &sentry);
+        failed(&mut app, &sentry, "sentry refused the sign-in");
+        for size in [(60, 20), (80, 24)] {
+            for drawn in print("a connection that failed", &mut app, size) {
+                let says = " › sentry                      needs connecting
+                               × sentry refused the";
+                let page = drawn.join("\n");
+                assert!(page.contains(says), "{page}");
+            }
+        }
+
+        let mut app = sketched();
+        select(&mut app, &stripe);
+        press(&mut app, KeyCode::Enter);
+        app.paste("sk_test");
+        app.update(Msg::Disconnected);
+        for size in [(60, 20), (80, 24)] {
+            for drawn in print("cut short as it was typed", &mut app, size) {
+                let page = drawn.join("\n");
+                assert!(page.contains("× not kept: the"), "{page}");
+                assert!(page.contains("   esc go on"), "{page}");
+                assert!(!page.contains('•'), "{page}");
+            }
         }
     }
 

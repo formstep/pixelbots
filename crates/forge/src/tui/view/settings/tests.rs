@@ -1,13 +1,16 @@
-use crate::tui::app::{App, Focus, Msg, Screen};
+use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
 use crate::tui::keys::tests::press;
+use crate::tui::mouse::tests::click_on;
 use crate::tui::secrets::SecretsMsg;
-use crate::tui::secrets::tests::secret;
+use crate::tui::secrets::tests::{secret, server};
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
+use crate::tui::settings::models::{Reply, Status};
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{beside, flat, screen};
+use forge_proto::McpConnect;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
@@ -83,6 +86,143 @@ fn a_page_read_on_past_the_picked_line_stays_when_an_answer_comes() {
     assert!(!crate::tui::view::settings_picked_shown(&app));
     app.update(Msg::MacSettings(Err(long(30))));
     assert_eq!(app.settings.read, Some(30));
+}
+
+/// 40 secrets at 80×24, the models as `status` says, after a click on the
+/// secret `name`. What's said of it stands under them all, so one far from
+/// the last is on the top row then, and the last one near the foot.
+fn clicked(status: Status, name: &str) -> App {
+    let mut app = on_factory();
+    app.settings.models.status = status;
+    app.update(secrets_numbered(1..=40));
+    sized(&mut app, 80, 24);
+    app.settings.selected = Line::Secret(name.into());
+    let (rows, _) = page_text(&app);
+    let named = |row: &String| row.trim_start().starts_with(name);
+    let row = rows.iter().position(named).expect("on the page");
+    app.settings.read = Some(row);
+    click_on(&mut app, name);
+    assert_eq!(app.settings_line(), Line::Secret(name.into()));
+    assert!(app.settings.read.is_some() && whole(&app));
+    app
+}
+
+/// Whether the lit line is whole on screen.
+fn whole(app: &App) -> bool {
+    crate::tui::view::settings_picked_whole(app)
+}
+
+fn secrets_numbered(numbers: impl Iterator<Item = u32>) -> Msg {
+    let secrets = numbers.map(|n| secret(&format!("SECRET_{n:02}"), false));
+    Msg::Secrets(SecretsMsg::Listed(secrets.collect(), Vec::new()))
+}
+
+/// What happens to an app, by name.
+type Change = (&'static str, fn(&mut App));
+
+/// The models stand over the secrets: they grow and shrink as they load, and
+/// so does why they can't be read.
+#[test]
+fn the_clicked_line_stays_on_screen_when_the_models_change() {
+    let first = "SECRET_05";
+    // On the top row, and what's over it gets shorter.
+    let shrinks: [Change; 3] = [
+        ("they load again", |app| {
+            app.load_models();
+        }),
+        ("the connection is lost", |app| {
+            app.update(Msg::Disconnected);
+        }),
+        ("there's a new connection", |app| {
+            app.update(Msg::Connected {
+                daemon: "1".into(),
+                factory: "acme".into(),
+            });
+        }),
+    ];
+    for (what, change) in shrinks {
+        let mut app = clicked(Status::Unavailable(long(12)), first);
+        change(&mut app);
+        assert!(whole(&app), "{what}");
+    }
+    // `loading…` has a row more than a short reason; near the foot, a long
+    // one pushes the line out.
+    for (name, why) in [(first, "no".to_string()), ("SECRET_40", long(30))] {
+        let mut app = clicked(Status::Loading, name);
+        let Effect::Request(Request::Models(call)) = app.load_models() else {
+            panic!("it asks for the models");
+        };
+        assert!(app.settings.read.is_some(), "nothing moved yet");
+        app.update(Msg::Models(call, Reply::Read(Err(why.clone()))));
+        assert!(whole(&app), "{why}");
+    }
+}
+
+#[test]
+fn the_clicked_line_stays_on_screen_when_the_list_gets_shorter() {
+    let name = "SECRET_20";
+    for (what, left) in [
+        ("over it", 11..=40),
+        ("under it", 1..=20),
+        ("on both sides", 18..=22),
+    ] {
+        let mut app = clicked(Status::Loading, name);
+        app.update(secrets_numbered(left));
+        assert_eq!(app.settings_line(), Line::Secret(name.into()), "{what}");
+        assert!(whole(&app), "{what}");
+    }
+    // Its own line went: another has the keys, in view.
+    let mut app = clicked(Status::Loading, name);
+    app.update(secrets_numbered(1..=5));
+    assert!(whole(&app));
+}
+
+/// Names come from the factory's files, and a reason or an address from a
+/// server: none of them can draw anything but its words.
+#[test]
+fn no_control_codes_are_drawn_from_a_file_or_a_server() {
+    const CODE: &str = "\u{1b}[2J\u{1b}[31m\u{7}";
+    let named = |name: &str| format!("{name}{CODE}_X");
+    let mut app = on_factory();
+    let mut key = secret(&named("KEY"), true);
+    key.used_by[0].bot = named("qa");
+    key.used_by[0].commands = vec![named("npm test"), named("make")];
+    let connect = McpConnect::Values(vec![named("DB_USER")]);
+    let mut db = server(&named("db"), connect);
+    db.reach = named("https://db.example/");
+    db.last_error = Some(named("401"));
+    app.update(Msg::Secrets(SecretsMsg::Listed(vec![key], vec![db])));
+    let mut drawn = Vec::new();
+    for line in app.settings_lines() {
+        app.settings.selected = line.clone();
+        drawn.push(sized(&mut app, 80, 60));
+        if matches!(line, Line::Secret(_) | Line::Server(_)) {
+            press(&mut app, KeyCode::Enter);
+            drawn.push(screen(&app, 80, 60));
+            press(&mut app, KeyCode::Esc);
+            let why = named("refused");
+            app.update(Msg::Secrets(SecretsMsg::Failed { line, why }));
+            drawn.push(screen(&app, 80, 60));
+        }
+    }
+    app.update(Msg::Secrets(SecretsMsg::Unlisted(named("unread"))));
+    drawn.push(screen(&app, 80, 60));
+    let all = drawn.join("\n");
+    for name in [
+        "KEY_X:",
+        "qa_X · npm test_X",
+        "for qa_X",
+        "db_X DB_USER_X:",
+        "https://db.example/_X",
+        "× failed: 401_X",
+        "× refused_X",
+        "can't be read: unread_X",
+    ] {
+        assert!(all.contains(name), "{name}: {all}");
+    }
+    for code in ["\u{1b}", "\u{7}", "[2J", "[31m"] {
+        assert!(!all.contains(code), "{code:?}: {all}");
+    }
 }
 
 /// The factory with a secret that 40 commands get, between two others:

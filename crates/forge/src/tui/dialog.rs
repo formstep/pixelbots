@@ -8,7 +8,7 @@ pub mod form;
 use super::app::{App, Effect, Request};
 use super::keys::KeyMode;
 use super::memory::MemoryCall;
-use super::secrets::{Item, SecretCall, connectable};
+use super::secrets::{Item, SecretCall};
 use super::settings::lines::Line;
 use forge::columns::fitted;
 use forge::text::{all_of, closed_up, one_line};
@@ -205,7 +205,7 @@ impl App {
                 _ => Err(format!("{name} has no value on this Mac any more")),
             },
             About::Server(id) => match self.secrets.find(&Line::Server(id.clone())) {
-                Some(Item::Server(s)) if s.connected && connectable(s) => {
+                Some(Item::Server(s)) if s.connected => {
                     Ok(Request::Secrets(SecretCall::Disconnect(id)))
                 }
                 _ => Err(format!("{id} isn't connected on this Mac any more")),

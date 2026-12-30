@@ -1,7 +1,7 @@
 //! What a project is about, over the whole width (spec §17.2): its folder,
-//! that it's the main one if it is, its bots, its routines and what its runs used first, so that long instructions
-//! never push them away, and under them the instructions its bots work by.
-//! It's read on row by row.
+//! that it's the main one if it is, its bots, its routines and what its runs
+//! used first, so that long instructions never push them away, and under
+//! them the instructions its bots work by. It's read on row by row.
 
 use super::super::chat::MEASURE;
 use super::super::reading::{Reading, Whole};

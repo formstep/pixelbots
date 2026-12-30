@@ -297,12 +297,11 @@ impl App {
     fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
             Msg::Connected { daemon, factory } => {
-                self.settings.models.invalidate();
+                self.keep_line_shown(|app| app.settings.models.invalidate());
                 self.connected(daemon, factory)
             }
             Msg::Disconnected => {
-                self.settings.models.invalidate();
-                self.connection = Connection::Lost;
+                self.disconnected();
                 Vec::new()
             }
             Msg::AnotherVersion => self.another_version(),
@@ -397,6 +396,12 @@ impl App {
             Msg::NoRefused { no, why } => self.no_refused(no, &why),
             Msg::NoInDoubt { no, why } => self.no_in_doubt(no, why),
         }
+    }
+
+    fn disconnected(&mut self) {
+        self.keep_line_shown(|app| app.settings.models.invalidate());
+        self.connection = Connection::Lost;
+        self.drop_value_unconnected();
     }
 
     /// An event of the factory: for the board, the screen you're on and
