@@ -634,6 +634,7 @@ fn a_post_says_the_place_and_the_text_and_answers_with_what_it_started() {
         reply: None,
         visibility: Visibility::Humans,
         approval: None,
+        ended: None,
         news: None,
         limit_resets_at_ms: Some(9),
     };

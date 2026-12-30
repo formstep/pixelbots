@@ -15,12 +15,12 @@
 
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
-    AskTarget, BoardInfo, BoardParams, BoardSummary, BotInfo, CardDetail, CardParams, EventRecord,
-    FactoryParams, FactorySummary, HistoryParams, MacSettings, MessageInfo, PingResult, PostParams,
-    PostPreview, PostResult, ProjectInfo, RoutineFire, RoutineHistoryParams, RoutineList, RpcError,
-    RunChanged, RunDelta, RunDetail, RunListParams, RunParams, RunSummary, Standing,
-    SubscribeParams, SubscribeResult, UsageLimits, UsageSummary, UsageSummaryParams, code, method,
-    notify, phone,
+    AskEnded, AskTarget, BoardInfo, BoardParams, BoardSummary, BotInfo, CardDetail, CardParams,
+    EventRecord, FactoryParams, FactorySummary, HistoryParams, MacSettings, MessageInfo,
+    PingResult, PostParams, PostPreview, PostResult, ProjectInfo, RoutineFire,
+    RoutineHistoryParams, RoutineList, RpcError, RunChanged, RunDelta, RunDetail, RunListParams,
+    RunParams, RunSummary, Standing, SubscribeParams, SubscribeResult, UsageLimits, UsageSummary,
+    UsageSummaryParams, code, method, notify, phone,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -234,6 +234,11 @@ fn event(kind: &str, json: &Value) -> Result<Value, String> {
         _ if kind.starts_with("run.") => typed::<RunChanged>(&read.data, &["routine", "source"])?,
         _ if kind.starts_with("message.") => {
             typed::<MessageInfo>(&read.data, &["trust", "tainted"])?;
+        }
+        _ if kind.starts_with("approval.") => {
+            if let Some(ended) = read.data.get("ended") {
+                typed::<AskEnded>(ended, &[])?;
+            }
         }
         _ => {}
     }

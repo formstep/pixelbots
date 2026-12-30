@@ -447,6 +447,7 @@ pub(crate) mod tests {
             reply: number,
             visibility: forge_proto::Visibility::All,
             approval: None,
+            ended: None,
             news: None,
             limit_resets_at_ms: None,
         }

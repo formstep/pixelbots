@@ -251,6 +251,15 @@ column, so nothing a bot wrote starts a row where a name does.
   What a key came to takes the reason's place until the next key. Without a text, the first fact is
   `title by someone`, muted, until it's known who wrote it, and the reason is `× who wrote its title didn't
   load: …`.
+- **Forge's line about an ask:** muted, on the text's edge. While the ask waits it's whole and ends in
+  `^o shows it`. A plain yes leaves none, and neither does an ask Forge took back: `v` or `/details` shows them
+  with the steps, each in its place by time. One that stays (a no, a rule you kept, a command you edited, an ask
+  that ended without you) names a command by its first row, cut with `…` before its closing quote:
+  ``you denied `cargo fmt --all && …`, and developer is told why: "…"``. Your words, a rule, a file and a tool
+  are never cut, and a command only at its first line break or where that saves a row. With less than 12 cells
+  left in the row, the command gets the next row too. An ask that ended with no answer line under it says how at
+  its end: `· you said no`, `· you said yes`, `· ended without your answer`, or `· Forge took it back`. A mention
+  doesn't.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   face and no time. It goes when the last has finished.
@@ -450,7 +459,8 @@ column, so nothing a bot wrote starts a row where a name does.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
 - Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
-  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history: in a
-  chat by `/details` or a click, on an open card by `v` too.
+  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history and
+  Forge's lines about a plain yes: in a chat by `/details` or, for the steps, a click, on an open card by
+  `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

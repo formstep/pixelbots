@@ -141,10 +141,11 @@ pub(super) struct Flow {
     blocks: Vec<Placed>,
     /// The lines that count what a run did, each with its row.
     steps: Vec<(Line, usize)>,
-    /// The first of the rows held for older messages, and the first with
-    /// words about them.
+    /// The first of the rows held for older messages, the first with words
+    /// about them, and the one after the last; all 0 where none are held.
     older_at: usize,
     older_from: usize,
+    older_until: usize,
 }
 
 /// Where a scroll ends up.
@@ -182,6 +183,15 @@ impl Flow {
         // A click on them goes back a little, as the wheel does.
         let back = |line| Row::text(HANG, line, t.muted).on(Target::More(-1));
         self.rows.extend(said.into_iter().map(back));
+        self.older_until = self.rows.len();
+    }
+
+    /// Whether a pane at `place` shows a row with words about older
+    /// messages.
+    pub fn older_in_view(&self, place: &Place, height: usize) -> bool {
+        let top = self.top(place, height);
+        let end = top.saturating_add(signed(height));
+        signed(self.older_from) < end && top < signed(self.older_until)
     }
 
     /// Rows of their own, with no message to find them by.

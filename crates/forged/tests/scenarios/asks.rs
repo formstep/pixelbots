@@ -2,13 +2,14 @@
 //! answer, and the answer reaches exactly as far as you said.
 
 use crate::harness::{
-    Daemon, approval, approval_notices, approvals, bot_toml, event, events, last_results, next_ask,
-    next_ask_of, permission, post, reload, resolve, resume_note, run_answering, run_detail,
+    Daemon, approval, approval_notices, approvals, bot_toml, event, events, history, last_results,
+    next_ask, next_ask_of, permission, post, reload, resolve, resume_note, run_answering,
+    run_detail,
 };
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalKind, ApprovalNotice, ApprovalStatus, GrantScope, Keep, RunListParams, RunParams,
-    RunStatus, RunSummary, code, method,
+    ApprovalKind, ApprovalNotice, ApprovalStatus, Ending, GrantScope, Keep, RunListParams,
+    RunParams, RunStatus, RunSummary, code, method,
 };
 use serde_json::json;
 
@@ -206,6 +207,25 @@ commands = [{ rule = \"rm …\", mode = \"never\" }]",
             "allow \"you\""
         ]
     );
+    let answered = |answer, edited| Some(Ending::Answered { answer, edited });
+    let (edited, no, once) = (
+        answered(GrantScope::Once, true),
+        answered(GrantScope::Deny, false),
+        answered(GrantScope::Once, false),
+    );
+    // Of each, its ask and your answer.
+    let said = [edited, edited, no, no, once, once];
+    assert_eq!(how_asks_ended(&client).await, said);
+}
+
+/// How the ask that each notice in the lead's chat is about ended.
+async fn how_asks_ended(client: &forge::Client) -> Vec<Option<Ending>> {
+    let about = approval_notices(client, "all").await.len();
+    let said = history(client, "all").await;
+    let notices = said.iter().filter(|m| m.approval.is_some());
+    let how: Vec<_> = notices.map(|m| m.ended.map(|e| e.how)).collect();
+    assert_eq!(how.len(), about);
+    how
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -442,6 +462,12 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
 
     post(&client, "all", "@developer two").await;
     let second = next_ask(&mut notes).await;
+    let waits = how_asks_ended(&client).await;
+    assert_eq!(
+        waits.last(),
+        Some(&None),
+        "nothing is said of one that waits"
+    );
     let _: RunSummary = client
         .call(
             method::RUN_CANCEL,
@@ -458,6 +484,8 @@ async fn an_ask_outlives_a_restart_and_a_cancel_closes_it() {
     assert_eq!(late.code, code::CONFLICT);
     let closed = approval(&client, second).await;
     assert_eq!(closed.status, ApprovalStatus::Expired);
+    let how = how_asks_ended(&client).await;
+    assert_eq!(how.last(), Some(&Some(Ending::Expired)));
     assert_eq!(
         run_detail(&client, 2).await.run.status,
         RunStatus::Cancelled

@@ -1129,9 +1129,11 @@ doesn't, so:
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
 and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
-older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34,
-whether a tainted run wrote a card (`tainted`) 35, and `phone.pair.*`, `phone.status` and
-`phone.remove`, which an older forged doesn't know, 36; a client at 33 is still served.
+older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
+whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone.pair.*`,
+`phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
+about ended (`ended`, on the message in `channel.history` and in the ask's own last event). A client at
+33 is still served. A phone gets `ended` too, and one that doesn't know it reads the message as before.
 
 ### 5.4 What a phone may call
 

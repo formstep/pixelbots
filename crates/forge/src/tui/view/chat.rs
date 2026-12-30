@@ -6,6 +6,7 @@
 
 mod arrival;
 pub(super) mod card;
+mod first_row;
 mod flow;
 mod laid;
 mod message;
@@ -118,6 +119,13 @@ pub(in crate::tui) fn place_of_older(app: &App, area: Rect) -> Place {
 pub(in crate::tui) fn scrolls(app: &App, area: Rect) -> bool {
     let (flow, height) = flow_in(app, area);
     flow.scrolls(height)
+}
+
+/// Whether what's said of older messages is in view in a chat screen whose
+/// body is `area`.
+pub(in crate::tui) fn older_in_view(app: &App, area: Rect) -> bool {
+    let (flow, height) = flow_in(app, area);
+    flow.older_in_view(app.chat_place(), height)
 }
 
 /// Whether the first row of message `id` is in view in a chat screen whose

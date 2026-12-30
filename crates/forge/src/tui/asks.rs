@@ -6,8 +6,8 @@
 use super::not_done::whether_done;
 use super::saying_no::{No, NoTo};
 use forge::asks::{Act, Answer, answers};
-use forge_proto::{ApprovalInfo, Ask, AskTarget, PermissionAsk};
-use std::collections::HashSet;
+use forge_proto::{ApprovalInfo, Ask, AskEnded, AskTarget, PermissionAsk};
+use std::collections::{HashMap, HashSet};
 
 /// The answers `ask`'s card shows: those it's offered.
 pub fn answers_shown(ask: &Ask) -> Vec<Answer> {
@@ -36,6 +36,9 @@ pub struct Asks {
     /// The ask you said no to last, until your next key or click: refused
     /// before that, the no is yours to write on.
     said_last: Option<u64>,
+    /// How the asks that wait no more ended, as forged said beside their
+    /// messages or as they did. An ask ends once, so nothing leaves.
+    ended: HashMap<u64, AskEnded>,
 }
 
 impl Asks {
@@ -52,6 +55,16 @@ impl Asks {
         let (waits, gone) = unsent.partition(|no| self.still(&no.to).is_some());
         self.unsent = waits;
         gone
+    }
+
+    /// forged says how each of these asks ended.
+    pub fn have_ended(&mut self, told: impl IntoIterator<Item = (u64, AskEnded)>) {
+        self.ended.extend(told);
+    }
+
+    /// How ask `id` ended, if it has and that's known.
+    pub fn ended(&self, id: u64) -> Option<AskEnded> {
+        self.ended.get(&id).copied()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &ApprovalInfo> {

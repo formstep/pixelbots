@@ -74,7 +74,7 @@ pub use methods::{
     SubscribeParams, SubscribeResult, ValidateResult,
 };
 pub use methods::{method, notify};
-pub use notices::ApprovalNotice;
+pub use notices::{ApprovalNotice, AskEnded, Ending};
 pub use paired::{
     PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
     PhoneUnfinished,
@@ -128,7 +128,9 @@ pub const PROTOCOL_VERSION: u32 = 36;
 /// The protocol of the oldest client this build's forged still serves.
 ///
 /// 36 has `phone.pair.*`, `phone.status` and `phone.remove`, which an older
-/// forged doesn't know.
+/// forged doesn't know. A message about an ask says how the ask ended
+/// (`ended`), and so does the event that it did, which an older forged
+/// doesn't send; an older client doesn't heed it.
 /// 35: `card.show` says whether a run that had read untrusted content wrote
 /// the card (`tainted`), which an older forged doesn't send; an older client
 /// doesn't heed it.

@@ -340,6 +340,7 @@ fn message_info(m: forge_store::messages::Message) -> forge_proto::MessageInfo {
             forge_core::chat::Visibility::Humans => forge_proto::Visibility::Humans,
         },
         approval: m.approval.map(approval_notice),
+        ended: None,
         news: m.news.map(arrivals::news),
         limit_resets_at_ms: m.limit_resets_at_ms,
     }
@@ -382,6 +383,48 @@ fn approval_notice(n: forge_core::approval::Notice) -> forge_proto::ApprovalNoti
     match n {
         D::Asks { id: n, what } => W::Asks { id: wire(n), what },
         D::Answers { id: n } => W::Answers { id: wire(n) },
+    }
+}
+
+/// The wire form of how an ask ended: the same JSON as its last event has.
+fn ask_ended(ended: forge_core::approval::AskEnded) -> forge_proto::AskEnded {
+    use forge_core::approval::Ending as D;
+    use forge_proto::Ending as W;
+    forge_proto::AskEnded {
+        kind: approval_kind(ended.kind),
+        command: ended.command,
+        how: match ended.how {
+            D::Answered { answer, edited } => W::Answered {
+                answer: grant_scope_info(answer),
+                edited,
+            },
+            D::Expired => W::Expired,
+            D::Superseded => W::Superseded,
+        },
+    }
+}
+
+fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::ApprovalKind {
+    use forge_core::approval::ApprovalKind as D;
+    use forge_proto::ApprovalKind as W;
+    match k {
+        D::RunStart => W::RunStart,
+        D::Permission => W::Permission,
+        D::Gate => W::Gate,
+        D::Interrupted => W::Interrupted,
+        D::Proposal => W::Proposal,
+        D::Trust => W::Trust,
+        D::Reconnect => W::Reconnect,
+        D::Escalation => W::Escalation,
+        D::Budget => W::Budget,
+        D::Mention => W::Mention,
+        D::SkillChange => W::SkillChange,
+        D::McpTools => W::McpTools,
+        D::Brief => W::Brief,
+        D::Term => W::Term,
+        D::Decision => W::Decision,
+        D::Done => W::Done,
+        D::Question => W::Question,
     }
 }
 
@@ -565,6 +608,27 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A client reads it from history and from the ask's event alike.
+    #[test]
+    fn how_an_ask_ended_is_the_same_json_from_the_store_and_on_the_wire() {
+        use forge_core::approval::{ApprovalKind, AskEnded, Ending, GrantScope};
+        let mut ways = vec![Ending::Expired, Ending::Superseded];
+        for &answer in GrantScope::ALL {
+            ways.extend([true, false].map(|edited| Ending::Answered { answer, edited }));
+        }
+        for &kind in ApprovalKind::ALL {
+            for &how in &ways {
+                for command in [true, false] {
+                    let ours = AskEnded { kind, command, how };
+                    assert_eq!(
+                        serde_json::to_value(ask_ended(ours)).unwrap(),
+                        serde_json::to_value(ours).unwrap()
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_standing_has_the_same_word_on_the_wire() {

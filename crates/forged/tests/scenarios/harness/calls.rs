@@ -5,13 +5,14 @@ use super::{Daemon, phone};
 use forge::client::{Client, ClientError};
 use forge_proto::{
     ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalNotice, ApprovalParams,
-    ApprovalResolveParams, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
+    ApprovalResolveParams, AskEnded, EventQueryParams, EventRecord, FactoryParams, FolderInfo,
     GitRestoreParams, GitSnapshotsParams, GrantScope, HistoryParams, Issue, MessageInfo,
     PostParams, PostResult, ProjectInfo, ProposalEditParams, RestoreResult, RpcError, RunDetail,
     RunListParams, RunParams, RunSummary, SnapshotInfo, method,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
 
 pub async fn post(client: &Client, place: &str, text: &str) -> PostResult {
@@ -96,12 +97,17 @@ pub fn rpc(e: ClientError) -> RpcError {
 }
 
 /// What Forge's notices in `place` say about approvals, oldest first, as
-/// its history has them. The `message.posted` events that brought them
-/// live say the same: that's checked here.
+/// its history has them. The events that brought them live say the same, and
+/// of how each ask ended too: that's checked here.
 pub async fn approval_notices(client: &Client, place: &str) -> Vec<ApprovalNotice> {
     let history = history(client, place).await;
-    let posted: Vec<MessageInfo> = events(client)
-        .await
+    let events = events(client).await;
+    let heard: HashMap<u64, AskEnded> = events.iter().filter_map(ended).collect();
+    for m in &history {
+        let told = m.approval.as_ref().and_then(|about| heard.get(&about.id()));
+        assert_eq!(m.ended.as_ref(), told, "how the ask of {:?} ended", m.text);
+    }
+    let posted: Vec<MessageInfo> = events
         .into_iter()
         .filter(|e| e.kind == "message.posted")
         .map(|e| serde_json::from_value(e.data).expect("a message"))
@@ -113,6 +119,16 @@ pub async fn approval_notices(client: &Client, place: &str) -> Vec<ApprovalNotic
     let (history, posted) = (about(history), about(posted));
     assert_eq!(history, posted, "history and the events say the same");
     history
+}
+
+/// Which ask `event` says has ended, and how.
+pub fn ended(event: &EventRecord) -> Option<(u64, AskEnded)> {
+    if !event.kind.starts_with("approval.") {
+        return None;
+    }
+    let how = event.data.get("ended")?;
+    let how = serde_json::from_value(how.clone()).expect("how it ended");
+    Some((event.data["id"].as_u64().expect("an id"), how))
 }
 
 pub async fn run_detail(client: &Client, run: u64) -> RunDetail {
