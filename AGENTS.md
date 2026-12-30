@@ -104,7 +104,9 @@ Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` sa
 
 Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree outside the
 temporary folders (`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and
-say whether it passed. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
+say whether it passed. Then finished, reviewed work goes into the local `main` by itself, as Onur decided
+on 2026-12-30. What limits bots, or decides who reaches them (the list under "Rules"), waits for Onur's yes
+each time, and so does every push. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
 script, but nothing on GitHub checks a commit. A check that's added goes in the script, not in
 `ci.yml`.
 
