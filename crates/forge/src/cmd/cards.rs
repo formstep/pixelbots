@@ -28,7 +28,9 @@ pub enum CardCommand {
         #[arg(long)]
         project: Option<String>,
     },
-    /// Show a card with what's written on it and its activity.
+    /// Show a card: what it asks for and who wrote that, whether a run that
+    /// had read content from outside did, what's written on it, and its
+    /// activity.
     Show { number: u64 },
     /// Print the folder of a card's own copy of the repository, and nothing
     /// else: `cd "$(forge card folder 80)"` goes there.
@@ -168,7 +170,8 @@ pub async fn card(
         CardCommand::Show { number } => {
             let detail = show(client, factory.clone(), number).await?;
             let written = written(client, factory, number).await?;
-            print!("{}", shown::detail_text(&detail, &written));
+            let columns = super::terminal_columns();
+            print!("{}", shown::detail_text(&detail, &written, columns));
             return Ok(());
         }
         CardCommand::Folder { number } => {

@@ -23,7 +23,6 @@ use forge_proto::{
     ProposalEditParams, ProposalText, QuestionAnswerParams, RunDetail, RunParams, RunStartAsk,
     Said, method,
 };
-use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -392,10 +391,7 @@ fn set_in(text: &str) -> String {
 /// Print an ask's lines. On a terminal, the rest of one that's too long
 /// for it is set in too: at the edge, it would read like Forge's.
 fn print(lines: &[String]) {
-    let wide = match Out::stdout() {
-        Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
-        Out::File => None,
-    };
+    let wide = super::terminal_columns();
     for line in lines {
         println!("{}", fitted(line, wide));
     }

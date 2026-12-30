@@ -24,6 +24,16 @@ fn factory_params(factory: Option<String>) -> forge_proto::FactoryParams {
     forge_proto::FactoryParams { factory }
 }
 
+/// How wide the terminal is that prints what's said; none where that goes
+/// to a file or a pipe.
+fn terminal_columns() -> Option<usize> {
+    use ratatui::crossterm::terminal::size;
+    match forge::text::Out::stdout() {
+        forge::text::Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
+        forge::text::Out::File => None,
+    }
+}
+
 /// Whether to go on with something that can't be undone: `--yes` says so;
 /// else you're asked at a terminal, and without one it's refused.
 fn confirmed(question: &str, yes: bool) -> anyhow::Result<bool> {
