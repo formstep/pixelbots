@@ -18,13 +18,16 @@ pub struct PlanAsk {
     /// The folder it works in, by name; `None` works without files.
     #[serde(default)]
     pub folder: Option<String>,
-    /// Where that is on this Mac, if it's linked still.
+    /// Where that is on this Mac: `once` is refused if it's elsewhere since.
     #[serde(default)]
     pub path: Option<String>,
     /// Card 1 is the first.
     pub cards: Vec<PlanCard>,
-    /// Whether the run that proposed it had read content from outside: it
-    /// starts nothing then, and its cards are marked.
+    /// The routines that `once` sets off. Always there, so a plan that sets
+    /// some off doesn't pass for one that sets off none.
+    pub sets_off: Vec<PlanSetsOff>,
+    /// Whether the run that proposed it had read content from outside: none
+    /// of its cards starts then, and they're marked.
     pub tainted: bool,
     /// Why it can't be made as it's shown, if it can't: `once` is refused
     /// then.
@@ -50,6 +53,17 @@ pub struct PlanCard {
     pub work: String,
 }
 
+/// A routine that a yes to a plan sets off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanSetsOff {
+    pub routine: String,
+    /// What it starts, in words: `triage`, or ``the workflow `heal` ``.
+    pub starts: String,
+    /// The plan's cards it starts that on, by their numbers in it.
+    pub cards: Vec<u64>,
+}
+
 /// What a yes to a plan does with one of its cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -58,7 +72,7 @@ pub enum PlanThen {
     Starts,
     /// It starts by itself once the cards before it are done.
     Waits,
-    /// It goes to Backlog and starts nothing.
+    /// It goes to Backlog, and its bot doesn't start.
     Backlog,
 }
 
@@ -108,6 +122,11 @@ mod tests {
                 then: PlanThen::Waits,
                 work: "a run of developer".into(),
             }],
+            sets_off: vec![PlanSetsOff {
+                routine: "sort-new".into(),
+                starts: "triage".into(),
+                cards: vec![1],
+            }],
             tainted: false,
             stale: None,
         }));
@@ -116,8 +135,13 @@ mod tests {
             "path": "/src/shop",
             "cards": [{ "title": "Endpoint", "text": "GET /orders.csv", "bot": "developer",
                 "after": [2], "then": "waits", "work": "a run of developer" }],
+            "sets_off": [{ "routine": "sort-new", "starts": "triage", "cards": [1] }],
             "tainted": false, "stale": null });
         on_the_wire(&plan, &wire);
+        let mut unsaid = wire.clone();
+        let plan = unsaid.as_object_mut().expect("a plan");
+        plan.remove("sets_off").expect("what it sets off");
+        refused::<Ask>(unsaid);
         // What a client can't show, it doesn't pass over.
         let mut more = wire.clone();
         more["cards"][0]["merges"] = true.into();

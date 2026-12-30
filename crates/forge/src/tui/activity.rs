@@ -128,13 +128,13 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "edit_file" => ("edit", on.to_string()),
         "delete_file" => ("delete", on.to_string()),
         "run_command" => ("run", on.to_string()),
-        "create_card" => ("create", format!("card {on}")),
+        // Forged says `Export in shop` of one in another project.
+        "create_card" | "create_card_in_project" => ("create", format!("card {on}")),
         "create_ready_card" => ("create", format!("Ready card {on}")),
         "comment_on_card" => ("comment", format!("on {on}")),
         "read_card_comments" => ("read", format!("comments on {on}")),
         "move_card" | "move_card_to_project" => ("move", format!("card {on}")),
         "edit_card" => ("edit", format!("card {on}")),
-        "create_card_in_project" => ("create", format!("card in project {on}")),
         "propose_project" => ("propose", format!("project {on}")),
         "change_project" => ("propose", format!("change to project {on}")),
         "read_skill" => ("read", format!("skill {on}")),
@@ -333,8 +333,8 @@ pub(crate) mod tests {
             ("edit_card", "#12", "edit card #12"),
             (
                 "create_card_in_project",
-                "shop: Export",
-                "create card in project shop: Export",
+                "Export in shop",
+                "create card Export in shop",
             ),
             (
                 "move_card_to_project",

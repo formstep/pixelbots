@@ -39,9 +39,9 @@ pub use approvals::{
     AskTarget, AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk,
     DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged,
     GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, PlanAsk,
-    PlanCard, PlanThen, ProjectChangeAsk, ProposalAsk, ProposalEditParams, ProposalText,
-    QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk, Said, SetsOff, SkillChangeAsk,
-    StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk, ProposalAsk, ProposalEditParams,
+    ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk, Said, SetsOff,
+    SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,

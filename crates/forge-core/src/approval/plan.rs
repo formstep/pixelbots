@@ -1,15 +1,17 @@
 //! A project a bot proposes, whole, and a change it proposes to one (spec
 //! §8.4, ADR 50).
 //!
-//! The bot says what the project is and which card comes after which.
-//! [`work_out`] says what your yes would do: which cards start at once,
-//! which wait and which stay in Backlog. The ask holds both, so what you
-//! say yes to is what you were shown: whoever makes it works it out again
-//! and compares the two.
+//! The bot says what the project is and which card comes after which: a
+//! [`Proposed`]. [`work_out`] says what your yes would do: which cards start
+//! at once, which wait and which stay in Backlog. The ask, a [`PlanAsk`],
+//! holds both, so what you say yes to is what you were shown: whoever makes
+//! it works it out again and compares the two.
 
 use super::Was;
 use crate::Slug;
+use crate::board::Column;
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// The most cards a plan has.
 pub const MAX_CARDS: usize = 20;
@@ -18,7 +20,32 @@ pub const MAX_CARDS: usize = 20;
 /// yes.
 pub const MAX_CARD_TEXT: usize = 4_000;
 
-/// A project a bot proposes, with its first cards.
+/// A project as a bot proposes it, with its first cards. It says nothing of
+/// what your yes would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proposed {
+    /// The bot that proposes it.
+    pub by: String,
+    pub project: Slug,
+    pub instructions: String,
+    pub bots: Vec<Slug>,
+    /// The folder it works in, by its name on this Mac, if in one.
+    pub folder: Option<Slug>,
+    pub cards: Vec<ProposedCard>,
+    /// As [`PlanAsk::tainted`].
+    pub tainted: bool,
+}
+
+/// A card of a project as its bot proposes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposedCard {
+    pub title: String,
+    pub text: String,
+    pub bot: Slug,
+    pub placed: Placed,
+}
+
+/// A project a bot proposes, with its first cards, and what your yes does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlanAsk {
@@ -28,15 +55,39 @@ pub struct PlanAsk {
     /// What every bot in it is told.
     pub instructions: String,
     pub bots: Vec<Slug>,
-    /// The folder it works in, by its name on this Mac, if in one.
+    /// The folder it works in, if in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<Slug>,
+    pub folder: Option<PlanFolder>,
     /// Card 1 is the first. The board's own numbers come with your yes.
     pub cards: Vec<PlanCard>,
     pub pace: Pace,
+    /// The routines your yes sets off. Always stored, also when it's none:
+    /// a plan that doesn't say isn't taken for one that sets off nothing.
+    pub sets_off: Vec<PlanSetsOff>,
     /// The run had read content from outside when it proposed it (spec
-    /// §16.1): it starts nothing, and its cards are marked.
+    /// §16.1): none of its cards starts, and they're marked.
     pub tainted: bool,
+}
+
+/// A folder of this Mac as you were shown it: under its name another may be
+/// linked later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanFolder {
+    pub name: Slug,
+    pub path: PathBuf,
+}
+
+/// A routine that making a plan's cards sets off, by itself or as Forge
+/// starts them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanSetsOff {
+    pub routine: Slug,
+    /// What it starts, in words, as [`super::SetsOff::starts`].
+    pub starts: String,
+    /// The plan's cards it starts that on, by their numbers.
+    pub cards: Vec<usize>,
 }
 
 /// A card of a plan, with what comes of it.
@@ -64,8 +115,18 @@ pub enum Then {
     Starts,
     /// It starts by itself once the cards before it are done.
     Waits,
-    /// It's an idea: it starts nothing.
+    /// It's an idea: your yes doesn't start its bot.
     Backlog,
+}
+
+impl Then {
+    /// Where the card is made.
+    pub fn column(self) -> Column {
+        match self {
+            Self::Starts | Self::Waits => Column::Ready,
+            Self::Backlog => Column::Backlog,
+        }
+    }
 }
 
 /// Whether a plan's cards may be worked on at the same time.
@@ -205,12 +266,29 @@ fn in_circle(cards: &[Placed], left: &[usize]) -> Option<usize> {
 }
 
 impl PlanAsk {
-    /// What a yes starts at once: each card's number and the card.
-    pub fn starting(&self) -> impl Iterator<Item = (usize, &PlanCard)> {
-        let numbered = self.cards.iter().enumerate();
-        numbered
-            .filter(|(_, card)| card.then == Then::Starts)
-            .map(|(at, card)| (at + 1, card))
+    /// What was proposed, to work out again what a yes does.
+    pub fn proposed(&self) -> Proposed {
+        let cards = self.cards.iter().map(|card| ProposedCard {
+            title: card.title.clone(),
+            text: card.text.clone(),
+            bot: card.bot.clone(),
+            placed: Placed {
+                goes: match card.then {
+                    Then::Starts | Then::Waits => Goes::Ready,
+                    Then::Backlog => Goes::Backlog,
+                },
+                after: card.after.clone(),
+            },
+        });
+        Proposed {
+            by: self.by.clone(),
+            project: self.project.clone(),
+            instructions: self.instructions.clone(),
+            bots: self.bots.clone(),
+            folder: self.folder.as_ref().map(|folder| folder.name.clone()),
+            cards: cards.collect(),
+            tainted: self.tainted,
+        }
     }
 
     /// The cards' numbers, each after those it waits for, the lower first:
@@ -368,6 +446,7 @@ mod tests {
             folder: None,
             cards: [&[4][..], &[], &[1, 2], &[]].map(planned).to_vec(),
             pace: Pace::SideBySide,
+            sets_off: Vec::new(),
             tainted: false,
         };
         assert_eq!(plan.in_order(), [2, 4, 1, 3]);

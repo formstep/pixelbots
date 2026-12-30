@@ -19,22 +19,20 @@ fn a_plan() -> Value {
 fn refused(change: impl FnOnce(&mut Value)) -> String {
     let mut asked = a_plan();
     change(&mut asked);
-    plan(&args(asked), "lead", &secrets()).expect_err("refused")
+    plan(&args(asked), "lead", false, &secrets()).expect_err("refused")
 }
 
 /// Whatever the bot says, only Forge says what a card starts: a call can't
-/// name it, and until it's worked out nothing does.
+/// name it.
 #[test]
 fn a_plan_never_says_itself_what_it_starts() {
-    let plan = plan(&args(a_plan()), "lead", &secrets()).expect("a plan");
-    assert_eq!(plan.cards[0].then, Then::Waits);
-    assert!(plan.tainted, "until the run says otherwise");
+    plan(&args(a_plan()), "lead", false, &secrets()).expect("a plan");
     for field in ["then", "work", "starts"] {
         let mut asked = a_plan();
         asked["cards"][0][field] = json!("starts");
         serde_json::from_value::<PlanArgs>(asked).expect_err(field);
     }
-    for field in ["columns", "tainted", "permissions"] {
+    for field in ["columns", "tainted", "permissions", "sets_off"] {
         let mut asked = a_plan();
         asked[field] = json!(true);
         serde_json::from_value::<PlanArgs>(asked).expect_err(field);
@@ -94,7 +92,7 @@ async fn a_change_has_only_what_it_changes_as_it_was_and_would_be() {
     let was = shop("The shop.").await;
     let changing = |value: Value| {
         let args: ChangeArgs = serde_json::from_value(value).expect("arguments");
-        change(&args, &was, "lead", &secrets())
+        change(&args, &was, "lead", false, &secrets())
     };
     let asked =
         json!({ "project": "shop", "instructions": "The web shop.", "bots": ["developer"] });
@@ -122,7 +120,7 @@ async fn a_change_that_cant_be_shown_whole_isnt_proposed() {
     let asked = |told: &str| {
         let args = json!({ "project": "shop", "instructions": told });
         let args: ChangeArgs = serde_json::from_value(args).expect("arguments");
-        change(&args, &was, "lead", &secrets())
+        change(&args, &was, "lead", false, &secrets())
     };
     let why = asked(&long).expect_err("400 new lines");
     assert!(why.contains("more lines than"), "{why}");

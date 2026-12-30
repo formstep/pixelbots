@@ -38,6 +38,13 @@
         "work": ""
       }
     ],
+    "sets_off": [
+      {
+        "routine": "sort-new",
+        "starts": "triage",
+        "cards": [3]
+      }
+    ],
     "tainted": false,
     "stale": null
   },

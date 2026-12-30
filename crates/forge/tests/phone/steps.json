@@ -174,7 +174,7 @@
     "verb": "propose"
   },
   {
-    "on": "card in project docs/A.md: a b",
+    "on": "card docs/A.md: a b",
     "summary": "create_card_in_project docs/A.md: a b ",
     "tool": "create_card_in_project",
     "verb": "create"

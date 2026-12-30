@@ -14,58 +14,109 @@ use crate::local::Folder;
 use crate::{redaction, worktrees};
 use forge_core::Slug;
 use forge_core::approval::ProjectChangeAsk;
-use forge_core::approval::plan::{self, Goes, Pace, Placed, PlanAsk, PlanCard, Then};
+use forge_core::approval::plan::{
+    self, Pace, Placed, PlanAsk, PlanCard, PlanFolder, PlanSetsOff, Proposed, Then,
+};
+use forge_core::board::Who;
 use forge_core::config::Factory;
+use forge_core::text::listed;
 use forge_store::projects::NewProject;
+use forge_store::{Connection, StoreError};
+use std::path::Path;
 
-/// A plan as it would be made now, with what starts its cards.
+/// A plan as it would be made now, with the project it makes and what starts
+/// its cards.
 pub struct WorkedOut {
     pub plan: PlanAsk,
+    pub project: NewProject,
     pub starter: Starter,
 }
 
-/// `plan` as it would be made now, or why it can't be, in a few words that
-/// both its bot and you may be told.
+/// What `proposed` would make now, or why it can't be made, in a few words
+/// that both its bot and you may be told.
 pub async fn work_out(
     daemon: &Daemon,
     host: &FactoryHost,
-    plan: &PlanAsk,
+    proposed: Proposed,
 ) -> Result<WorkedOut, String> {
     let loaded = host
         .loaded()
         .map_err(|why| format!("the factory can't be used ({why})"))?;
     let factory = &loaded.factory;
-    let project = forge_core::project::name(plan.project.as_str(), Some(factory))?;
-    if host.projects().get(project.as_str()).is_some() {
-        return Err(format!("there's a project called `{project}` already"));
+    let name = forge_core::project::name(proposed.project.as_str(), Some(factory))?;
+    if host.projects().get(name.as_str()).is_some() {
+        return Err(format!("there's a project called `{name}` already"));
     }
-    has_bots(factory, &plan.bots)?;
-    let folder = plan.folder.as_ref().map(|name| {
+    has_bots(factory, &proposed.bots)?;
+    let folder = proposed.folder.as_ref().map(|name| {
         let linked = host.local.folder(name);
         linked.ok_or_else(|| format!("no folder `{name}` is linked on this Mac"))
     });
-    let pace = pace(daemon, host, folder.transpose()?).await?;
+    let folder = folder.transpose()?;
+    let pace = pace(daemon, host, folder.as_ref()).await?;
+    let project = NewProject {
+        name: proposed.project.clone(),
+        about: proposed.instructions.clone(),
+        folder: proposed.folder.clone(),
+        columns: None,
+        bots: proposed.bots.clone(),
+    };
     let secrets = redaction::for_factory(daemon, host).await;
-    let starter = Starter::new(daemon, host, secrets)?.with_project(&project_of(plan));
+    let starter = Starter::new(daemon, host, secrets)?.with_project(&project);
+    let cards = cards(&proposed, pace, &starter)?;
+    let by = Slug::new(&proposed.by).map_err(|e| e.to_string())?;
+    let named = proposed.project.clone();
+    let read = move |conn: &Connection| {
+        let sets_off = sets_off(conn, &starter, &named, &by, &cards)?;
+        Ok((sets_off, cards, starter))
+    };
+    let read = host.store.read(read).await;
+    let (sets_off, cards, starter) =
+        read.map_err(|e| format!("which routines it sets off can't be read ({e})"))?;
     Ok(WorkedOut {
         plan: PlanAsk {
-            cards: cards(plan, pace, &starter)?,
+            by: proposed.by,
+            project: proposed.project,
+            instructions: proposed.instructions,
+            bots: proposed.bots,
+            folder: folder.map(|folder| PlanFolder {
+                name: folder.name,
+                path: folder.path,
+            }),
+            cards,
             pace,
-            ..plan.clone()
+            sets_off,
+            tainted: proposed.tainted,
         },
+        project,
         starter,
     })
 }
 
-/// The project your yes to `plan` makes.
-pub fn project_of(plan: &PlanAsk) -> NewProject {
-    NewProject {
-        name: plan.project.clone(),
-        about: plan.instructions.clone(),
-        folder: plan.folder.clone(),
-        columns: None,
-        bots: plan.bots.clone(),
+/// The routines that making `cards` in `project` sets off, each with the
+/// cards it starts on.
+fn sets_off(
+    conn: &Connection,
+    starter: &Starter,
+    project: &Slug,
+    by: &Slug,
+    cards: &[PlanCard],
+) -> Result<Vec<PlanSetsOff>, StoreError> {
+    let mut all: Vec<PlanSetsOff> = Vec::new();
+    for (at, card) in cards.iter().enumerate() {
+        let by = Who::Bot(by.clone());
+        for set in starter.sets_off_new(conn, project.as_str(), by, card.then)? {
+            match all.iter_mut().find(|known| known.routine == set.routine) {
+                Some(known) => known.cards.push(at + 1),
+                None => all.push(PlanSetsOff {
+                    routine: set.routine,
+                    starts: set.starts,
+                    cards: vec![at + 1],
+                }),
+            }
+        }
     }
+    Ok(all)
 }
 
 fn has_bots(factory: &Factory, bots: &[Slug]) -> Result<(), String> {
@@ -76,69 +127,107 @@ fn has_bots(factory: &Factory, bots: &[Slug]) -> Result<(), String> {
 }
 
 /// Whether cards that work in `folder` may do so at the same time.
-async fn pace(daemon: &Daemon, host: &FactoryHost, folder: Option<Folder>) -> Result<Pace, String> {
+async fn pace(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    folder: Option<&Folder>,
+) -> Result<Pace, String> {
     let Some(folder) = folder else {
         return Ok(Pace::SideBySide);
     };
     let env = worktrees::git_env(daemon, &folder.path).await;
-    Ok(match copies::why_not(host, &folder, &env).await? {
+    Ok(match copies::why_not(host, folder, &env).await? {
         Some(_) => Pace::OneByOne,
         None => Pace::SideBySide,
     })
 }
 
-/// The cards of `plan` with what each waits for, does and starts.
-fn cards(plan: &PlanAsk, pace: Pace, starter: &Starter) -> Result<Vec<PlanCard>, String> {
-    let placed = plan.cards.iter().map(|card| Placed {
-        goes: match card.then {
-            Then::Backlog => Goes::Backlog,
-            Then::Starts | Then::Waits => Goes::Ready,
-        },
-        after: card.after.clone(),
-    });
-    let placed: Vec<Placed> = placed.collect();
-    let done = plan::work_out(&placed, pace, plan.tainted).map_err(|e| e.to_string())?;
-    let each = plan.cards.iter().zip(done).enumerate();
+/// The cards of `proposed` with what each waits for, does and starts.
+fn cards(proposed: &Proposed, pace: Pace, starter: &Starter) -> Result<Vec<PlanCard>, String> {
+    let project = proposed.project.as_str();
+    let placed: Vec<Placed> = proposed.cards.iter().map(|c| c.placed.clone()).collect();
+    let done = plan::work_out(&placed, pace, proposed.tainted).map_err(|e| e.to_string())?;
+    let each = proposed.cards.iter().zip(done).enumerate();
     each.map(|(at, (card, (after, then)))| {
         let (number, bot) = (at + 1, &card.bot);
-        if !plan.bots.contains(bot) {
+        if !proposed.bots.contains(bot) {
             return Err(format!(
                 "card {number} is for `{bot}`, which isn't one of the project's bots"
             ));
         }
         let cant = |why: String| format!("card {number} can't start: {why}");
         if then == Then::Starts
-            && let Some(at) = starter.holds_new(plan.project.as_str())
+            && let Some(at) = starter.holds_new(project)
         {
             return Err(cant(format!("{at} is on no branch")));
         }
         let work = match then {
             Then::Backlog => String::new(),
-            Then::Starts | Then::Waits => {
-                starter.starts(plan.project.as_str(), bot).map_err(cant)?
-            }
+            Then::Starts | Then::Waits => starter.starts(project, bot).map_err(cant)?,
         };
         Ok(PlanCard {
+            title: card.title.clone(),
+            text: card.text.clone(),
+            bot: bot.clone(),
             after,
             then,
             work,
-            ..card.clone()
         })
     })
     .collect()
 }
 
-/// What a plan's cards would do now that you weren't `shown`, if anything.
+/// What a yes to a plan would do now that you weren't `shown`, if anything:
+/// work in another folder, or start something else.
 pub fn changed(shown: &PlanAsk, now: &PlanAsk) -> Option<String> {
+    if let Some(folder) = now.folder.as_ref().filter(|_| shown.folder != now.folder) {
+        return Some(format!(
+            "the folder `{}` is somewhere else now: {}",
+            folder.name,
+            from_home(&folder.path)
+        ));
+    }
     let mut each = shown.cards.iter().zip(&now.cards).enumerate();
-    let (at, (_, card)) = each.find(|(_, (was, is))| was != is)?;
-    let number = at + 1;
-    let slower = (shown.pace, now.pace) == (Pace::SideBySide, Pace::OneByOne);
-    Some(if slower {
-        "its cards can't be worked on side by side any more, as its folder has no copies now".into()
-    } else {
-        format!("card {number} would start {} now", card.work)
-    })
+    if let Some((at, (_, card))) = each.find(|(_, (was, is))| was != is) {
+        let number = at + 1;
+        let slower = (shown.pace, now.pace) == (Pace::SideBySide, Pace::OneByOne);
+        return Some(if slower {
+            "its cards can't be worked on side by side any more, as its folder has no copies now"
+                .into()
+        } else {
+            format!("card {number} would start {} now", card.work)
+        });
+    }
+    routines_changed(&shown.sets_off, &now.sets_off)
+}
+
+/// Which routine a yes sets off otherwise than was `shown`, if one does.
+fn routines_changed(shown: &[PlanSetsOff], now: &[PlanSetsOff]) -> Option<String> {
+    if let Some(new) = now.iter().find(|set| !shown.contains(set)) {
+        let numbers: Vec<String> = new.cards.iter().map(ToString::to_string).collect();
+        let cards = if numbers.len() == 1 { "card" } else { "cards" };
+        return Some(format!(
+            "the routine `{}` would start {} on {cards} {} now",
+            new.routine,
+            new.starts,
+            listed(&numbers)
+        ));
+    }
+    let gone = shown.iter().find(|set| !now.contains(set))?;
+    Some(format!(
+        "the routine `{}` would start nothing now",
+        gone.routine
+    ))
+}
+
+/// `path` as you know it, with your home folder as `~`.
+fn from_home(path: &Path) -> String {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+    let inside = home.and_then(|home| path.strip_prefix(home).ok());
+    match inside {
+        Some(inside) => Path::new("~").join(inside).display().to_string(),
+        None => path.display().to_string(),
+    }
 }
 
 /// Why a change to a project can't be made as you're shown it, if it can't:

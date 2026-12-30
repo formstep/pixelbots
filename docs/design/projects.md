@@ -325,7 +325,7 @@ and is never merged by itself.
 | Part | Refused |
 |---|---|
 | **A plan for a project** (a new kind of ask, and a new rule in the bot's `bot.toml`) | From a bot without the rule. From any run but one your own typed message started: not a routine's, a workflow's, a question's, an `@all`'s or a card's. A name that's taken, or `all`. A bot the factory doesn't have. A folder this Mac hasn't linked. More than 20 cards. An answer that's kept: you say yes to each plan |
-| **A plan after reading something from outside** | It starts nothing: its cards go to Backlog and keep their mark. The ask carries the warning. What the project is about is shown whole, and your yes makes it yours, as with a brief (ADR 19) |
+| **A plan after reading something from outside** | No card starts its bot: they go to Backlog and keep their mark. The ask carries the warning, and names a routine of yours that starts on them. What the project is about is shown whole, and your yes makes it yours, as with a brief (ADR 19) |
 | **Changing a project** | Only by the same rule, only its bots and what it's about, and only in a run your own message started. The folder and the columns are yours, in the shell |
 | **A card's project** | A bot makes cards only in its run's project; with the rule, in a run your message started, in any. The same rule moves a card to another project, and never one in Ready |
 | **What's said on a card** | A bot writes only on the card it was asked on; with the rule, in a run your message started, on any, and that starts nobody. `@name` in what a bot writes is a request that waits for you, as now |

@@ -2,10 +2,10 @@
 //! (spec §8.4): the same in the TUI and the CLI. What a yes does is said
 //! from what Forge worked out, never from what the bot wrote.
 
+use super::cards::by_routine;
 use super::{Act, Answer, mark};
-use crate::text::clean;
+use crate::text::{all_of, clean};
 use forge_proto::{GrantScope, PlanAsk, PlanCard, PlanThen, ProjectChangeAsk};
-use std::fmt::Write as _;
 
 /// What `ask` is, with who proposes it: `lead proposes the project
 /// csv-export`.
@@ -41,8 +41,12 @@ pub(super) fn change_words(ask: &ProjectChangeAsk) -> String {
 /// The warning over a plan whose bot had read something from outside, if it
 /// had: it stands wherever the plan is read.
 pub fn plan_warning(ask: &PlanAsk) -> Option<String> {
-    let says = "had read something from outside: nothing starts, and its cards go to Backlog, \
-                marked.";
+    let says = if ask.sets_off.is_empty() {
+        "had read something from outside: nothing starts, and its cards go to Backlog, marked."
+    } else {
+        "had read something from outside: its cards go to Backlog, marked, and what a routine \
+         starts on one counts as having read it too."
+    };
     ask.tainted.then(|| format!("{} {says}", clean(&ask.by)))
 }
 
@@ -63,19 +67,21 @@ pub fn then_word(then: PlanThen) -> &'static str {
 
 /// Forge's words before a plan's card's title: `3 developer after 1 and 2 · `.
 ///
-/// They're its number in the plan, its bot and what it comes after. A bot's id holds no `·`, so nothing a title says passes for one of them.
+/// They're its number in the plan, its bot and what it comes after. A bot's
+/// id holds no `·`, so nothing a title says passes for one of them.
 pub fn before_title(number: usize, card: &PlanCard) -> String {
     let after: Vec<String> = card.after.iter().map(ToString::to_string).collect();
     let after = if after.is_empty() {
         String::new()
     } else {
-        format!(" after {}", listed(&after))
+        format!(" after {}", all_of(&after))
     };
     format!("{number} {}{after} · ", clean(&card.bot))
 }
 
-/// What a yes to `ask` starts, every bot and card of it: `starts developer
-/// on cards 1 and 2, qa on card 4`.
+/// What a yes to `ask` starts, every bot and card of it, and every routine
+/// it sets off: ``starts developer on cards 1 and 2, triage by the routine
+/// `sort-new` on card 4``.
 pub fn starts_words(ask: &PlanAsk) -> String {
     // Who works, with the numbers of its cards, in the plan's order.
     let mut each: Vec<(String, Vec<String>)> = Vec::new();
@@ -96,24 +102,29 @@ pub fn starts_words(ask: &PlanAsk) -> String {
             None => each.push((who, vec![number])),
         }
     }
-    if each.is_empty() {
+    let bots = each
+        .iter()
+        .map(|(who, numbers)| format!("{who} {}", on_cards(numbers)));
+    let routines = ask.sets_off.iter().map(|set| {
+        let numbers: Vec<String> = set.cards.iter().map(ToString::to_string).collect();
+        let on = if numbers.len() > 1 && numbers.len() == ask.cards.len() {
+            "on every card".to_string()
+        } else {
+            on_cards(&numbers)
+        };
+        format!("{} {on}", by_routine(&set.starts, &set.routine))
+    });
+    let all: Vec<String> = bots.chain(routines).collect();
+    if all.is_empty() {
         return "starts nothing".into();
     }
-    let mut said = String::from("starts ");
-    for (i, (who, numbers)) in each.iter().enumerate() {
-        let before = if i == 0 { "" } else { ", " };
-        let cards = if numbers.len() == 1 { "card" } else { "cards" };
-        let _ = write!(said, "{before}{who} on {cards} {}", listed(numbers));
-    }
-    said
+    format!("starts {}", all.join(", "))
 }
 
-/// `items` as a sentence lists them: `a`, `a and b`, `a, b and c`.
-fn listed(items: &[String]) -> String {
-    match items {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => items.concat(),
-    }
+/// `on card 1`, or `on cards 1 and 4`.
+fn on_cards(numbers: &[String]) -> String {
+    let cards = if numbers.len() == 1 { "card" } else { "cards" };
+    format!("on {cards} {}", all_of(numbers))
 }
 
 fn once(label: String) -> Answer {
@@ -141,6 +152,7 @@ pub(super) fn change_answers(ask: &ProjectChangeAsk) -> Vec<Answer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_proto::PlanSetsOff;
 
     fn card(bot: &str, then: PlanThen, after: &[u64], work: &str) -> PlanCard {
         PlanCard {
@@ -162,6 +174,7 @@ mod tests {
             folder: None,
             path: None,
             cards,
+            sets_off: Vec::new(),
             tainted: false,
             stale: None,
         }
@@ -199,6 +212,46 @@ mod tests {
         assert_eq!(labels(&asked), ["y make it · starts nothing", no]);
         asked.stale = Some("there's a project called `csv-export` already".into());
         assert_eq!(labels(&asked), [no]);
+    }
+
+    /// A routine starts a bot too, also where none of the cards starts its
+    /// own: `starts nothing` stands only where nothing does.
+    #[test]
+    fn a_yes_names_every_routine_it_sets_off() {
+        let mut asked = plan(vec![
+            card("developer", PlanThen::Starts, &[], "a run of developer"),
+            card("qa", PlanThen::Backlog, &[], ""),
+            card("qa", PlanThen::Backlog, &[], ""),
+        ]);
+        let set = |starts: &str, cards: &[u64]| PlanSetsOff {
+            routine: "sort-new".into(),
+            starts: starts.into(),
+            cards: cards.to_vec(),
+        };
+        asked.sets_off = vec![set("triage", &[2, 3])];
+        assert_eq!(
+            starts_words(&asked),
+            "starts developer on card 1, triage by the routine `sort-new` on cards 2 and 3"
+        );
+        asked.tainted = true;
+        asked.cards[0].then = PlanThen::Backlog;
+        asked.sets_off = vec![set("the workflow `sort`", &[1, 2, 3])];
+        assert_eq!(
+            starts_words(&asked),
+            "starts the workflow `sort` by the routine `sort-new` on every card"
+        );
+        let warning = plan_warning(&asked).expect("it's tainted");
+        assert!(!warning.contains("nothing starts"), "{warning}");
+        assert!(
+            warning.ends_with(
+                "marked, and what a routine starts on one counts as having read it too."
+            ),
+            "{warning}"
+        );
+        asked.sets_off.clear();
+        assert_eq!(starts_words(&asked), "starts nothing");
+        let warning = plan_warning(&asked).expect("it's tainted");
+        assert!(warning.contains("nothing starts"), "{warning}");
     }
 
     #[test]

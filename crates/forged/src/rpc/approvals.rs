@@ -789,7 +789,7 @@ mod tests {
 
     /// A plan with a card, hiding something in every text it has.
     fn hiding_plan() -> PlanAsk {
-        use forge_core::approval::plan::{Pace, PlanCard, Then};
+        use forge_core::approval::plan::{Pace, PlanCard, PlanFolder, PlanSetsOff, Then};
         let text = || HIDING.to_string();
         let slug = |name: &str| forge_core::Slug::new(name).expect("a name");
         PlanAsk {
@@ -797,7 +797,10 @@ mod tests {
             project: slug("shop"),
             instructions: text(),
             bots: vec![slug("qa")],
-            folder: None,
+            folder: Some(PlanFolder {
+                name: slug("app"),
+                path: text().into(),
+            }),
             cards: vec![PlanCard {
                 title: text(),
                 text: text(),
@@ -805,6 +808,11 @@ mod tests {
                 after: Vec::new(),
                 then: Then::Starts,
                 work: text(),
+            }],
+            sets_off: vec![PlanSetsOff {
+                routine: slug("draft"),
+                starts: text(),
+                cards: vec![1],
             }],
             pace: Pace::SideBySide,
             tainted: false,

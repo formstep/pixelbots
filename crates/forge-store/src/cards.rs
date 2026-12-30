@@ -12,7 +12,8 @@
 //! [`move_as_you`]), or by your yes to its plan ([`create_planned`]).
 //!
 //! Making a card is in `making`, changing its fields in `edits`; a move is
-//! here, and one to another project in `elsewhere`. Who makes a change, and a bot's in its run, is in `bots`.
+//! here, and one to another project in `elsewhere`. Who makes a change, and
+//! a bot's in its run, is in `bots`.
 //!
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the

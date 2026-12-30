@@ -65,8 +65,8 @@ fn warnings(outside: Option<String>, stale: Option<&str>) -> Vec<String> {
 mod tests {
     use super::super::show;
     use forge_proto::{
-        ApprovalInfo, ApprovalStatus, Ask, DiffKind, DiffLine, PlanAsk, PlanCard, PlanThen,
-        ProjectChangeAsk, Was,
+        ApprovalInfo, ApprovalStatus, Ask, DiffKind, DiffLine, PlanAsk, PlanCard, PlanSetsOff,
+        PlanThen, ProjectChangeAsk, Was,
     };
 
     fn asked(ask: Ask) -> ApprovalInfo {
@@ -111,6 +111,7 @@ mod tests {
                     work: "a run of qa".into(),
                 },
             ],
+            sets_off: Vec::new(),
             tainted: false,
             stale: None,
         };
@@ -129,6 +130,19 @@ mod tests {
                  deny (not this · nothing is made)",
             ]
         );
+        plan.sets_off = vec![PlanSetsOff {
+            routine: "sort-new".into(),
+            starts: "triage".into(),
+            cards: vec![2],
+        }];
+        assert_eq!(
+            shown(&plan).last().map(String::as_str),
+            Some(
+                "  answers: once (make it · starts developer on card 1, triage by the routine \
+                 `sort-new` on card 2) · deny (not this · nothing is made)"
+            )
+        );
+        plan.sets_off.clear();
         plan.tainted = true;
         plan.stale = Some("there's no bot called `qa`".into());
         let said = shown(&plan);

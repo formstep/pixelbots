@@ -13,7 +13,7 @@ use super::board::requester;
 use super::proposals::Proposer;
 use crate::host::post_approval_notice;
 use forge_core::Slug;
-use forge_core::approval::plan::{Goes, MAX_CARD_TEXT, Pace, PlanCard, Then};
+use forge_core::approval::plan::{Goes, MAX_CARD_TEXT, Pace, Placed, Proposed, ProposedCard, Then};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, Notice, PlanAsk, ProjectChangeAsk, Was,
 };
@@ -152,8 +152,9 @@ fn not_proposed(why: impl std::fmt::Display) -> String {
 
 /// The plan `a` asks for, its words checked: each is shown to you whole, so
 /// none may hide anything or hold a secret. What comes of its cards is for
-/// [`crate::plans::work_out`]. The error is what the model is told.
-pub fn plan(a: &PlanArgs, by: &str, secrets: &Redactor) -> Result<PlanAsk, String> {
+/// [`crate::plans::work_out`]. `tainted` says whether its run had read
+/// something from outside. The error is what the model is told.
+pub fn plan(a: &PlanArgs, by: &str, tainted: bool, secrets: &Redactor) -> Result<Proposed, String> {
     let cards = a.cards.iter().enumerate();
     let cards = cards.map(|(at, card)| planned(at + 1, card, secrets));
     let folder = a.folder.as_deref().map(|name| {
@@ -163,19 +164,18 @@ pub fn plan(a: &PlanArgs, by: &str, secrets: &Redactor) -> Result<PlanAsk, Strin
             not_proposed(format!("no folder `{name}` is linked on this Mac"))
         })
     });
-    Ok(PlanAsk {
+    Ok(Proposed {
         by: by.to_string(),
         project: forge_core::project::name(a.name.trim(), None).map_err(not_proposed)?,
         instructions: instructions(&a.instructions, secrets)?,
         bots: bots(&a.bots, secrets)?,
         folder: folder.transpose()?,
         cards: cards.collect::<Result<_, _>>()?,
-        pace: Pace::OneByOne,
-        tainted: true,
+        tainted,
     })
 }
 
-fn planned(number: usize, a: &CardArgs, secrets: &Redactor) -> Result<PlanCard, String> {
+fn planned(number: usize, a: &CardArgs, secrets: &Redactor) -> Result<ProposedCard, String> {
     let refused = |why: String| not_proposed(format!("card {number}: {why}"));
     let title = board::title(&a.title).map_err(|why| refused(why.to_string()))?;
     let text = a.text.trim();
@@ -189,25 +189,24 @@ fn planned(number: usize, a: &CardArgs, secrets: &Redactor) -> Result<PlanCard, 
         return Err(refused("it holds what looks like a secret".into()));
     }
     let bot = bot(&a.bot, secrets)?;
-    Ok(PlanCard {
+    Ok(ProposedCard {
         title,
         text: text.to_string(),
         bot,
-        after: a.after.clone(),
-        then: match a.column {
-            Goes::Ready => Then::Waits,
-            Goes::Backlog => Then::Backlog,
+        placed: Placed {
+            goes: a.column,
+            after: a.after.clone(),
         },
-        work: String::new(),
     })
 }
 
 /// The change to one of `projects` that `a` asks for, if it changes
-/// anything. The error is what the model is told.
+/// anything; `tainted` as in [`plan`]. The error is what the model is told.
 pub fn change(
     a: &ChangeArgs,
     projects: &Projects,
     by: &str,
+    tainted: bool,
     secrets: &Redactor,
 ) -> Result<ProjectChangeAsk, String> {
     let Some(project) = projects.get(a.project.trim()) else {
@@ -232,7 +231,7 @@ pub fn change(
             was: project.bots.clone(),
             now,
         }),
-        tainted: true,
+        tainted,
     };
     if change.instructions.is_none() && change.bots.is_none() {
         return Err(not_proposed("that changes nothing of the project"));
@@ -364,10 +363,20 @@ fn what_yes_does(ask: &PlanAsk) -> String {
     if ask.cards.is_empty() {
         return "It has no cards, so a yes starts nothing.".into();
     }
+    let routines = ask.sets_off.iter().map(|set| {
+        let numbers: Vec<String> = set.cards.iter().map(ToString::to_string).collect();
+        let (routine, starts) = (&set.routine, &set.starts);
+        format!(
+            " The person's routine `{routine}` starts {starts} on: {}.",
+            listed(&numbers)
+        )
+    });
+    let routines: String = routines.collect();
     if ask.tainted {
-        return "This run read something from outside, so a yes starts nothing: the cards go to \
-                Backlog, marked."
-            .into();
+        return format!(
+            "This run read something from outside, so a yes starts none of the cards' bots: the \
+             cards go to Backlog, marked.{routines}"
+        );
     }
     let cards = |then: Then| {
         let numbered = ask.cards.iter().enumerate();
@@ -376,7 +385,7 @@ fn what_yes_does(ask: &PlanAsk) -> String {
         listed(&numbers)
     };
     let mut said = vec![match cards(Then::Starts) {
-        starts if starts.is_empty() => "A yes starts nothing yet".to_string(),
+        starts if starts.is_empty() => "A yes starts none of the cards' bots yet".to_string(),
         starts => format!("A yes starts at once: {starts}"),
     }];
     for (then, words) in [
@@ -398,7 +407,7 @@ fn what_yes_does(ask: &PlanAsk) -> String {
              before it is done."
         }
     };
-    format!("{}. {how}", said.join("; "))
+    format!("{}. {how}{routines}", said.join("; "))
 }
 
 /// Put a plan or a change in Waiting, in the caller's transaction, with a

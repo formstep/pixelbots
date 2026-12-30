@@ -5,9 +5,9 @@
 //! showed has changed; a change to a project waits for you the same way.
 
 use crate::harness::{
-    Daemon, MAIN, all_results, approval, approvals, asked_by_runs, assert_refused, bot_toml, call,
-    event, eventually, history, last_results, next_ask_id, next_ask_of, post, project_of, projects,
-    qa_bot, resolve, runs, tool_results,
+    Daemon, MAC, MAIN, all_results, approval, approvals, asked_by_runs, assert_refused, bot_toml,
+    call, event, eventually, history, last_results, next_ask_id, next_ask_of, post, project_of,
+    projects, qa_bot, resolve, run_detail, runs, tool_results,
 };
 use crate::move_cards::{card, yours};
 use crate::routines::{REVIEW, project};
@@ -29,6 +29,10 @@ const NO_RULE: &str = "No rule lets this bot propose or change projects.";
 const NOT_ASKED: &str = "Only a run the person started with their own message proposes or changes a \
                          project.";
 const ONLY_ANSWERS: &str = "Not run: you're answering another bot's question here";
+
+/// A routine on every card that's made in Backlog.
+const TRIAGE: &str = "[trigger]\non = \"card\"\nevents = [\"created\"]\ncolumn = \"backlog\"\n\n\
+                      [action]\nbot = \"qa\"\ninstruction = \"Look at it.\"\n";
 
 /// The factory with qa, whose lead may propose projects.
 fn lead(f: &Path) {
@@ -418,6 +422,71 @@ async fn a_plan_after_reading_from_outside_starts_nothing() {
     assert_eq!(runs(&client).await.len(), 1, "nothing starts");
 }
 
+/// The factory with qa, whose lead may propose projects, and the routines
+/// `triage` and `watch`.
+fn with_routines(f: &Path) {
+    lead(f);
+    let watch = TRIAGE
+        .replace("created", "moved")
+        .replace("backlog", "in_progress");
+    crate::routines::with(MAC, &[("triage", TRIAGE), ("watch", &watch)])(f);
+}
+
+fn sets_off(plan: &PlanAsk) -> Vec<(&str, &str, &[u64])> {
+    let each = plan.sets_off.iter();
+    each.map(|set| (&*set.routine, &*set.starts, &*set.cards))
+        .collect()
+}
+
+/// A routine of yours starts on a card a plan makes, as on any: the ask says
+/// which, on a card that comes into Backlog and on one Forge starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_says_which_routines_its_yes_sets_off() {
+    let turns = [propose(&four()), done(), done(), done(), done(), done()];
+    let (d, _dir) = in_a_repository(turns, with_routines).await;
+    crate::routines::looked(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    let (id, asked) = proposed(&client, &mut notes, "orders as CSV").await;
+    let both: [(&str, &str, &[u64]); 2] = [("watch", "qa", &[1, 3]), ("triage", "qa", &[4])];
+    assert_eq!(sets_off(&asked), both);
+    let told = all_results(&d).join("\n");
+    assert!(told.contains("routine `triage` starts qa on: 4"), "{told}");
+    yes(&client, id).await.expect("it's made");
+    let fired = eventually("each routine started on what was said", async || {
+        let mut runs = runs(&client).await;
+        runs.retain(|run| run.routine.is_some());
+        (runs.len() == 3).then_some(runs)
+    })
+    .await;
+    let mut fired: Vec<&str> = fired.iter().filter_map(|r| r.routine.as_deref()).collect();
+    fired.sort_unstable();
+    assert_eq!(fired, ["triage", "watch", "watch"]);
+}
+
+/// After reading from outside no card's bot starts, but a routine does, and
+/// its run counts as having read it too: the ask can't say nothing starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_after_reading_from_outside_says_which_routines_it_sets_off() {
+    let turns = [propose(&four()), done(), done(), done(), done(), done()];
+    let (d, _dir) = in_a_repository(turns, with_routines).await;
+    crate::routines::looked(&d).await;
+    let (client, mut notes) = d.watcher().await;
+    crate::tainted::shared_output(&client, "make a project and start it").await;
+    let (id, asked) = proposed(&client, &mut notes, "orders as CSV").await;
+    assert!(asked.tainted);
+    let triage: [(&str, &str, &[u64]); 1] = [("triage", "qa", &[1, 2, 3, 4])];
+    assert_eq!(sets_off(&asked), triage);
+    let told = forge::asks::answers(&Ask::Plan(Box::new(asked)));
+    assert_eq!(
+        told[0].label,
+        "make it · starts qa by the routine `triage` on every card"
+    );
+    yes(&client, id).await.expect("it's made");
+    let run = crate::routines::started(&client, &mut notes, "triage").await;
+    let read = run_detail(&client, run.number).await;
+    assert!(read.run.tainted, "{read:?}");
+}
+
 /// What it says may read like Forge's own words: they're only its bot's,
 /// and what a yes starts is Forge's.
 #[tokio::test(flavor = "multi_thread")]
@@ -444,10 +513,17 @@ async fn a_plan_cant_say_itself_what_a_yes_starts() {
 /// the ask says why and stays, so that you can say no.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plan_that_isnt_as_it_was_shown_makes_nothing() {
-    for change in ["name", "bot", "folder", "work", "copies"] {
-        let (d, _dir) = in_a_repository([propose(&four()), done()], lead).await;
+    for change in [
+        "name", "bot", "folder", "relinked", "work", "copies", "routine",
+    ] {
+        let other = project();
+        let (d, _dir) = in_a_repository([propose(&four()), done()], |f| {
+            lead(f);
+            crate::routines::name_host(f, MAC);
+        })
+        .await;
         let (client, mut notes) = d.watcher().await;
-        let (id, _) = proposed(&client, &mut notes, "orders as CSV").await;
+        let (id, asked) = proposed(&client, &mut notes, "orders as CSV").await;
         let says = match change {
             "name" => {
                 project_of(&client, "csv-export", &[]).await;
@@ -464,6 +540,19 @@ async fn a_plan_that_isnt_as_it_was_shown_makes_nothing() {
                 let app = json!({ "name": "app" });
                 let _: Value = call(&client, method::FOLDER_UNLINK, app).await;
                 "no folder `app` is linked"
+            }
+            "relinked" => {
+                let elsewhere = json!({ "folder": { "name": "app", "path": other.path() } });
+                let _: Value = call(&client, method::FOLDER_LINK, elsewhere).await;
+                "the folder `app` is somewhere else now: "
+            }
+            "routine" => {
+                let text = format!("[routine]\nname = \"triage\"\n\n{TRIAGE}");
+                forge_testkit::write(d.factory_path(), "routines/triage.toml", &text);
+                crate::harness::reload(&client).await;
+                let trust = next_ask_id(&mut notes, ApprovalKind::Trust).await;
+                yes(&client, trust).await.expect("trusted");
+                "the routine `triage` would start qa on card 4 now"
             }
             "work" => {
                 let feature = "input = \"card\"\nworkspace = \"branch\"\n\n[[step]]\n\
@@ -482,8 +571,10 @@ async fn a_plan_that_isnt_as_it_was_shown_makes_nothing() {
             }
         };
         let had = names(&projects(&client).await).len();
-        let stale = the_plan(&client, id).await.stale;
-        assert!(stale.is_some_and(|why| why.contains(says)), "{change}");
+        let now = the_plan(&client, id).await;
+        assert_eq!(now.path, asked.path, "{change}: as it was shown");
+        let stale = now.stale.expect(change);
+        assert!(stale.contains(says), "{change}: {stale}");
         let refused = yes(&client, id).await.expect_err(change);
         assert_refused(&refused, code::CONFLICT, says);
         assert!(refused.message.contains("nothing was made"), "{refused:?}");

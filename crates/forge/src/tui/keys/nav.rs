@@ -381,8 +381,8 @@ impl App {
     /// screen or of a project's file; what a project is about; on the factory
     /// page a page of what's picked, or of the selected run's steps; on
     /// Waiting a page of the open item; a page of the plan that has the keys
-    /// (`plan`); else what was said on the open card or in the chat. None where the places
-    /// stand in the page's stead.
+    /// (`plan`); else what was said on the open card or in the chat. None
+    /// where the places stand in the page's stead.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if !self.page_on_screen() {
             return Vec::new();

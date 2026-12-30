@@ -76,18 +76,13 @@ impl Agent {
         let refused = |why: String| format!("Nothing was proposed: {why}.");
         match call {
             ProjectsCall::Propose(args) => {
-                let plan = forge_core::approval::PlanAsk {
-                    tainted,
-                    ..projects::plan(args, by, &secrets)?
-                };
-                let now = plans::work_out(&self.daemon, &self.host, &plan).await;
+                let proposed = projects::plan(args, by, tainted, &secrets)?;
+                let now = plans::work_out(&self.daemon, &self.host, proposed).await;
                 Ok(Asking::Plan(now.map_err(refused)?.plan))
             }
             ProjectsCall::Change(args) => {
-                let change = forge_core::approval::ProjectChangeAsk {
-                    tainted,
-                    ..projects::change(args, &self.host.projects(), by, &secrets)?
-                };
+                let all = self.host.projects();
+                let change = projects::change(args, &all, by, tainted, &secrets)?;
                 match plans::change_refused(&self.host, &change) {
                     Some(why) => Err(refused(why)),
                     None => Ok(Asking::Change(change)),

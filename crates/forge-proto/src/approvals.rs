@@ -11,7 +11,7 @@ pub use done::{
     BranchFile, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid,
     LineCount, StaysAsk,
 };
-pub use plan::{PlanAsk, PlanCard, PlanThen, ProjectChangeAsk};
+pub use plan::{PlanAsk, PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk};
 pub use question::{Answered, QuestionAnswerParams, QuestionAsk, Said};
 
 use crate::methods::default_limit;

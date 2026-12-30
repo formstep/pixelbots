@@ -162,6 +162,7 @@ mod tests {
                 folder: None,
                 cards: Vec::new(),
                 pace: Pace::SideBySide,
+                sets_off: Vec::new(),
                 tainted,
             })),
             status,

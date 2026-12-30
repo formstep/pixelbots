@@ -8,15 +8,16 @@ two features of one app at the same time.
 
 **Tell the lead what you want.** Type `/new-project customers want their orders as CSV`, or just
 write it in the factory's chat. `+ new project`, the last row under your projects at the left, takes
-you there with the command in the prompt; it sends nothing until you do. The lead may ask you a question or two, then proposes the project:
-what its bots are told, its bots, its folder and its first cards. The ask is in Waiting and shows
-all of it, and what your yes starts at once, what waits for another card and what goes to Backlog.
-A long one is read with `pgup` and `pgdn`, and `y` works once you've seen its end. `y` makes the
-project with all its cards and opens its board; `n` makes nothing.
+you there with the command in the prompt; it sends nothing until you do. The lead may ask you a
+question or two, then proposes the project: what its bots are told, its bots, its folder and its
+first cards. The ask is in Waiting and shows all of it, and what your yes starts at once, what waits
+for another card and what goes to Backlog. If one of your routines starts on the new cards, `y`
+names it. A long one is read with `pgup` and `pgdn`, and `y` works once you've seen its end. `y`
+makes the project with all its cards and opens its board; `n` makes nothing.
 
-If the lead had read something from outside, the ask says so at its top, and nothing starts: the
-cards go to Backlog. If something changed while the ask waited, such as a bot that's gone, `y` makes
-nothing and says why.
+If the lead had read something from outside, the ask says so at its top, and no card starts its bot:
+the cards go to Backlog. If something changed while the ask waited, such as a bot that's gone or a
+folder that's linked somewhere else, `y` makes nothing and says why.
 
 The lead can also propose another set of bots for a project that's there, or other instructions. You
 see both as they were and as they'd be.

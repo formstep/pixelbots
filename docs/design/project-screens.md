@@ -1002,6 +1002,22 @@ answers, whatever you've scrolled to:
 
 At its end `y` says `make it · starts nothing`.
 
+**When the plan sets off a routine,** `y` names it after the cards' bots, whole, with the cards it starts on:
+
+```
+         y  make it · starts developer on card 1, triage by the routine
+            `sort-new` on cards 5 and 6
+         n  not this · nothing is made
+```
+
+If that's every card of several, it says `on every card`. After reading from outside the warning says what that
+means, and `y` still names it:
+
+```
+       ! lead had read something from outside: its cards go to Backlog,
+       marked, and what a routine starts on one counts as having read it too.
+```
+
 ### The rules
 
 - **Everything the lead wrote is in the box,** beside Forge's muted names in their column of 9 cells: what it's
@@ -1010,15 +1026,15 @@ At its end `y` says `make it · starts nothing`.
   A bot's id can't hold a `·`, so what a title says can't pass for one of them. The title is bold. Its text
   is set in by 2 under it.
 - **Its name says what comes of it:** `starts` (at once, by your `y`), `waits` (starts by itself after another),
-  `backlog` (an idea: it starts nothing). It's said on every card, so it's in view wherever you've scrolled.
+  `backlog` (an idea: your `y` doesn't start its bot). It's said on every card, so it's in view wherever you've scrolled.
 - **The numbers are the plan's,** 1 to 20. The board's own come with your `y`.
 - **The title, the warning and the answers stay.** The rest is read with `pgup/pgdn` or the wheel.
   `y` is taken once the last line was in view, and says so until then. `n` is always taken. In a room where
   all fits, there's nothing to read first.
-- **`y`** names every bot it starts and on which card.
+- **`y`** names every bot it starts and on which card, and every routine it sets off.
 - **After `y`** the new project's board opens, where its first card is at work, unless you've pressed another
   key or clicked meanwhile. After `n` nothing is made, and you tell the lead what to change where it asked.
-- **A plan Forge can't make any more** (its name is taken, a bot has left) says why in `bad` over the answers,
+- **A plan Forge can't make any more** (its name is taken, a bot has left, its folder is somewhere else) says why in `bad` over the answers,
   and has only `n`.
 - **In a project's chat,** where it was asked there, it's the same card with the same reading. The factory's
   chat shows no asks, so there it's in Waiting.

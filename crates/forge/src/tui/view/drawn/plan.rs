@@ -15,7 +15,7 @@ use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
 use crate::tui::view::{self, tests::buffer};
 use forge_proto::{
-    Actor, CardColumn, CardInfo, LEAD_CHAT, PlanAsk, PlanThen, ProjectInfo, RunStatus,
+    Actor, CardColumn, CardInfo, LEAD_CHAT, PlanAsk, PlanSetsOff, PlanThen, ProjectInfo, RunStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -42,9 +42,25 @@ fn from_outside() -> PlanAsk {
     plan
 }
 
-fn cant_be_made() -> PlanAsk {
+/// `plan`, which sets off the routine `sort-new` on the cards it makes in
+/// Backlog.
+fn sets_off(plan: PlanAsk) -> PlanAsk {
+    let cards = (1..).zip(&plan.cards);
+    let ideas = cards.filter(|(_, card)| card.then == PlanThen::Backlog);
+    let sort_new = PlanSetsOff {
+        routine: "sort-new".into(),
+        starts: "triage".into(),
+        cards: ideas.map(|(number, _)| number).collect(),
+    };
     PlanAsk {
-        stale: Some("there's a project called `csv-export` already".into()),
+        sets_off: vec![sort_new],
+        ..plan
+    }
+}
+
+fn cant_be_made(why: &str) -> PlanAsk {
+    PlanAsk {
+        stale: Some(why.into()),
         ..plan()
     }
 }
@@ -210,11 +226,46 @@ const STATES: &[State] = &[
        … 8 lines above · pgup: the project, 1 card",
     ),
     (
+        "It sets off a routine, at its end",
+        |size| read_to_the_end(waiting(sets_off(plan()), size)),
+        "\
+         y  make it · starts developer on card 1, triage by the routine
+            `sort-new` on cards 5 and 6
+         n  not this · nothing is made",
+    ),
+    (
+        "After reading from outside, it sets off a routine",
+        |size| waiting(sets_off(from_outside()), size),
+        "\
+       ! lead had read something from outside: its cards go to Backlog,
+       marked, and what a routine starts on one counts as having read it too.",
+    ),
+    (
+        "After reading from outside, it sets off a routine, at its end",
+        |size| read_to_the_end(waiting(sets_off(from_outside()), size)),
+        "\
+         y  make it · starts triage by the routine `sort-new` on every card
+         n  not this · nothing is made",
+    ),
+    (
         "It can't be made any more",
-        |size| waiting(cant_be_made(), size),
+        |size| {
+            let why = "there's a project called `csv-export` already";
+            waiting(cant_be_made(why), size)
+        },
         "\
        … 6 more lines · pgdn: 2 cards
        ! there's a project called `csv-export` already
+         n  not this · nothing is made",
+    ),
+    (
+        "Its folder is somewhere else now",
+        |size| {
+            let why = "the folder `shop` is somewhere else now: ~/git/other";
+            waiting(cant_be_made(why), size)
+        },
+        "\
+       ! the folder `shop` is somewhere else now: ~/git/other
          n  not this · nothing is made",
     ),
     (

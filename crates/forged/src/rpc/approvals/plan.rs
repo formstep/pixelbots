@@ -14,11 +14,11 @@ use crate::plans::{self, WorkedOut};
 use forge_core::Slug;
 use forge_core::approval::plan::Then;
 use forge_core::approval::{PlanAsk, ProjectChangeAsk, Resolution, YesNo};
-use forge_core::board::{Column, Priority, Who};
+use forge_core::board::{Priority, Who};
 use forge_core::diff::Change;
 use forge_core::redact::Redactor;
 use forge_core::text::Lines;
-use forge_proto::{ApprovalInfo, PlanCard, PlanThen};
+use forge_proto::{ApprovalInfo, PlanCard, PlanSetsOff, PlanThen};
 use forge_store::approvals::{self, Approval};
 use forge_store::cards::{self, NewCard};
 use forge_store::projects;
@@ -41,12 +41,16 @@ pub(super) async fn answer(
     // Nothing of a project or a folder changes from here to the write.
     let _one_at_a_time = host.places.lock().await;
     still_open(host, approval.id).await?;
-    let now = plans::work_out(daemon, host, ask).await;
-    let WorkedOut { plan, starter } = now.map_err(|why| not_made(&why))?;
+    let now = plans::work_out(daemon, host, ask.proposed()).await;
+    let WorkedOut {
+        plan,
+        project,
+        starter,
+    } = now.map_err(|why| not_made(&why))?;
     if let Some(why) = plans::changed(ask, &plan) {
         return Err(not_made(&why));
     }
-    let begins = ask.folder.as_ref();
+    let begins = project.folder.as_ref();
     let begins = begins.and_then(|folder| folders::begins(host, folder, None));
     let (id, plan) = (approval.id, ask.clone());
     let made = host.write_projects(daemon.now_ms(), move |tx| {
@@ -54,7 +58,7 @@ pub(super) async fn answer(
         if let Some(begins) = &begins {
             begins.forget(tx)?;
         }
-        projects::make(tx, &plans::project_of(&plan))?;
+        projects::make(tx, &project)?;
         let mut runs = Vec::new();
         for card in make_cards(tx, &plan, &answered)? {
             runs.extend(starter.after(tx, None, &card)?);
@@ -85,10 +89,7 @@ fn make_cards(
         let assignee = Who::Bot(card.bot.clone());
         let new = NewCard {
             project: plan.project.as_str(),
-            column: match card.then {
-                Then::Starts | Then::Waits => Column::Ready,
-                Then::Backlog => Column::Backlog,
-            },
+            column: card.then.column(),
             column_id: None,
             title: &card.title,
             description: &card.text,
@@ -179,13 +180,16 @@ fn names(bots: &[Slug], secrets: &Redactor) -> Vec<String> {
 /// [`describe`]'s.
 pub(super) fn shown(ask: &PlanAsk, secrets: &Redactor) -> forge_proto::PlanAsk {
     let named = |name: &str| name_shown(name, secrets);
+    let numbers = |cards: &[usize]| -> Vec<u64> {
+        let each = cards.iter();
+        each.map(|n| u64::try_from(*n).unwrap_or(u64::MAX))
+            .collect()
+    };
     let cards = ask.cards.iter().map(|card| PlanCard {
         title: as_shown(&card.title, Lines::One, secrets),
         text: as_shown(&card.text, Lines::Many, secrets),
         bot: named(card.bot.as_str()),
-        after: (card.after.iter())
-            .map(|n| u64::try_from(*n).unwrap_or(u64::MAX))
-            .collect(),
+        after: numbers(&card.after),
         then: match card.then {
             Then::Starts => PlanThen::Starts,
             Then::Waits => PlanThen::Waits,
@@ -193,14 +197,21 @@ pub(super) fn shown(ask: &PlanAsk, secrets: &Redactor) -> forge_proto::PlanAsk {
         },
         work: as_shown(&card.work, Lines::One, secrets),
     });
+    let sets_off = ask.sets_off.iter().map(|set| PlanSetsOff {
+        routine: named(set.routine.as_str()),
+        starts: as_shown(&set.starts, Lines::One, secrets),
+        cards: numbers(&set.cards),
+    });
+    let folder = ask.folder.as_ref();
     forge_proto::PlanAsk {
         by: named(&ask.by),
         project: named(ask.project.as_str()),
         instructions: as_shown(&ask.instructions, Lines::Many, secrets),
         bots: names(&ask.bots, secrets),
-        folder: ask.folder.as_ref().map(|folder| named(folder.as_str())),
-        path: None,
+        folder: folder.map(|folder| named(folder.name.as_str())),
+        path: folder.map(|folder| named(&folder.path.display().to_string())),
         cards: cards.collect(),
+        sets_off: sets_off.collect(),
         tainted: ask.tainted,
         stale: None,
     }
@@ -227,8 +238,8 @@ pub(super) fn change_shown(
     }
 }
 
-/// Say of an ask that waits where its folder is, and why it can't be made
-/// any more as it's shown, if it can't.
+/// Say of an ask that waits why it can't be made any more as it's shown, if
+/// it can't.
 pub(super) async fn describe(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -237,20 +248,16 @@ pub(super) async fn describe(
     ask: Waiting<'_>,
 ) {
     let why = match ask {
-        Waiting::Plan(ask) => match plans::work_out(daemon, host, ask).await {
+        Waiting::Plan(ask) => match plans::work_out(daemon, host, ask.proposed()).await {
             Ok(now) => plans::changed(ask, &now.plan),
             Err(why) => Some(why),
         },
         Waiting::Change(ask) => plans::change_refused(host, ask),
     };
     let why = why.map(|why| as_shown(&why, Lines::One, secrets));
-    match (&mut shown.ask, ask) {
-        (forge_proto::Ask::Plan(plan), Waiting::Plan(ask)) => {
-            let folder = ask.folder.as_ref().and_then(|name| host.local.folder(name));
-            plan.path = folder.map(|f| name_shown(&f.path.display().to_string(), secrets));
-            plan.stale = why;
-        }
-        (forge_proto::Ask::ProjectChange(change), Waiting::Change(_)) => change.stale = why,
+    match &mut shown.ask {
+        forge_proto::Ask::Plan(plan) => plan.stale = why,
+        forge_proto::Ask::ProjectChange(change) => change.stale = why,
         _ => {}
     }
 }
