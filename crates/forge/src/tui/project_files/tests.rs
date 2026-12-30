@@ -194,9 +194,11 @@ fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were(
     press(&mut app, KeyCode::Esc);
     let on_the_views = (Screen::ProjectFiles, Focus::Navigating);
     assert_eq!((app.screen, app.focus()), on_the_views);
-    app.go_to_place(&SidebarPlace::Knowledge, Focus::Navigating);
+    app.go_to_place(&SidebarPlace::Factory, Focus::Navigating);
     let shop = SidebarPlace::Project("shop".into());
-    assert_eq!(of_files(app.go_to_place(&shop, Focus::Navigating)), []);
+    // A bot may have written some while the factory's chat was open.
+    let back = app.go_to_place(&shop, Focus::Navigating);
+    assert_eq!(of_files(back), [list_of("shop")]);
     press(&mut app, KeyCode::Enter);
     assert_eq!(lit(&app), Some(5), "where you were");
 }

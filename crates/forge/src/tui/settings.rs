@@ -394,6 +394,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::Screen;
     use crate::tui::keys::tests::{press, type_text, with_bots};
+    use crate::tui::settings::lines::tests::to_first_line;
 
     /// A display unlike the defaults in every way.
     fn changed() -> Display {
@@ -581,9 +582,7 @@ pub(crate) mod tests {
 
     /// Down to `setting`'s line.
     pub(crate) fn select(app: &mut App, setting: Setting) {
-        while app.settings_line() != Line::Mac(setting) {
-            press(app, KeyCode::Down);
-        }
+        crate::tui::settings::lines::tests::select(app, &Line::Mac(setting));
     }
 
     /// What `key` does on `line` of a fresh `fixture`: what it asks of
@@ -620,10 +619,11 @@ pub(crate) mod tests {
         assert_eq!(press(&mut app, KeyCode::Enter), [Effect::ReleaseMouse]);
         assert!(!app.display().mouse);
         assert_eq!(press(&mut app, KeyCode::Enter), [Effect::CaptureMouse]);
-        while app.settings_line() != Line::default() {
-            press(&mut app, KeyCode::Up);
-        }
-        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
+        to_first_line(&mut app);
+        for (key, focus) in [
+            (KeyCode::Up, Focus::Within),
+            (KeyCode::Esc, Focus::Navigating),
+        ] {
             press(&mut app, key);
             assert_eq!((app.screen, app.focus()), (Screen::Settings, focus));
             assert_eq!(app.settings_line(), Line::default(), "it stays there");
@@ -659,9 +659,7 @@ pub(crate) mod tests {
         let mut said = |line: Line| {
             crate::tui::settings::lines::tests::select(&mut app, &line);
             let said = hint_line(&app);
-            while app.settings_line() != Line::default() {
-                press(&mut app, KeyCode::Up);
-            }
+            to_first_line(&mut app);
             said
         };
         let rows = [

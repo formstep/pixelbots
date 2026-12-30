@@ -16,9 +16,8 @@
 
 mod not_kept;
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::keys::KeyMode;
-use crate::tui::places::Place;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -223,7 +222,7 @@ impl App {
     }
 
     fn go_to_secrets(&mut self, connecting: Option<String>) -> Vec<Effect> {
-        let effects = self.go_to_place(&Place::Settings, Focus::Within);
+        let effects = self.go_to_settings();
         // Going there ended what the page waited for before.
         self.secrets.connecting = connecting;
         self.settings.to_secrets = true;
@@ -414,7 +413,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Focus, Msg};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
     use forge_proto::SecretUse;
@@ -888,7 +887,7 @@ pub(crate) mod tests {
     #[test]
     fn leaving_before_the_list_came_ends_connect() {
         type Way = (&'static str, fn(&mut App));
-        let ways: [Way; 3] = [
+        let ways: [Way; 4] = [
             ("another page", |app| {
                 app.show(Screen::Knowledge, Focus::Within);
             }),
@@ -896,7 +895,12 @@ pub(crate) mod tests {
                 app.show(Screen::Knowledge, Focus::Within);
                 app.show(Screen::Settings, Focus::Within);
             }),
+            ("the factory's views", |app| {
+                press(app, KeyCode::Esc);
+                assert!(app.page_on_screen());
+            }),
             ("the places over the page", |app| {
+                press(app, KeyCode::Esc);
                 press(app, KeyCode::Esc);
                 assert!(!app.page_on_screen());
             }),

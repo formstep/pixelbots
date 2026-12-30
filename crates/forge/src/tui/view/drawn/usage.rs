@@ -132,9 +132,10 @@ fn a_blank_stands_between_the_columns_whatever_the_numbers_are() {
     }
 }
 
-/// 60×20, down to the footer. The sketch has a day no routine switched
-/// itself off on, so it counts one line fewer.
+/// 60×20, down to the footer. The page's first row names the factory since
+/// card #269, so what needed you is under the last row here.
 const SMALL: &str = "   \
+   factory
    Your limits · all your use counts, also outside Forge
 
    Claude                            used          resets
@@ -147,8 +148,7 @@ const SMALL: &str = "   \
    thu dec 24                        1.2M             60%
    today                             412k             21%
 
-   needed you   3 asks today, answered in 4 min on
-   … 3 more lines · pgdn
+   … 4 more lines · pgdn
 ────────────────────────────────────────────────────────────";
 
 /// 80×24.

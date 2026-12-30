@@ -60,6 +60,7 @@ fn text(app: &App, height: u16) -> Vec<String> {
 #[test]
 fn the_places_stand_in_the_cells_of_the_sketch() {
     let sketch = "    ◆  waiting             3
+       factory          acme
 
    projects
  ›  ◆  shop         asks you
@@ -73,12 +74,8 @@ fn the_places_stand_in_the_cells_of_the_sketch() {
    ▐▄▌ mobile
    ▞▀▚ qa
    ▚▀▞ reviewer
-   ▜█▛ designer
-
-       knowledge
-       factory          acme
-       settings";
-    assert_eq!(text(&sketched(), 19).join("\n"), sketch);
+   ▜█▛ designer";
+    assert_eq!(text(&sketched(), 16).join("\n"), sketch);
 }
 
 /// It's quiet until the keys are on it, and then it alone is lit, though the
@@ -92,9 +89,9 @@ fn new_project_is_muted_and_lit_as_a_place_is() {
         width: 120,
         height: 24,
     });
-    let quiet = drawn(&app, &t, 19);
+    let quiet = drawn(&app, &t, 16);
     for (x, says) in [(4, "+"), (7, "n")] {
-        let cell = &quiet[(x, 6)];
+        let cell = &quiet[(x, 7)];
         assert_eq!((cell.symbol(), Some(cell.fg)), (says, t.muted.fg));
         assert!(!cell.modifier.contains(Modifier::BOLD));
     }
@@ -111,14 +108,14 @@ fn new_project_is_muted_and_lit_as_a_place_is() {
     }
     assert_eq!(views_mark(&app), t.muted.fg);
     let marks = |app: &App| {
-        let rows = text(app, 19).into_iter();
+        let rows = text(app, 16).into_iter();
         let marked = rows.filter(|row| row.starts_with(" ›"));
         marked.collect::<Vec<_>>()
     };
     assert_eq!(marks(&app), [" ›  +  new project"]);
-    let lit = drawn(&app, &t, 19);
-    assert!(lit[(7, 6)].modifier.contains(Modifier::BOLD));
-    assert_eq!(Some(lit[(7, 6)].bg), t.picked.bg);
+    let lit = drawn(&app, &t, 16);
+    assert!(lit[(7, 7)].modifier.contains(Modifier::BOLD));
+    assert_eq!(Some(lit[(7, 7)].bg), t.picked.bg);
     app.put_keys(Focus::Within);
     assert_eq!(marks(&app), [" ›     mobile till"]);
 }
@@ -129,7 +126,7 @@ fn without_a_project_its_row_has_the_heading_and_without_a_bot_to_ask_none() {
     app.update(listed(Vec::new()));
     app.show(Screen::Knowledge, Focus::Navigating);
     let shown = text(&app, 16);
-    assert_eq!(shown[2..5], ["   projects", "    +  new project", ""]);
+    assert_eq!(shown[3..6], ["   projects", "    +  new project", ""]);
     for bot in &mut app.bots {
         bot.proposes_projects = false;
     }
@@ -153,33 +150,29 @@ fn a_blank_row_parts_two_bots_only_where_all_of_it_fits() {
 
    ▚▀▞ reviewer
 
-   ▜█▛ designer
+   ▜█▛ designer";
+    let shown = text(&app, 21);
+    assert_eq!(shown[9..].join("\n"), apart);
+    assert_eq!(shown[..9], text(&app, 16)[..9], "projects stay together");
 
-       knowledge
-       factory          acme
-       settings";
-    let shown = text(&app, 24);
-    assert_eq!(shown[8..].join("\n"), apart);
-    assert_eq!(shown[..8], text(&app, 19)[..8], "projects stay together");
-
-    let mut together = text(&app, 19);
-    together.resize(23, String::new());
-    assert_eq!(text(&app, 23), together, "a row too few");
+    let mut together = text(&app, 16);
+    together.resize(20, String::new());
+    assert_eq!(text(&app, 20), together, "a row too few");
 }
 
-/// Else the gap after the last bot would be no wider than the one before it.
+/// Else the gap before the bots would be no wider than the ones among them.
 #[test]
 fn two_blank_rows_part_the_groups_where_all_of_them_fit() {
     let app = sketched();
-    let roomy = text(&app, 27);
+    let roomy = text(&app, 23);
     let gaps = |rows: &[String]| {
         let runs = rows.split(|row| !row.is_empty());
         let runs = runs.map(<[String]>::len).filter(|gap| *gap > 0);
         runs.collect::<Vec<_>>()
     };
-    assert_eq!(gaps(&roomy), [2, 2, 1, 1, 1, 1, 1, 2], "{roomy:#?}");
-    let tight = text(&app, 26);
-    assert_eq!(gaps(&tight), [1, 1, 1, 1, 1, 1, 1, 1, 2], "{tight:#?}");
+    assert_eq!(gaps(&roomy), [2, 2, 1, 1, 1, 1, 1], "{roomy:#?}");
+    let tight = text(&app, 22);
+    assert_eq!(gaps(&tight), [1, 1, 1, 1, 1, 1, 1, 1], "{tight:#?}");
 }
 
 #[test]
@@ -211,46 +204,47 @@ fn where_nothing_waits_there_is_no_number() {
     assert_eq!(Some(drawn(&app, &t, 18)[(4, 0)].fg), t.muted.fg);
 }
 
-/// First the blank rows go, then the projects and the bots scroll between
-/// what waits and the last three.
+/// First the blank rows go, then the projects and the bots scroll under what
+/// waits and the factory, down to the last row.
 #[test]
 fn too_many_places_scroll_and_the_last_row_counts_the_rest() {
     let mut app = sketched();
-    let bare = text(&app, 16);
+    let bare = text(&app, 14);
     assert!(!bare.iter().any(String::is_empty), "no gaps");
     assert!(!bare.iter().any(|row| row.contains("more")), "all of it");
     let shown = text(&app, 9);
     let sketch = "    ◆  waiting             3
+       factory          acme
    projects
  ›  ◆  shop         asks you
     ◆  checkout     asks you
        mobile till
-    ↓  6 more
-       knowledge
-       factory          acme
-       settings";
+    +  new project
+   bots
+    ↓  6 more";
     assert_eq!(shown.join("\n"), sketch);
-    // The last bot is in view with the last places, and nothing is below.
+    // The last bot is in the last row, and nothing is below.
     app.screen = Screen::Memory;
     app.work.bot = "designer".into();
     let shown = text(&app, 9);
-    assert_eq!(shown[5], " › ▜█▛ designer", "{shown:?}");
-    assert_eq!(shown[6], "       knowledge");
+    assert_eq!(shown[..2], bare[..2], "they stay");
+    assert_eq!(shown[8], " › ▜█▛ designer", "{shown:?}");
     // One in the middle has both out of view, and one of them asks you.
     app.work.bot = "lead".into();
-    let shown = text(&app, 9);
+    let shown = text(&app, 7);
+    assert_eq!(shown[..2], bare[..2], "they stay");
     assert!(shown.contains(&" › ▟█▙ lead".to_string()), "{shown:?}");
-    assert_eq!(shown[5], "    ↓  2 more       asks you", "{shown:?}");
+    assert_eq!(shown[6], "    ↓  2 more       asks you", "{shown:?}");
 }
 
 #[test]
 fn a_long_name_is_cut_before_what_the_project_says() {
     let mut app = sketched();
     app.projects.list[1].name = "a project with a long name".into();
-    let shown = text(&app, 19);
-    assert!(shown[4].starts_with("    ◆  a project w"), "{}", shown[4]);
-    assert!(shown[4].ends_with("… asks you"), "{}", shown[4]);
-    assert_eq!(wide(&shown[4]), usize::from(WIDTH) - 1);
+    let shown = text(&app, 16);
+    assert!(shown[5].starts_with("    ◆  a project w"), "{}", shown[5]);
+    assert!(shown[5].ends_with("… asks you"), "{}", shown[5]);
+    assert_eq!(wide(&shown[5]), usize::from(WIDTH) - 1);
 }
 
 #[test]
@@ -259,15 +253,7 @@ fn a_group_without_places_has_no_heading() {
     app.open(LEAD_CHAT);
     let rows = text(&app, 18);
     let rows: Vec<&String> = rows.iter().filter(|row| !row.is_empty()).collect();
-    assert_eq!(
-        rows,
-        [
-            "    ◆  waiting",
-            "       knowledge",
-            " ›     factory",
-            "       settings"
-        ]
-    );
+    assert_eq!(rows, ["    ◆  waiting", " ›     factory"]);
 }
 
 /// Without color the place you're in is reversed only while the keys are
@@ -280,10 +266,10 @@ fn without_color_the_lit_place_says_whether_the_keys_are_there() {
     app.update(Msg::Resized { width, height });
     app.put_keys(Focus::Navigating);
     let reversed = |app: &App| {
-        let drawn = drawn(app, &Theme::plain(), 19);
-        assert_eq!(drawn[(1, 3)].symbol(), "›");
-        assert!(drawn[(7, 3)].modifier.contains(Modifier::BOLD));
-        drawn[(3, 3)].modifier.contains(Modifier::REVERSED)
+        let drawn = drawn(app, &Theme::plain(), 16);
+        assert_eq!(drawn[(1, 4)].symbol(), "›");
+        assert!(drawn[(7, 4)].modifier.contains(Modifier::BOLD));
+        drawn[(3, 4)].modifier.contains(Modifier::REVERSED)
     };
     assert!(reversed(&app));
     app.put_keys(Focus::Within);

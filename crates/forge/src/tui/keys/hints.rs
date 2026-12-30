@@ -174,7 +174,7 @@ fn completing(app: &App, what: What) -> Vec<Hint> {
 fn typing(app: &App, mode: ComposerMode) -> Vec<Hint> {
     let out = if app.has_page_prompt() {
         hint::way_out("back to the page").or("back")
-    } else if app.panes.has_sidebar() {
+    } else if app.panes.has_sidebar() && app.has_other_stops() {
         hint::way_out("then ↑/↓ project or bot, ←/→ view").or("back")
     } else {
         hint::way_out("then ←/→ view").or("back")

@@ -102,6 +102,8 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] `bots at once` in Settings: how many bots work at once on this Mac, 1 to 6, kept in `local.toml` and
   only yours to set (card #268; spec §14.1; protocol 37; `scenarios/at_once.rs`, the TUI's
   `how_many_bots_work_at_once`)
+- [x] `knowledge` and `settings` are views of `factory`, which stands under `waiting` (ADR 68; card #269; spec
+  §17.2; the TUI's `the_places_as_drawn` and `the_header_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
   sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.

@@ -43,6 +43,12 @@ const STATES: &[State] = &[
         app.show(Screen::Factory, Focus::Within);
         app
     }),
+    ("The factory's settings", || {
+        let mut app = three_wait();
+        app.go_to_settings();
+        app
+    }),
+    ("Without a factory", crate::tui::new_factory::tests::asked),
     ("Waiting", || {
         let mut app = three_wait();
         app.open_waiting();
@@ -111,24 +117,59 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "A project",
         120,
         "    ◆  waiting             3 │ › board    chat    about
-                             ├──────────────────────────────────────────────────────────────────────────────────────────",
+       factory          acme ├──────────────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "The factory's chat",
+        60,
+        " › chat   activity   used   knowledge   settings   ◆ 3 ^o
+────────────────────────────────────────────────────────────",
     ),
     (
         "The factory's chat",
         80,
-        "   factory  › chat    activity    used                         ◆ 3 waiting ^o
+        "   factory › chat   activity   used   knowledge   settings     ◆ 3 waiting ^o
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "The factory page of forge-dev",
         80,
-        "   factory    chat  › activity    used                         ◆ 3 waiting ^o
+        "   factory   chat › activity   used   knowledge   settings     ◆ 3 waiting ^o
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "The factory page of forge-dev",
         120,
-        "    ◆  waiting             3 │   chat  › activity    used
+        "    ◆  waiting             3 │   chat  › activity    used    knowledge    settings
+ ›     factory     forge-dev ├──────────────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "The factory's settings",
+        60,
+        "   chat   activity   used   knowledge › settings   ◆ 3 ^o
+────────────────────────────────────────────────────────────",
+    ),
+    (
+        "The factory's settings",
+        80,
+        "   factory   chat   activity   used   knowledge › settings     ◆ 3 waiting ^o
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "The factory's settings",
+        164,
+        "    ◆  waiting             3 │   chat    activity    used    knowledge  › settings",
+    ),
+    (
+        "Without a factory",
+        60,
+        "   factory  › new    settings
+────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Without a factory",
+        120,
+        " ›     factory               │ › new    settings
                              ├──────────────────────────────────────────────────────────────────────────────────────────",
     ),
     (
