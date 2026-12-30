@@ -48,11 +48,24 @@ struct MadeKey: Sendable {
 /// Why a key or a pairing couldn't be kept, found or deleted.
 public enum KeepError: Error, Hashable {
     /// iOS said no, with its number for why. A locked phone is one reason.
-    case refused(Int)
+    /// `under` has the errors below that one, which often say more: the domain
+    /// and number of each, and none of their words.
+    case refused(Int, under: String? = nil)
     /// A pairing is there, and this app can't read it.
     case unreadable
     /// The pairing's key is gone.
     case noKey
     /// These keys weren't just made for this Mac, or were deleted.
     case otherKeys
+
+    init(refusal: NSError) {
+        let under = Self.under(refusal)
+        self = .refused(refusal.code, under: under.isEmpty ? nil : under.joined(separator: ", "))
+    }
+
+    private static func under(_ error: NSError) -> [String] {
+        error.underlyingErrors.map { $0 as NSError }.flatMap {
+            ["\($0.domain) \($0.code)"] + under($0)
+        }
+    }
 }

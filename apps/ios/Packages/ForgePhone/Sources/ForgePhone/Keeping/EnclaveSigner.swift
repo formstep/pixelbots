@@ -36,7 +36,11 @@
 
     extension KeepError {
         init(_ why: Unmanaged<CFError>?) {
-            self = .refused(why.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0)
+            guard let why else {
+                self = .refused(0)
+                return
+            }
+            self.init(refusal: why.takeRetainedValue() as Error as NSError)
         }
     }
 #endif

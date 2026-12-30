@@ -67,25 +67,48 @@ private let message = Data("a handshake".utf8)
         let (has, key) = try look(at: try make(.connection).name)
         #expect(has[kSecAttrTokenID] as? String == kSecAttrTokenIDSecureEnclave as String)
         #expect(has[kSecAttrSynchronizable] as? Bool != true)
-        let access = try #require(has[kSecAttrAccessControl] as CFTypeRef?)
-        #expect(CFEqual(access, try EnclaveVault.access(.connection)))
-        #expect(!CFEqual(access, try EnclaveVault.access(.answer)))
         #expect(SecKeyCopyExternalRepresentation(key, nil) == nil)
     }
 
-    /// It's only looked at: a signature would ask for a face.
-    @Test func anAnswerKeyAsksForTheFaceOfNow() throws {
-        guard try vault.hasBiometry() else {
-            // Without one, iOS has nothing to tie the key to.
-            #expect(throws: KeepError.self) { try make(.answer) }
-            #expect(try vault.keys().isEmpty)
-            return
-        }
-        let (has, key) = try look(at: try make(.answer).name)
-        #expect(has[kSecAttrTokenID] as? String == kSecAttrTokenIDSecureEnclave as String)
+    /// The key itself is asked, once it's found again: its item in the
+    /// Keychain has an access control of its own, which says nothing of it.
+    @Test func aConnectionKeyIsForThisPhoneAloneAndOnlyWhileUnlocked() throws {
+        let (_, key) = try look(at: try make(.connection).name)
+        let has = try #require(SecKeyCopyAttributes(key) as? [CFString: Any])
         let access = try #require(has[kSecAttrAccessControl] as CFTypeRef?)
-        #expect(CFEqual(access, try EnclaveVault.access(.answer)))
-        #expect(SecKeyCopyExternalRepresentation(key, nil) == nil)
+        let asked = try EnclaveVault.access(.connection)
+        #expect(CFEqual(access, asked), "it has \(access), and was asked for \(asked)")
+        // And so that being equal says something:
+        let looser = try #require(
+            SecAccessControlCreateWithFlags(
+                nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, nil))
+        #expect(!CFEqual(access, looser))
+        #expect(!CFEqual(access, try EnclaveVault.access(.answer)))
+    }
+
+    /// The simulator makes no key that asks for a face, whether or not one is
+    /// set up. So nothing here shows that an answer key is made as asked, that
+    /// it asks for a face, or that it goes with one: only a real iPhone does.
+    ///
+    /// If this fails because the key was made, a simulator can show more now.
+    @Test func theSimulatorMakesNoAnswerKeyAtAll() throws {
+        #expect(throws: Self.noFaces) { try make(.answer) }
+        #expect(try vault.keys().isEmpty)
+    }
+
+    /// "This call is not supported on iOS Simulator."
+    private static let noFaces = KeepError.refused(
+        -25293, under: "com.apple.LocalAuthentication -1020")
+    private static let hasFace = Result { try EnclaveVault().hasBiometry() }
+
+    /// Where a face is set up and the answer key can't be made, the phone
+    /// isn't paired with less. Here the simulator's own refusal stops it.
+    @Test(.enabled("Face ID isn't enrolled") { try hasFace.get() })
+    func withAFaceAndNoAnswerKeyThePairingStopsAndLeavesNothing() async throws {
+        let pairings = try Pairings(in: vault, folder: folder)
+        await #expect(throws: Self.noFaces) { try await pairings.makeKeys(for: studio) }
+        #expect(try vault.keys().isEmpty && vault.accounts().isEmpty)
+        #expect(try await pairings.current() == nil)
     }
 
     /// As when you pair again with the same Mac.
@@ -147,11 +170,13 @@ private let message = Data("a handshake".utf8)
         }
     }
 
-    /// The whole way, as the app goes it.
-    @Test func aPhoneIsPairedStartedAgainAndInstalledAnew() async throws {
+    /// The whole way, as the app goes it on a phone without a face set up: the
+    /// only one a simulator can pair.
+    @Test(.enabled("Face ID is enrolled") { try !hasFace.get() })
+    func aPhoneWithoutAFaceIsPairedStartedAgainAndInstalledAnew() async throws {
         let first = try Pairings(in: vault, folder: folder)
         let keys = try await first.makeKeys(for: studio)
-        #expect(try (keys.answerKey != nil) == vault.hasBiometry())
+        #expect(keys.answerKey == nil)
         let code = PairingCode(
             relay: "relay.example", place: studio, mac: Data(repeating: 7, count: 32),
             secret: Data(repeating: 5, count: 16), door: Data(repeating: 9, count: 16))

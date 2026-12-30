@@ -1311,7 +1311,10 @@ enough for the package's tests. Two of the flags are easy to lose:
 the key's SubjectPublicKeyInfo in DER (the 26 bytes of P-256's header before the 65 bytes
 `SecKeyCopyExternalRepresentation` gives), and `sign` is `SecKeyCreateSignature` with
 `.ecdsaSignatureMessageX962SHA256`. A phone without a Secure Enclave doesn't pair. The simulator has
-one too, so a signer with keys in software exists only in the packages' tests on a Mac.
+one too, so a signer with keys in software exists only in the packages' tests on a Mac. But the
+simulator makes no key that asks for a face, so pairing is tried there without Face ID enrolled:
+with it, the pairing stops, as on any phone whose answer key can't be made ([§9.1](#91-keys)). The
+app doesn't ask whether it runs in a simulator.
 `Pairings` decides what's kept and deleted when ([§9.1](#91-keys), [§9.4](#94-when-its-deleted)), over
 a `Vault`: `EnclaveVault` on iOS, and one in memory in the tests on a Mac.
 
@@ -1654,8 +1657,8 @@ unlocked, connected and loaded:
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live` |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
-| **The simulator** | the keys and the Keychain as iOS has them, in an app with an id of its own ([Tests/Keys](../apps/ios/Tests/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>` |
-| **A real iPhone only** | the Secure Enclave's keys; Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
+| **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([Tests/Keys](../apps/ios/Tests/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
+| **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
 
 Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
 macOS sets type in other sizes than iOS, so they show a layout's shape and not its truth. The
@@ -1843,7 +1846,7 @@ the Waiting tab is on every screen that has tabs.
 
 | What | How to find out |
 |---|---|
-| That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added | I9, on Onur's phone |
+| That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added. The simulator can't show it (below) | I9, on Onur's phone; that the key is made at all, already at I6, as a phone with Face ID doesn't pair without it |
 | That the Rust package runs on an iPhone itself, and with a Secure Enclave key there. It's linked for one (below), not run on one | I6, on Onur's phone |
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
 | An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
@@ -1871,6 +1874,14 @@ the Waiting tab is on every screen that has tabs.
   one.
 - A package whose binary framework isn't there fails to resolve, so ForgeKit and ForgePhone stay two.
 - The flags of [§8.5](#85-the-rust-package), corrected there.
+
+**Tried on 2026-12-30** (card #273), in the iOS 27.3 simulator:
+
+- It makes no Enclave key with `.biometryCurrentSet`, `.biometryAny` or `.userPresence`, with Face ID
+  enrolled or not: -25293, and under it `com.apple.LocalAuthentication` -1020, "This call is not
+  supported on iOS Simulator." One with `.privateKeyUsage` alone is made and signs.
+- `SecItemCopyMatching` gives an Enclave key's item an access control that says nothing about the
+  key. `SecKeyCopyAttributes` of a key just made lists the entries it was asked for.
 
 Checked on 2026-12-24: Apple's page on Secure Enclave keys (P-256 only, `.privateKeyUsage`, no
 export); `biometryCurrentSet`'s page (the item is invalidated when a finger is added or removed or

@@ -271,6 +271,18 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         await #expect(throws: KeepError.noKey) { try await pairings.signer(for: kept) }
     }
 
+    /// Their words could say anything, so they aren't kept.
+    @Test func aRefusalNamesTheErrorsUnderItWithoutTheirWords() {
+        func error(_ domain: String, _ code: Int, under: NSError? = nil) -> NSError {
+            var info: [String: Any] = [NSLocalizedDescriptionKey: "words"]
+            info[NSUnderlyingErrorKey] = under
+            return NSError(domain: domain, code: code, userInfo: info)
+        }
+        #expect(KeepError(refusal: error("top", -25293)) == .refused(-25293))
+        let two = error("top", -25293, under: error("middle", -1020, under: error("last", 3)))
+        #expect(KeepError(refusal: two) == .refused(-25293, under: "middle -1020, last 3"))
+    }
+
     // MARK: Forgetting, and a new install
 
     @Test func forgettingLeavesNothing() async throws {
