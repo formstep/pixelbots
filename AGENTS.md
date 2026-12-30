@@ -23,8 +23,8 @@ The code that decides what bots may do (permissions, command parser, git safety 
 command runner, how bots' Claude Code sessions start and what their tokens reach
 (`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform`, trust,
 secrets, `forge-proto`, and what reaches forged from outside the Mac (`relay/`,
-`crates/forge-phone`, `apps/ios/phone`)) changes only with a test for every case it refuses, and
-is never auto-merged. So do the iPhone app's ask screens and
+`crates/forge-phone`, `apps/ios/phone`, `apps/ios/Packages/ForgePhone`)) changes only with a test
+for every case it refuses, and is never auto-merged. So do the iPhone app's ask screens and
 `marked` in its `ForgeText`, which decide what you see before you answer a bot.
 
 ## Layout
