@@ -17,8 +17,8 @@ mod rules;
 pub use commands::{CommandDecision, RedirectDecision, SegmentDecision};
 
 pub use rules::{
-    BoardRule, CommandRule, FileRule, GitRule, Grant, McpRule, Mode, RuleError, RuleSource,
-    is_ellipsis, same_program, suggest_rule,
+    BoardRule, CommandRule, FileRule, GitRule, Grant, McpRule, Mode, ProjectsRule, RuleError,
+    RuleSource, is_ellipsis, same_program, suggest_rule,
 };
 
 str_enum!(
@@ -42,6 +42,8 @@ pub enum Capability {
     Board(BoardAction),
     /// `permissions.mcp`, for one tool of an MCP server.
     Mcp,
+    /// `permissions.projects`, for a project a bot proposes or would change.
+    Projects,
 }
 
 impl Capability {
@@ -62,6 +64,7 @@ impl Capability {
             Self::Board(BoardAction::ProposeGlossaryTerm) => "board.propose_glossary_term",
             Self::Board(BoardAction::ProposeAdr) => "board.propose_adr",
             Self::Mcp => "mcp",
+            Self::Projects => "projects",
         }
     }
 
@@ -69,6 +72,7 @@ impl Capability {
         match text {
             "command" => return Some(Self::Command),
             "mcp" => return Some(Self::Mcp),
+            "projects" => return Some(Self::Projects),
             _ => {}
         }
         if let Some(action) = text.strip_prefix("board.") {
@@ -205,6 +209,8 @@ pub struct RuleSet {
     pub hooks: Vec<(Mode, RuleSource)>,
     pub board: Vec<BoardRule>,
     pub mcp: Vec<McpRule>,
+    /// Only the bot's own `bot.toml` says it: no grant and no policy does.
+    pub projects: ProjectsRule,
     /// The branch of the card whose copy of the repository the run works in:
     /// the only one its git commands may write. `None` anywhere else.
     pub own_branch: Option<String>,
@@ -364,6 +370,9 @@ impl RuleSet {
         self.hooks.extend(other.hooks);
         self.board.extend(other.board);
         self.mcp.extend(other.mcp);
+        if other.projects == ProjectsRule::Ask {
+            self.projects = ProjectsRule::Ask;
+        }
         self.own_branch = self.own_branch.take().or(other.own_branch);
     }
 

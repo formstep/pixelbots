@@ -8,7 +8,7 @@ mod item;
 mod quoted;
 mod wants;
 
-use super::ask::WIDEST;
+use super::ask::{self, Room, Shows, WIDEST};
 use super::links::note_links;
 use super::reading::{Reading, Whole};
 use super::rows::{Row, paint, paint_targets};
@@ -45,6 +45,16 @@ pub(super) fn reading(app: &App, area: Rect) -> Option<Reading> {
     let page = Page::of(app, &t, ground(app, area))?;
     let under = read(page.under().rows);
     Some(under.reading(page.room(), app.read_on_from()))
+}
+
+/// How much of the plan that's open on the page's `area` shows; none if none
+/// is.
+pub(super) fn plan_shows(app: &App, area: Rect) -> Option<Shows> {
+    let asked = app.waiting_ask()?;
+    let t = Theme::plain();
+    let page = Page::of(app, &t, ground(app, area))?;
+    let width = page.width.saturating_sub(SET_IN);
+    ask::shows(app, asked, &t, width, Room::Tight, page.room())
 }
 
 /// The first row to show so that the open item's answers are in view, if

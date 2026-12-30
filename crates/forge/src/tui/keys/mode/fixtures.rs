@@ -128,6 +128,7 @@ pub(crate) fn worked() -> App {
         run: Some(run),
         card: None,
         notes: 0,
+        proposes_projects: false,
     };
     app.update(Msg::Bots(vec![
         bot("lead", BotStatus::Queued, 2),
@@ -160,6 +161,14 @@ fn wide(mut app: App) -> App {
         width: 120,
         height: 32,
     });
+    app
+}
+
+/// `app`, among the places, once the arrows took it to `+ new project`.
+fn on_new_project(mut app: App) -> App {
+    while !app.on_new_project() {
+        press(&mut app, KeyCode::Down);
+    }
     app
 }
 
@@ -335,6 +344,12 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
     ("among the places", || in_shop(View::Board, Focus::Places)),
     ("in the sidebar, on a project", || {
         wide(in_shop(View::Board, Focus::Navigating))
+    }),
+    ("in the sidebar, on + new project", || {
+        on_new_project(wide(in_shop(View::Board, Focus::Navigating)))
+    }),
+    ("among the places, on + new project", || {
+        on_new_project(in_shop(View::Board, Focus::Places))
     }),
     ("in the sidebar, on a bot, something waits", || {
         let mut app = wide(at_work());

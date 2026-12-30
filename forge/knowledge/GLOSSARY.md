@@ -112,6 +112,7 @@ The spec (docs/spec.md §3) is where these terms were first defined.
 | Card story | What a run a card's routine starts is given of the card besides its title and description: the runs that worked on it, in Forge's words, and what you and bots said on it, a bot's words fenced (ADR 25). | `routines::story` |
 | Trust label | Where content came from: `you`, `factory`, `bot` or `external` (spec §16.1). | `forge_core::chat::Trust` |
 | About (a project) | What a project is for and what's expected of its work: plain text, 2,000 characters at most, shown at the top of its chat and told, fenced, to every run in the project (spec §4.4). It changes no rule or permission and schedules nothing. | `Project.about`, `forged::context::what_its_about` |
+| Plan | A project and up to 20 first cards, proposed by a bot with the rule `projects = "ask"` (the lead) in a run your own request started, and made whole with your yes or not at all (spec §10.1). Forge, not the bot, says which cards start, wait or go to Backlog, and which of your routines start on them; after reading from outside, no card starts its bot. | `propose_project`, `forged::tools::projects` |
 | Navigating | The TUI focus after `esc` (spec §17.3): `←`/`→` move between screens, `↑`/`↓` between projects and bots; Enter or typing goes back to the composer, and `↓` steps into a screen's own list. | `tui::screens::Focus::Navigating` |
 | Spark | A bot's avatar in the TUI: a centre glyph and a hue picked from its id, so each bot has its own, always in its hue; it spins while the bot works and is still otherwise. Over a message it is one cell left of the bot's name (spec §17.4). | `tui::view::avatar` |
 | Forge's background service | What the TUI calls forged where people read it (the footer, notices). | `tui::view::chrome::service` |
@@ -138,7 +139,6 @@ there.
 | Word | Will mean | Step |
 |---|---|---|
 | Forge's line | The one plain line a project's chat has for a card: finished, done, failed, stopped or can't start. Given to no bot. | 3 |
-| Plan | A project and its first cards, proposed by the lead and made whole with your yes. | 5 |
 
 ## Proposed in [ADR 61](adr/0061-backlog-picks.md)
 

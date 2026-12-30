@@ -104,6 +104,7 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         run: None,
         card: None,
         notes: 0,
+        proposes_projects: false,
     });
     for (word, calls) in [
         ("lead", Some("lead")),

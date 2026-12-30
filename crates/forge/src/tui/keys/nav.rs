@@ -14,7 +14,7 @@
 use crate::tui::app::{App, Effect, Focus, Request, Screen, board};
 use crate::tui::board::BoardCall;
 use crate::tui::page_prompt::Said;
-use crate::tui::places::{Place, View};
+use crate::tui::places::{Place, Stop, View};
 use crate::tui::screens::Part;
 use crate::tui::view::{self, Reading};
 use forge_proto::LEAD_CHAT;
@@ -34,6 +34,9 @@ pub struct Moves {
     /// Whether the wheel turned the sidebar, which then doesn't follow the
     /// place you're in until you go to another.
     pub turned: bool,
+    /// Whether the arrows took you to `+ new project`, until you go to a
+    /// place or into the page (`App::on_new_project`).
+    pub on_new_project: bool,
     /// Each place you were in, as you left it.
     left: HashMap<Place, Left>,
     /// Since when you've been on the place you went to with the arrows, until
@@ -82,6 +85,7 @@ impl App {
             self.leave_card();
         }
         self.moves.turned = false;
+        self.moves.on_new_project = false;
         self.back_to_the_answers();
         self.screen = screen;
         self.hold_the_lit();
@@ -236,21 +240,30 @@ impl App {
         effects
     }
 
-    /// The place `by` further down the sidebar, or up; none past its ends.
-    /// What it shows is loaded once you rest there.
+    /// The row `by` further down the sidebar, or up; none past its ends.
+    /// What its place shows is loaded once you rest there. `+ new project`
+    /// has no page, so the one you see stays.
     pub(in crate::tui) fn step_place(&mut self, by: isize) {
-        let places = self.places();
-        let lit = self.place_lit();
-        let at = places.iter().position(|place| *place == lit);
+        let stops = self.stops();
+        let lit = self.stop_lit();
+        let at = stops.iter().position(|stop| *stop == lit);
         let to = match at {
             Some(at) => at.saturating_add_signed(by),
             None => 0,
         };
-        let to = to.min(places.len().saturating_sub(1));
+        let to = to.min(stops.len().saturating_sub(1));
         if Some(to) == at {
             return;
         }
-        self.turn_to_place(&places[to], self.focus());
+        self.moves.turned = false;
+        self.moves.on_new_project = stops[to] == Stop::NewProject;
+        match &stops[to] {
+            // Back on the place whose page stayed, it's as you left it.
+            Stop::Place(place) if *place != self.place_lit() => {
+                self.turn_to_place(place, self.focus());
+            }
+            Stop::Place(_) | Stop::NewProject => {}
+        }
         self.moves.held = Some(self.now_ms);
     }
 
@@ -329,6 +342,9 @@ impl App {
         match key.code {
             KeyCode::Up if beside || over_the_screen => self.step_place(-1),
             KeyCode::Down if beside || over_the_screen => self.step_place(1),
+            KeyCode::Enter if self.on_new_project() => return self.open_new_project(),
+            // The views are of the page beside it.
+            KeyCode::Left | KeyCode::Right if self.on_new_project() => {}
             KeyCode::Left if !over_the_screen => return self.step_view(-1),
             KeyCode::Right if !over_the_screen => return self.step_view(1),
             // A page's views are the step between.
@@ -364,9 +380,9 @@ impl App {
     /// on (down) or back (up): a page of the document on the Knowledge
     /// screen or of a project's file; what a project is about; on the factory
     /// page a page of what's picked, or of the selected run's steps; on
-    /// Waiting a page of the open item; else
-    /// what was said on the open card or in the chat. None where the places
-    /// stand in the page's stead.
+    /// Waiting a page of the open item; a page of the plan that has the keys
+    /// (`plan`); else what was said on the open card or in the chat. None
+    /// where the places stand in the page's stead.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if !self.page_on_screen() {
             return Vec::new();
@@ -380,6 +396,11 @@ impl App {
         } else {
             Reading::page_back
         };
+        // While you write under it, they scroll the chat over it.
+        let plan = self.screen == Screen::Waiting || self.ask_has_keys();
+        if plan && self.read_plan(page) {
+            return Vec::new();
+        }
         match self.screen {
             Screen::Knowledge => self.read_on(page),
             Screen::Project | Screen::Work | Screen::Memory => {}

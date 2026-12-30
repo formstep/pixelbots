@@ -351,6 +351,12 @@ impl App {
             self.composer.clear();
             return self.open_named(&named);
         }
+        self.send()
+    }
+
+    /// Send what the composer holds as a message, once you've seen what it
+    /// would start where it says more than whom it goes to.
+    pub(in crate::tui) fn send(&mut self) -> Vec<Effect> {
         let message = match self.outgoing() {
             Ok(message) => message,
             Err(why) => {
@@ -436,6 +442,7 @@ pub(crate) mod tests {
                 run: None,
                 card: None,
                 notes: 0,
+                proposes_projects: *id == "lead",
             })
             .collect();
         app.update(Msg::Bots(bots));

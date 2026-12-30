@@ -15,7 +15,7 @@ mod shell;
 mod steps;
 mod talk;
 
-use super::ask::{self, Room, Start, card_in_chat};
+use super::ask::{self, Room, Shows, Start, card_in_chat};
 use super::cursor::Cursor;
 use super::field::{At, Shown};
 use super::first_launch;
@@ -168,6 +168,17 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
     (install::count(form, parts.body.width), parts.room)
 }
 
+/// How much of the plan that asks in a chat screen whose body is `area`
+/// shows; none if none does.
+pub(in crate::tui) fn plan_shows(app: &App, area: Rect) -> Option<Shows> {
+    let form = app.install_form().is_some() || app.launch_form().is_some();
+    let asked = app.card().filter(|_| !form)?;
+    let t = theme(app);
+    let parts = Parts::of(app, &t, area);
+    let room = Room::of(app, area);
+    ask::shows(app, asked, &t, parts.card_area.width, room, parts.room)
+}
+
 /// The chat's flow and the rows it has, where `^p` and `^n` go through your
 /// messages in it: some of it must show.
 fn yours_in(app: &App, area: Rect) -> Option<(Flow, usize)> {
@@ -244,12 +255,7 @@ impl Parts {
     /// The parts, with a mention's card saying what fits a message that
     /// starts at `start`.
     fn with_note(app: &App, t: &Theme, area: Rect, start: Start) -> Self {
-        // Blank lines around the parts where the terminal is tall enough.
-        let room = if super::roomy(app, area) {
-            Room::Roomy
-        } else {
-            Room::Tight
-        };
+        let room = Room::of(app, area);
         let pad = u16::from(room == Room::Roomy);
         let inner = inside(area);
         let hang = HANG.min(inner.width);
@@ -413,6 +419,9 @@ pub(super) fn chat(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     }
     paint_targets(frame, &app.spots, part, &shown);
     note_links(app, t, part, &shown);
+    if app.plan_reading().is_some() {
+        app.spots.pane(card_area, Pane::Plan);
+    }
     paint_targets(frame, &app.spots, card_area, &asked);
     note_links(app, t, card_area, &asked);
     if let Some(at) = cursor {

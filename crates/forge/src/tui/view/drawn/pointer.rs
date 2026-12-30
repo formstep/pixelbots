@@ -12,6 +12,7 @@ use crate::tui::mouse::tests::click;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::secrets::SecretCall;
+use crate::tui::spots::Target;
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use ratatui::layout::Position;
@@ -125,7 +126,9 @@ fn a_drag_over_a_screen_changes_nothing_on_it() {
     }
 }
 
-/// Every place there is to click on every screen, clicked twice.
+/// Every place there is to click on every screen, clicked twice. The
+/// sidebar's `+ new project` alone writes: its command, into an empty prompt,
+/// and it sends nothing either.
 #[test]
 fn no_click_answers_an_ask_or_starts_or_changes_anything() {
     for (width, height) in [(164, 44), (60, 20)] {
@@ -150,6 +153,10 @@ fn no_click_answers_an_ask_or_starts_or_changes_anything() {
                 let place = keys_at(&app);
                 let effects = [click(&mut app, at), click(&mut app, at)].concat();
                 assert!(effects.iter().all(reads), "{name} {at}: {effects:?}");
+                let asks_for_one = spot == Some(Target::NewProject);
+                if asks_for_one && app.composer.text() == "/new-project " {
+                    app.composer.take();
+                }
                 assert_eq!(kept(&app), before, "{name} at {width}, clicked at {at}");
                 if spot.is_some() || keys_at(&app) != place {
                     (_, app) = drawn(nth);

@@ -84,6 +84,9 @@ impl App {
             // They have the whole screen.
             _ if !self.page_on_screen() => {}
             _ if self.install_form().is_some() => self.scroll_install(by * NOTCH),
+            _ if pane == Some(Pane::Plan) => {
+                self.read_plan(|reading| reading.moved(by * NOTCH));
+            }
             Screen::Chat | Screen::Card => return self.scroll_chat(by * NOTCH),
             Screen::Project => self.wheel_project(by, pane),
             Screen::ProjectFiles if pane == Some(Pane::Text) => {
@@ -97,7 +100,9 @@ impl App {
             }
             Screen::Knowledge => return self.step_document(by),
             Screen::Waiting if pane == Some(Pane::List) => {
-                self.read_open(|reading| reading.moved(by * NOTCH));
+                if !self.read_plan(|reading| reading.moved(by * NOTCH)) {
+                    self.read_open(|reading| reading.moved(by * NOTCH));
+                }
             }
             Screen::Waiting => {}
             Screen::Work => self.step_work(by),

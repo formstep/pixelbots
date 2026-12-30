@@ -162,6 +162,30 @@
     "verb": "read"
   },
   {
+    "on": "project docs/A.md: a b",
+    "summary": "propose_project docs/A.md: a b ",
+    "tool": "propose_project",
+    "verb": "propose"
+  },
+  {
+    "on": "change to project docs/A.md: a b",
+    "summary": "change_project docs/A.md: a b ",
+    "tool": "change_project",
+    "verb": "propose"
+  },
+  {
+    "on": "card docs/A.md: a b",
+    "summary": "create_card_in_project docs/A.md: a b ",
+    "tool": "create_card_in_project",
+    "verb": "create"
+  },
+  {
+    "on": "card docs/A.md: a b",
+    "summary": "move_card_to_project docs/A.md: a b ",
+    "tool": "move_card_to_project",
+    "verb": "move"
+  },
+  {
     "on": "setup",
     "summary": "finish_setup docs/A.md: a b ",
     "tool": "finish_setup",

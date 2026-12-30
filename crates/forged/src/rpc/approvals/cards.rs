@@ -19,7 +19,7 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
         card: wire(card.number),
         project: name_shown(&card.project, secrets),
         from: columns::asked(&asked.from, secrets),
-        to: columns::asked(&asked.to, secrets),
+        to: to(asked, secrets),
         title: one(&card.title),
         description: as_shown(&card.description, Lines::Many, secrets),
         labels: card.labels.iter().map(|l| one(l)).collect(),
@@ -32,6 +32,19 @@ pub(super) fn moved(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::MoveAsk
             .map(|s| sets_off(s, secrets))
             .collect(),
         tainted: card.tainted,
+    }
+}
+
+/// Where the card goes: on another project's board, the column says so in
+/// its name, which is all that a client shows of it.
+fn to(asked: &MoveAsk, secrets: &Redactor) -> forge_proto::ColumnInfo {
+    let column = columns::asked(&asked.to, secrets);
+    match &asked.into {
+        None => column,
+        Some(into) => forge_proto::ColumnInfo {
+            name: format!("{} on {}", column.name, name_shown(into.as_str(), secrets)),
+            ..column
+        },
     }
 }
 

@@ -33,7 +33,7 @@ use forge_core::run::{RunMode, RunStatus, WorkspaceKind};
 use forge_core::workflow::{
     AttemptStatus, Check, Does, Input, Next, Step, System, Workflow, WorkflowStatus, Workspace,
 };
-use forge_store::projects::Projects;
+use forge_store::projects::{NewProject, Projects};
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::workflow_runs::{self, Attempt, Ended, NewWorkflowRun, WorkflowRun, Worktree};
 use forge_store::{StoreError, Tx, cards, snapshots};
@@ -154,6 +154,15 @@ impl Starting {
             places: host.workplaces(),
             worktrees: worktrees::folder(daemon, host),
             ids: Arc::clone(&daemon.ids),
+        }
+    }
+
+    /// The same with `new` among the projects, before it's made.
+    #[must_use]
+    pub fn with_project(self, new: &NewProject) -> Self {
+        Self {
+            places: self.places.with(new),
+            ..self
         }
     }
 

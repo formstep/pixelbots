@@ -30,6 +30,7 @@ mod moving;
 mod notifier;
 mod permits;
 mod phone;
+mod plans;
 mod platform;
 pub mod reader;
 mod redaction;

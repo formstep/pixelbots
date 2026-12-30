@@ -100,15 +100,10 @@ impl App {
         let Some(command) = selected_command(list) else {
             return self.run_typed();
         };
-        let args: Vec<String> = self
-            .typed_args()
-            .split_whitespace()
-            .map(String::from)
-            .collect();
+        let written = self.typed_args().to_string();
         self.composer.take();
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut effects = self.go_to_commands();
-        effects.extend(command.run(self, &args));
+        effects.extend(command.run(self, &command.args.of(&written)));
         effects
     }
 
@@ -195,7 +190,7 @@ mod tests {
     fn arrows_pick_and_enter_runs_the_picked_command() {
         let mut app = with_bots();
         type_text(&mut app, "/");
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         press(&mut app, KeyCode::Up);
@@ -229,15 +224,18 @@ mod tests {
             "opened again at the top"
         );
         press(&mut app, KeyCode::Enter);
-        assert_eq!(app.screen, Screen::Project, "the first one runs");
+        assert_eq!(app.composer.text(), "/new-project ", "the first one runs");
+        ctrl(&mut app, 'u');
 
+        app.go_to_projects();
+        assert_eq!(app.screen, Screen::Project);
         press(&mut app, KeyCode::Char('/'));
         assert_eq!(
             (app.screen, app.focus()),
             (Screen::Chat, Focus::Typing),
             "/ opens the palette from any screen"
         );
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(&mut app, KeyCode::Down);
         }
         type_text(&mut app, "r");

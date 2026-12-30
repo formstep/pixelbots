@@ -8,13 +8,14 @@
 //! the same still. So nothing you weren't shown is written, and no work
 //! starts that wasn't decided as starting work.
 
+use super::elsewhere::Reach;
 use super::{
     Applied, AskedYou, BoardWrite, Would, board_name, on_board, refused, unfit, your_request,
 };
 use crate::board::Starter;
 use forge_core::Slug;
 use forge_core::approval::{AskedWrite, CardAsked, EditAsk, MoveAsk, StartAsk, Was};
-use forge_core::board::columns::{BoardColumn, ColumnId, Columns};
+use forge_core::board::columns::{BoardColumn, ColumnId, Columns, Spot};
 use forge_core::board::request::Start;
 use forge_core::board::{self, Change, Column, Priority, Who};
 use forge_core::diff;
@@ -157,6 +158,9 @@ pub struct Against<'a> {
     pub secrets: &'a Redactor,
     /// `None` when the call was thought to need none.
     pub starter: Option<&'a Starter>,
+    /// Whose cards it reaches: a comment and a move to another project any
+    /// card, where it's every board's; every other change `board`'s alone.
+    pub reach: Reach,
 }
 
 impl<'a> Against<'a> {
@@ -227,20 +231,29 @@ pub fn would_move(
     Ok(Ok(Would::Move(Box::new(MoveAsk {
         from: from.clone(),
         to: column.clone(),
+        into: None,
         starts,
         sets_off,
         card: CardAsked {
-            number: card.number,
-            version: card.version,
-            title: to.clear(&card.title),
-            description: to.clear(&card.description),
-            labels: card.labels.iter().map(|l| to.clear(l)).collect(),
-            priority: card.priority,
-            project: card.project,
-            assignee: card.assignee,
             tainted,
+            ..asked_of(card, to)
         },
     }))))
+}
+
+/// `card` as an ask to move it shows it.
+pub(super) fn asked_of(card: Card, to: &Against<'_>) -> CardAsked {
+    CardAsked {
+        number: card.number,
+        version: card.version,
+        title: to.clear(&card.title),
+        description: to.clear(&card.description),
+        labels: card.labels.iter().map(|l| to.clear(l)).collect(),
+        priority: card.priority,
+        project: card.project,
+        assignee: card.assignee,
+        tainted: card.tainted,
+    }
 }
 
 /// What a card moved into Ready starts, now or once the cards it waits for
@@ -403,6 +416,10 @@ pub fn drifted(shown: &Would, now: &Would) -> Option<String> {
         return None;
     }
     let (what, tool) = match (shown, now) {
+        (Would::Move(was), _) if was.into.is_some() => {
+            let moved = format!("Card #{} or where it goes", was.card.number);
+            (moved, "move_card_to_project")
+        }
         (Would::Move(was), Would::Move(is))
             if was.card == is.card && (&was.from, &was.to) != (&is.from, &is.to) =>
         {
@@ -456,7 +473,7 @@ pub(super) fn apply(
                 Err(why) => Applied::told(format!("Nothing was written: {why}."), false),
             })
         }
-        Would::Write | Would::Start(_) | Would::Stuck(..) => Ok(Applied::told(
+        Would::Write | Would::Carry | Would::Start(_) | Would::Stuck(..) => Ok(Applied::told(
             "That isn't a change to a card. Nothing was written.".into(),
             false,
         )),
@@ -474,6 +491,21 @@ fn moved(
     to: &Against<'_>,
 ) -> Result<Applied, StoreError> {
     let (n, version) = (asked.card.number, asked.card.version);
+    if let Some(into) = &asked.into {
+        let there = Spot::from(&asked.to);
+        let gone = cards::move_to_project(tx, (n, version), into, there.id(), By::Bot(by));
+        return Ok(match refused(gone)? {
+            Ok(_) => Applied::told(
+                format!(
+                    "Moved card #{n} to {}, in {}.",
+                    board_name(into.as_str()),
+                    asked.to.name
+                ),
+                true,
+            ),
+            Err(why) => Applied::told(format!("Nothing was written: {why}."), false),
+        });
+    }
     let Some(start) = start_of(asked) else {
         let moved = refused(cards::move_to(tx, n, version, &asked.to, By::Bot(by)))?;
         return Ok(match moved {
@@ -706,6 +738,7 @@ mod tests {
                     board: FACTORY,
                     secrets: &secrets,
                     starter: Some(&starting),
+                    reach: Reach::OwnBoard,
                 };
                 let would = tool::would(tx.conn(), &call, &to)?.expect("it can be done");
                 let approval = said.to(tx, &would)?;

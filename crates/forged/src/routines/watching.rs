@@ -8,7 +8,6 @@ use forge_core::board::columns::BoardColumn;
 use forge_core::board::{Column, Who};
 use forge_core::config::Factory;
 use forge_core::routine::{CardEvent, Event, Routine, Switch, What};
-use forge_store::cards::Card;
 use forge_store::{Connection, StoreError, routines};
 
 /// Whether this Mac runs `factory`'s routines: on another they start
@@ -52,9 +51,12 @@ pub fn on_board<'a>(
 /// A card coming into a column, before it does.
 #[derive(Debug)]
 pub struct Coming<'a> {
-    pub card: &'a Card,
-    /// What the column it comes from acts as.
-    pub from: Column,
+    pub project: &'a str,
+    /// Its number; none for one that's to be made there.
+    pub card: Option<i64>,
+    /// What the column it comes from acts as; none for one that's to be
+    /// made.
+    pub from: Option<Column>,
     pub to: &'a BoardColumn,
     pub by: Who,
     /// The routine whose workflow moves it, if one's does.
@@ -69,26 +71,30 @@ pub fn set_off<'a>(
     factory: &'a Factory,
     coming: Coming<'_>,
 ) -> Result<Vec<&'a Routine>, StoreError> {
-    let Coming { card, to, .. } = coming;
-    let project = Slug::new(&card.project)
-        .map_err(|e| StoreError::Corrupt(format!("card #{}: {e}", card.number)))?;
-    let moved = Event {
-        projects: vec![project],
+    let Coming { project, to, .. } = coming;
+    let named = Slug::new(project)
+        .map_err(|e| StoreError::Corrupt(format!("the project `{project}`: {e}")))?;
+    let comes = Event {
+        projects: vec![named],
         by: Some(coming.by),
         workflow_of: coming.workflow_of,
         what: What::Card {
-            number: card.number,
+            // Cards count from 1, and none has fired for one of no number.
+            number: coming.card.unwrap_or(0),
             // It hasn't happened, and the log's events count from 1.
             change: 0,
-            on: CardEvent::Moved,
-            from: Some(coming.from),
+            on: match coming.from {
+                Some(_) => CardEvent::Moved,
+                None => CardEvent::Created,
+            },
+            from: coming.from,
             id: to.id.clone(),
             acts_as: to.acts_as,
         },
     };
     let mut all = Vec::new();
-    for a in on_board(conn, factory, &card.project)?.on {
-        if let Some(key) = a.key(&moved)
+    for a in on_board(conn, factory, project)?.on {
+        if let Some(key) = a.key(&comes)
             && !routines::has_fired(conn, a.name.as_str(), &key)?
         {
             all.push(a);

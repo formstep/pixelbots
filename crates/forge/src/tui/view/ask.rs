@@ -12,12 +12,13 @@ mod fit;
 mod kinds;
 mod mention;
 mod permission;
+mod plan;
 mod question;
 
 use super::Theme;
 use super::rows::Row;
 use super::text::{wrap_styled, wrap_whole};
-use crate::tui::app::App;
+use crate::tui::app::{App, Screen};
 use crate::tui::asks::answers_shown;
 use crate::tui::focus::KeysOn;
 use crate::tui::spots::Broken;
@@ -27,7 +28,9 @@ use fit::Part;
 use forge::asks::{Act, Answer};
 use forge::columns::{cut, wide};
 use forge::text::{Stretch, clean, closed_up, exactly};
-use forge_proto::{ApprovalInfo, DiffKind, DiffLine, DoneAsk};
+use forge_proto::{ApprovalInfo, Ask, DiffKind, DiffLine, DoneAsk};
+pub use plan::Shows;
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
@@ -64,6 +67,18 @@ const GOES_ON: &str = "  ";
 pub(super) enum Room {
     Roomy,
     Tight,
+}
+
+impl Room {
+    /// The room parts of a chat screen that has `area` have: blank lines
+    /// around them where the terminal is tall enough.
+    pub fn of(app: &App, area: Rect) -> Self {
+        if super::roomy(app, area) {
+            Self::Roomy
+        } else {
+            Self::Tight
+        }
+    }
 }
 
 /// Whether the rule an answer would keep is on screen: a card too tall for
@@ -171,6 +186,8 @@ struct Card<'t> {
     whose: Option<String>,
     /// The rows its title takes.
     titled: usize,
+    /// The part that's read on in, if it has one.
+    long: Option<plan::Long>,
 }
 
 impl<'t> Card<'t> {
@@ -195,6 +212,7 @@ impl<'t> Card<'t> {
             keys: Keys::Work,
             whose: None,
             titled: 0,
+            long: None,
         }
     }
 
@@ -710,6 +728,33 @@ pub(super) fn done_in_waiting(
     };
     let card = built(app, a, t, width, Room::Tight, usize::MAX, says);
     InWaiting::of(card, app, (a, d), most)
+}
+
+/// How much of ask `a` shows in `most` rows, if its card is one that's read
+/// on in: under the chat, or on the page of what waits, by its `room`.
+pub(super) fn shows(
+    app: &App,
+    a: &ApprovalInfo,
+    t: &Theme,
+    width: u16,
+    room: Room,
+    most: usize,
+) -> Option<Shows> {
+    if !matches!(a.ask, Ask::Plan(_) | Ask::ProjectChange(_)) {
+        return None;
+    }
+    // Its words are the same wherever it stands but for who asks.
+    let page = if app.screen == Screen::Waiting {
+        Page::Waiting
+    } else {
+        Page::Chat(Start::OutOfView)
+    };
+    let says = Says {
+        rule: Rule::InSight,
+        page,
+    };
+    let card = built(app, a, t, width, room, most, says);
+    plan::shows(&card, most)
 }
 
 /// Whether the card for an ask under the chat leaves nothing out in `most`

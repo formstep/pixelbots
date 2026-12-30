@@ -17,6 +17,19 @@ pub enum Mode {
     Never,
 }
 
+/// Whether a bot may propose projects and changes to them, and carry your
+/// words to any project's cards (`projects = "ask"` in `bot.toml`, ADR 50).
+///
+/// Each project is yours to say yes to, so there's no `always` to write, no
+/// answer of yours keeps one, and without the rule a bot may do none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectsRule {
+    Ask,
+    #[default]
+    Never,
+}
+
 str_enum!(
     /// Where a rule came from. Used for display and audit; precedence is the
     /// same for all sources except that `never` always wins.

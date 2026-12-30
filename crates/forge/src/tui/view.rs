@@ -39,6 +39,7 @@ mod waiting;
 mod words;
 mod work;
 
+pub use ask::Shows;
 pub use reading::Reading;
 pub use settings::Walk as SettingsWalk;
 
@@ -241,6 +242,16 @@ pub fn about_reading(app: &App) -> Reading {
 /// Which rows of the lit file of the open project show, as it's laid out now.
 pub fn project_file_reading(app: &App) -> Reading {
     project::files::reading(app, page(app))
+}
+
+/// How much of the plan on the card shows, as it's laid out now; none where
+/// no plan has the card.
+pub fn plan_shows(app: &App) -> Option<Shows> {
+    if app.screen == Screen::Waiting {
+        waiting::plan_shows(app, page(app))
+    } else {
+        chat::plan_shows(app, page(app))
+    }
 }
 
 /// Which rows of Waiting's open item show, as it's laid out now; none while

@@ -1,6 +1,7 @@
 //! `project.*`: what the factory works on (spec §4.4, ADR 46). Yours alone:
-//! bots have no tool for it, and which one is the main one isn't a change
-//! to make.
+//! a bot can only propose a project or a change to one, and your yes makes
+//! it (`approvals/plan.rs`). Which one is the main one isn't a change to
+//! make.
 
 use super::folders::{self, linked, still_open};
 use super::{Failure, host};

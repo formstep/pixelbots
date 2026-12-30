@@ -8,6 +8,7 @@ mod cards;
 mod done;
 mod ending;
 mod permission;
+pub mod plan;
 mod question;
 
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
@@ -16,6 +17,7 @@ pub use done::{
 };
 pub use ending::{AskEnded, Ending};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
+pub use plan::{PlanAsk, ProjectChangeAsk};
 pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
 
 use crate::budget::Exhausted;
@@ -65,6 +67,10 @@ str_enum!(
         /// A bot's question to you (spec §5.5): it's answered, never
         /// allowed or denied.
         Question => "question",
+        /// A project a bot proposes, with its first cards (ADR 50).
+        Plan => "plan",
+        /// A change a bot proposes to a project's bots or instructions.
+        ProjectChange => "project_change",
     }
 );
 
@@ -133,6 +139,10 @@ pub enum Ask {
     Done(Box<DoneAsk>),
     /// A bot's question, which its run waits for your answer to.
     Question(QuestionAsk),
+    /// A project a bot proposes: made whole by your yes, or not at all.
+    Plan(Box<PlanAsk>),
+    /// A change a bot proposes to a project.
+    ProjectChange(Box<ProjectChangeAsk>),
 }
 
 impl Ask {
@@ -152,6 +162,8 @@ impl Ask {
             Self::Decision(_) => ApprovalKind::Decision,
             Self::Done(_) => ApprovalKind::Done,
             Self::Question(_) => ApprovalKind::Question,
+            Self::Plan(_) => ApprovalKind::Plan,
+            Self::ProjectChange(_) => ApprovalKind::ProjectChange,
         }
     }
 }
@@ -617,8 +629,8 @@ impl Closed {
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
     /// it ends: a proposal, a skill change, a brief, a term or a decision is
-    /// about a file, not the run, and whether a card is done is asked
-    /// because its run ended.
+    /// about a file, not the run, a plan or a change is about a project, and
+    /// whether a card is done is asked because its run ended.
     pub fn outlives_its_run(self) -> bool {
         matches!(
             self,
@@ -628,6 +640,8 @@ impl ApprovalKind {
                 | Self::Term
                 | Self::Decision
                 | Self::Done
+                | Self::Plan
+                | Self::ProjectChange
         )
     }
 }

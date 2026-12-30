@@ -52,6 +52,8 @@ mod card_task_refs;
 mod card_work;
 #[path = "scenarios/card_workflows.rs"]
 mod card_workflows;
+#[path = "scenarios/carrying.rs"]
+mod carrying;
 #[path = "scenarios/change_cards.rs"]
 mod change_cards;
 #[path = "scenarios/commands.rs"]
@@ -152,6 +154,8 @@ mod phone_pairing;
 mod phone_reads;
 #[path = "scenarios/phone_removing.rs"]
 mod phone_removing;
+#[path = "scenarios/plans.rs"]
+mod plans;
 #[path = "scenarios/planted.rs"]
 mod planted;
 #[path = "scenarios/project_chats.rs"]

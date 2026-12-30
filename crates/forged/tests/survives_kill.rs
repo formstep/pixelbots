@@ -15,6 +15,8 @@ mod done;
 mod findings;
 #[path = "survives_kill/folder.rs"]
 mod folder;
+#[path = "survives_kill/plans.rs"]
+mod plans;
 #[path = "survives_kill/reports.rs"]
 mod reports;
 #[path = "survives_kill/workflow_chaos.rs"]

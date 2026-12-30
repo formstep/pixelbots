@@ -313,8 +313,9 @@ branch, and branches are merged one at a time with the tests run again. That is 
 copies are built for workflows, but not for cards, and merging isn't built at all. It gets a spec of its
 own.
 
-**Until then a plan runs one card at a time in a folder.** Forge makes each of its cards wait for the one
-before it, also across projects that share the folder. You can still start another yourself, as today.
+**Built since:** each card works in its own copy ([card-copies.md](card-copies.md)), so a plan's cards that
+don't come after each other run side by side. Only where the folder has no copies (`--copies off`, or no
+Git) does Forge make each card of a plan wait for the one before it.
 
 ## What bots may not do
 
@@ -324,7 +325,7 @@ and is never merged by itself.
 | Part | Refused |
 |---|---|
 | **A plan for a project** (a new kind of ask, and a new rule in the bot's `bot.toml`) | From a bot without the rule. From any run but one your own typed message started: not a routine's, a workflow's, a question's, an `@all`'s or a card's. A name that's taken, or `all`. A bot the factory doesn't have. A folder this Mac hasn't linked. More than 20 cards. An answer that's kept: you say yes to each plan |
-| **A plan after reading something from outside** | It starts nothing: its cards go to Backlog and keep their mark. The ask carries the warning. What the project is about is shown whole, and your yes makes it yours, as with a brief (ADR 19) |
+| **A plan after reading something from outside** | No card starts its bot: they go to Backlog and keep their mark. The ask carries the warning, and names a routine of yours that starts on them. What the project is about is shown whole, and your yes makes it yours, as with a brief (ADR 19) |
 | **Changing a project** | Only by the same rule, only its bots and what it's about, and only in a run your own message started. The folder and the columns are yours, in the shell |
 | **A card's project** | A bot makes cards only in its run's project; with the rule, in a run your message started, in any. The same rule moves a card to another project, and never one in Ready |
 | **What's said on a card** | A bot writes only on the card it was asked on; with the rule, in a run your message started, on any, and that starts nobody. `@name` in what a bot writes is a request that waits for you, as now |
@@ -374,7 +375,7 @@ Each step works by itself, and Forge's own bots build it.
 | 2 | A card is a place: its run, asks and messages are on it, and its bot reads them. Comments go | You start a card and follow it on its page. Bot chats stay quiet |
 | 3 | Projects take the place of channels, `boards.toml` and linked projects: the table, the sidebar, the board, Forge's lines. The dogfood is moved (built: a project is one thing in the database and has the chat, spec §4.4 and §6.1, and the terminal's sidebar, chat and board, §17.2; not yet: Forge's lines and the marks after a card's number) | You make a project with one shell command and see its cards end in its chat |
 | 4 | "Done?" for a finished card (built: spec §10.1) | A row of waiting cards runs to its end on your yeses |
-| 5 | Travis proposes and changes projects; the old commands go | The day above works, from step 1 to step 6 |
+| 5 | Travis proposes and changes projects; the old commands go (built: spec §10.1; not yet: new bots in a plan, #131) | The day above works, from step 1 to step 6 |
 | 6 | Travis's message when a project is done | The last card is done, and he says what came of it |
 | 7 | A copy of the repository for each card ([its own spec](card-copies.md); built: the copy, and your "done" brings its work in, spec §7.1 and §10.1; not yet: several cards of one bot at once) | Two features in one repository are built at the same time |
 

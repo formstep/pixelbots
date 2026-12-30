@@ -65,6 +65,7 @@ fn the_places_stand_in_the_cells_of_the_sketch() {
  ›  ◆  shop         asks you
     ◆  checkout     asks you
        mobile till
+    +  new project
 
    bots
    ▟█▙ lead
@@ -77,7 +78,63 @@ fn the_places_stand_in_the_cells_of_the_sketch() {
        knowledge
        factory          acme
        settings";
-    assert_eq!(text(&sketched(), 18).join("\n"), sketch);
+    assert_eq!(text(&sketched(), 19).join("\n"), sketch);
+}
+
+/// It's quiet until the keys are on it, and then it alone is lit, though the
+/// page is still the project's.
+#[test]
+fn new_project_is_muted_and_lit_as_a_place_is() {
+    use ratatui::style::Modifier;
+    let t = Theme::color();
+    let mut app = sketched();
+    app.update(Msg::Resized {
+        width: 120,
+        height: 24,
+    });
+    let quiet = drawn(&app, &t, 19);
+    for (x, says) in [(4, "+"), (7, "n")] {
+        let cell = &quiet[(x, 6)];
+        assert_eq!((cell.symbol(), Some(cell.fg)), (says, t.muted.fg));
+        assert!(!cell.modifier.contains(Modifier::BOLD));
+    }
+    // `←/→` change the view of a place, and this is none.
+    let views_mark = |app: &App| {
+        let shown = crate::tui::view::tests::buffer(app, &t, 120, 24);
+        let cell = shown[(WIDTH + 2, 0)].clone();
+        assert_eq!(cell.symbol(), "›");
+        Some(cell.fg)
+    };
+    assert_eq!(views_mark(&app), t.accent.fg);
+    for _ in 0..3 {
+        app.step_place(1);
+    }
+    assert_eq!(views_mark(&app), t.muted.fg);
+    let marks = |app: &App| {
+        let rows = text(app, 19).into_iter();
+        let marked = rows.filter(|row| row.starts_with(" ›"));
+        marked.collect::<Vec<_>>()
+    };
+    assert_eq!(marks(&app), [" ›  +  new project"]);
+    let lit = drawn(&app, &t, 19);
+    assert!(lit[(7, 6)].modifier.contains(Modifier::BOLD));
+    assert_eq!(Some(lit[(7, 6)].bg), t.picked.bg);
+    app.put_keys(Focus::Within);
+    assert_eq!(marks(&app), [" ›     mobile till"]);
+}
+
+#[test]
+fn without_a_project_its_row_has_the_heading_and_without_a_bot_to_ask_none() {
+    let mut app = sketched();
+    app.update(listed(Vec::new()));
+    app.show(Screen::Knowledge, Focus::Navigating);
+    let shown = text(&app, 16);
+    assert_eq!(shown[2..5], ["   projects", "    +  new project", ""]);
+    for bot in &mut app.bots {
+        bot.proposes_projects = false;
+    }
+    let shown = text(&app, 16).join("\n");
+    assert!(!shown.contains("project"), "{shown}");
 }
 
 /// The gaps between bots are there or not, all of them, and the ones between
@@ -101,27 +158,27 @@ fn a_blank_row_parts_two_bots_only_where_all_of_it_fits() {
        knowledge
        factory          acme
        settings";
-    let shown = text(&app, 23);
-    assert_eq!(shown[7..].join("\n"), apart);
-    assert_eq!(shown[..7], text(&app, 18)[..7], "projects stay together");
+    let shown = text(&app, 24);
+    assert_eq!(shown[8..].join("\n"), apart);
+    assert_eq!(shown[..8], text(&app, 19)[..8], "projects stay together");
 
-    let mut together = text(&app, 18);
-    together.resize(22, String::new());
-    assert_eq!(text(&app, 22), together, "a row too few");
+    let mut together = text(&app, 19);
+    together.resize(23, String::new());
+    assert_eq!(text(&app, 23), together, "a row too few");
 }
 
 /// Else the gap after the last bot would be no wider than the one before it.
 #[test]
 fn two_blank_rows_part_the_groups_where_all_of_them_fit() {
     let app = sketched();
-    let roomy = text(&app, 26);
+    let roomy = text(&app, 27);
     let gaps = |rows: &[String]| {
         let runs = rows.split(|row| !row.is_empty());
         let runs = runs.map(<[String]>::len).filter(|gap| *gap > 0);
         runs.collect::<Vec<_>>()
     };
     assert_eq!(gaps(&roomy), [2, 2, 1, 1, 1, 1, 1, 2], "{roomy:#?}");
-    let tight = text(&app, 25);
+    let tight = text(&app, 26);
     assert_eq!(gaps(&tight), [1, 1, 1, 1, 1, 1, 1, 1, 2], "{tight:#?}");
 }
 
@@ -159,8 +216,9 @@ fn where_nothing_waits_there_is_no_number() {
 #[test]
 fn too_many_places_scroll_and_the_last_row_counts_the_rest() {
     let mut app = sketched();
-    assert!(!text(&app, 15).iter().any(String::is_empty), "all, no gaps");
-    assert_eq!(text(&app, 15).len(), 15);
+    let bare = text(&app, 16);
+    assert!(!bare.iter().any(String::is_empty), "no gaps");
+    assert!(!bare.iter().any(|row| row.contains("more")), "all of it");
     let shown = text(&app, 9);
     let sketch = "    ◆  waiting             3
    projects
@@ -189,7 +247,7 @@ fn too_many_places_scroll_and_the_last_row_counts_the_rest() {
 fn a_long_name_is_cut_before_what_the_project_says() {
     let mut app = sketched();
     app.projects.list[1].name = "a project with a long name".into();
-    let shown = text(&app, 18);
+    let shown = text(&app, 19);
     assert!(shown[4].starts_with("    ◆  a project w"), "{}", shown[4]);
     assert!(shown[4].ends_with("… asks you"), "{}", shown[4]);
     assert_eq!(wide(&shown[4]), usize::from(WIDTH) - 1);
@@ -222,7 +280,7 @@ fn without_color_the_lit_place_says_whether_the_keys_are_there() {
     app.update(Msg::Resized { width, height });
     app.put_keys(Focus::Navigating);
     let reversed = |app: &App| {
-        let drawn = drawn(app, &Theme::plain(), 18);
+        let drawn = drawn(app, &Theme::plain(), 19);
         assert_eq!(drawn[(1, 3)].symbol(), "›");
         assert!(drawn[(7, 3)].modifier.contains(Modifier::BOLD));
         drawn[(3, 3)].modifier.contains(Modifier::REVERSED)

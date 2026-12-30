@@ -147,7 +147,9 @@ Space is counted in cells across and rows down.
   between two bots, so their faces don't touch, and two between the groups. Where not all of it fits, the groups'
   second row goes first, then the ones between bots, all at once, then the groups' other one, and then the list
   scrolls. The place you're on
-  has its `›`, its name in bold. Under 110 columns it has the screen to itself, once you ask for it.
+  has its `›`, its name in bold. `+ new project` is the last row under the projects, muted, with its `+` in cell 4 and
+  no blank row before it. It's no place: while it's lit the page beside it stays, with its view's `›` muted, and the
+  place that page is of has no `›`. Under 110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
   accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells
@@ -364,6 +366,12 @@ column, so nothing a bot wrote starts a row where a name does.
   and `not tested`, if so. On the card's page, where the message
   stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
   your checkout and only the edit tools' are known) and `not tested`.
+- **Plan card:** what the lead wrote is in the box, whole: what the project is about, and each card
+  with its text, after Forge's own words for its bot and whether it starts, waits or goes to Backlog.
+  Taller than its room, its title, its warning and its answers stay, the rest is read with
+  `pgup/pgdn` or the wheel, and `y` is taken once its end was in view. The rows that say what's cut
+  also name what's wholly out of view: `… 6 more lines · pgdn: 2 cards`. A change to a project is the
+  same card, with its bots and its instructions as they'd be and as they were.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and

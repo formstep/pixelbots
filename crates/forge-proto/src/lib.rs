@@ -38,9 +38,10 @@ pub use approvals::{
     Answered, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
     AskTarget, AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk,
     DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged,
-    GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, ProposalAsk,
-    ProposalEditParams, ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk,
-    Said, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, PlanAsk,
+    PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk, ProposalAsk, ProposalEditParams,
+    ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk, Said, SetsOff,
+    SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
@@ -124,9 +125,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 37;
+pub const PROTOCOL_VERSION: u32 = 38;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 38: an approval may be a `plan` or a `project_change` (a bot proposes a
+/// project, or changes to one), which an older client can't read.
 /// 37 has `settings.bots_at_once.*`, which an older forged doesn't know.
 /// 36 has `phone.pair.*`, `phone.status` and `phone.remove`, which an older
 /// forged doesn't know. A message about an ask says how the ask ended
@@ -246,7 +249,7 @@ pub const PROTOCOL_VERSION: u32 = 37;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 33;
+pub const MIN_PROTOCOL_VERSION: u32 = 38;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

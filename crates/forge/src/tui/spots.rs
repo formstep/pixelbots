@@ -23,6 +23,8 @@ use std::ops::Range;
 pub enum Target {
     /// A place of the sidebar.
     Place(Place),
+    /// The sidebar's `+ new project`.
+    NewProject,
     /// A view of the place you're in, in the header.
     View(View),
     /// What waits on you: the count in the header.
@@ -99,6 +101,8 @@ pub enum Pane {
     Column(usize),
     /// The list of what you could write, over the screen.
     Completions,
+    /// The card of a plan taller than its room, under a chat.
+    Plan,
     /// What you write, at the foot of the screen.
     Prompt,
     /// The sidebar.

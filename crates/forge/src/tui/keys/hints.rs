@@ -25,7 +25,7 @@ use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
 use forge::text::{clean, place};
-use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, Standing};
+use forge_proto::{ApprovalInfo, Ask, GrantScope, LEAD_CHAT, RoutineSwitch, Standing};
 
 /// The keys valid right now, for the footer.
 pub fn hints(app: &App) -> Vec<Hint> {
@@ -78,8 +78,11 @@ pub fn hints(app: &App) -> Vec<Hint> {
                     // state shrinks before this goes.
                     keys.push(Hint::new("pgup/pgdn", "scroll").going(Goes::Next));
                 }
+                if app.plan_reading().is_some() {
+                    keys.push(Hint::new("pgup/pgdn", "read"));
+                }
                 keys.extend(giving(app, card.id));
-                keys.extend(answers(&card.ask));
+                keys.extend(answers(app, card));
                 keys.extend(mention.and_then(|(_, stands)| showing(app, stands)));
             }
             if app.screen == Screen::Card {
@@ -575,7 +578,8 @@ fn waiting(app: &App) -> Vec<Hint> {
     if app.waiting() > 1 {
         keys.push(Hint::new("↑/↓", "ask"));
     }
-    if crate::tui::view::waiting_reading(app).is_some_and(|reading| !reading.fits()) {
+    let more = crate::tui::view::waiting_reading(app).is_some_and(|reading| !reading.fits());
+    if more || app.plan_reading().is_some() {
         keys.push(Hint::new("pgup/pgdn", "read"));
     }
     // Until its answers are in view its keys only bring them back.
@@ -585,7 +589,7 @@ fn waiting(app: &App) -> Vec<Hint> {
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.push(Hint::new("^c", "stop it")),
         (Some(Item::GoOn), _) => keys.push(Hint::new("y", "go on")),
-        (Some(Item::Ask(_)), Some(card)) => keys.extend(answered_by(&card.ask)),
+        (Some(Item::Ask(_)), Some(card)) => keys.extend(answered_by(app, card)),
         _ => {}
     }
     let does = app.waiting_selected().and_then(|item| {
@@ -603,8 +607,9 @@ fn waiting(app: &App) -> Vec<Hint> {
 
 /// The keys of the answers to the lit ask, which its card says each of:
 /// `1–4, n, e answer`.
-fn answered_by(ask: &Ask) -> Option<Hint> {
-    let keys: Vec<char> = answers_shown(ask).iter().map(Answer::key).collect();
+fn answered_by(app: &App, card: &ApprovalInfo) -> Option<Hint> {
+    let ask = &card.ask;
+    let keys: Vec<char> = taken(app, card).iter().map(Answer::key).collect();
     let (digits, letters): (Vec<char>, Vec<char>) =
         keys.into_iter().partition(char::is_ascii_digit);
     let digits = match digits[..] {
@@ -620,6 +625,14 @@ fn answered_by(ask: &Ask) -> Option<Hint> {
     };
     let hint = Hint::new(keys.join(", "), does).going(Goes::OnTheCard);
     (!keys.is_empty()).then_some(hint)
+}
+
+/// The answers the ask on the `card` takes now: a yes to a plan only once
+/// it's read.
+fn taken(app: &App, card: &ApprovalInfo) -> Vec<Answer> {
+    let mut shown = answers_shown(&card.ask);
+    shown.retain(|answer| !app.waits_to_be_read(card.id, &card.ask, answer.act));
+    shown
 }
 
 /// Where `item` arose, as `⏎` opens it; none if that's in several places.
@@ -664,12 +677,26 @@ fn giving(app: &App, id: u64) -> Vec<Hint> {
 ///
 /// Whether a card is done is said in short too: its card names every bot and
 /// card a yes starts. So is a question: its choices are its bot's words.
-fn answers(ask: &Ask) -> Vec<Hint> {
+fn answers(app: &App, card: &ApprovalInfo) -> Vec<Hint> {
+    let ask = &card.ask;
     if matches!(ask, Ask::Question(_)) {
-        return answered_by(ask).into_iter().collect();
+        return answered_by(app, card).into_iter().collect();
     }
-    let offered = answers_shown(ask);
+    let offered = taken(app, card);
     let on_the_card = |key: String, does| Hint::new(key, does).going(Goes::OnTheCard);
+    // What a yes starts may be long, and its card names it all.
+    let short = match ask {
+        Ask::Plan(_) => Some(["make it", "not this"]),
+        Ask::ProjectChange(_) => Some(["change it", "leave it"]),
+        _ => None,
+    };
+    if let Some([yes, no]) = short {
+        let short = |a: Answer| match a.act {
+            Act::Answer(GrantScope::Deny) => on_the_card("n".into(), no.into()),
+            _ => on_the_card("y".into(), yes.into()),
+        };
+        return offered.into_iter().map(short).collect();
+    }
     if let Ask::Done(done) = ask {
         let again = done.missed.as_ref().is_some_and(|missed| missed.again);
         let [yes, no] = if again {

@@ -32,13 +32,16 @@ use crate::routines::watching::{self, Coming};
 use crate::runs;
 use crate::workflows::Starting;
 use crate::workplaces::Workplaces;
+use forge_core::approval::plan::Then;
 use forge_core::approval::{SetsOff, StartAsk};
 use forge_core::board::columns::{BoardColumn, Columns};
 use forge_core::board::{Column, Who};
 use forge_core::chat::Place;
 use forge_core::redact::Redactor;
+use forge_core::routine::Routine;
 use forge_core::{IdGen, Slug};
 use forge_store::cards::{self, Card};
+use forge_store::projects::NewProject;
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx};
 use std::collections::HashSet;
@@ -100,6 +103,16 @@ impl Starter {
         }
     }
 
+    /// Starting cards of a project that `new` makes, before it's there: a
+    /// plan says what its cards start, and one yes makes both.
+    pub fn with_project(self, new: &NewProject) -> Self {
+        Self {
+            places: self.places.with(new),
+            flows: self.flows.with_project(new),
+            ..self
+        }
+    }
+
     /// What a card in Ready on `project`'s board, assigned to `bot`, would
     /// start, in words (a workflow, or a run of the bot); or why it can't
     /// start.
@@ -134,37 +147,71 @@ impl Starter {
         }
         let factory = &self.loaded.factory;
         let moved = Coming {
-            card,
-            from: card.spot().acts_as(),
+            project: &card.project,
+            card: Some(card.number),
+            from: Some(card.spot().acts_as()),
             to: column,
             by,
             workflow_of: routines::workflow_of(conn, self.by.as_ref())?,
         };
         let mut all = watching::set_off(conn, factory, moved)?;
         for start in starts.iter().filter(|s| s.after.is_empty()) {
-            let started = cards::get(conn, start.card)?;
-            let working = self.columns(&card.project).first(Column::InProgress);
-            if let (Some(started), Some(working)) = (started, working) {
-                let moved = Coming {
-                    card: &started,
-                    from: Column::Ready,
-                    to: working,
-                    by: Who::Forge,
-                    workflow_of: None,
-                };
-                all.extend(watching::set_off(conn, factory, moved)?);
-            }
+            all.extend(self.set_off_at_work(conn, &card.project, Some(start.card))?);
         }
-        let mut said: Vec<SetsOff> = Vec::new();
-        for a in all {
-            if said.iter().all(|s| s.routine != a.name) {
-                said.push(SetsOff {
-                    routine: a.name.clone(),
-                    starts: a.action.words(),
-                });
-            }
+        Ok(each_once(&all))
+    }
+
+    /// The routines that a new card of `project` sets off, each once, with
+    /// what it starts: made by `by`, and as Forge starts it, if it `then`
+    /// starts.
+    pub fn sets_off_new(
+        &self,
+        conn: &Connection,
+        project: &str,
+        by: Who,
+        then: Then,
+    ) -> Result<Vec<SetsOff>, StoreError> {
+        if !self.runs_routines {
+            return Ok(Vec::new());
         }
-        Ok(said)
+        let mut all = Vec::new();
+        if let Some(to) = self.columns(project).first(then.column()) {
+            let made = Coming {
+                project,
+                card: None,
+                from: None,
+                to,
+                by,
+                workflow_of: None,
+            };
+            all = watching::set_off(conn, &self.loaded.factory, made)?;
+        }
+        if then == Then::Starts {
+            all.extend(self.set_off_at_work(conn, project, None)?);
+        }
+        Ok(each_once(&all))
+    }
+
+    /// The routines that Forge sets off as it moves a card it starts to In
+    /// progress; `card` is none for one that's to be made.
+    fn set_off_at_work(
+        &self,
+        conn: &Connection,
+        project: &str,
+        card: Option<i64>,
+    ) -> Result<Vec<&Routine>, StoreError> {
+        let Some(to) = self.columns(project).first(Column::InProgress) else {
+            return Ok(Vec::new());
+        };
+        let moved = Coming {
+            project,
+            card,
+            from: Some(Column::Ready),
+            to,
+            by: Who::Forge,
+            workflow_of: None,
+        };
+        watching::set_off(conn, &self.loaded.factory, moved)
     }
 
     /// The factory's bot with this id, if there is one.
@@ -238,6 +285,20 @@ impl Starter {
         tracing::warn!(card = number, %why, "a ready card can't start");
         Ok(())
     }
+}
+
+/// Each of `routines` once, with what it starts.
+fn each_once(routines: &[&Routine]) -> Vec<SetsOff> {
+    let mut said: Vec<SetsOff> = Vec::new();
+    for a in routines {
+        if said.iter().all(|s| s.routine != a.name) {
+            said.push(SetsOff {
+                routine: a.name.clone(),
+                starts: a.action.words(),
+            });
+        }
+    }
+    said
 }
 
 /// Drive the runs a change started, now that it's stored, and the

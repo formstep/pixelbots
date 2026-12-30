@@ -14,6 +14,7 @@ mod board;
 mod gate;
 mod mcp;
 mod project_files;
+mod projects;
 mod questions;
 mod reading;
 mod steering;
@@ -338,11 +339,15 @@ impl Agent {
     async fn execute(&self, go: Go, step: i64) -> Outcome {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
-            (Ready::Board(call, would), _) => {
-                return self.board_write(call, would, go.decision.approval_id);
+            (Ready::Board { call, board, would }, _) => {
+                return self.board_write(call, board, would, go.decision.approval_id);
             }
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
+            (Ready::Projects(asks), _) => {
+                let refused = || Outcome::refused(NOT_DECIDED);
+                return asks.map_or_else(refused, |asks| Outcome::writing(Write::Projects(asks)));
+            }
             (_, None) => return Outcome::refused(NO_FOLDER),
             (Ready::Browser(call), Some(ws)) => match &call.asked {
                 BrowserLine::Own(command) => {
@@ -535,6 +540,7 @@ impl Agent {
                         (applied.said, applied.ok)
                     }
                     Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
+                    Some(Write::Projects(asks)) => tools::projects::put(tx, asks)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
@@ -643,6 +649,7 @@ impl Agent {
         let in_project = self.workspace.is_some();
         let has_skills = self.bot().is_ok_and(|b| !b.skills.is_empty());
         let rules = permits::for_run(&self.host, &self.loaded.factory, &self.run).await?;
+        let projects_are_open = self.projects_are_open(&rules).await?;
         let projects = self.host.projects();
         let columns = projects.columns(&self.run.project);
         let mut specs: Vec<ToolSpec> = Tool::ALL
@@ -656,6 +663,10 @@ impl Agent {
                 Access::CurrentCard => self.run.card.is_some(),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
+                Access::Projects => projects_are_open,
+                Access::AnyBoard(action) => {
+                    projects_are_open && !rules.never(Action::Board(action))
+                }
             })
             .filter(|t| tools::answering::kept_from(&self.run, Some(*t)).is_none())
             .map(|t| t.spec(columns))

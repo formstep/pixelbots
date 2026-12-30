@@ -8,6 +8,7 @@ use super::rows::Row;
 use super::text::tail_cut;
 use crate::tui::spots::Target;
 use crate::tui::wheel;
+use std::ops::Range;
 
 /// All there is to say of what's picked.
 pub(super) struct Whole {
@@ -40,15 +41,9 @@ impl Whole {
     pub fn reading(&self, height: usize, from: usize) -> Reading {
         let (top, recent) = self.start(height);
         let on = if top == self.top.len() { recent } else { 0 };
-        let reading = Reading {
-            len: self.len(),
-            height,
-            start: top + on,
-            from: 0,
-        };
         Reading {
-            from: from.min(reading.last()),
-            ..reading
+            start: top + on,
+            ..Reading::of(self.len(), height, from)
         }
     }
 
@@ -123,6 +118,39 @@ pub struct Reading {
 }
 
 impl Reading {
+    /// Of `len` rows of one part in `height`, read on to row `from`.
+    pub fn of(len: usize, height: usize, from: usize) -> Self {
+        let start = if len <= height {
+            len
+        } else {
+            height.saturating_sub(1)
+        };
+        let reading = Self {
+            len,
+            height,
+            start,
+            from: 0,
+        };
+        Self {
+            from: from.min(reading.last()),
+            ..reading
+        }
+    }
+
+    /// The rows that show, of what has only one part.
+    pub fn shown(self) -> Range<usize> {
+        if self.from == 0 {
+            0..self.start
+        } else {
+            self.from..self.to()
+        }
+    }
+
+    /// Whether its last row shows, of what has only one part.
+    pub fn at_end(self) -> bool {
+        self.shown().end >= self.len
+    }
+
     /// Whether all of it shows.
     pub fn fits(self) -> bool {
         self.len <= self.height
@@ -159,7 +187,7 @@ impl Reading {
     }
 
     /// The rows a page goes on by: one stays in view.
-    fn page(self) -> usize {
+    pub fn page(self) -> usize {
         let shown = if self.from == 0 {
             self.start
         } else {

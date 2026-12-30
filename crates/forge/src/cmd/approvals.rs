@@ -3,6 +3,7 @@
 //! A skill change's text is printed by `text` and replaced by `edit`.
 
 mod done;
+mod plan;
 mod question;
 
 use super::SET_IN;
@@ -22,7 +23,7 @@ use forge_proto::{
     Actor, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, ApprovalStatus,
     Ask, AskTarget, DiffKind, DiffLine, EditAsk, FileOp, GrantScope, Keep, MoveAsk, PermissionAsk,
     ProposalEditParams, ProposalText, QuestionAnswerParams, RunDetail, RunParams, RunStartAsk,
-    Said, method,
+    Said, TrustAsk, method,
 };
 use std::borrow::Cow;
 use std::io::{Read, Write};
@@ -359,22 +360,28 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             out.extend(m.tainted.then(|| OUTSIDE.into()));
         }
         Ask::RunStart(r) => out.extend(run_start(r, a.status)),
-        Ask::Trust(t) => {
-            if t.stale {
-                out.push("  stale:   it changed again since; trusting it is refused".into());
-            } else if t.diff.is_empty() {
-                out.push("  diff:    Forge can't show what changed; read the file".into());
-            }
-            out.extend(diff(&t.diff, t.more, "read them in the file"));
-        }
+        Ask::Trust(t) => out.extend(trust(t)),
         Ask::Done(d) => out.extend(done::finished(d)),
         Ask::Question(q) => out.extend(question::asked(q, a.said.as_ref())),
+        Ask::Plan(p) => out.extend(plan::plan(p)),
+        Ask::ProjectChange(c) => out.extend(plan::change(c)),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(a.id, &a.ask));
     if let Some(answer) = a.answer {
         out.push(format!("  answered: {answer}"));
     }
+    out
+}
+
+fn trust(t: &TrustAsk) -> Vec<String> {
+    let mut out = Vec::new();
+    if t.stale {
+        out.push("  stale:   it changed again since; trusting it is refused".into());
+    } else if t.diff.is_empty() {
+        out.push("  diff:    Forge can't show what changed; read the file".into());
+    }
+    out.extend(diff(&t.diff, t.more, "read them in the file"));
     out
 }
 
