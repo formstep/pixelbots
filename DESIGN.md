@@ -143,7 +143,8 @@ Space is counted in cells across and rows down.
   its groups while all of it fits. The place you're on has its `›`, its name in bold. Under
   110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
-  `bots`, `routines` and `used`. A routine too long for its row breaks after a `·` and goes on 2 cells
+  `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
+  accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells
   further in, so the next one's name stands out.
 - **The columns** share every cell of the page's width, up to 40 each, the first ones taking what an even split
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
@@ -363,9 +364,14 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
   its face before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
-  the line it's about: in Settings last in the value column, in the factory's lists under the line,
-  from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
+- **Settings** has only what you set there. A part is its bold heading, right over its rows, and a
+  blank row after them; the first, this Mac's display, has no heading, and a part with nothing in it
+  isn't there. No sentence introduces a part. A row is a name at the text edge and its value in one
+  column, 28 cells on; what can't be changed there has no mark. One sentence is said of the lit row,
+  under its part. A secret's names each command that gets it, a server's its address, whole. A
+  failure is `×` and why, in coral, on its row. The last line, muted, says where everything else is.
+- **What came of a key on a line** (`space` or `r` on a routine) stands on the line it's about, under
+  it in the factory's lists, from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
   wraps there and stays when you move, until the next such key in that part or until the screen
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
   it alone is taller than that list, and its last row is then `…`.
