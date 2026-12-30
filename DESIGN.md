@@ -167,11 +167,15 @@ Space is counted in cells across and rows down.
   helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
-  cuts it. Its path stands under them, muted.
+  cuts it. Its path stands under them, muted, and `⏎` opens the document there. The prompt's rule says
+  nothing of one that opens. Of one that doesn't it says `× not opened:` and why, in coral, until the next
+  key, without its name: that's the lit row. A project's file that doesn't open says the same. Of a document
+  that isn't plain Markdown a copy opens, and the rule says so, muted, as for a project's file.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why, and the number of the card it was
-  written for, which opens it.
+  written for, which opens it. No path is shown, as it has none: `⏎` opens a copy, and the prompt's rule
+  says so, muted, until the next key.
 - **Two panes side by side,** where the page has 110 columns: a list with what's selected in it beside it. Space is
   the edge between them, and a lit row is lit up to it. Without color it's a line.
 - **The chat** has a margin of 3 cells on each side. A chat shorter than its page ends at the

@@ -1,7 +1,8 @@
 //! The Knowledge screen (spec §10.2, ADR 55): the documents all projects
 //! share, grouped by what they are (pinned; documents; decisions; specs), or
-//! by folder with `t`. Arrows pick one and show it beside the list; `space`
-//! pins it or takes its pin off; `pgup`/`pgdn` read on.
+//! by folder with `t`. Arrows pick one and show it beside the list; `⏎` opens
+//! it in your text editor (`opening`); `space` pins it or takes its pin off;
+//! `pgup`/`pgdn` read on.
 //!
 //! The selection is held by document, so one pinned or added elsewhere never
 //! moves the keys onto another.
@@ -96,7 +97,7 @@ pub fn kind_name(kind: ArtifactKind) -> Option<&'static str> {
 pub struct Folder<'a> {
     /// Whether it's the main project's, which comes after the factory's and
     /// may be called like one of them.
-    of_the_project: bool,
+    pub of_the_project: bool,
     pub path: &'a str,
 }
 
@@ -196,6 +197,7 @@ impl App {
     /// A key in the Knowledge screen's list.
     pub(super) fn knowledge_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
+            KeyCode::Enter => return self.open_document(),
             KeyCode::Up | KeyCode::Char('k') => return self.step_document(-1),
             KeyCode::Down | KeyCode::Char('j') => return self.step_document(1),
             KeyCode::Home => return self.step_document(isize::MIN),
