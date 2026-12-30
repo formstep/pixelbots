@@ -633,6 +633,10 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **An ask that comes in or goes** leaves the open one open, and the keys on it.
 - **An open ask taller than the page** is cut by DESIGN.md's rule "An ask that doesn't fit", with its row `⋯ 3
   more lines · forge approval show 7`.
+- **A finished card** asks `Is it done?`, without a `◆`: then what to know first, the answers with all that `y` does,
+  the first paragraph of its bot's last message in at most 3 rows, how many files changed, and `not tested`. Where
+  the page is too small the message goes first, then the files; the rest is read on in with `pgdn` or the wheel. A
+  key whose answer is out of view only brings the answers back.
 - **The wheel** opens no other ask. It reads on in the open one if that's taller than the page.
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the
@@ -909,7 +913,7 @@ sidebar and in the prompt (where you are, and where your words go).
 |---|---|---|
 | Chats, Waiting | `│` before a bot's words | They mustn't pass for Forge's or yours (spec §8.4) |
 | Waiting | A bot's question has a row of its own under `◆ asks you` | The same |
-| Waiting | A finished card shows the files it changed and all that `y` does | You see what you say yes to |
+| Waiting | A finished card shows how many files it changed and all that `y` does | You see what you say yes to |
 | Waiting | The lit ask has a gray background | Three asks stand there and one takes the keys |
 | 80×24 | Long titles wrap instead of being cut | They fit |
 | A bot's prompt | It names the factory's chat | That was settled after the drawings |

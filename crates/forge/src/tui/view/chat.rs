@@ -31,7 +31,7 @@ use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::spots::{Pane, Target};
 use crate::tui::yours::Above;
-pub(super) use arrival::{aside, news, shows_whole};
+pub(super) use arrival::aside;
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 pub(in crate::tui) use laid::Laid;

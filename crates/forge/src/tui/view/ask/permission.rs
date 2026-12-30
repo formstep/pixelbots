@@ -7,7 +7,7 @@ use super::fit::Part;
 use super::{Card, Rule};
 use crate::tui::app::App;
 use forge::asks::{
-    Act, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
+    Act, Answer, CARD_FROM_OUTSIDE, changes, description_words, given_words, if_kept, start_words,
     starts_nothing, starts_tainted, starts_who, whole_text, write_words,
 };
 use forge::text::{closed_up, one_line, tilde_home};
@@ -241,8 +241,6 @@ fn in_quotes(rules: &[String]) -> Option<String> {
 
 /// The answers to a permission ask, each with what it keeps.
 fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) {
-    let t = card.t;
-    let bot = a.requested_by.as_str();
     let keeps = match &p.keep {
         Keep::Rules(rules) => in_quotes(rules).unwrap_or_else(|| {
             card.giving(Part::Rule, |card| {
@@ -258,52 +256,50 @@ fn permission_answers(card: &mut Card<'_>, a: &ApprovalInfo, p: &PermissionAsk) 
         Keep::OnlyOnce(_) => String::new(),
     };
     card.gap();
-    card.answers = Some(card.rows.len());
-    for answer in std::mem::take(&mut card.takes) {
-        let label = answer.label.as_ref();
-        match answer.act {
-            Act::Answer(GrantScope::Run) => {
-                card.answer(
-                    &answer,
-                    t.accent,
-                    &[(label, t.text), (" · recommended", t.accent)],
-                );
-            }
-            Act::Answer(GrantScope::Mac) => card.answer(
-                &answer,
-                t.muted,
-                &[
-                    ("always allow ", t.text),
-                    (&keeps, t.strong),
-                    (&format!(" for {bot}, on this Mac"), t.text),
-                ],
-            ),
-            Act::Answer(GrantScope::Team) => card.answer(
-                &answer,
-                t.muted,
-                &[
-                    (label, t.text),
-                    (&format!(" · proposes {bot}'s bot.toml"), t.muted),
-                ],
-            ),
-            Act::Edit => {
-                card.giving(Part::Edit, |card| {
-                    card.answer(&answer, t.muted, &[("edit the command first", t.text)]);
-                });
-            }
-            Act::Answer(GrantScope::Deny) => {
-                let says = [(label, t.text), (" · say why if you like", t.muted)];
-                card.answer(&answer, t.muted, &says);
-            }
-            Act::Answer(_) | Act::SayWhatsMissing | Act::Pick(_) | Act::InWords => {
-                card.answer(&answer, t.muted, &[(label, t.text)]);
+    card.answering(|card| {
+        for answer in &std::mem::take(&mut card.takes) {
+            permission_answer(card, answer, &a.requested_by, &keeps);
+            if answer.act == Act::Answer(GrantScope::Once)
+                && let Keep::OnlyOnce(why) = &p.keep
+            {
+                let why = format!("only once or deny: {why}");
+                card.beside(&[(&why, card.t.muted)]);
             }
         }
-        if answer.act == Act::Answer(GrantScope::Once)
-            && let Keep::OnlyOnce(why) = &p.keep
-        {
-            let why = format!("only once or deny: {why}");
-            card.beside(&[(&why, t.muted)]);
+    });
+}
+
+/// One of them, for `bot`; `keeps` says what an answer for good does.
+fn permission_answer(card: &mut Card<'_>, answer: &Answer, bot: &str, keeps: &str) {
+    let t = card.t;
+    let label = answer.label.as_ref();
+    match answer.act {
+        Act::Answer(GrantScope::Run) => {
+            let says = [(label, t.text), (" · recommended", t.accent)];
+            card.answer(answer, t.accent, &says);
+        }
+        Act::Answer(GrantScope::Mac) => {
+            let whose = format!(" for {bot}, on this Mac");
+            let says = [
+                ("always allow ", t.text),
+                (keeps, t.strong),
+                (&whose, t.text),
+            ];
+            card.answer(answer, t.muted, &says);
+        }
+        Act::Answer(GrantScope::Team) => {
+            let proposes = format!(" · proposes {bot}'s bot.toml");
+            card.answer(answer, t.muted, &[(label, t.text), (&proposes, t.muted)]);
+        }
+        Act::Edit => card.giving(Part::Edit, |card| {
+            card.answer(answer, t.muted, &[("edit the command first", t.text)]);
+        }),
+        Act::Answer(GrantScope::Deny) => {
+            let says = [(label, t.text), (" · say why if you like", t.muted)];
+            card.answer(answer, t.muted, &says);
+        }
+        Act::Answer(_) | Act::SayWhatsMissing | Act::Pick(_) | Act::InWords => {
+            card.answer(answer, t.muted, &[(label, t.text)]);
         }
     }
 }

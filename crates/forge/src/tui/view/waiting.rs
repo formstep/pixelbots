@@ -55,11 +55,18 @@ pub(super) fn answers_from(app: &App, area: Rect) -> Option<usize> {
     let under = page.under();
     let answers = under.answers?;
     let whole = read(under.rows);
-    let shows = |from| whole.reading(page.room(), from).shows(answers);
+    // Of answers taller than the page, those that fit between the rows that
+    // say how much there is above and below.
+    let most = page.room().saturating_sub(2).max(1);
+    let last = answers.end.min(answers.start + most).saturating_sub(1);
+    let shows = |from| {
+        let reading = whole.reading(page.room(), from);
+        reading.shows(answers.start) && reading.shows(last)
+    };
     if shows(app.read_on_from()) {
         return None;
     }
-    Some(if shows(0) { 0 } else { answers })
+    Some(if shows(0) { 0 } else { answers.start })
 }
 
 /// Where the items stand in the page's `area`.

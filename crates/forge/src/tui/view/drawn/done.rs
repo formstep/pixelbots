@@ -1,12 +1,13 @@
-//! `#80 is finished: done?` on its card, after `n` and in Waiting
-//! (docs/design/project-screens.md, part 6), the rows of the sketch among
-//! them.
+//! `Is it done?` on its card, after `n` and in Waiting
+//! (docs/design/project-screens.md, part 6, and "Waiting" in
+//! docs/design/sidebar-screens.md), the rows of the sketches among them.
 
 use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::card_page::tests::{BIG, SMALL, ended_twice, resize};
 use crate::tui::keys::asks::tests::{mention_ask, settle, show};
+use crate::tui::keys::tests::press;
 use crate::tui::not_done::tests::{asked, but, done_ask, saying, waiting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{buffer, flat};
@@ -14,6 +15,7 @@ use forge_proto::{
     Ask, BranchFile, CardCopy, CardWorks, ComesIn, DidntComeIn, DoneAsk, DoneBranch, DoneChanged,
     EditedFile, FilesChanged, LineCount, NotInWhy, StaysAsk, Trouble, YourFiles,
 };
+use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
@@ -46,6 +48,14 @@ const STATES: &[State] = &[
         copied(on_its_card(in_a_copy))
     }),
     ("From a copy, in Waiting", || in_waiting(in_a_copy)),
+    ("Untested, in Waiting", || in_waiting(untested)),
+    ("A file of yours in the way, in Waiting", || {
+        in_waiting(|d| {
+            in_a_copy(d);
+            let files = vec!["crates/export/src/csv.rs".to_string()];
+            way(d).in_the_way.clone_from(&files);
+        })
+    }),
     ("Nothing edited, nothing starts", || {
         on_its_card(|d| (d.edited, d.starts) = (Vec::new(), Vec::new()))
     }),
@@ -95,6 +105,34 @@ pub(super) fn in_a_copy(d: &mut DoneAsk) {
         }),
         by_pull_request: false,
     });
+}
+
+fn way(d: &mut DoneAsk) -> &mut ComesIn {
+    let way = d.branch.as_mut().and_then(|b| b.comes_in.as_mut());
+    way.expect("how it comes in")
+}
+
+/// Twelve files, one of them changed in `dogfood-run` too, which has moved
+/// on and has no checks.
+fn untested(d: &mut DoneAsk) {
+    d.starts.clear();
+    let said = d.said.as_mut().expect("what it said");
+    said.text = "Fixed the iPhone draft resizing without replacing the field or losing focus, \
+                 selection or text."
+        .into();
+    in_a_copy(d);
+    (way(d).ahead, way(d).checks) = (132, Vec::new());
+    let branch = d.branch.as_mut().expect("its branch");
+    branch.onto = "dogfood-run".into();
+    let files = (1..=12).map(|n| BranchFile {
+        file: EditedFile {
+            path: format!("apps/ios/Draft{n}.swift"),
+            lines: None,
+            deleted: false,
+        },
+        both: n == 7,
+    });
+    branch.files = Some(files.collect());
 }
 
 /// #80's page, which says it was worked on in a copy.
@@ -207,7 +245,6 @@ fn a_finished_cards_branch_shows_down_to_the_height_its_ask_leaves_it() {
 /// none: the rows from the list to the page's end, at each height.
 #[test]
 fn a_finished_card_with_no_room_for_its_message_as_drawn() {
-    let accent = Theme::color().accent.fg;
     for (name, height, sketch) in NO_ROOM {
         for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
             let mut app = in_waiting(much);
@@ -215,67 +252,82 @@ fn a_finished_card_with_no_room_for_its_message_as_drawn() {
             let shown = rows(&buffer(&app, &t, 80, *height));
             println!("\n== {name}, 80×{height}, {colors}\n");
             println!("{}", shown.join("\n"));
-            // Without color its box has an edge, as every ask's.
+            // Without color the ask you're on has an edge.
             if colors == "color" {
                 assert_holds(&shown, sketch, name);
             }
         }
     }
-    // From a copy its branch stays, and files are cut.
-    let mut app = in_waiting(much_in_a_copy);
-    resize(&mut app, (80, 19));
-    let shown = rows(&buffer(&app, &Theme::color(), 80, 19));
-    assert_holds(&shown, MUCH_IN_A_COPY, "much to say, from a copy");
-    let mut app = in_waiting(much);
-    resize(&mut app, (80, 19));
-    let drawn = buffer(&app, &Theme::color(), 80, 19);
-    let sign = drawn.content().iter().find(|cell| cell.symbol() == "⋯");
-    assert_eq!(sign.map(|cell| cell.fg), accent, "the line's color");
 }
 
-/// Whatever goes for want of room, its warnings and its answers don't.
+/// Whatever goes for want of room, its question, its warnings, its answers
+/// with all they do and that it isn't tested don't. Under its card they all
+/// have a row down to a height, and in Waiting it's read on in below that.
 #[test]
-fn a_finished_cards_warnings_show_at_every_height() {
-    // Three warnings need a row more than two.
+fn what_a_finished_card_asks_shows_at_every_height() {
+    // Without the bar and the prompt no less than this has a page.
+    const LOWEST: u16 = 12;
     type Way = (fn(&mut DoneAsk), u16);
-    let ways: [Way; 3] = [(much, 13), (much_in_a_copy, 13), (not_in_yet, 14)];
-    for (how, lowest) in ways {
-        for (width, from) in [(80, lowest), (60, 20), (164, 20)] {
-            for height in from..=44 {
+    let ways: [Way; 3] = [(much, 17), (much_in_a_copy, 19), (not_in_yet, 21)];
+    for (how, on_card) in ways {
+        for width in [60, 80, 164] {
+            for height in LOWEST..=44 {
+                let at = format!("{width}×{height}");
                 let mut app = in_waiting(how);
                 resize(&mut app, (width, height));
-                let shown = rows(&buffer(&app, &Theme::color(), width, height));
-                let says = flat(&shown.join("\n"));
-                for warns in warnings(how) {
-                    assert!(
-                        says.contains(&format!("! {warns}")),
-                        "{width}×{height}: no {warns:?}:\n{}",
-                        shown.join("\n")
-                    );
+                holds(&read_through(&mut app, (width, height)), how, &at);
+                // The narrower page wraps more of it.
+                if width >= 80 && height >= on_card {
+                    let mut app = on_its_card(how);
+                    resize(&mut app, (width, height));
+                    let shown = rows(&buffer(&app, &Theme::color(), width, height));
+                    holds(&flat(&shown.join("\n")), how, &format!("its card, {at}"));
                 }
-                assert!(says.contains("n not yet"), "{width}×{height}: {says}");
             }
         }
     }
 }
 
-/// What `how` makes an ask warn of.
-fn warnings(how: fn(&mut DoneAsk)) -> Vec<&'static str> {
+/// All the pages of what's open in Waiting, one after the other.
+fn read_through(app: &mut App, (width, height): (u16, u16)) -> String {
+    let mut pages: Vec<String> = Vec::new();
+    loop {
+        let shown = rows(&buffer(app, &Theme::color(), width, height));
+        let page = flat(&shown.join("\n"));
+        if pages.last() == Some(&page) {
+            return pages.join("\n");
+        }
+        pages.push(page);
+        assert_eq!(press(app, KeyCode::PageDown), []);
+    }
+}
+
+/// Whether `says` has all that never goes of what `how` makes an ask say.
+fn holds(says: &str, how: fn(&mut DoneAsk), at: &str) {
     let asked = but(done_ask(31), how);
     let Ask::Done(d) = &asked.ask else {
         panic!("it asks whether a card is done")
     };
-    let mut warns = vec!["developer had read content from outside"];
-    warns.extend(d.changed.map(|_| "What it starts has changed since."));
+    let mut never_goes = vec!["Is it done?", "y yes", "then starts developer on #83"];
+    never_goes.extend(["#84 stays in Ready", "n not yet"]);
+    never_goes.push("! developer had read content from outside");
+    never_goes.extend(d.changed.map(|_| "! What it starts has changed since."));
     if d.missed.is_some() {
-        warns.extend(["It didn't come in at", "A file is in the way."]);
+        never_goes.extend(["! It didn't come in at", "! A file is in the way."]);
     }
-    warns
+    if let Some(way) = d.branch.as_ref().and_then(|b| b.comes_in.as_ref()) {
+        never_goes.push("your files in ~/git/shop change with it");
+        never_goes.extend(way.checks.is_empty().then_some("not tested"));
+    }
+    for what in never_goes {
+        assert!(says.contains(what), "{at}: no {what:?}:\n{says}");
+    }
 }
 
-/// [`much_in_a_copy`], whose work didn't come in.
+/// [`much_in_a_copy`], whose work didn't come in and that has no checks.
 fn not_in_yet(d: &mut DoneAsk) {
     much_in_a_copy(d);
+    way(d).checks.clear();
     d.changed = None;
     d.missed = Some(DidntComeIn {
         onto: "main".into(),
@@ -290,126 +342,60 @@ fn not_in_yet(d: &mut DoneAsk) {
     });
 }
 
-const MUCH_IN_A_COPY: &str = "       ◆ finished. Is it done?
-       ⋯ its message: ⏎ opens card #80
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       changed  crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-                crates/export/tests/csv.rs  +41 -2
-       ⋯ 4 more lines · forge approval show 31
-         y  done · brings it into main if `cargo test` passes
-            your files in ~/git/shop change with it
-            then starts developer on #83
-         n  not yet · say what's missing, and developer works on";
-
 const NO_ROOM: &[(&str, u16, &str)] = &[
     (
-        "Its message has just the room",
-        21,
-        "       ◆ finished. Is it done?
-       │ Dates follow the shop's country now, and so do decimal commas. The
-       │ tests cover four countries. `cargo test -p export` passes.
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-                crates/export/tests/csv.rs  +41 -2
-                crates/export/tests/country_1.rs  +0 -12 · deleted
-                crates/export/tests/country_2.rs  +0 -12 · deleted
-       ⋯ 4 more files: `forge approval show 31` shows them
-         y  done · starts developer on #83
-            #84 stays in Ready: it has no bot
-         n  not yet · say what's missing, and developer works on
-────────────────────────────────────────────────────────────────────────────────",
-    ),
-    (
-        "Its line takes the row that's left",
-        20,
-        "       ◆ finished. Is it done?
-       ⋯ its message: ⏎ opens card #80
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3",
-    ),
-    (
-        "A whole ask fills the page",
-        19,
-        "       ◆ finished. Is it done?
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-                crates/export/tests/csv.rs  +41 -2
-                crates/export/tests/country_1.rs  +0 -12 · deleted
-                crates/export/tests/country_2.rs  +0 -12 · deleted
-       ⋯ 4 more files: `forge approval show 31` shows them
-         y  done · starts developer on #83
-            #84 stays in Ready: it has no bot
-         n  not yet · say what's missing, and developer works on
-────────────────────────────────────────────────────────────────────────────────",
-    ),
-    (
-        "What stays in Ready goes first",
+        "All of it has just the room",
         18,
-        "       ◆ finished. Is it done?
-       ⋯ its message: ⏎ opens card #80
+        "       Is it done?
        ! What it starts has changed since. This is how it is now.
        ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-                crates/export/tests/csv.rs  +41 -2
-                crates/export/tests/country_1.rs  +0 -12 · deleted
-       ⋯ 3 more lines · forge approval show 31
-         y  done · starts developer on #83
-         n  not yet · say what's missing, and developer works on",
-    ),
-    (
-        "A cut ask gives its line a row",
-        17,
-        "       ◆ finished. Is it done?
-       ⋯ its message: ⏎ opens card #80
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-                crates/export/tests/csv.rs  +41 -2
-       ⋯ 4 more lines · forge approval show 31
-         y  done · starts developer on #83
-         n  not yet · say what's missing, and developer works on",
-    ),
-    (
-        "Then the files go, from the last",
-        16,
-        "       ◆ finished. Is it done?
-       ⋯ its message: ⏎ opens card #80
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3
-                crates/export/src/date.rs  +31 -0
-       ⋯ 5 more lines · forge approval show 31
-         y  done · starts developer on #83
-         n  not yet · say what's missing, and developer works on",
-    ),
-    (
-        "A cut ask has no row for its line",
-        13,
-        "       ◆ finished. Is it done?
-       ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
-       ⋯ 7 more lines · forge approval show 31
-         y  done · starts developer on #83
-         n  not yet · say what's missing, and developer works on",
-    ),
-    (
-        "All of it has room",
-        33,
-        "       ◆ finished. Is it done?
+         y  yes
+            then starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet, say what's missing
+
        │ Dates follow the shop's country now, and so do decimal commas. The
        │ tests cover four countries. `cargo test -p export` passes.
+       9 files edited
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "The blank row goes first",
+        17,
+        "         n  not yet, say what's missing
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       9 files edited
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Then its message",
+        16,
+        "         n  not yet, say what's missing
+       9 files edited",
+    ),
+    (
+        "Then the files",
+        14,
+        "       Is it done?
        ! What it starts has changed since. This is how it is now.
        ! developer had read content from outside
-       edited   crates/export/src/csv.rs  +84 -3",
+         y  yes
+            then starts developer on #83
+            #84 stays in Ready: it has no bot
+         n  not yet, say what's missing
+────────────────────────────────────────────────────────────────────────────────",
+    ),
+    (
+        "Then it's read on in",
+        13,
+        "       Is it done?
+       ! What it starts has changed since. This is how it is now.
+       ! developer had read content from outside
+         y  yes
+            then starts developer on #83
+       … 2 more lines · pgdn
+────────────────────────────────────────────────────────────────────────────────",
     ),
 ];
 
@@ -429,12 +415,58 @@ const SKETCHES: &[(&str, &str)] = &[
         "On its card",
         "       · 2 earlier messages · 2 edits · 8 reads · 2 commands
 
-     ◆ #80 is finished: done?
+     ◆ Is it done?
+       y  yes
+          then starts developer on #83
+       n  not yet, say what's missing
      edited   crates/export/src/csv.rs  +84 -3
               crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-       y  done · starts developer on #83
-       n  not yet · say what's missing, and developer works on",
+              crates/export/tests/csv.rs  +41 -2",
+    ),
+    (
+        "In Waiting",
+        " › ▚▄▞ developer · #80
+       Is it done?
+         y  yes
+            then starts developer on #83
+         n  not yet, say what's missing
+
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       3 files edited",
+    ),
+    (
+        "In Waiting, a long message",
+        "       │ One more thing it did, and why.
+       … 29 more lines
+       3 files edited",
+    ),
+    (
+        "Untested, in Waiting",
+        "       Is it done?
+         y  yes, merge it into dogfood-run
+            your files in ~/git/shop change with it
+         n  not yet, say what's missing
+
+       │ Fixed the iPhone draft resizing without replacing the field or
+       │ losing focus, selection or text.
+       12 files changed, 1 of them in dogfood-run too
+       not tested with dogfood-run's 132 newer commits",
+    ),
+    (
+        "A file of yours in the way, in Waiting",
+        "       Is it done?
+       ! crates/export/src/csv.rs has changes of yours that aren't committed.
+       Until you commit or stash them, `y` brings nothing in.
+         y  yes, merge it into main if `cargo test` passes",
+    ),
+    (
+        "From a copy, in Waiting",
+        "       Is it done?
+         y  yes, merge it into main if `cargo test` passes
+            your files in ~/git/shop change with it
+            then starts developer on #83
+         n  not yet, say what's missing",
     ),
     (
         "From a copy, on its card",
@@ -442,13 +474,13 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "From a copy, on its card",
-        "     ◆ #80 is finished: done?
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-       y  done · brings it into main if `cargo test` passes
+        "     ◆ Is it done?
+       y  yes, merge it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
-       n  not yet · say what's missing, and developer works on",
+       n  not yet, say what's missing
+     changed  crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2",
     ),
 ];

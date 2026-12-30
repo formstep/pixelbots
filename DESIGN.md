@@ -303,7 +303,9 @@ column, so nothing a bot wrote starts a row where a name does.
   goes first. A command's ask then gives up its `reason` from the end, the row of `e` (uncounted, and never
   once it's picked), a long `rule` whole, `in`, its facts and what it's `given`, and only then rows of the
   command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
-  out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
+  out. Every other ask is cut from the end of its box. A done card in Waiting gives up the bot's words, then
+  the line of the files, and nothing else: below that the page is read on in, with `… 2 more lines · pgdn`.
+  In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
 - **Forge's own item on Waiting that doesn't fit** (an interrupted run, one that isn't started yet) keeps its
@@ -316,11 +318,15 @@ column, so nothing a bot wrote starts a row where a name does.
   choices are the bot's words without a `│`: the key before them is Forge's, and picking one only sends those
   words back. If its run read content from outside, a warning stands right above the answers. `e` takes your
   words as `n` does (see Prompt), and an empty `⏎` sends nothing. `y` and `n` do nothing.
-- **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
-  `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
-  for each thing it does: the branch it comes into and the check it has to pass, what happens to your
-  own files, and every card and bot it starts. `n` takes your words first (see Prompt). The bot's last
-  message stands once, above it.
+- **Done card:** the question in bold, `Is it done?`, or `Try again?` when its work didn't come in
+  twice. Under it, after `!`, what to know before you answer. Then `y` with a row for each thing it
+  does: the branch it's merged into and the check it has to pass, what happens to your own files, and
+  every card and bot it starts; and `n`, which takes your words first (see Prompt). What helps you
+  decide comes last. In Waiting, where the question has no `◆`, that's the first paragraph of the
+  bot's last message behind `│`, at most 3 rows of it, then `… 9 more lines` if there's more; a line
+  that counts the files (`12 files changed, 1 of them in main too`); and `not tested`, if so. On the
+  card's page, where the message stands above it, it's the first five files in the box (`changed`, or
+  `edited` where it worked in your checkout and only the edit tools' are known) and `not tested`.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and

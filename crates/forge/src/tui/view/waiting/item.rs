@@ -10,7 +10,7 @@ use super::{PAD, SET_IN};
 use crate::tui::app::App;
 use crate::tui::spots::Listed;
 use crate::tui::view::Theme;
-use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS};
+use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS, done_in_waiting};
 use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::cursor::Cursor;
 use crate::tui::view::rows::Row;
@@ -18,9 +18,10 @@ use crate::tui::view::text::{tail_cut, wrap, wrap_styled};
 use crate::tui::waiting::Item;
 use forge::columns::wide;
 use forge::text::{card_of, clean, one_line};
-use forge_proto::LEAD_CHAT;
+use forge_proto::{Ask, LEAD_CHAT};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
+use std::ops::Range;
 
 /// Who the asks are from that no bot makes.
 const FORGE: &str = "forge";
@@ -42,8 +43,8 @@ struct Said<'a> {
 /// What stands under an open item's first row.
 pub(super) struct Under {
     pub rows: Vec<Row>,
-    /// The row its answers start at, where they can be read past.
-    pub answers: Option<usize>,
+    /// Those of its answers, where they can be read past.
+    pub answers: Option<Range<usize>>,
 }
 
 /// What an item is drawn with: whether it's the one the page is on, and how
@@ -189,8 +190,21 @@ impl<'a> Drawn<'a> {
     }
 
     /// What stands under its first row, in at most `most` rows if it can
-    /// give way that far.
+    /// give way that far: whether a card is done can't always.
     pub fn under(&self, most: usize) -> Under {
+        let app = self.app;
+        if let Item::Ask(id) = self.item
+            && !app.asks.answering(id)
+            && let Some(ask) = app.asks.get(id)
+            && let Ask::Done(done) = &ask.ask
+        {
+            let width = self.width.saturating_sub(SET_IN);
+            let asked = done_in_waiting(app, ask, done, &self.own, width, most);
+            return Under {
+                rows: asked.rows,
+                answers: Some(asked.answers),
+            };
+        }
         let mut rows = self.cut_to(most);
         rows.truncate(most);
         Under {
