@@ -39,9 +39,10 @@ impl Level {
 /// writing, and on the factory's, which always shows them.
 pub fn switched_by_v(mode: KeyMode) -> bool {
     match mode {
-        KeyMode::Within(screen) | KeyMode::Navigating(screen) => {
-            !matches!(screen, Screen::Factory | Screen::Chat)
-        }
+        KeyMode::Within(screen) | KeyMode::Navigating(screen) => !matches!(
+            screen,
+            Screen::Factory | Screen::Chat | Screen::ProjectFiles
+        ),
         _ => false,
     }
 }
