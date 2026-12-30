@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge for iPhone: chat-markdown-link</title>
+<link rel="stylesheet" href="ios.css">
+<script src="ios.js"></script>
+</head>
+<body>
+<div class="screen">
+  <div class="statusbar"><span class="time">10:44</span><span class="island"></span><span class="right"><span class="cell"><i></i><i></i><i></i><i></i></span><span class="battery"></span></span></div>
+  <div class="bar"><span class="bar-button round" role="button" aria-label="Back"><i class="sym sf-chevron-left"></i></span><span class="bar-title">shop</span><span class="bar-gap"></span></div>
+  <div class="content above-dock chat-review">
+    <div class="chat-scroll"><div class="chat">
+      <div class="mine markdown-wide" aria-label="You, 09:12">
+        <div class="bubble chat-md">
+          <p><strong>Why:</strong> shops in Norway open the CSV in Excel, see <code>export.rs</code>.</p>
+          <h2 class="md-heading">What it should do</h2>
+          <ul class="md-tasks"><li><span class="task-box" aria-label="Not completed">☐</span><div class="md-item"><p>Semicolons, by the shop's country</p><div class="code-block"><span class="lang">sh</span><span class="l">cargo test export</span></div></div></li><li><span class="task-box" aria-label="Not completed">☐</span><div class="md-item"><p>Say it under the button</p></div></li></ul>
+          <div class="md-table-scroll" role="region" aria-label="Country and separator table, scrolls horizontally when needed"><table class="md-table"><thead><tr><th scope="col"><span>Country</span></th><th scope="col"><span>Separator</span></th></tr></thead><tbody><tr><td><span>Norway, Germany</span></td><td><span><code>;</code></span></td></tr><tr><td><span>all others</span></td><td><span><code>,</code></span></td></tr></tbody></table></div>
+          <p>Format: <a class="md-link" role="link" tabindex="0" aria-label="https://docs.example.com/csv, asks before opening">https://docs.example.com/csv</a></p>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="scrim"></div>
+  <div class="dialog chat-link-dialog" role="dialog" aria-label="Open https://docs.example.com/csv?">
+    <p class="words">Open https://docs.example.com/csv?</p>
+    <span class="button" role="button">Open in Safari</span>
+    <span class="button plain" role="button">Cancel</span>
+  </div>
+  <div class="dock">
+    <div class="field"><div class="line"><span class="field-button" role="button" aria-label="Add a picture"><i class="disc"><i class="sym ph-plus"></i></i></span><span class="words" role="textbox" aria-label="Write to the project shop, or to a bot with @">Write to shop<span class="more"> · @ a bot</span></span><span class="field-button send" role="button" aria-label="Send" aria-disabled="true"><i class="disc"><i class="sym ph-arrow-up"></i></i></span></div></div>
+    <nav class="tabs" aria-label="Tabs"><span class="tab" role="button" aria-label="Waiting, 3"><i class="sym ph-tray"></i><span class="count">3</span></span><span class="tab on" role="button" aria-label="Projects" aria-current="page"><i class="sym ph-kanban-fill"></i></span><span class="tab" role="button" aria-label="Bots"><span class="face f-developer" aria-hidden="true"></span></span></nav>
+  </div>
+  <div class="home"></div>
+</div>
+</body>
+</html>

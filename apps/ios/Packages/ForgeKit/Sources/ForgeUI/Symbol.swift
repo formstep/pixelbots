@@ -30,6 +30,9 @@ enum Symbol: String, CaseIterable {
     case newest = "arrow-down"
     case onMac = "laptop"
 
+    /// The same arrow, named for the navigation action instead of Send.
+    static let previous = Self.send
+
     init(_ mark: Standing.Mark) {
         self =
             switch mark {

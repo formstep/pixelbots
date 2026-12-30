@@ -271,18 +271,8 @@ private struct AskAnswers: View {
                 AnswerButton(words: "Dismiss it") {}
             }
         }
-        .buttonStyle(Answering())
+        .buttonStyle(FaintWhenOff())
         .disabled(!isOn)
-    }
-}
-
-/// An answer that's off is faint, and as faint as any other.
-struct Answering: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(isEnabled ? 1 : Fixed.off)
     }
 }
 

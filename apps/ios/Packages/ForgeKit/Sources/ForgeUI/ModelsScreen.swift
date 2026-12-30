@@ -86,7 +86,7 @@ struct ModelsScreen: View {
                                 .frame(maxWidth: .infinity, minHeight: Space.control)
                                 .background(Paint.raised, in: .capsule)
                         }
-                        .buttonStyle(Answering())
+                        .buttonStyle(FaintWhenOff())
                         .disabled(!editor.canSave)
                         cancel
                     }
