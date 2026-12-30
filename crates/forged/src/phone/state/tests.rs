@@ -122,9 +122,9 @@ fn relay() -> RelayAddress {
     "relay.example".parse().unwrap()
 }
 
-type Begins = oneshot::Receiver<Result<Begun, WontStart>>;
+pub(super) type Begins = oneshot::Receiver<Result<Begun, WontStart>>;
 
-fn start(typed: Option<Pass>) -> (Start, Begins) {
+pub(super) fn start(typed: Option<Pass>) -> (Start, Begins) {
     let (done, begins) = oneshot::channel();
     let relay = relay();
     (Start { relay, typed, done }, begins)

@@ -163,9 +163,17 @@ impl State {
         self.leftover.is_due() && self.needs_no_keys()
     }
 
-    /// Whether there may be keys that nobody needs any more.
+    /// Whether there may be keys that nobody needs any more. A pairing that
+    /// starts and lost them holds up their deletion, and doesn't need them.
     pub(super) fn has_keys_left(&self) -> bool {
-        self.leftover.is_any() && self.needs_no_keys()
+        let is_kept_up = self.paired.phones().is_empty() && self.starts.are_keys_gone();
+        self.leftover.is_any() && (self.needs_no_keys() || is_kept_up)
+    }
+
+    /// Whether the last phone's keys are still to go, also if a pairing holds
+    /// that up: one whose phone is being refused, or one that starts.
+    fn has_last_keys_to_forget(&self) -> bool {
+        self.leftover.is_due() && self.paired.phones().is_empty()
     }
 
     fn needs_no_keys(&self) -> bool {
@@ -182,8 +190,11 @@ impl State {
         if self.has_keys_to_forget() {
             return;
         }
+        let is_held_back = self.has_last_keys_to_forget();
         for word in std::mem::take(&mut self.words) {
             match word {
+                // Who removed it waits for so long and no longer.
+                Word::Removed(_) if is_held_back => self.words.push(word),
                 Word::Refused(start, why) => start.refuse(why),
                 Word::Over(why) => self.tell(super::Progress::Over(why)),
                 // Who asked may have gone.

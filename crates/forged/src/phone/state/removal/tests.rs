@@ -2,7 +2,7 @@
 //! link beside it. Every home, key and door is made for its test.
 
 use crate::phone::pairing::Over;
-use crate::phone::state::tests::{asking, at, may_write, run_errands, state};
+use crate::phone::state::tests::{asking, at, may_write, run_errands, start, state};
 use crate::phone::state::{Expected, NotRemoved, Progress, State};
 use crate::phone::tests::with_phones;
 use forge_proto::PhoneUnfinished;
@@ -104,6 +104,45 @@ fn the_keys_go_with_the_last_phone_before_its_said() {
     assert_eq!(last.try_recv(), Ok(()));
     assert_eq!(state.unfinished(), []);
     assert!(!home.path().join("secrets/phone/mac-key").exists());
+}
+
+/// Its refusal goes out first, and its digits are made of the Mac's key.
+#[test]
+fn a_phone_that_asks_holds_up_the_answer_with_the_keys() {
+    let home = tempfile::tempdir().unwrap();
+    with_phones(home.path(), "relay.example", 1);
+    let (mut state, _) = asking(home.path());
+    let (done, mut removed) = oneshot::channel();
+    state.remove(1, done, at(0)).unwrap();
+    run_errands(&mut state, home.path());
+    assert!(home.path().join("secrets/phone/mac-key").exists());
+    assert_eq!(removed.try_recv(), Err(TryRecvError::Empty));
+    // It has heard, and left.
+    state.closed(1);
+    run_errands(&mut state, home.path());
+    assert_eq!(removed.try_recv(), Ok(()));
+    assert!(!home.path().join("secrets/phone/mac-key").exists());
+    assert_eq!(state.unfinished(), []);
+}
+
+/// Also one that hangs while it starts, as with a relay that's slow.
+#[test]
+fn a_pairing_that_starts_holds_up_the_answer_with_the_keys() {
+    let (home, mut state) = with(1);
+    let (start, _begins) = start(None);
+    state.ask_for(start);
+    run_errands(&mut state, home.path());
+    let (start, way) = state.take_ready().expect("its way is there");
+    assert_eq!(state.unfinished(), []);
+    let (done, mut removed) = oneshot::channel();
+    state.remove(1, done, at(0)).unwrap();
+    run_errands(&mut state, home.path());
+    assert_eq!(removed.try_recv(), Err(TryRecvError::Empty));
+    assert_eq!(state.unfinished(), [PhoneUnfinished::Keys]);
+    state.begin(start, way, at(0));
+    run_errands(&mut state, home.path());
+    assert_eq!(removed.try_recv(), Ok(()));
+    assert_eq!(state.unfinished(), []);
 }
 
 /// Whoever waits for it hears so, and it has no 30 seconds left.
