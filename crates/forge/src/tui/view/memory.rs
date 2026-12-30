@@ -81,7 +81,8 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
         selected,
         app.now_ms,
         &listing.shown(1),
-        (width, height.saturating_sub(2)),
+        width,
+        height.saturating_sub(2),
     );
     under_it.insert(0, Row::blank());
     let shown = height.saturating_sub(under_it.len()).max(1).min(all.len());
@@ -174,7 +175,8 @@ fn detail(
     m: &MemoryInfo,
     now_ms: i64,
     shown: &Shown,
-    (width, room): (usize, usize),
+    width: usize,
+    room: usize,
 ) -> Vec<Row> {
     let warning: Vec<_> = if m.tainted {
         wrap(
@@ -261,7 +263,7 @@ mod tests {
         let m = memory(1, text);
         assert_eq!(preview(&m), "Seed the database. checked ~~do not ship~~");
         let t = Theme::color();
-        let rows = detail(&t, &m, 0, &Shown::default(), (60, usize::MAX));
+        let rows = detail(&t, &m, 0, &Shown::default(), 60, usize::MAX);
         let said = rows
             .iter()
             .map(|row| row.line.to_string())
@@ -280,7 +282,7 @@ mod tests {
         assert_eq!(seed.style, t.strong);
         assert_eq!(m.text, text, "the memory that bots receive is unchanged");
         let long = memory(1, &format!("**{}end**", "long words ".repeat(300)));
-        let rows = detail(&t, &long, 0, &Shown::default(), (20, usize::MAX));
+        let rows = detail(&t, &long, 0, &Shown::default(), 20, usize::MAX);
         let words = &rows[..TEXT_ROWS];
         assert!(words.last().unwrap().line.to_string().ends_with('…'));
         assert!(
@@ -311,7 +313,7 @@ mod tests {
                 picked: 0..1,
                 ..Listing::unpicked(vec![line(&t, &m, true, 100)])
             };
-            let rows = detail(&t, &m, 0, &listing.shown(1), (90, usize::MAX));
+            let rows = detail(&t, &m, 0, &listing.shown(1), 90, usize::MAX);
             let facts = rows.last().map(|row| row.line.to_string());
             assert_eq!(facts.as_deref(), Some("   db · never used yet"), "{source}");
             assert_eq!(rows.len() > 1, repeated, "{source}");

@@ -419,14 +419,6 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
 }
 
 #[test]
-fn a_page_without_steps_is_the_same_with_the_details_switched() {
-    let mut app = on_factory();
-    let shown = sized(&mut app, 80, 24);
-    app.switch_details();
-    assert_eq!(sized(&mut app, 80, 24), shown);
-}
-
-#[test]
 fn a_server_that_needs_nothing_and_failed_keeps_why_in_its_row() {
     let mut app = on_factory();
     let mut servers = app.secrets.servers.clone();

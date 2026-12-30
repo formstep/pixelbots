@@ -58,6 +58,7 @@ mod tests {
     use crate::tui::keys::KeyMode;
     use crate::tui::keys::mode::tests::FIXTURES;
     use crate::tui::keys::tests::{hint_line, press, run, type_text, with_bots};
+    use crate::tui::view::tests::screen;
     use forge_proto::RunStatus;
     use ratatui::crossterm::event::KeyCode;
     use std::collections::HashSet;
@@ -106,6 +107,24 @@ mod tests {
             Screen::Memory,
         ] {
             assert!(met.contains(&screen), "no fixture shows {screen:?}");
+        }
+    }
+
+    /// A fact can't go behind the switch again unnoticed.
+    #[test]
+    fn a_page_without_steps_is_the_same_with_the_details_switched() {
+        let pages = FIXTURES.iter().map(|(name, fixture)| (name, fixture()));
+        let without_steps =
+            pages.filter(|(_, app)| !matches!(app.screen, Screen::Chat | Screen::Card));
+        for (name, mut app) in without_steps {
+            // With the text under its list, and beside it.
+            for (width, height) in [(80, 24), (164, 50)] {
+                app.update(Msg::Resized { width, height });
+                let shown = screen(&app, width, height);
+                app.switch_details();
+                let switched = screen(&app, width, height);
+                assert_eq!(switched, shown, "{name}, {width}×{height}");
+            }
         }
     }
 
