@@ -155,9 +155,7 @@ pub(super) fn reach(
 ) -> Result<Result<Reach, String>, StoreError> {
     let run = runs::get(conn, &w.run_id)?;
     let run = run.ok_or_else(|| StoreError::NotFound(format!("there's no run {}", w.run_id)))?;
-    let leaves = w.board != run.project
-        || w.would == Would::Carry
-        || matches!(w.call, BoardCall::ToProject(_));
+    let leaves = w.board != run.project || w.would == Would::Carry || w.call.leaves_its_board();
     Ok(if !leaves {
         Ok(Reach::OwnBoard)
     } else if requester(conn, &run)?.you_asked() {

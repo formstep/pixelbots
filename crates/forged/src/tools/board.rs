@@ -110,6 +110,19 @@ impl BoardCall {
         }
     }
 
+    /// Whether it reaches another board than the one it's on by itself,
+    /// whichever that is.
+    pub fn leaves_its_board(&self) -> bool {
+        match self {
+            Self::ToProject(_) => true,
+            Self::CreateCard(_)
+            | Self::ReadyCard(_)
+            | Self::Comment(_)
+            | Self::Move(_)
+            | Self::Edit(_) => false,
+        }
+    }
+
     /// Why the bot says it needs it.
     pub fn reason(&self) -> Option<&str> {
         match self {

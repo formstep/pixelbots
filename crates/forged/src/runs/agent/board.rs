@@ -68,7 +68,7 @@ impl Agent {
         } else {
             Reach::OwnBoard
         };
-        let leaves = elsewhere.is_some() || matches!(call, BoardCall::ToProject(_));
+        let leaves = elsewhere.is_some() || call.leaves_its_board();
         if leaves && reach == Reach::OwnBoard {
             let why = match rules.projects {
                 ProjectsRule::Never => NO_RULE,
