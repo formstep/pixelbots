@@ -19,7 +19,8 @@ use std::process::{Command, Stdio};
 const FOLDER: &str = ".dogfood";
 
 /// The branch its bots' work comes into, unless its checkout is on another.
-const BRANCH: &str = "dogfood";
+/// Not `dogfood`: Git can't have that beside a `dogfood/…`.
+const BRANCH: &str = "dogfood-run";
 
 /// The factory in the repository's `forge/` (ADR 36), and the name its
 /// folder with the code is linked by.
@@ -85,14 +86,17 @@ impl Place {
         self.bin().join("forge").is_file() && self.home().join("factories").join(FACTORY).is_dir()
     }
 
-    /// `program`, told to use this place's Forge and never yours.
+    /// `program`, told to use this place's Forge and never yours. Its bots
+    /// run in Claude Code, also when this terminal is set up for trying Forge
+    /// with the fake one, which would answer on their real cards.
     fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut command = Command::new(program);
         command
             .current_dir(self.code())
             .env("FORGE_HOME", self.home())
             .env("FORGE_NO_LAUNCHD", "1")
-            .env("FORGE_FACTORY", FACTORY);
+            .env("FORGE_FACTORY", FACTORY)
+            .env_remove("FORGE_CLAUDE");
         command
     }
 
@@ -302,20 +306,19 @@ mod tests {
             .map(|(name, value)| (name.to_str(), value.and_then(|v| v.to_str())))
             .collect();
         for (name, value) in [
-            ("FORGE_HOME", "/code/forge/.dogfood/home"),
-            ("FORGE_NO_LAUNCHD", "1"),
-            ("FORGE_FACTORY", "forge-dev"),
+            ("FORGE_HOME", Some("/code/forge/.dogfood/home")),
+            ("FORGE_NO_LAUNCHD", Some("1")),
+            ("FORGE_FACTORY", Some("forge-dev")),
+            ("FORGE_CLAUDE", None),
         ] {
-            assert!(
-                told.contains(&(Some(name), Some(value))),
-                "{name}: {told:?}"
-            );
+            assert!(told.contains(&(Some(name), value)), "{name}: {told:?}");
         }
     }
 
     #[test]
     fn its_checkout_is_a_worktree_on_its_own_branch_that_git_takes_no_notice_of() {
         let (_dir, clone) = clone_of(&FORGES);
+        git(&clone, &["branch", "dogfood/card-1"]);
         let place = Place::of(&clone).expect("a clone");
         place.check_out().expect("made");
         // Again, as after a build that failed.

@@ -16,13 +16,13 @@ clone to the other by hand. Onur asked for one command and one repository.
 2. It's all in `.dogfood/` at the top of the clone: `forge/` (the checkout), `home/` (the data), `bin/` (the build
    that runs) and `target/`. The folder has a `.gitignore` of its own that says `*`, so a clone at any commit
    ignores it.
-3. The checkout is a worktree of your clone on the branch `dogfood`. Finished cards come in there, as they do in any
+3. The checkout is a worktree of your clone on the branch `dogfood-run`. Finished cards come in there, as they do in any
    project (ADR 49). It never comes into `main` by itself: how that goes is unchanged, and yours.
 4. The build that runs is still one that was installed (spec §22.1). Bots' work reaches it only by
    `forge dogfood install`, which builds a commit, never uncommitted files, in a `target/` apart from the checkout's.
    Opening it asks whether to when there's something new; no answer means no.
 5. Every program it starts is told its data folder, its factory and to leave the login item alone, whatever your
-   terminal's variables say. Any command it doesn't know is run in that Forge.
+   terminal's variables say; one that points at the fake `claude` is dropped. Any command it doesn't know is run in that Forge.
 
 ## Consequences
 
