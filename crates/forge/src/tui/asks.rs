@@ -16,6 +16,14 @@ pub fn answers_shown(ask: &Ask) -> Vec<Answer> {
     shown
 }
 
+/// How far on ask `id`'s card is read, by the first row that shows of the
+/// part that's read on in.
+#[derive(Debug, Clone, Copy)]
+struct Read {
+    id: u64,
+    from: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct Asks {
     /// Oldest first, as forged lists them.
@@ -28,6 +36,10 @@ pub struct Asks {
     /// The answer you're on in an ask's card, before `⏎` gives it. There's
     /// none until you pick one, so no `⏎` typed for something else answers.
     picked: Option<(u64, Act)>,
+    /// How far you've read the plan you read last.
+    read: Option<Read>,
+    /// The plans whose end you've had in view.
+    read_to_end: HashSet<u64>,
     /// What you wrote for a no and didn't send, one for an ask.
     unsent: Vec<No>,
     /// The nos forged may have taken: the connection ended before it said so,
@@ -36,9 +48,21 @@ pub struct Asks {
     /// The ask you said no to last, until your next key or click: refused
     /// before that, the no is yours to write on.
     said_last: Option<u64>,
+    /// The project you said yes to last, until your next key or click.
+    making: Option<Making>,
     /// How the asks that wait no more ended, as forged said beside their
     /// messages or as they did. An ask ends once, so nothing leaves.
     ended: HashMap<u64, AskEnded>,
+}
+
+/// A project a yes of yours makes.
+#[derive(Debug)]
+struct Making {
+    /// The plan's ask.
+    ask: u64,
+    project: String,
+    /// Whether forged said it's made.
+    made: bool,
 }
 
 impl Asks {
@@ -51,6 +75,8 @@ impl Asks {
         let open = |id: &u64| self.list.iter().any(|a| a.id == *id);
         self.answered.retain(open);
         self.edit = self.edit.take().filter(|(id, _)| open(id));
+        self.read = self.read.filter(|read| open(&read.id));
+        self.read_to_end.retain(open);
         let unsent = std::mem::take(&mut self.unsent).into_iter();
         let (waits, gone) = unsent.partition(|no| self.still(&no.to).is_some());
         self.unsent = waits;
@@ -125,6 +151,29 @@ impl Asks {
     /// You pressed a key or clicked.
     pub fn went_on(&mut self) {
         self.said_last = None;
+        self.making = None;
+    }
+
+    /// You said yes to the plan of ask `ask`, for `project`.
+    pub fn makes(&mut self, ask: u64, project: String) {
+        self.making = Some(Making {
+            ask,
+            project,
+            made: false,
+        });
+    }
+
+    /// forged took your answer to ask `id`.
+    pub fn taken(&mut self, id: u64) {
+        if let Some(making) = self.making.as_mut().filter(|making| making.ask == id) {
+            making.made = true;
+        }
+    }
+
+    /// The project you just had made, if nothing was pressed since.
+    pub fn just_made(&self) -> Option<&str> {
+        let made = self.making.as_ref().filter(|making| making.made);
+        made.map(|making| making.project.as_str())
     }
 
     /// Keep the words of a no that wasn't sent, under any that are there.
@@ -189,6 +238,29 @@ impl Asks {
         self.edit = (!command.is_empty() && !as_asked).then_some((id, command));
         // What you picked was for the command as it stood.
         self.picked = None;
+    }
+
+    /// The first row that shows of what's read on in on ask `id`'s card.
+    pub fn read_on_from(&self, id: u64) -> usize {
+        self.read
+            .filter(|read| read.id == id)
+            .map_or(0, |read| read.from)
+    }
+
+    /// Read on in ask `id`'s card, to its row `from`.
+    pub fn read_on(&mut self, id: u64, from: usize) {
+        self.read = Some(Read { id, from });
+    }
+
+    /// Whether the end of ask `id`'s card was in view, however far on it's
+    /// read now.
+    pub fn was_read(&self, id: u64) -> bool {
+        self.read_to_end.contains(&id)
+    }
+
+    /// The end of ask `id`'s card is in view.
+    pub fn now_read(&mut self, id: u64) {
+        self.read_to_end.insert(id);
     }
 
     /// The answer you've picked in ask `id`'s card, if you have.

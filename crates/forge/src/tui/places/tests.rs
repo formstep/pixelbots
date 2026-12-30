@@ -43,6 +43,28 @@ fn the_places_stand_in_the_order_of_the_sidebar() {
     );
 }
 
+/// Also while there's no project yet, and only where a bot may propose one.
+#[test]
+fn new_project_is_the_last_row_under_the_projects() {
+    let mut app = three_projects();
+    let after = |app: &App| {
+        let stops = app.stops();
+        let at = stops.iter().position(|stop| *stop == Stop::NewProject)?;
+        Some(stops[at - 1].clone())
+    };
+    assert_eq!(after(&app), Some(Stop::Place(in_project("old"))));
+    app.update(listed(Vec::new()));
+    assert_eq!(after(&app), Some(Stop::Place(Place::Waiting)));
+    let mut bots = app.bots.clone();
+    for bot in &mut bots {
+        bot.proposes_projects = false;
+    }
+    app.update(Msg::Bots(bots));
+    assert_eq!(after(&app), None);
+    let places = app.places().into_iter().map(Stop::Place);
+    assert_eq!(app.stops(), places.collect::<Vec<_>>());
+}
+
 #[test]
 fn without_a_factory_only_the_place_that_asks_for_one_and_the_settings_stand_there() {
     let mut app = App::default();

@@ -3,6 +3,7 @@
 
 mod cards;
 mod done;
+mod plan;
 mod question;
 
 pub use cards::{
@@ -12,6 +13,9 @@ pub use cards::{
 pub use done::{
     ahead_words, both_words, changed_words, edited_words, files_words, finished, lines_words,
     question, since_words, stays_words, untested_words,
+};
+pub use plan::{
+    before_title, change_title, change_warning, plan_title, plan_warning, starts_words, then_word,
 };
 pub use question::choice_words;
 
@@ -92,6 +96,8 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Gate(g) => gate_words(g),
         Ask::Done(d) => finished(d),
         Ask::Question(q) => format!("{}asks you: {}", mark(q.tainted), q.about),
+        Ask::Plan(p) => plan::plan_words(p),
+        Ask::ProjectChange(c) => plan::change_words(c),
     };
     clean(&text)
 }
@@ -361,7 +367,7 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn new(keys: &'static [char], act: Act, label: impl Into<Cow<'static, str>>) -> Self {
+    pub fn new(keys: &'static [char], act: Act, label: impl Into<Cow<'static, str>>) -> Self {
         Self {
             keys,
             act,
@@ -392,6 +398,8 @@ impl Answer {
 ///   be edited first.
 /// - Whether a card is done: yes, unless there's nowhere to bring its work,
 ///   or your words on what's missing, if there's a bot to work on with them.
+/// - A project a bot proposes, or a change to one: yes, unless it can't be
+///   made any more as it's shown, and no.
 /// - A bot's question: one of its choices, or your own words.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
@@ -437,6 +445,8 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
             yes_no(yes.into(), no)
         }
         Ask::Question(q) => question::answers(q),
+        Ask::Plan(p) => plan::plan_answers(p),
+        Ask::ProjectChange(c) => plan::change_answers(c),
     }
 }
 

@@ -19,6 +19,7 @@ mod gate;
 mod mcp_tools;
 mod mention;
 mod permission;
+mod plan;
 mod proposal;
 pub(super) mod proposed;
 pub(super) mod question;
@@ -112,6 +113,12 @@ async fn describe(
         Ask::Done(d) if shown.status == forge_proto::ApprovalStatus::Pending => {
             done::describe(daemon, host, shown, d, secrets).await;
         }
+        Ask::Plan(p) if shown.status == forge_proto::ApprovalStatus::Pending => {
+            plan::describe(daemon, host, shown, secrets, plan::Waiting::Plan(p)).await;
+        }
+        Ask::ProjectChange(c) if shown.status == forge_proto::ApprovalStatus::Pending => {
+            plan::describe(daemon, host, shown, secrets, plan::Waiting::Change(c)).await;
+        }
         Ask::RunStart(r) => request::describe(host, shown, r).await,
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
@@ -125,6 +132,8 @@ async fn describe(
         | Ask::Mention(_)
         | Ask::Gate(_)
         | Ask::Question(_)
+        | Ask::Plan(_)
+        | Ask::ProjectChange(_)
         | Ask::Done(_) => {}
     }
 }
@@ -208,6 +217,14 @@ pub async fn resolve(
         }
         Ask::Done(ask) => done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p).await,
         Ask::Question(_) => Err(question::isnt_resolved(p.id)),
+        Ask::Plan(ask) => {
+            let yes = yes_no(&p, "plan", "make it", "make nothing")?;
+            plan::answer(daemon, &host, (&approval, run.as_ref()), ask, yes).await
+        }
+        Ask::ProjectChange(ask) => {
+            let yes = yes_no(&p, "project change", "change it", "leave it as it is")?;
+            plan::answer_change(daemon, &host, (&approval, run.as_ref()), ask, yes).await
+        }
     }
 }
 
@@ -418,6 +435,8 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         }),
         Ask::Done(d) => W::Done(Box::new(done::shown(d, secrets))),
         Ask::Question(q) => W::Question(question::info(q, secrets)),
+        Ask::Plan(p) => W::Plan(Box::new(plan::shown(p, secrets))),
+        Ask::ProjectChange(c) => W::ProjectChange(Box::new(plan::change_shown(c, secrets))),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -547,8 +566,8 @@ mod tests {
     use super::*;
     use forge_core::approval::{
         AfterDone, ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile, GateAsk,
-        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, ProposalAsk, QuestionAsk, RunStartAsk,
-        SkillChangeAsk, StaysAsk, TermAsk, TrustAsk, TrustChange,
+        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, PlanAsk, ProjectChangeAsk, ProposalAsk,
+        QuestionAsk, RunStartAsk, SkillChangeAsk, StaysAsk, TermAsk, TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -615,6 +634,7 @@ mod tests {
                 },
                 from: forge_core::board::Column::Backlog.into(),
                 to: forge_core::board::Column::Ready.into(),
+                into: None,
                 starts: vec![forge_core::approval::StartAsk {
                     card: 5,
                     title: text(),
@@ -748,7 +768,55 @@ mod tests {
                 tainted: false,
             }),
         ]);
+        asks.extend(hiding_projects());
         asks
+    }
+
+    fn hiding_projects() -> [Ask; 2] {
+        let change = ProjectChangeAsk {
+            by: HIDING.into(),
+            project: forge_core::Slug::new("shop").expect("a name"),
+            // A diff, whose lines `forge_core::diff` marks.
+            instructions: None,
+            bots: None,
+            tainted: false,
+        };
+        [
+            Ask::Plan(Box::new(hiding_plan())),
+            Ask::ProjectChange(Box::new(change)),
+        ]
+    }
+
+    /// A plan with a card, hiding something in every text it has.
+    fn hiding_plan() -> PlanAsk {
+        use forge_core::approval::plan::{Pace, PlanCard, PlanFolder, PlanSetsOff, Then};
+        let text = || HIDING.to_string();
+        let slug = |name: &str| forge_core::Slug::new(name).expect("a name");
+        PlanAsk {
+            by: text(),
+            project: slug("shop"),
+            instructions: text(),
+            bots: vec![slug("qa")],
+            folder: Some(PlanFolder {
+                name: slug("app"),
+                path: text().into(),
+            }),
+            cards: vec![PlanCard {
+                title: text(),
+                text: text(),
+                bot: slug("qa"),
+                after: Vec::new(),
+                then: Then::Starts,
+                work: text(),
+            }],
+            sets_off: vec![PlanSetsOff {
+                routine: slug("draft"),
+                starts: text(),
+                cards: vec![1],
+            }],
+            pace: Pace::SideBySide,
+            tainted: false,
+        }
     }
 
     /// Whether a card is done, hiding something in the same way.
@@ -850,9 +918,10 @@ mod tests {
     /// command and prose keep their lines, which clients set in or mark.
     #[test]
     fn every_text_of_every_ask_shows_what_it_hides() {
-        const PROSE: [&str; 7] = [
+        const PROSE: [&str; 8] = [
             "line",
             "text",
+            "instructions",
             "question",
             "content",
             "description",

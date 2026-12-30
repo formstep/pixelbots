@@ -294,6 +294,11 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
     let text = match e.kind.as_str() {
         "card.created" => format!("{by} made it in {}", named("column")),
         "card.moved" => format!("{by} moved it from {} to {}", named("from"), named("to")),
+        "card.changed" if e.data["to_project"].is_string() => {
+            let project = |key: &str| e.data[key].as_str().unwrap_or("?");
+            let (from, to) = (project("from_project"), project("to_project"));
+            format!("{by} moved it from the project {from} to {to}")
+        }
         "card.changed" => {
             let fields: Vec<&str> = e.data["changed"]
                 .as_array()
@@ -676,6 +681,11 @@ mod tests {
                 json!({ "changed": ["title", "blocked_by"], "by": "bot:qa" }),
             ),
             event(
+                "card.changed",
+                json!({ "changed": ["project"], "from_project": "shop",
+                    "to_project": "pairing", "by": "bot:lead" }),
+            ),
+            event(
                 "card.started",
                 json!({ "run": 152, "bot": "developer", "by": "forge" }),
             ),
@@ -706,6 +716,7 @@ mod tests {
                 "you made it in backlog",
                 "forge moved it from ready to in progress",
                 "qa changed its title, blocked by",
+                "lead moved it from the project shop to pairing",
                 "developer started on it as run #152",
                 "run #152 completed",
                 "workflow build-feature started on it as workflow run #3",

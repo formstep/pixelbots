@@ -31,7 +31,9 @@ fn beside_the_page_the_arrows_go_to_another_place_and_another_view() {
     let mut app = on_shop(120);
     press(&mut app, KeyCode::Down);
     assert_eq!(at(&app), (in_project("checkout"), Some(View::Board)));
-    press(&mut app, KeyCode::Down);
+    for _ in ["+ new project", "lead"] {
+        press(&mut app, KeyCode::Down);
+    }
     assert_eq!(at(&app), (Place::Bot("lead".into()), Some(View::Work)));
     press(&mut app, KeyCode::Right);
     assert_eq!(app.view_lit(), Some(View::Memory));
@@ -42,6 +44,82 @@ fn beside_the_page_the_arrows_go_to_another_place_and_another_view() {
     }
     assert_eq!(at(&app), (Place::Waiting, None), "the first");
     assert_eq!(app.focus(), Focus::Navigating, "all along");
+}
+
+/// It's no place: the page of the one you came from stays, from above and
+/// from below, with the view it was on.
+#[test]
+fn walking_over_new_project_opens_nothing_and_leaves_the_page() {
+    for (width, focus) in [(120, Focus::Navigating), (80, Focus::Places)] {
+        let mut app = on_shop(width);
+        app.go_to_view(&in_project("checkout"), Some(View::Chat), focus);
+        let from_above = at(&app);
+        assert_eq!(press(&mut app, KeyCode::Down), []);
+        assert_eq!(app.stop_lit(), Stop::NewProject, "at {width}");
+        assert_eq!((at(&app), app.focus()), (from_above.clone(), focus));
+        for key in [KeyCode::Left, KeyCode::Right, KeyCode::Esc] {
+            press(&mut app, key);
+            assert_eq!(app.stop_lit(), Stop::NewProject, "{key} at {width}");
+            assert_eq!((at(&app), app.focus()), (from_above.clone(), focus));
+        }
+        assert!(app.composer.is_empty());
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.stop_lit(), Stop::Place(in_project("checkout")));
+        assert_eq!(at(&app), from_above, "on the view you left it on");
+
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        let lead = Place::Bot("lead".into());
+        assert_eq!(app.stop_lit(), Stop::Place(lead.clone()));
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.stop_lit(), Stop::NewProject);
+        assert_eq!(app.place_lit(), lead, "whose page stays");
+    }
+}
+
+#[test]
+fn new_project_is_left_with_the_keys_and_by_going_anywhere_else() {
+    let on_it = |width| {
+        let mut app = on_shop(width);
+        app.go_to_place(&in_project("checkout"), Focus::Places);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.stop_lit(), Stop::NewProject);
+        app
+    };
+    let mut app = on_it(120);
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(app.focus(), Focus::Typing);
+    press(&mut app, KeyCode::Esc);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.stop_lit(), Stop::Place(in_project("checkout")));
+
+    let mut app = on_it(120);
+    app.go_to_view(
+        &in_project("checkout"),
+        Some(View::Board),
+        Focus::Navigating,
+    );
+    assert_eq!(app.stop_lit(), Stop::Place(in_project("checkout")));
+
+    // The terminal's size leaves it where it is, among the places.
+    let mut app = on_it(120);
+    for (width, focus) in [(80, Focus::Places), (120, Focus::Navigating)] {
+        app.update(Msg::Resized { width, height: 32 });
+        assert_eq!(
+            (app.stop_lit(), app.focus()),
+            (Stop::NewProject, focus),
+            "{width}"
+        );
+    }
+    // And the rule may go while you're there.
+    let mut bots = app.bots.clone();
+    for bot in &mut bots {
+        bot.proposes_projects = false;
+    }
+    app.update(Msg::Bots(bots));
+    assert_eq!(app.stop_lit(), Stop::Place(in_project("checkout")));
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.stop_lit(), Stop::Place(Place::Bot("lead".into())));
 }
 
 #[test]
@@ -170,7 +248,7 @@ fn a_place_you_hurry_to_loads_what_the_one_before_would_have() {
         let asks = |effect: &Effect| matches!(effect, Effect::Request(Request::LoadHistory(chat)) if chat == name);
         loads.iter().any(asks)
     };
-    for steps in [2, 3] {
+    for steps in [3, 4] {
         let mut app = on_shop(120);
         app.now_ms = 1_000;
         for step in 1..=steps {

@@ -13,6 +13,8 @@ pub enum Args {
     Needs(&'static [Arg], &'static Says),
     /// Words it may take: `restore snapshot`.
     May(&'static str),
+    /// All that's written after it, as you wrote it: one argument, or none.
+    Text(&'static str),
 }
 
 /// One thing a command takes.
@@ -63,6 +65,16 @@ pub const fn written(name: &'static str) -> Arg {
 }
 
 impl Args {
+    /// What's written after the command's name, as the arguments it takes.
+    pub fn of(self, written: &str) -> Vec<&str> {
+        let whole = written.trim();
+        match self {
+            Self::Text(_) if whole.is_empty() => Vec::new(),
+            Self::Text(_) => vec![whole],
+            Self::None | Self::Needs(..) | Self::May(_) => whole.split_whitespace().collect(),
+        }
+    }
+
     /// As the list of commands shows them: `card workflow`,
     /// `[restore snapshot]`.
     pub fn shown(self) -> String {
@@ -79,7 +91,7 @@ impl Args {
     fn each(self, write: fn(&str) -> String) -> String {
         let args = match self {
             Self::None => return String::new(),
-            Self::May(words) => return format!("[{words}]"),
+            Self::May(words) | Self::Text(words) => return format!("[{words}]"),
             Self::Needs(args, _) => args,
         };
         let words = args.iter().map(|arg| match arg.takes {

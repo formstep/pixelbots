@@ -9,10 +9,11 @@
 //! also passes [`board::check_change`] here, the one place cards are
 //! written, so no caller can put a card in Ready for a bot, or let one
 //! there start. A bot does so only with your own request ([`create_ready`],
-//! [`move_as_you`]).
+//! [`move_as_you`]), or by your yes to its plan ([`create_planned`]).
 //!
 //! Making a card is in `making`, changing its fields in `edits`; a move is
-//! here. Who makes a change, and a bot's in its run, is in `bots`.
+//! here, and one to another project in `elsewhere`. Who makes a change, and
+//! a bot's in its run, is in `bots`.
 //!
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the
@@ -24,6 +25,7 @@ mod boards;
 pub use backlog::{for_scheduling, untouched};
 mod bots;
 mod edits;
+mod elsewhere;
 pub mod finished;
 mod held;
 mod making;
@@ -33,8 +35,9 @@ mod ready;
 pub use boards::{Count, counts, numbers, on_every_board, open, open_of, search, titles};
 pub use bots::{By, InRun, move_as_you};
 pub use edits::{Edit, Set, edit};
+pub use elsewhere::{move_to_project, stays};
 pub use held::{held, hold, is_held, let_go};
-pub use making::{NewCard, create, create_ready};
+pub use making::{NewCard, create, create_planned, create_ready};
 pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,

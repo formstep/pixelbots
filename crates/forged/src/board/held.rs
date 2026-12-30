@@ -62,6 +62,14 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
 }
 
 impl Starter {
+    /// Where the first copy of a new card of `project` would begin, by its
+    /// path, if that's on no branch.
+    pub(crate) fn holds_new(&self, project: &str) -> Option<String> {
+        let folder = self.places.find(project).ok()?.folder?;
+        let held = self.on_no_branch.contains(&folder.name);
+        held.then(|| folder.path.display().to_string())
+    }
+
     /// Where `card` would begin its copy, by its path, if that's on no
     /// branch.
     pub(crate) fn held_by(
@@ -69,14 +77,12 @@ impl Starter {
         conn: &Connection,
         card: &Card,
     ) -> Result<Option<String>, StoreError> {
-        let place = self.places.find(&card.project).ok();
-        let folder = place.and_then(|place| place.folder);
-        let Some(folder) = folder.filter(|f| self.on_no_branch.contains(&f.name)) else {
+        let Some(at) = self.holds_new(&card.project) else {
             return Ok(None);
         };
         let has_begun = card_copies::of_card(conn, card.number)?.is_some()
             || card_copies::checkout(conn, card.number)?.is_some();
-        Ok((!has_begun).then(|| folder.path.display().to_string()))
+        Ok((!has_begun).then_some(at))
     }
 
     /// Keep `card` in Ready until the folder `at` is on a branch, and say

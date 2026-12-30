@@ -3,6 +3,7 @@
 
 mod cards;
 mod done;
+mod plan;
 mod question;
 
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
@@ -10,6 +11,7 @@ pub use done::{
     BranchFile, ComesIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, FilesChanged, LastSaid,
     LineCount, StaysAsk,
 };
+pub use plan::{PlanAsk, PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk};
 pub use question::{Answered, QuestionAnswerParams, QuestionAsk, Said};
 
 use crate::methods::default_limit;
@@ -84,6 +86,12 @@ pub enum Ask {
     /// A bot's question: `question.answer` answers it, with a choice or
     /// your own words.
     Question(QuestionAsk),
+    /// A project a bot proposes, with its first cards: `once` makes all of
+    /// it, `deny` nothing.
+    Plan(Box<PlanAsk>),
+    /// A change a bot proposes to a project: `once` makes it, `deny`
+    /// leaves the project as it is.
+    ProjectChange(Box<ProjectChangeAsk>),
 }
 
 impl Ask {
@@ -103,6 +111,8 @@ impl Ask {
             Self::Decision(_) => ApprovalKind::Decision,
             Self::Done(_) => ApprovalKind::Done,
             Self::Question(_) => ApprovalKind::Question,
+            Self::Plan(_) => ApprovalKind::Plan,
+            Self::ProjectChange(_) => ApprovalKind::ProjectChange,
         }
     }
 }

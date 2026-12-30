@@ -9,7 +9,7 @@ use super::text::tail_cut;
 use super::{MARGIN, Theme, avatar};
 use crate::tui::app::{App, Connection};
 use crate::tui::focus::KeysOn;
-use crate::tui::places::Place;
+use crate::tui::places::{Place, Stop};
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
@@ -28,6 +28,8 @@ const WORDS: usize = (WIDTH - MARGIN - 1) as usize;
 const MARKS: usize = 4;
 /// The mark of what waits for you.
 const WAITS: &str = " ◆ ";
+/// The mark of a row that asks for something new.
+const NEW: &str = " + ";
 /// No mark.
 const NONE: &str = "   ";
 /// What a project that waits for you says, beside its `◆`.
@@ -44,13 +46,13 @@ pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
 /// What stands on one row, before it's fitted.
 struct Line {
     row: Row,
-    /// The place it is; none for a heading.
-    place: Option<Place>,
+    /// What `↑` and `↓` stop at there; none for a heading.
+    stop: Option<Stop>,
 }
 
 impl Line {
     fn is_bot(&self) -> bool {
-        matches!(self.place, Some(Place::Bot(_)))
+        matches!(self.stop, Some(Stop::Place(Place::Bot(_))))
     }
 }
 
@@ -104,8 +106,8 @@ fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
 /// The rows of `listed` that `room` rows show. The last of them counts the
 /// places below, and says if a project out of view asks you.
 fn scrolled(app: &App, t: &Theme, listed: Vec<Line>, room: usize) -> Vec<Row> {
-    let lit = app.place_lit();
-    let at = listed.iter().position(|l| l.place.as_ref() == Some(&lit));
+    let lit = app.stop_lit();
+    let at = listed.iter().position(|l| l.stop.as_ref() == Some(&lit));
     let shown = room.saturating_sub(1);
     let last_top = app.spots.last_top(List::Places);
     // Turned with the wheel, it stays where that left it.
@@ -121,10 +123,14 @@ fn scrolled(app: &App, t: &Theme, listed: Vec<Line>, room: usize) -> Vec<Row> {
     }
     let in_view = top..top + shown;
     let below = listed[in_view.end..].iter();
-    let below = below.filter(|line| line.place.is_some()).count();
+    let below = below.filter(|line| matches!(line.stop, Some(Stop::Place(_))));
+    let below = below.count();
     let asks = listed.iter().enumerate().any(|(at, line)| {
-        let asks = |place: &Place| matches!(place, Place::Project(name) if asks_you(app, name));
-        !in_view.contains(&at) && line.place.as_ref().is_some_and(asks)
+        let asks = matches!(
+            &line.stop,
+            Some(Stop::Place(Place::Project(name))) if asks_you(app, name)
+        );
+        !in_view.contains(&at) && asks
     });
     let mut rows: Vec<Row> = listed
         .into_iter()
@@ -145,37 +151,64 @@ fn asks_you(app: &App, name: &str) -> bool {
         .is_some_and(|project| project.waits)
 }
 
-/// The groups of the sidebar, each with its heading. One with no place in
-/// it isn't there.
+/// The groups of the sidebar, each with its heading. One with nothing in it
+/// isn't there.
 fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
     let mut first = Vec::new();
     let mut projects = Vec::new();
     let mut bots = Vec::new();
     let mut last = Vec::new();
-    for place in app.places() {
-        let group = match place {
-            Place::Waiting => &mut first,
-            Place::Project(_) => &mut projects,
-            Place::Bot(_) => &mut bots,
-            Place::Knowledge | Place::Factory | Place::Settings => &mut last,
+    for stop in app.stops() {
+        let group = match &stop {
+            Stop::Place(Place::Waiting) => &mut first,
+            Stop::Place(Place::Project(_)) | Stop::NewProject => &mut projects,
+            Stop::Place(Place::Bot(_)) => &mut bots,
+            Stop::Place(Place::Knowledge | Place::Factory | Place::Settings) => &mut last,
         };
-        group.push(line(app, t, place));
+        group.push(line(app, t, stop));
     }
     for (name, group) in [("projects", &mut projects), ("bots", &mut bots)] {
         if !group.is_empty() {
             let row = Row::text(MARGIN, name, t.muted);
-            group.insert(0, Line { row, place: None });
+            group.insert(0, Line { row, stop: None });
         }
     }
     let all = [first, projects, bots, last].into_iter();
     all.filter(|group| !group.is_empty()).collect()
 }
 
-/// The row of `place`; the one you're in is what the places are on.
-fn line(app: &App, t: &Theme, place: Place) -> Line {
-    let lit = app.place_lit() == place;
+/// The row of `stop`; the one you're on is lit while the keys are there.
+fn line(app: &App, t: &Theme, stop: Stop) -> Line {
+    let lit = app.stop_lit() == stop;
+    let (spans, target) = match &stop {
+        Stop::Place(place) => (
+            place_words(app, t, place, lit),
+            Target::Place(place.clone()),
+        ),
+        Stop::NewProject => {
+            let says = if lit { t.strong } else { t.muted };
+            let words = vec![
+                Span::styled(NEW, t.muted),
+                Span::raw(" "),
+                Span::styled("new project", says),
+            ];
+            (words, Target::NewProject)
+        }
+    };
+    let mut row = Row::new(MARGIN, spans).on(target);
+    if lit {
+        row = Cursor::of(app, KeysOn::Places).row(t, row, WIDTH);
+    }
+    Line {
+        row,
+        stop: Some(stop),
+    }
+}
+
+/// What stands on the row of `place`.
+fn place_words(app: &App, t: &Theme, place: &Place, lit: bool) -> Vec<Span<'static>> {
     let name = if lit { t.strong } else { t.text };
-    let (mark, says, right) = match &place {
+    let (mark, says, right) = match place {
         Place::Waiting => {
             let waits = app.waiting();
             let style = if waits == 0 { t.muted } else { t.accent };
@@ -201,15 +234,7 @@ fn line(app: &App, t: &Theme, place: Place) -> Line {
     };
     let words = vec![mark, Span::raw(" "), Span::styled(says, name)];
     let right = right.as_ref().map(|(says, style)| (says.as_str(), *style));
-    let spans = fitted(words, right);
-    let mut row = Row::new(MARGIN, spans).on(Target::Place(place.clone()));
-    if lit {
-        row = Cursor::of(app, KeysOn::Places).row(t, row, WIDTH);
-    }
-    Line {
-        row,
-        place: Some(place),
-    }
+    fitted(words, right)
 }
 
 /// `words` and what stands `right` of them, which ends in the last cell

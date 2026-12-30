@@ -34,6 +34,8 @@ pub fn acme() -> App {
     });
     let mut bots = TEAM.map(|id| bot(id, BotStatus::Idle, None));
     for bot in &mut bots {
+        // The document draws `+ new project` apart ("Something new").
+        bot.proposes_projects = false;
         if ["developer", "mobile"].contains(&bot.id.as_str()) {
             bot.standing = Some(Standing::Working);
         }

@@ -48,6 +48,13 @@ The slash commands that configure (`/new-bot`, `/edit-bot`, `/instructions`, `/i
 `/connect`, `/automate`, `/schedule`, `/workflow`, `/new-channel`, `/add-bot`, `/remove-bot`,
 `/link-project`, `/new-card`, `/move`, `/assign`) and their forms go.
 
+**One command is an exception: `/new-project`** (Onur, 2026-12-30: "Command and lead"). It asks a bot
+and changes nothing: it sends what you want to the lead in the factory's chat, as a message you typed.
+The lead proposes the project, and your yes makes it (ADR 50). It's there so that you find it. That
+the lead can propose a project is nowhere to be seen, and the list of commands is where you look for
+what Forge can do. The sidebar's `+ new project` (Onur, 2026-12-30) is that command without words: it
+puts `/new-project ` in the prompt of the factory's chat, and sends nothing.
+
 **A prompt under every page.** Any screen takes a message. It goes to the bot it names, in that
 bot's own chat, with what's picked on the page attached. The page shows one muted line and changes
 when the work lands. The mockups are in

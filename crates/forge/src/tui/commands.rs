@@ -133,7 +133,7 @@ impl Command {
     pub fn says(&self) -> Option<&'static Says> {
         match self.args {
             Args::Needs(_, says) => Some(says),
-            Args::None | Args::May(_) => None,
+            Args::None | Args::May(_) | Args::Text(_) => None,
         }
     }
 
@@ -145,6 +145,15 @@ impl Command {
 
 /// Every command that works today, grouped as the palette shows them.
 pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "new-project",
+        also: &[],
+        args: Args::Text("what for"),
+        about: "tell lead what you want; it proposes a project",
+        group: Group::Projects,
+        offers: None,
+        run: |app, args| app.ask_for_project(args.first().copied()),
+    },
     Command {
         name: "projects",
         also: &[],
@@ -434,7 +443,9 @@ const HELP: [&str; 12] = [
      factory's other settings are in its files: forge.toml has the default model and budgets, a \
      bot's bot.toml its model and permissions, routines/ the routines, mcp/servers.toml the \
      connections · ask a bot to change them; a change to permissions waits for your yes",
-    "`forge project` makes and changes projects, `forge folder` says where their code is on \
+    "/new-project tells the lead what you want: it proposes the project, and your yes makes it · \
+     + new project at the left puts that command in the prompt · \
+     `forge project` makes and changes projects, `forge folder` says where their code is on \
      this Mac",
     "^q leaves forge; the bots keep working",
 ];
@@ -457,13 +468,13 @@ pub fn matching(word: &str) -> Vec<&'static Command> {
 
 /// Run what you typed after `/`.
 pub fn run(app: &mut App, typed: &str) -> Vec<Effect> {
-    let mut words = typed.split_whitespace();
-    let Some(word) = words.next() else {
+    let typed = typed.trim();
+    let (word, rest) = typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
+    if word.is_empty() {
         return Vec::new();
-    };
-    let args: Vec<&str> = words.collect();
+    }
     if let Some(command) = named(word) {
-        return command.run(app, &args);
+        return command.run(app, &command.args.of(rest));
     }
     app.note(&format!("there's no /{word}; type / to see the commands"));
     Vec::new()
@@ -594,6 +605,8 @@ mod tests {
             "routines/ the routines",
             "mcp/servers.toml the connections",
             "waits for your yes",
+            "/new-project tells the lead what you want",
+            "+ new project at the left puts that command in the prompt",
             "`forge project` makes and changes projects",
             "`forge folder` says where their code is on this Mac",
         ] {
@@ -685,6 +698,7 @@ mod tests {
         for (name, shown, usage) in [
             ("workflow", "card workflow", "/workflow <card> <workflow>"),
             ("git", "[restore snapshot]", "/git [restore snapshot]"),
+            ("new-project", "[what for]", "/new-project [what for]"),
             (
                 "install",
                 "url [folder] [--at ref]",

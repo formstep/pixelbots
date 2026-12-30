@@ -43,6 +43,10 @@ pub struct MoveAsk {
     /// The columns of its board as they are while it asks.
     pub from: BoardColumn,
     pub to: BoardColumn,
+    /// The project whose board `to` is on, if it isn't the card's: it then
+    /// goes there, to a column that acts as `from` does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub into: Option<Slug>,
     /// The work it starts, now or once the cards it waits for are done.
     /// Always stored, also when it's none: a move that doesn't say isn't
     /// taken for one that starts nothing.
@@ -223,10 +227,20 @@ mod tests {
             card: card(),
             from: Column::Backlog.into(),
             to: to.into(),
+            into: None,
             starts,
             sets_off: Vec::new(),
         };
         asked("move_card", AskTarget::Move(Box::new(ask)))
+    }
+
+    /// To the board of `pairing`, in the column it's in.
+    fn moving_away() -> PermissionAsk {
+        let mut ask = moving(Column::Backlog, Vec::new());
+        if let AskTarget::Move(asked) = &mut ask.target {
+            asked.into = Some(bot("pairing"));
+        }
+        ask
     }
 
     fn own(name: &str, acts_as: Column) -> BoardColumn {
@@ -276,6 +290,7 @@ mod tests {
         };
         for (ask, rule) in [
             (moving(Column::Review, Vec::new()), "move_card"),
+            (moving_away(), "move_card"),
             // That it's done is your word, whether or not a card waits.
             (moving(Column::Done, Vec::new()), "ready_card"),
             (moving(Column::Done, vec![start.clone()]), "ready_card"),

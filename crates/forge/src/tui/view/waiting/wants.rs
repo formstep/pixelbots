@@ -83,6 +83,8 @@ fn says_from_outside(a: &ApprovalInfo) -> bool {
         Ask::Decision(d) => d.tainted,
         Ask::Done(d) => d.tainted,
         Ask::Question(q) => q.tainted,
+        Ask::Plan(p) => p.tainted,
+        Ask::ProjectChange(c) => c.tainted,
         Ask::Budget(_) | Ask::Trust(_) | Ask::Proposal(_) | Ask::McpTools(_) | Ask::Gate(_) => {
             false
         }
@@ -115,6 +117,8 @@ fn words(a: &ApprovalInfo) -> String {
         Ask::Done(d) if d.missed.as_ref().is_some_and(|missed| missed.again) => "try again?",
         Ask::Done(_) => "done?",
         Ask::Question(_) => "asks you",
+        Ask::Plan(_) => "make a project?",
+        Ask::ProjectChange(_) => "change a project?",
     };
     words.into()
 }

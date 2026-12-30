@@ -9,8 +9,13 @@ use crate::tui::view;
 
 /// The keys out of the page, by the step they're on.
 pub(in crate::tui::keys) fn hints(app: &App) -> Vec<Hint> {
-    if !app.page_on_screen() {
-        let mut keys = vec![places(app), Hint::new("⏎", "open")];
+    if !app.page_on_screen() || app.on_new_project() {
+        let opens = if app.on_new_project() {
+            "new project"
+        } else {
+            "open"
+        };
+        let mut keys = vec![places(app), Hint::new("⏎", opens)];
         // Forge's state gives way to it here.
         keys.extend(waits(app).map(|hint| hint.going(Goes::Next)));
         return keys;

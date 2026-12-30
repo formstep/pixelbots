@@ -59,6 +59,10 @@ impl App {
             self.note(why);
             return Vec::new();
         }
+        // Its card says so.
+        if self.waits_to_be_read(id, ask, answer.act) {
+            return Vec::new();
+        }
         let words = matches!(
             answer.act,
             Act::Answer(GrantScope::Deny) | Act::SayWhatsMissing | Act::InWords
@@ -84,6 +88,9 @@ impl App {
         }
         self.forget_mention();
         self.asks.answer(id);
+        if let Ask::Plan(plan) = ask {
+            self.asks.makes(id, plan.project.clone());
+        }
         vec![Effect::Request(Request::Resolve {
             id,
             answer: scope,

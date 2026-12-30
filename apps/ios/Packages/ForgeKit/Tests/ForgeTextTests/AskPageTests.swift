@@ -1,5 +1,6 @@
 import AskSamples
 import Foundation
+import Repository
 import Testing
 
 @testable import ForgeText
@@ -561,6 +562,24 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
     let server = try page(asks(false, ""))
     #expect(server.warnings.first?.hasPrefix("Its command line or address is the factory's") == true)
     #expect(server.notes.count == 1 && server.notes.first?.hasPrefix("It's new, or its entry") == true)
+}
+
+/// A yes to one makes a project and starts bots, which no screen here shows:
+/// it takes no answer, and none of it stands there as if it were all.
+@Test(arguments: ["plan", "project_change"])
+func aPlanIsAnsweredOnTheMac(kind: String) throws {
+    let info = try Wire.decode(
+        ApprovalInfo.self,
+        from: Data(Repository.text("crates/forge-proto/tests/phone/v1/ask/\(kind).json").utf8))
+    let asked = AskPage(info, AskPlace(chat: "the factory's chat"), leader, moment)
+    #expect(asked.answers == nil && !asked.isOff && asked.under.isEmpty)
+    #expect(
+        asked.onMac
+            == .init(
+                head: "Answer this on your Mac",
+                why: "This version of the app can't show it. Updating the app may."))
+    #expect(asked.head == "Something new waits for you")
+    #expect(asked.warnings.isEmpty && asked.box.isEmpty && asked.facts.isEmpty && asked.notes.isEmpty)
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

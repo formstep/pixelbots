@@ -108,7 +108,9 @@ fn leaves_no_line(ended: AskEnded) -> bool {
         | ApprovalKind::Term
         | ApprovalKind::Decision
         | ApprovalKind::Done
-        | ApprovalKind::Question => false,
+        | ApprovalKind::Question
+        | ApprovalKind::Plan
+        | ApprovalKind::ProjectChange => false,
     }
 }
 

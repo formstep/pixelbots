@@ -7,7 +7,7 @@ use forge_core::Slug;
 use forge_core::board::columns::Columns;
 use forge_core::chat::Place;
 use forge_core::run::WorkspaceKind;
-use forge_store::projects::{Project, Projects};
+use forge_store::projects::{NewProject, Project, Projects};
 use forge_store::{Connection, StoreError, cards};
 use std::sync::Arc;
 
@@ -44,6 +44,15 @@ impl Workplace {
 impl Workplaces {
     pub fn new(projects: Arc<Projects>, folders: Vec<Folder>) -> Self {
         Self { projects, folders }
+    }
+
+    /// These with `new` among the projects, as they'd be once it's made.
+    #[must_use]
+    pub fn with(&self, new: &NewProject) -> Self {
+        Self {
+            projects: Arc::new(self.projects.with(new)),
+            folders: self.folders.clone(),
+        }
     }
 
     pub fn projects(&self) -> &Projects {

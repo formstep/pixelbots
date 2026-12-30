@@ -1146,8 +1146,8 @@ and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask
 older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
 whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone.pair.*`,
 `phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
-about ended (`ended`, on the message in `channel.history` and in the ask's own last event). A client at
-33 is still served. A phone gets `ended` too, and one that doesn't know it reads the message as before.
+about ended (`ended`, on the message in `channel.history` and in the ask's own last event). Both went to
+37 with asks of kind `plan` and `project_change`, which an older TUI can't read. A phone gets `ended` too, and one that doesn't know it reads the message as before.
 
 ### 5.4 What a phone may call
 

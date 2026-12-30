@@ -61,6 +61,7 @@ impl App {
             Target::Offer(insert) => self.completing.picked = Some(insert),
             Target::Covered => {}
             Target::Place(place) => return self.open_place(&place),
+            Target::NewProject => return self.open_new_project(),
             Target::View(view) => {
                 let place = self.place_lit();
                 return self.go_to_view(&place, Some(view), Focus::Navigating);

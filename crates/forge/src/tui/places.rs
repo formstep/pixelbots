@@ -23,6 +23,15 @@ pub enum Place {
     Settings,
 }
 
+/// A row of the sidebar that `↑` and `↓` go to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stop {
+    Place(Place),
+    /// `+ new project`, which asks the lead for one (`new_project`). It's no
+    /// place: beside it the page of the place you came from stays.
+    NewProject,
+}
+
 /// One view of a place, as the header names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
@@ -57,21 +66,48 @@ impl View {
 }
 
 impl App {
-    /// Every place there is, from the top of the sidebar. Without a factory
-    /// there's only the one that asks for it, and the settings.
-    pub fn places(&self) -> Vec<Place> {
+    /// Every row of the sidebar the arrows go to, from its top. Without a
+    /// factory there's only the place that asks for it, and the settings.
+    pub fn stops(&self) -> Vec<Stop> {
         if self.connection == Connection::NoFactory {
-            return vec![Place::Factory, Place::Settings];
+            return [Place::Factory, Place::Settings].map(Stop::Place).into();
         }
         let projects = self.projects_in_order().into_iter();
         let projects = projects.map(|project| Place::Project(project.name.clone()));
+        let new_project = self.may_ask_for_project().then_some(Stop::NewProject);
         let bots = self.team().into_iter();
         let bots = bots.map(|bot| Place::Bot(bot.to_string()));
+        let last = [Place::Knowledge, Place::Factory, Place::Settings];
         std::iter::once(Place::Waiting)
             .chain(projects)
-            .chain(bots)
-            .chain([Place::Knowledge, Place::Factory, Place::Settings])
+            .map(Stop::Place)
+            .chain(new_project)
+            .chain(bots.chain(last).map(Stop::Place))
             .collect()
+    }
+
+    /// Every place there is, from the top of the sidebar.
+    pub fn places(&self) -> Vec<Place> {
+        let places = self.stops().into_iter().filter_map(|stop| match stop {
+            Stop::Place(place) => Some(place),
+            Stop::NewProject => None,
+        });
+        places.collect()
+    }
+
+    /// The row of the sidebar you're on: the place you're in, unless you
+    /// went on to one that's no place.
+    pub fn stop_lit(&self) -> Stop {
+        if self.on_new_project() {
+            Stop::NewProject
+        } else {
+            Stop::Place(self.place_lit())
+        }
+    }
+
+    /// Whether the keys are on `+ new project`, and it's there.
+    pub fn on_new_project(&self) -> bool {
+        self.moves.on_new_project && self.may_ask_for_project()
     }
 
     /// The projects as the sidebar lists them: the main one, then the
@@ -110,7 +146,7 @@ impl App {
         }
     }
 
-    /// The place you're in, which the sidebar lights.
+    /// The place you're in, whose page shows.
     pub fn place_lit(&self) -> Place {
         match self.screen {
             Screen::Waiting => Place::Waiting,

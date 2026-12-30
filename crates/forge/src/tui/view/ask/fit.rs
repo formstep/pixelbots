@@ -227,6 +227,11 @@ impl Card<'_> {
         if all <= most {
             return self.rows;
         }
+        if let Some(long) = self.long.take()
+            && let Some(rows) = self.read_in(&long, most)
+        {
+            return rows;
+        }
         if self.gives_way_by_parts() {
             return self.giving_way(id, most);
         }

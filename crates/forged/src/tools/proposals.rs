@@ -16,7 +16,7 @@ use forge_store::proposals::{self, NewProposal};
 use forge_store::{Connection, StoreError, Tx, runs};
 
 /// The run that proposes, as a proposal records it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposer {
     pub bot: String,
     pub run_id: String,

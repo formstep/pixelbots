@@ -440,6 +440,9 @@ pub struct BotInfo {
     /// How many notes from other bots wait for its next run (spec §5.5).
     #[serde(default)]
     pub notes: u32,
+    /// Whether its rules let it propose a project (`projects = "ask"`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proposes_projects: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -25,6 +25,7 @@ pub(crate) const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[p
     commands = [{ rule = \"echo …\", mode = \"always\" },\n\
     { rule = \"forge browser goto …\", mode = \"always\" }]\n\
     files = { read = \"always\", write = \"always\", delete = \"always\" }\n\
+    projects = \"ask\"\n\
     board = { create_card = \"always\", ready_card = \"always\", comment = \"always\", \
     move_card = \"always\", edit_card = \"always\", propose_brief = \"always\", \
     propose_glossary_term = \"always\", propose_adr = \"always\" }\n\n\
@@ -85,6 +86,22 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
         ("propose_brief", brief),
         ("propose_glossary_term", term),
         ("propose_adr", adr),
+        (
+            "propose_project",
+            json!({ "name": "export", "instructions": "CSV.", "bots": ["developer"] }),
+        ),
+        (
+            "change_project",
+            json!({ "project": MAIN, "instructions": "Mine now." }),
+        ),
+        (
+            "create_card_in_project",
+            json!({ "project": MAIN, "title": "Fix it", "assignee": "developer" }),
+        ),
+        (
+            "move_card_to_project",
+            json!({ "card": 1, "project": MAIN }),
+        ),
         ("save_memory", json!({ "text": "Ship on friday." })),
         ("leave_note", json!({ "bot": "lead", "text": "Look." })),
         ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),
