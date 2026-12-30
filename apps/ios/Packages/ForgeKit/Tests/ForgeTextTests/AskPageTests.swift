@@ -115,6 +115,20 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
         #expect(cut.answers == nil && cut.facts.map(\.name) == ["in", "write", "asked"])
         #expect(cut.onMac == .init(head: says, why: "Your Mac shows the whole change."))
     }
+    // Nor does it in a card's text.
+    let edit = try page(
+        permission(
+            """
+            {"kind": "edit", "card": 61, "project": "shop", "title": "Export", "description":
+             {"new": false, "empty": false, "added": 14, "removed": 0, "more": 12,
+              "diff": [{"kind": "added", "line": 8, "text": "x"}]}}
+            """))
+    #expect(edit.answers == nil && edit.under.isEmpty)
+    #expect(edit.box.contains(.change([DiffLine(kind: .known(.added), line: 8, text: "x")])))
+    #expect(
+        edit.onMac
+            == .init(
+                head: "12 more changed lines aren't shown here.", why: "Your Mac shows the whole change."))
     let read = try page(permission(#"{"kind": "file", "op": "read", "path": "a"}"#))
     #expect(read.head == "qa wants to read a file" && fact(read, "covers") == "this one call")
     #expect(fact(read, "in") == "the project")

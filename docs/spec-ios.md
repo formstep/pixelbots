@@ -728,7 +728,7 @@ the project where it's at work first.
 |---|---|
 | Face, id, description | `bot.list` |
 | A card: its number and title, how it stands and since when, or what it waits for, or its column | `board.show { project }` → `cards[]` whose `assignee` it is; the run in `run.list` |
-| While it works on it, and after a failure: how the last thing it wrote there begins, two lines | the run's `said` |
+| While it works on it, and after a failure: the last thing it wrote there from its first sentence on, two lines ([§8.6](#86-markdown)) | the run's `said` |
 
 - **The order in a project:** what goes on, what stopped or is finished, what waits, the backlog, what's done.
   The five newest done ones show, and "Show all 12".
@@ -993,12 +993,18 @@ Such an ask has no `shown` and is answered on the Mac ([§6.3](#63-a-signed-ask)
 **A budget** (`BudgetAsk`): the head "developer reached its tool-call budget (150 calls) · run
 #148" (`reached`, the ask's `run`), as on the Mac; no box.
 
-**A run's start** (`RunStartAsk`): the head "developer asks reviewer for work in #csv-export"
-(`by`, `bot`, `channel`). In the box, what it asks (`text`). Facts, as on the Mac: `starts`:
-"reviewer on sonnet in #csv-export" (`bot`, `model` when one is sent, `channel`) · `in`: "your checkout of shop"
-(`project`) or "no project's folder" · `reads it`: "as developer's words, not yours". When
-`tainted`, under the head: "developer had read content from outside: reviewer would count as
-having read it too".
+**A run's start** (`RunStartAsk`): the head "developer asks reviewer for work in csv-export"
+(`by`, `bot`, `channel`). In the box, what it asks (`text`). Facts, as on the Mac:
+
+- `starts`: "reviewer on sonnet in csv-export, for web" (`bot`, `model` when one is sent, `channel`,
+  `project` when it's known).
+- `in`: "your checkout of shop" (`folder`); "the folder shop" when that isn't linked on the Mac; "no
+  folder: web has none" without one. It isn't there while the project isn't known.
+- `reads it`: "as developer's words, not yours".
+
+Under the head stand its warnings: when `tainted`, "developer had read content from outside: reviewer would
+count as having read it too"; without a `project`, "Forge can't read which project this is for."; with a
+folder that isn't linked, "It can't start: the folder shop isn't linked on your Mac."
 
 **A gate** (`GateAsk`): the head is the Mac's whole line, ``workflow `feature` #3 waits for your
 OK at `approve-mock`, its branch at 1a2b3c4`` (`workflow`, `run`, `step`, the first seven characters of
@@ -1034,11 +1040,20 @@ what it `starts`. Its yes is the Mac's alone, as it brings the card's changes in
 on your Mac", "That brings its changes into your files." Its no isn't: **Not yet** opens the card with the
 cursor in its prompt. It sends nothing itself; what you write there does ([§5.8](#58-a-card)).
 
-Two cases say less:
+**Work that didn't come in twice in a row** has another heading: "#80 didn't come in, twice in a row. Try
+again?" Why stands under it, the fact `done` is called `try again`, and the yes is "Answer this on your Mac".
+After one time the heading is the usual one, with when and why it didn't come in under it.
+
+Some cases say less:
 
 - **A yes that changes none of your files** (the card changed nothing, it takes a pull request, your folder is
   on another branch or on none or stays behind, or files of yours are in the way): only "Say it's done on your
   Mac".
+- **A card without a branch** (`branch` is null): the same. `changed` has the files its runs edited, and `done`
+  only what it starts; if that's nothing, there's no `done`.
+- **Forge can't tell how its work comes in** (a `branch` without `comes_in`): the same. `done` says "brings it
+  into main" and nothing of checks or of your files.
+- **No bot to work on with it** (`works_on` is null): no **Not yet**, as nobody would get what you write.
 - **Nowhere to bring it** (the branch is gone, or the folder isn't linked any more): no yes, on the Mac either.
   Only **Not yet** is offered, with "It takes no yes until there's a place to bring it."
 
@@ -1309,8 +1324,11 @@ heading, tags and `&amp;` show as written, and `__init__` is a name.
 - **Yours is read as a bot's is,** in your bubble. What's sent and what Copy copies is what you wrote.
 - **In a line or two** the marks go, but for `~~`: without it struck words would say the opposite.
   Tables, code blocks and where a link points are passed over. How a message begins, and what came of a
-  run, is its first sentence, as on the Mac; of one that's all code, or a table, the first line of that.
-  A sentence goes on over a line's end, and one of a single word ("Yes.") stays with the one after it.
+  run, is its first sentence, as on the Mac. A sentence goes on over a line's end, and one of a single
+  word ("Yes.") stays with the one after it. On a bot's page the text goes on from that sentence for two
+  lines, without a heading that stands over it.
+- **A message that's all code, or a table,** has no first sentence. On a Chat row and on a bot's page it
+  begins with the first line of that. Under Done lately the run's line says what it was for, as on the Mac.
 - Code is colored by a port of `crates/forge/src/tui/syntax.rs`, for the languages it knows.
 - **A link** shows its address beside its text, as on the Mac, and an address that stands for itself is
   one too, 44 points high to tap on a line of its own. In a paragraph what's added to it never covers

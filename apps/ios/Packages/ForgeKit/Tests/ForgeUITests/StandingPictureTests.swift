@@ -1,9 +1,11 @@
+import SwiftUI
 import Testing
 
 @testable import ForgeLink
 @testable import ForgeStore
 @testable import ForgeText
 @testable import ForgeUI
+@testable import ForgeWire
 
 /// How bots and cards stand, drawn in the states the made-up factory isn't
 /// in.
@@ -135,6 +137,105 @@ extension Pictures {
                     "#73 Print a receipt, Claude Code doesn't start", "#74 Gift cards, didn't come in",
                     "#75 Opening hours, can't start", "#76 Two tills, waits for #75",
                 ], "\(setting.name)")
+        }
+    }
+
+    /// However long a card's title, how it stands is never cut.
+    @Test func whatABotWorksOnGivesWayToHowItStands() throws {
+        let line = SecondLineView(
+            line: SecondLine(
+                .status(.asksYou),
+                what: .init(card: 40, title: String(repeating: "a long title ", count: 9))))
+        for width: CGFloat in [283, 310] {
+            let host = NSHostingView(rootView: line.frame(width: width).environment(\.dynamicTypeSize, .large))
+            #expect(host.fittingSize == CGSize(width: width, height: Measures(.large).subheadline.line))
+            let renderer = ImageRenderer(
+                content: line.frame(width: width).background(Paint.canvas).environment(\.colorScheme, .dark))
+            renderer.scale = CGFloat(Drawn.scale)
+            let drawn = try Drawn(#require(renderer.cgImage))
+            // "asks you" is the only thing in `text`, at the line's end.
+            let end = CGRect(x: width - 20, y: 0, width: 20, height: Measures(.large).subheadline.line)
+            #expect(drawn.has(.text, in: end))
+            #expect(drawn.has(.accentFill, .dark))
+        }
+    }
+
+    /// A bot without a card says so, in the place of its cards.
+    @Test func aBotWithoutWorkSaysSo() async throws {
+        let session = try await Demo().session
+        let scene = Scene(name: "bot-empty", tab: .bots, place: .bot("lead"))
+        for setting in Setting.all {
+            let stage = try await stage(scene, session, setting)
+            let labels = try await stage.heard().map(\.label)
+            #expect(
+                labels.prefix(3) == [
+                    "lead", "Plans the work and writes the cards", "What lead works on stands here.",
+                ])
+            try stage.picture().keep("bot-empty-\(setting.name)")
+        }
+    }
+
+    /// At every width with room for it, a mark stands on the line its state
+    /// begins on, and "asks you" is on that line whole.
+    @Test(arguments: [DynamicTypeSize.accessibility3, .accessibility5])
+    func aMarkNeverPartsFromItsWord(size: DynamicTypeSize) throws {
+        let line = Measures(size).subheadline.line
+        // The room beside the lead of a row, on the narrowest phone.
+        let narrowest = 375 - 2 * Space.margin - Space.lead - Space.m
+        let states: [(Stands, Paint, Bool)] = [
+            (.asksYou, .accentFill, true), (.notStarting, .badSoft, false),
+        ]
+        for (word, paint, isWhole) in states {
+            let standing = Standing.of(.known(word))
+            for bot in ["qa", "designer"] {
+                for width in stride(from: narrowest, through: 640, by: 5) {
+                    let words = SecondLineView(line: SecondLine(.words(bot), .status(standing)))
+                        .frame(width: width, alignment: .leading)
+                        .background(Paint.canvas)
+                        .environment(\.dynamicTypeSize, size)
+                        .environment(\.colorScheme, .dark)
+                    let renderer = ImageRenderer(content: words)
+                    renderer.scale = CGFloat(Drawn.scale)
+                    let drawn = try Drawn(#require(renderer.cgImage))
+                    // Only the state's word is `text` here.
+                    let mark = try #require(drawn.rows(of: paint, .dark))
+                    let word = try #require(drawn.rows(of: .text, .dark))
+                    let middle = (mark.lowerBound + mark.upperBound) / 2
+                    #expect(
+                        word.lowerBound < middle && middle - word.lowerBound < line,
+                        "\(standing.word) after \(bot), \(width) wide")
+                    #expect(
+                        !isWhole || word.upperBound - word.lowerBound < line,
+                        "\(standing.word) after \(bot), \(width) wide")
+                }
+            }
+        }
+    }
+
+    /// The middle of a mark is the middle of the small letters beside it. A
+    /// mark was drawn about a point too low.
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5])
+    func aMarkStandsInTheMiddleOfTheSmallLetters(size: DynamicTypeSize) throws {
+        for (mark, tone, paints) in [
+            (Standing.Mark.asks, Standing.Tone.accent, (Paint.accentFill, Paint.text)),
+            (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
+            (.failed, .bad, (.badSoft, .text)),
+        ] {
+            let words = SecondLineView(line: SecondLine(.status(Standing(mark, "zzz", tone))))
+                .fixedSize()
+                .padding(Space.s)
+                .background(Paint.canvas)
+                .environment(\.dynamicTypeSize, size)
+                .environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: words)
+            renderer.scale = CGFloat(Drawn.scale)
+            let drawn = try Drawn(#require(renderer.cgImage))
+            let middle = { (paint: Paint) in
+                let rows = try #require(drawn.rows(of: paint, .dark))
+                return (rows.lowerBound + rows.upperBound) / 2
+            }
+            let off = try middle(paints.0) - middle(paints.1)
+            #expect(abs(off) <= 0.5, "\(mark) at \(size): \(off) too low")
         }
     }
 

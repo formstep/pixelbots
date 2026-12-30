@@ -32,7 +32,7 @@ struct WaitingScreen: View {
         Page(
             session, store, .waiting,
             needs: store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards]),
-            writer: Writer(store, to: held ?? top),
+            writer: Writer(store, (held ?? top).map(Writer.Target.ask) ?? .page()),
             problems: [store.asks.problem, store.bots.problem],
             isRead: store.asks.value != nil, isWriting: $isWriting, isAtEnd: $isAtEnd
         ) { _ in

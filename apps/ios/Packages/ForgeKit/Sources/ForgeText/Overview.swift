@@ -167,11 +167,12 @@ extension RunSummary {
         return "\(inALine(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
     }
 
-    /// What came of a run that's done, as its bot said it. A run that ended
-    /// otherwise says nothing of that.
+    /// What came of a run that's done: the first sentence its bot said of it.
+    /// None where it said none, as with code alone, and of a run that ended
+    /// otherwise.
     public var outcome: String? {
         guard status == .known(.completed), let said else { return nil }
-        return beginning(of: said)
+        return gist(said)
     }
 }
 
