@@ -60,13 +60,13 @@ pub(super) fn asked(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: O
             }
         }
         if let Some(to_do) = to_do {
-            card.text(&[(&to_do, t.muted)]);
+            card.warned(|card| card.text(&[(&to_do, t.muted)]));
         }
     }
     card.gap();
     card.answering(|card| {
         for answer in &std::mem::take(&mut card.takes) {
-            card.answer(answer, t.muted, &[(&answer.label, t.text)]);
+            card.answer(answer, t.accent, &[(&answer.label, t.text)]);
             if answer.act == Act::Answer(GrantScope::Once) {
                 for stays in &d.stays {
                     card.beside(&[(&stays_words(stays), t.muted)]);

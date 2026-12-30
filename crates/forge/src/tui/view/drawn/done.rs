@@ -6,16 +6,20 @@ use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::card_page::tests::{BIG, SMALL, ended_twice, resize};
+use crate::tui::focus::Focus;
 use crate::tui::keys::asks::tests::{mention_ask, settle, show};
 use crate::tui::keys::tests::press;
 use crate::tui::not_done::tests::{asked, but, done_ask, saying, waiting};
+use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{buffer, flat};
+use forge::arrivals::COMMIT_OR_STASH;
 use forge_proto::{
     Ask, BranchFile, CardCopy, CardWorks, ComesIn, DidntComeIn, DoneAsk, DoneBranch, DoneChanged,
     EditedFile, FilesChanged, LineCount, NotInWhy, StaysAsk, Trouble, YourFiles,
 };
 use ratatui::crossterm::event::KeyCode;
+use ratatui::style::Modifier;
 
 type State = (&'static str, fn() -> App);
 
@@ -267,17 +271,26 @@ fn a_finished_card_with_no_room_for_its_message_as_drawn() {
 fn what_a_finished_card_asks_shows_at_every_height() {
     // Without the bar and the prompt no less than this has a page.
     const LOWEST: u16 = 12;
-    type Way = (fn(&mut DoneAsk), u16);
-    let ways: [Way; 3] = [(much, 17), (much_in_a_copy, 19), (not_in_yet, 21)];
+    // The height down to which all of it has a row under its card, in 60
+    // columns and in more. All that can be said at once is too much for
+    // 60×20.
+    type Way = (fn(&mut DoneAsk), [u16; 2]);
+    let ways: [Way; 5] = [
+        (much, [16, 15]),
+        (much_in_a_copy, [18, 16]),
+        (not_in_yet, [19, 18]),
+        (yours_in_the_way, [19, 17]),
+        (much_with_yours_in_the_way, [22, 19]),
+    ];
     for (how, on_card) in ways {
         for width in [60, 80, 164] {
+            let on_card = on_card[usize::from(width > 60)];
             for height in LOWEST..=44 {
                 let at = format!("{width}×{height}");
                 let mut app = in_waiting(how);
                 resize(&mut app, (width, height));
                 holds(&read_through(&mut app, (width, height)), how, &at);
-                // The narrower page wraps more of it.
-                if width >= 80 && height >= on_card {
+                if height >= on_card {
                     let mut app = on_its_card(how);
                     resize(&mut app, (width, height));
                     let shown = rows(&buffer(&app, &Theme::color(), width, height));
@@ -285,6 +298,31 @@ fn what_a_finished_card_asks_shows_at_every_height() {
                 }
             }
         }
+    }
+}
+
+/// What to do about your files in the way is as much of a warning as that
+/// they are: where not all of it fits under the card, `not tested` goes
+/// first.
+#[test]
+fn what_helps_against_a_warning_outlasts_what_isnt_tested() {
+    for width in [60, 80] {
+        let mut without = 0;
+        for height in CARD_HEIGHT..=30 {
+            let mut app = on_its_card(much_with_yours_in_the_way);
+            resize(&mut app, (width, height));
+            let shown = rows(&buffer(&app, &Theme::color(), width, height));
+            let shown = flat(&shown.join("\n"));
+            if shown.contains("not tested") {
+                assert!(
+                    shown.contains(COMMIT_OR_STASH),
+                    "{width}×{height}:\n{shown}"
+                );
+            } else {
+                without += 1;
+            }
+        }
+        assert!(without > 0, "{width}: it always fits");
     }
 }
 
@@ -309,7 +347,8 @@ fn holds(says: &str, how: fn(&mut DoneAsk), at: &str) {
         panic!("it asks whether a card is done")
     };
     let mut never_goes = vec!["Is it done?", "y yes", "then starts developer on #83"];
-    never_goes.extend(["#84 stays in Ready", "n not yet"]);
+    never_goes.extend(d.stays.iter().map(|_| "#84 stays in Ready"));
+    never_goes.push("n not yet");
     never_goes.push("! developer had read content from outside");
     never_goes.extend(d.changed.map(|_| "! What it starts has changed since."));
     if d.missed.is_some() {
@@ -318,6 +357,10 @@ fn holds(says: &str, how: fn(&mut DoneAsk), at: &str) {
     if let Some(way) = d.branch.as_ref().and_then(|b| b.comes_in.as_ref()) {
         never_goes.push("your files in ~/git/shop change with it");
         never_goes.extend(way.checks.is_empty().then_some("not tested"));
+        if !way.in_the_way.is_empty() {
+            never_goes.push("! crates/export/src/csv.rs has changes of yours that aren't");
+            never_goes.push(COMMIT_OR_STASH);
+        }
     }
     for what in never_goes {
         assert!(says.contains(what), "{at}: no {what:?}:\n{says}");
@@ -341,6 +384,88 @@ fn not_in_yet(d: &mut DoneAsk) {
         again: false,
     });
 }
+
+/// Without checks, of a run that read from outside, with a file of yours in
+/// the way.
+fn yours_in_the_way(d: &mut DoneAsk) {
+    in_a_copy(d);
+    d.tainted = true;
+    let way = way(d);
+    way.checks.clear();
+    way.in_the_way = vec!["crates/export/src/csv.rs".into()];
+}
+
+/// The same, with all of [`much`].
+fn much_with_yours_in_the_way(d: &mut DoneAsk) {
+    much(d);
+    yours_in_the_way(d);
+}
+
+/// The answers' keys stand out in both places, while they work.
+#[test]
+fn a_finished_cards_keys_are_in_the_accent_on_its_card_and_in_waiting() {
+    let t = Theme::color();
+    let accented = |app: &App| {
+        let (width, height) = BIG;
+        let drawn = buffer(app, &t, width, height);
+        let on_screen = rows(&drawn);
+        ["y  yes", "n  not yet"].map(|answer| {
+            let at = on_screen.iter().enumerate().find_map(|(y, row)| {
+                let before = &row[..row.find(answer)?];
+                Some(y * usize::from(width) + before.chars().count())
+            });
+            let key = &drawn.content()[at.expect("the answer")];
+            Some(key.fg) == t.accent.fg && key.modifier.contains(Modifier::BOLD)
+        })
+    };
+    for state in [asked, waiting] {
+        let mut app = state();
+        resize(&mut app, BIG);
+        assert_eq!(accented(&app), [true; 2]);
+        app.put_keys(Focus::Navigating);
+        assert_eq!(accented(&app), [false; 2]);
+    }
+}
+
+#[test]
+fn a_finished_card_in_a_small_terminal_as_drawn() {
+    for (name, how) in [
+        ("Much to say", much as fn(&mut DoneAsk)),
+        ("Much to say, from a copy", much_in_a_copy),
+        ("Didn't come in", not_in_yet),
+        ("Yours in the way", yours_in_the_way),
+        ("Much to say, yours in the way", much_with_yours_in_the_way),
+    ] {
+        for size in [(60, 20), (80, 20)] {
+            for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
+                let mut app = on_its_card(how);
+                resize(&mut app, size);
+                let shown = rows(&buffer(&app, &t, size.0, size.1)).join("\n");
+                println!("\n== {name}, {}×{}, {colors}\n\n{shown}", size.0, size.1);
+            }
+        }
+    }
+    let mut app = on_its_card(yours_in_the_way);
+    resize(&mut app, (60, 20));
+    let shown = rows(&buffer(&app, &Theme::color(), 60, 20));
+    assert_holds(&shown, YOURS_IN_THE_WAY, "a file of yours in the way");
+}
+
+/// On its card at 60×20: the files give way, and what to do about yours
+/// doesn't.
+const YOURS_IN_THE_WAY: &str = "     ◆ Is it done?
+     ! crates/export/src/csv.rs has changes of yours
+     that aren't committed.
+     Until you commit or stash them, `y` brings nothing
+     in.
+     ! developer had read content from outside
+       y  yes, merge it into main
+          your files in ~/git/shop change with it
+          then starts developer on #83
+       n  not yet, say what's missing
+     changed  crates/export/src/csv.rs  +84 -3
+     ⋯ 2 more lines · forge approval show 31
+     not tested";
 
 const NO_ROOM: &[(&str, u16, &str)] = &[
     (

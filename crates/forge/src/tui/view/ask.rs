@@ -290,9 +290,16 @@ impl<'t> Card<'t> {
     }
 
     fn warning_beside(&mut self, lead: Vec<Span<'static>>, says: &str) {
+        let bad = self.t.bad;
+        self.warned(|card| card.wrapped(lead, &[(says, bad)]));
+    }
+
+    /// Puts a warning's rows on the card, as `draws` does: what helps
+    /// against it stays for as long as the warning.
+    fn warned(&mut self, draws: impl FnOnce(&mut Self)) {
         self.close();
         let from = self.rows.len();
-        self.wrapped(lead, &[(says, self.t.bad)]);
+        draws(self);
         self.warns.extend(from..self.rows.len());
     }
 

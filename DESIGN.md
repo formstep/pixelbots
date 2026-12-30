@@ -158,7 +158,8 @@ Space is counted in cells across and rows down.
   way first, then the bot's name, never the number or what's asked. A project's name stands there only for an ask
   from a chat. The open one is on a panel, under its first row, and has its answers' keys in the accent; while
   the keys are elsewhere it stays open without either. A bot's question and its last message have their `│` there
-  too. Inside an ask there are no blank rows here, at any size.
+  too. Inside an ask there are no blank rows here, at any size, but for one in a done card between its answers and
+  what helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. Its path stands under them, muted.
@@ -321,8 +322,8 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Done card:** the question in bold, `Is it done?`, or `Try again?` when its work didn't come in
   twice. Under it, after `!`, what to know before you answer. Then `y` with a row for each thing it
   does: the branch it's merged into and the check it has to pass, what happens to your own files, and
-  every card and bot it starts; and `n`, which takes your words first (see Prompt). What helps you
-  decide comes last. In Waiting, where the question has no `◆`, that's the first paragraph of the
+  every card and bot it starts; and `n`, which takes your words first (see Prompt). Both keys are
+  in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting, where the question has no `◆`, that's the first paragraph of the
   bot's last message behind `│`, at most 3 rows of it, then `… 9 more lines` if there's more; a line
   that counts the files (`12 files changed, 1 of them in main too`); and `not tested`, if so. On the
   card's page, where the message stands above it, it's the first five files in the box (`changed`, or
