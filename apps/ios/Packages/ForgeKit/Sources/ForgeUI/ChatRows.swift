@@ -375,17 +375,20 @@ struct AskNotice: View {
 extension Text {
     /// Words of Forge's with what a machine reads in them, as a command, a
     /// path or a tool. forged writes it between backticks, and spells one
-    /// that's in it out.
-    static func coded(_ words: String, _ measures: Measures, in face: Typeface) -> Text {
+    /// that's in it out. In `apart`, what's to be typed has a color of its own
+    /// and stays in one line.
+    static func coded(
+        _ words: String, _ measures: Measures, in face: Typeface, apart: Paint? = nil
+    ) -> Text {
         let parts = words.split(separator: "`", omittingEmptySubsequences: false)
         guard !parts.count.isMultiple(of: 2) else { return Text(verbatim: held(words)) }
         return parts.enumerated().reduce(Text(verbatim: "")) { line, part in
             let words = String(part.element)
-            let said = part.offset.isMultiple(of: 2)
-                ? Text(verbatim: held(words))
-                : Text(verbatim: unbroken(words)).font(
-                    measures.mono(face, share: Fixed.codeShare))
-            return Text("\(line)\(said)")
+            if part.offset.isMultiple(of: 2) { return Text("\(line)\(Text(verbatim: held(words)))") }
+            let font = measures.mono(face, share: Fixed.codeShare)
+            guard let apart else { return Text("\(line)\(Text(verbatim: unbroken(words)).font(font))") }
+            let whole = Text(verbatim: words.replacing(" ", with: "\u{A0}"))
+            return Text("\(line)\(whole.font(font).foregroundStyle(apart))")
         }
     }
 }
@@ -405,7 +408,8 @@ struct LiveLine: View {
     /// Whether no word of its bot's is over it, which would say whose it is.
     let isNamed: Bool
     let canStop: Bool
-    let stop: () async -> Void
+    /// None where the app can't send: then there's no button.
+    let stop: (() async -> Void)?
 
     @State private var asks = false
     @State private var stopped = 0
@@ -424,38 +428,43 @@ struct LiveLine: View {
                 words(eyes)
                     .type(.subheadline)
                     .foregroundStyle(Paint.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // As high as with the button beside it.
+                    .frame(maxWidth: .infinity, minHeight: stop == nil ? Space.tap : nil, alignment: .leading)
                     .accessibilityLabel(Text(verbatim: spoken))
             }
-            Button {
-                asks = true
-            } label: {
-                HStack(spacing: Fixed.markRoom) {
-                    Symbol.stopped.drawn(beside: .subheadline, measures)
-                        .foregroundStyle(canStop ? Paint.bad : .muted)
-                    Text("Stop")
-                        .type(.subheadlineSemibold)
-                        .foregroundStyle(canStop ? Paint.text : .muted)
-                }
-                .frame(minWidth: Space.tap, minHeight: Space.tap)
-                .contentShape(.rect)
-            }
-            .buttonStyle(AsDrawn())
-            .disabled(!canStop)
-            .accessibilityLabel(Text(verbatim: "Stop \(bot)'s run"))
-            .confirmationDialog(
-                Text(verbatim: "Stop \(bot)'s run?"), isPresented: $asks, titleVisibility: .visible
-            ) {
-                Button("Stop run", role: .destructive) {
-                    stopped += 1
-                    Task { await stop() }
-                }
-                Button("Keep going", role: .cancel) {}
-            }
-            .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
+            if let stop { button(stop) }
         }
         .padding(.top, -Space.s)
         .padding(.bottom, isLarge ? 0 : -Space.s)
+    }
+
+    private func button(_ stop: @escaping () async -> Void) -> some View {
+        Button {
+            asks = true
+        } label: {
+            HStack(spacing: Fixed.markRoom) {
+                Symbol.stopped.drawn(beside: .subheadline, measures)
+                    .foregroundStyle(canStop ? Paint.bad : .muted)
+                Text("Stop")
+                    .type(.subheadlineSemibold)
+                    .foregroundStyle(canStop ? Paint.text : .muted)
+            }
+            .frame(minWidth: Space.tap, minHeight: Space.tap)
+            .contentShape(.rect)
+        }
+        .buttonStyle(AsDrawn())
+        .disabled(!canStop)
+        .accessibilityLabel(Text(verbatim: "Stop \(bot)'s run"))
+        .confirmationDialog(
+            Text(verbatim: "Stop \(bot)'s run?"), isPresented: $asks, titleVisibility: .visible
+        ) {
+            Button("Stop run", role: .destructive) {
+                stopped += 1
+                Task { await stop() }
+            }
+            Button("Keep going", role: .cancel) {}
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
     }
 
     private func words(_ eyes: Eyes) -> Text {

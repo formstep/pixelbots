@@ -17,8 +17,8 @@ public struct Reach: Hashable, Sendable {
 
     private static let pause: TimeInterval = 60
 
-    /// None where a screen of its own says why, which comes with the
-    /// milestone that can lead there, and where the app left by itself.
+    /// None where a screen of its own says why (`Stop`), and where the app
+    /// left by itself.
     init?(_ why: Why, at: Date, stoodAt: Date?) {
         switch why {
         case .macAway: kind = .macAway

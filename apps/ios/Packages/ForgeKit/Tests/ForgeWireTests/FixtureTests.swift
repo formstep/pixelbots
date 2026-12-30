@@ -187,6 +187,16 @@ func paramsAreWrittenAsTheyWereRead(fixture: Fixture) throws {
         ])
 }
 
+/// By the word in its data, never by forged's sentence.
+@Test(arguments: RpcError.Unpaired.allCases)
+func whyAPhoneIsntPairedIsReadFromTheData(why: RpcError.Unpaired) throws {
+    let fixture = Fixture(folder: "error", name: "forbidden-\(why.rawValue)")
+    let refusal = try #require(try fixture.read() as? RpcError)
+    #expect(refusal.code == RpcError.forbidden && refusal.why == .known(why))
+    let other = #"{"code":7,"message":"pairing was refused on the Mac","data":{"why":"later"}}"#
+    #expect(try Wire.decode(RpcError.self, from: Data(other.utf8)).why == .other("later"))
+}
+
 @Test func aSecretIsNeverPrinted() throws {
     let fixture = Fixture(folder: "params", name: "session.hello-pairing")
     let pair = try #require((try fixture.read() as? HelloParams)?.pair)

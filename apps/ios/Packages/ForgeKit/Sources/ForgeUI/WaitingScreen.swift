@@ -82,7 +82,7 @@ struct WaitingScreen: View {
         let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
         return AskView(
             page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
-            isOn: !isWriting && !isResting && !seen.isAway
+            isOn: !isWriting && !isResting && !seen.isAway, canSend: session.canSend
         )
         .padding(.vertical, Space.l)
         .padding(.horizontal, Space.m)

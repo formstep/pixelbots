@@ -362,7 +362,7 @@ beside their license (`Sources/ForgeUI/Fonts/Phosphor`), so an icon is a charact
 color, grows with the text beside it and stands in a line of words. Never a picture file. The
 tabs and the prompt's discs have a fixed size. Below, a name is Phosphor's, and `-fill` says the
 filled cut. What the system draws itself keeps the system's SF Symbols: the back button, a
-sheet's close button, a menu's rows, the share sheet, Face ID and Touch ID.
+sheet's close button, a menu's rows, the share sheet and Face ID.
 
 The mockups draw them from the same two files, in classes with Phosphor's names: `.ph-tray`,
 `.ph-tray-fill`. What stands in for one of the system's own symbols there is a mask in a class with
@@ -410,7 +410,8 @@ diamond doesn't say that something waits.
 | The factory menu: Knowledge | `book.closed` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
-| An answer that's signed | `faceid`, or `touchid` on a phone with Touch ID |
+| The app or the Mac is too old for the other | `arrow.down.circle` |
+| An answer that's signed | `faceid` |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
   it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
@@ -806,6 +807,21 @@ posted has the Mac's words there in `text` after `warning-circle` in `bad-soft`,
 **Not connected:** the prompt stays on. In a chat, what you send is held under your bubble as "Not
 sent yet".
 
+### Before the app can send (`.field.off`)
+
+Until milestone I7 the real factory can only be read. I7 removes this section and its two mockups.
+
+- **The prompt** keeps its shape, height and place, and says "Write on your Mac for now" in Body, `muted`,
+  on every screen that has one. Its two discs are at 40%, its words aren't, as they're the reason. It takes
+  no tap. VoiceOver reads it as text and skips the discs.
+- **Stop isn't there,** as nothing beside it would say why it's off. The run's state stays, in a line still
+  `tap` high. A line that held only Stop goes.
+- **Every answer is drawn and off,** "Not yet" too, under "Answer this on your Mac. This version of the app
+  can't yet." It says the same with the Mac away, as connecting wouldn't help.
+- **Nothing asks you to write:** an empty line keeps only its first sentence, and a project's instructions
+  don't say whom to write to. The factory's menu has no Settings, as Models is all it holds so far.
+- **The made-up factory** can send, and looks as everywhere else in this file.
+
 ### Ask (`.ask`)
 
 On `panel`: whole on the [Waiting](#waiting-ask-list) tab, and as a sheet from a card, a project's
@@ -880,7 +896,7 @@ Built on `Button` with the system's capsule shape, at least `control` high, Head
 | Kind | Class | Look | Where |
 |---|---|---|---|
 | Standard | `.button` | `raised`, `text` | An ask's answers. "Open Settings". "Unlock" |
-| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Pair", "Turn on notifications", "Scan again" |
+| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Paste the code" (until the app can scan), "Pair", "Turn on notifications", "Pair again" (after the wrong Mac) |
 | Plain | `.button.plain` | No fill, regular weight | The way out beside an accent button: "Paste the code", "Not now", "Cancel" |
 | Destructive | `.button.destructive` | No fill, `bad` | "Forget this Mac" |
 
@@ -962,6 +978,20 @@ One thing per screen, centered in the upper half, with the buttons at the foot (
 app's mark, one Title 1 line on the welcome screen (Title 2 on the others), one muted Body
 sentence. The six digits are Large Title monospaced in two groups of three. The camera's finder
 is a square with `r-picture` corners. A failure stands above the buttons as a `.failure`.
+
+- **Until the app can scan,** Welcome has one button, "Paste the code", in the accent.
+- **Connecting and the digits are one screen.** The sheet closes on Pair. "Connecting to your Mac" stands
+  over the system's `ProgressView`, and the digits take their place with a cross fade. Cancel doesn't move.
+  The phone stays awake until the pairing ends.
+- **A failure stands on the screen the pairing began from,** over its buttons, until the next try. When Face ID
+  is off for Forge, "Open Settings" is a standard button between the failure and the accent one.
+- **The field for the code** (`.paste-field`) is Footnote monospaced in `text`, with the hint `FORGE1:…` in
+  `muted`. It grows to six lines, then scrolls.
+  A line that wraps ends with nothing added, no hyphen, and the cursor is `text`.
+  What's wrong with a text stands under it as a refusal (`.under-answers.refused`), and Pair is off.
+- **Apple's Paste button** is a capsule in `raised`, `control` high. Its label and symbol are Apple's.
+- **At the start** the canvas is empty for 400 ms, then has the app's mark, until the pairing is read.
+- **An update comes before pairing.** On `update` "Pair again" is a standard button, as it fails until then.
 
 ### App lock (`.lock`) and notifications
 
@@ -1137,6 +1167,10 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `pair-paste` | The field | The code is monospaced and whole. "Pair" is the accent button, "Paste" the standard one |
 | `pair-confirm` | The six digits | Large, monospaced, in two groups. The app has no button that confirms: the Mac does |
 | `pair-wrong-mac` | "This isn't the Mac that showed the code" | Says that nothing was sent |
+| `welcome-paste-only`, `welcome-face-id-off` | The one sentence; the failure | One accent button. Face ID off says where to turn it on |
+| `pair-connecting` | "Connecting to your Mac" | Cancel is there from the start |
+| `pair-paste-empty`, `pair-paste-wrong` | The field | Pair is off, and a wrong text says so under the field |
+| `keys-closed`, `pairing-unreadable` | The sentence | Never Welcome, as the phone may be paired. Nothing is deleted |
 | `notifications-ask` | The question | Says exactly what a notification holds. "Not now" is as easy to reach as the accent button |
 | `locked` | "Unlock" | Nothing of the factory shows |
 | `lock-screen` | The two notifications | Neither names a bot or quotes anything |
@@ -1159,6 +1193,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-ask` | The ask's notice | `card-asks` with the fold open. The step that failed has its mark. The notice opens the ask: no answer is given from the chat |
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
+| `chat-read-only`, `waiting-read-only` | The newest words, the first ask | Until I7. The prompt can't be taken for one that sends. No Stop. Every answer is off, with the reason |
 | `project`, `project-long`, `project-end` | The Chat row, then the amber trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The Chat row is there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |

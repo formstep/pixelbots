@@ -29,6 +29,8 @@ enum Symbol: String, CaseIterable {
     case send = "arrow-up"
     case newest = "arrow-down"
     case onMac = "laptop"
+    /// The way to the Mac, and what isn't opened.
+    case locked = "lock-fill"
 
     /// The same arrow, named for the navigation action instead of Send.
     static let previous = Self.send
@@ -87,6 +89,7 @@ enum Symbol: String, CaseIterable {
         case .send: "\u{E08E}"
         case .newest: "\u{E03E}"
         case .onMac: "\u{E586}"
+        case .locked: "\u{E2FA}"
         }
     }
 
@@ -130,6 +133,7 @@ enum Symbol: String, CaseIterable {
         switch self {
         case .asks, .asksChosen: 1
         case .onMac: 1.3
+        case .locked: 1.1
         case .failed: 0.86
         case .done: 0.8
         case .opens: 0.78
@@ -174,6 +178,7 @@ enum SystemSymbol: String, CaseIterable {
     case warns = "exclamationmark"
     case close = "xmark"
     case faceId = "faceid"
+    case update = "arrow.down.circle"
 
     var image: Image {
         Image(systemName: rawValue)

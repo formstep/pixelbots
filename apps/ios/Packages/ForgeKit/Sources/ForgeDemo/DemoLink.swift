@@ -12,6 +12,7 @@ import Synchronization
 public final class DemoLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
+    public let canSend = true
 
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation

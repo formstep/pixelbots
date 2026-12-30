@@ -35,15 +35,25 @@ public struct Asking: Sendable {
     /// for this Mac, `answerKey` is the public half of the one that will sign
     /// answers; a phone without Face ID or Touch ID has none.
     ///
-    /// Throws a `PhoneError`, a `SocketEnd` or a `LinkError`. Whoever made
-    /// the keys deletes them then, as when `answer` throws.
+    /// Throws a `PhoneError`, a `SocketEnd` or a `LinkError`, or whatever a
+    /// cancelled task ends with. Whoever made the keys deletes them then, as
+    /// when `answer` throws.
     public static func start(
         with code: PairingCode, name: String, connection: any PhoneSigner, answerKey: Data?,
         client: String, patience: Patience = Patience()
     ) async throws -> Asking {
         let lines = try PhoneLines(
             Way(pairing: code), signer: connection, client: client)
-        try await lines.shakeHands(within: patience.handshake)
+        try await withTaskCancellationHandler {
+            try await lines.shakeHands(within: patience.handshake)
+        } onCancel: {
+            Task { await lines.close() }
+        }
+        // Whoever left sends no secret.
+        guard !Task.isCancelled else {
+            await lines.close()
+            throw CancellationError()
+        }
         guard let mac = await lines.macKey else { throw PhoneError.NotOpen }
         let digits: String
         do {

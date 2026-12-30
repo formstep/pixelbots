@@ -15,15 +15,21 @@ final class StagedLink: Link {
 
     let states: AsyncStream<LinkState>
     let notes: AsyncStream<Note>
+    let canSend: Bool
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
     private let answers: Mutex<[Method: String]>
     private let held: Mutex<Set<Method>>
     private let refused = Mutex<[Method: String]>([:])
+    private let asked = Mutex<[Method]>([])
 
     /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
-    /// at a reply.
-    init(answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true) {
+    /// at a reply. Without `canSend` it's as the relay's is until milestone I7.
+    init(
+        answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true,
+        canSend: Bool = true
+    ) {
+        self.canSend = canSend
         (states, state) = AsyncStream.makeStream()
         let (all, some) = (demo.notes, AsyncStream<Note>.makeStream())
         notes = isWriting ? all : some.stream
@@ -88,7 +94,11 @@ final class StagedLink: Link {
     /// From now on forged refuses it, in these words.
     func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
+    /// Everything it was called for.
+    var calls: [Method] { asked.withLock(\.self) }
+
     func call(_ method: Method, _ params: Data) async throws -> Data {
+        asked.withLock { $0.append(method) }
         while held.withLock({ $0.contains(method) }) {
             try await Task.sleep(for: .milliseconds(20))
         }

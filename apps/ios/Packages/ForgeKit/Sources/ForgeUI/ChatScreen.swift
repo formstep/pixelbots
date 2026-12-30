@@ -190,7 +190,9 @@ struct ChatScreen: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.head = $0 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
-        .docked(hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
+        .docked(
+            hint, writer, canSend: session.canSend, under: room.head, fades: !showsNewest,
+            isWriting: $isWriting)
         .background(Paint.canvas)
         .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
@@ -245,9 +247,10 @@ struct ChatScreen: View {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
             let messages = chat.messages
-            let lines = chatLines(
-                chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
-                foldsRuns: card != nil, at: seen.moment)
+            let lines = withoutStops(
+                chatLines(
+                    chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
+                    foldsRuns: card != nil, at: seen.moment))
             if let card, let words = card.asksFor {
                 let isParted = !lines.isEmpty || !chat.outgoing.isEmpty || asksIfDone != nil
                 asksFor(words, of: card, isParted: isParted, seen)
@@ -312,8 +315,19 @@ struct ChatScreen: View {
         ForEach(atEnd, content: view)
     }
 
+    /// Where nothing can be stopped from here, without the lines that would
+    /// hold only Stop: the ask's notice stands somewhere over them.
+    private func withoutStops(_ lines: [ChatLine]) -> [ChatLine] {
+        guard !session.canSend, let ask = askOnCard,
+            lines.contains(where: { $0.isNotice(of: ask.id) })
+        else { return lines }
+        return lines.filter { line in
+            if case .live(let run, _) = line { run.number != ask.run } else { true }
+        }
+    }
+
     @ViewBuilder private var nothing: some View {
-        if talk == .lead, let lead = store.leader.called {
+        if session.canSend, talk == .lead, let lead = store.leader.called {
             EmptyLine("Nothing here yet. Tell \(lead) what you want built.")
         } else {
             EmptyLine("Nothing here yet.")
@@ -443,7 +457,9 @@ struct ChatScreen: View {
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
                 AskNotice(what: ask.notice(store.leader))
             }
-            live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
+            if ask == nil || session.canSend {
+                live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
+            }
         case .day(let day): DayLine(day: day)
         case .forges(let message): ForgeLine(words: flowing(message.text))
         case .asks(_, _, let what): AskNotice(what: what)
@@ -539,10 +555,8 @@ struct ChatScreen: View {
             standing: isSaid ? nil : run.state,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
             bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
-            canStop: store.isConnected
-        ) {
-            notStopped = await store.stop(run)
-        }
+            canStop: store.isConnected,
+            stop: session.canSend ? { notStopped = await store.stop(run) } : nil)
     }
 
     // MARK: The prompt
