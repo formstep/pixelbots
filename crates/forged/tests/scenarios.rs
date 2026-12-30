@@ -12,6 +12,8 @@ mod arriving;
 mod arriving_limits;
 #[path = "scenarios/ask_names.rs"]
 mod ask_names;
+#[path = "scenarios/asked_again.rs"]
+mod asked_again;
 #[path = "scenarios/asked_from_outside.rs"]
 mod asked_from_outside;
 #[path = "scenarios/asks.rs"]

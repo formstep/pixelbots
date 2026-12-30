@@ -309,10 +309,12 @@ pub(super) const STEPS: [&str; 16] = [
     ",
     // 55: the cards you're to be asked about once nobody works on them (ADR
     // 65). `answered_run` is the newest run when you last said that the card
-    // isn't done: what's asked is about those after it. A card you're asked
-    // about now is due, so that its ask comes back if work takes it away. Of
-    // one you answered before, the runs that hadn't ended by your last no
-    // count, and all of one you never said no to.
+    // isn't done: what's asked is about those after it. An ask that's open is
+    // about its card's last run alone, also where another still goes on: it
+    // ends, and its card is due, so that it comes back once the card is
+    // quiet, about all that was done. One in Done has nothing to be asked.
+    // Of a card you answered before, the runs that hadn't ended by your last
+    // no count, and all of one you never said no to.
     r"
     CREATE TABLE finished_cards (
         card         INTEGER PRIMARY KEY REFERENCES cards(number),
@@ -321,7 +323,7 @@ pub(super) const STEPS: [&str; 16] = [
         answered_run INTEGER NOT NULL DEFAULT 0
     );
     INSERT INTO finished_cards (card, due, workflow, answered_run)
-        SELECT asked.card, asked.due, asked.workflow, COALESCE(
+        SELECT asked.card, asked.due AND cards.column_key != 'done', asked.workflow, COALESCE(
             (SELECT MIN(number) - 1 FROM runs
                 WHERE (card = asked.card OR channel = '#' || asked.card)
                     AND (finished_at IS NULL OR finished_at > asked.said_no)),
@@ -332,6 +334,9 @@ pub(super) const STEPS: [&str; 16] = [
                     THEN json_extract(payload, '$.workflow') END) AS workflow,
                 COALESCE(MAX(CASE WHEN status = 'rejected' THEN resolved_at END), 0) AS said_no
             FROM approvals WHERE kind = 'done' GROUP BY 1) AS asked
-        WHERE asked.card IN (SELECT number FROM cards);
+        JOIN cards ON cards.number = asked.card;
+    UPDATE approvals SET status = 'expired', resolved_by = 'forge',
+            resolved_at = unixepoch() * 1000
+        WHERE kind = 'done' AND status = 'pending';
     ",
 ];

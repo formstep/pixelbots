@@ -35,38 +35,60 @@ use forge_store::card_copies::{self, Copy};
 use forge_store::cards::{self, By, Card, finished};
 use forge_store::messages::Message;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, Tx, file_changes, messages, workflow_runs};
+use forge_store::{Connection, StoreError, Tx, file_changes, workflow_runs};
 use std::sync::Arc;
+
+/// An ask that your answer didn't fit any more.
+#[derive(Debug, Clone, Copy)]
+pub struct Stale {
+    pub changed: DoneChanged,
+    /// The one that took its place; `None` if you're asked once nobody works
+    /// on the card.
+    pub anew: Option<i64>,
+}
 
 impl Starter {
     /// Ask whether card `number` is done, if its work ended and nobody works
-    /// on it any more ([`finished::to_ask_about`]). What it asks is all that
-    /// was done since you last said that it isn't.
+    /// on it any more ([`finished::to_ask_about`]).
     pub(super) fn ask_once_quiet(&self, tx: &mut Tx<'_>, number: i64) -> Result<(), StoreError> {
-        let conn = tx.conn();
-        let Some(card) = finished::to_ask_about(conn, number)? else {
+        let Some(card) = finished::to_ask_about(tx.conn(), number)? else {
             return Ok(());
         };
-        let finished::Work { workflow, runs } = finished::work(conn, number)?;
+        let (asked, last) = self.whether_done(tx.conn(), &card)?;
+        approvals::ask_done(tx, asked, last.as_ref()).map(drop)
+    }
+
+    /// Whether `card` is done, to be asked as it is now, and the run that
+    /// asks it. It's about all that was done since you last said that it
+    /// isn't. Every such ask is made here, so none knows less than another:
+    /// who asks you again only adds why.
+    pub(super) fn whether_done(
+        &self,
+        conn: &Connection,
+        card: &Card,
+    ) -> Result<(DoneAsk, Option<Run>), StoreError> {
+        let number = card.number;
+        let work = finished::work(conn, number)?;
+        let report = work.report(conn)?;
+        let finished::Work { workflow, runs } = work;
         let branch = self.branch(conn, number)?;
-        let last = last_of(&card, &runs);
+        let last = last_of(card, &runs);
         let ids: Vec<&str> = runs.iter().map(|run| run.id.as_str()).collect();
         let asked = DoneAsk {
             card: number,
             version: card.version,
             title: card.title.clone(),
             workflow,
-            said: messages::newest_of(conn, &ids)?.map(said),
+            said: report.map(said),
             tainted: runs.iter().any(|run| run.tainted),
             edited: file_changes::edited(conn, &ids)?,
             agreed: agreed(conn, number, branch.as_ref())?,
             missed: missed(conn, number, branch.as_ref(), last)?,
             branch,
-            after: self.after_done(conn, &card)?,
+            after: self.after_done(conn, card)?,
             changed: None,
         };
-        approvals::ask_done(tx, asked, last)?;
-        Ok(())
+        Ok((asked, last.cloned()))
     }
 
     /// The branch the work of card `number` is on, at the commit it's at
@@ -83,25 +105,6 @@ impl Starter {
             by_pull_request: by_pull_request(conn, &self.loaded.factory, number)?,
             changed: copy.changed,
         }))
-    }
-
-    /// What `asked` asks, of its card as it is now.
-    pub(super) fn as_it_is(
-        &self,
-        conn: &Connection,
-        asked: &DoneAsk,
-    ) -> Result<DoneAsk, StoreError> {
-        let card = card(conn, asked.card)?;
-        let branch = self.branch(conn, card.number)?;
-        Ok(DoneAsk {
-            version: card.version,
-            after: self.after_done(conn, &card)?,
-            title: card.title,
-            changed: None,
-            agreed: agreed(conn, card.number, branch.as_ref())?,
-            branch,
-            ..asked.clone()
-        })
     }
 
     /// What `card`'s move to Done would do now, and who works on it if it
@@ -154,24 +157,25 @@ impl Starter {
         done.unwrap_or_else(|| Column::Done.into())
     }
 
-    /// Ask you anew if what `approval` asks isn't so any more: the card, the
-    /// commit its work is at, or what its move to Done does. `None` if it
-    /// is, and your answer to it counts.
-    pub fn asked_anew(
-        &self,
-        tx: &mut Tx<'_>,
-        approval: &Approval,
-        ask: &DoneAsk,
-    ) -> Result<Option<Approval>, StoreError> {
-        let mut anew = self.as_it_is(tx.conn(), ask)?;
+    /// If what the open `ask` asks isn't so any more (the card, the commit
+    /// its work is at, or what its move to Done does), ask you anew, or once
+    /// the card is quiet if it isn't. `None` if it's still so, and your
+    /// answer to it counts.
+    pub fn asked_anew(&self, tx: &mut Tx<'_>, ask: &DoneAsk) -> Result<Option<Stale>, StoreError> {
+        let card = card(tx.conn(), ask.card)?;
+        let (mut anew, last) = self.whether_done(tx.conn(), &card)?;
         anew.changed = ask.changed_since(anew.version, anew.branch.as_ref(), &anew.after);
-        match anew.changed {
-            None => return Ok(None),
-            // What went wrong was with the other commit.
-            Some(DoneChanged::Commit) => anew.missed = None,
-            Some(DoneChanged::Card | DoneChanged::Starts) => {}
-        }
-        approvals::ask_done_anew(tx, approval, anew).map(Some)
+        let Some(changed) = anew.changed else {
+            return Ok(None);
+        };
+        let anew = if finished::is_quiet(tx.conn(), &card)? {
+            Some(approvals::ask_done(tx, anew, last.as_ref())?.id)
+        } else {
+            // It's still due.
+            approvals::close_done(tx, card.number)?;
+            None
+        };
+        Ok(Some(Stale { changed, anew }))
     }
 
     /// Your yes to `approval`: the work of its card comes in next, if it's
@@ -300,31 +304,42 @@ pub async fn keep_looking(daemon: Arc<Daemon>) {
     }
 }
 
+/// Each card is looked at and asked about by itself: one that can't be
+/// holds up no other, and is tried again at the next look.
 async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
-    let quiet = host.store.read(finished::to_ask).await?;
+    let failed = |card: i64, error: &StoreError| {
+        tracing::error!(card, %error, "whether a finished card is done can't be asked");
+    };
+    let mut quiet = Vec::new();
+    for number in host.store.read(finished::due).await? {
+        let read = move |c: &Connection| finished::to_ask_about(c, number);
+        match host.store.read(read).await {
+            Ok(card) => quiet.extend(card.map(|card| card.number)),
+            Err(e) => failed(number, &e),
+        }
+    }
     if quiet.is_empty() {
         return Ok(());
     }
     let secrets = redaction::for_factory(daemon, host).await;
     let starter = match Starter::new(daemon, host, secrets) {
-        Ok(starter) => starter,
+        Ok(starter) => Arc::new(starter),
         Err(why) => {
             tracing::warn!(%why, "finished cards wait until the factory can be used");
             return Ok(());
         }
     };
-    for number in &quiet {
+    for number in quiet {
         // What another bot left there too, so that you're shown all there
         // is. It's looked at again as you answer.
-        if let Err(e) = left::answering(daemon, host, *number).await {
+        if let Err(e) = left::answering(daemon, host, number).await {
             tracing::error!(card = number, error = %e, "what's in its copy isn't kept");
         }
-    }
-    let asks = move |tx: &mut Tx<'_>| {
-        for number in quiet {
-            starter.ask_once_quiet(tx, number)?;
+        let starter = Arc::clone(&starter);
+        let asks = move |tx: &mut Tx<'_>| starter.ask_once_quiet(tx, number);
+        if let Err(e) = host.write(daemon.now_ms(), asks).await {
+            failed(number, &e);
         }
-        Ok(())
-    };
-    host.write(daemon.now_ms(), asks).await
+    }
+    Ok(())
 }

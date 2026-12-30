@@ -12,7 +12,7 @@
 mod done;
 mod question;
 
-pub use done::{ask_done, ask_done_anew, close_done, not_done, open_done};
+pub use done::{ask_done, close_done, not_done, open_done};
 pub use question::{Questions, questions};
 
 use crate::cards::finished;
@@ -219,6 +219,21 @@ fn must_get(conn: &Connection, id: i64) -> Result<Approval> {
     get(conn, id)?.ok_or_else(|| StoreError::NotFound(format!("approval {id}")))
 }
 
+/// Approval `id`, refused unless it still waits for an answer: for whoever
+/// does something about it before [`answer`] would refuse.
+pub fn still_open(conn: &Connection, id: i64) -> Result<Approval> {
+    let approval = must_get(conn, id)?;
+    if approval.status != ApprovalStatus::Pending {
+        return Err(closed_already(&approval));
+    }
+    Ok(approval)
+}
+
+fn closed_already(approval: &Approval) -> StoreError {
+    let Approval { id, status, .. } = approval;
+    StoreError::Conflict(format!("approval {id} is already {status}"))
+}
+
 /// The ask for a tool call, if one was made.
 pub fn by_call(conn: &Connection, call_key: &str) -> Result<Option<Approval>> {
     Ok(conn
@@ -315,7 +330,7 @@ pub fn answer(
     if let Ask::Done(asked) = &answered.ask {
         match answered.status {
             ApprovalStatus::Rejected => finished::said_no(tx, asked.card)?,
-            _ => finished::said_yes(tx, asked.card)?,
+            _ => finished::not_due(tx, asked.card)?,
         }
     }
     Ok(answered)
@@ -356,10 +371,7 @@ fn settle(
     )?;
     let approval = must_get(tx.conn(), id)?;
     if changed == 0 {
-        return Err(StoreError::Conflict(format!(
-            "approval {id} is already {}",
-            approval.status
-        )));
+        return Err(closed_already(&approval));
     }
     tx.event(event, &subject(&approval), event_data(&approval))?;
     Ok(approval)

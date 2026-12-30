@@ -3,7 +3,7 @@
 //! that, and with the newest report there is. What the ask itself does is in
 //! [`crate::done_asks`].
 
-use crate::arriving::{Shop, coming, done_ask};
+use crate::arriving::{Shop, done_ask};
 use crate::card_work::{FEATURE, export, ready};
 use crate::copies::program;
 use crate::done_asks::{asked, next_done, whether};
@@ -18,7 +18,7 @@ use forge::Client;
 use forge_core::approval::{Closed, Resolution, YesNo};
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    Actor, ApprovalInfo, ApprovalKind, ApprovalStatus, CardInfo, ComingNow, GrantScope, NotInWhy,
+    Actor, ApprovalInfo, ApprovalKind, ApprovalStatus, CardInfo, GrantScope, NotInWhy,
     Notification, RunSummary, Set, method,
 };
 use serde_json::json;
@@ -90,16 +90,17 @@ async fn a_card_whose_bot_asks_for_a_review_asks_once_thats_over() {
     let broken = || FakeTurn::Fail(LlmError::Provider("it broke".into()));
     let at_limit = || FakeTurn::Fail(LlmError::RateLimited { retry_after: None });
     let fine = || FakeTurn::text("It's fine.");
+    // What it says before it's through is no report.
+    let first = || {
+        let ls = json!({ "command": "ls" });
+        FakeTurn::call("I'll read it first.", "run_command", &ls)
+    };
     for (how, checks, said) in [
         ("refused", vec![], ("developer", EXPORTED)),
         ("lapsed", vec![], ("developer", EXPORTED)),
         ("done", vec![command("ls"), fine()], ("qa", "It's fine.")),
-        (
-            "failed",
-            vec![command("ls"), broken()],
-            ("developer", EXPORTED),
-        ),
-        ("stopped", vec![command("ls")], ("developer", EXPORTED)),
+        ("failed", vec![first(), broken()], ("developer", EXPORTED)),
+        ("stopped", vec![first()], ("developer", EXPORTED)),
         (
             "at your limit",
             vec![at_limit(), fine()],
@@ -317,37 +318,52 @@ async fn a_bot_that_fails_to_mend_a_card_leaves_the_ask_to_you() {
     assert_eq!(again.run, Some(1));
 }
 
-/// You take your yes back while qa looks at the card: that's no moment to
-/// ask you again, and once qa is done it is.
+/// What's kept of #1 doesn't read, as it's looked at or only as it's asked
+/// about: #2 is asked about all the same, and #1 once that's mended.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_yes_taken_back_while_a_bot_works_there_asks_after_that() {
-    let mut shop = Shop::with([], qa_bot).await;
-    program(shop.at(), "check.sh", "exec sleep 600");
-    shop.checks(&["./check.sh"]).await;
-    for turns in [exports(), exports()] {
-        shop.d.fake.push_for("Developer", turns);
+async fn a_card_that_cant_be_asked_about_holds_up_no_other() {
+    for (breaks, mends) in [
+        (
+            "INSERT INTO card_arrivals (card, repository, tip, agreed_at, approval, step)
+                 VALUES (1, '/shop', 'a', 1, 1, '?')",
+            "DELETE FROM card_arrivals",
+        ),
+        (
+            "UPDATE runs SET taint_sources = '?' WHERE number = 2",
+            "UPDATE runs SET taint_sources = '[]' WHERE number = 2",
+        ),
+    ] {
+        let mut r = Reviewed::new([FakeTurn::text("It's fine.")]).await;
+        r.answer(r.request, GrantScope::Once).await;
+        r.asks_once().await;
+        r.d.fake
+            .push_for("Developer", [FakeTurn::text("Imported.")]);
+        let more = json!({ "assignee": { "bot": "developer" }, "column": "ready" });
+        yours(&r.client, "Import CSV", more).await;
+        assert_eq!(whether(&next_done(&r.client, &mut r.notes).await).card, 2);
+        r.d.stop().await;
+        let both_due = move |tx: &mut forge_store::Tx<'_>| {
+            for card in [1, 2] {
+                forge_store::approvals::close_done(tx, card)?;
+            }
+            Ok(tx.conn().execute(breaks, []).map(drop)?)
+        };
+        let broken = r.d.stopped_store().write(0, both_due).await;
+        broken.expect("written");
+        r.d.boot().await;
+        let client = r.d.client().await;
+        let asks_about = async |cards: &[u64]| {
+            eventually("the asks", async || {
+                let waiting = approvals(&client).await;
+                let of: Vec<_> = waiting.iter().map(|ask| whether(ask).card).collect();
+                (of == cards).then_some(())
+            })
+            .await;
+        };
+        asks_about(&[2]).await;
+        let mend =
+            move |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute(mends, []).map(drop)?);
+        r.d.store().write(0, mend).await.expect("mended");
+        asks_about(&[2, 1]).await;
     }
-    let checks = [command("ls"), FakeTurn::text("It's right.")];
-    shop.d.fake.push_for("QA", checks);
-    let first = shop.finished().await;
-    let more = json!({ "assignee": { "bot": "developer" }, "column": "ready" });
-    yours(&shop.client, "Import CSV", more).await;
-    let second = shop.asks().await;
-    // #2 comes in first, and holds #1 up.
-    shop.yes(&second).await;
-    shop.yes(&first).await;
-    eventually("it waits its turn", async || {
-        (coming(&shop.client, 1).await == Some(ComingNow::After(2))).then_some(())
-    })
-    .await;
-    post(&shop.client, "#1", "@qa is it right?").await;
-    let ask = next_ask(&mut shop.notes).await;
-    let _: CardInfo = call(&shop.client, method::CARD_TAKE_BACK, json!({ "number": 1 })).await;
-    let waiting = approvals(&shop.client).await;
-    let ids: Vec<_> = waiting.iter().map(|a| a.id).collect();
-    assert_eq!(ids, [ask], "qa's alone");
-    let no = resolve(&shop.client, ask, GrantScope::Deny, None).await;
-    no.expect("taken");
-    let again = shop.asks().await;
-    assert_eq!(done_ask(&again).card, 1);
 }

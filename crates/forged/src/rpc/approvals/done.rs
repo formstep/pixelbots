@@ -20,7 +20,7 @@ use forge_proto::{
     ApprovalInfo, ApprovalResolveParams, BranchFile, ComesIn, DidntComeIn, GrantScope, NotInWhy,
     Trouble, YourFiles,
 };
-use forge_store::approvals::Approval;
+use forge_store::approvals::{self, Approval};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, cards};
 use std::sync::Arc;
@@ -42,12 +42,14 @@ pub(super) async fn answer(
     let starter = Arc::new(Starter::new(daemon, host, secrets).map_err(Failure::conflict)?);
     let answer = read(daemon, host, &starter, ask, p)?;
     copies::left::answering(daemon, host, ask.card).await?;
-    let (open, asked) = (approval.clone(), ask.clone());
+    let (id, asked) = (approval.id, ask.clone());
     let (taken, begun) = host
         .write(daemon.now_ms(), move |tx| {
+            // Work may have begun on the card since it was read, and closed it.
+            let open = approvals::still_open(tx.conn(), id)?;
             // Kept even though your answer isn't taken, so it's no error yet.
-            if let Some(anew) = starter.asked_anew(tx, &open, &asked)? {
-                return Ok((Err(anew), Vec::new()));
+            if let Some(stale) = starter.asked_anew(tx, &asked)? {
+                return Ok((Err(stale), Vec::new()));
             }
             let (taken, begun) = match &answer {
                 Answer::Done => starter.yes(tx, &open, &asked)?,
@@ -66,7 +68,7 @@ pub(super) async fn answer(
             let secrets = redactor_for(daemon, run).await;
             Ok(info(&answered, run, &secrets))
         }
-        Err(anew) => Err(changed(&anew, ask.card)),
+        Err(stale) => Err(changed(stale, ask.card)),
     }
 }
 
@@ -136,21 +138,19 @@ fn works_on(
     Ok(came.runs)
 }
 
-/// That your answer wasn't taken, and where you're asked again.
-fn changed(anew: &Approval, card: i64) -> Failure {
-    let changed = match &anew.ask {
-        forge_core::approval::Ask::Done(done) => done.changed,
-        _ => None,
+/// That your answer wasn't taken, and where or when you're asked again.
+fn changed(stale: done::Stale, card: i64) -> Failure {
+    let what = match stale.changed {
+        DoneChanged::Starts => format!("what card #{card} starts once it's done"),
+        DoneChanged::Commit => format!("the work on card #{card}"),
+        DoneChanged::Card => format!("card #{card}"),
     };
-    let what = match changed {
-        Some(DoneChanged::Starts) => format!("what card #{card} starts once it's done"),
-        Some(DoneChanged::Commit) => format!("the work on card #{card}"),
-        Some(DoneChanged::Card) | None => format!("card #{card}"),
+    let again = match stale.anew {
+        Some(id) => format!("as it is now: forge approval show {id}"),
+        None => "once nobody works on it".into(),
     };
     Failure::conflict(format!(
-        "{what} has changed since, so nothing was done; you're asked again as it is now: \
-         forge approval show {}",
-        anew.id
+        "{what} has changed since, so nothing was done; you're asked again {again}"
     ))
 }
 
@@ -315,4 +315,131 @@ pub(super) async fn describe(
         gone: way.place == Place::Gone,
         unlinked: way.place == Place::Unlinked,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{card, forged_with_factory, new_run};
+    use forge_core::approval::{AfterDone, ApprovalKind, ApprovalStatus, Ask, RunStartAsk};
+    use forge_core::board::Column;
+    use forge_core::run::RunStatus;
+    use forge_store::approvals::NewApproval;
+    use forge_store::cards::finished;
+    use forge_store::runs::{self, StartedBy};
+
+    /// A card whose own run has ended, and its ask as it's read before you
+    /// answer. `then` comes in between, and the card's title changes too:
+    /// what's said to your yes, and whether you're asked about it now.
+    async fn yes_after(
+        then: impl FnOnce(&mut Tx<'_>, i64) -> Result<(), StoreError> + Send + 'static,
+    ) -> (String, bool, Vec<i64>) {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let asks = |tx: &mut Tx<'_>| {
+            let number = card(tx)?.number;
+            let place = forge_core::chat::Place::Card(number).to_string();
+            let own = forge_store::runs::NewRun {
+                started_by: StartedBy::Card {
+                    number,
+                    message: None,
+                    by: None,
+                },
+                ..new_run("own", "developer", &place)
+            };
+            let run = runs::insert(tx, own)?;
+            for status in [RunStatus::Running, RunStatus::Completed] {
+                runs::set_status(tx, &run.id, status, None, None)?;
+            }
+            let asked = DoneAsk {
+                card: number,
+                version: 1,
+                title: "Work".into(),
+                workflow: None,
+                said: None,
+                tainted: false,
+                edited: Vec::new(),
+                branch: None,
+                after: AfterDone::default(),
+                changed: None,
+                agreed: None,
+                missed: None,
+            };
+            approvals::ask_done(tx, asked, Some(&run))
+        };
+        let read = host.write(1, asks).await.expect("asked");
+        let Ask::Done(ask) = read.ask.clone() else {
+            panic!("{read:?}");
+        };
+        let number = ask.card;
+        let between = move |tx: &mut Tx<'_>| {
+            then(tx, number)?;
+            let version = cards::get(tx.conn(), number)?.expect("it").version;
+            let edit = cards::Edit {
+                title: Some("Other work".into()),
+                ..cards::Edit::default()
+            };
+            cards::edit(tx, number, version, &edit, cards::By::You).map(drop)
+        };
+        host.write(2, between).await.expect("written");
+        let yes = serde_json::json!({ "id": read.id, "answer": "once" });
+        let yes = serde_json::from_value(yes).expect("an answer");
+        let refused = answer(&daemon, &host, (&read, None), &ask, &yes).await;
+        let Failure(refused) = refused.expect_err("it isn't as it was");
+        let now = move |c: &forge_store::Connection| {
+            Ok((
+                approvals::open_done(c, number)?.is_some(),
+                finished::due(c)?,
+            ))
+        };
+        let (open, due) = host.store.read(now).await.expect("read");
+        (refused.message, open, due)
+    }
+
+    /// Work that began, or your move, closed the ask since it was read: an
+    /// answer to it opens no other beside that.
+    #[tokio::test]
+    async fn an_answer_to_an_ask_that_closed_meanwhile_asks_nothing_anew() {
+        let begins = |tx: &mut Tx<'_>, number: i64| {
+            let place = forge_core::chat::Place::Card(number).to_string();
+            runs::insert(tx, new_run("review", "qa", &place)).map(drop)
+        };
+        let (said, open, due) = yes_after(begins).await;
+        assert_eq!(said, "approval 1 is already expired");
+        assert_eq!((open, due), (false, vec![1]), "it's asked after the work");
+
+        let moves = |tx: &mut Tx<'_>, number: i64| {
+            let version = cards::get(tx.conn(), number)?.expect("it").version;
+            cards::move_to(tx, number, version, Column::Review, cards::By::You).map(drop)
+        };
+        let (said, open, due) = yes_after(moves).await;
+        assert_eq!(said, "approval 1 is already expired");
+        assert_eq!((open, due), (false, vec![]), "you moved it");
+    }
+
+    /// The ask is still open, and a request for work on the card has come:
+    /// you're asked once that's answered.
+    #[tokio::test]
+    async fn an_ask_that_changed_on_a_card_that_isnt_quiet_comes_back_later() {
+        let requests = |tx: &mut Tx<'_>, number: i64| {
+            let place = forge_core::chat::Place::Card(number).to_string();
+            let request = RunStartAsk::new("qa", "developer", &place, 1, "m", "look");
+            let new = NewApproval {
+                ask: &Ask::RunStart(request),
+                run_id: None,
+                call_key: None,
+                requested_by: "developer",
+                channel: Some(&place),
+            };
+            approvals::ask(tx, new)?;
+            let asked = approvals::of_kind(tx.conn(), ApprovalKind::Done, ApprovalStatus::Pending)?;
+            assert_eq!(asked.len(), 1, "it's still open");
+            Ok(())
+        };
+        let (said, open, due) = yes_after(requests).await;
+        assert!(
+            said.ends_with("you're asked again once nobody works on it"),
+            "{said}"
+        );
+        assert_eq!((open, due), (false, vec![1]));
+    }
 }

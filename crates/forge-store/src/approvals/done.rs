@@ -43,22 +43,6 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
     ask(tx, new)
 }
 
-/// Ask `anew` in place of `was`: one that your answer didn't fit any more,
-/// or that you answered with a yes that came to nothing.
-pub fn ask_done_anew(tx: &mut Tx<'_>, was: &Approval, anew: DoneAsk) -> Result<Approval> {
-    if let Some(open) = open_done(tx.conn(), anew.card)? {
-        close(tx, open.id, Closed::Superseded, "forge")?;
-    }
-    let new = NewApproval {
-        ask: &Ask::Done(Box::new(anew)),
-        run_id: was.run_id.as_deref(),
-        call_key: None,
-        requested_by: &was.requested_by,
-        channel: was.channel.as_deref(),
-    };
-    ask(tx, new)
-}
-
 /// What you wrote on card `number` has its bot work on: your no, if you're
 /// asked whether it's done.
 pub fn not_done(tx: &mut Tx<'_>, number: i64) -> Result<()> {

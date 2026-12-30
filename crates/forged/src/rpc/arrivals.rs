@@ -24,10 +24,10 @@ pub async fn take_back(daemon: &Arc<Daemon>, p: CardParams) -> Result<CardInfo, 
     let card = stored(p.number);
     let taken = host
         .write(daemon.now_ms(), move |tx| {
-            let Some(was) = card_arrivals::take_back(tx, card)? else {
+            if card_arrivals::take_back(tx, card)?.is_none() {
                 return Ok(false);
-            };
-            starter.ask_again(tx, &was, Again::TakenBack)?;
+            }
+            starter.ask_again(tx, card, Again::TakenBack)?;
             Ok(true)
         })
         .await?;

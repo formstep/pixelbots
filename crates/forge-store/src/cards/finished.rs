@@ -8,12 +8,14 @@
 //! daemon's; the ask itself is in [`approvals`].
 
 use super::{By, Card, get, going};
+use crate::messages::Message;
 use crate::runs::Run;
-use crate::{Result, Tx, approvals, card_arrivals, card_copies, runs};
+use crate::{Result, Tx, approvals, card_arrivals, card_copies, messages, runs};
 use forge_core::approval::{ApprovalKind, ApprovalStatus};
 use forge_core::board::Column;
 use forge_core::board::columns::Spot;
 use forge_core::chat::Place;
+use forge_core::run::RunStatus;
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// What was done on a card since you last said that it isn't done.
@@ -25,10 +27,32 @@ pub struct Work {
     pub runs: Vec<Run>,
 }
 
+impl Work {
+    /// The newest words of a run that completed. What one said that was
+    /// stopped or failed is no report, and stands in only if none completed.
+    pub fn report(&self, conn: &Connection) -> Result<Option<Message>> {
+        let (completed, others): (Vec<&Run>, Vec<&Run>) =
+            (self.runs.iter()).partition(|run| run.status == RunStatus::Completed);
+        let from = if completed.is_empty() {
+            others
+        } else {
+            completed
+        };
+        let ids: Vec<&str> = from.iter().map(|run| run.id.as_str()).collect();
+        messages::newest_of(conn, &ids)
+    }
+}
+
+/// Whether card `number` can be asked about: one in Done has nothing to be
+/// asked.
+fn is_open(conn: &Connection, number: i64) -> Result<bool> {
+    Ok(get(conn, number)?.is_some_and(|card| card.column != Column::Done))
+}
+
 /// The work of card `number` ended by itself: a run of its own, or
-/// `workflow`. One in Done has nothing to be asked.
+/// `workflow`.
 pub(crate) fn ended(tx: &mut Tx<'_>, number: i64, workflow: Option<&str>) -> Result<()> {
-    if get(tx.conn(), number)?.is_none_or(|card| card.column == Column::Done) {
+    if !is_open(tx.conn(), number)? {
         return Ok(());
     }
     tx.conn().execute(
@@ -39,8 +63,12 @@ pub(crate) fn ended(tx: &mut Tx<'_>, number: i64, workflow: Option<&str>) -> Res
     Ok(())
 }
 
-/// Your yes to card `number` came to nothing: it's due again.
+/// Your yes to card `number` came to nothing: it's due again, unless you
+/// put it in Done meanwhile.
 pub(crate) fn again(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    if !is_open(tx.conn(), number)? {
+        return Ok(());
+    }
     tx.conn().execute(
         "INSERT INTO finished_cards (card, due) VALUES (?1, 1)
          ON CONFLICT (card) DO UPDATE SET due = 1",
@@ -49,9 +77,10 @@ pub(crate) fn again(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     Ok(())
 }
 
-/// You said yes to card `number`. What was done on it counts until it's in
-/// Done: the yes may still come to nothing.
-pub(crate) fn said_yes(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+/// Card `number` isn't due any more: you said yes to it, or moved it as it
+/// asked you. What was done on it still counts, for you haven't said that it
+/// isn't done: a yes may come to nothing, and work may go on.
+pub(crate) fn not_due(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     tx.conn().execute(
         "UPDATE finished_cards SET due = 0 WHERE card = ?1",
         [number],
@@ -87,22 +116,22 @@ pub(super) fn moved(tx: &mut Tx<'_>, card: &Card, to: &Spot, by: By<'_>) -> Resu
         return said_no(tx, number);
     }
     if matches!(by, By::You) && (asked || agreed) {
-        said_yes(tx, number)?;
+        not_due(tx, number)?;
     }
     Ok(())
 }
 
-/// The cards to ask about now, as [`to_ask_about`] says of each.
-pub fn to_ask(conn: &Connection) -> Result<Vec<i64>> {
-    let mut due = conn.prepare_cached("SELECT card FROM finished_cards WHERE due = 1")?;
-    let due: Vec<i64> = due
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut asks = Vec::new();
-    for number in due {
-        asks.extend(to_ask_about(conn, number)?.map(|card| card.number));
-    }
-    Ok(asks)
+/// The cards that are due and that you aren't asked about yet: each to be
+/// asked about once [`to_ask_about`] says so.
+pub fn due(conn: &Connection) -> Result<Vec<i64>> {
+    let mut due = conn.prepare_cached(
+        "SELECT card FROM finished_cards WHERE due = 1 AND card NOT IN
+             (SELECT json_extract(payload, '$.card') FROM approvals
+              WHERE kind = 'done' AND status = 'pending')
+         ORDER BY card",
+    )?;
+    let due = due.query_map([], |r| r.get(0))?;
+    Ok(due.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Card `number`, if you're to be asked now whether it's done: it's due, you
@@ -165,7 +194,35 @@ mod tests {
     use crate::runs::{NewRun, StartedBy};
     use crate::testing::{insert_run, store};
     use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
-    use forge_core::run::RunStatus;
+    use forge_core::chat::Visibility;
+
+    /// The cards that are due and quiet.
+    fn to_ask(conn: &Connection) -> Result<Vec<i64>> {
+        let mut quiet = due(conn)?;
+        for number in quiet.clone() {
+            if to_ask_about(conn, number)?.is_none() {
+                quiet.retain(|due| *due != number);
+            }
+        }
+        Ok(quiet)
+    }
+
+    /// Run `id` says `text` on `card`, as its first reply.
+    fn says(tx: &mut Tx<'_>, id: &str, card: i64, text: &str) -> Result<()> {
+        let new = messages::NewMessage {
+            id: &format!("said by {id}"),
+            channel: &format!("#{card}"),
+            author: "qa",
+            author_kind: "bot",
+            trust: "bot",
+            text,
+            run_id: Some(id),
+            reply: Some(1),
+            visibility: Visibility::All,
+            approval: None,
+        };
+        messages::insert(tx, new).map(drop)
+    }
 
     /// Run `id` on `card`: the card's own, or one that a message there asks.
     fn run_on(tx: &mut Tx<'_>, id: &str, card: i64, own: bool) -> Result<Run> {
@@ -252,7 +309,7 @@ mod tests {
                 ends(tx, "review", how)?;
                 assert_eq!(to_ask(tx.conn())?, [card], "{how}");
                 ask(tx, card)?;
-                assert!(to_ask(tx.conn())?.is_empty(), "it's asked");
+                assert!(due(tx.conn())?.is_empty(), "it's asked");
                 Ok(())
             })
             .await;
@@ -358,11 +415,49 @@ mod tests {
                 ends(tx, id, RunStatus::Completed)?;
             }
             assert_eq!(ids(tx)?, ["next", "review"]);
-            said_yes(tx, card)?;
+            not_due(tx, card)?;
             assert!(to_ask(tx.conn())?.is_empty(), "you said yes");
             again(tx, card)?;
             assert_eq!(to_ask(tx.conn())?, [card]);
             assert_eq!(ids(tx)?, ["next", "review"]);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_yes_that_comes_to_nothing_leaves_a_card_in_done_alone() {
+        with(|tx, card| {
+            run_on(tx, "own", card, true)?;
+            ends(tx, "own", RunStatus::Completed)?;
+            let version = get(tx.conn(), card)?.expect("it").version;
+            cards::move_to(tx, card, version, Column::Done, By::You)?;
+            again(tx, card)?;
+            assert!(due(tx.conn())?.is_empty());
+            Ok(())
+        })
+        .await;
+    }
+
+    /// A review that was stopped had only said what it would do.
+    #[tokio::test]
+    async fn the_report_is_of_a_run_that_completed_if_one_did() {
+        with(|tx, card| {
+            let report = |tx: &Tx<'_>| -> Result<Option<String>> {
+                let said = work(tx.conn(), card)?.report(tx.conn())?;
+                Ok(said.map(|message| message.text))
+            };
+            run_on(tx, "stopped", card, false)?;
+            says(tx, "stopped", card, "I'll read it first.")?;
+            ends(tx, "stopped", RunStatus::Cancelled)?;
+            assert_eq!(report(tx)?.as_deref(), Some("I'll read it first."));
+            run_on(tx, "own", card, true)?;
+            says(tx, "own", card, "Exported.")?;
+            ends(tx, "own", RunStatus::Completed)?;
+            run_on(tx, "failed", card, false)?;
+            says(tx, "failed", card, "I'll look.")?;
+            ends(tx, "failed", RunStatus::Failed)?;
+            assert_eq!(report(tx)?.as_deref(), Some("Exported."));
             Ok(())
         })
         .await;

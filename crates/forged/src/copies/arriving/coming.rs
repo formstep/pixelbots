@@ -7,7 +7,7 @@
 //! stands and the card's branch is where it was then ([`Coming::at`]).
 
 use super::checking::{self, Broken};
-use crate::board::{self, Again, Starter};
+use crate::board::{self, Starter};
 use crate::copies::{self, Works, left, outlook};
 use crate::daemon::Daemon;
 use crate::git::merging::{self, Merged, Move, NotIn, Unsolved, Unsure};
@@ -141,14 +141,8 @@ pub(super) async fn come_in(
             .await?
         }
         Err(Halt::OtherWork) => {
-            let asks = move |tx: &mut forge_store::Tx<'_>| {
-                if card_arrivals::is_turn(tx.conn(), card, turn)? {
-                    card_arrivals::take_back(tx, card)?;
-                    starter.ask_again(tx, &arrival, Again::OtherWork)?;
-                }
-                Ok(Vec::new())
-            };
-            host.write(now, asks).await?
+            host.write(now, move |tx| starter.has_other_work(tx, &arrival, &onto))
+                .await?
         }
         Err(Halt::Later) => return Ok(false),
         // A forged that stops leaves it to the next.
