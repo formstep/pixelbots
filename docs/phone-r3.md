@@ -662,13 +662,14 @@ Where the spec left something open, the stricter reading:
 - **An answer that's too long** is `INVALID_PARAMS`, and never more than 6 MiB of it are written.
 - **An event over 6 MiB** closes the channel, as any line over it does (§5.7). Coming back, the phone
   meets it again. Nothing in the log is held to that size, so this rests on events being short; the
-  longest kind known here holds one message's text.
+  longest kind known here holds one message's text. forged's log names the factory, the event's
+  number and its kind. **Still to be decided:** what a phone gets in place of such an event.
 - **A log that can't be read** closes the channel, as the phone couldn't tell what's missing.
 - **What a run writes may come after its stored message,** as on the Mac; a client drops it.
 - **`Caller`** (§5.4, step 5) comes with the writes: no read asks who calls.
 
-A line that began to go out before its phone was removed may still go out in part, until the link
-hears of the removal and ends the task. What waits behind it doesn't.
+A line that began to go out before its phone was removed may still go out in part, until the task
+sees the removal: then the rest of it isn't sent, and nothing that waits behind it is.
 
 Each was broken, a few at a time, its test seen failing (exit 101), and restored (`phone::`):
 
@@ -699,19 +700,70 @@ read, and that events wait their turn. They were changed until they failed.
 
 `Served::is_late_to_begin` is a second line now, behind the deadline the task waits for.
 
-Of §11.1, "forged, the list": `phone.remove` and `phone.push` aren't methods yet, so for now they're
-refused as names nobody knows, and `phone.push` on the Mac's socket has no test. `forge phone remove 1`
-as a bot's command line is refused already, though the command isn't there.
+Of §11.1, "forged, the list": `phone.push` isn't a method yet, so for now it's refused as a name
+nobody knows, and `phone.push` on the Mac's socket has no test.
+
+## Listing and removing
+
+`forge phone list` and `forge phone remove <number>`, with `phone.status` and `phone.remove` behind
+them (spec-relay §4.6, §5.9). Neither is on a phone's list, and a bot's session is refused both by
+the rule `server.rs` had already.
+
+- **`state/removal.rs`** shuts a phone out first and writes the file then, so a file that can't be
+  written keeps nobody in. A phone that didn't come back goes the same way.
+- **`state/status.rs`** makes the answer. **`standing.rs`** keeps what the link found out for it,
+  and **`here.rs`** which phones are connected.
+
+Where the spec left something open:
+
+- **A removal the file doesn't take** is an error that says the phone is shut out. A forged that
+  restarts before it worked would let the phone in again, as only that file says who's paired.
+- **A shut-out phone isn't in the list of phones,** only in what's still to do.
+- **What the relay hasn't heard** is known for doors this forged told it. It's said while there's no
+  connection: with one, the relay is being told.
+- **Another Mac** is remembered with its time also once this one is connected again, as the two
+  throw each other out in turn. It's forgotten when the last phone goes, and by a restart.
+- **`phone.remove` waits up to 10 seconds** for the keys to go with the last phone, as a Keychain may
+  ask you first. After that they're said to be left.
+- **It also works while forged drains.**
+
+"a phone that's to go can't be removed yet; try again" is what a new pairing says now while a phone
+can't be taken out of the file; it named only the phone that didn't come back.
+
+Each was broken, a few at a time, its test seen failing (exit 101), and restored (`phone::`, where
+nothing else is said):
+
+| Broken check | Test catching it |
+|---|---|
+| The rest of a long answer goes to a removed phone (review 1005, point 1) | `channels::tests::a_removed_phone_gets_no_more_of_a_long_answer` |
+| An event that's too long isn't logged (point 2) | `follows::tests::the_log_names_an_event_thats_too_long_for_a_phone` |
+| The removed phone isn't shut out | `state::removal::tests::a_removed_phone_is_refused_everything_at_once` and 13 more |
+| That it's still in the file isn't said | `state::removal::tests::a_phone_that_stays_in_the_file_is_refused_and_said_to_be_there` |
+| A shut-out phone is listed as paired | `state::status::tests::what_a_removal_has_left_to_do_is_said_until_its_done` |
+| The relay is said not to have heard, though it's being told; or for ever | `standing::tests::a_removed_phone_is_untold_until_the_relay_hears_of_it` |
+| Keys that are left aren't said | `tests::removed::keys_that_cant_be_deleted_are_said_until_they_are` and two more |
+| The removal doesn't wait for the keys | `tests::removed::with_the_last_phone_go_the_keys_and_the_connection` |
+| It waits for ever | `tests::removed::a_removal_doesnt_wait_for_the_keys_for_ever` |
+| Another Mac isn't noticed | `tests::removed::another_mac_at_this_macs_place_is_said`, `standing::tests::another_mac_is_remembered_until_this_one_leaves_its_place` |
+| It's remembered after the last phone went | the second of them |
+| A Mac without a phone is said to be connecting | `state::status::tests::how_the_connection_is_counts_only_while_a_phone_is_paired` |
+| A phone is gone though its newer channel is open | `here::tests::a_phone_is_here_until_its_last_channel_ends` |
+| Both methods are on a phone's list | the scenario `phone_removing::a_phone_can_neither_list_the_phones_nor_remove_one` |
+| `phone.status` is let through on a bot's session | the scenario `sessions::a_session_token_reaches_its_own_tools_and_nothing_else` |
+| A name isn't cleaned | in `forge`, `cmd::phone::paired::tests::a_name_and_a_reason_are_printed_without_escapes` |
+| The list leaves out another Mac | there, `another_mac_at_this_macs_place_is_said_with_what_to_do` |
+| The removal leaves out what's left | there, `whats_left_of_a_removal_is_said_by_the_list_and_by_the_removal` |
+
+`cargo test -p forge --bin forge --locked phone::paired::tests::the_list_as_printed -- --nocapture`
+prints the list.
 
 ## Remaining R3 work
 
-`phone.status` and `phone.remove` get modules of their own, with their tests beside them
-(review 944, point 3). `state.rs` has 661 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600
-at which the house rules want a look; `phone/tests.rs` has 875.
+`state.rs` has 664 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
+want a look; `phone/tests.rs` has 876.
 
 1. Done: the reads, above.
-2. `phone.status` and `phone.remove`, with `forge phone list` and `remove`; that another Mac
-   uses this place is to be told there. `phone.set` comes with the answers.
+2. Done: `phone.status` and `phone.remove`, above. `phone.set` comes with the answers.
 3. The limit on failed handshakes, seeing that the Mac slept from a late timer, and ending the
    phones' TLS on `daemon.restart { drain }`.
 4. The complete fake acceptance test: a throwaway forged with fake Claude and

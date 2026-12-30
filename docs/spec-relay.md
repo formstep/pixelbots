@@ -902,7 +902,19 @@ characters (§16.8); the digits are what you check.
 3. forged sends the relay `doors` without its door, and the relay closes its socket (4403).
 
 Steps 1 and 2 need no relay, so a relay that's away or dishonest can't keep a removed phone in. A
-write the phone had sent and that forged had begun is finished; the phone doesn't hear of it.
+write the phone had sent and that forged had begun is finished; the phone doesn't hear of it. Nor
+does it get the rest of a long answer that was going out.
+
+**What can't be finished is said,** by the removal itself and then by `forge phone list` until it's
+done. The phone is shut out all the same:
+
+- **The file can't be written.** The removal is refused with the reason, and forged tries again
+  every second. If it restarts before that works, the file still has the phone and lets it in:
+  remove it again.
+- **The relay isn't connected.** It hears of it with the next `doors`.
+- **The keys can't be deleted** when the last phone goes.
+
+A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
 
 When the last phone is removed, forged deletes the Mac's key and the place key and closes its
 connection to the relay. A Forge with no paired phone connects to nothing. If the secret store
@@ -959,8 +971,12 @@ crates/forged/src/
     ├── channels/task.rs  that task: it waits for the phone, its calls, its events and the relay
     ├── state.rs        the pairing and the paired phones behind one lock (§4.5)
     ├── state/errands.rs  what the secret store is asked, beside that lock
+    ├── state/removal.rs  taking a phone out, and what goes with it (§4.6)
+    ├── state/status.rs   what `phone.status` answers (§5.9)
     ├── starting.rs     a pairing that's asked for and not open yet, and why it won't start
-    ├── away.rs         the phones that haven't come back yet, or are to be removed for it
+    ├── away.rs         the phones that haven't come back yet, and those that are to be removed
+    ├── here.rs         which phones are connected now
+    ├── standing.rs     how this Mac stands with the relay: since when, another Mac, what's untold
     ├── serving.rs      one phone's channel: its TLS, its lines, how long it may take
     ├── calls.rs        the gate: hello, the list of methods, the limits on a phone's params, request ids
     ├── reads.rs        a read that was let through, handed to the handlers
@@ -1239,11 +1255,20 @@ Paired as phone 1.
 
 $ forge phone list
 relay    forge-relay.example.workers.dev · connected
-answers  permission, budget, run start and gate asks: on
 
-  1  iPhone 15   paired 24 Dec   here now            notifications on
-  2  iPad        paired 2 Jan    seen 3 Jan 18:02    notifications off
+  1  iPhone 15   paired dec 24   here now
+  2  iPad        paired jan 2    seen jan 3 18:02
+
+$ forge phone remove 2
+Removed phone 2 (iPad).
 ```
+
+`seen` is when a phone last came in. While the relay doesn't answer its line says since when and
+why. Under the phones the list says that another Mac uses this Mac's place, with when that was last
+seen, and what a removal still has to do ([§4.6](#46-removing-a-phone)). That another Mac was there
+is forgotten when the last phone goes and when forged restarts. The switch of
+[§6.1](#61-what-it-may-answer) gets a line, and each phone its notifications, with the steps that
+build them.
 
 When its output isn't a terminal, `pair` prints the code's line alone and reads the `y` from its
 input, which is how the tests and the fake phone use it. With no relay kept and no `--relay`, it
@@ -1272,12 +1297,12 @@ Waiting for a phone…
 
 | Method | |
 |---|---|
-| `phone.status` | the relay and its state, the switch, the phones |
+| `phone.status` | `{ relay, connection, another_mac_ms, signed_answers, phones, unfinished }`: the relay and how the connection is, the switch, the phones, what a removal still has to do. No key and no door |
 | `phone.pair.start { relay?, pass? }` | opens a pairing; gives `{ pairing, code, expires_ms }`. Without a kept pass it says that one is needed, and the client asks for it without showing it |
 | `phone.pair.wait { pairing }` | answers when a phone has shown the secret: `{ name, digits }`; or that the time is up |
 | `phone.pair.confirm { pairing, yes }` | your answer; gives `{ number }` |
 | `phone.pair.cancel { pairing }` | ends the pairing |
-| `phone.remove { number }` | |
+| `phone.remove { number }` | gives `{ name, unfinished }`, once the keys went with the last phone or after 10 seconds |
 | `phone.set { relay?, pass?, signed_answers? }` | |
 
 **`pairing` is the pairing's id:** 16 random bytes as hex, new at each start, and made neither of
@@ -1903,9 +1928,9 @@ and none is ever removed or weakened.
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
 | forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
-| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
+| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
-| forged, a removed phone | its next line; its next connection; a write it had begun is finished and not answered |
+| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, and its events; all of it also while the file can't be written; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups of [§5.6](#56-events) |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
