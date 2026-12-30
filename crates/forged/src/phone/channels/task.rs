@@ -78,20 +78,16 @@ impl Task {
         // Nothing more is made for it, and what waits isn't said.
         self.owed = Owed::default();
         self.follows = Follows::none();
-        // Its last words, and then the relay ends it. One that isn't let in
-        // any more gets none, not even the rest of what was going out.
-        let is_told = if matches!(why, Ended::NotLetIn) {
-            // Else its place in the queue would be kept before the end's.
+        if matches!(why, Ended::NotLetIn) {
+            // Not even the rest of what was going out. Its place in the
+            // queue goes too, or it would be kept before the end's.
             self.sending = None;
-            true
-        } else {
-            self.last_words().await.is_ok()
-        };
-        if is_told {
-            let close = Out::Say(FromMac::Close { ch: self.ch });
-            // A link that's gone needs no telling.
-            let _ = self.to_relay.send(close).await;
+        } else if self.last_words().await.is_err() {
+            // The link is gone, and needs no telling.
+            return;
         }
+        let close = Out::Say(FromMac::Close { ch: self.ch });
+        let _ = self.to_relay.send(close).await;
     }
 
     async fn go_on(&mut self, here: &mut Option<Stay>) -> Result<Infallible, Ended> {
