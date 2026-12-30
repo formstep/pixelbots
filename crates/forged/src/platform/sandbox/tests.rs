@@ -3,6 +3,7 @@
 //! folder, so nothing else could be shown to be refused.
 
 use super::*;
+use forge_proto::paths::OPENED_FOLDER;
 use std::fs;
 use std::os::unix::net::UnixListener;
 
@@ -222,6 +223,43 @@ async fn gits_programs_and_settings_stay_as_they_are() {
         .await;
     let note = fs::read_to_string(mac.home.join("note.txt")).expect("the note");
     assert_eq!(note, "as it was\n");
+}
+
+/// The copies you opened in your text editor (spec §10.2) are out of its
+/// reach: it reads none, and can't have Forge write or remove one elsewhere
+/// by putting a link in a folder's place.
+#[tokio::test]
+async fn the_copies_you_opened_arent_reached() {
+    let mac = Mac::new();
+    let opened = mac.home.join("forge").join(OPENED_FOLDER);
+    let copy = opened.join("copy-a/plan.md.txt");
+    fs::create_dir_all(opened.join("copy-a")).expect("a folder");
+    fs::write(&copy, "as it was\n").expect("a copy");
+    for work in [WORKTREE, "project"] {
+        for line in [
+            "ls $O",
+            "ls $O/copy-a",
+            "cat $O/copy-a/plan.md.txt",
+            "echo x >> $O/copy-a/plan.md.txt",
+            "echo x > $O/copy-a/new.txt",
+            "rm $O/copy-a/plan.md.txt",
+            "mkdir $O/copy-b",
+            "ln -s $H/project $O/copy-b",
+            "mv $O/copy-a $H/temp/a",
+            "mv $O $H/temp/opened",
+        ] {
+            let line = line.replace("$O", &format!("$H/forge/{OPENED_FOLDER}"));
+            mac.refuses(work, &line).await;
+        }
+        let swapped = swap(
+            &format!("$H/forge/{OPENED_FOLDER}/copy-a"),
+            "$H/temp/link",
+            "ln -sfn $H/project $H/temp/link",
+        );
+        mac.refuses(work, &swapped).await;
+    }
+    let left = fs::read_to_string(&copy).expect("the copy");
+    assert_eq!(left, "as it was\n");
 }
 
 /// No command sets a flag or an ACL, in its folder or the temporary one:

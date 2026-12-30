@@ -30,8 +30,8 @@ async fn open(opening: &Opening, session: &Session, mac: &Mac) -> anyhow::Result
             tokio::task::spawn_blocking(move || mac::document(&root, &path)).await??
         }
         Opening::Copy { name, text, .. } => {
-            let (temp, name, text) = (mac.temp.clone(), name.clone(), text.clone());
-            tokio::task::spawn_blocking(move || copies::make(&temp, &name, &text)).await??
+            let (data, name, text) = (mac.data.clone(), name.clone(), text.clone());
+            tokio::task::spawn_blocking(move || copies::make(&data, &name, &text)).await??
         }
     };
     mac::as_text(&mac.open, &file).await
@@ -72,9 +72,9 @@ mod tests {
         let dir = tempfile::tempdir().expect("a folder");
         let mac = Mac {
             open: stand_in(dir.path(), ""),
-            temp: dir.path().into(),
+            data: dir.path().into(),
         };
-        for (name, called) in [("page.html", "page.html.txt"), ("-aCalculator.md", "")] {
+        for name in ["page.html", "-aCalculator.md"] {
             let opening = Opening::Copy {
                 number: 7,
                 name: name.into(),
@@ -87,8 +87,8 @@ mod tests {
                 panic!("{asked:?}");
             };
             assert_eq!(as_text, "-t");
-            let called = if called.is_empty() { name } else { called };
-            assert!(file.starts_with('/') && file.ends_with(called), "{file}");
+            let called = format!("/{name}.txt");
+            assert!(file.starts_with('/') && file.ends_with(&called), "{file}");
             let text = std::fs::read_to_string(file).expect("the copy");
             assert_eq!(text, "<script>go()</script>");
         }
@@ -99,7 +99,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a folder");
         let mac = Mac {
             open: stand_in(dir.path(), ""),
-            temp: dir.path().into(),
+            data: dir.path().into(),
         };
         let opening = Opening::Document {
             id: 1,

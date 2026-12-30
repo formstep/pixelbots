@@ -86,7 +86,7 @@ use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enabl
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use wheel::Turn;
@@ -181,8 +181,8 @@ impl Session {
 /// a daemon that can't start is reported plainly.
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
-    // Before you can open one, so none of yours goes.
-    tokio::task::block_in_place(|| opening::copies::remove_old(&std::env::temp_dir()));
+    let (data, now) = (forge_proto::paths::data_dir(), SystemTime::now());
+    tokio::task::block_in_place(|| opening::copies::remove_old(&data, now));
     let mut terminal = ratatui::init();
     take_pastes();
     release_mouse_on_panic();

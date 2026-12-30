@@ -18,8 +18,8 @@ use tokio::process::Command;
 pub struct Mac {
     /// The program that hands a file to your editor.
     pub open: PathBuf,
-    /// The folder the copies' folders are in.
-    pub temp: PathBuf,
+    /// Forge's data folder, which the copies are in.
+    pub data: PathBuf,
 }
 
 impl Mac {
@@ -27,7 +27,7 @@ impl Mac {
         Self {
             // The system's own, whatever `$PATH` has first.
             open: "/usr/bin/open".into(),
-            temp: std::env::temp_dir(),
+            data: forge_proto::paths::data_dir(),
         }
     }
 }
