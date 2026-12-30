@@ -7,7 +7,8 @@ public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }
     var notes: AsyncStream<Note> { get }
-    /// Gives the result, as it is on the wire. Throws a `LinkError`.
+    /// Gives the result in JSON, not byte for byte as the Mac sent it. Throws
+    /// a `LinkError`.
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
