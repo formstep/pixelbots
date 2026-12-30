@@ -139,6 +139,9 @@ pub struct Daemon {
     pub limits: crate::limits::Limits,
     /// Woken when a workflow run may go on: one started, or a run ended.
     pub workflows: tokio::sync::Notify,
+    /// Woken when a card may have become quiet: a run ended, or you refused
+    /// one ([`crate::board::done::keep_looking`]).
+    pub quieter: tokio::sync::Notify,
     /// The workflow runs with a check under way, by id, and what stops
     /// its commands: a check is no run, so this is how a look knows one
     /// from a check a stopped forged cut off.
@@ -194,6 +197,7 @@ impl Daemon {
             after_limit: crate::after_limit::AfterLimit::open(&cfg.data_dir),
             limits: crate::limits::Limits::default(),
             workflows: tokio::sync::Notify::new(),
+            quieter: tokio::sync::Notify::new(),
             checks: std::sync::Mutex::default(),
             arriving: crate::copies::arriving::UnderWay::default(),
             background: Mutex::default(),

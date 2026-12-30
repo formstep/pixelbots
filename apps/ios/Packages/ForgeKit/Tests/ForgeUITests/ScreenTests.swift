@@ -145,6 +145,20 @@ private func drawn(_ lead: Lead) -> String {
         #expect(demo.store.work(of: "designer").map(\.id) == ["checkout", "shop"])
     }
 
+    /// docs/design/ios/card-text-*.html: a card of yours, one written after
+    /// content from outside, and one by nobody the app knows.
+    @Test func itsCardsSayWhoWroteThem() async throws {
+        let store = try await Demo().store
+        store.show([80, 83, 91, 97, 99].map(Need.card).reduce(into: []) { $0.insert($1) })
+        try await until { [80, 83, 91, 97, 99].allSatisfy { store[card: $0].value != nil } }
+        let written = [80, 83, 91, 97, 99].map { store[card: $0].value }
+        #expect(
+            written.map { $0?.descriptionBy }
+                == [.you, .bot("lead"), .bot("lead"), .other("person"), .you])
+        #expect(written.map { $0?.tainted } == [false, false, true, false, false])
+        #expect(written.allSatisfy { $0?.card.description?.isEmpty == false })
+    }
+
     @Test func activityReadsAsInTheMockup() async throws {
         let demo = try await Demo()
         let lines = { (isAway: Bool) in

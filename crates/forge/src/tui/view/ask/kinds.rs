@@ -31,7 +31,7 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
         (Ask::Term(t), _) => proposed(card, a, &t.into()),
         (Ask::Decision(d), _) => proposed(card, a, &d.into()),
         (Ask::McpTools(m), _) => mcp_tools(card, a.id, m),
-        (Ask::Done(d), Page::Waiting) => done::in_waiting(card, a, d),
+        (Ask::Done(d), Page::Waiting) => done::in_waiting(card, d),
         (Ask::Done(d), Page::Chat(_)) => done::on_its_card(card, a, d, app.details),
         (Ask::Gate(_), _) => gate(card, a),
         (Ask::Question(q), _) => question::question(card, &a.requested_by, q),

@@ -14,7 +14,6 @@ use forge::asks::{
     Act, ahead_words, both_words, changed_words, edited_words, lines_words, question, since_words,
     stays_words, untested_words,
 };
-use forge::text::clean;
 use forge::when::clock;
 use forge_proto::{ApprovalInfo, DoneAsk, EditedFile, GrantScope, NotInWhy};
 pub(in crate::tui::view) use report::InWaiting;
@@ -25,9 +24,9 @@ const FILES: usize = 5;
 /// The ask in Waiting, up to its answers: what helps to give one comes with
 /// [`InWaiting`]. It's the only one that's open, so its question needs no
 /// sign of its own, and what a program printed is for its card to show.
-pub(super) fn in_waiting(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk) {
+pub(super) fn in_waiting(card: &mut Card<'_>, d: &DoneAsk) {
     card.text(&[(question(d), card.t.strong)]);
-    warn(card, warnings(a, d), None);
+    warn(card, warnings(d), None);
     answers(card, d);
 }
 
@@ -35,7 +34,7 @@ pub(super) fn in_waiting(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk) {
 /// a program printed.
 pub(super) fn on_its_card(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Level) {
     card.title(question(d));
-    warn(card, warnings(a, d), Some(level));
+    warn(card, warnings(d), Some(level));
     answers(card, d);
     card.gap();
     files(card, a.id, d);
@@ -106,9 +105,9 @@ impl From<String> for Warning {
 }
 
 /// That its work didn't come in, what's in its way now, what has changed
-/// since you were asked or said yes, and that its bot had read content from
-/// outside.
-fn warnings(a: &ApprovalInfo, d: &DoneAsk) -> Vec<Warning> {
+/// since you were asked or said yes, and that a bot that worked on it had
+/// read content from outside.
+fn warnings(d: &DoneAsk) -> Vec<Warning> {
     let missed = d.missed.as_ref();
     let at = missed.map(|missed| missed_at(missed, &clock(missed.at_ms)));
     let mut warns: Vec<Warning> = at.into_iter().map(Warning::from).collect();
@@ -134,8 +133,10 @@ fn warnings(a: &ApprovalInfo, d: &DoneAsk) -> Vec<Warning> {
     let changed = since_words(d, clock).into_iter().chain(changed_words(d));
     warns.extend(changed.map(Warning::from));
     if d.tainted {
-        let bot = clean(&a.requested_by);
-        warns.push(format!("{bot} had read content from outside").into());
+        // Any bot that worked on it since you last answered, not only the
+        // one whose ask it is.
+        let says = "a bot on this card had read content from outside";
+        warns.push(says.to_string().into());
     }
     warns
 }

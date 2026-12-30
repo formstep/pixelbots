@@ -76,6 +76,40 @@ import Testing
         try drawn.keep("faces-\(scheme == .dark ? "dark" : "light")")
     }
 
+    /// The ring of who isn't known has its middle where a face's is, whatever
+    /// height the lines around it have. It was drawn 2 points too high.
+    @Test func theRingStandsWhereAFaceDoes() throws {
+        let middle = { (drawn: Drawn, across: Range<CGFloat>) in
+            let high = CGFloat(drawn.image.height) / CGFloat(Drawn.scale)
+            let step = 1 / CGFloat(Drawn.scale)
+            let ink = stride(from: 0, to: high, by: step).filter { y in
+                let row = CGRect(
+                    x: across.lowerBound, y: y, width: across.upperBound - across.lowerBound, height: step)
+                return !drawn.isOnly(.canvas, in: row)
+            }
+            return (try #require(ink.first) + #require(ink.last) + step) / 2
+        }
+        // Beside a name, against its capitals.
+        let words = HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            InlineFace(look: nil, face: .subheadline)
+            Text(verbatim: "HHH")
+        }
+        let line = try draw(words.type(.subheadline), on: .canvas, .dark)
+        let side = Space.margin + CGFloat(Pixels.width) * Pixel.name
+        let end = CGFloat(line.image.width) / CGFloat(Drawn.scale)
+        let off = try middle(line, 0..<side) - middle(line, side + Space.s..<end)
+        #expect(abs(off) <= 0.5, "\(off) too low")
+        // And alone, in the middle of a face's box.
+        for face in [Typeface.subheadline, .body, .reading] {
+            for pixel in [Pixel.name, Pixel.row, Pixel.page] {
+                let drawn = try draw(FaceView(look: nil, pixel: pixel).type(face), on: .canvas, .dark)
+                let box = Space.margin + CGFloat(Pixels.height) * pixel / 2
+                let off = try middle(drawn, 0..<CGFloat(drawn.image.width) / CGFloat(Drawn.scale)) - box
+                #expect(abs(off) <= 0.5, "\(pixel) in \(face): \(off) too low")
+            }
+        }
+    }
+
     private func draw(_ view: some View, on ground: Paint, _ scheme: ColorScheme) throws -> Drawn {
         let renderer = ImageRenderer(
             content: view.padding(Space.margin).background(ground)
@@ -236,16 +270,17 @@ import Testing
     }
 
     /// Over a reply being written it looks, and before its first word in the
-    /// run's own line. A message that's there is still.
+    /// run's own line. That of who wrote the card is still.
     @Test func inAChatTheRunsOneFaceLooks() async throws {
         let demo = try await Demo()
         let stage = try await stage(.card(86), .projects, demo.session, moving)
         let heard = try await stage.heard()
         let who = try #require(heard.last { $0.label.hasPrefix("mobile, ") }).frame
-        let earlier = try #require(heard.first { $0.label.hasPrefix("lead, ") }).frame
+        let author = try #require(
+            heard.first { $0.label == "What the card asks for, written by lead" }).frame
         let line = try #require(heard.first { $0.label.hasPrefix("working, ") }).frame
         let wanted = [looks, 1, 1]
-        #expect(try await stage.ways(in: [who, earlier, line].map(face), wanted: wanted) == wanted)
+        #expect(try await stage.ways(in: [who, author, line].map(face), wanted: wanted) == wanted)
 
         let wordless = try await Demo(link: StagedLink(answers: [.channelHistory: "[]"], isWriting: false))
         for (setting, count) in [(moving, looks), (.dark, 1)] {

@@ -85,7 +85,7 @@ pub async fn start(
     if run.mode == RunMode::RollCall {
         let bot = loaded.bot(&run.bot)?;
         let (id, now_ms) = (&bot.config.bot.id, daemon.now_ms());
-        let known = context::at_work(host, factory, id, now_ms, &secrets).await?;
+        let known = context::at_work(host, factory, id, &run.channel, now_ms, &secrets).await?;
         let asked = context::roll_call(&run.channel, &known.text);
         first.after.push(ChatMessage::user(asked));
         first.sources.extend(known.sources);

@@ -72,7 +72,8 @@ import Testing
         let waiting = try await stage(.card(88), demo.session).heard()
         #expect(
             waiting.contains { $0.label == "Tax rates for 2026, Ready, developer, waits for #83" })
-        #expect(waiting.contains { $0.label.hasPrefix("lead, ") }, "who wrote it, and when")
+        #expect(waiting.contains { $0.label == "What the card asks for, written by lead" })
+        #expect(!waiting.contains { $0.label.hasPrefix("lead, ") }, "it's no message of lead's")
         #expect(waiting.contains { $0.role == "AXTextField" && $0.label == "Leave a note" })
     }
 
@@ -205,10 +206,11 @@ import Testing
     @Test func aShortChatStartsAtTheTop() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
-            for (card, head, first) in [(86, "Pair on", "lead, "), (88, "Tax rates", "lead, ")] {
+            for (card, head) in [(86, "Pair on"), (88, "Tax rates")] {
                 let heard = try await stage(.card(card), demo.session, setting).heard()
                 let head = try #require(heard.first { $0.label.hasPrefix(head) })
-                let who = try #require(heard.first { $0.label.hasPrefix(first) })
+                let who = try #require(
+                    heard.first { $0.label == "What the card asks for, written by lead" })
                 #expect(abs(who.frame.minY - head.frame.maxY - Space.s) <= 4, "#\(card): \(who.frame)")
             }
         }

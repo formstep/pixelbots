@@ -432,6 +432,7 @@ pub(crate) mod tests {
             why: NotInWhy::Conflicts { files: vec![] },
             at_ms: 0,
             again: true,
+            to_do: None,
         });
         assert_eq!(
             finished(&ask),

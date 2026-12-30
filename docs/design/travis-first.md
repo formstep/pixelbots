@@ -90,7 +90,7 @@ of its own.
 
 | | |
 |---|---|
-| **Fresh in each project** | The session, the chat, the cards. Each run starts a new session already (built), and a bot is given only its own project's chat |
+| **Fresh in each project** | The session, the chat, the cards. Each run starts a new session already (built), and a bot is given only its own project's chat. An `@all` there tells it only of its own work in that project (built) |
 | **Shared by all projects** | The bots and what each remembers, the glossary, the decisions (ADRs), skills (built) |
 | **New: a memory says where it's from** | "from csv-export", so that a choice made for one feature isn't taken for a rule in another |
 | **New: findings go through Travis** | Below |

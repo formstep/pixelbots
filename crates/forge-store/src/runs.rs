@@ -4,6 +4,7 @@
 use crate::{Result, StoreError, Tx, counters, json_if_any, named, named_if_any};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
+use forge_core::chat::Place;
 use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -225,6 +226,13 @@ pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     if let StartedBy::Card { number, .. } | StartedBy::Backlog { number, .. } = by {
         crate::reports::work_started(tx, number)?;
     }
+    // Another bot's work there: the card's own closes the ask as it starts,
+    // which your words may answer first (`cards::started`).
+    if by.card().is_none()
+        && let Some(card) = Place::card_of(new.channel)
+    {
+        crate::approvals::close_done(tx, card)?;
+    }
     let run = must_get(tx.conn(), new.id)?;
     tx.event("run.queued", &subject(&run), event_data(&run))?;
     Ok(run)
@@ -275,6 +283,18 @@ pub fn of_card(conn: &Connection, card: i64) -> Result<Vec<Run>> {
         "SELECT {COLUMNS} FROM runs WHERE card = ?1 ORDER BY number"
     ))?;
     let rows = st.query_map([card], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The runs numbered above `after` that card `card` started or that were
+/// asked on it, whichever bot's, oldest first.
+pub fn on_card_after(conn: &Connection, card: i64, after: i64) -> Result<Vec<Run>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM runs WHERE number > ?1 AND (card = ?2 OR channel = ?3)
+         ORDER BY number"
+    ))?;
+    let place = Place::Card(card).to_string();
+    let rows = st.query_map(params![after, card, place], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -355,6 +375,13 @@ pub fn set_status(
         crate::approvals::expire_for_run(tx, id)?;
         crate::notes::run_ended(tx, id, run.number, to == RunStatus::Completed)?;
         crate::reports::changes::run(tx, &run)?;
+    }
+    // A step's end isn't its workflow's.
+    if to == RunStatus::Completed
+        && run.mode != RunMode::WorkflowStep
+        && let Some(card) = run.card
+    {
+        crate::cards::finished::ended(tx, card, None)?;
     }
     Ok(run)
 }

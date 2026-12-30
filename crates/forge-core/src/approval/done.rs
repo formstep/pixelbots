@@ -1,6 +1,6 @@
-//! `#80 is finished: done?` (spec §8.4, §10.1, ADR 46): asked when a card's
-//! work ends by itself, for forged knows that it ended and not whether it's
-//! good.
+//! `#80 is finished: done?` (spec §8.4, §10.1, ADR 46, 65): asked once a
+//! card's work has ended by itself and nobody works on it, for forged knows
+//! that it ended and not whether it's good.
 //!
 //! Your yes puts the card in Done, which can start the cards that waited
 //! for it; the work of one with a branch comes in first
@@ -26,10 +26,12 @@ pub struct DoneAsk {
     /// its bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
-    /// What the bot that worked last on it said last, if it said anything.
+    /// What was said last on it since your last no, by whichever bot worked
+    /// there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub said: Option<LastSaid>,
-    /// Its work had read untrusted content as it ended (spec §16.1).
+    /// Any run on it since your last no had read untrusted content (spec
+    /// §16.1).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tainted: bool,
     /// The files its work changed with the edit tools.

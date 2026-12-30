@@ -70,6 +70,13 @@ pub(super) fn news(
         .enumerate()
         .map(|(i, row)| row.after([Span::raw(" ".repeat(indent(i).into()))]))
         .collect();
+    // How a card in Done gets its work in after all, which no ask says.
+    if let CardNews::DidntComeIn(missed) = news
+        && let Some(to_do) = &missed.to_do
+    {
+        let lines = wrap(&one_line(to_do), set_in(width)).into_iter();
+        rows.extend(lines.map(|line| Row::text(UNDER, line, t.muted)));
+    }
     if let Some(what) = arrivals::beside_news(news) {
         rows.extend(aside(&what, t, width, (level, rest)));
     }
@@ -165,6 +172,7 @@ mod tests {
             why,
             at_ms: 0,
             again: false,
+            to_do: None,
         })
     }
 

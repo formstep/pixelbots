@@ -12,7 +12,7 @@ use super::{copying, git, git_input, git_most, git_raw, output, step};
 use forge_core::arrival::Clash;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::ffi::OsStringExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What merging one commit into another comes to.
@@ -407,7 +407,7 @@ pub struct Move<'a> {
 }
 
 /// Why a branch didn't move. Nothing has changed then, but for
-/// [`NotIn::Stays`].
+/// [`NotIn::Stays`], and [`NotIn::Unread`] can't tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotIn {
     /// It isn't where it was merged at any more.
@@ -418,9 +418,23 @@ pub enum NotIn {
     InTheWay(Vec<String>),
     /// Git wouldn't, and why.
     Refused(String),
-    /// Git wouldn't change your files, and why, nor move the branch back:
-    /// it's at the merge.
-    Stays(String),
+    /// Git wouldn't change the files of the checkout `on_it`, and why, nor
+    /// move the branch back: it has the merge.
+    Stays { on_it: PathBuf, why: String },
+    /// Git wouldn't move it, or move it back, nor say where it is now, and
+    /// why.
+    Unread(String),
+}
+
+impl NotIn {
+    /// Of a branch that was `found` where it has nothing of the work.
+    fn elsewhere(found: Result<Option<copying::Branch>, String>) -> Self {
+        match found {
+            Ok(Some(_)) => Self::Moved,
+            Ok(None) => Self::Gone,
+            Err(why) => Self::Unread(why),
+        }
+    }
 }
 
 /// Move the branch as `step` says, if it's still at `step.from`, and with it
@@ -470,8 +484,7 @@ pub async fn bring_in(
         let now = copying::branch(dir, env, step.branch).await;
         return Err(match now {
             Ok(Some(now)) if now.tip == step.from => refused(why),
-            Ok(None) => NotIn::Gone,
-            _ => NotIn::Moved,
+            now => NotIn::elsewhere(now),
         });
     }
     if let Some(files) = on_it
@@ -480,10 +493,20 @@ pub async fn bring_in(
         // You changed one in that moment.
         let message = "forge: a card's work didn't come in";
         let back = ["update-ref", "-m", message, &full, step.from, step.to];
-        return Err(match git(dir, env, &back).await {
-            Ok(_) => NotIn::Refused(why),
-            Err(e) => NotIn::Stays(format!("{why}\n{e}")),
-        });
+        let Err(e) = git(dir, env, &back).await else {
+            return Err(NotIn::Refused(why));
+        };
+        // Git also refuses because you moved or deleted it in that moment.
+        return Err(
+            match copying::contains(dir, env, step.branch, step.to).await {
+                Ok(true) => NotIn::Stays {
+                    on_it: files.to_path_buf(),
+                    why: format!("{why}\n{e}"),
+                },
+                Ok(false) => NotIn::elsewhere(copying::branch(dir, env, step.branch).await),
+                Err(why) => NotIn::Unread(why),
+            },
+        );
     }
     Ok(())
 }

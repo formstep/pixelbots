@@ -2,7 +2,7 @@
 //! that you'd read before you say so, a line each. The words are
 //! [`forge::asks`]' and [`forge::arrivals`]'.
 
-use super::{OUTSIDE, SET_IN, set_in};
+use super::{SET_IN, set_in};
 use forge::arrivals::{Beside, COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
 use forge::asks::{
     ahead_words, both_words, changed_words, edited_words, since_words, stays_words, untested_words,
@@ -11,16 +11,22 @@ use forge::text::one_line;
 use forge::when::clock;
 use forge_proto::{DidntComeIn, DoneAsk, DoneBranch};
 
-/// What the ask says of the card: what its bot said last, every file its
-/// work changed, what's to know before that comes in, the cards a yes frees
-/// that don't start, and how to say it isn't done.
+/// Any bot that worked on it since you last answered, not only the one whose
+/// words stand there.
+const OUTSIDE: &str = "  trust:   a bot on this card had read content from outside";
+
+/// What the ask says of the card: what was said last on it and by whom,
+/// every file its work changed, what's to know before that comes in, the
+/// cards a yes frees that don't start, and how to say it isn't done.
 pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     let mut out = vec![format!("  card:    #{} {}", d.card, one_line(&d.title))];
     out.extend(d.missed.as_ref().map_or_else(Vec::new, missed));
     out.extend(changed_words(d).map(|changed| format!("  changed: {changed}")));
     out.extend(since_words(d, clock).map(|since| format!("  since:   {since}")));
     if let Some(said) = &d.said {
-        out.push(format!("  says:    {}", set_in(&said.text)));
+        // Also the card's own, or its message could begin with another's name.
+        let by = one_line(&said.bot);
+        out.push(format!("  says:    {by}: {}", set_in(&said.text)));
     }
     out.extend(d.tainted.then(|| OUTSIDE.into()));
     match &d.branch {
@@ -180,6 +186,7 @@ mod tests {
                 },
                 at_ms: 0,
                 again: true,
+                to_do: None,
             }),
         };
         ApprovalInfo {
@@ -193,6 +200,17 @@ mod tests {
             said: None,
             created_at_ms: 0,
         }
+    }
+
+    #[test]
+    fn what_another_bot_said_last_has_its_name() {
+        let mut asked = finished_card();
+        let Ask::Done(d) = &mut asked.ask else {
+            unreachable!("it asks whether a card is done")
+        };
+        d.said.as_mut().expect("what it said").bot = "review\u{1b}[2Jer".into();
+        let says = "  says:    reviewer: It works.\n             frees:   nothing";
+        assert!(show(&asked).iter().any(|line| line == says));
     }
 
     /// Whether a card is done: all that you'd read before you say so, and the
@@ -216,8 +234,8 @@ mod tests {
                     "  since:   1 file has changed since your yes at {}.",
                     clock(0)
                 ),
-                "  says:    It works.\n             frees:   nothing",
-                "  trust:   the run that wrote it had read content from outside",
+                "  says:    developer: It works.\n             frees:   nothing",
+                "  trust:   a bot on this card had read content from outside",
                 "  new:     src/csv.rs  +84 -3",
                 "  changed: src/csv.rs  +84 -3 · main changed it too",
                 "  branch:  forge/card-80",

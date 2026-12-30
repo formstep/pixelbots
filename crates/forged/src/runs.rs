@@ -310,6 +310,7 @@ pub async fn run_ended(
         tracing::error!(run = run.number, error = %e, "what it left in its card's copy isn't kept");
         failed.get_or_insert(e);
     }
+    daemon.quieter.notify_one();
     worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
     failed.map_or(Ok(()), Err)
 }

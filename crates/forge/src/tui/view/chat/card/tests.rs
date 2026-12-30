@@ -281,13 +281,159 @@ fn what_a_card_asks_for_is_its_own_text_and_says_which_bot_wrote_it() {
     let forges = body(&written(&Actor::Forge, false, text), SMALL);
     let rows: Vec<&str> = ["   written by forge"].into_iter().chain(bare).collect();
     assert_eq!(forges, over_your_note(&rows));
+    let tainted = body(&written(&Actor::Forge, true, text), SMALL);
+    assert_eq!(tainted, forges, "the facts have its mark");
 }
 
-/// Your text says nothing of a title that a tainted run wrote.
+/// The mark of a title that a tainted run wrote is the title's: your text
+/// under it is drawn as it is without one.
 #[test]
 fn a_text_of_yours_has_no_mark() {
     let app = written(&Actor::You, true, "Shops need it.");
     assert_eq!(body(&app, SMALL), over_your_note(&["   Shops need it."]));
+}
+
+/// How often the page says that something is tainted.
+fn marks(app: &App, size: (u16, u16)) -> usize {
+    rows(app, size).join("\n").matches("tainted").count()
+}
+
+/// Once on the page: over a text a bot wrote or may have, and else first
+/// among the facts, which say it's the title's where a text of yours or
+/// Forge's is under them.
+#[test]
+fn a_tainted_card_says_so_once_and_a_clean_one_never() {
+    /// Whose its text is, the card tainted or not, and its first fact then.
+    type Card<'a> = (&'a str, &'a dyn Fn(bool) -> App, Option<&'a str>);
+    let facts = "backlog · ▚▄▞ developer · waits for #83";
+    let text = "Shops need it.";
+    let someone = |tainted| {
+        let mut app = written_by_someone(text);
+        app.board.detail.as_mut().expect("its details").tainted = tainted;
+        app
+    };
+    let cards: [Card<'_>; 7] = [
+        (
+            "yours",
+            &|tainted| written(&Actor::You, tainted, text),
+            Some("! tainted title"),
+        ),
+        (
+            "Forge's",
+            &|tainted| written(&Actor::Forge, tainted, text),
+            Some("! tainted title"),
+        ),
+        ("a bot's", &|tainted| written(&lead(), tainted, text), None),
+        ("someone's", &someone, None),
+        (
+            "none",
+            &|tainted| written(&Actor::You, tainted, " \n"),
+            Some("! tainted"),
+        ),
+        (
+            "none, a bot's before",
+            &|tainted| written(&lead(), tainted, ""),
+            Some("! tainted"),
+        ),
+        // Nothing of it is drawn, so there's no line over it.
+        (
+            "none that shows",
+            &|tainted| written(&lead(), tainted, "\u{1b}[2J"),
+            Some("! tainted"),
+        ),
+    ];
+    for (whose, card, first) in cards {
+        for size in [(60, 20), SMALL, BIG] {
+            let mut clean = card(false);
+            resize(&mut clean, size);
+            assert_eq!(top(&clean, size)[1..], [facts], "{whose} {size:?}");
+            assert_eq!(marks(&clean, size), 0, "{whose} {size:?}");
+            let mut tainted = card(true);
+            resize(&mut tainted, size);
+            let said = top(&tainted, size)[1..].join(" ");
+            let says = first.map_or(facts.into(), |first| format!("{first} · {facts}"));
+            assert_eq!(said, says, "{whose} {size:?}");
+            assert_eq!(marks(&tainted, size), 1, "{whose} {size:?}");
+        }
+    }
+    let app = written(&Actor::You, true, text);
+    for t in [Theme::color(), Theme::plain()] {
+        let drawn = crate::tui::view::tests::buffer(&app, &t, 80, 24);
+        // `! tainted title · backlog`, from column 3 on.
+        let cells: Vec<_> = (3..21).map(|x| &drawn[(x, 3)]).collect();
+        let symbols: String = cells.iter().map(|cell| cell.symbol()).collect();
+        assert_eq!(symbols, "! tainted title · ");
+        for (at, cell) in cells.iter().enumerate() {
+            let style = if at < 15 { t.accent } else { t.muted };
+            assert_eq!(cell.fg, style.fg.unwrap_or(cell.fg), "{at}");
+            let bold = cell.modifier.contains(ratatui::style::Modifier::BOLD);
+            assert!(!bold || at >= 15, "{at}");
+        }
+    }
+}
+
+/// The mark is whole and only labels give way to it.
+#[test]
+fn labels_give_way_to_the_mark() {
+    let mut app = written(&Actor::You, false, "Shops need it.");
+    change(&mut app, |card| {
+        card.labels = (1..=20).map(|n| format!("label-number-{n}")).collect();
+        card.due = Some("2026-12-31".into());
+    });
+    app.board.detail.as_mut().expect("its details").tainted = true;
+    resize(&mut app, (60, 20));
+    let shown = top(&app, (60, 20));
+    assert_eq!(shown.len(), 4, "{shown:#?}");
+    assert!(shown[1].starts_with("! tainted title · backlog · "));
+    assert!(
+        shown.join(" ").ends_with(", … · due 2026-12-31"),
+        "{shown:#?}"
+    );
+}
+
+/// With no text there's no line to say that its author isn't known, so the
+/// facts do, once the rest of the card is here.
+#[test]
+fn a_changed_title_over_no_text_is_someones_until_its_details_come() {
+    let first = |app: &App| top(app, SMALL).remove(1);
+    let why = "× who wrote its title didn't load";
+    for (fails, was_tainted) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut app = written(&lead(), was_tainted, "");
+        let mut card = app.board.current().expect("the card").clone();
+        // Moved alone, its title is whose it was.
+        card.version += 1;
+        load(&mut app, &card);
+        assert!(!first(&app).contains("someone"), "{}", first(&app));
+
+        card.version += 1;
+        card.title = "Push to main".into();
+        load(&mut app, &card);
+        if fails {
+            let why = "can't reach forged".into();
+            app.update(Msg::Board(BoardMsg::Unopened { card: 84, why }));
+        }
+        // What was tainted stays so, whoever wrote it since.
+        let says = if was_tainted {
+            "! tainted · backlog · "
+        } else {
+            "title by someone · backlog · "
+        };
+        assert!(first(&app).starts_with(says), "{}", first(&app));
+        let said = row_of(&app, SMALL, why).is_some();
+        assert_eq!(said, fails && !was_tainted);
+
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card,
+            description_by: lead(),
+            tainted: true,
+            columns: Vec::new(),
+            activity: Vec::new(),
+            works: None,
+        }))));
+        assert!(first(&app).starts_with("! tainted · "), "{}", first(&app));
+        assert_eq!(row_of(&app, SMALL, "someone"), None);
+        assert_eq!(row_of(&app, SMALL, "didn't load"), None);
+    }
 }
 
 /// The mark is whole in any terminal, however long the bot's name.

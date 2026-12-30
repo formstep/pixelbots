@@ -12,6 +12,7 @@
 //! cargo test -p forge --locked --bin forge a_finished_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge no_room_for_its_message_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge work_on_its_way_in_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_card_in_done_that_lacks_something_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_message_to_a_card_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_roll_call_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_projects_screens_as_drawn -- --nocapture --test-threads 1
@@ -64,6 +65,7 @@ mod done;
 mod faces;
 mod forms;
 mod header;
+mod in_done;
 mod keys_on;
 mod knowledge;
 mod limits;
