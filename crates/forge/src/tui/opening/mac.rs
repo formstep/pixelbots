@@ -13,8 +13,24 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::Command;
 
-/// The Mac's own, whatever `$PATH` has first.
-pub const OPEN: &str = "/usr/bin/open";
+/// What opening takes of this Mac, which a test has its own of.
+#[derive(Debug, Clone)]
+pub struct Mac {
+    /// The program that hands a file to your editor.
+    pub open: PathBuf,
+    /// The folder the copies' folders are in.
+    pub temp: PathBuf,
+}
+
+impl Mac {
+    pub fn this() -> Self {
+        Self {
+            // The system's own, whatever `$PATH` has first.
+            open: "/usr/bin/open".into(),
+            temp: std::env::temp_dir(),
+        }
+    }
+}
 
 /// Where the document `path` in the folder `root` really is, if it's a plain
 /// file in there: no link, nor reached through one that leads out.
@@ -41,8 +57,7 @@ fn unfound(e: io::Error) -> anyhow::Error {
     }
 }
 
-/// Open `file` as text in your editor with `open`, which is [`OPEN`] but in a
-/// test. It's done once the editor has been asked, not once you're through.
+/// Open `file` as text in your editor with `open` ([`Mac::open`]). It's done once the editor has been asked, not once you're through.
 pub async fn as_text(open: &Path, file: &Path) -> anyhow::Result<()> {
     ensure!(file.is_absolute(), "its path isn't whole");
     let ran = Command::new(open)

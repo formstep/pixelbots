@@ -70,6 +70,58 @@ fn a_document_that_doesnt_open_says_why_until_the_next_key() {
     assert_eq!(app.page_said(), None, "it was about another");
 }
 
+/// forged clears a text of its secrets, and the copy has that one, never
+/// what the database holds.
+#[test]
+fn enter_opens_a_copy_of_the_text_a_projects_file_shows() {
+    use crate::tui::project_files::tests::{four, listed, opened, sends};
+    let mut app = opened(3);
+    sends(&mut app, "Use [redacted].");
+    let copy = Opening::Copy {
+        number: 7,
+        name: "websites.md".into(),
+        text: "Use [redacted].".into(),
+    };
+    assert_eq!(opens(&mut app), copy);
+    // A newer version is on its way: the copy is what you read.
+    let mut files = four();
+    files[0].newest.version = 10;
+    listed(&mut app, files);
+    assert_eq!(opens(&mut app), copy);
+}
+
+#[test]
+fn a_file_without_its_text_opens_nothing() {
+    use crate::tui::project_files::tests::{opened, unread};
+    let mut app = opened(3);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(press(&mut app, KeyCode::Enter), [], "it loads");
+    unread(&mut app, "the database is busy");
+    assert_eq!(press(&mut app, KeyCode::Enter), []);
+    assert!(!hint_line(&app).contains('⏎'));
+}
+
+#[test]
+fn that_its_a_copy_is_said_until_the_next_key_or_another_file() {
+    let says = "── opened a copy to read · a bot changes the file ──";
+    let mut app = crate::tui::project_files::tests::opened(60);
+    for goes_on in [
+        (|app| drop(press(app, KeyCode::Home))) as fn(&mut App),
+        |app| drop(app.light_file(5)),
+    ] {
+        opened(&mut app, Ok(()));
+        let shot = screen(&app, 80, 24);
+        assert!(shot.contains(says), "{shot}");
+        goes_on(&mut app);
+        assert_eq!(app.page_said(), None);
+    }
+    crate::tui::project_files::tests::sends(&mut app, "The plan.");
+    opened(&mut app, Err("No space left on device"));
+    let shot = screen(&app, 80, 24);
+    let why = "× can't open plan.md: No space left on device";
+    assert!(shot.contains(why), "{shot}");
+}
+
 /// The answer may come once you're elsewhere.
 #[test]
 fn a_failure_isnt_said_under_another_document_nor_lost() {

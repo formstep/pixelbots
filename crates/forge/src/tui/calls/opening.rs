@@ -1,25 +1,26 @@
 //! Opening something in your Mac's text editor: forged says where the
-//! folders are, and the rest is `opening::mac`'s. Nothing waits for it.
+//! folders are, and the rest is `opening`'s. Nothing waits for it.
 
 use crate::tui::app::Msg;
-use crate::tui::opening::{Home, Opening, mac};
+use crate::tui::opening::mac::{self, Mac};
+use crate::tui::opening::{Home, Opening, copies};
 use crate::tui::{Input, Session};
 use anyhow::Context;
 use forge::Client;
 use forge_proto::{DaemonStatus, FactoryParams, ProjectInfo, method};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
 /// Open it, and tell the app what came of it.
 pub async fn perform(opening: Opening, session: Arc<Session>, tx: mpsc::UnboundedSender<Input>) {
-    let answer = open(&opening, &session).await;
+    let answer = open(&opening, &session, &Mac::this()).await;
     let answer = answer.map_err(|e| format!("{e:#}"));
     // The TUI may have quit meanwhile; then nobody needs the answer.
     let _ = tx.send(Input::App(Msg::Opened { opening, answer }));
 }
 
-async fn open(opening: &Opening, session: &Session) -> anyhow::Result<()> {
+async fn open(opening: &Opening, session: &Session, mac: &Mac) -> anyhow::Result<()> {
     let file = match opening {
         Opening::Document { home, path, .. } => {
             let client = session.client();
@@ -28,8 +29,12 @@ async fn open(opening: &Opening, session: &Session) -> anyhow::Result<()> {
             let path = path.clone();
             tokio::task::spawn_blocking(move || mac::document(&root, &path)).await??
         }
+        Opening::Copy { name, text, .. } => {
+            let (temp, name, text) = (mac.temp.clone(), name.clone(), text.clone());
+            tokio::task::spawn_blocking(move || copies::make(&temp, &name, &text)).await??
+        }
     };
-    mac::as_text(Path::new(mac::OPEN), &file).await
+    mac::as_text(&mac.open, &file).await
 }
 
 /// Where `home` is on this Mac.
@@ -57,8 +62,55 @@ async fn root(client: &Client, factory: Option<String>, home: Home) -> anyhow::R
 mod tests {
     use super::*;
     use crate::cmd::fake_forged;
+    use crate::tui::opening::mac::tests::{asked, stand_in};
     use crate::tui::projects::tests::shop;
     use serde_json::json;
+
+    /// A copy needs no forged: its text is on the page already.
+    #[tokio::test]
+    async fn a_projects_file_opens_as_a_copy_with_the_text_of_its_page() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mac = Mac {
+            open: stand_in(dir.path(), ""),
+            temp: dir.path().into(),
+        };
+        for (name, called) in [("page.html", "page.html.txt"), ("-aCalculator.md", "")] {
+            let opening = Opening::Copy {
+                number: 7,
+                name: name.into(),
+                text: "<script>go()</script>".into(),
+            };
+            let opened = open(&opening, &Session::default(), &mac).await;
+            opened.expect("opened");
+            let asked = asked(dir.path());
+            let [as_text, file] = &*asked else {
+                panic!("{asked:?}");
+            };
+            assert_eq!(as_text, "-t");
+            let called = if called.is_empty() { name } else { called };
+            assert!(file.starts_with('/') && file.ends_with(called), "{file}");
+            let text = std::fs::read_to_string(file).expect("the copy");
+            assert_eq!(text, "<script>go()</script>");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_forged_a_document_isnt_opened() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mac = Mac {
+            open: stand_in(dir.path(), ""),
+            temp: dir.path().into(),
+        };
+        let opening = Opening::Document {
+            id: 1,
+            home: Home::Factory,
+            path: "knowledge/GLOSSARY.md".into(),
+        };
+        let refused = open(&opening, &Session::default(), &mac).await;
+        let why = refused.expect_err("no connection").to_string();
+        assert_eq!(why, "Forge's background service isn't connected yet");
+        assert!(!dir.path().join("asked").exists());
+    }
 
     /// Where forged says that `home` is, with the main project at `path`.
     async fn found(home: Home, path: Option<&str>) -> Result<PathBuf, String> {

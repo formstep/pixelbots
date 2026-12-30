@@ -181,6 +181,8 @@ impl Session {
 /// a daemon that can't start is reported plainly.
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
+    // Before you can open one, so none of yours goes.
+    tokio::task::block_in_place(|| opening::copies::remove_old(&std::env::temp_dir()));
     let mut terminal = ratatui::init();
     take_pastes();
     release_mouse_on_panic();
