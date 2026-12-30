@@ -293,6 +293,24 @@ fn a_pairing_isnt_opened_with_keys_that_went_meanwhile() {
     }
 }
 
+/// The relay took it, but forged couldn't connect with it again.
+#[test]
+fn a_typed_pass_that_cant_be_kept_opens_no_pairing() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = state(home.path());
+    let (start, begins) = start(Some(way().pass));
+    state.ask_for(start);
+    run_errands(&mut state, home.path());
+    let (start, way) = state.take_ready().expect("its way is there");
+    std::fs::create_dir(home.path().join("secrets/phone/relay-pass")).unwrap();
+    state.begin(start, way, at(0));
+    run_errands(&mut state, home.path());
+    let why = not_begun(begins);
+    assert!(why.starts_with("the secret's file: "), "{why}");
+    assert_eq!(state.look(at(0)).doors, []);
+    Keys::read(&Store::files(home.path())).unwrap_err();
+}
+
 /// What nobody needs is gone by the time you hear that no pairing came of it.
 #[test]
 fn that_no_pairing_came_is_said_once_the_keys_are_gone() {

@@ -599,6 +599,7 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 | Broken check | Test catching it |
 |---|---|
 | A phone that's to be removed, and is still in the file, is answered | `state::tests::a_phone_thats_to_be_removed_isnt_let_in` |
+| A pairing goes on though the pass typed for it can't be kept | `state::tests::a_typed_pass_that_cant_be_kept_opens_no_pairing` |
 
 ## Remaining R3 work
 

@@ -109,11 +109,6 @@ impl Served {
         self.until
     }
 
-    #[cfg(test)]
-    fn is_late(&self, now: Instant) -> bool {
-        self.until.is_some_and(|until| now >= until)
-    }
-
     /// Bytes of the phone. Whether it has now proved its key. What went
     /// wrong, [`Self::next_line`] says.
     pub(super) fn received(&mut self, bytes: &[u8], now: Instant) -> bool {
@@ -330,20 +325,17 @@ mod tests {
         let start = Instant::now();
         let at = |seconds| start + Duration::from_secs(seconds);
         let (mut phone, mut served) = ends(start);
-        assert!(!served.is_late(at(9)));
-        assert!(served.is_late(at(10)), "no handshake");
+        assert_eq!(served.until(), Some(at(10)), "for the handshake");
         assert!(pass(&mut phone, &mut served, at(9)));
-        assert!(!served.is_late(at(18)));
+        assert_eq!(served.until(), Some(at(19)), "for the hello");
         let refused = r#"{"jsonrpc":"2.0","id":1,"method":"run.list"}"#;
         served.line(refused, at(18)).unwrap();
-        assert!(served.is_late(at(19)), "no hello");
+        assert_eq!(served.until(), Some(at(19)), "it's still no hello");
 
         let (_phone, mut served) = welcomed(start);
-        assert!(!served.is_late(at(59)));
-        assert!(served.is_late(at(60)), "silence");
+        assert_eq!(served.until(), Some(at(60)), "for its next line");
         served.line(refused, at(59)).unwrap();
-        assert!(!served.is_late(at(118)));
-        assert!(served.is_late(at(119)));
+        assert_eq!(served.until(), Some(at(119)));
     }
 
     /// A phone that asks and reads no answer isn't kept in memory without

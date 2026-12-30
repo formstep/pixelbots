@@ -7,8 +7,9 @@
 //! [`Pairing::doors`] if they changed, drops the pairing's `Channel` once
 //! its door is gone, and calls [`Pairing::tick`] at [`Pairing::until`].
 //!
-//! One lock holds this, the paired phones and the Mac's keys, so that no
-//! phone is removed and no key made between a question and its answer.
+//! One lock holds this and the paired phones, so that no phone is removed
+//! between a question and its answer. The Mac's keys aren't under it: a
+//! pairing whose keys went meanwhile isn't started (`state`).
 
 use super::calls::{Call, Door, Hello, Session};
 use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
