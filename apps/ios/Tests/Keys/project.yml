@@ -1,0 +1,39 @@
+name: Keys
+options:
+  deploymentTarget:
+    iOS: "27.0"
+packages:
+  ForgePhone:
+    path: ../../Packages/ForgePhone
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # Signed for this Mac's simulators alone, with no team: without any
+    # signature an app has no Keychain there.
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Keys:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        # Not the app's: what it keeps is out of this one's reach.
+        PRODUCT_BUNDLE_IDENTIFIER: org.forge.keys
+        CODE_SIGN_ENTITLEMENTS: App/Keys.entitlements
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    scheme:
+      testTargets: [KeysTests]
+  KeysTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Keys
+      - package: ForgePhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.forge.keys.tests

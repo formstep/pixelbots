@@ -1310,9 +1310,10 @@ enough for the package's tests. Two of the flags are easy to lose:
 **`EnclaveSigner`** is the `PhoneSigner` of R§4.3 over a Secure Enclave key: `publicKey()` gives
 the key's SubjectPublicKeyInfo in DER (the 26 bytes of P-256's header before the 65 bytes
 `SecKeyCopyExternalRepresentation` gives), and `sign` is `SecKeyCreateSignature` with
-`.ecdsaSignatureMessageX962SHA256`. A phone without a Secure Enclave doesn't pair. A signer with
-keys in software exists only where `targetEnvironment(simulator)` holds, and in the packages'
-tests on a Mac.
+`.ecdsaSignatureMessageX962SHA256`. A phone without a Secure Enclave doesn't pair. The simulator has
+one too, so a signer with keys in software exists only in the packages' tests on a Mac.
+`Pairings` decides what's kept and deleted when ([§9.1](#91-keys), [§9.4](#94-when-its-deleted)), over
+a `Vault`: `EnclaveVault` on iOS, and one in memory in the tests on a Mac.
 
 **`RelayLink`** runs the loop of R§4.3 over one `URLSessionWebSocketTask`: each binary message
 goes to `received`, lines are taken with `nextLine` until there's none, and every `toSend` is sent
@@ -1435,11 +1436,19 @@ Everything is stored under the Mac's place id, so several can come later.
 |---|---|---|
 | The connection key (R§4.1) | the Secure Enclave | P-256, `kSecAttrTokenIDSecureEnclave`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no Face ID. Tag `forge.phone.<place>.connection` |
 | The answer key (R§4.1) | the Secure Enclave | the same, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature asks for Face ID or Touch ID, and the key is gone once a face or finger is added or removed. Tag `forge.phone.<place>.answer` |
-| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, this phone's number and name on the Mac, the day of pairing, whether there's an answer key | the Keychain, one item | a generic password, service `forge`, account `pairing/<place>`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
+| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one | the Keychain, one item | a generic password, service `forge`, account `pairing/<place>`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
 | Small settings: the shown factory, the lock switch, whether notifications were asked for | `UserDefaults` | nothing of your factory's content |
 
 No key can be exported, none is in a backup or in iCloud Keychain, and nothing in the Keychain is
 looser than "while unlocked, this device only".
+
+- **Which key is whose.** Pairing again with the same Mac makes keys with the same tags beside the old
+  ones, which stay until the new pairing succeeds. So the pairing names its keys by the label the
+  Keychain gives each (`kSecAttrApplicationLabel`), and a try that fails deletes its own two alone.
+- **An answer key that can't be made** stops the pairing, unless the reason is that no Face ID or
+  Touch ID is set up. Only then is the phone paired without one.
+- **A pairing the app can't read,** or a phone that's locked, isn't a phone without a pairing: the app
+  says so and deletes nothing.
 
 ### 9.2 Your factory's content
 
@@ -1477,9 +1486,9 @@ connection. It's kept as JSON files and picture files under
 |---|---|
 | **Forget this Mac** ([§5.13](#513-settings)) | everything of that Mac: both keys, the Keychain item, every kept file, the outbox. If it's connected, the app first sends `phone.push { token: null }` |
 | The relay closes with 4403 ([§5.16](#516-not-let-in)), which is all a phone sees when it was removed on the Mac (R§4.6) | the copy of your factory's content that can be loaded again. Not the keys, the Keychain item, the outbox or what you wrote: the same close can come from a relay that lies, or from a Mac restored from an older backup |
-| A new pairing succeeded | everything of the pairing before it |
-| A pairing that didn't come through ([§5.1](#51-first-run)) | the two keys just made |
-| The app is started for the first time after it was installed | any pairing found in the Keychain: iOS keeps Keychain items when an app is deleted, and a new install starts clean |
+| A new pairing succeeded | everything of the pairing before it, once the new one is written |
+| A pairing that didn't come through ([§5.1](#51-first-run)) | the two keys just made. If iOS ended the app meanwhile, they go at the next start that finds a pairing, or with the next try |
+| The app is started for the first time after it was installed | any pairing found in the Keychain, and every key: iOS keeps Keychain items when an app is deleted, and a new install starts clean. An empty file, `Application Support/Forge/installed`, in no backup, says that the app was started before. If not all can be deleted, or the app can't tell, it doesn't go on, and the next start tries again |
 | iOS deletes the app | its files, by iOS |
 
 The Mac lists the phone until you run `forge phone remove <number>` there (R§4.6); Forget says so.
@@ -1645,6 +1654,7 @@ unlocked, connected and loaded:
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live` |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
+| **The simulator** | the keys and the Keychain as iOS has them, in an app with an id of its own ([Tests/Keys](../apps/ios/Tests/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>` |
 | **A real iPhone only** | the Secure Enclave's keys; Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
 
 Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
