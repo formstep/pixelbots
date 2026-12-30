@@ -54,6 +54,7 @@ fn over_the_activity(by: Actor, tainted: bool, text: &str) -> Vec<String> {
         ..detail(card)
     };
     let text = detail_text(&detail, &[], None);
+    println!("{text}");
     let lines = text.lines().take_while(|line| *line != "activity");
     let mut lines: Vec<String> = lines.map(String::from).collect();
     assert_eq!(lines.pop().as_deref(), Some(""));
@@ -135,6 +136,7 @@ fn a_comment_with_line_breaks_stands_under_its_authors_name() {
     ];
     let detail = detail(card(84, CardColumn::Review, "Export"));
     let text = detail_text(&detail, &written, None);
+    println!("{text}");
     let comments = text.split("\ncomments\n").nth(1).expect("comments");
     let comments: Vec<&str> = comments.lines().collect();
     assert_eq!(
@@ -330,6 +332,7 @@ fn nor_does_what_a_terminal_has_no_room_for() {
     ];
     let detail = detail(card(84, CardColumn::Review, "Export"));
     let text = detail_text(&detail, &written, Some(40));
+    println!("{text}");
     let ab = |times| "ab".repeat(times);
     let (edged, yours) = (ab(17), ab(18));
     let said = format!(
