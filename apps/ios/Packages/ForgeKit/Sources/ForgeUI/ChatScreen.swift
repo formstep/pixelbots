@@ -192,7 +192,7 @@ struct ChatScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .background(Paint.canvas)
-        .modifier(OpensCards(talk: talk))
+        .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in

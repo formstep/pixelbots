@@ -135,21 +135,20 @@ extension FactoryStore {
 /// A card's number opens the card. An address was asked about by then. It's
 /// a view of its own because every link of the chat is made anew with it.
 struct OpensCards: ViewModifier {
-    let talk: Talk
     @Environment(Whereabouts.self) private var whereabouts
 
     func body(content: Content) -> some View {
         content.environment(
             \.openURL,
             OpenURLAction { url in
-                Self.open(url, from: talk, on: whereabouts) ? .handled : .systemAction
+                Self.open(url, on: whereabouts) ? .handled : .systemAction
             })
     }
 
-    /// Whether it's a card's number, which opens unless you're on that card.
-    static func open(_ url: URL, from talk: Talk, on whereabouts: Whereabouts) -> Bool {
+    /// Whether it's a card's number, which opens.
+    static func open(_ url: URL, on whereabouts: Whereabouts) -> Bool {
         guard let number = Ink.card(of: url) else { return false }
-        if talk != .card(number) { whereabouts.push(.card(number)) }
+        whereabouts.push(.card(number))
         return true
     }
 }

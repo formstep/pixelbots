@@ -45,7 +45,7 @@ struct MessageScreen: View {
                 .padding(.top, Space.s)
             }
         }
-        .modifier(OpensCards(talk: talk))
+        .modifier(OpensCards())
         .onChange(of: text, initial: true) { if let text { last = text } }
     }
 }
