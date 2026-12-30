@@ -8,8 +8,9 @@
     /// ID each time.
     final class EnclaveSigner: PhoneSigner {
         /// It's never changed, and iOS lets any thread sign with it; only its
-        /// type doesn't say so.
-        private nonisolated(unsafe) let key: SecKey
+        /// type doesn't say so. Not private, so that a test can ask it how it's
+        /// protected.
+        nonisolated(unsafe) let key: SecKey
         private let der: Data
 
         init(_ key: SecKey) throws {

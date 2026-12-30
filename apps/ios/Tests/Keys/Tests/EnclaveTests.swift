@@ -70,11 +70,11 @@ private let message = Data("a handshake".utf8)
         #expect(SecKeyCopyExternalRepresentation(key, nil) == nil)
     }
 
-    /// The key itself is asked, once it's found again: its item in the
-    /// Keychain has an access control of its own, which says nothing of it.
+    /// The key just made is asked, as iOS tells it only there: neither a key
+    /// that's found again nor its item in the Keychain says how it's protected.
     @Test func aConnectionKeyIsForThisPhoneAloneAndOnlyWhileUnlocked() throws {
-        let (_, key) = try look(at: try make(.connection).name)
-        let has = try #require(SecKeyCopyAttributes(key) as? [CFString: Any])
+        let made = try #require(try make(.connection).signer as? EnclaveSigner)
+        let has = try #require(SecKeyCopyAttributes(made.key) as? [CFString: Any])
         let access = try #require(has[kSecAttrAccessControl] as CFTypeRef?)
         let asked = try EnclaveVault.access(.connection)
         #expect(CFEqual(access, asked), "it has \(access), and was asked for \(asked)")
