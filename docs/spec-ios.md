@@ -854,8 +854,8 @@ answer, which is asked for every time whatever this switch says.
 Mockup: [not-let-in.html](design/ios/not-let-in.html).
 
 When the relay closes with 4403 (R§3.4, R§3.6), the app stops trying and shows one screen in
-place of the others: "**This phone isn't let in** · studio-mac no longer lets this phone in. It
-was removed there, or the Mac shut the door for some minutes after too many failed tries."
+place of the others: "**This phone isn't let in** · It was probably removed on studio-mac. If you
+didn't remove it, try again first."
 
 | Button | What it does |
 |---|---|
@@ -863,12 +863,12 @@ was removed there, or the Mac shut the door for some minutes after too many fail
 | **Pair again** | Welcome's scanning, for a new code from `forge phone pair`. When the new pairing succeeds, the old one is deleted |
 | **Forget this Mac** | [§9.4](#94-when-its-deleted), and Welcome |
 
-The phone can't tell which of the two it is, and a relay may lie about a door (R§3.6). So this
-screen covers everything, and of what's kept only the copy that can be loaded again is deleted
-when it first shows: the lists, the messages, the pictures. The keys, the outbox and what you
-wrote and didn't send stay, and are there again after a "Try again" that gets in. They go with
-**Forget this Mac**, or when a new pairing has succeeded
-([§9.4](#94-when-its-deleted)).
+The phone can't be sure that it was removed: a relay may lie about a door (R§3.6), and a Mac
+restored from an older backup may not know this phone. So this screen covers everything, and of
+what's kept only the copy that can be loaded again is deleted when it first shows: the lists, the
+messages, the pictures. The keys, the outbox and what you wrote and didn't send stay, and are
+there again after a "Try again" that gets in. They go with **Forget this Mac**, or when a new
+pairing has succeeded ([§9.4](#94-when-its-deleted)).
 
 ---
 
@@ -1475,7 +1475,7 @@ connection. It's kept as JSON files and picture files under
 | When | What goes |
 |---|---|
 | **Forget this Mac** ([§5.13](#513-settings)) | everything of that Mac: both keys, the Keychain item, every kept file, the outbox. If it's connected, the app first sends `phone.push { token: null }` |
-| The relay closes with 4403 ([§5.16](#516-not-let-in)), which is all a phone sees when it was removed on the Mac (R§4.6) | the copy of your factory's content that can be loaded again. Not the keys, the Keychain item, the outbox or what you wrote: the same close comes for a door shut for some minutes, and from a relay that lies |
+| The relay closes with 4403 ([§5.16](#516-not-let-in)), which is all a phone sees when it was removed on the Mac (R§4.6) | the copy of your factory's content that can be loaded again. Not the keys, the Keychain item, the outbox or what you wrote: the same close can come from a relay that lies, or from a Mac restored from an older backup |
 | A new pairing succeeded | everything of the pairing before it |
 | A pairing that didn't come through ([§5.1](#51-first-run)) | the two keys just made |
 | The app is started for the first time after it was installed | any pairing found in the Keychain: iOS keeps Keychain items when an app is deleted, and a new install starts clean |
@@ -1821,8 +1821,6 @@ forged checks and not only the app (R§6.2).
 4. **A removal the phone can believe.** forged would keep a removed phone's key for some days, only
    to tell it that it was removed. Today a removed phone's key is accepted nowhere from the moment
    it's removed, and that's worth more than the message ([§9.4](#94-when-its-deleted)).
-5. **A close code of its own for a door shut for some minutes** (R§5.7), so that
-   [§5.16](#516-not-let-in) needn't be one screen for two reasons.
 
 Nothing in the relay's spec was found to contradict itself or a screen. Two things a reader might
 trip on: R§4.5's example sends the name "iPhone 15", where the app sends the model's own name;
