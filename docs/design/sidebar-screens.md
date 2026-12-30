@@ -445,7 +445,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to developer in the factory's chat · @ another bot
 ─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   v details                                        ● Forge is on
+   ↑/↓ project or bot   ←/→ view   ⏎ cards   tab ask   ^o what waits                                    ● Forge is on
 ```
 164×44, right of the sidebar
 ```
@@ -856,8 +856,8 @@ There are three steps, and `⏎` goes in as `esc` goes out: the places, the page
   `memories`, `activity`, and `read` where a text doesn't fit. A page that's here with nothing to do in it isn't
   gone into, and `⏎` isn't named there: a board without cards, a text that shows whole, also where that says what
   couldn't be read. While a page loads, or its list can't be read, `⏎` is named and goes in.
-- **`^o what waits`** is there while something waits; on a bot's page `v details` has its place. `^c` stands right
-  after `⏎ send to …`, while there's something to stop.
+- **`^o what waits`** is there while something waits. On a bot's work `v details` has its place while nothing
+  does. `^c` stands right after `⏎ send to …`, while there's something to stop.
 - **What a key on a card came to** is left on the prompt's rule until the next key: `── #64 · ready ──` in `muted`,
   or `×` and why in `bad`. The words are cut, never the number. A hidden prompt shows for as long as it says this.
 

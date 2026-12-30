@@ -704,8 +704,8 @@ mod tests {
 
     #[test]
     fn only_markdown_files_join_source_lines_and_links_keep_their_places() {
-        use crate::tui::markup::Reply;
         use crate::tui::view::words::Words;
+        use forge_text::markup::Reply;
         let mut app = on_knowledge();
         let mut board = crate::tui::board::tests::board();
         board.project = "shop".into();

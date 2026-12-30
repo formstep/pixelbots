@@ -1,4 +1,4 @@
-// A port of the Mac's reader (crates/forge/src/tui/markup.rs), so that a
+// A port of the Mac's reader (crates/forge-text/src/markup.rs), so that a
 // message reads the same on both (docs/spec-ios.md §8.6). Its fixture,
 // crates/forge/tests/phone/markup.json, keeps the two the same: change
 // neither alone.

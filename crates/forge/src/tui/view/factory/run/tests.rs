@@ -113,7 +113,9 @@ fn a_newer_reply_is_whole() {
     run.expect("listed").said = Some(greets.clone());
     app.update(Msg::Runs(runs));
     let text = drawn(&app);
-    says(&text, &["Hi!", "has a test now."]);
+    says(&text, &["has a test now."]);
+    // Its line says both, so the detail says neither again.
+    assert_eq!(text.matches("Hi! The commit is").count(), 1, "{text}");
     assert_eq!(text.matches("The commit is").count(), 1, "{text}");
 }
 

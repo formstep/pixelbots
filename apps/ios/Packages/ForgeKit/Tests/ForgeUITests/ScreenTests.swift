@@ -72,7 +72,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
         #expect(
             drawn(seen.second(ofChat: "all"))?.hasPrefix(
-                "lead: It touches the till and the checkout") == true)
+                "lead: Yes. It touches the till and the checkout") == true)
     }
 
     @Test func aProjectReadsAsInTheMockup() async throws {
@@ -173,7 +173,7 @@ private func drawn(_ lead: Lead) -> String {
                 "rose | nightly-e2e | qa · tomorrow 02:00",
                 "Done lately",
                 "orchid | It reads well and its tests pass. | reviewer · 10:36",
-                "sky | It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after. | lead · 10:33",
+                "sky | Yes. It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after. | lead · 10:33",
                 "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
                 "lime | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])

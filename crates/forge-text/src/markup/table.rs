@@ -2,8 +2,9 @@
 //! without outer pipes. How wide the columns are is the view's.
 
 use super::inline::{Scope, Words};
-use super::{Align, Look, Piece, Quote, last_comment};
-use forge_text::code::{End, table, table_row};
+use super::{Look, Piece, Quote, last_comment};
+use crate::code::table::{self, Align};
+use crate::code::{End, table_row};
 use std::ops::Range;
 
 /// What a cell says. An empty one has no pieces.

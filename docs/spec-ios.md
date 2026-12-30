@@ -1298,7 +1298,7 @@ as one binary message. Lines are JSON-RPC; requests are matched to answers by `i
 ### 8.6 Markdown
 
 Messages, cards' texts, a project's instructions and a bot's description are read by the app's own line reader, a port of
-the Mac's (`crates/forge/src/tui/markup.rs` and `markup/`, ADR 28), and never by
+the Mac's (`crates/forge-text/src/markup.rs` and `markup/`, ADR 28), and never by
 `AttributedString(markdown:)` or another CommonMark reader: the same text must read the same on
 the phone and on the Mac. So lines never join, four spaces of indent stay text, `---` makes no
 heading, tags and `&amp;` show as written, and `__init__` is a name.
@@ -1310,7 +1310,8 @@ heading, tags and `&amp;` show as written, and `__init__` is a name.
 - **In a line or two** the marks go, but for `~~`: without it struck words would say the opposite.
   Tables, code blocks and where a link points are passed over. How a message begins, and what came of a
   run, is its first sentence, as on the Mac; of one that's all code, or a table, the first line of that.
-- Code is colored by a port of `markup/syntax.rs`, for the languages it knows.
+  A sentence goes on over a line's end, and one of a single word ("Yes.") stays with the one after it.
+- Code is colored by a port of `crates/forge/src/tui/syntax.rs`, for the languages it knows.
 - **A link** shows its address beside its text, as on the Mac, and an address that stands for itself is
   one too, 44 points high to tap on a line of its own. In a paragraph what's added to it never covers
   another line. A tap asks first, with the whole
@@ -1336,7 +1337,8 @@ client's. So that the phone says what the Mac says, each of these is a port of t
 | In `ForgeText` | The Mac's |
 |---|---|
 | `marked` | `forge_core::text` |
-| The Markdown reader, code colors, a text's words in a line and its first sentence | `crates/forge/src/tui/markup.rs`, `markup/` |
+| The Markdown reader, a text's words in a line and its first sentence | `crates/forge-text/src/markup.rs`, `markup/` |
+| Code colors | `crates/forge/src/tui/syntax.rs` |
 | A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
 | What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
@@ -1357,7 +1359,7 @@ Three sets, each written by Rust tests and read by Swift tests, so the two can't
 |---|---|---|---|
 | The wire | `crates/forge-proto/tests/phone/v1/` (R§5.3) | `forge-proto`'s tests | decodes every file into `ForgeWire`'s types and encodes every params file to the same JSON value; fails on a file it has no type for |
 | The package | `crates/forge-phone/tests/vectors.json` (R§11) | `forge-phone`'s tests | pairing codes, digits and answer bytes come out the same |
-| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `fold.json`, `asks.json`, `states.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
+| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `first-sentences.json`, `fold.json`, `asks.json`, `states.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
 
 The fixtures decide the wire's shape, not this file: where a field's name here differs from a
 fixture, the fixture is right. `ForgeWire`'s types are written by hand. They're lenient: an unknown field is skipped, and an

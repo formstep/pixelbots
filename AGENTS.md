@@ -32,7 +32,7 @@ is never auto-merged. So do the iPhone app's ask screens and
 ```text
 crates/
   forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
-  forge-text/     reading names, card numbers and code in messages (no dependencies or I/O)
+  forge-text/     reading names, card numbers, code and Markdown in messages (no dependencies or I/O)
   forge-core/     domain: ids, config files, command parser, permissions, run states
   forge-store/    SQLite: one writer thread, migrations, event log
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)

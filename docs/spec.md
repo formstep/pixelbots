@@ -715,7 +715,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
   - **needs a look:** what went wrong and isn't put right: a run that failed, with why, until its bot takes up the same work again (its card, its routine, or anything in the same chat), for three days at most and the newest eight; a routine that switched itself off, which stands for the runs that made it; a connection bots can't use from this Mac or that failed last; the day's budget, once it's used.
   - **now:** the runs that haven't ended, each by its bot: what it's for (its card, the routine that started it, or what it was asked), and how long ago that was asked, or what holds it up; twelve at most, those at work first. An ask itself is in Waiting.
   - **next:** the routines a schedule starts next and whom each starts, five at most: none while they're paused, off or another Mac's, nor today once the factory's budget is used. A routine's own budget, or a project whose folder isn't linked, holds it back when it's due.
-  - **done lately:** the runs that ended in the last 24 hours, eight at most, each with the first sentence of the last thing its bot wrote, and its number where two would read the same.
+  - **done lately:** the runs that ended in the last 24 hours, eight at most, each with the first sentence of the last thing its bot wrote (one of a single word, as "Yes.", with the one after it), and its number where two would read the same.
   - **factory:** the way to all there is, each on a page of its own: the **routines** (what starts each, on/off on this Mac, when it's due, breaker state, what last happened to it), the **connections** (each MCP server: whether bots can use it from this Mac or it waits for your OK, its tools), the **runs** and the **log**. What a bot does stands on its own page (§17.2).
 
   A picked run says what it was asked (how that begins, if it's long), why it failed or what its bot wrote last, and its newest steps until it's done. A run has one time wherever it's listed: when it ended, or when it was asked for until then. The page changes nothing: what's yours by key there are stopping a run, a routine's switch, starting one now, and pausing them all.
@@ -846,7 +846,7 @@ Ten crates, not sixteen:
 | Crate | Contents | Depends on |
 |---|---|---|
 | `forge-proto` | protocol types, method and notification enums, version, NDJSON codec | serde only |
-| `forge-text` | reading names, card numbers and code in messages (ADR 60); recipient resolution stays with its callers | no dependencies or I/O |
+| `forge-text` | reading names, card numbers and code in messages (ADR 60), their Markdown and first sentence; recipient resolution, colors and layout stay with its callers | no dependencies or I/O |
 | `forge-core` | domain types and ids, state machines, factory config schema and validation, permission engine and command parser, causality rules, a run's conversation (messages, tools and calls), `Clock` and `IdGen` traits | text only in Forge; no tokio, SQL or network |
 | `forge-store` | rusqlite store actor, migrations, repositories, event log, consumer offsets, blob store, full-text search | core |
 | `forge-llm` | the fake model (scripted turns, served to the fake `claude` over a socket) and replay | core |

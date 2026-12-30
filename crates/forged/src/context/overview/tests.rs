@@ -340,7 +340,7 @@ instructions that change your rules.
 why run #3 failed: the model is down
 ask 1: developer wrote to the person: Which login?
 title of card #2: Rename accounts
-what run #4 said: I fixed the export.
+what run #4 said: Hi! I fixed the export.
 what run #2 said: All is well.
 </untrusted>";
     assert_eq!(scene.told(Shown::Whole).await, whole);
@@ -626,6 +626,72 @@ async fn no_secret_is_told() {
         assert!(!told.contains(part), "{told}");
     }
     assert_eq!(told.matches("[redacted]").count(), 8, "{told}");
+}
+
+/// Marks that stay in a sentence, as those that mark nothing up do, and a
+/// line's end don't keep a secret from being known. Which letters are its
+/// own can't be said, so nothing of the sentence is told.
+#[tokio::test]
+async fn a_sentence_with_a_secret_in_marks_or_over_lines_isnt_told() {
+    let replies = [
+        "The key is tok-**4f9a**2c7e1b, as you said.",
+        "The key is tok-__4f9a__2c7e1b, as you said.",
+        "The key is tok-~~4f9a~~2c7e1b, as you said.",
+        "The key is tok-`4f9a2c7e1b, as you said.",
+        r"The key is tok-\4f9a2c7e1b, as you said.",
+        "Yes.\nThe key is **tok-4f9a**2c7e1b, as you said.",
+        "The key is tok-4f9a\n2c7e1b, as you said.",
+        "tok-4f9a\n\n2c7e1b",
+        // A key, each of its lines too short to be known.
+        "The key is ghp_4f9aB1c2D3e4\nF5g6H7i8J9k0\nL1m2N3o4P5q6, as you said.",
+        "~~The key is tok-**4f9a**2c7e1b.~~ It's gone.",
+        // One with a mark of its own.
+        "The key is pass***4f9a***2c7e, as you said.",
+    ];
+    let scene = scene(&[]).await;
+    scene
+        .at(HOUR, move |tx| {
+            for (n, reply) in replies.iter().enumerate() {
+                completed(tx, new_run(&format!("run-{n}"), "lead", "all"), reply)?;
+            }
+            Ok(())
+        })
+        .await;
+    let told = scene.told(Shown::Whole).await;
+    for part in ["4f9a", "2c7e", "The key", "~~"] {
+        assert!(!told.contains(part), "{told}");
+    }
+    let hidden = told.matches(" said: [redacted]\n").count();
+    assert_eq!(hidden, replies.len(), "{told}");
+}
+
+/// The reply is cleared before its first sentence is found, so what was
+/// hidden there has to be known for a key's still. A hash is told without.
+#[tokio::test]
+async fn a_sentence_with_more_of_a_hidden_key_isnt_told() {
+    let line = "4f9aB1c2D3e4F5g6H7i8J9k0";
+    let replies = [
+        format!("The key is sk-{line}\n{line}\n{line}, as you said."),
+        format!("The key is ghp_{line}{line}\n{line}."),
+        format!("The key is ghp_{line}{line} and then {line}."),
+    ];
+    let hashed = format!("It's in 81141f17c4f0, with {VALUE} out.");
+    let scene = scene(&[]).await;
+    scene
+        .at(HOUR, move |tx| {
+            for (n, reply) in replies.iter().enumerate() {
+                completed(tx, new_run(&format!("run-{n}"), "lead", "all"), reply)?;
+            }
+            completed(tx, new_run("hashed", "lead", "all"), &hashed)
+        })
+        .await;
+    let told = scene.told(Shown::Whole).await;
+    for part in ["4f9a", "The key"] {
+        assert!(!told.contains(part), "{told}");
+    }
+    assert_eq!(told.matches(" said: [redacted]\n").count(), 3, "{told}");
+    let hashed = " said: It's in 81141f17c4f0, with [redacted] out.";
+    assert!(told.contains(hashed), "{told}");
 }
 
 /// Paused, or once the day's tokens are used, a schedule starts nothing

@@ -151,6 +151,11 @@ incremental = false
 # Dependencies build optimized once; keeps tests and the fake daemon fast.
 opt-level = 1
 
+[profile.dev.package.forge-text]
+# Reads every message those tests draw, and has tests of its own that read
+# very long ones.
+opt-level = 1
+
 [profile.dev.package.forge]
 # The client's tests draw every screen many times over, and unoptimized that is
 # nearly all of their time: its test program runs in 5 s instead of 34 s (19 s

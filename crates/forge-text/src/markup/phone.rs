@@ -1,6 +1,6 @@
 //! What the iPhone app reads the same: its `Markup` in apps/ios is a port of
-//! this module, and its test reads the fixture written here
-//! (docs/spec-ios.md §8.6, §8.9).
+//! this module, and its test reads the fixture written here, beside the
+//! terminal's own (docs/spec-ios.md §8.6, §8.9).
 
 use super::{Block, Line, Look, Piece, Reply, Voice, read};
 use std::fmt::Write as _;
@@ -225,15 +225,28 @@ fn reviewed_block_boundaries_have_an_additive_phone_fixture() {
             "text": text,
             "whole": blocks(Reply::Whole),
             "writing": blocks(Reply::Writing),
-            "mentions": forge_text::mention_spans(text).into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
-            "cards": forge_text::card_spans(text).into_iter().map(|(_, number)| number).collect::<Vec<_>>(),
+            "mentions": crate::mention_spans(text).into_iter().map(|(_, name)| name).collect::<Vec<_>>(),
+            "cards": crate::card_spans(text).into_iter().map(|(_, number)| number).collect::<Vec<_>>(),
         })
     }).collect();
     let file = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/phone/markup-review.json"
+        "/../forge/tests/phone/markup-review.json"
     );
     forge_testkit::phone::fixture(file.as_ref(), &cases.into());
+}
+
+/// The examples the terminal and forged are tested with, for the app's test.
+#[test]
+fn the_iphone_app_finds_the_same_first_sentence() {
+    let cases = forge_testkit::overview::FIRST_SENTENCES
+        .iter()
+        .map(|(text, sentence)| serde_json::json!({ "text": text, "sentence": sentence }));
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../forge/tests/phone/first-sentences.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
 }
 
 #[test]
@@ -247,6 +260,9 @@ fn the_iphone_app_reads_a_message_the_same() {
             "text": text,
         })
     });
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/markup.json");
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../forge/tests/phone/markup.json"
+    );
     forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
 }

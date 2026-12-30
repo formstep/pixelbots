@@ -29,7 +29,6 @@ mod keys;
 mod knowledge;
 mod log;
 mod looking;
-mod markup;
 mod memory;
 mod mentions;
 mod messages;
@@ -57,6 +56,7 @@ mod shell;
 mod spots;
 #[cfg(test)]
 pub(crate) mod stands;
+mod syntax;
 mod team;
 mod theme;
 mod to_card;

@@ -13,6 +13,7 @@ use super::app::{App, Composer, Focus, Screen};
 use super::commands;
 use forge::text::{at_place, clean};
 use forge_proto::{BotInfo, LEAD_CHAT, RunStatus, RunSummary, Standing};
+use forge_text::markup::brief;
 
 /// What an item of the list is, which is how the list draws it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,7 +234,7 @@ impl App {
             .bots
             .iter()
             .filter(|b| inside(&b.id) && asked(b))
-            .map(|b| bot(b, super::markup::brief(&clean(&b.description))))
+            .map(|b| bot(b, brief(&clean(&b.description))))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
         let away = "not in this project; reads only this message";
@@ -409,7 +410,7 @@ pub fn a_bot(app: &App, before: &[&str]) -> Vec<Item> {
             from: 0,
             insert: format!("{} ", b.id),
             label: b.id.clone(),
-            about: super::markup::brief(&clean(&b.description)),
+            about: brief(&clean(&b.description)),
             kind: Kind::Bot,
         })
         .collect()

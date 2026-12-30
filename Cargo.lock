@@ -843,6 +843,10 @@ dependencies = [
 [[package]]
 name = "forge-text"
 version = "0.1.0"
+dependencies = [
+ "forge-testkit",
+ "serde_json",
+]
 
 [[package]]
 name = "forged"

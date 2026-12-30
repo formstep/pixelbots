@@ -161,15 +161,19 @@ fn bytes_marked(bytes: &[u8]) -> String {
     out
 }
 
+/// Whether `c` is drawn as a space: a braille pattern with no dots is as
+/// blank as one.
+pub(crate) fn is_blank(c: char) -> bool {
+    c.is_whitespace() || c == '\u{2800}'
+}
+
 /// `text` in a line of Forge's own: [`marked`], with one space for each run
 /// of blanks. A long one would set what follows at the start of a line,
 /// where it reads like Forge's.
 pub fn in_a_line(text: &str) -> String {
-    // A braille pattern with no dots is as blank as a space.
-    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
     let mut out = String::with_capacity(text.len());
     for c in marked(text, Lines::One).chars() {
-        if !blank(c) {
+        if !is_blank(c) {
             out.push(c);
         } else if !out.ends_with(' ') {
             out.push(' ');

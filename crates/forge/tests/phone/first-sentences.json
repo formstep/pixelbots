@@ -1,0 +1,198 @@
+[
+  {
+    "sentence": "I saw 13 threads and made one card.",
+    "text": "I saw 13 threads and made one card.\n\n- **#2:** a form."
+  },
+  {
+    "sentence": "Yes. It touches the export.",
+    "text": "Yes. It touches the export. No more."
+  },
+  {
+    "sentence": "Yes. It touches the export.",
+    "text": "Yes.\nIt touches the export."
+  },
+  {
+    "sentence": "Done. The export is in.",
+    "text": "Done.\n\nThe export is in."
+  },
+  {
+    "sentence": "Hi! Yes. It touches the export.",
+    "text": "Hi! Yes. It touches the export. No more."
+  },
+  {
+    "sentence": "Checked: It lists files.",
+    "text": "Checked:\n\n```\nls\n```\n\nIt lists files. All of them."
+  },
+  {
+    "sentence": "👍 It touches the export.",
+    "text": "👍\n\nIt touches the export."
+  },
+  {
+    "sentence": "~~Yes.~~ No, it can't.",
+    "text": "~~Yes.~~ No, it can't."
+  },
+  {
+    "sentence": "Yes. Done.",
+    "text": "Yes. Done."
+  },
+  {
+    "sentence": "Done.",
+    "text": "Done."
+  },
+  {
+    "sentence": "Semicolons, not commas.",
+    "text": "Semicolons,\nnot commas. Really."
+  },
+  {
+    "sentence": "The export is in, and it's tested.",
+    "text": "The export is in,\nand it's **tested.** Ship it."
+  },
+  {
+    "sentence": "It ran, e.g. twice.",
+    "text": "It ran, e.g.\ntwice. Then it didn't."
+  },
+  {
+    "sentence": "Fixed the race, as asked.",
+    "text": "- Fixed the race,\n  as asked. Tests pass.\n- Two"
+  },
+  {
+    "sentence": "Quoted words, and more.",
+    "text": "> Quoted words,\n> and more. The rest."
+  },
+  {
+    "sentence": "Quoted words",
+    "text": "> Quoted words\nand mine."
+  },
+  {
+    "sentence": "Two things are left",
+    "text": "Two things are left\n- One\n- Two"
+  },
+  {
+    "sentence": "Two things are left",
+    "text": "Two things are left\n## Next\nOne"
+  },
+  {
+    "sentence": "~~Ship today~~",
+    "text": "~~Ship today~~"
+  },
+  {
+    "sentence": "~~Ship today.~~",
+    "text": "~~Ship today.~~ Ship tomorrow."
+  },
+  {
+    "sentence": "~~Ship today. Not tomorrow.~~",
+    "text": "~~Ship today. Not tomorrow.~~ Wait for review."
+  },
+  {
+    "sentence": "~~Ship today. Not tomorrow.~~",
+    "text": "~~Ship **today.** Not tomorrow.~~ Wait for review."
+  },
+  {
+    "sentence": "~~Read the plan. Not the spec. Ship.~~",
+    "text": "~~Read [the plan.](/plan) Not `the spec`. Ship.~~ Wait for review."
+  },
+  {
+    "sentence": "~~Ship today~~",
+    "text": "**~~Ship today~~**"
+  },
+  {
+    "sentence": "~~Ship today~~",
+    "text": "- [x] ~~Ship today~~"
+  },
+  {
+    "sentence": "It's 2 ~~ 3 here.",
+    "text": "It's 2 ~~ 3 here. Or `~~`. Then ship."
+  },
+  {
+    "sentence": "All good. Nothing broke.",
+    "text": "**All good. Nothing broke.** It took a day."
+  },
+  {
+    "sentence": "See the plan. Then ship.",
+    "text": "**See [the plan.](/plan) Then ship.** It took a day."
+  },
+  {
+    "sentence": "It's in.",
+    "text": "It's in. **Two things** are left."
+  },
+  {
+    "sentence": "I ran cargo test. All in core.rs, twice.",
+    "text": "I ran `cargo test. All` in `core.rs`, twice. It exited with 0."
+  },
+  {
+    "sentence": "See the plan.",
+    "text": "See [the plan.](/plan) Then ship."
+  },
+  {
+    "sentence": "Read the plan. Not the spec.",
+    "text": "Read [the plan. Not the spec.](/plan) Then ship."
+  },
+  {
+    "sentence": "Fix [P1] first.",
+    "text": "[Fix [P1] first.](/x) Then ship."
+  },
+  {
+    "sentence": "Fixed the race",
+    "text": "- [x] Fixed [the race](http://x.y)\n- Two"
+  },
+  {
+    "sentence": "#61 is done.",
+    "text": "#61 is done. Next is #62."
+  },
+  {
+    "sentence": "Yes",
+    "text": "# Yes\n## It works"
+  },
+  {
+    "sentence": "Two findings, e.g. a race.",
+    "text": "## Review\n\nTwo findings, e.g. a race. Both small."
+  },
+  {
+    "sentence": "All tests pass",
+    "text": "# All tests pass\n"
+  },
+  {
+    "sentence": "All good. Nothing broke.",
+    "text": "# All good. Nothing broke."
+  },
+  {
+    "sentence": "Fixed it.",
+    "text": "- **Fixed it.** Tests pass.\n- Two"
+  },
+  {
+    "sentence": "One is big.",
+    "text": "1. One is big. Two isn't."
+  },
+  {
+    "sentence": "Quoted words.",
+    "text": "> Quoted words. And more."
+  },
+  {
+    "sentence": "It lists files",
+    "text": "```\nls -la\n```\nIt lists files"
+  },
+  {
+    "sentence": "The table says it.",
+    "text": "| a | b |\n|---|---|\n| 1 | 2 |\n\nThe table says it."
+  },
+  {
+    "sentence": "The table says it.",
+    "text": "Suite | Tests\n---|---\nunit | 214\n\nThe table says it."
+  },
+  {
+    "sentence": "I ran cargo test, twice.",
+    "text": "I ran `cargo test`, twice. It exited with 0."
+  },
+  {
+    "sentence": null,
+    "text": ""
+  },
+  {
+    "sentence": null,
+    "text": "---"
+  },
+  {
+    "sentence": null,
+    "text": "```\nls\n```"
+  }
+]
