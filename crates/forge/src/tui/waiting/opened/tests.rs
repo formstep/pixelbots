@@ -238,6 +238,7 @@ fn an_ask_that_changes_under_your_hand_brings_its_answers_back_first() {
             },
             at_ms: 1,
             again: false,
+            to_do: None,
         });
     });
     let less = but(tall_ask(3), |d| d.tainted = false);

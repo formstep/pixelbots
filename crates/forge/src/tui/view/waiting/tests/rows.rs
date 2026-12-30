@@ -46,6 +46,7 @@ fn missed(asked: ApprovalInfo, again: bool) -> ApprovalInfo {
             },
             at_ms: 1,
             again,
+            to_do: None,
         });
     })
 }

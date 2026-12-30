@@ -80,9 +80,22 @@ pub struct Trouble {
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
-    /// Your branch has moved, and Forge couldn't move it back.
+    /// Your branch has moved, and Forge couldn't move it back. That's work
+    /// that came in now ([`YourFiles::Behind`]); this is read of a factory
+    /// that wrote it before.
     #[serde(default)]
     pub moved: bool,
+}
+
+impl Trouble {
+    /// How [`Trouble::to_do`] ends where you're asked again.
+    pub const OR_AGAIN: &str = ", or try again with `y`.";
+
+    /// What mends it, to say something else after than that you can try
+    /// again: `Change it with …`.
+    pub fn mends(&self) -> Option<&str> {
+        self.to_do.as_deref()?.strip_suffix(Self::OR_AGAIN)
+    }
 }
 
 impl Cause {
@@ -193,6 +206,10 @@ pub enum News {
         at_ms: i64,
         /// It was the same the time before.
         again: bool,
+        /// How to bring it in after all, in Forge's words, if its card was
+        /// in Done as this was said: nothing asks you about that one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_do: Option<String>,
     },
     /// What a run left in the card's copy can't be committed, and why.
     NotCommitted {

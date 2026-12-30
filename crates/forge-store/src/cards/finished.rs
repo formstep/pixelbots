@@ -46,7 +46,7 @@ impl Work {
 /// Whether card `number` can be asked about: one in Done has nothing to be
 /// asked.
 fn is_open(conn: &Connection, number: i64) -> Result<bool> {
-    Ok(get(conn, number)?.is_some_and(|card| card.column != Column::Done))
+    Ok(get(conn, number)?.is_some_and(|card| !card.is_done()))
 }
 
 /// The work of card `number` ended by itself: a run of its own, or
@@ -88,9 +88,9 @@ pub(crate) fn not_due(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     Ok(())
 }
 
-/// You said that card `number` isn't done, or it's in Done: what's done from
-/// now on is what you're asked about next, the runs on it that haven't ended
-/// among it.
+/// You said that card `number` isn't done, or it's in Done with its work:
+/// what's done from now on is what you're asked about next, the runs on it
+/// that haven't ended among it.
 pub(crate) fn said_no(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     let open = unfinished_there(tx.conn(), number)?;
     let first_open = open.iter().map(|run| run.number).min();
@@ -104,16 +104,24 @@ pub(crate) fn said_no(tx: &mut Tx<'_>, number: i64) -> Result<()> {
 }
 
 /// `card` is moved to `to`: its ask goes, and so does a yes whose work isn't
-/// in yet. In Done nothing is due any more. Elsewhere it's still due, unless
-/// you moved it while it was yours to answer: no bot's move holds the ask
-/// back.
+/// in yet. In Done nothing is due any more, but what was done still counts
+/// if its work was coming in: a yes to what's done after it would bring that
+/// in too ([`card_arrivals::arrived`] ends it). Elsewhere it's still due,
+/// unless you moved it while it was yours to answer: no bot's move holds the
+/// ask back.
 pub(super) fn moved(tx: &mut Tx<'_>, card: &Card, to: &Spot, by: By<'_>) -> Result<()> {
     let number = card.number;
     let asked = approvals::open_done(tx.conn(), number)?.is_some();
     approvals::close_done(tx, number)?;
+    let coming = card_arrivals::coming_of(tx.conn(), number)?.is_some();
     let agreed = card_arrivals::take_back(tx, number)?.is_some();
     if to.acts_as() == Column::Done {
-        return said_no(tx, number);
+        // From one such column to another nothing is answered anew.
+        return if coming || card.is_done() {
+            not_due(tx, number)
+        } else {
+            said_no(tx, number)
+        };
     }
     if matches!(by, By::You) && (asked || agreed) {
         not_due(tx, number)?;
@@ -193,7 +201,10 @@ mod tests {
     use crate::cards::{self};
     use crate::runs::{NewRun, StartedBy};
     use crate::testing::{insert_run, store};
+    use card_arrivals::Step;
     use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
+    use forge_core::arrival::{Arrived, Cause, YourFiles};
+    use forge_core::board::columns::ColumnId;
     use forge_core::chat::Visibility;
 
     /// The cards that are due and quiet.
@@ -437,6 +448,67 @@ mod tests {
             Ok(())
         })
         .await;
+    }
+
+    /// You put the card in Done while its work comes in. That answers for
+    /// what was done only once it's in: until then a later yes brings it in
+    /// too, so the next ask is about it.
+    #[tokio::test]
+    async fn done_answers_for_work_on_its_way_in_only_once_its_in() {
+        let landing = Step::Landing {
+            from: "m".into(),
+            merge: "n".into(),
+            checks: Vec::new(),
+        };
+        for (step, comes_in) in [
+            (landing.clone(), false),
+            (landing, true),
+            // This yes is taken back by the move.
+            (Step::Merging { again: false }, false),
+        ] {
+            with(move |tx, card| {
+                run_on(tx, "own", card, true)?;
+                ends(tx, "own", RunStatus::Completed)?;
+                let turn = card_arrivals::agreed(tx, card, "/shop", "aaa", 1)?.turn;
+                let turn = turn.expect("a turn");
+                card_arrivals::at_step(tx, card, turn, &step)?.expect("its turn");
+                let moves = |tx: &mut Tx<'_>, to: Spot| {
+                    let version = get(tx.conn(), card)?.expect("it").version;
+                    cards::move_to(tx, card, version, to, By::You).map(drop)
+                };
+                moves(tx, Column::Done.into())?;
+                if comes_in {
+                    let arrived = Arrived {
+                        onto: "main".into(),
+                        merge: Some("n".into()),
+                        checks: Vec::new(),
+                        folder: "/shop".into(),
+                        files: YourFiles::Along,
+                    };
+                    card_arrivals::arrived(tx, card, arrived)?;
+                } else {
+                    card_arrivals::missed(tx, card, turn, Cause::Gone)?;
+                }
+                let closed = ColumnId::new("closed").expect("an id");
+                moves(tx, Spot::new(Column::Done, Some(closed)))?;
+                assert!(due(tx.conn())?.is_empty(), "{step:?}: it's in Done");
+                moves(tx, Column::Ready.into())?;
+                assert!(due(tx.conn())?.is_empty(), "{step:?}: nothing ended since");
+                run_on(tx, "next", card, true)?;
+                ends(tx, "next", RunStatus::Completed)?;
+                assert_eq!(to_ask(tx.conn())?, [card]);
+                let runs = work(tx.conn(), card)?.runs;
+                let ids: Vec<_> = runs.iter().map(|run| run.id.as_str()).collect();
+                let about: &[&str] = if comes_in {
+                    &["next"]
+                } else {
+                    &["own", "next"]
+                };
+                assert_eq!(ids, about, "{step:?}");
+                Ok(())
+            })
+            .await;
+        }
     }
 
     /// A review that was stopped had only said what it would do.

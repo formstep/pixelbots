@@ -446,6 +446,10 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
         (&**command, printed.trim(), not.again),
         ("./check.sh", "found bad", false)
     );
+    assert_eq!(
+        not.to_do, None,
+        "its bot works on, so there's nothing to do"
+    );
 
     let asked = shop.asks().await;
     assert_eq!(asked.run, Some(2), "its bot worked on by itself");

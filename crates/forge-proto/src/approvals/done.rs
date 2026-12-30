@@ -281,6 +281,7 @@ mod tests {
                 why: NotInWhy::Gone,
                 at_ms: 7,
                 again: false,
+                to_do: None,
             }),
         };
         let ask = Ask::Done(Box::new(ask));

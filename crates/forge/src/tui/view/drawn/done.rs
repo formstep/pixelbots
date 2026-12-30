@@ -393,6 +393,7 @@ fn not_in_yet(d: &mut DoneAsk) {
         }),
         at_ms: 1,
         again: false,
+        to_do: None,
     });
 }
 

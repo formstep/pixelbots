@@ -164,12 +164,13 @@ fn file(path: &str, added: u32, removed: u32) -> EditedFile {
     }
 }
 
-fn not_in(why: NotInWhy, again: bool) -> DidntComeIn {
+pub(super) fn not_in(why: NotInWhy, again: bool) -> DidntComeIn {
     DidntComeIn {
         onto: "main".into(),
         why,
         at_ms: at(14, 12),
         again,
+        to_do: None,
     }
 }
 
@@ -189,7 +190,7 @@ fn conflicts() -> NotInWhy {
     }
 }
 
-fn failed() -> NotInWhy {
+pub(super) fn failed() -> NotInWhy {
     let mut printed: Vec<String> = (1..=12).map(|n| format!("test {n} ... ok")).collect();
     printed.extend(
         [
@@ -241,7 +242,7 @@ fn not_committed(why: &str) -> App {
     copied(news(ended_twice(), CardNews::NotCommitted { why }))
 }
 
-fn news(mut app: App, news: CardNews) -> App {
+pub(super) fn news(mut app: App, news: CardNews) -> App {
     let mut said = message(20, "#80", "forge", "forge", "What came of it.");
     said.ts_ms = at(14, 12);
     said.news = Some(news);

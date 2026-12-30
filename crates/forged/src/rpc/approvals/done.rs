@@ -147,7 +147,7 @@ fn changed(stale: done::Stale, card: i64) -> Failure {
     };
     let again = match stale.anew {
         Some(id) => format!("as it is now: forge approval show {id}"),
-        None => "once nobody works on it".into(),
+        None => "once nobody works on the card".into(),
     };
     Failure::conflict(format!(
         "{what} has changed since, so nothing was done; you're asked again {again}"
@@ -436,9 +436,10 @@ mod tests {
             Ok(())
         };
         let (said, open, due) = yes_after(requests).await;
-        assert!(
-            said.ends_with("you're asked again once nobody works on it"),
-            "{said}"
+        assert_eq!(
+            said,
+            "card #1 has changed since, so nothing was done; you're asked again once nobody \
+             works on the card"
         );
         assert_eq!((open, due), (false, vec![1]));
     }

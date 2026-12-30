@@ -188,12 +188,16 @@ pub fn missed(tx: &mut Tx<'_>, card: i64, turn: i64, cause: Cause) -> Result<Opt
     Ok(Some(missed))
 }
 
-/// It's in, and its turn is over.
+/// It's in, and its turn is over. If you put its card in Done meanwhile,
+/// what was done on it is answered for now; else that's so as it's moved.
 pub fn arrived(tx: &mut Tx<'_>, card: i64, arrived: Arrived) -> Result<()> {
     tx.conn().execute(
         "UPDATE card_arrivals SET turn = NULL, step = ?2, missed = NULL WHERE card = ?1",
         params![card, text(&Step::In(arrived))?],
     )?;
+    if cards::get(tx.conn(), card)?.is_some_and(|card| card.is_done()) {
+        cards::finished::said_no(tx, card)?;
+    }
     written(tx, card).map(drop)
 }
 

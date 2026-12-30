@@ -367,7 +367,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
             }
             out.extend(diff(&t.diff, t.more, "read them in the file"));
         }
-        Ask::Done(d) => out.extend(done::finished(a, d)),
+        Ask::Done(d) => out.extend(done::finished(d)),
         Ask::Question(q) => out.extend(question::asked(q, a.said.as_ref())),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }

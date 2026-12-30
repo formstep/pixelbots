@@ -339,6 +339,11 @@ impl Card {
         Spot::new(self.column, self.column_id.clone())
     }
 
+    /// Whether it's in Done, or in another column that acts as Done.
+    pub fn is_done(&self) -> bool {
+        self.column == Column::Done
+    }
+
     fn readiness(&self) -> Readiness<'_> {
         Readiness {
             column: self.column,

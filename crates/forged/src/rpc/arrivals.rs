@@ -125,11 +125,13 @@ pub(super) fn news(news: News) -> CardNews {
             why,
             at_ms,
             again,
+            to_do,
         } => CardNews::DidntComeIn(DidntComeIn {
             onto,
             why: not_in(why),
             at_ms,
             again,
+            to_do,
         }),
         News::NotCommitted { why } => CardNews::NotCommitted { why },
     }
@@ -142,6 +144,7 @@ pub(super) fn missed(missed: &Missed, onto: &str) -> DidntComeIn {
         why: not_in(missed.cause.clone()),
         at_ms: missed.at_ms,
         again: missed.is_twice(),
+        to_do: None,
     }
 }
 
@@ -210,6 +213,7 @@ mod tests {
             why,
             at_ms: 7,
             again: true,
+            to_do: Some("z".into()),
         });
         let files = [
             YourFiles::Along,

@@ -3,20 +3,23 @@
 //! asked about, but you're told that its work isn't in.
 
 use crate::arriving::{Shop, coming, done_ask};
-use crate::card_work::texts;
+use crate::card_work::{ready, texts};
 use crate::copies::program;
 use crate::done_asks::asked;
 use crate::harness::{
-    approvals, call, command, event, eventually, file_permissions, next_ask, post, qa_bot, resolve,
-    writes,
+    approvals, call, command, event, eventually, file_permissions, git, next_ask, post, qa_bot,
+    resolve, writes,
 };
 use crate::move_cards::{card, yours};
 use crate::routines::{MANY_LOOKS, noticed};
+use forge_core::board::Column;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy, RunStatus, method,
+    CardColumn, CardInfo, CardNews, ComingNow, DoneChanged, GrantScope, NotInWhy, RunStatus,
+    YourFiles, method,
 };
 use forge_store::card_arrivals::{self, Step};
+use forge_store::cards;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -139,9 +142,122 @@ async fn a_yes_taken_back_while_a_bot_works_there_asks_after_that() {
     assert_eq!(done_ask(&again).card, 1);
 }
 
-/// You put the card in Done as its branch is about to come in, which can't
-/// be taken back any more, and then it doesn't: the card says why and you're
-/// told once, and nothing asks whether a card in Done is done.
+/// You say yes to card #1, and put it in Done as its branch is about to come
+/// in, which can't be taken back any more.
+async fn put_in_done_as_it_lands(shop: &mut Shop) {
+    let first = shop.finished().await;
+    shop.yes(&first).await;
+    let checks = ComingNow::Checking("./check.sh".into());
+    eventually("it's checked", async || {
+        (coming(&shop.client, 1).await == Some(checks.clone())).then_some(())
+    })
+    .await;
+    // The branch moves in a moment too short to move the card in.
+    let lands = |tx: &mut forge_store::Tx<'_>| {
+        let arrival = card_arrivals::coming_of(tx.conn(), 1)?.expect("it comes in");
+        let landing = Step::Landing {
+            from: "a".into(),
+            merge: "b".into(),
+            checks: Vec::new(),
+        };
+        let turn = arrival.turn.expect("its turn");
+        card_arrivals::at_step(tx, 1, turn, &landing).map(drop)
+    };
+    shop.d.store().write(0, lands).await.expect("written");
+    let version = card(&shop.client, 1).await.version;
+    let to = json!({ "number": 1, "version": version, "column": "done" });
+    let _: CardInfo = call(&shop.client, method::CARD_MOVE, to).await;
+}
+
+/// The next notification that isn't of an ask.
+async fn told_besides_asks(shop: &mut Shop) -> forged::Notice {
+    loop {
+        let notice = noticed(&mut shop.d).await;
+        if !notice.body.contains("done?") {
+            return notice;
+        }
+    }
+}
+
+/// Its work didn't come in, so you move the card from Done to Ready, as its
+/// line says. The yes you're asked for after that brings in what the first
+/// run did too, so the ask has its files and its warning.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_moved_from_done_to_ready_asks_about_the_work_that_didnt_come_in_too() {
+    let more = [writes("src/more.rs", "more\n"), FakeTurn::text("More.")];
+    let mut shop = Shop::new(exports().into_iter().chain(more)).await;
+    let gate = gated(&shop, "test -e src/more.rs").await;
+    put_in_done_as_it_lands(&mut shop).await;
+    let mark = |tx: &mut forge_store::Tx<'_>| {
+        let mark = "UPDATE runs SET tainted = 1 WHERE number = 1";
+        Ok(tx.conn().execute(mark, []).map(drop)?)
+    };
+    shop.d.store().write(0, mark).await.expect("marked");
+    std::fs::write(&gate, "").expect("open");
+    let not = shop.not_in(1, 0).await;
+    let to_do = "To bring it in, move the card to Ready: its bot goes on, and you're asked again.";
+    assert_eq!(not.to_do.as_deref(), Some(to_do));
+
+    let done = card(&shop.client, 1).await;
+    ready(&shop.client, &done).await;
+    let again = shop.asks().await;
+    let ask = done_ask(&again);
+    assert_eq!((ask.card, again.run), (1, Some(2)));
+    assert!(ask.tainted, "the first run was");
+    let edited: Vec<_> = ask.edited.iter().map(|file| &*file.path).collect();
+    assert_eq!(edited, ["src/lib.rs", "src/more.rs"]);
+    shop.yes(&again).await;
+    let came = shop.news(1, 1).await;
+    assert!(matches!(came, CardNews::CameIn(_)), "{came:?}");
+    assert!(shop.has("src/more.rs"));
+    let text = std::fs::read_to_string(shop.at().join("src/lib.rs"));
+    assert_eq!(text.expect("the first run's"), "fn card() {}\n");
+}
+
+/// Your branch has the work of a card in Done, and a file you changed kept
+/// yours from coming along: that's work that's in, and you're told of your
+/// files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_in_done_whose_work_is_in_without_your_files_says_that() {
+    let mut shop = Shop::new(exports()).await;
+    shop.finished().await;
+    forge_testkit::write(shop.at(), "src/lib.rs", "fn yours() {}\n");
+    let from = shop.main();
+    let tip = git(shop.at(), &["rev-parse", "forge/card-1"]);
+    let tree = format!("{tip}^{{tree}}");
+    let commit = ["commit-tree", &tree, "-p", &from, "-p", &tip, "-m", "in"];
+    let merge = git(shop.at(), &commit);
+    git(shop.at(), &["update-ref", "refs/heads/main", &merge]);
+    // As a forged that stopped right after that leaves it.
+    let folder = shop.at().canonicalize().expect("a path");
+    let repository = folder.display().to_string();
+    let landing = Step::Landing {
+        from,
+        merge: merge.clone(),
+        checks: Vec::new(),
+    };
+    let lands = move |tx: &mut forge_store::Tx<'_>| {
+        let turn = card_arrivals::agreed(tx, 1, &repository, &tip, 1)?.turn;
+        card_arrivals::at_step(tx, 1, turn.expect("a turn"), &landing)?;
+        let version = cards::get(tx.conn(), 1)?.expect("it").version;
+        cards::move_to(tx, 1, version, Column::Done, cards::By::You).map(drop)
+    };
+    shop.d.store().write(0, lands).await.expect("written");
+
+    let came = shop.in_now(1).await;
+    assert_eq!(came.merge, Some(merge));
+    assert!(matches!(came.files, YourFiles::Behind(_)), "{came:?}");
+    let told = told_besides_asks(&mut shop).await;
+    assert_eq!(told.title, "Your files don't have #1 yet");
+    let body = "Its work is in main, but your files couldn't be updated. Open Forge to see why.";
+    assert_eq!(told.body, body);
+    let text = std::fs::read_to_string(shop.at().join("src/lib.rs"));
+    assert_eq!(text.expect("yours"), "fn yours() {}\n");
+}
+
+/// You put the card in Done as its branch is about to come in, and then it
+/// doesn't: the card says why and you're told once, and nothing asks whether
+/// a card in Done is done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_put_in_done_whose_work_doesnt_come_in_says_so_and_asks_nothing() {
     let commits = "git checkout -qf forge/card-1 && echo x > later.txt && git add -A && \
@@ -161,44 +277,22 @@ async fn a_card_put_in_done_whose_work_doesnt_come_in_says_so_and_asks_nothing()
     ] {
         let mut shop = Shop::new(exports()).await;
         let gate = gated(&shop, after).await;
-        let first = shop.finished().await;
         let main = shop.main();
-        shop.yes(&first).await;
-        let checks = ComingNow::Checking("./check.sh".into());
-        eventually("it's checked", async || {
-            (coming(&shop.client, 1).await == Some(checks.clone())).then_some(())
-        })
-        .await;
-        // The branch moves in a moment too short to move the card in.
-        let lands = |tx: &mut forge_store::Tx<'_>| {
-            let arrival = card_arrivals::coming_of(tx.conn(), 1)?.expect("it comes in");
-            let landing = Step::Landing {
-                from: "a".into(),
-                merge: "b".into(),
-                checks: Vec::new(),
-            };
-            let turn = arrival.turn.expect("its turn");
-            card_arrivals::at_step(tx, 1, turn, &landing).map(drop)
-        };
-        shop.d.store().write(0, lands).await.expect("written");
-        let version = card(&shop.client, 1).await.version;
-        let to = json!({ "number": 1, "version": version, "column": "done" });
-        let _: CardInfo = call(&shop.client, method::CARD_MOVE, to).await;
+        put_in_done_as_it_lands(&mut shop).await;
         if yours_too {
             forge_testkit::write(shop.at(), "src/lib.rs", "fn yours() {}\n");
         }
         std::fs::write(&gate, "").expect("open");
 
-        shop.not_in(1, 0).await;
+        let not = shop.not_in(1, 0).await;
+        assert_eq!(
+            not.to_do.expect("what to do").contains("stash it, then"),
+            yours_too
+        );
         let said = texts(&shop.client, "#1").await.pop().expect("its news");
         let whole = format!("its work didn't come in: {says}. Nothing of yours has changed.");
         assert_eq!(said, whole);
-        let told = loop {
-            let notice = noticed(&mut shop.d).await;
-            if !notice.body.contains("done?") {
-                break notice;
-            }
-        };
+        let told = told_besides_asks(&mut shop).await;
         assert_eq!(told.title, "#1 didn't come in", "{says}");
         let body = "It's in Done without its work. Open Forge to see why.";
         assert_eq!(told.body, body);

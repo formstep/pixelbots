@@ -9,29 +9,24 @@ use forge::asks::{
 };
 use forge::text::one_line;
 use forge::when::clock;
-use forge_proto::{ApprovalInfo, DidntComeIn, DoneAsk, DoneBranch};
+use forge_proto::{DidntComeIn, DoneAsk, DoneBranch};
 
 /// Any bot that worked on it since you last answered, not only the one whose
 /// words stand there.
 const OUTSIDE: &str = "  trust:   a bot on this card had read content from outside";
 
-/// What ask `a` says of the card: what was said last on it, by its bot or by
-/// another that it names, every file its work changed, what's to know before
-/// that comes in, the cards a yes frees that don't start, and how to say it
-/// isn't done.
-pub(super) fn finished(a: &ApprovalInfo, d: &DoneAsk) -> Vec<String> {
+/// What the ask says of the card: what was said last on it and by whom,
+/// every file its work changed, what's to know before that comes in, the
+/// cards a yes frees that don't start, and how to say it isn't done.
+pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     let mut out = vec![format!("  card:    #{} {}", d.card, one_line(&d.title))];
     out.extend(d.missed.as_ref().map_or_else(Vec::new, missed));
     out.extend(changed_words(d).map(|changed| format!("  changed: {changed}")));
     out.extend(since_words(d, clock).map(|since| format!("  since:   {since}")));
     if let Some(said) = &d.said {
-        // The first line says whose ask it is.
-        let by = if said.bot == a.requested_by {
-            String::new()
-        } else {
-            format!("{}: ", one_line(&said.bot))
-        };
-        out.push(format!("  says:    {by}{}", set_in(&said.text)));
+        // Also the card's own, or its message could begin with another's name.
+        let by = one_line(&said.bot);
+        out.push(format!("  says:    {by}: {}", set_in(&said.text)));
     }
     out.extend(d.tainted.then(|| OUTSIDE.into()));
     match &d.branch {
@@ -115,8 +110,8 @@ mod tests {
     use super::super::show;
     use super::*;
     use forge_proto::{
-        ApprovalStatus, Ask, BranchFile, ComesIn, DoneChanged, EditedFile, FilesChanged, LastSaid,
-        LineCount, NotInWhy, StartAsk, StaysAsk, YourFiles,
+        ApprovalInfo, ApprovalStatus, Ask, BranchFile, ComesIn, DoneChanged, EditedFile,
+        FilesChanged, LastSaid, LineCount, NotInWhy, StartAsk, StaysAsk, YourFiles,
     };
 
     /// Ask 31, whether #80 is done, whose work didn't come in twice in a row,
@@ -191,6 +186,7 @@ mod tests {
                 },
                 at_ms: 0,
                 again: true,
+                to_do: None,
             }),
         };
         ApprovalInfo {
@@ -238,7 +234,7 @@ mod tests {
                     "  since:   1 file has changed since your yes at {}.",
                     clock(0)
                 ),
-                "  says:    It works.\n             frees:   nothing",
+                "  says:    developer: It works.\n             frees:   nothing",
                 "  trust:   a bot on this card had read content from outside",
                 "  new:     src/csv.rs  +84 -3",
                 "  changed: src/csv.rs  +84 -3 · main changed it too",

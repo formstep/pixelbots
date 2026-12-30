@@ -221,23 +221,14 @@ impl Coming<'_> {
             checks: checks.clone(),
         };
         self.at(landing).await?;
-        match self.bring_in(on_it.as_deref(), &from, &merge).await {
-            Ok(()) => Ok(Some(self.arrived(Some(merge), checks).await)),
-            Err(NotIn::Moved) => Ok(None),
-            Err(NotIn::Gone) => Err(Halt::Because(Cause::Gone)),
-            Err(NotIn::InTheWay(files)) => Err(Halt::Because(Cause::InTheWay { files })),
-            Err(NotIn::Refused(why)) => Err(refused("move the branch and your files")(why)),
-            Err(NotIn::Stays(why)) => Err(Halt::Because(Cause::Other(Trouble {
-                said: format!(
-                    "`{}` has moved to {}, and Git refused to change your files or to move it back",
-                    self.onto,
-                    merge.get(..7).unwrap_or(&merge)
-                ),
-                to_do: Some("`git status` there shows how they differ.".into()),
-                printed: Some(why),
-                moved: true,
-            }))),
-        }
+        let brought = self.bring_in(on_it.as_deref(), &from, &merge).await;
+        let why = match came_of(brought)? {
+            Brought::MovedOn => return Ok(None),
+            Brought::Along => None,
+            Brought::Behind(why) => Some(why),
+        };
+        let arrived = self.arrived(Some(merge), checks).await;
+        Ok(Some(behind(arrived, on_it.as_deref().zip(why))))
     }
 
     async fn bring_in(&self, on_it: Option<&Path>, from: &str, to: &str) -> Result<(), NotIn> {
@@ -258,26 +249,22 @@ impl Coming<'_> {
         let dir = self.folder.path.as_path();
         let branch = copying::branch(dir, &self.env, &self.onto).await;
         let branch = branch.map_err(refused("read the branch"))?;
-        let mut behind = None;
+        let mut left = None;
         // Once you went on from it, your files are as you have them.
         if let Some(branch) = branch.filter(|branch| branch.tip == merge)
             && let Some(on_it) = self.checkout(branch.checked_out)?
             && let Err(e) = self.bring_in(Some(&on_it), from, &merge).await
         {
-            behind = Some(match e {
+            let why = match e {
                 NotIn::Refused(why) | NotIn::Stays(why) => why,
                 NotIn::InTheWay(files) => files.join(", "),
                 NotIn::Moved | NotIn::Gone => "the branch moved on".into(),
-            });
+            };
+            left = Some((on_it, why));
         }
         let arrived = self.arrived(Some(merge), checks).await;
-        Ok(match (behind, &arrived.files) {
-            (Some(why), YourFiles::Along) => Arrived {
-                files: YourFiles::Behind(why),
-                ..arrived
-            },
-            _ => arrived,
-        })
+        let left = left.as_ref().map(|(on_it, why)| (&**on_it, why.clone()));
+        Ok(behind(arrived, left))
     }
 
     async fn arrived(&self, merge: Option<String>, checks: Vec<String>) -> Arrived {
@@ -481,6 +468,47 @@ impl Coming<'_> {
     }
 }
 
+/// What came of moving the branch to the merge.
+#[derive(Debug)]
+enum Brought {
+    /// It moved, and your files with it if they're on it.
+    Along,
+    /// It moved and couldn't be moved back, and why your files stayed.
+    Behind(String),
+    /// It was elsewhere by then, so the work is merged with it anew.
+    MovedOn,
+}
+
+/// The work is in once the branch has it, whatever became of your files.
+fn came_of(brought: Result<(), NotIn>) -> Result<Brought, Halt> {
+    match brought {
+        Ok(()) => Ok(Brought::Along),
+        Err(NotIn::Stays(why)) => Ok(Brought::Behind(why)),
+        Err(NotIn::Moved) => Ok(Brought::MovedOn),
+        Err(NotIn::Gone) => Err(Halt::Because(Cause::Gone)),
+        Err(NotIn::InTheWay(files)) => Err(Halt::Because(Cause::InTheWay { files })),
+        Err(NotIn::Refused(why)) => Err(refused("move the branch and your files")(why)),
+    }
+}
+
+/// `arrived`, with the files of the checkout that's on the branch `left`
+/// behind, and why, if they are. That's the one it names then, also where
+/// your folder is on another branch.
+fn behind(arrived: Arrived, left: Option<(&Path, String)>) -> Arrived {
+    let Some((on_it, why)) = left else {
+        return arrived;
+    };
+    let folder = match arrived.files {
+        YourFiles::Along => arrived.folder,
+        _ => on_it.display().to_string(),
+    };
+    Arrived {
+        folder,
+        files: YourFiles::Behind(why),
+        ..arrived
+    }
+}
+
 /// `file` as its bot is told of it, if there's nothing marked in it.
 fn unmarked(file: Unsolved) -> Option<Unmarked> {
     match file.why {
@@ -496,4 +524,43 @@ fn unmarked(file: Unsolved) -> Option<Unmarked> {
 /// nothing on its way there.
 fn is_agreed(copy: &Copy, arrival: &Arrival) -> bool {
     copy.tip == arrival.tip && copy.unlanded.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The branch has the work then, so asking you whether it's done would
+    /// ask for what's so already.
+    #[test]
+    fn a_branch_that_moved_without_your_files_has_the_work() {
+        let stays = came_of(Err(NotIn::Stays("error: no".into())));
+        assert!(matches!(stays, Ok(Brought::Behind(why)) if why == "error: no"));
+        let refused = came_of(Err(NotIn::Refused("error: no".into())));
+        assert!(matches!(
+            refused,
+            Err(Halt::Because(Cause::Other(Trouble { moved: false, .. })))
+        ));
+    }
+
+    #[test]
+    fn files_left_behind_are_said_of_the_checkout_thats_on_the_branch() {
+        let arrived = |files| Arrived {
+            onto: "main".into(),
+            merge: Some("aaa".into()),
+            checks: Vec::new(),
+            folder: "/shop".into(),
+            files,
+        };
+        let elsewhere = || YourFiles::OnBranch("fix".into());
+        for (files, folder) in [(YourFiles::Along, "/shop"), (elsewhere(), "/other")] {
+            let left = behind(arrived(files), Some((Path::new("/other"), "no".into())));
+            let expected = Arrived {
+                folder: folder.into(),
+                ..arrived(YourFiles::Behind("no".into()))
+            };
+            assert_eq!(left, expected);
+        }
+        assert_eq!(behind(arrived(elsewhere()), None), arrived(elsewhere()));
+    }
 }

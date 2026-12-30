@@ -9,7 +9,7 @@ use super::{Starter, Why, Work};
 use crate::host::post_news;
 use forge_core::approval::DoneChanged;
 use forge_core::arrival::{Arrived, Cause, Missed, News, Next, Trouble};
-use forge_core::board::{Column, Who};
+use forge_core::board::Who;
 use forge_core::chat::Place;
 use forge_core::text::in_a_line;
 use forge_store::approvals;
@@ -67,9 +67,11 @@ impl Starter {
         };
         // What only you can mend stands where you're asked again, if you are.
         let is_the_bots = matches!(cause, Cause::Conflicts { .. } | Cause::Check { .. });
-        if is_the_bots || is_done(tx, arrival.card)? {
+        let in_done = is_done(tx, arrival.card)?;
+        if is_the_bots || in_done {
             let news = News::DidntComeIn {
                 onto: onto.into(),
+                to_do: in_done.then(|| after_all(onto, &cause)),
                 why: cause,
                 at_ms: missed.at_ms,
                 again: missed.is_twice(),
@@ -131,7 +133,7 @@ impl Starter {
         let Some(card) = cards::get(tx.conn(), number)? else {
             return Ok(());
         };
-        if card.column == Column::Done || !finished::is_quiet(tx.conn(), &card)? {
+        if card.is_done() || !finished::is_quiet(tx.conn(), &card)? {
             return Ok(());
         }
         let (mut anew, last) = self.whether_done(tx.conn(), &card)?;
@@ -154,7 +156,22 @@ impl Starter {
 /// Whether card `number` is in Done already.
 fn is_done(tx: &Tx<'_>, number: i64) -> Result<bool, StoreError> {
     let card = cards::get(tx.conn(), number)?;
-    Ok(card.is_some_and(|card| card.column == Column::Done))
+    Ok(card.is_some_and(|card| card.is_done()))
+}
+
+/// How you bring in the work of a card in Done that `why` kept out of
+/// `onto`: nothing asks you about it, so there's no `y` to say.
+fn after_all(onto: &str, why: &Cause) -> String {
+    let first = match why {
+        Cause::InTheWay { files } if files.len() == 1 => Some("Commit or stash it, then".into()),
+        Cause::InTheWay { .. } => Some("Commit or stash them, then".into()),
+        Cause::Gone => Some(format!("Once {onto} is back,")),
+        Cause::Unlinked => Some("Link it again, then".into()),
+        Cause::Other(trouble) => trouble.mends().map(|mends| format!("{mends}, then")),
+        Cause::Conflicts { .. } | Cause::Check { .. } => None,
+    };
+    let first = first.unwrap_or_else(|| "To bring it in,".into());
+    format!("{first} move the card to Ready: its bot goes on, and you're asked again.")
 }
 
 /// Whether the turn of `arrival` isn't over.
@@ -237,10 +254,50 @@ mod tests {
                 }),
                 at_ms: 1,
                 again: false,
+                to_do: None,
             })
         };
         let why = "its work didn't come in: Git refused to merge it.";
         assert_eq!(says(true), why);
         assert_eq!(says(false), format!("{why} Nothing of yours has changed."));
+    }
+
+    #[test]
+    fn a_card_in_done_says_how_its_work_comes_in_after_all_and_never_with_y() {
+        let files = |n: usize| Cause::InTheWay {
+            files: vec!["a.rs".into(); n],
+        };
+        let trouble = |to_do: Option<&str>| {
+            Cause::Other(Trouble {
+                said: "x".into(),
+                to_do: to_do.map(String::from),
+                ..Trouble::default()
+            })
+        };
+        let change = "Change it with `forge folder change shop --check \"…\"`, or try again \
+                      with `y`.";
+        for (why, first) in [
+            (files(1), "Commit or stash it, then"),
+            (files(2), "Commit or stash them, then"),
+            (Cause::Gone, "Once main is back,"),
+            (Cause::Unlinked, "Link it again, then"),
+            (
+                trouble(Some(change)),
+                "Change it with `forge folder change shop --check \"…\"`, then",
+            ),
+            (trouble(None), "To bring it in,"),
+            (
+                Cause::Conflicts {
+                    files: vec!["a.rs".into()],
+                    with: "aaa".into(),
+                    unmarked: Vec::new(),
+                },
+                "To bring it in,",
+            ),
+        ] {
+            let says =
+                format!("{first} move the card to Ready: its bot goes on, and you're asked again.");
+            assert_eq!(after_all("main", &why), says);
+        }
     }
 }
