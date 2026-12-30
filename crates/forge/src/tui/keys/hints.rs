@@ -416,7 +416,8 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
 }
 
 /// In the Knowledge screen's list: `⏎` opens the selected document in your
-/// text editor; `space` pins it or takes its pin off; `t` groups by folder or by what the documents are.
+/// text editor; `space` pins it or takes its pin off; `t` groups by folder or
+/// by what the documents are.
 fn knowledge(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let current = app.knowledge.current();

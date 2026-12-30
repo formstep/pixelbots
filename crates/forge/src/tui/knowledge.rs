@@ -196,7 +196,6 @@ impl App {
 
     /// A key in the Knowledge screen's list.
     pub(super) fn knowledge_key(&mut self, key: KeyEvent) -> Vec<Effect> {
-        self.unsay_opened();
         match key.code {
             KeyCode::Enter => return self.open_document(),
             KeyCode::Up | KeyCode::Char('k') => return self.step_document(-1),
@@ -250,7 +249,6 @@ impl App {
         if self.knowledge.selected != Some(id) {
             self.knowledge.selected = Some(id);
             self.knowledge.scroll = 0;
-            self.unsay_opened();
         }
         self.show_current()
     }

@@ -15,6 +15,7 @@ use super::text::{tail_cut, whole_parts};
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
 use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
+use crate::tui::opening::Copied;
 use crate::tui::page_prompt::{About, Said, Written};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
@@ -171,7 +172,7 @@ fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'stati
 /// What came of the last message sent from here.
 fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> {
     let (channel, posted) = match said {
-        Said::Refused(why) | Said::NotOpened(why) => {
+        Said::Refused(why) => {
             let (why, style) = failure(why, t);
             return Line::styled(tail_cut(&why, width), style);
         }
@@ -191,9 +192,16 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let says = "that file was removed · its versions stay 30 days";
             return Line::styled(whole_parts(says, width), t.muted);
         }
-        Said::CopyOpened => {
-            let says = "opened a copy to read · a bot changes the file";
+        Said::Opened(_, Ok(why)) => {
+            let says = match why {
+                Copied::ProjectFile => "opened a copy to read · a bot changes the file",
+                Copied::NotMarkdown => "opened a copy to read · the file isn't plain Markdown",
+            };
             return Line::styled(whole_parts(says, width), t.muted);
+        }
+        Said::Opened(_, Err(why)) => {
+            let (says, style) = failure(&format!("not opened: {why}"), t);
+            return Line::styled(tail_cut(&says, width), style);
         }
         Said::SecretsLoad => return Line::styled("loading the secrets…", t.muted),
         Said::NoSecrets => {

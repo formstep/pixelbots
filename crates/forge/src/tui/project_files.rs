@@ -345,7 +345,6 @@ impl App {
         let another = known.lit.replace(number) != Some(number);
         if another {
             self.project_files.from = 0;
-            self.unsay_opened();
         }
         let was_adrift = std::mem::take(&mut self.project_files.adrift);
         if another || was_adrift {

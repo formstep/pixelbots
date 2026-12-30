@@ -10,6 +10,7 @@ use super::project::said;
 use super::{assert_holds, buffer, rows};
 use crate::tui::app::{App, Effect, Msg};
 use crate::tui::keys::tests::{press, type_text};
+use crate::tui::opening::{Copied, Opened};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::tests::{NOW, four, listed, open, sends, unlisted, unread};
 use crate::tui::theme::Theme;
@@ -22,6 +23,7 @@ type State = (&'static str, fn() -> App);
 /// goes.
 const READ_ON: &str = "The list, read on";
 const COPY: &str = "A copy opened in your editor";
+const NOT_OPENED: &str = "A copy that didn't open";
 
 const STATES: &[State] = &[
     ("The list", websites),
@@ -106,8 +108,10 @@ const STATES: &[State] = &[
         open(&mut app);
         app
     }),
-    (COPY, || came_of_opening(Ok(()))),
-    ("A copy that didn't open", || {
+    (COPY, || {
+        came_of_opening(Ok(Opened::Copy(Copied::ProjectFile)))
+    }),
+    (NOT_OPENED, || {
         came_of_opening(Err("No space left on device (os error 28)".into()))
     }),
     ("The list, Forge off", || {
@@ -138,14 +142,14 @@ fn websites() -> App {
 }
 
 /// After `⏎` on the first file.
-fn came_of_opening(answer: Result<(), String>) -> App {
+fn came_of_opening(answer: Result<Opened, String>) -> App {
     let mut app = websites();
     let opened = press(&mut app, KeyCode::Enter);
     let [Effect::Open(opening)] = opened.as_slice() else {
         panic!("{opened:?}");
     };
-    let opening = opening.clone();
-    app.update(Msg::Opened { opening, answer });
+    let lit = opening.lit.clone();
+    app.update(Msg::Opened { lit, answer });
     app
 }
 
@@ -276,5 +280,10 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         COPY,
         60,
         "── opened a copy to read · a bot changes the file ──────────",
+    ),
+    (
+        NOT_OPENED,
+        60,
+        "── × not opened: No space left on device (os error 28) ─────",
     ),
 ];

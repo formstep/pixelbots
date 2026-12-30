@@ -14,7 +14,6 @@ impl App {
         if matches!(self.page_said(), Some(Said::FileRemoved)) {
             self.unsay();
         }
-        self.unsay_opened();
         match key.code {
             KeyCode::Enter => return self.open_copy(),
             KeyCode::Up | KeyCode::Char('k') => return self.step_project_file(-1),

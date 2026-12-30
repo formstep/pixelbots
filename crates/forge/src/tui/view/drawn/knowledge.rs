@@ -11,6 +11,7 @@ use crate::tui::keys::asks::tests::ask;
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::document;
+use crate::tui::opening::{Copied, Opened};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::tests::NOW;
 use crate::tui::theme::Theme;
@@ -25,6 +26,8 @@ const DAY: i64 = 24 * 60 * 60 * 1000;
 /// `pgdn` is pressed once the terminal has its size, as that's how far a page
 /// goes.
 const READ_ON: &str = "The glossary, read on";
+const NOT_OPENED: &str = "A decision with a long name that didn't open";
+const COPY: &str = "A copy of it opened in your editor";
 
 const STATES: &[State] = &[
     ("The list", glossary),
@@ -71,17 +74,11 @@ const STATES: &[State] = &[
         shown(&mut app, 1, Err(why.into()));
         app
     }),
-    ("A document that didn't open", || {
-        let mut app = glossary();
-        let opened = press(&mut app, KeyCode::Enter);
-        let [Effect::Open(opening)] = opened.as_slice() else {
-            panic!("{opened:?}");
-        };
-        app.update(Msg::Opened {
-            opening: opening.clone(),
-            answer: Err("it isn't there anymore".into()),
-        });
-        app
+    (NOT_OPENED, || {
+        came_of_opening(Err("it isn't there any more".into()))
+    }),
+    (COPY, || {
+        came_of_opening(Ok(Opened::Copy(Copied::NotMarkdown)))
     }),
     ("Writing under it", || {
         let mut app = glossary();
@@ -121,6 +118,22 @@ fn lit(listed: Vec<ArtifactInfo>, id: u64) -> App {
     app.pick_document(id);
     let text = if id == 1 { GLOSSARY } else { ANOTHER };
     shown(&mut app, id, Ok(text.into()));
+    app
+}
+
+/// After `⏎` on a decision whose file has a long name.
+fn came_of_opening(answer: Result<Opened, String>) -> App {
+    let mut listed = all();
+    let decision = &mut listed[3];
+    decision.title = "49. A card works in its own copy of the repository".into();
+    decision.path = "knowledge/adr/0049-a-card-works-in-its-own-copy-of-the-repository.md".into();
+    let mut app = lit(listed, 4);
+    let opened = press(&mut app, KeyCode::Enter);
+    let [Effect::Open(opening)] = opened.as_slice() else {
+        panic!("{opened:?}");
+    };
+    let lit = opening.lit.clone();
+    app.update(Msg::Opened { lit, answer });
     app
 }
 
@@ -283,6 +296,21 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "The list",
         80,
         "   ↑/↓ document   ⏎ open   tab ask   space pin   esc back                ● on",
+    ),
+    (
+        NOT_OPENED,
+        60,
+        "── × not opened: it isn't there any more ───────────────────",
+    ),
+    (
+        NOT_OPENED,
+        80,
+        "── × not opened: it isn't there any more ───────────────────────────────────────",
+    ),
+    (
+        COPY,
+        60,
+        "── opened a copy to read · the file isn't plain Markdown ───",
     ),
     (
         "The list",
