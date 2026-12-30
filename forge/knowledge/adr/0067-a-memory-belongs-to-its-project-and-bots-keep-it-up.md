@@ -1,8 +1,8 @@
 # 67. A memory belongs to its project, and bots keep their memories up themselves
 
-Date: 2026-12-30 · Status: proposed (card #265). What it's for is Onur's, in his words below. How it works is a
-recommendation that waits for his yes, and nothing of it is built. Changes ADR 52 (points 2 and 3, where they say
-that memory is shared by all projects), the last line of ADR 55, and ADR 63's row for a bot's memory.
+Date: 2026-12-30 · Status: accepted by Onur on 2026-12-30 (card #265). What it's for is in his words below. Cards
+#279 to #283 build it. Changes ADR 52 (points 2 and 3, where they say that memory is
+shared by all projects), the last line of ADR 55, and ADR 63's row for a bot's memory.
 
 The drawing, the new text for the spec and the order of building are in
 [docs/design/memory.md](../../../docs/design/memory.md).

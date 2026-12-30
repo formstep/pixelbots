@@ -1,7 +1,7 @@
 # Bots' memory
 
-Proposed for card #265. Nothing here is built, and `docs/spec.md` is unchanged until Onur says yes. What's decided
-and why is in
+Accepted by Onur on 2026-12-30 (card #265). Cards #279 to #283 build it, and each changes its part of
+`docs/spec.md`. What's decided and why is in
 [ADR 67](../../forge/knowledge/adr/0067-a-memory-belongs-to-its-project-and-bots-keep-it-up.md). This has the page,
 the new text for the spec and the order of building.
 
