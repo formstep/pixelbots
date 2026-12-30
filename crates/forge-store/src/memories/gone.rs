@@ -1,14 +1,14 @@
 //! Memories that are gone (ADR 67): replaced, dropped, let go to make room,
-//! or deleted by you.
+//! or deleted by you when you still could.
 //!
-//! No list, search or run has one, and its bot can read it by its number for
-//! [`GONE_KEPT_MS`]. Then its text goes for good; the row stays, so that no
-//! number is given out twice.
+//! No search or run has one. For [`GONE_KEPT_MS`] you see it on its bot's
+//! page ([`lately`]), and its bot can read it by its number. Then its text
+//! goes for good; the row stays, so that no number is given out twice.
 
 use super::{COLUMNS, FROM, LEAST_USED, Memory, Refused, event_data, may_touch, query, subject};
 use crate::{Result, Tx, runs};
 use forge_core::memory::GONE_KEPT_MS;
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde_json::json;
 
 /// How a memory went.
@@ -20,7 +20,7 @@ pub enum How {
     Dropped,
     /// It was the least used when its bot saved one too many.
     MadeRoom,
-    /// You deleted it.
+    /// You deleted it, before a bot alone kept its memories up.
     Deleted,
 }
 
@@ -51,6 +51,8 @@ pub struct Gone {
     /// The number of the run it went in, and that one's card.
     pub run: Option<i64>,
     pub card: Option<i64>,
+    /// The chat that run was in, as its place is named.
+    pub chat: Option<String>,
     /// The one that took its place.
     pub replaced_by: Option<i64>,
 }
@@ -59,21 +61,40 @@ pub struct Gone {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Going<'a> {
     pub how: How,
-    /// The run's id; `None` for you.
-    pub run: Option<&'a str>,
+    /// The run's id.
+    pub run: &'a str,
     pub why: Option<&'a str>,
 }
 
-/// Delete a memory, as you do; announced as `memory.deleted`.
-pub fn delete(tx: &mut Tx<'_>, id: i64) -> Result<Memory> {
-    let memory = super::must_get(tx.conn(), id)?;
-    let yours = Going {
-        how: How::Deleted,
-        run: None,
-        why: None,
-    };
-    go(tx, &memory, yours)?;
-    Ok(memory)
+/// `bot`'s memories that went less than [`GONE_KEPT_MS`] before `now_ms`, the
+/// last gone first.
+pub fn lately(conn: &Connection, bot: &str, now_ms: i64) -> Result<Vec<Memory>> {
+    query(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM {FROM}
+             WHERE m.bot_id = ?1 AND m.deleted_at > ?2 AND m.body != ''
+             ORDER BY m.deleted_at DESC, m.id DESC"
+        ),
+        params![bot, now_ms - GONE_KEPT_MS],
+    )
+}
+
+/// The one that stands in the place of `gone` now, however many times it was
+/// replaced since; `None` if none does.
+pub fn standing_for(conn: &Connection, bot: &str, gone: &Gone) -> Result<Option<Memory>> {
+    // Each is newer than the one it replaced, so this ends.
+    let mut next = gone.replaced_by;
+    while let Some(id) = next {
+        let Some(memory) = super::of_bot(conn, bot, id)? else {
+            return Ok(None);
+        };
+        next = match &memory.gone {
+            Some(gone) => gone.replaced_by,
+            None => return Ok(Some(memory)),
+        };
+    }
+    Ok(None)
 }
 
 /// Drop `bot`'s memory `id` in the run `run_id`, for `why`; announced as
@@ -96,7 +117,7 @@ pub fn drop_one(
     }
     let dropped = Going {
         how: How::Dropped,
-        run: Some(run_id),
+        run: run_id,
         why: Some(why),
     };
     go(tx, &memory, dropped)?;
@@ -111,7 +132,7 @@ pub(super) fn make_room(
     bot: &str,
     marked: bool,
     same_as: Option<i64>,
-    run: Option<&str>,
+    run: &str,
 ) -> Result<bool> {
     let least = query(
         tx.conn(),
@@ -143,10 +164,7 @@ pub(super) fn go(tx: &mut Tx<'_>, memory: &Memory, going: Going<'_>) -> Result<(
          WHERE id = ?1",
         params![memory.id, tx.now_ms(), how.as_str(), run, why],
     )?;
-    let number = match run {
-        Some(run) => runs::get(tx.conn(), run)?.map(|run| run.number),
-        None => None,
-    };
+    let number = runs::get(tx.conn(), run)?.map(|run| run.number);
     let mut data = event_data(memory);
     data["gone"] = json!(how.as_str());
     data["gone_run"] = json!(number);
@@ -168,7 +186,7 @@ pub fn purge(tx: &mut Tx<'_>) -> Result<usize> {
 mod tests {
     use super::*;
     use crate::memories::tests::{by_bot, change, learned};
-    use crate::memories::{Beside, NewMemory, matching, of_bot, save};
+    use crate::memories::{Beside, NewMemory, list, matching, of_bot, save};
     use crate::testing::{insert_run, store};
 
     /// A clean run `r` and the marked run `m`.
@@ -197,6 +215,7 @@ mod tests {
                     why: Some("you said so".into()),
                     run: Some(1),
                     card: None,
+                    chat: Some("all".into()),
                     replaced_by: None,
                 };
                 assert_eq!(read.gone, Some(gone));
@@ -213,24 +232,32 @@ mod tests {
         );
     }
 
-    /// Yours that you deleted before there was a limit too.
     #[tokio::test]
     async fn after_30_days_the_words_go_for_good_and_the_number_isnt_used_again() {
         let (_dir, store) = store().await;
         let kept = store.write(10, |tx| {
             insert_run(tx, "r")?;
             learned(tx, "shop", "Stays.")?;
-            let deleted = learned(tx, "shop", "The deleted zebra.")?;
-            delete(tx, deleted)?;
-            let dropped = learned(tx, "shop", "The dropped zebra.")?;
-            drop_one(tx, "qa", dropped, "r", "a zebra")?.expect("dropped");
+            for body in ["The first zebra.", "The other zebra."] {
+                let dropped = learned(tx, "shop", body)?;
+                drop_one(tx, "qa", dropped, "r", "a zebra")?.expect("dropped");
+            }
             Ok(())
         });
         kept.await.unwrap();
         let day_29 = store.write(9 + GONE_KEPT_MS, purge).await.unwrap().0;
         assert_eq!(day_29, 0);
-        let read = store.read(|c| of_bot(c, "qa", 3)).await.unwrap();
-        assert!(read.is_some());
+        let read = store.read(|c| {
+            let gone = lately(c, "qa", 9 + GONE_KEPT_MS)?;
+            let ids: Vec<i64> = gone.iter().map(|m| m.id).collect();
+            Ok((
+                of_bot(c, "qa", 3)?.is_some(),
+                ids,
+                lately(c, "qa", 10 + GONE_KEPT_MS)?.len(),
+                lately(c, "developer", 10)?.len(),
+            ))
+        });
+        assert_eq!(read.await.unwrap(), (true, vec![3, 2], 0, 0));
 
         let day_30 = store.write(10 + GONE_KEPT_MS, |tx| {
             let went = purge(tx)?;
@@ -253,6 +280,33 @@ mod tests {
         });
         let words = "Stays.it was so,,,New.it was so".to_string();
         assert_eq!(left.await.unwrap(), (words, 0, None, None));
+    }
+
+    #[tokio::test]
+    async fn what_stands_in_its_place_is_the_last_that_replaced_it_unless_thats_gone_too() {
+        let (_dir, store) = store().await;
+        let tried = store.write(10, |tx| {
+            insert_run(tx, "r")?;
+            let first = learned(tx, "shop", "Use npm.")?;
+            let instead_of = |id, body| NewMemory {
+                beside: Some(Beside::Replaces(id)),
+                ..by_bot("qa", body, &[])
+            };
+            let standing = |tx: &Tx<'_>| {
+                let gone = of_bot(tx.conn(), "qa", first)?.expect("read").gone;
+                standing_for(tx.conn(), "qa", &gone.expect("gone"))
+            };
+            let second = save(tx, instead_of(first, "Use yarn."))?.expect("saved");
+            assert_eq!(standing(tx)?, Some(second.clone()));
+            let third = save(tx, instead_of(second.id, "Use pnpm."))?.expect("saved");
+            assert_eq!(standing(tx)?, Some(third.clone()));
+            drop_one(tx, "qa", third.id, "r", "any will do")?.expect("dropped");
+            assert_eq!(standing(tx)?, None);
+            let left = list(tx.conn(), "qa", 9)?;
+            assert_eq!(left, []);
+            Ok(())
+        });
+        tried.await.unwrap();
     }
 
     #[tokio::test]
@@ -300,7 +354,7 @@ mod tests {
                 gone.map(|gone| gone.map(|gone| gone.how))
             };
             let marked = |body| NewMemory {
-                by: crate::memories::By::Run("m", crate::memories::For::ItsProject),
+                run: "m",
                 ..by_bot("qa", body, &[])
             };
 
@@ -335,7 +389,6 @@ mod tests {
     /// the least used.
     #[tokio::test]
     async fn at_500_one_that_says_the_same_as_another_never_pushes_that_one_out() {
-        use crate::memories::{By, For};
         use forge_core::memory::MAX_PER_BOT;
         let (_dir, store) = store().await;
         let tried = store.write(10, |tx| {
@@ -344,7 +397,7 @@ mod tests {
                 save(tx, by_bot("qa", &format!("note {n}"), &[]))?.expect("room");
             }
             let same = |run, id| NewMemory {
-                by: By::Run(run, For::ItsProject),
+                run,
                 beside: Some(Beside::SameAs(id)),
                 ..by_bot("qa", "the same", &[])
             };

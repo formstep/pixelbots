@@ -160,9 +160,11 @@ Traps:
 - The account's 5-hour limit pauses runs, and Forge resumes them by itself. `forge run resume`
   refuses a run waiting for the limit (card #76); `forge daemon restart` resumes it.
 - One web page a bot reads marks what it writes after as untrusted, and that marks the next runs: a
-  marked run can't use `ask_bot`, so bots stop asking each other. After such a run, read its memories
-  whole, save each again as Onur's words (`forge memory add`) and delete the marked one
-  (`operator/vouch.py`). Onur left that to the operator on 2026-12-23. A card such a run made
+  marked run can't use `ask_bot`, so bots stop asking each other. A memory it saved is told to later runs
+  by its number alone. If one is worth keeping, read it whole (`forge memory list`) and tell its bot in the
+  factory's chat, in your own words and with its number: a run that has read nothing from outside saves
+  what you say unmarked and drops the marked one. `operator/vouch.py` did that by hand and no longer works,
+  as `forge memory add` and `delete` are gone (card #281). A card such a run made
   is marked for good, its text replaced or not: make a new one from it before a bot starts on it.
 - `forge factory reload` back to a config the store had announces nothing (card #75): reopen
   the TUI.

@@ -65,7 +65,7 @@ fn has_a_row(app: &App) -> bool {
         Screen::Project => app.board.current().is_some(),
         Screen::ProjectFiles => app.lit_file().is_some(),
         Screen::Work => app.work_lit().is_some(),
-        Screen::Memory => app.memory.current().is_some(),
+        Screen::Memory => app.memory_lit().is_some(),
         Screen::Knowledge => app.knowledge.current().is_some(),
         Screen::Waiting => app.waiting_selected().is_some(),
         Screen::Settings => !app.nothing_to_show(),

@@ -115,7 +115,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   only when you told it so (`scenarios/memories_whose.rs`).
 - [x] Bots replace, drop and look up their own memories (ADR 67, step 2; card #280; database 57; spec §5.3,
   §16.1): a marked one is told by its number, and what's gone is read for 30 days
-  (`scenarios/memories_kept_up.rs`, `forged::tools::memory`). Cards #281 to #283 are the rest.
+  (`scenarios/memories_kept_up.rs`, `forged::tools::memory`)
+- [x] A bot's memory page shows everything and changes nothing (ADR 67, step 3; card #281; protocol 39; spec
+  §17.1, §17.2): by project, with why and what went lately, and `forge memory add`, `edit` and `delete` are
+  gone (the TUI's `a_bots_memory_as_drawn`, `scenarios/memories.rs`). Cards #282 and #283 are the rest.
 - [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
   left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted

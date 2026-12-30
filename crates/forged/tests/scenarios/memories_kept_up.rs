@@ -7,6 +7,7 @@ use crate::harness::{Daemon, event, eventually, last_results, project_of, run_to
 use crate::memories::{WHY, find, list, save};
 use forge_core::memory::GONE_KEPT_MS;
 use forge_llm::FakeTurn;
+use forge_proto::{MemoryWent, MemoryWhose};
 use serde_json::json;
 use std::time::Duration;
 
@@ -50,7 +51,12 @@ async fn a_bot_told_to_forget_drops_a_memory_of_another_project() {
         run.number
     );
     assert_eq!(said[2], gone);
-    assert_eq!(list(&client, "developer").await.count, 0);
+    let listed = list(&client, "developer").await;
+    assert_eq!((listed.count, listed.gone.len()), (0, 1));
+    let how = listed.gone[0].gone.as_ref().expect("how it went");
+    assert_eq!(how.how, MemoryWent::Dropped);
+    assert_eq!(how.why.as_deref(), Some("you said they don't need it"));
+    assert_eq!((how.place.as_deref(), &how.now), (Some("all"), &None));
     assert!(!tainted(&d, run.number).await);
 
     // Forge's hourly look lets its words go after 30 days.
@@ -68,6 +74,7 @@ async fn a_bot_told_to_forget_drops_a_memory_of_another_project() {
         kept().await.is_empty().then_some(())
     })
     .await;
+    assert_eq!(list(&client, "developer").await.gone, []);
 }
 
 /// The new one is shop's too, though you said it in the factory's chat.
@@ -97,7 +104,19 @@ async fn a_bot_told_of_a_change_replaces_a_memory_where_it_holds() {
         said[1],
         "Saved as memory 2, for shop, in place of memory 1."
     );
-    let kept = list(&client, "developer").await.memories;
-    let kept: Vec<_> = kept.iter().map(|m| m.id).collect();
+    let listed = list(&client, "developer").await;
+    let kept: Vec<_> = listed.memories.iter().map(|m| m.id).collect();
     assert_eq!(kept, [2]);
+    let [old] = listed.gone.as_slice() else {
+        panic!("{:?}", listed.gone);
+    };
+    let shop = MemoryWhose::Project("shop".into());
+    assert_eq!((old.text.as_str(), &old.whose), (SEED, &shop));
+    assert_eq!(old.place.as_deref(), Some("shop"), "where it was learned");
+    let gone = old.gone.as_ref().expect("how it went");
+    assert_eq!(gone.how, MemoryWent::Replaced);
+    assert_eq!(gone.why.as_deref(), Some("you said so"), "the newer one's");
+    assert_eq!(gone.place.as_deref(), Some("all"));
+    let now = "The tests need MySQL up: start it first.";
+    assert_eq!(gone.now.as_deref(), Some(now));
 }

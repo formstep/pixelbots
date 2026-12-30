@@ -10,6 +10,7 @@ use crate::tui::keys::nav::tests::on_shop;
 use crate::tui::keys::tests::{press, run};
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::knowledge;
+use crate::tui::memory::tests::{dropped, listed as memories, listed_with, memory};
 use crate::tui::places::{Place, View};
 use crate::tui::project_files::tests::{four, listed as files_listed, unlisted as files_unlisted};
 use crate::tui::projects::tests::{listed, shop};
@@ -157,8 +158,25 @@ const PAGES: &[Page] = &[
         true,
     ),
     (
-        "a bot's memory, where you may write one",
+        "a bot's memory, loading",
         |app| view(app, &Place::Bot("developer".into()), View::Memory),
+        true,
+    ),
+    (
+        "a bot without memories",
+        |app| {
+            view(app, &Place::Bot("developer".into()), View::Memory);
+            app.update(memories(Vec::new()));
+        },
+        false,
+    ),
+    (
+        "a bot's memory with only what went",
+        |app| {
+            view(app, &Place::Bot("developer".into()), View::Memory);
+            let gone = dropped(memory(1, "Port 8080."));
+            app.update(listed_with(Vec::new(), vec![gone]));
+        },
         true,
     ),
     (

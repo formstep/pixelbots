@@ -6,7 +6,6 @@ use crate::tui::composer::Outgoing;
 use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
 use crate::tui::knowledge::KnowledgeCall;
-use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
 use crate::tui::opening::Opening;
 use crate::tui::project_files::ProjectFilesCall;
@@ -56,9 +55,6 @@ pub enum Editing {
     /// A skill change's text, by approval; what you save replaces it
     /// (`proposal.edit`).
     Proposal(u64),
-    /// A memory, or an empty one; what you save is kept (`memory.update`,
-    /// `memory.create`).
-    Memory(MemoryEdit),
     /// A template's bot's `bot.toml`, in `/install`'s form; what you save
     /// narrows the bot, if forged finds it does (spec §13.2, `p`).
     Template { bot: String, text: String },
@@ -150,8 +146,8 @@ pub enum Request {
     Filled(Box<Request>),
     /// Load the newest page of the log for a search.
     LoadLog(String),
-    /// A bot's memories, for its page.
-    Memory(MemoryCall),
+    /// Load a bot's memories, for its page.
+    LoadMemories(String),
     /// The secrets and servers Settings lists, a value set or deleted, or
     /// a server connected.
     Secrets(SecretCall),

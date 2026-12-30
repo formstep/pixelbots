@@ -84,7 +84,7 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
-    /// A bot's memories: see, search, write, edit and delete them.
+    /// A bot's memories: see and search them, and those that went lately.
     #[command(subcommand)]
     Memory(cmd::memory::MemoryCommand),
     /// Snapshots saved before bots' destructive git commands, and restoring them.

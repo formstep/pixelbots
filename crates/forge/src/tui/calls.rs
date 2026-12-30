@@ -19,7 +19,6 @@ use super::dialog::form::Answered;
 use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::knowledge::{KnowledgeCall, KnowledgeMsg};
-use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
 use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
@@ -32,11 +31,10 @@ use forge_proto::{
     ApprovalInfo, ApprovalListParams, ApprovalResolveParams, ArtifactDetail, ArtifactInfo,
     ArtifactListParams, ArtifactParams, ArtifactPinParams, EventQueryParams, EventRecord,
     FactoryParams, GitRestoreParams, GitSnapshotsParams, HistoryParams, MacSettings,
-    McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryCreateParams,
-    MemoryInfo, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
-    MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
-    RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
-    SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams,
+    McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryListParams,
+    MessageInfo, MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams,
+    RoutineInfo, RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams,
+    RunSummary, SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams,
     StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, UsageSummary,
     UsageSummaryParams, method,
 };
@@ -108,7 +106,7 @@ fn unsent(request: &Request, why: String) -> Msg {
             why,
         },
         Request::Board(call) => Msg::Board(board::refused(call, why)),
-        Request::Memory(MemoryCall::Load { bot, .. }) => Msg::Memories {
+        Request::LoadMemories(bot) => Msg::Memories {
             bot: bot.clone(),
             answer: Err(why),
         },
@@ -240,7 +238,7 @@ async fn call(
             Msg::Note("shared with the chat's bots".into())
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
-        Request::Memory(call) => memory(client, factory, call).await?,
+        Request::LoadMemories(bot) => memories(client, factory, bot).await,
         Request::Secrets(call) => {
             let line = call.line();
             let made = secrets(client, factory, call).await;
@@ -260,55 +258,16 @@ async fn limits(client: &Client) -> Msg {
     Msg::Limits(limits.map_err(|e| e.to_string()))
 }
 
-/// A call for a bot's memory. Your text for a memory replaces its
-/// text and keeps its tags; a new one has none.
-async fn memory(
-    client: &Client,
-    factory: Option<String>,
-    call: MemoryCall,
-) -> Result<Msg, forge::ClientError> {
-    let (did, m): (&str, MemoryInfo) = match call {
-        MemoryCall::Load { bot, least_used } => {
-            let params = MemoryListParams {
-                factory,
-                bot: bot.clone(),
-                least_used,
-                limit: None,
-            };
-            let list = client.call(method::MEMORY_LIST, params).await;
-            let answer = list.map_err(|e| e.to_string());
-            return Ok(Msg::Memories { bot, answer });
-        }
-        MemoryCall::Save(MemoryEdit {
-            id: Some(id), text, ..
-        }) => {
-            let params = MemoryUpdateParams {
-                factory,
-                id,
-                text,
-                tags: None,
-            };
-            ("kept", client.call(method::MEMORY_UPDATE, params).await?)
-        }
-        MemoryCall::Save(MemoryEdit {
-            id: None,
-            bot,
-            text,
-        }) => {
-            let params = MemoryCreateParams {
-                factory,
-                bot,
-                text,
-                tags: Vec::new(),
-            };
-            ("kept", client.call(method::MEMORY_CREATE, params).await?)
-        }
-        MemoryCall::Delete(id) => {
-            let params = MemoryParams { factory, id };
-            ("deleted", client.call(method::MEMORY_DELETE, params).await?)
-        }
+/// All that `bot` keeps in its memory, and what went lately.
+async fn memories(client: &Client, factory: Option<String>, bot: String) -> Msg {
+    let params = MemoryListParams {
+        factory,
+        bot: bot.clone(),
+        limit: None,
     };
-    Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
+    let list = client.call(method::MEMORY_LIST, params).await;
+    let answer = list.map_err(|e| e.to_string());
+    Msg::Memories { bot, answer }
 }
 
 /// The factory's secrets, and its MCP servers.

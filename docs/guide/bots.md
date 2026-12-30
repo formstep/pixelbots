@@ -158,20 +158,26 @@ A bot saves memories for its later runs. What it learns in a project stays in th
 there start with those memories, the ones that share words with what it's asked first. For something
 that holds everywhere, tell the bot yourself: `@docs-writer remember for every project: say which
 commands you ran`. A card, a routine or a run that read something from outside can't save one for
-every project. What you write with `forge memory add` is for every project too. A memory from before
-Forge kept this says `project not known`, and a run gets it only if it fits what's asked.
+every project. A memory from before Forge kept this says `project not known`, and a run gets it only if
+it fits what's asked.
 
 Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:
 `@docs-writer forget that the build needs Node 18`, or `@docs-writer why do you believe that?`. It finds
 the memory you mean, in any project, and drops it, replaces it or says what it learned it from. By itself,
 on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
 another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
-replaced or dropped can still be read by its bot for 30 days, and then its text is deleted. So is what you
-delete. At 500 the least used one makes room. One marked `!` was saved after its bot read something from
-outside: later runs are told its number and not its words. See all of a bot's with `/memory docs-writer`, or:
+replaced or dropped can still be read for 30 days, and then its text is deleted. At 500 the least used one
+makes room. One marked `!` was saved after its bot read something from outside: later runs are told its number
+and not its words.
+
+You see everything a bot keeps and change none of it by hand. `/memory docs-writer` opens its page: its
+memories by project, what went lately, and under the list why the bot believes the one you're on. `⏎` opens
+the card it was learned on. From a shell:
 
 ```sh
-forge memory list docs-writer --least-used
+forge memory list docs-writer
+forge memory list docs-writer --gone
+forge memory search "node version"
 ```
 
 A project's bots can also keep files for it, such as a list or a plan, that every bot working in
