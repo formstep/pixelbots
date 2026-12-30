@@ -349,7 +349,7 @@ none.
   the lead's own budget do. Those tokens, and whether the same bot still leads, are looked at before it's
   queued and again when it gets its slot.
 
-**Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat.
+**Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat. A bot that isn't in it reads the chat only for a run you start by tagging it there (§6.2).
 
 **Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in the factory's, except for the lead's reports above. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
 
@@ -407,7 +407,7 @@ none.
 
 Every message has a visibility: **everyone** (bots in the chat may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
 
-Every bot is in the factory's chat; a project's bots and the lead are in its chat. A bot asked in a chat it isn't in reads only the message that asked it.
+Every bot is in the factory's chat; a project's bots and the lead are in its chat. **A bot you tag in a project it isn't in** reads the chat as one that is in it does, for that run only (ADR 64): it doesn't become one of the project's bots, and `@all` doesn't ask it. Only your own message that names it does this. Whatever else starts a bot in a chat it isn't in, such as another bot's request you approved (§5.5), gives it only what asked it. A bot's question, a routine and a workflow's step give their bot nothing of the chat, in it or not.
 
 **What a run reads of its chat** is the newest 30 messages as it starts; Forge's notices aren't given to it and don't count. It always gets the message that asked it: if 30 or more came after it while the run waited, that one is added before them, once, and it taints the run as it would among them (§16.1). A message hidden from bots stays hidden from the run it started, and a bot's request you approved is given fenced and only so (§5.5).
 

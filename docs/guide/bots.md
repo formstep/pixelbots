@@ -141,7 +141,9 @@ forge project change docs --bots docs-writer,reviewer,qa
 forge project list
 ```
 
-A bot that isn't in a project reads only the message that asks it there.
+A bot that isn't in a project can still be asked there: tag it, and it reads the chat's newest 30
+messages and answers. It doesn't join, so `@all` doesn't ask it. When another bot asks it there and
+you say yes, it reads only that request.
 
 A factory from before had channels in a file, `channels.toml`. Forge refuses a factory whose file
 lists more than `all`, and says which commands make each channel a project before you delete the

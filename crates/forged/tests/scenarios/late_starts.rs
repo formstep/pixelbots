@@ -2,7 +2,7 @@
 //! starts from the message that asked it, once, and Forge's notices take no
 //! message's place in what it reads.
 
-use crate::harness::{Daemon, held, post, run_detail};
+use crate::harness::{Daemon, held, post, project_of, run_detail};
 use forge::Client;
 use forge_core::Clock;
 use forge_core::chat::Visibility;
@@ -110,6 +110,22 @@ async fn a_run_that_waited_long_still_has_its_question_once() {
     let mut wanted = vec![format!("you: {asks}")];
     wanted.extend(later(40 - READS..40));
     assert_eq!(read, wanted, "before what came later, as it was asked");
+}
+
+/// As much, and its question as surely, as one that's in the chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_you_tag_that_isnt_in_the_project_has_its_question_once_too() {
+    let (d, client, first) = busy().await;
+    project_of(&client, "shop", &[]).await;
+    post(&client, "shop", "@you the oldest").await;
+    let asks = "@developer which format does the export have?";
+    let waits = post(&client, "shop", asks).await.runs.remove(0);
+    goes_on(&d, "shop", READS).await;
+
+    let read = read_by(&d, &client, &first, &waits).await;
+    let mut wanted = vec![format!("you: {asks}")];
+    wanted.extend(later(0..READS));
+    assert_eq!(read, wanted, "the newest 30, and the one that asked");
 }
 
 /// More notices than a run reads messages, and few messages: none of them is

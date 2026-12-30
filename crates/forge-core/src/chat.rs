@@ -201,6 +201,19 @@ pub fn asked(
     asked
 }
 
+/// Whether `text` names `bot`, one of `factory`'s, by its id or its name:
+/// not one that only answers what names nobody.
+///
+/// [`YOU`] is you here too, so it names no bot that's called that. Your
+/// handle isn't asked for: it may have changed since `text` was written, and
+/// whom that asked was [`asked`]'s to say then.
+pub fn names(factory: &Factory, text: &str, bot: &str) -> bool {
+    mentions(text).iter().any(|word| {
+        let called = factory.team().called(word, |name| name == YOU);
+        called.is_some_and(|id| id.as_str() == bot)
+    })
+}
+
 /// The bot that answers what you write on a card without naming anyone.
 ///
 /// Once its work has begun, and until it's done, that's the bot `assignee`
@@ -392,6 +405,33 @@ mod tests {
         assert_eq!(unnamed, Asked::default(), "a bot's words are for nobody");
         let on_card = asked(&f, "plan it", Writer::YouOnCard(None), |_| false);
         assert_eq!(on_card, Asked::default(), "a note");
+    }
+
+    /// `@you` is you, also where a bot is called `You`: that one is named by
+    /// its id alone.
+    #[test]
+    fn a_text_names_a_bot_by_its_id_or_name_and_never_by_you() {
+        let dir = forge_testkit::temp_factory();
+        let toml = "[bot]\nid = \"qa\"\nname = \"You\"\n";
+        forge_testkit::write(dir.path(), "bots/qa/bot.toml", toml);
+        forge_testkit::write(dir.path(), "bots/qa/system.md", "Test it.");
+        let f = crate::config::load_factory(dir.path()).unwrap();
+        for (text, bot, named) in [
+            ("@developer look", "developer", true),
+            ("so **@DEVELOPER**, look", "developer", true),
+            ("@lead and @developer", "developer", true),
+            ("@lead look", "developer", false),
+            ("developer, look", "developer", false),
+            ("`@developer` look", "developer", false),
+            ("@all look", "developer", false),
+            ("look", "lead", false),
+            ("@gone look", "gone", false),
+            ("@qa look", "qa", true),
+            ("@you look", "qa", false),
+            ("@You look", "qa", false),
+        ] {
+            assert_eq!(names(&f, text, bot), named, "{bot} in {text:?}");
+        }
     }
 
     #[test]

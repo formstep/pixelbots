@@ -3,11 +3,12 @@
 //! from what its bot reads there (spec §6.2).
 //!
 //! What it reads is decided here: the message that asked it, however much was
-//! written since; in a chat it's in or on the card it's asked on, the recent
-//! ones too; the card it's asked on and those your message names; a bot's
-//! request you approved, fenced as the bot's words; in a roll call, what
-//! Forge knows of its bot's work; and for the factory's lead, how the whole
-//! factory is ([`overview`]).
+//! written since; in a chat it's in or your message names it in, and on the
+//! card it's asked on, the recent ones too ([`reads`]); the card it's asked
+//! on and those your message names; a bot's request you approved, fenced as
+//! the bot's words; in a roll call, what Forge knows of its bot's work; and
+//! for the factory's lead, how the whole factory is ([`overview`]).
+//!
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its opening ([`Opening::queue`]), as a card's own is, has a
 //! journal from the start.
@@ -18,8 +19,9 @@ use crate::context::{self, overview};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
+use crate::tools::board::requester;
 use forge_core::authz::Authorization;
-use forge_core::chat::{Place, Visibility, card_refs};
+use forge_core::chat::{Place, Visibility, card_refs, names};
 use forge_core::config::Factory;
 use forge_core::conversation::{ChatMessage, Role};
 use forge_core::run::{RunMode, RunStatus};
@@ -68,15 +70,11 @@ pub async fn start(
         conversation.extend(opening);
         return Ok(conversation);
     }
-    let (asked, projects) = (run.clone(), host.projects());
-    let reader = if reads(factory, &projects, &run.bot, &run.channel) {
-        Reader::Member
-    } else {
-        Reader::OnlyAsked
-    };
+    let projects = host.projects();
+    let (asked, team, chats) = (run.clone(), Arc::clone(loaded), Arc::clone(&projects));
     let read = host
         .store
-        .read(move |c| Read::of(c, &asked, reader))
+        .read(move |c| Read::of(c, &asked, &team.factory, &chats))
         .await?;
     let secrets = redaction::for_factory(daemon, host).await;
     let overview = overview::opening(daemon, host, factory, run, &secrets).await?;
@@ -107,10 +105,30 @@ pub async fn start(
     .await
 }
 
-/// Whether `bot`, asked in `place`, reads what's said there: every bot what's
-/// said on a card, and those in a chat what's said in it (spec §6.1). In one
-/// it isn't in, it reads only what asked it.
-fn reads(factory: &Factory, projects: &Projects, bot: &str, place: &str) -> bool {
+/// Whether the bot of `run` reads what's said where it's asked, by `asked` if
+/// a message there did: one that [`is_in`] there does whoever asked it, and
+/// any other only if you did, with a message of your own that names it (spec
+/// §6.2). Else it reads only what asked it.
+fn reads(
+    conn: &Connection,
+    factory: &Factory,
+    projects: &Projects,
+    run: &Run,
+    asked: Option<&Message>,
+) -> Result<bool, StoreError> {
+    if is_in(factory, projects, &run.bot, &run.channel) {
+        return Ok(true);
+    }
+    // A channel of before that is no project has no chat to read.
+    let Some(asked) = asked.filter(|_| projects.chat(&run.channel).is_some()) else {
+        return Ok(false);
+    };
+    Ok(names(factory, &asked.text, &run.bot) && requester(conn, run)?.you_asked())
+}
+
+/// Whether `bot` is one of those in `place`: every bot on a card, and those
+/// in a chat there (spec §6.1).
+fn is_in(factory: &Factory, projects: &Projects, bot: &str, place: &str) -> bool {
     let is_in = |chat| factory.team().is_in(chat, bot);
     Place::card_of(place).is_some() || projects.chat(place).is_some_and(is_in)
 }
@@ -126,18 +144,13 @@ struct Read {
     cards: Vec<(Card, Authors)>,
 }
 
-/// What a run's bot reads where it's asked, as [`reads`] says.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reader {
-    /// What's said there.
-    Member,
-    /// Only the message that asked it.
-    OnlyAsked,
-}
-
 impl Read {
-    fn of(conn: &Connection, run: &Run, reader: Reader) -> Result<Self, StoreError> {
-        let member = reader == Reader::Member;
+    fn of(
+        conn: &Connection,
+        run: &Run,
+        factory: &Factory,
+        projects: &Projects,
+    ) -> Result<Self, StoreError> {
         let trigger = run
             .trigger_message
             .as_deref()
@@ -145,18 +158,22 @@ impl Read {
             .transpose()?
             .flatten();
         // What the bot reads of its chat (spec §6.2): the message that asked
-        // it and, if it's in the chat, the recent ones. Your shell output
+        // it and, if it reads the chat, the recent ones. Your shell output
         // stays out until you share it (§6.5).
+        let asked = asking(&run.channel, trigger.as_ref());
         let limit = context::HISTORY_LIMIT;
-        let recent = match &trigger {
-            // A roll call that starts late reads no other's answer.
-            Some(called) if member && run.mode == RunMode::RollCall => {
-                messages::for_bots_up_to(conn, &run.channel, called.seq, limit)?
+        let recent = if reads(conn, factory, projects, run, asked.as_ref())? {
+            match &trigger {
+                // A roll call that starts late reads no other's answer.
+                Some(called) if run.mode == RunMode::RollCall => {
+                    messages::for_bots_up_to(conn, &run.channel, called.seq, limit)?
+                }
+                _ => messages::for_bots(conn, &run.channel, limit)?,
             }
-            _ if member => messages::for_bots(conn, &run.channel, limit)?,
-            _ => Vec::new(),
+        } else {
+            Vec::new()
         };
-        let history = with_asking(asking(&run.channel, trigger.as_ref()), recent);
+        let history = with_asking(asked, recent);
         Ok(Self {
             cards: context::cards_about(conn, about(&run.channel, trigger.as_ref()))?,
             trigger,
@@ -298,8 +315,9 @@ mod tests {
         }
     }
 
-    /// Who reads what's said where: every bot in the lead's chat and on a
-    /// card, a project's bots and the lead there, and nobody else.
+    /// Who is in where, and reads what's said there whoever asks: every bot in
+    /// the lead's chat and on a card, a project's bots and the lead there, and
+    /// nobody else.
     #[tokio::test]
     async fn a_bot_reads_what_is_said_where_it_is_in() {
         use forge_store::projects;
@@ -335,15 +353,174 @@ mod tests {
             ("retro", &[]),
         ] {
             for bot in ["developer", "lead", "qa"] {
-                let read = reads(&factory, &projects, bot, place);
+                let read = is_in(&factory, &projects, bot, place);
                 assert_eq!(read, readers.contains(&bot), "{bot} in {place}");
             }
         }
     }
 
-    /// A bot asked in a chat it isn't in reads the message that asked
-    /// it and no other: not one posted elsewhere, and not what's hidden
-    /// from bots.
+    /// The project `shop`, which has no bots but the lead, and a message by
+    /// each id: `names` is yours in its chat and names developer, and each
+    /// other is as its id says.
+    fn said_in_shop(tx: &mut Tx<'_>) -> Result<(), StoreError> {
+        use forge_store::messages::NewMessage;
+        let shop = forge_store::projects::NewProject {
+            name: Slug::new("shop").expect("a name"),
+            about: String::new(),
+            folder: None,
+            columns: None,
+            bots: Vec::new(),
+        };
+        forge_store::projects::make(tx, &shop)?;
+        forge_store::channels::ensure(tx, "retro", "factory")?;
+        let yours = NewMessage {
+            id: "names",
+            channel: "shop",
+            author: "you",
+            author_kind: "you",
+            trust: "you",
+            text: "@developer what do you see?",
+            run_id: None,
+            reply: None,
+            visibility: Visibility::All,
+            approval: None,
+        };
+        let with = |id, text| NewMessage { id, text, ..yours };
+        let also = |id| with(id, yours.text);
+        for message in [
+            yours,
+            with("by its name, in bold", "so **@DEVELOPER**, look"),
+            with("nobody", "what do you see?"),
+            with("in code", "`@developer` what do you see?"),
+            with("another", "@lead what did developer see?"),
+            with("everyone", "@all what do you see?"),
+            NewMessage {
+                author: "lead",
+                author_kind: "bot",
+                trust: "bot",
+                ..also("a bot's")
+            },
+            NewMessage {
+                author_kind: "shell",
+                trust: "external",
+                ..also("printed")
+            },
+            NewMessage {
+                visibility: Visibility::Humans,
+                ..also("hidden")
+            },
+            NewMessage {
+                channel: "all",
+                ..also("elsewhere")
+            },
+            NewMessage {
+                channel: "retro",
+                ..also("of before")
+            },
+        ] {
+            messages::insert(tx, message)?;
+        }
+        Ok(())
+    }
+
+    /// Developer's runs in `shop`, where it isn't: one by each message of
+    /// [`said_in_shop`], named as it is, and those that `names` is the message
+    /// of but that something else started.
+    fn started_in_shop(tx: &mut Tx<'_>) -> Result<Vec<Run>, StoreError> {
+        use Authorization::{
+            Question, StandingPolicy, System, Workflow, YouApproved, YouConfirmed,
+        };
+        use forge_store::runs::{NewRun, StartedBy};
+        forge_store::snapshots::put(tx, "snap", "{}")?;
+        let by = |message| NewRun {
+            authorization: YouConfirmed,
+            started_by: StartedBy::Message(message),
+            ..crate::testing::new_run(message, "developer", "shop")
+        };
+        let as_a = |id, authorization, mode| NewRun {
+            id,
+            authorization,
+            mode,
+            ..by("names")
+        };
+        let first = runs::insert(tx, by("names"))?;
+        let started_by = |id, started_by| NewRun {
+            id,
+            started_by,
+            ..by("names")
+        };
+        let nightly = StartedBy::Routine {
+            name: "nightly",
+            commit: None,
+            by: None,
+        };
+        for new in [
+            by("by its name, in bold"),
+            by("nobody"),
+            by("in code"),
+            by("another"),
+            by("everyone"),
+            by("a bot's"),
+            by("printed"),
+            by("hidden"),
+            by("elsewhere"),
+            by("no message there is"),
+            NewRun {
+                channel: "retro",
+                ..by("of before")
+            },
+            as_a("approved", YouApproved, RunMode::Interactive),
+            as_a("system", System, RunMode::Interactive),
+            as_a("roll call", YouConfirmed, RunMode::RollCall),
+            as_a("only answers", YouConfirmed, RunMode::Question),
+            as_a("automated", StandingPolicy, RunMode::Automated),
+            as_a("step", Workflow, RunMode::WorkflowStep),
+            as_a("question", Question, RunMode::Question),
+            started_by("led to by a run", StartedBy::Question(&first)),
+            started_by("routine", nightly),
+        ] {
+            runs::insert(tx, new)?;
+        }
+        // What started these outweighs a message of yours: they have one too.
+        tx.conn().execute_batch(
+            "UPDATE runs SET trigger_message = 'names'
+             WHERE id IN ('led to by a run', 'routine')",
+        )?;
+        runs::with_status(tx.conn(), &[RunStatus::Queued])
+    }
+
+    /// In a project's chat a bot that isn't in it reads what's said there for
+    /// one reason: a message of yours there names it, and that alone started
+    /// the run.
+    #[tokio::test]
+    async fn only_your_own_message_that_names_a_bot_has_it_read_a_chat_it_isnt_in() {
+        let (_home, _daemon, host) = crate::testing::forged_with_factory().await;
+        let loaded = host.loaded().expect("it loads");
+        let made = host.write(1, move |tx| {
+            said_in_shop(tx)?;
+            let started = started_in_shop(tx)?;
+            assert_eq!(started.len(), 21);
+            let projects = forge_store::projects::all(tx.conn())?;
+            let mut read = Vec::new();
+            for run in started {
+                let trigger = run.trigger_message.as_deref().expect("its message");
+                let trigger = messages::get(tx.conn(), trigger)?;
+                let asked = asking(&run.channel, trigger.as_ref());
+                if reads(tx.conn(), &loaded.factory, &projects, &run, asked.as_ref())? {
+                    read.push(run.id);
+                }
+            }
+            Ok(read)
+        });
+        assert_eq!(
+            made.await.expect("read"),
+            ["names", "by its name, in bold"],
+            "each other run reads only what asked it"
+        );
+    }
+
+    /// A bot that doesn't read the chat reads the message that asked it and no
+    /// other: not one posted elsewhere, and not what's hidden from bots.
     #[test]
     fn a_bot_outside_the_chat_reads_only_the_message_that_asked_it_there() {
         let asked = message("you", Visibility::All);
@@ -365,7 +542,8 @@ mod tests {
         use forge_store::messages::NewMessage;
         use forge_store::runs::{NewRun, StartedBy};
         let (_home, _daemon, host) = forged_with_factory().await;
-        let made = host.write(1, |tx| {
+        let (loaded, projects) = (host.loaded().expect("it loads"), host.projects());
+        let made = host.write(1, move |tx| {
             forge_store::snapshots::put(tx, "snap", "{}")?;
             let shared = NewMessage {
                 id: "shared",
@@ -392,7 +570,7 @@ mod tests {
                     ..new_run(id, "developer", "all")
                 };
                 let run = runs::insert(tx, new)?;
-                let read = Read::of(tx.conn(), &run, Reader::Member)?;
+                let read = Read::of(tx.conn(), &run, &loaded.factory, &projects)?;
                 Ok::<_, StoreError>(read.history.into_iter().map(|m| m.id).collect::<Vec<_>>())
             };
             Ok([read_by("a", "hidden")?, read_by("b", "shared")?])

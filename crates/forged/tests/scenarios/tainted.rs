@@ -27,12 +27,17 @@ const TAINTED: &str = "this run has read untrusted content, so it can't widen it
 
 /// Your `!` output in the lead's chat, shared with the bots.
 pub(crate) async fn shared_output(client: &Client, output: &str) {
+    shared_output_in(client, "all", output).await;
+}
+
+/// Your `!` output in the chat `place`, shared with the bots.
+pub(crate) async fn shared_output_in(client: &Client, place: &str, output: &str) {
     let shot: PostResult = client
         .call(
             method::SHELL_RECORD,
             ShellRecordParams {
                 factory: None,
-                channel: "all".into(),
+                channel: place.into(),
                 command: "tail deploy.log".into(),
                 cwd: std::env::temp_dir().display().to_string(),
                 output: output.into(),

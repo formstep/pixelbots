@@ -237,8 +237,7 @@ impl App {
             .map(|b| bot(b, brief(&clean(&b.description))))
             .collect();
         let outside = self.bots.iter().filter(|b| !inside(&b.id));
-        let away = "not in this project; reads only this message";
-        out.extend(outside.map(|b| bot(b, away.into())));
+        out.extend(outside.map(|b| bot(b, "not in this project".into())));
         let all = match self.card_page() {
             // `@all` asks nobody on a card.
             Some(_) => None,
@@ -465,7 +464,7 @@ mod tests {
         );
         let list = app.completion().unwrap();
         assert_eq!(list.what, What::Mentions);
-        assert!(list.items[1].about.starts_with("not in this project"));
+        assert_eq!(list.items[1].about, "not in this project");
 
         app.go_to_bot("developer", crate::tui::places::View::Work);
         press(&mut app, KeyCode::Tab);
@@ -543,8 +542,8 @@ mod tests {
 
         app.open("ops");
         app.composer = "@tra".into();
-        let outside = "Travis · not in this project; reads only this message";
-        assert_eq!(offers(&app), [offer("@lead", outside)]);
+        let outside = offer("@lead", "Travis · not in this project");
+        assert_eq!(offers(&app), [outside]);
     }
 
     #[test]
