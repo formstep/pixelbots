@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// Whether what was in view when a page came keeps its place: at rest where
-/// it stood, and under a finger at most one look behind it, until the finger
-/// leaves it there.
+/// it stood, and under a finger at most one look behind it and `slack` off,
+/// until the finger leaves it there.
 struct KeptPlace {
     /// Still, dragged by a finger, or running on after the finger left.
     enum Motion { case still, dragged, runsOn }
@@ -15,10 +15,10 @@ struct KeptPlace {
         var motion = Motion.still
     }
 
-    /// What the chat did when the messages changed. Only a still one may get
-    /// a page.
+    /// What the chat did when the messages changed. One that runs on may get
+    /// no page, and one that's dragged only as that begins.
     let came: Motion
-    /// How far anything was from where it may be.
+    /// How far anything was from where it may be, to within `slack` under a finger.
     private(set) var most: CGFloat = 0
     /// Nothing was left of what was in view.
     private(set) var isLost = false
@@ -33,6 +33,9 @@ struct KeptPlace {
     private var hasLeft = false
     /// How many looks a page gets that no finger drags.
     private static let atRest = 4
+    /// The pan takes up to some 8 points for itself before the chat goes along,
+    /// so all that's read may stay that far from the finger until it leaves.
+    private static let slack: CGFloat = 10
 
     init(after before: Look, came: Motion) {
         self.came = came
@@ -64,7 +67,8 @@ struct KeptPlace {
         let from = hasLeft ? finger : before
         let (low, high) = (min(from, finger), max(from, finger))
         if moves.isEmpty { isLost = true }
-        most = moves.reduce(most) { max($0, low - $1, $1 - high) }
+        let slack = hasDragged ? Self.slack : 0
+        most = moves.reduce(most) { max($0, low - $1 - slack, $1 - high - slack) }
         isOver = hasDragged ? hasLeft : looks >= Self.atRest
         hasLeft = hasDragged && now.motion != .dragged
     }
