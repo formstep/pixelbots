@@ -67,13 +67,14 @@ struct ChatPageTests {
     @Test func aHighBubbleIsLaidOutInPieces() throws {
         let words = (1...300).map { "Line \($0) of what you wrote." }.joined(separator: "\n\n")
         let long = yours("long", words)
-        #expect(long.isFirst && long.isLast, "it's one row all the same")
-        let pages = ChatPage.all([row("before", height: 3), long, row("after", height: 3)][...])
+        #expect(long.map(\.isFirst) == long.indices.map { $0 == 0 })
+        #expect(long.map(\.isLast) == long.indices.map { $0 == long.count - 1 })
+        let pages = ChatPage.all(([row("before", height: 3)] + long + [row("after", height: 3)])[...])
         #expect(pages.allSatisfy { $0.rows.reduce(0) { $0 + $1.leastHeight } <= ChatPage.highest })
         #expect(Set(pages.map(\.id)).count == pages.count)
         let pieces = pages.flatMap(\.rows).filter(\.line.isYours)
         #expect(pieces.count > 5 && pieces.first?.id == "long")
-        #expect(pieces.flatMap { Array($0.parts) } == Array(try #require(long.reading).parts.indices))
+        #expect(pieces.flatMap { Array($0.parts) } == Array(try #require(long[0].reading).parts.indices))
         // A jump goes to where it begins, and to no other piece.
         let order = ChatOrder(pages, description: [], isYours: false)
         #expect(order.yours == ["long"])
@@ -83,8 +84,8 @@ struct ChatPageTests {
 
     @Test func aBubbleNoHigherThanAGroupStaysWhole() {
         let list = { (count: Int) in Array(repeating: "- Milk", count: count).joined(separator: "\n") }
-        #expect(yours("m", list(ChatPage.highest)).pieces.map(\.id) == ["m"])
-        #expect(yours("m", list(ChatPage.highest + 1)).pieces.count > 1)
+        #expect(yours("m", list(ChatPage.highest)).map(\.id) == ["m"])
+        #expect(yours("m", list(ChatPage.highest + 1)).count > 1)
     }
 
     @Test func aHighDescriptionOfYoursBeginsOnce() {
@@ -113,10 +114,10 @@ struct ChatPageTests {
             text: String(repeating: "x", count: (height - 2) * 60), tsMs: 0)))
     }
 
-    private func yours(_ id: String, _ words: String) -> ChatRow {
+    private func yours(_ id: String, _ words: String) -> [ChatRow] {
         let message = MessageInfo(
             seq: 0, id: id, author: "you", authorKind: .known(.you), text: words, tsMs: 0)
-        return ChatRow.all([.yours(message)]) { _ in Reading(words) }[0]
+        return ChatRow.all([.yours(message)]) { _ in Reading(words) }
     }
 
     private func rows(_ range: Range<Int>) -> [ChatRow] {

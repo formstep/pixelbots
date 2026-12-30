@@ -75,9 +75,9 @@ import Testing
         #expect(going.opening == short.count - 1)
     }
 
-    /// A pasted log is one bubble, and so one row, with no more in it than a
-    /// chat shows. That's enough to open the chat with.
-    @Test func aLongMessageOfYoursIsOneRowAndCut() {
+    /// A pasted log is one bubble in many rows, with no more in them than a
+    /// chat shows. The last that fill a screen are enough to open it with.
+    @Test func aLongMessageOfYoursIsManyRowsAndCut() throws {
         let log = (1...400).map { "10:46:01 INFO row \($0) of the export is written" }
         let text = log.joined(separator: "\n")
         let lines = (0..<3).map { at in
@@ -87,11 +87,13 @@ import Testing
                     tsMs: 0))
         }
         let rows = ChatRow.all(lines) { _ in Reading(text, most: 12_000) }
-        #expect(rows.map(\.id) == ["m0", "m1", "m2"])
-        #expect(rows.allSatisfy { $0.isFirst && $0.isLast })
-        #expect(rows[0].reading?.cutFrom == text.count)
-        #expect(rows[0].parts.count < 300 && rows[0].parts == rows[0].reading?.parts.indices)
-        #expect(rows.opening == 2)
+        #expect(rows.filter(\.isFirst).map(\.id) == ["m0", "m1", "m2"])
+        #expect(rows.count(where: \.isLast) == 3)
+        let first = rows.filter { $0.line.id == "m0" }
+        let reading = try #require(first[0].reading)
+        #expect(reading.cutFrom == text.count && reading.parts.count < 300)
+        #expect(first.count > 5 && first.flatMap { Array($0.parts) } == Array(reading.parts.indices))
+        #expect((1...4).contains(rows.count - rows.opening), "a part of one message is enough")
     }
 
     @Test func aTextIsReadOnceUntilItChanges() {

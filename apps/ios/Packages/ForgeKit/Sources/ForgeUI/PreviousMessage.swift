@@ -26,7 +26,7 @@ final class PreviousMessage {
     }
 
     static let description = "card description"
-    /// A long one of a bot's is laid out in pieces.
+    /// A long one is laid out in pieces, a bot's and yours.
     static func description(piece: Int) -> String {
         piece == 0 ? description : "\(description) \(piece)"
     }

@@ -14,7 +14,6 @@ struct ChatPage: Identifiable {
     /// it later would be put into the group and push what you read down.
     /// `starts` are the rows that began it before older ones came.
     static func all(_ rows: ArraySlice<ChatRow>, starts: Set<String> = []) -> [ChatPage] {
-        let rows = rows.flatMap(\.pieces)
         let first = rows.firstIndex { !$0.line.isDay }
         // Bound both row count and estimated layout work. Build backwards
         // so prepending history keeps the existing groups' end identities.
