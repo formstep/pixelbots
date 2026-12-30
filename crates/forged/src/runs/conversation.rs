@@ -5,10 +5,10 @@
 //! What it reads is decided here: the message that asked it, however much was
 //! written since; in a chat it's in or your message names it in, and on the
 //! card it's asked on, the recent ones too ([`reads`]); the card it's asked
-//! on and those your message names; a bot's
-//! request you approved, fenced as the bot's words; in a roll call, what
-//! Forge knows of its bot's work; and for the factory's lead, how the whole
-//! factory is ([`overview`]).
+//! on and those your message names; a bot's request you approved, fenced as
+//! the bot's words; in a roll call, what Forge knows of its bot's work; and
+//! for the factory's lead, how the whole factory is ([`overview`]).
+//!
 //! The memories and notes it's given with them are [`Opening`]'s. A run
 //! queued with its opening ([`Opening::queue`]), as a card's own is, has a
 //! journal from the start.
@@ -21,7 +21,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use crate::tools::board::requester;
 use forge_core::authz::Authorization;
-use forge_core::chat::{Place, Visibility, YOU, card_refs, mentions};
+use forge_core::chat::{Place, Visibility, card_refs, names};
 use forge_core::config::Factory;
 use forge_core::conversation::{ChatMessage, Role};
 use forge_core::run::{RunMode, RunStatus};
@@ -123,12 +123,7 @@ fn reads(
     let Some(asked) = asked.filter(|_| projects.chat(&run.channel).is_some()) else {
         return Ok(false);
     };
-    let team = factory.team();
-    let names_it = mentions(&asked.text).iter().any(|word| {
-        let called = team.called(word, |name| name == YOU);
-        called.is_some_and(|bot| bot.as_str() == run.bot)
-    });
-    Ok(names_it && requester(conn, run)?.you_asked())
+    Ok(names(factory, &asked.text, &run.bot) && requester(conn, run)?.you_asked())
 }
 
 /// Whether `bot` is one of those in `place`: every bot on a card, and those
