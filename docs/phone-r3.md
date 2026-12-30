@@ -601,9 +601,11 @@ shows both together.
 - **After a restart** `phone.toml` says that there may be some: it stays when its last phone goes.
   With it and no phone in it, forged deletes the keys at its start. Without the file it asks the
   secret store nothing, as most Macs never paired a phone.
-- **What can still be left:** the keys of a first pairing during which forged was killed before your
-  yes, or keys whose `phone.toml` you deleted yourself. No phone that forged serves knows them, and
-  the next first pairing deletes them and makes new ones (spec-relay §4.6).
+- **What can still be left,** each time because there's no `phone.toml`: the keys of a first pairing
+  during which forged was stopped or killed before a first phone was kept; those of a first pairing
+  that came to nothing, if deleting them failed and forged started again before a later try worked;
+  and keys whose `phone.toml` you deleted yourself. No phone that forged serves knows them, and the
+  next first pairing deletes them and makes new ones (spec-relay §4.6).
 - **A pairing that starts** is at one step at a time (`starting.rs`), with no rule changed. That the
   keys went meanwhile was broken again in the new code, and its test above failed.
 

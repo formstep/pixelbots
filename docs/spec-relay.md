@@ -907,8 +907,10 @@ write the phone had sent and that forged had begun is finished; the phone doesn'
 When the last phone is removed, forged deletes the Mac's key and the place key and closes its
 connection to the relay. A Forge with no paired phone connects to nothing. If the secret store
 refuses, forged tries again every minute, and when it starts again: it knows by `phone.toml`, which
-stays. The keys of a first pairing that forged was killed in, before there was that file, may be
-left: no phone it serves knows them, and the next first pairing deletes them and makes new ones.
+stays. Until a first phone was kept there is no such file. So the keys of a first pairing may be left
+if forged was stopped or killed before a first phone was kept, or if deleting them failed and forged
+started again before a later try worked. No phone it serves knows them, and the next first pairing
+deletes them and makes new ones.
 
 Deleting a pairing in the app deletes its keys there. The Mac lists the phone until you remove it,
 with when it was last seen.
