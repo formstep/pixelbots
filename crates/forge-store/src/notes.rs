@@ -53,9 +53,15 @@ pub struct Full;
 
 const COLUMNS: &str =
     "n.id, n.from_bot, n.to_bot, n.body, r.number, n.tainted, n.status, r.project, f.bot";
+
 /// `r` is the run that left it, and `f` the one whose finding that passed on.
-const FROM: &str = "notes n LEFT JOIN runs r ON r.id = n.origin_run_id
-    LEFT JOIN runs f ON f.id = r.parent_id AND r.mode = 'roll_call'";
+fn joined() -> String {
+    let passes_on = crate::runs::unasked("r");
+    format!(
+        "notes n LEFT JOIN runs r ON r.id = n.origin_run_id
+         LEFT JOIN runs f ON f.id = r.parent_id AND {passes_on}"
+    )
+}
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Note> {
     Ok(Note {
@@ -109,7 +115,8 @@ pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Note>> {
-    let mut st = conn.prepare_cached(&format!("SELECT {COLUMNS} FROM {FROM} WHERE n.id = ?1"))?;
+    let from = joined();
+    let mut st = conn.prepare_cached(&format!("SELECT {COLUMNS} FROM {from} WHERE n.id = ?1"))?;
     let mut rows = st.query_map([id], from_row)?;
     Ok(rows.next().transpose()?)
 }
@@ -139,8 +146,9 @@ pub fn waiting_by_bot(conn: &Connection) -> Result<Vec<(String, u32)>> {
 /// Read them in the transaction that [`deliver`]s them, so two runs are
 /// never given one note.
 pub fn for_run(conn: &Connection, bot: &str) -> Result<Vec<Note>> {
+    let from = joined();
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM {FROM} WHERE n.to_bot = ?1 AND n.status = 'sent'
+        "SELECT {COLUMNS} FROM {from} WHERE n.to_bot = ?1 AND n.status = 'sent'
              AND n.finding = 0
          ORDER BY n.id LIMIT ?2"
     ))?;
@@ -166,8 +174,9 @@ pub fn deliver(tx: &mut Tx<'_>, found: &[Note], run_id: &str, run: i64) -> Resul
 /// (`note.returned`), a finding too: it's tried to be passed on once.
 pub fn run_ended(tx: &mut Tx<'_>, run_id: &str, run: i64, completed: bool) -> Result<()> {
     let delivered: Vec<Note> = {
+        let from = joined();
         let mut st = tx.conn().prepare_cached(&format!(
-            "SELECT {COLUMNS} FROM {FROM} WHERE n.delivered_run_id = ?1
+            "SELECT {COLUMNS} FROM {from} WHERE n.delivered_run_id = ?1
              AND n.status = 'delivered' ORDER BY n.id"
         ))?;
         let rows = st.query_map([run_id], from_row)?;

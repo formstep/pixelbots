@@ -3,7 +3,7 @@
 //! worked.
 
 use super::of_bot::{ended, only_answering};
-use super::{COLUMNS, Run, from_row};
+use super::{COLUMNS, Run, from_row, unasked};
 use crate::Result;
 use forge_core::run::{RunMode, RunStatus};
 use rusqlite::{Connection, params};
@@ -47,13 +47,15 @@ pub fn failed_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
 }
 
 /// When the last run of `bot` that did any work ended, but for its answers to
-/// other bots' questions; `None` if none did.
+/// other bots' questions and the lead's unasked runs, neither of which opens
+/// with how the factory is; `None` if none did.
 pub fn last_end_of(conn: &Connection, bot: &str) -> Result<Option<i64>> {
-    let mut st = conn.prepare_cached(
+    let unasked = unasked("runs");
+    let mut st = conn.prepare_cached(&format!(
         "SELECT MAX(finished_at) FROM runs
-         WHERE bot = ?1 AND mode <> ?2
-             AND EXISTS (SELECT 1 FROM run_steps WHERE run_id = runs.id)",
-    )?;
+         WHERE bot = ?1 AND mode <> ?2 AND NOT {unasked}
+             AND EXISTS (SELECT 1 FROM run_steps WHERE run_id = runs.id)"
+    ))?;
     let question = RunMode::Question.as_str();
     Ok(st.query_row(params![bot, question], |r| r.get(0))?)
 }

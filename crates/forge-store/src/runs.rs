@@ -21,6 +21,7 @@ pub use lately::{ended_since, failed_since, last_end_of};
 pub use of_bot::{going_of, last_ended_of};
 pub use recovery::{CUT_OFF, recover_after_crash};
 pub use roll_calls::roll_call;
+pub(crate) use roll_calls::unasked;
 pub use started_by::StartedBy;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

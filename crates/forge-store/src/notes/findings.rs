@@ -7,7 +7,7 @@
 //! none can be started for, is an ordinary note again, for the lead's next
 //! run.
 
-use super::{COLUMNS, FROM, Note, from_row};
+use super::{COLUMNS, Note, from_row, joined};
 use crate::{Result, Tx};
 use forge_core::run::RunStatus;
 use rusqlite::Connection;
@@ -41,8 +41,9 @@ pub fn ready(conn: &Connection) -> Result<Vec<String>> {
 /// The findings of the run `run_id` that wait, oldest first: all of them,
 /// however many.
 pub fn of(conn: &Connection, run_id: &str) -> Result<Vec<Note>> {
+    let from = joined();
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM {FROM} WHERE n.origin_run_id = ?1 AND n.finding = 1
+        "SELECT {COLUMNS} FROM {from} WHERE n.origin_run_id = ?1 AND n.finding = 1
              AND n.status = 'sent' ORDER BY n.id"
     ))?;
     let rows = st.query_map([run_id], from_row)?;

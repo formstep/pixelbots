@@ -364,6 +364,54 @@ Needs a look:
     assert!(short.contains(counted), "{short}");
 }
 
+/// A report and a run that passes findings on don't open with how the
+/// factory is, so what changed before one is news to the lead's next run;
+/// what changed before your `@all` it was told then.
+#[tokio::test]
+async fn what_changed_before_a_run_nobody_asked_for_is_told_after_it() {
+    for (kind, ended, told) in [
+        ("findings", "4 hours ago", true),
+        ("report", "4 hours ago", true),
+        ("yours", "2 hours ago", false),
+    ] {
+        let scene = scene(&[]).await;
+        scene
+            .at(4 * HOUR, |tx| {
+                card(tx, "Export orders", Column::Backlog, &Who::You)?;
+                completed(tx, new_run("past", "lead", "all"), "All is well.")
+            })
+            .await;
+        scene
+            .at(3 * HOUR, |tx| {
+                completed(tx, new_run("source", "developer", "all"), "Built.")?;
+                let made = cards::get(tx.conn(), 1)?.expect("the card");
+                cards::move_to(tx, 1, made.version, Column::Review, By::You).map(drop)
+            })
+            .await;
+        scene
+            .at(2 * HOUR, move |tx| {
+                let source = runs::get(tx.conn(), "source")?.expect("the source");
+                let started_by = match kind {
+                    "findings" => StartedBy::Findings(&source),
+                    "report" => StartedBy::Report,
+                    _ => StartedBy::Message("asked"),
+                };
+                let new = NewRun {
+                    mode: RunMode::RollCall,
+                    started_by,
+                    ..new_run("read", "lead", "all")
+                };
+                completed(tx, new, "Good to know.")
+            })
+            .await;
+        let short = scene.told(Shown::Short).await;
+        let since = format!("Changed since your last run ended, {ended}");
+        assert!(short.contains(&since), "{kind}: {short}");
+        let moved = "- card #1 \"Export orders\" moved from Backlog to Review 3 hours ago\n";
+        assert_eq!(short.contains(moved), told, "{kind}: {short}");
+    }
+}
+
 #[tokio::test]
 async fn an_empty_factory_says_there_is_nothing() {
     let scene = scene(&[]).await;
