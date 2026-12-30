@@ -18,9 +18,7 @@ public struct Asking: Sendable {
         /// Throws `LinkError.unreadable` if the Mac's answer pairs nobody, or
         /// gives a door that is none.
         init(_ hello: Hello, by code: PairingCode) throws {
-            guard let paired = hello.paired,
-                paired.door.bare.wholeMatch(of: /[0-9a-f]{32}/) != nil
-            else { throw LinkError.unreadable }
+            guard let paired = hello.paired, paired.door.isDoor else { throw LinkError.unreadable }
             way = Way(relay: code.relay, place: code.place, door: paired.door, mac: code.mac)
             (number, mac) = (paired.number, hello.mac)
         }

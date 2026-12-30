@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The iPhone app's tests (docs/spec-ios.md §12.1), on this Mac: no Xcode
-# project and no simulator.
+# project and no simulator, but for `keys`.
 #
 #   test.sh          ForgeKit, which needs no Rust
 #   test.sh phone    ForgePhone, once build-phone.sh has made its framework
 #   test.sh live     ForgePhone pairs with a throwaway forged and reads a
 #                    chat, through the relay in workerd (live.mjs)
+#   test.sh keys ID  the phone's keys and its Keychain, in the simulator with
+#                    this id, by an app of its own (ForgePhone/Keys); it
+#                    needs build-phone.sh for all, not for this Mac alone
 #
 # `ui` comes with the milestone that brings what it tests.
 
@@ -35,6 +38,17 @@ case "${1:-}" in
     swift build --build-tests --package-path "$phone" -j 3 || exit 1
     exec node scripts/live.mjs \
       swift test --package-path "$phone" --skip-build --filter LiveTests
+    ;;
+  keys)
+    has_framework || exit 1
+    [ -n "${2:-}" ] || {
+      echo "test.sh: keys needs a simulator's id; xcrun simctl list devices has them"
+      exit 2
+    }
+    (cd "$phone/Keys" && xcodegen generate --quiet) || exit 1
+    exec xcodebuild test -project "$phone/Keys/Keys.xcodeproj" -scheme Keys \
+      -destination "id=$2" -derivedDataPath build/keys \
+      -parallel-testing-enabled NO -jobs 3
     ;;
   *)
     echo "test.sh: there's no '$1' yet; without a word it tests ForgeKit"
