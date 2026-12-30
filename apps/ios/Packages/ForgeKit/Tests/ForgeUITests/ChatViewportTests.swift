@@ -150,6 +150,36 @@ extension ChatScroll {
         }
     }
 
+    /// Where it stood before they came: it may have moved by the time their
+    /// order is known.
+    @Test func whatStoodUnderTheDayIsHeldToThePoint() async {
+        let scroll = viewport()
+        let group = ChatAnchor.history("m52")
+        scroll.browse()
+        scroll.laysOut(ChatOrder(
+            rows: ["day", "m51", "m52"], groups: ["m51": group, "m52": group], began: "m51"))
+        scroll.measures("day", frame: frame(y: 90))
+        scroll.measures("m51", frame: frame(y: 130))
+        scroll.measures(group, frame: CGRect(x: 0, y: 130, width: 400, height: 80))
+        await scroll.awaitsOlder()
+        scroll.measures(group, frame: CGRect(x: 0, y: 5_000, width: 400, height: 80))
+        scroll.laysOut(ChatOrder(
+            rows: ["day", "m50", "m51", "m52"], groups: ["m51": group, "m52": group], began: "m50"))
+        // 30 points under the viewport's top, of the 420 the group leaves.
+        #expect(scroll.position == ScrollPosition(id: group, anchor: UnitPoint(x: 0.5, y: 30 / 420)))
+    }
+
+    @Test func aLaneThatGrowsWhileItSearchesLeavesWhatYouReadInItsPlace() {
+        let scroll = viewport()
+        let group = ChatAnchor.newest
+        scroll.laysOut(ChatOrder(rows: ["a", "b"], groups: ["a": group, "b": group], began: "a"))
+        scroll.measures("a", frame: frame(y: 80))
+        scroll.measures(group, frame: CGRect(x: 0, y: 80, width: 400, height: 800))
+        scroll.browse()
+        scroll.viewport(CGRect(x: 0, y: 126, width: 400, height: 474))
+        #expect(scroll.position == ScrollPosition(id: group, anchor: UnitPoint(x: 0.5, y: 46 / 326)))
+    }
+
     @Test func theFadeUnderTheLaneGrowsWithWhatHasGoneOfTheMessage() {
         let scroll = viewport()
         scroll.laysOut(ChatOrder(rows: ["a", "a 1", "b"], later: ["a 1"]))

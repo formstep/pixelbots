@@ -43,10 +43,10 @@ extension PreviousMessage {
         let demo = try await Demo(link: link)
         await demo.store.loadChat(.lead)
         link.hold()
-        let paging = Task { await demo.store.readOlder(in: .lead) }
+        let paging = Task { await demo.store.readOlder(in: .lead, once: {}) }
         try await until { link.isHolding }
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         link.release()
         await previous.settled()
         #expect(await paging.value == .read(50))
@@ -60,10 +60,10 @@ extension PreviousMessage {
         await demo.store.loadChat(.lead)
         link.hold()
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         try await until { link.isHolding }
         previous.cancel()
-        let paging = Task { await demo.store.readOlder(in: .lead) }
+        let paging = Task { await demo.store.readOlder(in: .lead, once: {}) }
         await Task.yield()
         link.release()
         #expect(await paging.value == .read(50))
@@ -90,15 +90,15 @@ extension PreviousMessage {
         await demo.store.loadChat(.lead)
         let previous = PreviousMessage()
         previous.sees(["m5", "m10", "m20"], yours: ["m5", "m10"], first: "m20", startsAbove: false)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         #expect(previous.destination == "m10")
         #expect(previous.landed == nil)
         #expect(previous.isBusy)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         #expect(previous.destination == "m10")
         previous.lands(on: "m10")
         #expect(!previous.isBusy)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         #expect(previous.destination == "m5")
     }
 
@@ -108,7 +108,7 @@ extension PreviousMessage {
         let chat = demo.store.chat(.lead)
         await demo.store.loadChat(.lead)
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.destination == "m177")
         #expect(chat.messages.first?.seq == 151)
@@ -121,12 +121,12 @@ extension PreviousMessage {
         let demo = try await Demo(link: link)
         await demo.store.loadChat(.lead)
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.state == .more(250))
         #expect(link.older.count == 5, "a second tap while looking does nothing")
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.destination == "m299")
         #expect(link.older.last?.before == 301)
@@ -139,7 +139,7 @@ extension PreviousMessage {
         // so this test isolates the older-page search and its retry limits.
         demo.store.chat(.lead).take(newest: try link.newest(50), limit: 50)
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.state == .more(60))
         #expect(link.older.count == 15)
@@ -152,7 +152,7 @@ extension PreviousMessage {
         let demo = try await Demo(link: link)
         await demo.store.loadChat(.lead)
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.state == .none)
         #expect(previous.destination == nil)
@@ -165,13 +165,13 @@ extension PreviousMessage {
         await demo.store.loadChat(.lead)
         link.fail(before: 201, words: "the factory is being loaded again; try in a moment")
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.state == .failed("the factory is being loaded again; try in a moment"))
         #expect(demo.store.chat(.lead).problem == nil, "search failure belongs to its recovery lane")
         #expect(previous.destination == nil)
         link.fail(before: nil, words: nil)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.destination == "m177")
         #expect(link.older.map(\.before) == [251, 201, 201])
@@ -183,7 +183,7 @@ extension PreviousMessage {
         await demo.store.loadChat(.lead)
         link.hold()
         let previous = PreviousMessage()
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         try await until { link.isHolding }
         previous.cancel()
         link.release()
@@ -195,6 +195,39 @@ extension PreviousMessage {
         #expect(demo.store.chat(.lead).messages.first?.seq == 151)
     }
 
+    /// The page is there and waits for the chat to be still. It's dropped,
+    /// and whoever reads next, even before it's still, gets it anew.
+    @Test func aFingerEndsASearchWhosePageWaits() async throws {
+        let link = HistoryLink(total: 200, yours: [120])
+        let demo = try await Demo(link: link)
+        await demo.store.loadChat(.lead)
+        let chat = demo.store.chat(.lead)
+        let (scroll, previous) = (ChatScroll(), PreviousMessage())
+        scroll.onTakeover = { previous.cancel() }
+        let still = ScrollGeometry(
+            contentOffset: CGPoint(x: 0, y: 200), contentSize: CGSize(width: 400, height: 1_200),
+            contentInsets: EdgeInsets(), containerSize: CGSize(width: 400, height: 600))
+        scroll.browse()
+        scroll.moves(.decelerating, in: still, startsAtTop: false)
+        var waits = false
+        previous.find(in: demo.store, talk: .lead) {
+            waits = true
+            await scroll.awaitsOlder()
+        }
+        try await until { waits }
+        scroll.moves(.interacting, in: still, startsAtTop: false)
+        #expect(previous.state == .idle)
+        let paging = Task { await demo.store.readOlder(in: .lead, once: scroll.awaitsOlder) }
+        for _ in 0..<5 { await Task.yield() }
+        #expect(chat.messages.first?.seq == 151)
+        #expect(link.older.map(\.before) == [151], "the first is still waiting")
+        scroll.moves(.idle, in: still, startsAtTop: false)
+        #expect(await paging.value == .read(50))
+        #expect(link.older.map(\.before) == [151, 151], "the first was dropped")
+        #expect(chat.messages.first?.seq == 101)
+        #expect(previous.destination == nil && previous.state == .idle)
+    }
+
     @Test func onlyTheCurrentDescriptionByYouIsATarget() async throws {
         let link = HistoryLink(total: 80, yours: [])
         let demo = try await Demo(link: link)
@@ -202,13 +235,13 @@ extension PreviousMessage {
         let previous = PreviousMessage()
         previous.sees([PreviousMessage.description, "m80"], yours: [PreviousMessage.description],
                       first: "m80", startsAbove: false)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.destination == PreviousMessage.description)
         #expect(!demo.store.chat(.lead).hasOlder, "unread pages may contain a nearer message")
         previous.cancel()
         previous.sees([PreviousMessage.description, "m80"], yours: [], first: "m80", startsAbove: false)
-        previous.find(in: demo.store, talk: .lead)
+        previous.find(in: demo.store, talk: .lead, once: {})
         await previous.settled()
         #expect(previous.destination == nil, "creating the card is not authorship of its current description")
     }
