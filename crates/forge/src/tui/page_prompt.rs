@@ -114,6 +114,8 @@ pub enum Said {
     Gone { card: u64, project: String },
     /// The file you read is one of the project's no more.
     FileRemoved,
+    /// Why what's lit didn't open in your text editor.
+    NotOpened(String),
     /// The place you were in, by its name, isn't there any more.
     PlaceGone(String),
     /// Your no may have arrived or not, and what's known of it.

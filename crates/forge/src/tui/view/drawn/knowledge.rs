@@ -6,7 +6,7 @@
 //! ```
 
 use super::{assert_holds, buffer, rows};
-use crate::tui::app::{App, Focus, Msg, Screen};
+use crate::tui::app::{App, Effect, Focus, Msg, Screen};
 use crate::tui::keys::asks::tests::ask;
 use crate::tui::keys::tests::{press, type_text};
 use crate::tui::knowledge::KnowledgeMsg;
@@ -69,6 +69,18 @@ const STATES: &[State] = &[
         let mut app = opened(all());
         let why = "it's a link, or leads out of its folder";
         shown(&mut app, 1, Err(why.into()));
+        app
+    }),
+    ("A document that didn't open", || {
+        let mut app = glossary();
+        let opened = press(&mut app, KeyCode::Enter);
+        let [Effect::Open(opening)] = opened.as_slice() else {
+            panic!("{opened:?}");
+        };
+        app.update(Msg::Opened {
+            opening: opening.clone(),
+            answer: Err("it isn't there anymore".into()),
+        });
         app
     }),
     ("Writing under it", || {
@@ -242,7 +254,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         60,
         " ❯ Write to lead · @ another bot
 ────────────────────────────────────────────────────────────
-   ↑/↓ document   tab ask   space pin   esc back     ● on",
+   ↑/↓ document   ⏎ open   tab ask   esc back        ● on",
     ),
     (
         "The list",
@@ -270,7 +282,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   ↑/↓ document   tab ask   space pin   pgup/pgdn read   esc back        ● on",
+        "   ↑/↓ document   ⏎ open   tab ask   space pin   esc back                ● on",
     ),
     (
         "The list",

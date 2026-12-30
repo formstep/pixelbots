@@ -415,13 +415,14 @@ fn launch(app: &App, settled: bool) -> Vec<Hint> {
     keys
 }
 
-/// In the Knowledge screen's list: `space` pins the selected document or
-/// takes its pin off; `t` groups by folder or by what the documents are.
+/// In the Knowledge screen's list: `⏎` opens the selected document in your
+/// text editor; `space` pins it or takes its pin off; `t` groups by folder or by what the documents are.
 fn knowledge(app: &App) -> Vec<Hint> {
     let mut keys = Vec::new();
     let current = app.knowledge.current();
     if current.is_some() {
         keys.push(Hint::new("↑/↓", "document"));
+        keys.push(Hint::new("⏎", "open"));
     }
     keys.push(hint::to_prompt(app));
     if let Some(document) = current {

@@ -10,6 +10,7 @@ use crate::tui::install::TemplateMsg;
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::messages::Page;
 use crate::tui::new_factory::Made;
+use crate::tui::opening::Opening;
 use crate::tui::project_files::ProjectFilesMsg;
 use crate::tui::routines::RoutinesMsg;
 use crate::tui::saying_no::No;
@@ -155,6 +156,11 @@ pub enum Msg {
     Board(BoardMsg),
     Knowledge(KnowledgeMsg),
     ProjectFiles(ProjectFilesMsg),
+    /// Your text editor was asked to open something, or why it couldn't be.
+    Opened {
+        opening: Opening,
+        answer: Result<(), String>,
+    },
     Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),

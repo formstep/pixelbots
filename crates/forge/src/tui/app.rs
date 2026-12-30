@@ -375,6 +375,7 @@ impl App {
             Msg::Secrets(msg) => self.secrets_msg(msg),
             Msg::Knowledge(msg) => self.knowledge_msg(msg),
             Msg::ProjectFiles(msg) => self.project_files_msg(msg),
+            Msg::Opened { opening, answer } => self.opened(&opening, answer),
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
             Msg::Starter(msg) => self.starter_msg(msg),

@@ -171,7 +171,7 @@ fn said(app: &App, t: &Theme, writing: bool, width: usize) -> Option<Line<'stati
 /// What came of the last message sent from here.
 fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> {
     let (channel, posted) = match said {
-        Said::Refused(why) => {
+        Said::Refused(why) | Said::NotOpened(why) => {
             let (why, style) = failure(why, t);
             return Line::styled(tail_cut(&why, width), style);
         }

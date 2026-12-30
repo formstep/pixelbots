@@ -6,6 +6,7 @@ mod board;
 mod each;
 mod models;
 mod no;
+pub(super) mod opening;
 mod posts;
 mod project_files;
 mod projects;
