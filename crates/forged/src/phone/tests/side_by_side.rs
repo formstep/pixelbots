@@ -1,7 +1,7 @@
 //! What's slow holds up itself alone (docs/spec-relay.md §5.2).
 
 use super::*;
-use crate::phone::serving::Reading;
+use crate::phone::reads::Reading;
 use forge_proto::Request;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
@@ -55,10 +55,10 @@ impl Reads for LooksUp {
         let store = self.0.get().expect("the test set it").clone();
         Box::pin(async move {
             if req.method != method::RUN_LIST {
-                return Ok(json!("at once"));
+                return Ok(json!("at once").into());
             }
             let look = move || store.get("acme/A_TOKEN").unwrap();
-            Ok(json!(tokio::task::spawn_blocking(look).await.unwrap()))
+            Ok(json!(tokio::task::spawn_blocking(look).await.unwrap()).into())
         })
     }
 }
@@ -161,7 +161,8 @@ impl Busy {
     /// Wait until this many hold what answers reads. Each channel's task is
     /// one of them.
     async fn holds(&self, many: usize) {
-        let held = || Arc::strong_count(&self.mac.reads);
+        let reads = self.mac.reads.as_ref().expect("the test's own");
+        let held = || Arc::strong_count(reads);
         soon(async || (held() == many).then_some(())).await;
     }
 

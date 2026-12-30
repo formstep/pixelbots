@@ -2,20 +2,16 @@
 //! has to prove to be, and how long it may take for what.
 //!
 //! It has no socket and no clock, and waits for nothing: that's its task's,
-//! in `channels`. A paired phone has its hello answered and nothing else
-//! yet: reads and events come with R3's next step, so what the gate of
-//! `calls` lets through is refused all the same, by [`NotYet`].
+//! in `channels`. Each line of a paired phone goes through the gate of
+//! `calls` here, and nowhere else.
 
 use super::calls::{Call, Door, Hello, Session};
+use super::reads::Reads;
 use super::state::Expected;
 use forge_phone::keys::{MacKey, PublicKey};
 use forge_phone::relay::{HANDSHAKE_WITHIN, Id};
 use forge_phone::{Channel, Error, Peer};
-use forge_proto::phone::HelloResult;
 use forge_proto::{Incoming, Request, Response, RpcError, code, decode, encode, method};
-use serde_json::Value;
-use std::future::ready;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -48,11 +44,13 @@ enum By {
 /// What a line of a paired phone comes to.
 #[derive(Debug)]
 pub(super) enum Said {
-    /// Its hello, to [`Served::welcome`] it by.
+    /// Its hello. Once the answer to it is queued, say so with
+    /// [`Served::hello_answered`].
     Hello(u64, Hello),
-    /// A read the gate let through, to [`Served::answer`].
+    /// A read the gate let through.
     Read(Request),
-    Answered,
+    /// What to answer in place of doing it.
+    Refused(Response),
 }
 
 #[derive(Debug)]
@@ -137,16 +135,16 @@ impl Served {
 
     /// Answer a pairing's channel, and end it.
     pub(super) fn last_answer(&mut self, answer: &Response) -> Result<(), Error> {
-        self.send(answer)?;
+        self.say(&encode(answer))?;
         self.channel.close();
         Ok(())
     }
 
-    /// `line` came on a paired phone's channel. What the gate refuses is
-    /// answered here. An error means that the channel can't go on.
-    pub(super) fn line(&mut self, line: &str, now: Instant) -> Result<Said, Error> {
+    /// `line` came on a paired phone's channel.
+    pub(super) fn line(&mut self, line: &str, now: Instant) -> Said {
         let By::Phone { number, session } = &mut self.by else {
-            return Ok(Said::Answered);
+            let why = "a pairing channel can't make calls";
+            return Said::Refused(Response::err(None, RpcError::new(code::FORBIDDEN, why)));
         };
         let req = decode(line).and_then(|incoming| match incoming {
             Incoming::Request(req) => Ok(req),
@@ -161,8 +159,8 @@ impl Served {
         }
         let (id, refused) = match req {
             Ok(req) => match session.check(&req) {
-                Ok(Call::Hello(hello)) => return Ok(Said::Hello(req.id, hello)),
-                Ok(Call::Read(read)) => return Ok(Said::Read(read.clone())),
+                Ok(Call::Hello(hello)) => return Said::Hello(req.id, hello),
+                Ok(Call::Read(read)) => return Said::Read(read.clone()),
                 Err(why) => {
                     log_refused(*number, &req.method);
                     (Some(req.id), why)
@@ -170,22 +168,7 @@ impl Served {
             },
             Err(why) => (None, why),
         };
-        self.send(&Response::err(id, refused))?;
-        Ok(Said::Answered)
-    }
-
-    /// Answer the read with number `id`, and count the silence from here.
-    pub(super) fn answer(
-        &mut self,
-        id: u64,
-        answer: Result<Value, RpcError>,
-        now: Instant,
-    ) -> Result<(), Error> {
-        self.until = Some(now + self.within.silence);
-        self.send(&match answer {
-            Ok(result) => Response::ok(id, result),
-            Err(why) => Response::err(Some(id), why),
-        })
+        Said::Refused(Response::err(id, refused))
     }
 
     /// Something came that isn't read yet: count the silence from `now`,
@@ -205,28 +188,21 @@ impl Served {
     }
 
     /// Whether it's a paired phone whose hello was answered.
-    fn is_in(&self) -> bool {
+    pub(super) fn is_in(&self) -> bool {
         matches!(&self.by, By::Phone { session, .. } if session.is_reading())
     }
 
-    /// Answer the hello with number `id`.
-    pub(super) fn welcome(
-        &mut self,
-        id: u64,
-        hello: &Hello,
-        answer: &HelloResult,
-        now: Instant,
-    ) -> Result<(), Error> {
-        self.send(&Response::ok(id, answer))?;
+    /// The answer to its `hello` is queued.
+    pub(super) fn hello_answered(&mut self, hello: &Hello, now: Instant) {
         if let By::Phone { session, .. } = &mut self.by {
             session.hello_answered(hello);
         }
         self.until = Some(now + self.within.silence);
-        Ok(())
     }
 
-    fn send(&mut self, answer: &Response) -> Result<(), Error> {
-        self.channel.send_line(encode(answer).trim_end())
+    /// Put a line for the phone in its channel.
+    pub(super) fn say(&mut self, line: &str) -> Result<(), Error> {
+        self.channel.send_line(line.trim_end())
     }
 }
 
@@ -237,41 +213,11 @@ fn log_refused(number: u32, method: &str) {
     tracing::info!(number, method, "refused a phone's call");
 }
 
-/// What comes of a read, whenever it does.
-pub(super) type Reading = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
-
-/// What answers the reads that the gate of `calls` let through.
-pub(super) trait Reads: Send + Sync {
-    /// The answer to `req` of phone `number`. It may take long: that holds
-    /// up this phone alone. When the phone goes, it's dropped.
-    fn answer(&self, number: u32, req: Request) -> Reading;
-}
-
-/// What the list lets a phone call isn't served yet.
-pub(super) struct NotYet;
-
-impl Reads for NotYet {
-    fn answer(&self, number: u32, req: Request) -> Reading {
-        log_refused(number, &req.method);
-        let why = format!("this Forge doesn't answer `{}` to a phone yet", req.method);
-        Box::pin(ready(Err(RpcError::new(code::FORBIDDEN, why))))
-    }
-}
-
 /// How phones are served.
 #[derive(Clone)]
 pub(super) struct Service {
     pub(super) within: Within,
     pub(super) reads: Arc<dyn Reads>,
-}
-
-impl Default for Service {
-    fn default() -> Self {
-        Self {
-            within: Within::default(),
-            reads: Arc::new(NotYet),
-        }
-    }
 }
 
 /// The other end is a channel in memory, with keys made for the test.
@@ -280,6 +226,7 @@ mod tests {
     use super::*;
     use forge_phone::keys::Signs as _;
     use forge_phone::relay::Hex;
+    use forge_proto::phone::HelloResult;
     use serde_json::json;
 
     const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"client":"forge-ios/test","phone":1}}"#;
@@ -316,7 +263,7 @@ mod tests {
     fn welcomed(now: Instant) -> (Channel, Served) {
         let (mut phone, mut served) = ends(now);
         assert!(pass(&mut phone, &mut served, now));
-        let Said::Hello(id, hello) = served.line(HELLO, now).unwrap() else {
+        let Said::Hello(id, hello) = served.line(HELLO, now) else {
             panic!("it's its hello");
         };
         let answer = HelloResult {
@@ -330,8 +277,17 @@ mod tests {
             push: false,
             paired: None,
         };
-        served.welcome(id, &hello, &answer, now).unwrap();
+        served.say(&encode(&Response::ok(id, answer))).unwrap();
+        served.hello_answered(&hello, now);
         (phone, served)
+    }
+
+    /// The phone says `line`, and is told what's refused.
+    fn says(served: &mut Served, line: &str, now: Instant) -> Result<(), Error> {
+        let Said::Refused(why) = served.line(line, now) else {
+            panic!("it's refused");
+        };
+        served.say(&encode(&why))
     }
 
     /// 10 seconds for the handshake and 10 more for the hello, whatever else
@@ -345,12 +301,12 @@ mod tests {
         assert!(pass(&mut phone, &mut served, at(9)));
         assert_eq!(served.until(), Some(at(19)), "for the hello");
         let refused = r#"{"jsonrpc":"2.0","id":1,"method":"run.list"}"#;
-        served.line(refused, at(18)).unwrap();
+        says(&mut served, refused, at(18)).unwrap();
         assert_eq!(served.until(), Some(at(19)), "it's still no hello");
 
         let (_phone, mut served) = welcomed(start);
         assert_eq!(served.until(), Some(at(60)), "for its next line");
-        served.line(refused, at(59)).unwrap();
+        served.line(refused, at(59));
         assert_eq!(served.until(), Some(at(119)));
     }
 
@@ -362,7 +318,7 @@ mod tests {
         let (_phone, mut served) = welcomed(now);
         let long = json!({ "jsonrpc": "2.0", "id": 2, "method": "x".repeat(1 << 20) });
         let long = long.to_string();
-        let given_up = (0..20).find_map(|_| served.line(&long, now).err());
+        let given_up = (0..20).find_map(|_| says(&mut served, &long, now).err());
         assert_eq!(given_up, Some(Error::Full));
     }
 
@@ -373,7 +329,7 @@ mod tests {
         pass(&mut phone, &mut served, now);
         phone.next_line().unwrap().expect("its hello's answer");
         for line in ["nothing", r#"{"jsonrpc":"2.0","method":"event"}"#] {
-            served.line(line, now).unwrap();
+            says(&mut served, line, now).unwrap();
             pass(&mut phone, &mut served, now);
             let said = phone.next_line().unwrap().expect("an answer");
             assert!(said.contains(r#""id":null"#), "{said}");

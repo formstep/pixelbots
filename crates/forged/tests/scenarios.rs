@@ -142,6 +142,8 @@ mod older_factory;
 mod on_cards;
 #[path = "scenarios/phone_pairing.rs"]
 mod phone_pairing;
+#[path = "scenarios/phone_reads.rs"]
+mod phone_reads;
 #[path = "scenarios/planted.rs"]
 mod planted;
 #[path = "scenarios/project_chats.rs"]

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::phone::paired::{Name, NewPhone, Paired};
-use crate::phone::serving::{Reading, Reads};
+use crate::phone::reads::{Reading, Reads};
 use crate::platform::secrets::Store;
 use crate::testing::config;
 use forge_core::Clock;
@@ -100,12 +100,21 @@ struct Near {
     _home: TempDir,
 }
 
+/// No read may reach it, but where a test wants what's broken.
+struct Breaks;
+
+impl Reads for Breaks {
+    fn answer(&self, _: u32, _: Request) -> Reading {
+        Box::pin(async { panic!("made to break") })
+    }
+}
+
 impl Near {
     async fn new() -> Self {
-        Self::with(Service::default()).await
-    }
-
-    async fn with(service: Service) -> Self {
+        let service = Service {
+            within: Within::default(),
+            reads: Arc::new(Breaks),
+        };
         let home = tempfile::tempdir().unwrap();
         let pass = Pass(Hex([0xa1; 32]));
         let relay = Relay::start(&[pass]).await;
@@ -326,17 +335,7 @@ async fn a_channel_that_speaks_no_tls_is_closed() {
 /// A bug in one phone's call: the others are served on.
 #[tokio::test]
 async fn a_task_that_breaks_off_ends_its_channel_alone() {
-    struct Breaks;
-    impl Reads for Breaks {
-        fn answer(&self, _: u32, _: Request) -> Reading {
-            Box::pin(async { panic!("made to break") })
-        }
-    }
-    let mut near = Near::with(Service {
-        within: Within::default(),
-        reads: Arc::new(Breaks),
-    })
-    .await;
+    let mut near = Near::new().await;
     near.connection.opened(1, DOOR).await;
     near.hears(HELLO).await;
     near.says(r#"{"jsonrpc":"2.0","id":2,"method":"run.list"}"#)

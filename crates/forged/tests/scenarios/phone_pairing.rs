@@ -19,7 +19,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
-const PASS: Pass = Pass(Hex([0xa1; 32]));
+pub const PASS: Pass = Pass(Hex([0xa1; 32]));
 
 /// Someone at the Mac with a phone in hand, which asks as soon as the code
 /// is there.
@@ -104,6 +104,15 @@ fn start(
     (at_the_mac, in_hand)
 }
 
+/// A phone that was paired through `relay`.
+pub async fn paired_phone(d: &Daemon, relay: &Relay) -> FakePhone {
+    let (at_the_mac, in_hand) = start(d.client().await, relay, true, true);
+    let phone = done(in_hand).await.expect("let in");
+    let (paired, _) = done(at_the_mac).await;
+    assert_eq!(paired.expect("paired"), Some(1));
+    phone
+}
+
 async fn done<T>(task: JoinHandle<T>) -> T {
     let done = timeout(WAIT, task).await.expect("in time");
     done.expect("it ended by itself")
@@ -125,7 +134,7 @@ fn has_keys(d: &Daemon) -> bool {
 }
 
 #[tokio::test]
-async fn a_phone_is_paired_and_reads_nothing_yet() {
+async fn a_phone_is_paired_and_let_in_again_after_a_restart() {
     let mut d = Daemon::start([]).await;
     let relay = Relay::start(&[PASS]).await;
     let (at_the_mac, in_hand) = start(d.client().await, &relay, true, true);
@@ -138,11 +147,10 @@ async fn a_phone_is_paired_and_reads_nothing_yet() {
 
     d.restart().await;
     let mut connected = eventually("it's let in again", async || phone.connect().await.ok()).await;
+    let boards = connected.call(method::BOARD_LIST, json!({})).await;
+    boards.expect("it's read");
     for (call, why) in [
-        (
-            method::BOARD_LIST,
-            "this Forge doesn't answer `board.list` to a phone yet",
-        ),
+        (method::CHANNEL_POST, "a phone can't call `channel.post`"),
         (method::DAEMON_STATUS, "a phone can't call `daemon.status`"),
         (
             method::PHONE_PAIR_START,

@@ -2,18 +2,22 @@
 //! forged calls to pair one.
 //!
 //! forged connects out to the relay you named, and only while a phone is
-//! paired or you're pairing one. A paired phone gets its hello answered and
-//! can't call anything yet: reads and events are R3's next step (card #206).
+//! paired or you're pairing one. A paired phone reads what the list in
+//! `forge_proto::phone` names, and changes nothing yet: writes are R5's.
 
 mod away;
 mod calls;
 mod channels;
+mod follows;
 mod keys;
 mod leftover;
 mod link;
+mod owed;
 mod paired;
 mod pairing;
 mod pass;
+mod pieces;
+mod reads;
 mod serving;
 mod starting;
 mod state;
@@ -25,17 +29,19 @@ use forge_proto::{
     PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, RpcError, code,
 };
 use pairing::{AttemptId, NotOpen};
-use serving::Service;
+use reads::Handlers;
+use serving::{Service, Within};
 use starting::{Start, WontStart};
 use state::{Progress, Shared, State, errands};
+use std::future::pending;
 use std::sync::Arc;
 use tokio::sync::{oneshot, watch};
+use tokio::time::{Instant, sleep_until};
 
 /// The Mac's phones.
 pub struct Phones {
     /// Or why `phone.toml` can't be used: then no phone is served.
     shared: Result<Arc<Shared>, String>,
-    service: Service,
 }
 
 impl std::fmt::Debug for Phones {
@@ -58,7 +64,6 @@ impl Phones {
                 tracing::error!("no phone is served: {why}");
                 why.to_string()
             }),
-            service: Service::default(),
         }
     }
 
@@ -162,7 +167,11 @@ async fn paired(mut progress: watch::Receiver<Progress>) -> Result<u32, RpcError
 /// Serve the phones until forged stops.
 pub async fn keep_connected(daemon: Arc<Daemon>) {
     if let Ok(shared) = &daemon.phones.shared {
-        let (shared, service) = (Arc::clone(shared), daemon.phones.service.clone());
+        let shared = Arc::clone(shared);
+        let service = Service {
+            within: Within::default(),
+            reads: Arc::new(Handlers(Arc::clone(&daemon))),
+        };
         serve(daemon, shared, service).await;
     }
 }
@@ -172,6 +181,14 @@ pub async fn keep_connected(daemon: Arc<Daemon>) {
 async fn serve(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let errands = errands::run(Arc::clone(&shared));
     tokio::join!(errands, link::keep(daemon, shared, service));
+}
+
+/// Wait until then; without a time, for ever.
+async fn until(at: Option<Instant>) {
+    match at {
+        Some(at) => sleep_until(at).await,
+        None => pending().await,
+    }
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]

@@ -9,7 +9,10 @@
 
 mod task;
 
-use super::serving::{Reads, Served};
+use super::follows::Follows;
+use super::owed::Owed;
+use super::reads::Reads;
+use super::serving::Served;
 use super::state::Shared;
 use forge_phone::relay::{FromMac, Id};
 use forge_proto::Response;
@@ -90,6 +93,9 @@ impl Channels {
             to_relay: self.to_relay.clone(),
             shared: Arc::clone(&self.shared),
             reads: Arc::clone(&self.reads),
+            owed: Owed::default(),
+            follows: Follows::none(),
+            sending: None,
         };
         let open = Open {
             door,

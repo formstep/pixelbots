@@ -1,9 +1,9 @@
 //! The read-only phone gate (docs/spec-relay.md §5.3, §5.4, §5.6).
 //!
-//! This owns no transport or daemon access. The channel's server must use
-//! it before dispatch, and mark a hello answered only after queuing its
-//! successful reply. Pairing hellos never open reads; the pairing credentials
-//! and other methods' params belong to the future server.
+//! This owns no transport or daemon access. `serving` asks it for each line
+//! before anything is done, and marks a hello answered only once its
+//! successful reply is queued. Pairing hellos never open reads; the pairing
+//! credentials are `pairing`'s, and other methods' params the handlers'.
 
 use forge_proto::{Request, RpcError, code, method, phone};
 
@@ -72,7 +72,7 @@ impl Hello {
     }
 }
 
-/// Only a checked hello or a listed read may reach the future server.
+/// Only a checked hello or a listed read goes any further.
 #[derive(Debug)]
 pub(super) enum Call<'a> {
     Hello(Hello),
@@ -180,11 +180,8 @@ fn read(req: &Request) -> Result<Call<'_>, RpcError> {
     }
 }
 
-/// Applies equally to stored replay and live events, before encoding them.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card #206: events come with the reads")
-)]
+/// Whether a phone is sent events of this `kind`. It's asked where the log
+/// is read, so for those that were missed as for those that come.
 pub(super) fn event(kind: &str) -> bool {
     kind == "factory.loaded"
         || [

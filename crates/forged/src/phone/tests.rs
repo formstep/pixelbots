@@ -6,7 +6,8 @@
 
 use super::paired::{Name, NewPhone, Paired};
 use super::pairing::AttemptId;
-use super::serving::{NotYet, Reads, Service, Within};
+use super::reads::{Handlers, Reads};
+use super::serving::{Service, Within};
 use super::starting::Start;
 use super::state::{Shared, State};
 use crate::daemon::{Daemon, DaemonConfig};
@@ -61,7 +62,8 @@ struct Mac {
     keeping: JoinHandle<()>,
     told: Notices,
     noticed: UnboundedReceiver<Notice>,
-    reads: Arc<dyn Reads>,
+    /// What answers a phone's reads, if it isn't forged's own handlers.
+    reads: Option<Arc<dyn Reads>>,
     home: tempfile::TempDir,
 }
 
@@ -72,21 +74,22 @@ impl Mac {
 
     /// One whose home `setup` changed first.
     async fn with(setup: impl FnOnce(&Path)) -> Self {
-        Self::reading(Arc::new(NotYet), setup).await
+        Self::set_up(None, setup).await
     }
 
     /// One where `reads` answers a phone's reads.
     async fn reading(reads: Arc<dyn Reads>, setup: impl FnOnce(&Path)) -> Self {
+        Self::set_up(Some(reads), setup).await
+    }
+
+    async fn set_up(reads: Option<Arc<dyn Reads>>, setup: impl FnOnce(&Path)) -> Self {
         let home = tempfile::tempdir().unwrap();
         setup(home.path());
         let relay = Relay::start(&[PASS]).await;
         let clock = Arc::new(At(AtomicI64::new(1_800_000_000_000)));
         let (to, noticed) = unbounded_channel();
         let told = Notices::Told(to);
-        let service = Service {
-            within: Within::default(),
-            reads: Arc::clone(&reads),
-        };
+        let service = (Within::default(), reads.clone());
         let (daemon, keeping) = boot(home.path(), &clock, &told, service).await;
         Self {
             relay,
@@ -104,8 +107,7 @@ impl Mac {
     async fn restart(&mut self, within: Within) {
         self.keeping.abort();
         let _ = (&mut self.keeping).await;
-        let reads = Arc::clone(&self.reads);
-        let service = Service { within, reads };
+        let service = (within, self.reads.clone());
         let started = boot(self.home.path(), &self.clock, &self.told, service).await;
         (self.daemon, self.keeping) = started;
     }
@@ -207,7 +209,7 @@ async fn boot(
     home: &Path,
     clock: &Arc<At>,
     notices: &Notices,
-    service: Service,
+    (within, reads): (Within, Option<Arc<dyn Reads>>),
 ) -> (Arc<Daemon>, JoinHandle<()>) {
     let cfg = DaemonConfig {
         here: Here {
@@ -219,6 +221,11 @@ async fn boot(
         ..config(home)
     };
     let daemon = Daemon::start(cfg).await.unwrap();
+    let handlers = || Arc::new(Handlers(Arc::clone(&daemon)));
+    let service = Service {
+        within,
+        reads: reads.unwrap_or_else(|| handlers()),
+    };
     let keeping = match &daemon.phones.shared {
         Ok(shared) => tokio::spawn(super::serve(
             Arc::clone(&daemon),
@@ -386,19 +393,31 @@ async fn a_phone_that_asks_just_before_the_wait_isnt_missed() {
 
 // ---------------------------------------------------- what a phone may call
 
-/// Reads come with the next step. Until then a phone that's paired gets its
-/// hello answered, and no list lets it pair another.
+/// Every method there is, by a phone's own channel: what isn't a read of the
+/// list is refused, a write of it too. What a read then says is its
+/// handler's.
 #[tokio::test]
-async fn a_paired_phone_can_call_nothing_but_hello() {
+async fn a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else() {
     let mac = Mac::new().await;
     let phone = mac.paired().await;
     let mut connected = phone.connect().await.unwrap();
+    let mut reached = Vec::new();
     let but_hello = method::ALL.iter().filter(|name| **name != method::HELLO);
     for name in but_hello.chain(&["phone.remove", "no.method"]) {
-        let (code, why) = refused(connected.call(name, json!({})).await);
-        assert_eq!(code, code::FORBIDDEN, "{name}");
-        assert!(why.contains(name), "{why}");
+        let said = timeout(SOON, connected.call(name, json!({}))).await;
+        match said.expect("it's answered") {
+            Err(PhoneError::Refused { code, message }) if code == code::FORBIDDEN => {
+                assert_eq!(message, format!("a phone can't call `{name}`"));
+            }
+            Ok(_) | Err(PhoneError::Refused { .. }) => reached.push(*name),
+            Err(why) => panic!("{name}: {why}"),
+        }
     }
+    let reads = wire::READS.iter().filter(|name| **name != method::HELLO);
+    let mut reads: Vec<&str> = reads.copied().collect();
+    reads.sort_unstable();
+    reached.sort_unstable();
+    assert_eq!(reached, reads);
     assert_eq!(wire::access(method::PHONE_PAIR_START), None);
 }
 

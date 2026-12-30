@@ -5,16 +5,20 @@
 //! anything left to do, and then to the next thing that's waited for.
 
 use super::*;
+use crate::host::FactoryHost;
 use crate::phone::paired::{Name, NewPhone, Paired};
-use crate::phone::serving::{Reading, Within};
+use crate::phone::reads::{Handlers, Reading};
+use crate::phone::serving::Within;
 use crate::phone::state::State;
 use crate::platform::secrets::Store;
+use crate::testing::forged_with_factory;
 use forge_core::Clock;
 use forge_phone::Channel;
 use forge_phone::keys::{MacKey, Signs as _};
 use forge_phone::relay::Hex;
 use forge_proto::Request;
 use serde_json::{Value, json};
+use std::sync::OnceLock;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
@@ -29,22 +33,32 @@ impl Clock for Still {
     }
 }
 
-/// Answers `run.list` once it may, `card.show` with 4 MiB, and any other read
-/// at once.
-struct Slow(Arc<Semaphore>);
+/// Answers `run.list` once it may, `card.show` with 4 MiB, `board.show` with
+/// more than a phone takes, and any other read at once.
+struct Slow {
+    may: Arc<Semaphore>,
+    /// Begins a subscription, for the tests that have a factory.
+    events: Arc<OnceLock<Handlers>>,
+}
 
 impl Reads for Slow {
-    fn answer(&self, _: u32, req: Request) -> Reading {
-        let may = Arc::clone(&self.0);
+    fn answer(&self, number: u32, req: Request) -> Reading {
+        if req.method == "session.subscribe" {
+            let its = self.events.get().expect("there's a factory");
+            return its.answer(number, req);
+        }
+        let may = Arc::clone(&self.may);
         Box::pin(async move {
-            Ok(match req.method.as_str() {
+            let result = match req.method.as_str() {
                 "run.list" => {
                     may.acquire().await.unwrap().forget();
                     json!("slow")
                 }
                 "card.show" => json!("x".repeat(4 << 20)),
+                "board.show" => json!("x".repeat(7 << 20)),
                 _ => json!("quick"),
-            })
+            };
+            Ok(result.into())
         })
     }
 }
@@ -55,6 +69,7 @@ struct Mac {
     shared: Arc<Shared>,
     /// Lets one slow read be answered with each permit.
     may: Arc<Semaphore>,
+    events: Arc<OnceLock<Handlers>>,
     /// Phone 1 is on channel 1, and so on.
     phones: Vec<Channel>,
     /// Theirs, in that order, and the Mac's.
@@ -94,13 +109,18 @@ impl Mac {
         let shared = Shared::new(state, Store::files(home.path()), Arc::new(Still));
         let shared = Arc::new(shared);
         let may = Arc::new(Semaphore::new(0));
-        let reads = Arc::new(Slow(Arc::clone(&may)));
+        let events = Arc::default();
+        let reads = Arc::new(Slow {
+            may: Arc::clone(&may),
+            events: Arc::clone(&events),
+        });
         let (channels, queue) = Channels::new(Arc::clone(&shared), reads);
         let mut mac = Self {
             channels,
             queue,
             shared,
             may,
+            events,
             phones,
             keys,
             key,
@@ -210,18 +230,169 @@ async fn a_long_answer_doesnt_hold_up_another_phones_short_one() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_slow_call_holds_up_its_own_phone_alone() {
+async fn a_slow_call_holds_up_no_other() {
     let mut mac = Mac::new().await;
     mac.asks(1, 2, "run.list", &json!({}));
-    mac.asks(1, 3, "bot.list", &json!({}));
     mac.asks(2, 2, "bot.list", &json!({}));
     assert_eq!(mac.hears(2).await["id"], 2);
+    // Its own phone's neither: a ping is answered at once.
+    mac.asks(1, 3, "session.ping", &json!({}));
+    assert_eq!(mac.hears(1).await["id"], 3);
     mac.settled().await;
     mac.queue.try_recv().unwrap_err();
-    // And its own answers come as it asked.
     mac.may.add_permits(1);
     assert_eq!(mac.hears(1).await["id"], 2);
-    assert_eq!(mac.hears(1).await["id"], 3);
+}
+
+/// The 17th request waits until one of the 16 was answered.
+#[tokio::test(start_paused = true)]
+async fn with_16_requests_open_no_other_line_is_read() {
+    for in_one_piece in [false, true] {
+        let mut mac = Mac::new().await;
+        for id in 2..18 {
+            mac.says(1, id, "run.list", &json!({}));
+            if !in_one_piece {
+                mac.sends(1);
+            }
+        }
+        // Not even what the gate refuses at once.
+        mac.asks(1, 18, "no.method", &json!({}));
+        mac.settled().await;
+        mac.queue.try_recv().unwrap_err();
+        mac.may.add_permits(1);
+        assert_eq!(mac.hears(1).await["result"], "slow");
+        let next = mac.hears(1).await;
+        assert_eq!(next["id"], 18, "{next}");
+    }
+}
+
+/// An answer that waits to be sent is no answer yet.
+#[tokio::test(start_paused = true)]
+async fn a_request_whose_answer_isnt_sent_is_open() {
+    let mut mac = Mac::new().await;
+    // It fills the queue, so that nothing goes out.
+    mac.asks(2, 2, "card.show", &json!({}));
+    mac.settled().await;
+    for id in 2..18 {
+        mac.asks(1, id, "bot.list", &json!({}));
+    }
+    mac.asks(1, 18, "run.list", &json!({}));
+    mac.settled().await;
+    let idle = Arc::strong_count(&mac.may);
+    for id in 2..18 {
+        assert_eq!(mac.hears(1).await["id"], id);
+    }
+    mac.settled().await;
+    let working = Arc::strong_count(&mac.may);
+    assert_eq!(working, idle + 1, "it's worked on only now");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_too_long_for_a_phone_is_an_error() {
+    let mut mac = Mac::new().await;
+    mac.asks(1, 2, "board.show", &json!({}));
+    let said = mac.hears(1).await;
+    assert_eq!(said["id"], 2);
+    let why = "the answer is too long for a phone; ask for less";
+    assert_eq!(said["error"]["message"], why);
+    mac.asks(1, 3, "bot.list", &json!({}));
+    assert_eq!(mac.hears(1).await["result"], "quick", "it's served on");
+}
+
+/// Four times 4 MiB are more than 16 with what's around them.
+#[tokio::test(start_paused = true)]
+async fn a_phone_that_leaves_16_mib_waiting_is_closed() {
+    for (asked, is_closed) in [(3, false), (4, true)] {
+        let mut mac = Mac::new().await;
+        for id in 0..asked {
+            mac.asks(1, id, "card.show", &json!({}));
+        }
+        mac.settled().await;
+        // What was on its way still comes.
+        assert_eq!(mac.hears(1).await["id"], 0);
+        if is_closed {
+            assert_eq!(mac.queue.recv().await, Some(CLOSE));
+        } else {
+            assert_eq!(mac.hears(1).await["id"], 1);
+            assert_eq!(mac.hears(1).await["id"], 2);
+        }
+    }
+}
+
+/// It was made before the phone was removed, and hasn't gone.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_waits_isnt_sent_to_a_removed_phone() {
+    let mut mac = Mac::new().await;
+    mac.asks(1, 2, "card.show", &json!({}));
+    mac.asks(1, 3, "bot.list", &json!({}));
+    mac.settled().await;
+    mac.removed(1).await;
+    assert_eq!(mac.hears(1).await["id"], 2, "it was on its way");
+    assert_eq!(mac.queue.recv().await, Some(CLOSE));
+}
+
+/// A factory whose events phones may follow, as long as this is held.
+struct Factory {
+    host: Arc<FactoryHost>,
+    _home: TempDir,
+}
+
+impl Factory {
+    async fn new(mac: &Mac) -> Self {
+        let (home, daemon, host) = forged_with_factory().await;
+        assert!(mac.events.set(Handlers(daemon)).is_ok(), "it has one");
+        Self { host, _home: home }
+    }
+
+    /// Something happened, `many` times.
+    async fn has(&self, many: usize) {
+        let write = move |tx: &mut forge_store::Tx<'_>| {
+            for n in 0..many {
+                tx.event("card.moved", "card:1", json!({ "n": n }))?;
+            }
+            Ok(())
+        };
+        self.host.write(1, write).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_event_isnt_sent_to_a_removed_phone() {
+    let mut mac = Mac::new().await;
+    let factory = Factory::new(&mac).await;
+    mac.asks(1, 2, "session.subscribe", &json!({}));
+    assert_eq!(mac.hears(1).await["id"], 2);
+    factory.has(1).await;
+    assert_eq!(mac.hears(1).await["params"]["kind"], "card.moved");
+    mac.removed(1).await;
+    factory.has(1).await;
+    assert_eq!(mac.queue.recv().await, Some(CLOSE));
+}
+
+/// Nobody takes them for a while. They stay in the log, and its answers
+/// don't wait behind them.
+#[tokio::test]
+async fn a_phone_that_reads_slowly_gets_every_event_and_its_answers_first() {
+    let mut mac = Mac::new().await;
+    let factory = Factory::new(&mac).await;
+    mac.asks(1, 2, "session.subscribe", &json!({}));
+    let begun = mac.hears(1).await["result"]["last_seq"].as_i64().unwrap();
+    factory.has(1200).await;
+    let mut seen = vec![mac.hears(1).await];
+    mac.asks(1, 3, "session.ping", &json!({}));
+    let mut before = 0;
+    while seen.len() < 1200 {
+        let line = mac.hears(1).await;
+        if line["id"] == 3 {
+            before = seen.len();
+        } else {
+            seen.push(line);
+        }
+    }
+    assert!((1..10).contains(&before), "after {before} events");
+    let seqs = seen.iter().map(|line| line["params"]["seq"].as_i64());
+    let wanted = (begun + 1..=begun + 1200).map(Some);
+    assert!(seqs.eq(wanted), "in order, and each once");
 }
 
 /// The link may not have heard yet that it's removed.
@@ -250,7 +421,7 @@ async fn a_removed_phones_next_line_isnt_read() {
     }
 }
 
-/// Its lines aren't read meanwhile, but that some come is seen.
+/// The call goes on, and the last thing it said is what counts.
 #[tokio::test(start_paused = true)]
 async fn a_phone_that_goes_silent_during_its_call_is_closed() {
     let mut mac = Mac::new().await;
@@ -259,10 +430,44 @@ async fn a_phone_that_goes_silent_during_its_call_is_closed() {
     mac.asks(1, 2, "run.list", &json!({}));
     sleep(Duration::from_secs(59)).await;
     mac.asks(1, 3, "session.ping", &json!({}));
+    assert_eq!(mac.hears(1).await["id"], 3);
     sleep(Duration::from_secs(59)).await;
     mac.queue.try_recv().unwrap_err();
     let closed = timeout(Duration::from_secs(3), mac.queue.recv()).await;
     assert_eq!(closed.expect("it's silent for too long"), Some(CLOSE));
+}
+
+/// With 16 requests open its lines aren't read, but that some come is seen.
+/// What had come before its silence began doesn't count.
+#[tokio::test(start_paused = true)]
+async fn a_phone_whose_lines_wait_is_silent_only_if_nothing_comes() {
+    for pings in [true, false] {
+        let mut mac = Mac::new().await;
+        // It would be closed for its own silence.
+        mac.channels.end(2).await;
+        for id in 2..18 {
+            mac.asks(1, id, "run.list", &json!({}));
+        }
+        mac.settled().await;
+        mac.asks(1, 18, "session.ping", &json!({}));
+        for _ in 0..4 {
+            sleep(Duration::from_secs(20)).await;
+            if pings {
+                mac.asks(1, 19, "session.ping", &json!({}));
+            }
+        }
+        sleep(Duration::from_secs(39)).await;
+        if pings {
+            mac.may.add_permits(16);
+            for _ in 0..16 {
+                assert_eq!(mac.hears(1).await["result"], "slow");
+            }
+            assert_eq!(mac.hears(1).await["id"], 18);
+        } else {
+            let closed = timeout(Duration::from_secs(3), mac.queue.recv()).await;
+            assert_eq!(closed.expect("it's silent for too long"), Some(CLOSE));
+        }
+    }
 }
 
 /// An answer may take longer to send than a phone may be silent. What it
