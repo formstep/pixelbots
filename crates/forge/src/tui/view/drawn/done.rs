@@ -188,6 +188,21 @@ fn an_open_card_names_its_branch_and_never_its_copys_folder() {
     }
 }
 
+/// What stands under the title goes at once where an ask needs its rows, so
+/// a row more there would hide the branch and its `cd` at this height.
+#[test]
+fn a_finished_cards_branch_shows_down_to_the_height_its_ask_leaves_it() {
+    const LOWEST: u16 = 17;
+    let shows = |height: &u16| {
+        let mut app = copied(on_its_card(in_a_copy));
+        resize(&mut app, (80, *height));
+        let shown = rows(&buffer(&app, &Theme::color(), 80, *height)).join("\n");
+        shown.contains("forge/card-80 · `cd \"$(forge card folder 80)\"`")
+    };
+    let heights: Vec<u16> = (12..=40).filter(shows).collect();
+    assert_eq!(heights, (LOWEST..=40).collect::<Vec<_>>());
+}
+
 /// "Much to say, in Waiting" where the bot's message has little room or
 /// none: the rows from the list to the page's end, at each height.
 #[test]
