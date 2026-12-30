@@ -76,6 +76,40 @@ import Testing
         try drawn.keep("faces-\(scheme == .dark ? "dark" : "light")")
     }
 
+    /// The ring of who isn't known has its middle where a face's is, whatever
+    /// height the lines around it have. It was drawn 2 points too high.
+    @Test func theRingStandsWhereAFaceDoes() throws {
+        let middle = { (drawn: Drawn, across: Range<CGFloat>) in
+            let high = CGFloat(drawn.image.height) / CGFloat(Drawn.scale)
+            let step = 1 / CGFloat(Drawn.scale)
+            let ink = stride(from: 0, to: high, by: step).filter { y in
+                let row = CGRect(
+                    x: across.lowerBound, y: y, width: across.upperBound - across.lowerBound, height: step)
+                return !drawn.isOnly(.canvas, in: row)
+            }
+            return (try #require(ink.first) + #require(ink.last) + step) / 2
+        }
+        // Beside a name, against its capitals.
+        let words = HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            InlineFace(look: nil, face: .subheadline)
+            Text(verbatim: "HHH")
+        }
+        let line = try draw(words.type(.subheadline), on: .canvas, .dark)
+        let side = Space.margin + CGFloat(Pixels.width) * Pixel.name
+        let end = CGFloat(line.image.width) / CGFloat(Drawn.scale)
+        let off = try middle(line, 0..<side) - middle(line, side + Space.s..<end)
+        #expect(abs(off) <= 0.5, "\(off) too low")
+        // And alone, in the middle of a face's box.
+        for face in [Typeface.subheadline, .body, .reading] {
+            for pixel in [Pixel.name, Pixel.row, Pixel.page] {
+                let drawn = try draw(FaceView(look: nil, pixel: pixel).type(face), on: .canvas, .dark)
+                let box = Space.margin + CGFloat(Pixels.height) * pixel / 2
+                let off = try middle(drawn, 0..<CGFloat(drawn.image.width) / CGFloat(Drawn.scale)) - box
+                #expect(abs(off) <= 0.5, "\(pixel) in \(face): \(off) too low")
+            }
+        }
+    }
+
     private func draw(_ view: some View, on ground: Paint, _ scheme: ColorScheme) throws -> Drawn {
         let renderer = ImageRenderer(
             content: view.padding(Space.margin).background(ground)
