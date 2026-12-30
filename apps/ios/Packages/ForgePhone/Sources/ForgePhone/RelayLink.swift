@@ -91,18 +91,11 @@ public final class RelayLink: Link {
         }
         try await lines.shakeHands(within: patience.handshake)
         let calls = Calls(over: lines, patience: patience) { [note] in note.yield($0) }
-        let reading = Task { await calls.run() }
-        do {
-            let hello = try await calls.hello(HelloParams(client: client, phone: Self.version))
-            now.withLock { now in
-                now.calls = calls
-                state.yield(.open(hello))
-            }
-        } catch {
-            await lines.close()
-            let end = await reading.value
-            // Without an answer, how the connection ended says more.
-            throw error as? LinkError == .notConnected ? end : error
+        let (hello, reading) = try await calls.begin(
+            with: HelloParams(client: client, phone: Self.version))
+        now.withLock { now in
+            now.calls = calls
+            state.yield(.open(hello))
         }
         await calls.keepAlive()
         throw await reading.value

@@ -61,10 +61,10 @@ actor PhoneLines: Lines {
         leave()
     }
 
+    /// Whatever goes wrong here ends the socket too: nobody reads it again.
     private func takeIn() async throws {
-        let piece = try await socket.receive()
         do {
-            try channel.received(bytes: piece)
+            try channel.received(bytes: try await socket.receive())
         } catch {
             leave()
             throw error

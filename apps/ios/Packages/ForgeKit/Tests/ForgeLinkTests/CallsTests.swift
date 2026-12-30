@@ -33,7 +33,14 @@ private final class MacEnd: Lines {
         throw Cut()
     }
 
-    func close() { cut() }
+    private let closed = Mutex(false)
+    /// Whether this end closed it.
+    var isClosed: Bool { closed.withLock(\.self) }
+
+    func close() {
+        closed.withLock { $0 = true }
+        cut()
+    }
 
     func say(_ line: String) { says.yield(line) }
     func cut() { says.finish(throwing: Cut()) }
@@ -200,6 +207,46 @@ func aMacThatAnswersNoPingIsGone() async throws {
     let next = try #require(try await talk.hears().first)
     #expect(next["method"] as? String == "session.ping")
     #expect(await talk.end.value as? LinkError == .noAnswer)
+}
+
+/// A connection that begins, and what the Mac says to its hello.
+private func begins(
+    _ mac: MacEnd, _ answers: (Int) -> Void
+) async throws -> (hello: Hello, reading: Task<any Error, Never>) {
+    let calls = Calls(over: mac) { _ in }
+    let begun = Task { try await calls.begin(with: HelloParams(client: "forge-ios/test", phone: 1)) }
+    for await line in mac.sent.prefix(1) {
+        let heard = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+        answers(try id(try #require(heard)))
+    }
+    return try await begun.value
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aConnectionBeginsWithItsHelloAndSaysHowItEnded() async throws {
+    let mac = MacEnd()
+    let begun = try await begins(mac) { mac.say(#"{"id":\#($0),"result":{"mac":"studio"}}"#) }
+    #expect(begun.hello == Hello(mac: "studio"))
+    #expect(!mac.isClosed)
+    mac.cut()
+    #expect(await begun.reading.value is MacEnd.Cut)
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aConnectionWhoseHelloIsRefusedIsClosed() async throws {
+    let mac = MacEnd()
+    await #expect(throws: LinkError.refused(RpcError(code: 4, message: "no"))) {
+        try await begins(mac) { mac.say(#"{"id":\#($0),"error":{"code":4,"message":"no"}}"#) }
+    }
+    #expect(mac.isClosed)
+}
+
+/// "Not connected" alone would hide why.
+@Test(.timeLimit(.minutes(1)))
+func aConnectionThatEndsBeforeItsHelloIsAnsweredSaysWhy() async throws {
+    let mac = MacEnd()
+    await #expect(throws: MacEnd.Cut.self) { try await begins(mac) { _ in mac.cut() } }
+    #expect(mac.isClosed)
 }
 
 /// Each has its own time: an answer to a write says whether it was done.

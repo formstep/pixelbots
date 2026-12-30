@@ -101,9 +101,14 @@ private final class HeldSocket: PieceSocket {
     private let coming: AsyncThrowingStream<Data, any Error>
     private let says: AsyncThrowingStream<Data, any Error>.Continuation
 
-    init(_ pieces: [Data] = []) {
+    private let closed = Mutex(false)
+    var isClosed: Bool { closed.withLock(\.self) }
+
+    /// It gives the pieces, and then ends with `end` or stays open.
+    init(_ pieces: [Data] = [], end: SocketEnd? = nil) {
         (coming, says) = AsyncThrowingStream.makeStream()
         pieces.forEach { says.yield($0) }
+        if let end { says.finish(throwing: end) }
     }
 
     func send(_ piece: Data) { sent.withLock { $0.append(piece) } }
@@ -111,7 +116,10 @@ private final class HeldSocket: PieceSocket {
         for try await piece in coming { return piece }
         throw SocketEnd.lost
     }
-    func close() { says.finish() }
+    func close() {
+        closed.withLock { $0 = true }
+        says.finish()
+    }
 }
 
 private func lines(over socket: HeldSocket) throws -> PhoneLines {
@@ -135,9 +143,35 @@ func aMacThatShakesNoHandsIsGivenUp() async throws {
 /// to nobody.
 @Test(.timeLimit(.minutes(1)))
 func whatIsNoHandshakeEndsIt() async throws {
-    let lines = try lines(over: HeldSocket([Data("HTTP/1.1 200 OK\r\n\r\n".utf8)]))
+    let socket = HeldSocket([Data("HTTP/1.1 200 OK\r\n\r\n".utf8)])
+    let lines = try lines(over: socket)
     await #expect(throws: PhoneError.self) { try await lines.shakeHands(within: .seconds(10)) }
     await #expect(throws: PhoneError.self) { try await lines.send("hello") }
+    #expect(socket.isClosed)
+}
+
+/// What the socket itself refuses ends it too, though it's still open.
+@Test(.timeLimit(.minutes(1)))
+func aSocketThatFailsIsClosed() async throws {
+    let shaking = HeldSocket(end: .nonsense)
+    let first = try lines(over: shaking)
+    await #expect(throws: SocketEnd.nonsense) { try await first.shakeHands(within: .seconds(10)) }
+    #expect(shaking.isClosed)
+
+    let reading = HeldSocket(end: .nonsense)
+    let second = try lines(over: reading)
+    await #expect(throws: SocketEnd.nonsense) { try await second.next() }
+    #expect(reading.isClosed)
+}
+
+/// The pieces are bytes; text comes from no relay.
+@Test(.timeLimit(.minutes(1)))
+func aRelayThatSendsTextIsLeft() async throws {
+    let relay = try await TextRelay()
+    let link = link(to: relay.address)
+    link.connect()
+    #expect(await states(of: link) == [.connecting, .closed(.relayAway)])
+    #expect(await relay.wasLeft())
 }
 
 @Test func anEndIsSaidAsWhatItMeans() {

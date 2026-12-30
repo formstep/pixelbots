@@ -14,6 +14,16 @@ public struct Asking: Sendable {
         public var number: Int
         /// The Mac's name.
         public var mac: String
+
+        /// Throws `LinkError.unreadable` if the Mac's answer pairs nobody, or
+        /// gives a door that is none.
+        init(_ hello: Hello, by code: PairingCode) throws {
+            guard let paired = hello.paired,
+                paired.door.bare.wholeMatch(of: /[0-9a-f]{32}/) != nil
+            else { throw LinkError.unreadable }
+            way = Way(relay: code.relay, place: code.place, door: paired.door, mac: code.mac)
+            (number, mac) = (paired.number, hello.mac)
+        }
     }
 
     /// Six of them. The Mac asks whether they're the same as its own.
@@ -53,27 +63,16 @@ public struct Asking: Sendable {
         // It has one line: this one, and never a ping.
         let calls = Calls(over: lines, patience: patience) { _ in }
         let hello = Task {
-            let reading = Task { await calls.run() }
-            do {
-                let hello = try await calls.hello(params)
-                await lines.close()
-                return hello
-            } catch {
-                await lines.close()
-                let end = await reading.value
-                throw error as? LinkError == .notConnected ? end : error
-            }
+            let hello = try await calls.begin(with: params).hello
+            await lines.close()
+            return hello
         }
         return Asking(digits: digits, code: code, lines: lines, hello: hello)
     }
 
     /// Waits for the answer on the Mac.
     public func answer() async throws -> Paired {
-        let hello = try await hello.value
-        guard let paired = hello.paired, paired.door.bare.wholeMatch(of: /[0-9a-f]{32}/) != nil
-        else { throw LinkError.unreadable }
-        let way = Way(relay: code.relay, place: code.place, door: paired.door, mac: code.mac)
-        return Paired(way: way, number: paired.number, mac: hello.mac)
+        try Paired(try await hello.value, by: code)
     }
 
     /// Stops asking. The Mac says that the phone left.

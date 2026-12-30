@@ -38,9 +38,25 @@ public actor Calls {
         (self.lines, self.patience, self.take) = (lines, patience, take)
     }
 
+    /// Says hello and reads from then on; `reading` gives why the connection
+    /// ended. Without a good answer to the hello it's closed.
+    public func begin(
+        with params: HelloParams
+    ) async throws -> (hello: Hello, reading: Task<any Error, Never>) {
+        let reading = Task { await run() }
+        do {
+            return (try await hello(params), reading)
+        } catch {
+            await lines.close()
+            let end = await reading.value
+            // Without an answer, how the connection ended says more.
+            throw error as? LinkError == .notConnected ? end : error
+        }
+    }
+
     /// Reads until the connection ends, and gives why it did. What still
     /// waits for an answer gets none.
-    public func run() async -> any Error {
+    func run() async -> any Error {
         let why: any Error
         do {
             while true { heard(try await lines.next()) }
@@ -56,7 +72,7 @@ public actor Calls {
     }
 
     /// Says hello, with what pairs the phone the first time.
-    public func hello(_ params: HelloParams) async throws -> Hello {
+    func hello(_ params: HelloParams) async throws -> Hello {
         let limit = params.pair == nil ? patience.hello : patience.pairing
         let result = try await call(.hello, Wire.encode(params), within: limit)
         do {
@@ -86,7 +102,8 @@ public actor Calls {
         }
     }
 
-    /// Gives the result as it is on the wire. Throws a `LinkError`.
+    /// Gives the result in JSON: what the Mac sent, but parsed and written
+    /// again, so not byte for byte. Throws a `LinkError`.
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
         try await call(method, params, within: patience.answer(to: method))
     }

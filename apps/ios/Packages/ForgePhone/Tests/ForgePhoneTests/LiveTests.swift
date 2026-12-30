@@ -77,7 +77,11 @@ private struct Question {
     var asking: Asking
     var words: String
 
-    init(at studio: Studio, name: String) async throws {
+    /// `first` gets the code before the phone asks with it.
+    init(
+        at studio: Studio, name: String,
+        first: (PairingCode) async throws -> Void = { _ in }
+    ) async throws {
         mac = try studio.forge("phone", "pair", "--relay", studio.relay)
         // Once it's kept, it isn't asked for again, and the line would be the
         // answer to the digits.
@@ -85,13 +89,14 @@ private struct Question {
         if !FileManager.default.fileExists(atPath: keeps.path) { try mac.type(studio.pass) }
         let code = try parsePairingCode(text: try await mac.firstLine())
         #expect(code.relay == studio.relay)
+        try await first(code)
         key = SoftwareSigner()
         asking = try await Self.ask(with: code, name: name, key)
         words = try await mac.says(until: "[y/N] ")
     }
 
     /// The code is there a moment before the relay has heard of its door.
-    private static func ask(
+    static func ask(
         with code: PairingCode, name: String, _ key: SoftwareSigner
     ) async throws -> Asking {
         while true {
@@ -129,7 +134,15 @@ struct LiveTests {
 
     @Test func aPhoneIsPairedReadsAChatAndIsCutOffByItsRemoval() async throws {
         let studio = try #require(Studio.here)
-        let question = try await Question(at: studio, name: "Test phone")
+        // A Mac with another key than the code's hears no secret, and the
+        // code still pairs afterwards.
+        let question = try await Question(at: studio, name: "Test phone") { code in
+            var other = code
+            other.mac[0] ^= 1
+            await #expect(throws: PhoneError.WrongKey) {
+                _ = try await Question.ask(with: other, name: "Test phone", SoftwareSigner())
+            }
+        }
         let digits = question.asking.digits
         #expect(digits.count == 6)
         let shown = "\(digits.prefix(3)) \(digits.suffix(3))"

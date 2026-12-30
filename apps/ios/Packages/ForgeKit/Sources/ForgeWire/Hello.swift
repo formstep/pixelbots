@@ -42,6 +42,10 @@ public struct Hello: Decodable, Hashable, Sendable {
         public var number: Int
         /// Where the Mac is found at the relay.
         public var door: Secret
+
+        public init(number: Int, door: Secret) {
+            (self.number, self.door) = (number, door)
+        }
     }
 }
 
