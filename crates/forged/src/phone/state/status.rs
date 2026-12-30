@@ -1,5 +1,6 @@
 //! What `phone.status` answers: the paired phones, how this Mac stands with
-//! their relay, and what a removal still has to do (docs/spec-relay.md §5.9).
+//! their relay, by whose door connecting fails, and what a removal still has
+//! to do (docs/spec-relay.md §5.9).
 
 use super::State;
 use crate::phone::here::Here;
@@ -32,8 +33,29 @@ impl State {
                     is_here: here.has(phone.number),
                 })
                 .collect(),
+            failed: self
+                .tries
+                .often(now)
+                .filter(|its| self.is_paired(its.number))
+                .collect(),
             unfinished: self.unfinished(),
         }
+    }
+
+    /// A channel by phone `number`'s door ended before it had proved the
+    /// phone's key, for this reason. That keeps nobody out: see `tries`.
+    pub(in crate::phone) fn handshake_failed(&mut self, number: u32, why: &str, now: Timestamp) {
+        // One that's removed is cut off, and nobody has to hear of it.
+        if self.is_paired(number) {
+            tracing::info!(number, "a phone's handshake failed: {why}");
+            self.tries.failed(number, now);
+        }
+    }
+
+    /// How many handshakes are counted as failed, by whichever door.
+    #[cfg(test)]
+    pub(in crate::phone) fn failures(&self) -> u32 {
+        self.tries.all()
     }
 
     /// What removals still have to do.

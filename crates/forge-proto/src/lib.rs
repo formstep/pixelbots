@@ -76,7 +76,8 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
 pub use paired::{
-    PhoneConnection, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus, PhoneUnfinished,
+    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
+    PhoneUnfinished,
 };
 pub use pairing::{
     PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,

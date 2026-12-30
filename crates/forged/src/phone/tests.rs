@@ -38,6 +38,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 mod away;
+mod failing;
 mod leaving;
 mod removed;
 mod side_by_side;

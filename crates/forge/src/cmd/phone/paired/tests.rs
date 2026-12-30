@@ -35,6 +35,7 @@ fn status(phones: Vec<PhoneInfo>) -> PhoneStatus {
         another_mac_ms: None,
         signed_answers: true,
         phones,
+        failed: Vec::new(),
         unfinished: Vec::new(),
     }
 }
@@ -109,6 +110,35 @@ fn another_mac_at_this_macs_place_is_said_with_what_to_do() {
     let said = "\n\nAnother Mac uses this Mac's place at the relay, last seen yesterday 17:45.\n\
                 If it isn't yours, remove every phone and pair again: that gives a new place.\n";
     assert!(listed.ends_with(said), "{listed}");
+}
+
+fn failed(number: u32, times: u32, last_ms: i64) -> PhoneFailed {
+    PhoneFailed {
+        number,
+        times,
+        last_ms,
+    }
+}
+
+const FAILING: &str = "\
+Connecting as phone 1 failed 31 times in 24 hours, last tried 18:02.
+Connecting as phone 2 failed 12 times in 24 hours, last tried yesterday 17:45.
+This can be the phone's own network, or someone else, who can't get in without
+the phone's key. If it goes on where the network is good, remove the phone and
+pair it again: that closes the old way in.
+";
+
+/// After another Mac and before what a removal has left to do. What it can
+/// be is said once.
+#[test]
+fn phones_that_fail_to_connect_are_said_with_what_to_do() {
+    let mut status = status(three());
+    status.another_mac_ms = Some(at(19, 17, 45));
+    status.failed = vec![failed(1, 31, at(20, 18, 2)), failed(2, 12, at(19, 17, 45))];
+    status.unfinished = all_thats_left();
+    let listed = listed(&status, now());
+    let end = format!("gives a new place.\n\n{FAILING}\n{LEFT}");
+    assert!(listed.ends_with(&end), "{listed}");
 }
 
 fn all_thats_left() -> Vec<PhoneUnfinished> {
@@ -222,8 +252,14 @@ fn the_list_as_printed() {
         name: "iPad".into(),
         unfinished: vec![PhoneUnfinished::Relay { number: 2 }],
     };
+    let mut one_fails = status(three());
+    one_fails.failed = vec![failed(2, 12, at(19, 17, 45))];
+    let mut two_fail = status(three());
+    two_fail.failed = vec![failed(1, 31, at(20, 18, 2)), failed(2, 12, at(19, 17, 45))];
     for (what, printed) in [
         ("list", listed(&status(three()), now())),
+        ("connecting as one fails", listed(&one_fails, now())),
+        ("connecting as two fails", listed(&two_fail, now())),
         ("the relay is away", listed(&is_away, now())),
         ("no phone, keys left", listed(&keys_left, now())),
         ("remove 2, while the relay is away", removed(2, &gone)),

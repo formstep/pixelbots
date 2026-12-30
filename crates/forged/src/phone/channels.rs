@@ -13,13 +13,14 @@ use super::follows::Follows;
 use super::owed::Owed;
 use super::reads::Reads;
 use super::serving::Served;
-use super::state::Shared;
+use super::state::{Shared, State};
 use forge_phone::relay::{FromMac, Id};
 use forge_proto::Response;
 use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Poll;
 use task::Task;
 use tokio::sync::{mpsc, oneshot};
@@ -57,8 +58,32 @@ struct Open {
     /// Takes the one answer a pairing's channel gets. `None`: it's a paired
     /// phone's, or was answered.
     answer: Option<oneshot::Sender<Response>>,
-    is_pairing: bool,
-    task: AbortOnDropHandle<()>,
+    /// The paired phone's number. `None`: it's a pairing's.
+    number: Option<u32>,
+    /// Whether it has proved its key. Its task says so, and may be ended
+    /// before it's done.
+    is_proven: Arc<AtomicBool>,
+    task: AbortOnDropHandle<Option<String>>,
+}
+
+impl Open {
+    /// Why its handshake failed, if it's ended now for `why`.
+    fn failed(&self, why: End) -> Option<String> {
+        (!self.is_proven.load(Ordering::Relaxed)).then(|| why.to_string())
+    }
+}
+
+/// Why the link ends a channel.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+pub(super) enum End {
+    #[error("the other end left")]
+    Left,
+    #[error("a newer connection took its place")]
+    Replaced,
+    #[error("it sent too much at once")]
+    TooMuch,
+    #[error("its door was closed")]
+    Shut,
 }
 
 /// More came by a channel than may wait there.
@@ -82,11 +107,14 @@ impl Channels {
     pub(super) fn serve(&mut self, ch: u32, own: u32, served: Served) {
         let (pieces, come) = mpsc::channel(WAITING);
         let (answer, said) = oneshot::channel();
-        let (door, is_pairing) = (served.door, served.number().is_none());
+        let (door, number) = (served.door, served.number());
+        let is_pairing = number.is_none();
+        let is_proven = Arc::new(AtomicBool::new(false));
         let task = Task {
             ch,
             own,
             served,
+            is_proven: Arc::clone(&is_proven),
             pieces: come,
             counted: 0,
             answer: is_pairing.then_some(said),
@@ -102,7 +130,8 @@ impl Channels {
             own,
             pieces,
             answer: is_pairing.then_some(answer),
-            is_pairing,
+            number,
+            is_proven,
             task: AbortOnDropHandle::new(tokio::spawn(task.run())),
         };
         self.open.insert(ch, open);
@@ -148,11 +177,13 @@ impl Channels {
 
     /// End channel `ch`. Its task has stopped once this is done. One piece of
     /// it may still be in the queue: the relay has no use for it any more.
-    pub(super) async fn end(&mut self, ch: u32) {
+    pub(super) async fn end(&mut self, ch: u32, why: End) {
         if let Some(mut open) = self.open.remove(&ch) {
             open.task.abort();
-            let _ = (&mut open.task).await;
-            self.left(&open).await;
+            // If it was done just before, it knows better.
+            let done = (&mut open.task).await;
+            let failed = done.unwrap_or_else(|_ended| open.failed(why));
+            self.left(&open, failed.as_deref()).await;
         }
     }
 
@@ -160,7 +191,8 @@ impl Channels {
         self.open.is_empty()
     }
 
-    /// End them all.
+    /// End them all: the connection is gone or forged stops, so no handshake
+    /// failed by that.
     pub(super) async fn end_all(&mut self) {
         let open = std::mem::take(&mut self.open);
         for open in open.values() {
@@ -185,23 +217,35 @@ impl Channels {
             };
             let open = self.open.remove(&ch).expect("it was found there");
             let is_told = done.is_ok();
-            if let Err(why) = done {
+            let failed = done.unwrap_or_else(|why| {
                 tracing::error!("a phone's channel broke off: {why}");
-            }
-            Poll::Ready(Over { ch, is_told, open })
+                None
+            });
+            Poll::Ready(Over {
+                ch,
+                is_told,
+                failed,
+                open,
+            })
         })
         .await
     }
 
     /// Tell the state that `over` is.
     pub(super) async fn forget(&self, over: &Over) {
-        self.left(&over.open).await;
+        self.left(&over.open, over.failed.as_deref()).await;
     }
 
-    async fn left(&self, open: &Open) {
-        if open.is_pairing {
-            let own = open.own;
-            self.shared.with(move |state, _| state.closed(own)).await;
+    async fn left(&self, open: &Open, failed: Option<&str>) {
+        let own = open.own;
+        match (open.number, failed.map(str::to_string)) {
+            (None, _) => self.shared.with(move |state, _| state.closed(own)).await,
+            (Some(number), Some(why)) => {
+                let failed =
+                    move |state: &mut State, now| state.handshake_failed(number, &why, now);
+                self.shared.with(failed).await;
+            }
+            (Some(_), None) => {}
         }
     }
 
@@ -222,6 +266,8 @@ pub(super) struct Over {
     pub(super) ch: u32,
     /// The task told the relay, after its last words.
     pub(super) is_told: bool,
+    /// Why its handshake failed, if it did.
+    failed: Option<String>,
     open: Open,
 }
 

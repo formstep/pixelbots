@@ -20,6 +20,9 @@ pub struct PhoneStatus {
     /// Whether a phone may answer what waits on you, once it can.
     pub signed_answers: bool,
     pub phones: Vec<PhoneInfo>,
+    /// Those of them by whose door connecting failed often of late, by
+    /// number. From how often on is forged's to say.
+    pub failed: Vec<PhoneFailed>,
     pub unfinished: Vec<PhoneUnfinished>,
 }
 
@@ -53,6 +56,17 @@ pub struct PhoneInfo {
     pub seen_ms: Option<i64>,
     /// It's connected now.
     pub is_here: bool,
+}
+
+/// Connections that came as phone `number` and ended before they had proved
+/// its key: its own on a bad network, or somebody else's, who isn't let in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneFailed {
+    pub number: u32,
+    /// How many in the last 24 hours, counted by the hour.
+    pub times: u32,
+    pub last_ms: i64,
 }
 
 /// What a removal still has to do. The phone is refused all the same.
@@ -109,6 +123,11 @@ mod tests {
                 seen_ms: None,
                 is_here: false,
             }],
+            failed: vec![PhoneFailed {
+                number: 1,
+                times: 12,
+                last_ms: 3,
+            }],
             unfinished: vec![
                 PhoneUnfinished::File {
                     number: 2,
@@ -126,6 +145,7 @@ mod tests {
             "signed_answers": true,
             "phones": [{ "number": 1, "name": "iPhone 15", "paired_ms": 1, "seen_ms": null,
                 "is_here": false }],
+            "failed": [{ "number": 1, "times": 12, "last_ms": 3 }],
             "unfinished": [{ "what": "file", "number": 2, "why": "no" },
                 { "what": "relay", "number": 3 }, { "what": "keys" }],
         });

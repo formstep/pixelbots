@@ -25,6 +25,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
+mod failed;
+
 // ------------------------------------------------------- what's no relay
 
 /// What forged makes of a server that gives `answer`, and then keeps the

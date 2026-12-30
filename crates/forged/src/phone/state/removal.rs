@@ -63,6 +63,7 @@ impl State {
                     continue;
                 }
             }
+            self.tries.forget(number);
             let is_told = self.away.removed(number);
             let step = self.pairing.removed(number, &self.paired, now);
             self.after(step);

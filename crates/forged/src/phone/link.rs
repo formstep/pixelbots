@@ -7,7 +7,7 @@
 //! of its own, in `channels`.
 
 use super::awake::Awake;
-use super::channels::{Channels, Out, Over, TooMuch};
+use super::channels::{Channels, End, Out, Over, TooMuch};
 use super::serving::{Served, Service, Within};
 use super::starting::{Start, Way, WontStart};
 use super::state::{Expected, Look, Shared, State};
@@ -409,7 +409,9 @@ impl Connection {
             };
             match heard {
                 Ok(FromRelay::Control(ToMac::Open { ch, door })) => self.opened(ch, door).await,
-                Ok(FromRelay::Control(ToMac::Closed { ch })) => self.channels.end(ch).await,
+                Ok(FromRelay::Control(ToMac::Closed { ch })) => {
+                    self.channels.end(ch, End::Left).await;
+                }
                 Ok(FromRelay::Piece(ch, bytes)) => self.piece(ch, bytes).await,
                 Ok(FromRelay::Heard(said)) => self.heard(said).await,
                 Err(why) => return Ended::Lost(why),
@@ -478,7 +480,7 @@ impl Connection {
         if self.doors.as_ref() != Some(&doors) {
             // The relay closes the sockets that came by the others.
             for ch in self.channels.not_by(&doors) {
-                self.channels.end(ch).await;
+                self.channels.end(ch, End::Shut).await;
             }
             self.doors = Some(doors.clone());
             self.out.push_back(FromMac::Doors { doors });
@@ -491,7 +493,7 @@ impl Connection {
     async fn opened(&mut self, ch: u32, door: Id) {
         // The newer wins, also if the relay doesn't say that the older went.
         for its in self.channels.before(ch, door) {
-            self.end(its).await;
+            self.end(its, End::Replaced).await;
         }
         let own = self.shared.next_channel();
         let opened = move |state: &mut State, now| state.opened(own, door, now);
@@ -510,8 +512,8 @@ impl Connection {
     }
 
     /// End channel `ch` from here.
-    async fn end(&mut self, ch: u32) {
-        self.channels.end(ch).await;
+    async fn end(&mut self, ch: u32, why: End) {
+        self.channels.end(ch, why).await;
         self.out.push_back(FromMac::Close { ch });
     }
 
@@ -526,7 +528,7 @@ impl Connection {
     async fn piece(&mut self, ch: u32, bytes: Vec<u8>) {
         if let Err(TooMuch) = self.channels.piece(ch, bytes) {
             tracing::warn!("a phone's channel was closed: it sent too much at once");
-            self.end(ch).await;
+            self.end(ch, End::TooMuch).await;
         }
     }
 }

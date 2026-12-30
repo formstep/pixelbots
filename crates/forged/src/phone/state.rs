@@ -18,6 +18,7 @@ use super::paired::Paired;
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
 use super::standing::Standing;
 use super::starting::{Begun, Start, Starts, Way, WontStart};
+use super::tries::Tries;
 use crate::platform::secrets::Store;
 use errands::Word;
 use forge_core::Clock;
@@ -223,6 +224,7 @@ pub(super) struct State {
     new: Vec<u32>,
     away: Away,
     standing: Standing,
+    tries: Tries,
 }
 
 impl State {
@@ -241,6 +243,7 @@ impl State {
             answers: Vec::new(),
             new: Vec::new(),
             standing: Standing::default(),
+            tries: Tries::default(),
         }
     }
 

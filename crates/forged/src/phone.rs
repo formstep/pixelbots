@@ -26,6 +26,7 @@ mod starting;
 mod state;
 #[cfg(test)]
 mod tests;
+mod tries;
 
 use crate::daemon::{Daemon, DaemonConfig};
 use forge_proto::{

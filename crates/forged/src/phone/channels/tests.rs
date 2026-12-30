@@ -9,7 +9,6 @@ use crate::host::FactoryHost;
 use crate::phone::paired::{Name, NewPhone, Paired};
 use crate::phone::reads::{Handlers, Reading};
 use crate::phone::serving::Within;
-use crate::phone::state::State;
 use crate::platform::secrets::Store;
 use crate::testing::forged_with_factory;
 use forge_core::Clock;
@@ -151,7 +150,7 @@ impl Mac {
 
     /// Phone `ch` leaves, and is there again on a new channel.
     async fn comes_again(&mut self, ch: u32, own: u32) {
-        self.channels.end(ch).await;
+        self.channels.end(ch, End::Left).await;
         let key = Arc::clone(&self.keys[ch as usize - 1]);
         let hash = self.key.public_key().hash();
         *self.phone(ch) = Channel::phone(hash, key).unwrap();
@@ -359,7 +358,7 @@ async fn a_removed_phone_gets_no_more_of_a_long_answer() {
 #[tokio::test(start_paused = true)]
 async fn once_forged_stops_a_phone_gets_the_rest_and_a_clean_end() {
     let mut mac = Mac::new().await;
-    mac.channels.end(2).await;
+    mac.channels.end(2, End::Left).await;
     mac.asks(1, 2, "card.show", &json!({}));
     assert_eq!(mac.takes().await, 1, "it's on its way");
     mac.asks(1, 3, "bot.list", &json!({}));
@@ -376,7 +375,7 @@ async fn once_forged_stops_a_phone_gets_the_rest_and_a_clean_end() {
 #[tokio::test(start_paused = true)]
 async fn once_forged_stops_a_removed_phone_still_gets_nothing_more() {
     let mut mac = Mac::new().await;
-    mac.channels.end(2).await;
+    mac.channels.end(2, End::Left).await;
     mac.asks(1, 2, "card.show", &json!({}));
     assert_eq!(mac.takes().await, 1, "it's on its way");
     mac.removed(1).await;
@@ -489,7 +488,7 @@ async fn a_removed_phones_next_line_isnt_read() {
 async fn a_phone_that_goes_silent_during_its_call_is_closed() {
     let mut mac = Mac::new().await;
     // It would be closed for its own silence.
-    mac.channels.end(2).await;
+    mac.channels.end(2, End::Left).await;
     mac.asks(1, 2, "run.list", &json!({}));
     sleep(Duration::from_secs(59)).await;
     mac.asks(1, 3, "session.ping", &json!({}));
@@ -507,7 +506,7 @@ async fn a_phone_whose_lines_wait_is_silent_only_if_nothing_comes() {
     for pings in [true, false] {
         let mut mac = Mac::new().await;
         // It would be closed for its own silence.
-        mac.channels.end(2).await;
+        mac.channels.end(2, End::Left).await;
         for id in 2..18 {
             mac.asks(1, id, "run.list", &json!({}));
         }
@@ -541,7 +540,7 @@ async fn a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent() {
     for pings in [true, false] {
         let mut mac = Mac::new().await;
         // It would be closed for its own silence.
-        mac.channels.end(2).await;
+        mac.channels.end(2, End::Left).await;
         mac.asks(1, 2, "card.show", &json!({}));
         mac.asks(1, 3, "bot.list", &json!({}));
         for _ in 0..3 {
@@ -613,7 +612,7 @@ async fn a_channel_thats_ended_leaves_no_task() {
     }
     mac.settled().await;
     assert_eq!(Arc::strong_count(&mac.may), idle + 2);
-    mac.channels.end(1).await;
+    mac.channels.end(1, End::Left).await;
     assert_eq!(Arc::strong_count(&mac.may), idle + 1);
     assert_eq!(mac.channels.numbers(), [2]);
     mac.channels.end_all().await;

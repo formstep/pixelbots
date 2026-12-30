@@ -10,8 +10,8 @@ use forge::columns::{fitted, wide};
 use forge::text::one_line;
 use forge::when::{day, near, now_ms};
 use forge_proto::{
-    PhoneConnection, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus, PhoneUnfinished,
-    method,
+    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
+    PhoneUnfinished, method,
 };
 
 pub async fn list(client: &Client) -> anyhow::Result<()> {
@@ -41,6 +41,7 @@ fn listed(status: &PhoneStatus, now_ms: i64) -> String {
         relay,
         Some(phones(&status.phones, now_ms)),
         another_mac,
+        failing(&status.failed, now_ms),
         left(&status.unfinished),
     ];
     parts.into_iter().flatten().collect::<Vec<_>>().join("\n")
@@ -104,6 +105,24 @@ fn another_mac(at_ms: i64, now_ms: i64) -> String {
          If it isn't yours, remove every phone and pair again: that gives a new place.\n",
         near(at_ms, now_ms)
     )
+}
+
+/// The phones as which connecting fails often, and once what that can be.
+fn failing(failed: &[PhoneFailed], now_ms: i64) -> Option<String> {
+    let rows = failed.iter().map(|its| {
+        format!(
+            "Connecting as phone {} failed {} times in 24 hours, last tried {}.\n",
+            its.number,
+            its.times,
+            near(its.last_ms, now_ms)
+        )
+    });
+    let rows: String = rows.collect();
+    (!rows.is_empty()).then(|| {
+        rows + "This can be the phone's own network, or someone else, who can't get in without\n\
+                the phone's key. If it goes on where the network is good, remove the phone and\n\
+                pair it again: that closes the old way in.\n"
+    })
 }
 
 fn removed(number: u32, gone: &PhoneRemoved) -> String {

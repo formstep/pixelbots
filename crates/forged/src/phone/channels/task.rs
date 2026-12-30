@@ -20,6 +20,7 @@ use std::convert::Infallible;
 use std::future::pending;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -56,6 +57,8 @@ pub(super) struct Task {
     pub(super) ch: u32,
     pub(super) own: u32,
     pub(super) served: Served,
+    /// For who ends this before it's done.
+    pub(super) is_proven: Arc<AtomicBool>,
     pub(super) pieces: mpsc::Receiver<Vec<u8>>,
     /// How many waited there when its silence last began to count.
     pub(super) counted: usize,
@@ -69,11 +72,14 @@ pub(super) struct Task {
 }
 
 impl Task {
-    pub(super) async fn run(mut self) {
+    /// Serve it until it's over: why a paired phone's handshake failed, if it
+    /// did.
+    pub(super) async fn run(mut self) -> Option<String> {
         let mut here = None;
         let Err(why) = self.go_on(&mut here).await;
         let number = self.served.number();
-        if !matches!(why, Ended::Channel(Error::Closed)) {
+        let failed = self.failed(&why);
+        if failed.is_none() && !matches!(why, Ended::Channel(Error::Closed)) {
             let is_in = self.served.proven().is_some();
             tracing::info!(number, is_in, "a phone's channel was closed: {why}");
         }
@@ -90,10 +96,20 @@ impl Task {
             self.sending = None;
         } else if self.last_words().await.is_err() {
             // The link is gone, and needs no telling.
-            return;
+            return failed;
         }
         let close = Out::Say(FromMac::Close { ch: self.ch });
         let _ = self.to_relay.send(close).await;
+        failed
+    }
+
+    /// What the state is told if this ends by the other end's doing, before
+    /// that proved a paired phone's key.
+    fn failed(&self, why: &Ended) -> Option<String> {
+        let is_paired = self.served.number().is_some();
+        let is_its_doing = matches!(why, Ended::Late | Ended::Channel(_));
+        let has_failed = is_paired && is_its_doing && self.served.proven().is_none();
+        has_failed.then(|| why.to_string())
     }
 
     async fn go_on(&mut self, here: &mut Option<Stay>) -> Result<Infallible, Ended> {
@@ -191,6 +207,9 @@ impl Task {
 
     async fn piece(&mut self, bytes: &[u8], here: &mut Option<Stay>) -> Result<(), Ended> {
         let is_new = self.served.received(bytes, Instant::now());
+        if is_new {
+            self.is_proven.store(true, Ordering::Relaxed);
+        }
         if is_new && let Some(number) = self.served.number() {
             let came_in = self
                 .shared

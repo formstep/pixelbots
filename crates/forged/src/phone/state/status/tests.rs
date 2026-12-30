@@ -1,9 +1,11 @@
 //! What `phone.status` says, with a link that a test speaks for.
 
+use crate::log::{InMemory, subscriber};
 use crate::phone::here::Here;
 use crate::phone::state::State;
 use crate::phone::state::tests::{at, may_write, state};
 use crate::phone::tests::with_phones;
+use crate::platform::secrets::Store;
 use forge_phone::link::LinkError;
 use forge_phone::relay::Why;
 use forge_proto::{PhoneConnection, PhoneUnfinished};
@@ -95,6 +97,77 @@ fn another_mac_at_this_place_is_said_until_the_last_phone_goes() {
     assert_eq!(another(&mut state), seen);
     remove(&mut state, 2);
     assert_eq!(another(&mut state), None, "the next has another place");
+}
+
+/// How often it's said that connecting failed as each phone.
+fn failed(state: &mut State, seconds: i64) -> Vec<(u32, u32)> {
+    let status = state.status(&Here::default(), at(seconds));
+    let failed = status.failed.iter();
+    failed.map(|its| (its.number, its.times)).collect()
+}
+
+/// Whoever has a copy of its door would be hidden by the phone itself, if
+/// it cleared that by coming in.
+#[test]
+fn ten_failed_handshakes_are_said_also_once_the_phone_came_in() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 2);
+    for _ in 0..9 {
+        state.handshake_failed(2, "a test", at(0));
+    }
+    assert_eq!(failed(&mut state, 1), []);
+    state.handshake_failed(2, "a test", at(1));
+    assert_eq!(failed(&mut state, 1), [(2, 10)]);
+    assert!(state.came_in(2, at(2)));
+    assert_eq!(failed(&mut state, 3), [(2, 10)]);
+    let day = 24 * 3600;
+    assert_eq!(failed(&mut state, day), [], "that was yesterday");
+}
+
+/// Also one the file still has, as nobody lets it in.
+#[test]
+fn a_removed_phones_failed_handshakes_are_forgotten() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 2);
+    for number in [1, 2] {
+        for _ in 0..10 {
+            state.handshake_failed(number, "a test", at(0));
+        }
+    }
+    may_write(home.path(), false);
+    remove(&mut state, 1);
+    state.handshake_failed(1, "a test", at(0));
+    let shut_out = failed(&mut state, 0);
+    let counted = state.failures();
+    may_write(home.path(), true);
+    assert_eq!(shut_out, [(2, 10)]);
+    assert_eq!(counted, 20, "it's counted on");
+    assert_eq!(failed(&mut state, 2), [(2, 10)]);
+    assert_eq!(
+        state.failures(),
+        10,
+        "it's gone, and what was counted isn't"
+    );
+    state.handshake_failed(1, "a test", at(2));
+    assert_eq!(state.failures(), 10, "there's no such phone");
+}
+
+#[test]
+fn each_failed_handshake_is_logged_with_its_phone_and_why() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 1);
+    let log = InMemory::default();
+    let to = log.clone();
+    let subscriber = subscriber(move || to.clone(), Store::files(home.path()));
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..12 {
+            state.handshake_failed(1, "it said nothing in time", at(0));
+        }
+    });
+    let line = "a phone's handshake failed: it said nothing in time number=1";
+    assert_eq!(log.text().matches(line).count(), 12, "{}", log.text());
+    let door = state.paired.phones()[0].door.to_string();
+    assert!(!log.text().contains(&door));
 }
 
 /// With the relay away, and then with a file that can't be written.
