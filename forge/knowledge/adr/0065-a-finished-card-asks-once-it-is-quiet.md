@@ -28,9 +28,12 @@ had worked on it since and three newer runs had ended.
 5. No bot can hold the ask back. A bot's move of the card takes the open ask away and leaves the card due; only
    your own move of a card that asks you, or Done, ends it.
 6. A card in Done is never asked about. If you put it there while its work comes in, and then that doesn't, the
-   card says so and a notification tells you. Your move answers for what was done only once the work is in: if
-   you move the card back to Ready, the next ask is about the runs before it too.
-7. The upgrade ends the asks that are open, as each is about one run alone. Their cards are due, so each comes
+   card says so and a notification tells you.
+7. A move to Done, whoever's, answers for what was done only if the card's branch has nothing that Forge hasn't
+   brought in. Otherwise the runs before it still count: once the card is back in Ready, the next ask is about
+   them too, however often it was in Done between. A yes to a card whose workflow ends as a pull request answers
+   for all that was done, as Forge never learns that this is in.
+8. The upgrade ends the asks that are open, as each is about one run alone. Their cards are due, so each comes
    back once its card is quiet.
 
 ## Reason
@@ -50,5 +53,7 @@ had worked on it since and three newer runs had ended.
 - A run that waits long, for your limit or for you, keeps the ask back as long. `forge card move` to Done works at
   any time.
 - A yes that came to nothing doesn't count as your answer to what was done: the warnings before it stay.
+- If you merge a card's branch by hand, Forge doesn't know it. The next ask on that card then names runs whose
+  work you have already: it says too much rather than too little.
 - A card whose own work has only failed or been stopped since your last no still asks nothing: nothing of it is
   finished.

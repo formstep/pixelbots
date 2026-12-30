@@ -45,6 +45,9 @@ If the card's own runs since your last no were all stopped or failed, Forge does
 what your yes would start, changes before you answer, nothing happens and Forge asks again with what is
 true now, or once nobody works on the card.
 
+If you move a card to Done yourself, nothing is merged. Move it to Ready again later, and the next
+question is also about the work that's still on its branch, because your yes brings that in too.
+
 Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
 on it there.
