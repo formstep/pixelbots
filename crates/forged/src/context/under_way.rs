@@ -5,7 +5,7 @@
 //! It's of the run's own project alone: chats and cards stay in theirs (ADR
 //! 52). Reading it taints nobody, as with the overview.
 
-use super::telling::{Outside, Telling, on, stands, waits_to_be_resumed};
+use super::telling::{Outside, Telling, on, stands};
 use super::whereabouts;
 use crate::host::FactoryHost;
 use crate::runs::trust;
@@ -67,6 +67,8 @@ impl Others {
         let all = going.len();
         going.truncate(MAX_RUNS);
         let with_card = |run: Run| {
+            // Its channel alone doesn't say: a card's run from before cards
+            // had their own talk talks in a chat, and may still wait there.
             let card = run.card.or_else(|| Place::card_of(&run.channel));
             let card = card.map(|number| cards::get(conn, number)).transpose()?;
             Ok((run, card.flatten()))
@@ -84,11 +86,7 @@ impl Others {
                 Some(card) => on(Some(card)),
                 None => format!(" {}", whereabouts(&run.channel)),
             };
-            let how = if waits_to_be_resumed(run.status) {
-                "was cut off, and goes on once the person resumes it"
-            } else {
-                stands(run)
-            };
+            let how = stands(run);
             let since = telling.ago(run.created_at_ms);
             // Whoever wrote a title, it isn't Forge's words.
             let left_out = card.as_ref().map_or("", |card| {

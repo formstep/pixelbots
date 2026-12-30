@@ -1,8 +1,9 @@
 //! What a new run starts from (spec §5.2, §5.5, §6.2), in this order:
 //! - its instructions;
 //! - what it's given: the bot's memories that fit its request, the notes
-//!   other bots left it, which files its project has, and for the factory's
-//!   lead how the factory is;
+//!   other bots left it, which files its project has, for the factory's
+//!   lead how the factory is, and what other runs its bot has under way (a
+//!   run queued with its opening is told these two last, as it starts);
 //! - what it reads of its chat;
 //! - its task.
 //!
