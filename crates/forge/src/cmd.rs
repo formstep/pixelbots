@@ -5,6 +5,7 @@ pub mod approvals;
 pub mod cards;
 pub mod chat;
 pub mod chrome_extension;
+pub mod dogfood;
 #[cfg(test)]
 pub(crate) mod fake_forged;
 pub mod folders;
