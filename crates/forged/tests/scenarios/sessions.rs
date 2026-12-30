@@ -444,7 +444,7 @@ async fn a_session_whose_question_waits_asks_no_second() {
         ),
         (
             "save_memory",
-            json!({ "text": "Fridays." }),
+            json!({ "text": "Fridays.", "why": "You said so." }),
             "Not run: another call of yours waits for an answer; make this one after it.",
         ),
     ] {

@@ -25,7 +25,8 @@ pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
 pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
-pub use memory::{MemorySave, SaveMemoryArgs};
+pub use memory::find::FindMemoriesArgs;
+pub use memory::{DropMemoryArgs, MemoryDrop, MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
 pub use overview::OverviewArgs;
 pub use project_files::ProjectFileCall;
@@ -67,6 +68,8 @@ pub enum Tool {
     ProposeGlossaryTerm,
     ProposeAdr,
     SaveMemory,
+    DropMemory,
+    FindMemories,
     LeaveNote,
     ListKeptFiles,
     ReadKeptFile,
@@ -123,7 +126,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 33] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -143,6 +146,8 @@ impl Tool {
         Self::ProposeGlossaryTerm,
         Self::ProposeAdr,
         Self::SaveMemory,
+        Self::DropMemory,
+        Self::FindMemories,
         Self::LeaveNote,
         Self::ListKeptFiles,
         Self::ReadKeptFile,
@@ -190,6 +195,8 @@ impl Tool {
             ),
             Self::ProposeAdr => ("propose_adr", Board(BoardAction::ProposeAdr), Changes),
             Self::SaveMemory => ("save_memory", Own, Changes),
+            Self::DropMemory => ("drop_memory", Own, Changes),
+            Self::FindMemories => ("find_memories", Own, Reads),
             Self::LeaveNote => ("leave_note", Own, Changes),
             Self::ListKeptFiles => ("list_kept_files", ProjectFiles, Reads),
             Self::ReadKeptFile => ("read_kept_file", ProjectFiles, Reads),
@@ -255,6 +262,8 @@ impl Tool {
             Self::ProposeGlossaryTerm => return on_the_board(BoardAction::ProposeGlossaryTerm),
             Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
+            Self::DropMemory => memory::drop_spec(),
+            Self::FindMemories => memory::find::spec(),
             Self::LeaveNote => notes::spec(),
             Self::ListKeptFiles => project_files::list_spec(),
             Self::ReadKeptFile => project_files::read_spec(),
@@ -332,6 +341,8 @@ pub enum Call {
 pub enum OwnCall {
     Skill(SkillCall),
     SaveMemory(SaveMemoryArgs),
+    DropMemory(DropMemoryArgs),
+    FindMemories(FindMemoriesArgs),
     LeaveNote(LeaveNoteArgs),
     ProjectFile(ProjectFileCall),
     Overview(OverviewArgs),
@@ -389,6 +400,8 @@ impl Call {
             }
             Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(args(name, arguments)?)),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(args(name, arguments)?)),
+            Tool::DropMemory => Self::Own(OwnCall::DropMemory(args(name, arguments)?)),
+            Tool::FindMemories => Self::Own(OwnCall::FindMemories(args(name, arguments)?)),
             Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(args(name, arguments)?)),
             Tool::ListKeptFiles => {
                 no_args(name, arguments)?;
@@ -447,6 +460,8 @@ impl Call {
             Self::Knowledge(knowledge::Args::Term(_)) => Tool::ProposeGlossaryTerm,
             Self::Knowledge(knowledge::Args::Decision(_)) => Tool::ProposeAdr,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
+            Self::Own(OwnCall::DropMemory(_)) => Tool::DropMemory,
+            Self::Own(OwnCall::FindMemories(_)) => Tool::FindMemories,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Own(OwnCall::ProjectFile(f)) => match f {
                 ProjectFileCall::List => Tool::ListKeptFiles,
@@ -497,6 +512,12 @@ impl Call {
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Projects(p) => Cow::Borrowed(p.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
+            Self::Own(OwnCall::DropMemory(m)) => Cow::Owned(format!("{}: {}", m.number, m.why)),
+            Self::Own(OwnCall::FindMemories(m)) => match (&m.words, m.number) {
+                (Some(words), _) => Cow::Borrowed(words.as_str()),
+                (None, Some(number)) => Cow::Owned(number.to_string()),
+                (None, None) => Cow::Borrowed(""),
+            },
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Own(OwnCall::ProjectFile(f)) => Cow::Borrowed(f.target()),
             Self::Own(OwnCall::CardComments(a)) => {
@@ -594,6 +615,8 @@ pub enum Write {
     Projects(Box<projects::ToAsk>),
     /// A memory saved.
     Memory(MemorySave),
+    /// A memory dropped.
+    DropMemory(MemoryDrop),
     /// A note sent to another bot.
     Note(NoteSend),
     /// A version of a project's file, or one removed; boxed, as it carries
@@ -702,6 +725,7 @@ mod tests {
                 Tool::SearchFiles,
                 Tool::ReadCardComments,
                 Tool::ReadSkill,
+                Tool::FindMemories,
                 Tool::ListKeptFiles,
                 Tool::ReadKeptFile,
                 Tool::FactoryOverview
@@ -736,7 +760,7 @@ mod tests {
             assert_eq!(summary("run_command", json!({ "command": line })), said);
         }
         let text = format!("{}hunter2secret", "x".repeat(190));
-        let said = summary("save_memory", json!({ "text": text }));
+        let said = summary("save_memory", json!({ "text": text, "why": "x" }));
         assert!(!said.contains("hunter"), "{said}");
     }
 
@@ -896,8 +920,12 @@ mod tests {
         }
         let extra = Call::parse("list_kept_files", r#"{"done":true}"#).unwrap_err();
         assert!(extra.contains("takes no arguments, not `done`"), "{extra}");
-        // A project's file is the run's own project's: none can be named.
+        // A project's file is the run's own project's: none can be named. Nor
+        // can a memory's.
         for (tool, args) in [
+            ("save_memory", r#"{"text":"a","why":"b","project":"shop"}"#),
+            ("drop_memory", r#"{"number":1,"why":"b","project":"shop"}"#),
+            ("find_memories", r#"{"words":"a","project":"shop"}"#),
             ("list_kept_files", r#"{"project":"shop"}"#),
             ("read_kept_file", r#"{"file":"a.md","project":"shop"}"#),
             (

@@ -118,6 +118,8 @@ mod mcp_connect;
 mod mcp_trust;
 #[path = "scenarios/memories.rs"]
 mod memories;
+#[path = "scenarios/memories_kept_up.rs"]
+mod memories_kept_up;
 #[path = "scenarios/memories_whose.rs"]
 mod memories_whose;
 #[path = "scenarios/mentions.rs"]

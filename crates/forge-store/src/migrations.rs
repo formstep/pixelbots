@@ -187,6 +187,33 @@ mod tests {
         assert_eq!(kept[0].whose, Whose::Project("shop".into()));
     }
 
+    /// The words of one you deleted before they were kept for 30 days alone
+    /// go with the rest, and until then its bot can read them (ADR 67).
+    #[test]
+    fn a_memory_you_deleted_before_is_gone_by_you() {
+        use crate::memories::{gone::How, list, of_bot};
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..56] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 56).unwrap();
+        conn.execute_batch(
+            "INSERT INTO memories (bot_id, body, tags, tainted, created_by, created_at,
+                 updated_at, project, deleted_at)
+             VALUES ('qa', 'Kept.', '', 0, 'bot', 1, 1, 'shop', NULL),
+                 ('qa', 'Deleted.', '', 0, 'bot', 1, 1, 'shop', 7);",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kept = list(&conn, "qa", 10).unwrap();
+        let kept: Vec<_> = kept.iter().map(|m| (m.id, m.why.as_deref())).collect();
+        assert_eq!(kept, [(1, None)]);
+        let deleted = of_bot(&conn, "qa", 2).unwrap().expect("still read");
+        let gone = deleted.gone.expect("gone");
+        assert_eq!((gone.how, gone.at_ms), (How::Deleted, 7));
+    }
+
     /// What a card's run left the lead before there were findings starts no
     /// run as you upgrade: the lead's next one is given it, as it was to be.
     #[test]

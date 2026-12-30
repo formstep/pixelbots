@@ -51,6 +51,7 @@ fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
                 | Tool::ListFiles
                 | Tool::SearchFiles
                 | Tool::ReadSkill
+                | Tool::FindMemories
                 | Tool::ListKeptFiles
                 | Tool::ReadKeptFile
                 // The lead's alone, which the gate sees to for every mode.
@@ -85,11 +86,12 @@ mod tests {
     /// Every tool there is, so a new one is refused until it's put here.
     #[test]
     fn a_run_that_only_answers_may_only_read_and_a_question_ask_on() {
-        const READS: [Tool; 7] = [
+        const READS: [Tool; 8] = [
             Tool::ReadFile,
             Tool::ListFiles,
             Tool::SearchFiles,
             Tool::ReadSkill,
+            Tool::FindMemories,
             Tool::ListKeptFiles,
             Tool::ReadKeptFile,
             Tool::FactoryOverview,
