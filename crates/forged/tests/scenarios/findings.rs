@@ -241,17 +241,7 @@ async fn a_marked_finding_keeps_its_mark_through_two_notes_and_in_a_proposal() {
             FakeTurn::text("[nothing to add]"),
         ],
     );
-    let card = json!({ "project": PROJECT, "title": "Export", "assignee": { "bot": "developer" } });
-    let card: CardInfo = call(&client, method::CARD_CREATE, card).await;
-    d.store()
-        .write(1, |tx| {
-            let marked = "UPDATE cards SET tainted = 1";
-            Ok(tx.conn().execute(marked, [])?)
-        })
-        .await
-        .expect("the card's text is from outside");
-    let ready = json!({ "number": card.number, "version": card.version, "column": "ready" });
-    let _: CardInfo = call(&client, method::CARD_MOVE, ready).await;
+    starts_a_marked_card(&d, &client).await;
 
     let run = the_one(&client).await;
     assert!(tainted(&d, run.number).await);
@@ -273,6 +263,47 @@ async fn a_marked_finding_keeps_its_mark_through_two_notes_and_in_a_proposal() {
     let told = "passing on what developer found out there (! left after reading untrusted";
     assert_eq!(asked_with(&d, told).len(), 1);
     assert!(tainted(&d, asks).await);
+}
+
+/// Whoever reads the chat next reads what came from outside.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_lead_says_of_a_marked_finding_is_marked() {
+    for marked in [true, false] {
+        let (d, client, mut notes) = started(|_| {}).await;
+        d.fake
+            .push_for("Lead", [FakeTurn::text("Exports use semicolons now.")]);
+        let finds = [note("lead", FINDING), FakeTurn::text("Built.")];
+        if marked {
+            d.fake.push_for("Developer", finds);
+            starts_a_marked_card(&d, &client).await;
+        } else {
+            works(&d, &client, &mut notes, finds).await;
+        }
+        the_one(&client).await;
+        let store = d.store();
+        let said = store.read(|c| forge_store::messages::history(c, PROJECT, None, 10));
+        let said = said.await.expect("the store reads");
+        let said: Vec<_> = said
+            .iter()
+            .map(|m| (m.author.as_str(), m.tainted))
+            .collect();
+        assert_eq!(said, [("lead", marked)]);
+    }
+}
+
+/// Have developer start on a card of [`PROJECT`] whose text is from outside.
+async fn starts_a_marked_card(d: &Daemon, client: &Client) {
+    let card = json!({ "project": PROJECT, "title": "Export", "assignee": { "bot": "developer" } });
+    let card: CardInfo = call(client, method::CARD_CREATE, card).await;
+    d.store()
+        .write(1, |tx| {
+            let marked = "UPDATE cards SET tainted = 1";
+            Ok(tx.conn().execute(marked, [])?)
+        })
+        .await
+        .expect("the card's text is from outside");
+    let ready = json!({ "number": card.number, "version": card.version, "column": "ready" });
+    let _: CardInfo = call(client, method::CARD_MOVE, ready).await;
 }
 
 /// In an ordinary run a name in a reply is a request, which waits for you.
