@@ -1,5 +1,7 @@
-//! `forge phone …`: pair a phone with this Mac (docs/spec-relay.md §5.9).
+//! `forge phone …`: pair a phone with this Mac, list those that are, remove
+//! one (docs/spec-relay.md §5.9).
 
+mod paired;
 mod qr;
 
 use clap::Subcommand;
@@ -23,10 +25,25 @@ pub enum PhoneCommand {
         #[arg(long)]
         relay: Option<String>,
     },
+    /// The phones paired with this Mac, and its connection to their relay.
+    List,
+    /// Remove a phone for good: it's shut out at once, also while the relay
+    /// can't be reached.
+    Remove {
+        /// Its number in `forge phone list`.
+        number: u32,
+    },
 }
 
 pub async fn phone(client: &Client, command: PhoneCommand) -> anyhow::Result<()> {
-    let PhoneCommand::Pair { relay } = command;
+    match command {
+        PhoneCommand::Pair { relay } => pair_one(client, relay).await,
+        PhoneCommand::List => paired::list(client).await,
+        PhoneCommand::Remove { number } => paired::remove(client, number).await,
+    }
+}
+
+async fn pair_one(client: &Client, relay: Option<String>) -> anyhow::Result<()> {
     let mut you = You {
         reads: io::stdin().is_terminal(),
         sees: io::stdout().is_terminal(),

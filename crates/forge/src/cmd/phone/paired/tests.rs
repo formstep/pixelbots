@@ -1,0 +1,216 @@
+use super::*;
+use crate::cmd::fake_forged::{ok, start};
+use forge_proto::{Request, Response, RpcError, code, encode};
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+use serde_json::{Value, json};
+
+/// A time on this Mac's clock, in january 2027.
+fn at(day: i8, hour: i8, minute: i8) -> i64 {
+    let at = date(2027, 1, day).at(hour, minute, 0, 0);
+    let at = at.to_zoned(TimeZone::system()).expect("a time");
+    at.timestamp().as_millisecond()
+}
+
+fn now() -> i64 {
+    at(20, 18, 30)
+}
+
+fn phone(number: u32, name: &str, seen_ms: Option<i64>) -> PhoneInfo {
+    PhoneInfo {
+        number,
+        name: name.into(),
+        paired_ms: at(2, 9, 0),
+        seen_ms,
+        is_here: false,
+    }
+}
+
+fn status(phones: Vec<PhoneInfo>) -> PhoneStatus {
+    PhoneStatus {
+        relay: Some("relay.example".into()),
+        connection: PhoneConnection::Connected {
+            since_ms: at(3, 8, 0),
+        },
+        another_mac_ms: None,
+        signed_answers: true,
+        phones,
+        unfinished: Vec::new(),
+    }
+}
+
+fn three() -> Vec<PhoneInfo> {
+    let here = PhoneInfo {
+        is_here: true,
+        ..phone(1, "iPhone 15", Some(at(20, 18, 2)))
+    };
+    vec![
+        here,
+        phone(2, "iPad", Some(at(3, 18, 2))),
+        phone(12, "电话", None),
+    ]
+}
+
+fn away() -> PhoneConnection {
+    PhoneConnection::Away {
+        since_ms: at(20, 18, 2),
+        why: "the connection to the relay was lost".into(),
+    }
+}
+
+#[test]
+fn the_phones_stand_in_columns_under_their_relay() {
+    let expected = "\
+relay    relay.example · connected
+
+  1  iPhone 15   paired jan 2   here now
+  2  iPad        paired jan 2   seen jan 3 18:02
+ 12  电话        paired jan 2   not back yet since it was paired
+";
+    assert_eq!(listed(&status(three()), now()), expected);
+}
+
+#[test]
+fn how_the_connection_is_stands_beside_the_relay() {
+    let lost = "not connected since 18:02: the connection to the relay was lost";
+    for (connection, said) in [(PhoneConnection::Connecting, "connecting"), (away(), lost)] {
+        let mut status = status(three());
+        status.connection = connection;
+        let listed = listed(&status, now());
+        let first = listed.lines().next().expect("a line");
+        assert_eq!(first, format!("relay    relay.example · {said}"));
+    }
+}
+
+#[test]
+fn without_a_phone_the_way_to_pair_one_is_said() {
+    let none = "No phone is paired. Pair one with forge phone pair.\n";
+    let mut status = status(Vec::new());
+    status.connection = PhoneConnection::Off;
+    let relay = "relay    relay.example · not connected, as no phone is paired\n";
+    assert_eq!(listed(&status, now()), format!("{relay}\n{none}"));
+    status.relay = None;
+    assert_eq!(listed(&status, now()), none);
+}
+
+#[test]
+fn another_mac_at_this_macs_place_is_said_with_what_to_do() {
+    let mut status = status(three());
+    status.another_mac_ms = Some(at(20, 17, 45));
+    let listed = listed(&status, now());
+    let said = "\n\nAnother Mac uses this Mac's place at the relay, last at 17:45.\n\
+                If it isn't yours, remove every phone and pair again: that gives a new place.\n";
+    assert!(listed.ends_with(said), "{listed}");
+}
+
+fn all_thats_left() -> Vec<PhoneUnfinished> {
+    vec![
+        PhoneUnfinished::File {
+            number: 2,
+            why: "phone.toml can't be written".into(),
+        },
+        PhoneUnfinished::Relay { number: 3 },
+        PhoneUnfinished::Keys,
+    ]
+}
+
+const LEFT: &str = "\
+Phone 2 is shut out, but not removed yet: phone.toml can't be written.
+Forge tries again every second. If forged restarts first, remove it again.
+Phone 3 is shut out, but the relay hasn't heard yet that it's gone.
+This Mac's keys for its phones aren't deleted yet. No phone needs them.
+Forge tries again every minute.
+";
+
+#[test]
+fn whats_left_of_a_removal_is_said_by_the_list_and_by_the_removal() {
+    let mut status = status(three());
+    status.unfinished = all_thats_left();
+    let listed = listed(&status, now());
+    assert!(listed.ends_with(&format!("\n\n{LEFT}")), "{listed}");
+    let gone = PhoneRemoved {
+        name: "iPad".into(),
+        unfinished: all_thats_left(),
+    };
+    assert_eq!(
+        removed(2, &gone),
+        format!("Removed phone 2 (iPad).\n{LEFT}")
+    );
+    let gone = PhoneRemoved {
+        unfinished: Vec::new(),
+        ..gone
+    };
+    assert_eq!(removed(2, &gone), "Removed phone 2 (iPad).\n");
+}
+
+/// Both are words of others: the phone's, and what the relay answered.
+#[test]
+fn a_name_and_a_reason_are_printed_without_escapes() {
+    let evil = "iPh\u{1b}[2Jone\n  9  mine";
+    let clean = "iPhone␊  9  mine";
+    let mut status = status(vec![phone(1, evil, None)]);
+    status.connection = PhoneConnection::Away {
+        since_ms: now(),
+        why: evil.into(),
+    };
+    status.unfinished = vec![PhoneUnfinished::File {
+        number: 1,
+        why: evil.into(),
+    }];
+    let gone = PhoneRemoved {
+        name: evil.into(),
+        unfinished: Vec::new(),
+    };
+    let printed = listed(&status, now());
+    assert_eq!(printed.matches(clean).count(), 3, "{printed}");
+    assert!(!printed.contains('\u{1b}'), "{printed}");
+    assert_eq!(removed(1, &gone), format!("Removed phone 1 ({clean}).\n"));
+}
+
+/// The one you named and no other, and its refusal is said.
+#[tokio::test]
+async fn a_removal_asks_for_the_number_you_named_and_fails_as_forged_does() {
+    let answers = |call: &Request| {
+        if call.params["number"] == 2 {
+            return ok(call, json!({ "name": "iPad", "unfinished": [] }));
+        }
+        let why = RpcError::new(code::NOT_FOUND, "phone 7 isn't paired");
+        encode(&Response::err(Some(call.id), why))
+    };
+    let (client, forged) = start(answers).await;
+    remove(&client, 2).await.expect("removed");
+    let why = remove(&client, 7).await.expect_err("there's none");
+    assert_eq!(why.to_string(), "phone 7 isn't paired");
+    drop(client);
+    let calls = forged.calls().await.into_iter().skip(1);
+    let calls: Vec<(String, Value)> = calls.map(|call| (call.method, call.params)).collect();
+    let asked = |number: u32| {
+        let params = json!({ "number": number });
+        (method::PHONE_REMOVE.to_string(), params)
+    };
+    assert_eq!(calls, [asked(2), asked(7)]);
+}
+
+/// Prints what each looks like, for whoever checks it.
+#[test]
+fn the_list_as_printed() {
+    let mut all = status(three());
+    all.connection = away();
+    all.another_mac_ms = Some(at(20, 17, 45));
+    all.unfinished = all_thats_left();
+    let mut none = status(Vec::new());
+    none.connection = PhoneConnection::Off;
+    let gone = PhoneRemoved {
+        name: "iPad".into(),
+        unfinished: vec![PhoneUnfinished::Relay { number: 2 }],
+    };
+    for (what, printed) in [
+        ("list", listed(&status(three()), now())),
+        ("list, with all there is to say", listed(&all, now())),
+        ("list, without a phone", listed(&none, now())),
+        ("remove 2, while the relay is away", removed(2, &gone)),
+    ] {
+        println!("\n== {what}\n{printed}");
+        assert!(printed.ends_with('\n'), "{what}");
+    }
+}
