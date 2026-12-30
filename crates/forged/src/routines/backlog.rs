@@ -15,7 +15,7 @@ use forge_core::board::{Column, Who};
 use forge_core::chat::{Place, card_refs};
 use forge_core::routine::{Action, FireOutcome, Routine, Switch, Trigger};
 use forge_core::run::RunStatus;
-use forge_store::cards::{self, Card};
+use forge_store::cards::{self, Card, Scope};
 use forge_store::runs::{self, Run};
 use forge_store::{StoreError, Tx, approvals, routines};
 use std::collections::{BTreeMap, BTreeSet};
@@ -190,9 +190,8 @@ impl Look {
             {
                 continue;
             }
-            worker.last = runs::last_ended_of(tx.conn(), worker.bot.as_str(), 1)?
-                .first()
-                .map(|r| r.number);
+            let last = runs::last_ended_of(tx.conn(), worker.bot.as_str(), Scope::Every, 1)?;
+            worker.last = last.first().map(|r| r.number);
             workers.push(worker);
         }
         workers.sort_by_key(|w| w.last);

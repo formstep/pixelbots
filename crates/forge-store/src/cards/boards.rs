@@ -12,13 +12,28 @@ use forge_core::board::{Column, Who};
 use rusqlite::{Connection, params};
 use std::collections::HashMap;
 
-/// The boards a search looks through.
+/// The projects whose cards, or runs, are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope<'a> {
     /// Every project's.
     Every,
     /// One project's.
     Project(&'a str),
+}
+
+impl<'a> Scope<'a> {
+    /// The one project it's of, as a query takes it; `None` for all.
+    pub(crate) fn project(self) -> Option<&'a str> {
+        match self {
+            Self::Every => None,
+            Self::Project(name) => Some(name),
+        }
+    }
+
+    /// Whether what's in `project` is read.
+    pub fn has(self, project: &str) -> bool {
+        self.project().is_none_or(|only| only == project)
+    }
 }
 
 /// How many cards a board holds in one column.
@@ -86,15 +101,11 @@ pub fn open_of(conn: &Connection, bot: &Slug) -> Result<Vec<Card>> {
 /// in every card; refusing it is the caller's.
 pub fn search(conn: &Connection, text: &str, scope: Scope<'_>, limit: usize) -> Result<Vec<Card>> {
     let needle = text.to_lowercase();
-    let project = match scope {
-        Scope::Every => None,
-        Scope::Project(id) => Some(id),
-    };
     let mut cards = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM cards WHERE ?1 IS NULL OR project = ?1 ORDER BY number DESC"
     ))?;
     let mut found = Vec::new();
-    for card in cards.query_map(params![project], from_row)? {
+    for card in cards.query_map(params![scope.project()], from_row)? {
         if found.len() >= limit {
             break;
         }

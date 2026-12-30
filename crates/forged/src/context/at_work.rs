@@ -11,7 +11,7 @@ use forge_core::Slug;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_store::approvals::{self, Approval};
-use forge_store::cards::{self, Authors, Card};
+use forge_store::cards::{self, Authors, Card, Scope};
 use forge_store::projects::Projects;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
@@ -73,7 +73,7 @@ impl Known {
         Ok(Self {
             cards: open,
             going: runs::going_of(conn, bot.as_str())?,
-            ended: runs::last_ended_of(conn, bot.as_str(), LAST_ENDED)?,
+            ended: runs::last_ended_of(conn, bot.as_str(), Scope::Every, LAST_ENDED)?,
             asks: with_taint(conn, approvals::pending_of(conn, bot.as_str())?)?,
         })
     }

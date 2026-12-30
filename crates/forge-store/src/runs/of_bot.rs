@@ -4,6 +4,7 @@
 
 use super::{COLUMNS, Run, from_row};
 use crate::Result;
+use crate::cards::Scope;
 use forge_core::run::{RunMode, RunStatus};
 use rusqlite::{Connection, params};
 
@@ -19,16 +20,23 @@ pub fn going_of(conn: &Connection, bot: &str) -> Result<Vec<Run>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The last `limit` runs of `bot` that ended, but for those that only
-/// answer, the one that ended last first.
-pub fn last_ended_of(conn: &Connection, bot: &str, limit: u32) -> Result<Vec<Run>> {
+/// The last `limit` runs of `bot` in `scope` that ended, but for those that
+/// only answer, the one that ended last first.
+pub fn last_ended_of(
+    conn: &Connection,
+    bot: &str,
+    scope: Scope<'_>,
+    limit: u32,
+) -> Result<Vec<Run>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM runs
          WHERE bot = ?1 AND mode NOT IN (SELECT value FROM json_each(?2))
              AND status IN (SELECT value FROM json_each(?3))
-         ORDER BY finished_at DESC, number DESC LIMIT ?4"
+             AND (?4 IS NULL OR project = ?4)
+         ORDER BY finished_at DESC, number DESC LIMIT ?5"
     ))?;
-    let rows = st.query_map(params![bot, only_answering(), ended(), limit], from_row)?;
+    let of = params![bot, only_answering(), ended(), scope.project(), limit];
+    let rows = st.query_map(of, from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -92,11 +100,52 @@ mod tests {
                 .unwrap();
         }
         let (going, last) = store
-            .read(|c| Ok((going_of(c, "qa")?, last_ended_of(c, "qa", 2)?)))
+            .read(|c| Ok((going_of(c, "qa")?, last_ended_of(c, "qa", Scope::Every, 2)?)))
             .await
             .unwrap();
-        let ids = |runs: Vec<Run>| runs.into_iter().map(|run| run.id).collect::<Vec<_>>();
         assert_eq!(ids(going), ["queued", "going"]);
         assert_eq!(ids(last), ["third", "first"]);
+    }
+
+    fn ids(runs: Vec<Run>) -> Vec<String> {
+        runs.into_iter().map(|run| run.id).collect()
+    }
+
+    /// The limit counts the project's own: newer runs elsewhere take no
+    /// place from them.
+    #[tokio::test]
+    async fn the_last_that_ended_in_a_project_are_its_own() {
+        let (_dir, store) = store().await;
+        for (at, id, project) in [
+            (1, "older", "shop"),
+            (2, "newer", "shop"),
+            (3, "elsewhere", "web"),
+            (4, "there too", "web"),
+        ] {
+            store
+                .write(at, move |tx| {
+                    let bot = "qa";
+                    let new = new_run(id);
+                    insert(
+                        tx,
+                        NewRun {
+                            bot,
+                            project,
+                            ..new
+                        },
+                    )?;
+                    set_status(tx, id, RunStatus::Cancelled, None, None)
+                })
+                .await
+                .unwrap();
+        }
+        for (scope, last) in [
+            (Scope::Project("shop"), &["newer", "older"][..]),
+            (Scope::Project("nowhere"), &[]),
+            (Scope::Every, &["there too", "elsewhere"]),
+        ] {
+            let read = store.read(move |c| last_ended_of(c, "qa", scope, 2)).await;
+            assert_eq!(ids(read.unwrap()), last, "{scope:?}");
+        }
     }
 }
