@@ -22,10 +22,21 @@ pub(in crate::tui::view) use report::InWaiting;
 /// The most files it names; a line says how many more there are.
 const FILES: usize = 5;
 
+/// The ask in Waiting, up to its answers: what helps to give one comes with
+/// [`InWaiting`]. It's the only one that's open, so its question needs no
+/// sign of its own, and what a program printed is for its card to show.
+pub(super) fn in_waiting(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk) {
+    card.text(&[(question(d), card.t.strong)]);
+    warn(card, warnings(a, d), None);
+    answers(card, d);
+}
+
 /// The whole ask on the card's page, where `level` is how much shows of what
 /// a program printed.
-pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Level) {
-    asked(card, a, d, Some(level));
+pub(super) fn on_its_card(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Level) {
+    card.title(question(d));
+    warn(card, warnings(a, d), Some(level));
+    answers(card, d);
     card.gap();
     files(card, a.id, d);
     card.stay();
@@ -37,21 +48,15 @@ pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Le
     }
 }
 
-/// What's asked, what warns of it and the answers with all they do.
-/// `level` is how much shows of what a program printed, if any of it does.
-pub(super) fn asked(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Option<Level>) {
+/// Puts `warnings` on the card. `level` is how much shows of what a program
+/// printed, if any of it does.
+fn warn(card: &mut Card<'_>, warnings: Vec<Warning>, level: Option<Level>) {
     let t = card.t;
-    if card.whose.is_some() {
-        // It's the only one that's open, so it needs no sign of its own.
-        card.text(&[(question(d), t.strong)]);
-    } else {
-        card.title(question(d));
-    }
     for Warning {
         says,
         printed,
         to_do,
-    } in warnings(a, d)
+    } in warnings
     {
         card.warning(&format!("! {says}"));
         if let (Some(printed), Some(level)) = (printed, level) {
@@ -63,6 +68,11 @@ pub(super) fn asked(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: O
             card.warned(|card| card.text(&[(&to_do, t.muted)]));
         }
     }
+}
+
+/// The answers with all they do.
+fn answers(card: &mut Card<'_>, d: &DoneAsk) {
+    let t = card.t;
     card.gap();
     card.answering(|card| {
         for answer in &std::mem::take(&mut card.takes) {

@@ -389,7 +389,7 @@ impl Card<'_> {
     /// The line that says `rows` of ask `id` are left out, and what shows
     /// them; none if none are. Too long for a row, it does without the word
     /// `lines`, and then breaks before the command, never in it.
-    fn left_out(&self, id: u64, rows: usize) -> Vec<Row> {
+    pub(super) fn left_out(&self, id: u64, rows: usize) -> Vec<Row> {
         if rows == 0 {
             return Vec::new();
         }

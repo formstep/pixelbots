@@ -12,6 +12,7 @@ mod fence;
 mod gist;
 mod inline;
 mod link;
+mod opening;
 mod paragraphs;
 #[cfg(test)]
 mod phone;
@@ -20,6 +21,7 @@ mod table;
 pub use brief::brief;
 pub use fence::Fence;
 pub use gist::{Gist, gist};
+pub use opening::opening;
 pub use paragraphs::joined;
 pub use table::{Cell, Table};
 

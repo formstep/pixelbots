@@ -709,7 +709,7 @@ pub(super) fn done_in_waiting(
         page: Page::Waiting,
     };
     let card = built(app, a, t, width, Room::Tight, usize::MAX, says);
-    InWaiting::of(card, app, d, most)
+    InWaiting::of(card, app, (a.id, d), most)
 }
 
 /// Whether the card for an ask under the chat leaves nothing out in `most`

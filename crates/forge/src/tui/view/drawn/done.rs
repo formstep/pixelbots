@@ -289,7 +289,11 @@ fn what_a_finished_card_asks_shows_at_every_height() {
                 let at = format!("{width}×{height}");
                 let mut app = in_waiting(how);
                 resize(&mut app, (width, height));
-                holds(&read_through(&mut app, (width, height)), how, &at);
+                let says = read_through(&mut app, (width, height));
+                holds(&says, how, &at);
+                let leaves_out = !says.contains("Dates follow") || !says.contains(" files ");
+                let counts = says.contains(" · forge approval show 31");
+                assert_eq!(leaves_out, counts, "{at}:\n{says}");
                 if height >= on_card {
                     let mut app = on_its_card(how);
                     resize(&mut app, (width, height));
@@ -494,14 +498,16 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
-        "Then its message",
+        "Then its message, and a row says so",
         16,
         "         n  not yet, say what's missing
-       9 files edited",
+       ⋯ 2 more lines · forge approval show 31
+       9 files edited
+────────────────────────────────────────────────────────────────────────────────",
     ),
     (
-        "Then the files",
-        14,
+        "Then the files, which that row counts too",
+        15,
         "       Is it done?
        ! What it starts has changed since. This is how it is now.
        ! developer had read content from outside
@@ -509,16 +515,18 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
             then starts developer on #83
             #84 stays in Ready: it has no bot
          n  not yet, say what's missing
+       ⋯ 3 more lines · forge approval show 31
 ────────────────────────────────────────────────────────────────────────────────",
     ),
     (
         "Then it's read on in",
-        13,
+        14,
         "       Is it done?
        ! What it starts has changed since. This is how it is now.
        ! developer had read content from outside
          y  yes
             then starts developer on #83
+            #84 stays in Ready: it has no bot
        … 2 more lines · pgdn
 ────────────────────────────────────────────────────────────────────────────────",
     ),

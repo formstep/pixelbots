@@ -305,7 +305,9 @@ column, so nothing a bot wrote starts a row where a name does.
   once it's picked), a long `rule` whole, `in`, its facts and what it's `given`, and only then rows of the
   command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
   out. Every other ask is cut from the end of its box. A done card in Waiting gives up the bot's words, then
-  the line of the files, and nothing else: below that the page is read on in, with `… 2 more lines · pgdn`.
+  the line of the files, and nothing else. Once none of those words show, the `⋯` row stands right under the
+  answers and counts all that's left out. It never goes: below that the page is read on in, with `… 2 more
+  lines · pgdn`.
   On its card's page it gives up the files, then `not tested`, then what `y` does from its end, and says so in
   the `⋯` row; the question, the keys and the warnings stay longest.
   In what an answer covers (a command, its folder, a
@@ -325,11 +327,12 @@ column, so nothing a bot wrote starts a row where a name does.
   twice. Under it, after `!`, what to know before you answer. Then `y` with a row for each thing it
   does: the branch it's merged into and the check it has to pass, what happens to your own files, and
   every card and bot it starts; and `n`, which takes your words first (see Prompt). Both keys are
-  in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting, where the question has no `◆`, that's the first paragraph of the
-  bot's last message behind `│`, at most 3 rows of it, then `… 9 more lines` if there's more; a line
-  that counts the files (`12 files changed, 1 of them in main too`); and `not tested`, if so. On the
-  card's page, where the message stands above it, it's the first five files in the box (`changed`, or
-  `edited` where it worked in your checkout and only the edit tools' are known) and `not tested`.
+  in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting,
+  where the question has no `◆`, that's the first paragraph of the bot's last message behind `│`, at
+  most 3 rows of it, then `… 9 more lines` if there's more; a line that counts the files (`12 files
+  changed, 1 of them in main too`); and `not tested`, if so. On the card's page, where the message
+  stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
+  your checkout and only the edit tools' are known) and `not tested`.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and
