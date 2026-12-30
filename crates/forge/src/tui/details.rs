@@ -41,7 +41,7 @@ pub fn switched_by_v(mode: KeyMode) -> bool {
     match mode {
         KeyMode::Within(screen) | KeyMode::Navigating(screen) => !matches!(
             screen,
-            Screen::Factory | Screen::Chat | Screen::ProjectFiles
+            Screen::Factory | Screen::Chat | Screen::ProjectFiles | Screen::Memory
         ),
         _ => false,
     }
@@ -83,7 +83,6 @@ mod tests {
             Screen::Knowledge,
             Screen::Settings,
             Screen::Waiting,
-            Screen::Memory,
         ] {
             let mut app = with_bots();
             assert_eq!(app.details, Level::Overview, "off at first");
