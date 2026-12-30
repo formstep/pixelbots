@@ -63,10 +63,14 @@ import Testing
     func whoeverElseWroteItIsSaid(_ by: String, _ name: String) async throws {
         for tainted in [false, true] {
             let stage = try await stage(card(Self.asks, by: by, tainted: tainted))
-            let who = try #require(try await stage.heard().first { $0.label.hasPrefix(Self.before) })
+            let heard = try await stage.heard()
+            let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
             #expect(who.label == "\(Self.before)\(name)" + (tainted ? ". \(Self.warning)" : ""))
+            // It's drawn, not only heard: over the text and not on it.
+            let text = try #require(heard.first { $0.label == Self.asks })
+            #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1)
             let drawn = try stage.picture()
-            #expect(drawn.has(.muted, in: who.frame), "it's drawn, not only heard")
+            #expect(drawn.has(.muted, in: who.frame))
             #expect(drawn.has(.bad, in: who.frame) == tainted)
         }
     }
@@ -160,7 +164,11 @@ import Testing
         let comment = try #require(heard.first { $0.label.hasPrefix("You, ") })
         #expect(comment.label.hasSuffix("Do the setting last."))
         let drawn = try stage.picture()
-        #expect(drawn.has(.panel, in: comment.frame, setting.scheme))
+        // Beside its words, within the bubble.
+        let side = CGRect(
+            x: comment.frame.maxX - Space.m, y: comment.frame.midY - Space.xs, width: Space.s,
+            height: Space.s)
+        #expect(drawn.isOnly(.panel, in: side, setting.scheme))
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "the text has none")
         let ends = ends(drawn, setting)
         try #require(ends.count == 1)
