@@ -418,14 +418,6 @@ impl Flow {
         next.map_or(Place::Newest, |next| self.on_top(next, height))
     }
 
-    /// Whether one of yours has its first row among those a pane shows at
-    /// `place`.
-    pub fn yours_starts_in_view(&self, place: &Place, height: usize) -> bool {
-        let top = self.top(place, height);
-        let shown = top..top + signed(height);
-        self.yours().any(|b| shown.contains(&signed(b.start)))
-    }
-
     /// Whether the first row of `spot`'s message, its head if it has one, is
     /// among those a pane shows at `place`.
     pub fn starts_in_view(&self, spot: &Spot, place: &Place, height: usize) -> bool {

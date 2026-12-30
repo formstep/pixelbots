@@ -1,6 +1,7 @@
-//! The way to your previous message on the prompt's rule, and what the footer
-//! says while one is looked for (docs/design/previous-message-screens.md),
-//! beside the sketch's rows. To print it:
+//! Where `^p` takes you, what the prompt's rule says there, and what the
+//! footer says while a message of yours is looked for
+//! (docs/design/previous-message-screens.md), beside the sketch's rows. To
+//! print it:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
@@ -25,8 +26,6 @@ type Size = (u16, u16);
 
 /// A state's name, and the app in it in a terminal of that size.
 type State = (&'static str, fn(Size) -> App);
-
-const SAID: &str = " ↑ previous message ^p ";
 
 const STATES: &[State] = &[
     ("The end of a long answer", |size| asked(LEAD_CHAT, size)),
@@ -56,7 +55,7 @@ const STATES: &[State] = &[
         press(&mut app, KeyCode::PageUp);
         app
     }),
-    ("Words at the left that leave room", |size| {
+    ("Words at the left", |size| {
         let mut app = on_a_card();
         resize(&mut app, size);
         press(&mut app, KeyCode::Tab);
@@ -231,7 +230,6 @@ fn your_previous_message_as_drawn() {
                 for (_, _, sketch) in of_this.filter(|sketch| sketch.1 == size.0) {
                     assert_holds(&shown, sketch, name);
                 }
-                assert_in_its_place(&shown, size, name);
             }
         }
     }
@@ -245,30 +243,19 @@ fn every_sketch_is_of_a_state() {
     }
 }
 
-/// The words are on one row at most, and start 50 cells from the right edge
-/// wherever they are.
-fn assert_in_its_place(shown: &[String], (width, _): Size, name: &str) {
-    let said = shown
-        .iter()
-        .filter(|row| row.contains("previous message ^p"));
-    for row in said {
-        let (before, _) = row.split_once(SAID).expect("whole");
-        let at = before.chars().count();
-        assert_eq!(at, usize::from(width) - 50, "{name}: {row}");
-    }
-}
-
-/// The accent marks where it goes and the key is muted; without color the
-/// arrow and the words are all there is.
+/// The accent marks what the rule says is below and the key is muted; without
+/// color the arrow and the words are all there is.
 #[test]
-fn its_words_are_in_the_accent_and_its_key_muted() {
+fn the_rules_words_are_in_the_accent_and_its_key_muted() {
+    let mut app = asked(LEAD_CHAT, SMALL);
+    ctrl(&mut app, 'p');
     for t in [Theme::color(), Theme::plain()] {
-        let drawn = buffer(&asked(LEAD_CHAT, SMALL), &t, SMALL.0, SMALL.1);
+        let drawn = buffer(&app, &t, SMALL.0, SMALL.1);
         let rule = SMALL.1 - 4;
         let look = |x: u16| drawn[(x, rule)].style();
-        let (arrow, key) = (look(31), look(50));
-        assert_eq!(drawn[(31, rule)].symbol(), "↑");
-        assert_eq!(drawn[(50, rule)].symbol(), "^");
+        let (arrow, key) = (look(55), look(72));
+        assert_eq!(drawn[(55, rule)].symbol(), "↓");
+        assert_eq!(drawn[(72, rule)].symbol(), "p");
         assert_eq!(arrow.fg, t.accent.fg.or(arrow.fg));
         assert_eq!(key.fg, t.muted.fg.or(key.fg));
         assert_eq!(arrow.fg == key.fg, t.accent.fg == t.muted.fg);
@@ -284,7 +271,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ needs your answer first: I don't want developer to guess at the
      │ address.
        · 14 reads
-────────────────────────────── ↑ previous message ^p ───────────────────────────
+────────────────────────────────────────────────────────────────────────────────
  ❯ Write to lead · @ another bot · / commands
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   esc then ←/→ view                           ● Forge is on",
@@ -310,7 +297,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ #91 gives the export an address of its own. The work is small, but
      │ whoever has the old address saved gets nothing there, so it's a choice
      │ and not a fix.
-────────────────────────────── ↑ previous message ^p ─ ↓ newer messages pgdn ───
+────────────────────────────────────────────────────── ↓ newer messages pgdn ───
  ❯ And could #91 wait until
 ────────────────────────────────────────────────────────────────────────────────
    ⏎ send to lead   @ a bot   esc then ←/→ view                 ● Forge is on",
@@ -332,27 +319,27 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ rounded twice. The plan is on the card, and
      │ developer has read the code it touches.
      │
-────────── ↑ previous message ^p ── ↓ newer messages end ───",
+────────────────────────────────── ↓ newer messages pgdn ───",
     ),
     (
         "A project's chat, after ^p",
         164,
-        "                             ├──────────────────────────────────────────────────────────────────────────────────── ↑ previous message ^p ── ↓ newer messages end ───",
+        "                             ├──────────────────────────────────────────────────────────────────────────────────────────────────────────── ↓ newer messages pgdn ───",
     ),
     (
         "Nothing of yours above",
         80,
-        "─────────────────────────────────────────────────────── ↓ newer messages end ───",
+        "────────────────────────────────────────────────────── ↓ newer messages pgdn ───",
     ),
     (
-        "Words at the left that leave room",
+        "Words at the left",
         80,
-        "── developer works on ──────── ↑ previous message ^p ─ ↓ newer messages pgdn ───",
+        "── developer works on ──────────────────────────────── ↓ newer messages pgdn ───",
     ),
     (
         "Longer words there",
         80,
-        "── ▚▄▞ developer is on it · its answer is on #83 ────── ↓ newer messages end ───",
+        "── ▚▄▞ developer is on it · its answer is on #83 ───── ↓ newer messages pgdn ───",
     ),
     (
         "None in 5 pages",

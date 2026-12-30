@@ -20,7 +20,7 @@ use super::field::{At, Shown};
 use super::first_launch;
 use super::install;
 use super::links::note_links;
-use super::on_rule::{AtRight, InPlace};
+use super::on_rule::AtRight;
 use super::rows::{Row, paint_targets};
 use super::words::{HANG, UNDER};
 use super::{MARGIN, Theme, inside};
@@ -181,48 +181,20 @@ pub(in crate::tui) fn next_of_yours(app: &App, area: Rect) -> Option<Place> {
     Some(flow.next_of_yours(app.chat_place(), height))
 }
 
-/// How far from the chat's right edge the way to your previous message
-/// starts: left of the longest that [`newer`] says.
-const PREVIOUS_FROM: u16 = 50;
-
-/// That a message of yours is above what you read in a chat screen whose body
-/// is `area`, or may be, and the key that goes there, for the rule under it.
-/// At the newest message it's said only while none of yours starts on screen,
-/// as after a long answer. What a card asks for has a row of its own that
-/// says so.
-pub(super) fn previous(app: &App, t: &Theme, area: Rect) -> Option<InPlace> {
-    if app.is_selecting() {
-        return None;
-    }
-    let (flow, height) = yours_in(app, area)?;
-    let place = app.chat_place();
-    let above = flow.above_of_yours(place, height, app.older());
-    let said = matches!(above, Above::Message(_) | Above::Older)
-        && (flow.more_below(place, height) || !flow.yours_starts_in_view(place, height));
-    said.then(|| InPlace {
-        words: Line::from(vec![
-            Span::styled("↑ previous message ", t.accent),
-            Span::styled("^p", t.muted),
-        ]),
-        click: Target::Previous,
-        from: PREVIOUS_FROM,
-    })
-}
-
 /// That there's more below what you read in a chat screen whose body is
-/// `area`, and the key that goes there, for the rule under it; none at the
-/// newest message.
+/// `area`, and the key that reads on, for the rule under it; none at the
+/// newest message. The key is the same whether or not you've written
+/// something, which `end` would be the end of.
 pub(super) fn newer(app: &App, t: &Theme, area: Rect) -> Option<AtRight> {
     // Held still to select text in, the chat goes on after by itself.
     if !app.shows_a_place() || app.chat_is_held() {
         return None;
     }
     let (flow, height) = flow_in(app, area);
-    let key = if app.end_is_newest() { "end" } else { "pgdn" };
     flow.more_below(app.chat_place(), height).then(|| AtRight {
         words: Line::from(vec![
             Span::styled("↓ newer messages ", t.accent),
-            Span::styled(key, t.muted),
+            Span::styled("pgdn", t.muted),
         ]),
         click: Some(Target::Newest),
         after: MARGIN,

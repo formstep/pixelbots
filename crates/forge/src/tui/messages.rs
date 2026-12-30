@@ -362,12 +362,6 @@ impl App {
         self.load_older()
     }
 
-    /// Whether `end` goes to the newest message: it's the end of the text
-    /// when you've written some.
-    pub fn end_is_newest(&self) -> bool {
-        *self.place_here() != Place::Newest && self.ends_are_the_places()
-    }
-
     /// Whether `home` goes to what the card asks for, on its page.
     pub fn home_is_the_text(&self) -> bool {
         self.card_page().is_some() && self.ends_are_the_places()

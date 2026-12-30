@@ -2,7 +2,7 @@
 //! before what's on screen at the top, and `^n` the next one. One that isn't
 //! loaded yet is looked for a few pages at a time, and the chat stays where it
 //! is until it's found. The keys change nothing you've written and answer
-//! nothing. What's said of it on the prompt's rule is the chat view's.
+//! nothing.
 
 use super::app::{App, Effect};
 use super::looking::Search;
