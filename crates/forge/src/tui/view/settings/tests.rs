@@ -359,7 +359,7 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 fn a_server_to_connect_says_why_it_failed_and_where_its_token_goes() {
     let mut app = on_factory();
     let text = drawn_on(&mut app, &Line::Server("github".into()));
-    let state = row("›", "github", "needs connecting · × failed");
+    let state = row("›", "github", "needs connecting · ×\u{a0}failed");
     for said in [
         "  MCP servers",
         &state,

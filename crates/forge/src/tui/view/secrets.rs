@@ -83,7 +83,8 @@ fn secret_value(app: &App, t: &Theme, s: &SecretInfo) -> Value {
     (format!("set · {bots} · {given}"), t.muted)
 }
 
-/// Whether a server is connected here, and that it failed.
+/// Whether a server is connected here, and that it failed: `×` and its word
+/// are one status, which no row's end parts.
 fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
     let state = if s.connected {
         "connected"
@@ -91,7 +92,7 @@ fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
         "needs connecting"
     };
     match (&s.last_error, s.connected) {
-        (Some(_), _) => (format!("{state} · × failed"), t.bad),
+        (Some(_), _) => (format!("{state} · ×\u{a0}failed"), t.bad),
         (None, true) => (state.into(), t.muted),
         (None, false) => (state.into(), t.accent),
     }

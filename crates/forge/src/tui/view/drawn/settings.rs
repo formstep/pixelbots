@@ -77,7 +77,8 @@ fn holds(name: &str, app: &mut App, has: &str) {
     }
 }
 
-/// Every row of the page, on one screen at 80×24.
+/// Every line you can pick, on one screen at 80×24. Where everything else
+/// is stands below it there, until you go on to the last line.
 const PAGE: &str = "   colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
@@ -119,7 +120,7 @@ mod the_settings_screens_as_drawn {
     use super::*;
 
     #[test]
-    fn the_whole_page_is_one_screen() {
+    fn every_line_you_can_pick_is_on_one_screen() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::AfterLimit));
         for size in [(80, 24), (130, 50), (164, 44)] {
@@ -294,6 +295,12 @@ mod the_settings_screens_as_drawn {
         let failed = "   × failed: 401 Unauthorized
    https://sentry.example/mcp";
         holds("a server that failed", &mut app, failed);
+        // A glyph and its word are one status: they stay on one row.
+        let narrow = " › sentry                      needs connecting ·
+                               ×\u{a0}failed";
+        for drawn in print("a server that failed", &mut app, (60, 20)) {
+            assert_holds(&drawn, narrow, "its status");
+        }
     }
 
     #[test]
