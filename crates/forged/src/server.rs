@@ -8,9 +8,9 @@ use crate::rpc::{self, Failure};
 use anyhow::Context;
 use forge_core::descriptors::{polled, unshared};
 use forge_proto::{
-    EventRecord, HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification,
-    PROTOCOL_VERSION, Request, Response, RpcError, RunDelta, SubscribeParams, SubscribeResult,
-    code, decode, encode, method, notify,
+    HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification, PROTOCOL_VERSION,
+    Request, Response, RpcError, RunDelta, SubscribeParams, SubscribeResult, code, decode, encode,
+    method, notify,
 };
 use forge_store::events;
 use std::os::unix::fs::PermissionsExt;
@@ -351,14 +351,7 @@ async fn forward(
             let caught_up = batch.len() < REPLAY_BATCH as usize;
             for e in batch {
                 cursor = e.seq;
-                let record = EventRecord {
-                    seq: e.seq,
-                    factory: host.id.clone(),
-                    ts_ms: e.ts_ms,
-                    kind: e.kind,
-                    subject: e.subject,
-                    data: e.data,
-                };
+                let record = rpc::event_record(&host, e);
                 if !note(&out, &Notification::new(notify::EVENT, record)).await {
                     return;
                 }
@@ -440,6 +433,7 @@ fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
 mod tests {
     use super::*;
     use crate::testing::{forged, forged_with_factory};
+    use forge_proto::EventRecord;
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
