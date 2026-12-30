@@ -288,11 +288,16 @@ async fn an_ask_that_comes_back_still_says_why_the_work_didnt_come_in() {
     let said = done_ask(&after).said.as_ref().expect("a report");
     assert_eq!((&*said.bot, &*said.text), ("qa", "It's right."));
 
-    // Its bot goes on, so what went wrong was with what there was before.
-    let more = [writes("src/more.rs", "more\n"), FakeTurn::text("More.")];
-    shop.d.fake.push_for("Developer", more);
-    post(&shop.client, "#1", "@developer and more").await;
-    assert_eq!(done_ask(&shop.asks().await).missed, None);
+    // Its bot goes on, so what went wrong may be mended, also where it
+    // commits nothing.
+    shop.d
+        .fake
+        .push_for("Developer", [FakeTurn::text("It fits now.")]);
+    post(&shop.client, "#1", "@developer look again").await;
+    let last = shop.asks().await;
+    let said = done_ask(&last).said.as_ref().expect("a report");
+    assert_eq!(said.text, "It fits now.");
+    assert_eq!(done_ask(&last).missed, None);
 }
 
 /// The bot that is to mend what didn't come in fails: you're asked, with
