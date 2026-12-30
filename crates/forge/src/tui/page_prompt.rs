@@ -7,6 +7,7 @@
 
 use super::app::{App, Connection, Focus, Part, Screen};
 use super::composer::{Composer, Outgoing, Posted};
+use super::opening::{Copied, Row};
 use super::to_card::{self, Does, Plan};
 use super::waiting::Item;
 use forge::text::card_of;
@@ -114,6 +115,9 @@ pub enum Said {
     Gone { card: u64, project: String },
     /// The file you read is one of the project's no more.
     FileRemoved,
+    /// What came of opening the lit row in your text editor: why it's a copy,
+    /// or why nothing opened.
+    Opened(Row, Result<Copied, String>),
     /// The place you were in, by its name, isn't there any more.
     PlaceGone(String),
     /// Your no may have arrived or not, and what's known of it.
@@ -320,6 +324,7 @@ impl App {
         if self.shows_a_place() && matches!(self.page_said(), Some(Said::NotSent { .. })) {
             self.unsay();
         }
+        self.settle_opened();
         self.settle_words_went();
     }
 

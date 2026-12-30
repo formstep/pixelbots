@@ -54,7 +54,8 @@ use super::yours::Above;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Color;
+use ratatui::style::{Color, Style};
+use ratatui::widgets::Clear;
 
 /// The height of a terminal from which its first row is blank, over the
 /// sidebar and the header alike; a shorter one gets every row for content.
@@ -441,6 +442,13 @@ fn solid(buffer: &mut Buffer) {
             cell.set_symbol(" ");
         }
     }
+}
+
+/// Take what `area` shows away and leave it in `ground`. A [`Clear`] alone
+/// leaves it in the terminal's own background, which may be another gray.
+fn blank(frame: &mut Frame<'_>, area: Rect, ground: Style) {
+    frame.render_widget(Clear, area);
+    frame.buffer_mut().set_style(area, ground);
 }
 
 fn draw_in(frame: &mut Frame<'_>, app: &App, t: &Theme) {

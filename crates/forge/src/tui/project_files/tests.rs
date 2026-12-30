@@ -188,7 +188,7 @@ fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were(
         (app.screen, app.focus()),
         (Screen::ProjectFiles, Focus::Within)
     );
-    assert_eq!(press(&mut app, KeyCode::Enter), [], "nothing further in");
+    assert_eq!(press(&mut app, KeyCode::Enter), [], "no text to open yet");
     assert_eq!(press(&mut app, KeyCode::Down), [reads(&four()[1])]);
     sends(&mut app, "The plan.");
     press(&mut app, KeyCode::Esc);
@@ -582,12 +582,15 @@ fn the_footer_names_only_the_keys_that_do_something() {
     resize(&mut app, SMALL);
     let says = hint_line(&app);
     assert!(
-        says.starts_with("↑/↓ file · pgup/pgdn read · tab ask"),
+        says.starts_with("↑/↓ file · ⏎ open · pgup/pgdn read · tab ask"),
         "{says}"
     );
+    press(&mut app, KeyCode::Down);
+    let says = hint_line(&app);
+    assert!(says.starts_with("↑/↓ file · tab ask"), "it loads: {says}");
     let mut app = opened(3);
     listed(&mut app, vec![four().remove(0)]);
-    assert!(hint_line(&app).starts_with("tab ask"));
+    assert!(hint_line(&app).starts_with("⏎ open · tab ask"));
 }
 
 /// Its run and version don't show: `forge file show` says which version it is.

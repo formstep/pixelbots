@@ -104,7 +104,7 @@ struct ChatScreen: View {
 
     private var bots: Set<String> { Set((store.bots.value ?? []).map(\.id)) }
 
-    private var cards: Set<Int> { store.cardNumbers }
+    private var cards: Set<Int> { store.linkedCards(in: talk) }
 
     private func findPrevious() {
         scroll.browse()
@@ -192,7 +192,7 @@ struct ChatScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .background(Paint.canvas)
-        .modifier(OpensCards(talk: talk))
+        .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
@@ -624,33 +624,6 @@ extension Seen {
     func next(after card: CardInfo) -> [Int] {
         let cards = card.project.flatMap { store[board: $0].value?.cards } ?? []
         return cards.filter { ($0.waitsFor ?? []).contains(card.number) }.map(\.number).sorted()
-    }
-}
-
-extension FactoryStore {
-    /// The cards a text may name, which open.
-    var cardNumbers: Set<Int> { Set((boards.value ?? []).flatMap(\.numbers)) }
-}
-
-/// A card's number opens the card. An address was asked about by then. It's
-/// a view of its own because every link of the chat is made anew with it.
-struct OpensCards: ViewModifier {
-    let talk: Talk
-    @Environment(Whereabouts.self) private var whereabouts
-
-    func body(content: Content) -> some View {
-        content.environment(
-            \.openURL,
-            OpenURLAction { url in
-                Self.open(url, from: talk, on: whereabouts) ? .handled : .systemAction
-            })
-    }
-
-    /// Whether it's a card's number, which opens unless you're on that card.
-    static func open(_ url: URL, from talk: Talk, on whereabouts: Whereabouts) -> Bool {
-        guard let number = Ink.card(of: url) else { return false }
-        if talk != .card(number) { whereabouts.push(.card(number)) }
-        return true
     }
 }
 

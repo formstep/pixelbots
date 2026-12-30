@@ -118,6 +118,10 @@ enum Command {
     /// Connect a folder to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
+    /// Your phones: pair one with this Mac through your Forge Relay, see
+    /// those that are, and remove one.
+    #[command(subcommand)]
+    Phone(cmd::phone::PhoneCommand),
     /// What starts bots without you typing: see it, switch it on and off
     /// on this Mac, and pause it all.
     #[command(subcommand)]
@@ -132,6 +136,9 @@ enum Command {
     /// Start, stop and install the daemon.
     #[command(subcommand)]
     Daemon(cmd::admin::DaemonCommand),
+    /// In a clone of Forge: open the Forge that develops it, apart from
+    /// yours. It's made the first time.
+    Dogfood(cmd::dogfood::Dogfood),
 }
 
 fn main() -> std::process::ExitCode {
@@ -176,6 +183,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         None => tui::run(factory).await,
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
+        // It waits for programs that take minutes, with nothing beside it.
+        Some(Command::Dogfood(c)) => cmd::dogfood::run(c),
         Some(Command::ChromeExtension(c)) => cmd::chrome_extension::run(c).await,
         Some(command) => {
             let client = launch::connect().await?;
@@ -201,10 +210,13 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
+                Command::Phone(c) => cmd::phone::phone(&client, c).await,
                 Command::Routine(c) => cmd::routines::routine(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Template(c) => cmd::templates::template(&client, factory, c).await,
-                Command::Daemon(_) | Command::ChromeExtension(_) => unreachable!("handled above"),
+                Command::Daemon(_) | Command::Dogfood(_) | Command::ChromeExtension(_) => {
+                    unreachable!("handled above")
+                }
             }
         }
     }

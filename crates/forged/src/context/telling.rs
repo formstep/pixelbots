@@ -266,6 +266,8 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::Trust(a) => format!("the file {} changed", a.path),
         Ask::McpTools(a) => format!("the tools of the MCP server {}", a.server),
         Ask::Gate(a) => format!("a gate of the workflow {}, run #{}", a.workflow, a.run),
+        // By its number alone: the title and what was said last may be a
+        // tainted run's words, also if the run that asks is clean.
         Ask::Done(a) => format!("whether card #{} is done, as its work has ended", a.card),
         Ask::Question(a) => format!("{by} asks the person about {}: {}", a.about, a.question),
     }

@@ -30,22 +30,27 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ## The sidebar
 
 - **Rows, in this order:** `◆ waiting` and how many; `projects`; `bots`; `knowledge`, `factory`,
-  `settings`. One blank row between the groups. The headings can't be lit.
-- **Cells:** `›` in cell 1, words from cell 3, and what stands at the right ends in cell 27. A bot's face
-  is in cells 3 to 5 and its name starts in cell 7.
+  `settings`. One blank row between two bots, whose faces would touch without it (card #254), and two between the
+  groups, so that a gap in a group is never as wide as one after it (Onur, 2026-12-30: "polish the sidebar"). None
+  after a heading, and none between projects, which have no faces. The headings can't be lit,
+  and a blank row is no place: `↑/↓` pass it and a click on it does nothing.
+- **Cells:** `›` in cell 1, a heading from cell 3, and what stands at the right ends in cell 27. Every name starts in
+  cell 7. Cells 3 to 5 before it are for its mark: a bot's face, or in the middle of them the `◆` of what waits or
+  the `↓` of what's below. A place without a mark has them blank.
 - **Projects** stand as they do on today's projects page: the main one, then the newest, the quiet ones last.
-  A project says `◆ asks you` or nothing. A long name is cut before that is.
+  A project that waits for you has a `◆` before its name and `asks you` at the right; else neither. A long name is cut before that is.
 - **Bots** are the whole team, whatever project is lit, the lead first. Each stands by its id, the lead too,
   and without a state: the cards and the bot's page say it.
-- **Too many rows:** the blank rows go first. Then projects and bots scroll as one list between
-  `◆ waiting` and the last three, which stay. Its last row counts the rest, `↓ 9 more`, with `asks you`
+- **Too many rows:** the second blank row between the groups goes first, then the ones between bots, all at once, then
+  the other between the groups.
+  Then projects and bots scroll as one list between `◆ waiting` and the last three, which stay. Its last row counts the rest, `↓ 9 more`, with `asks you`
   at the right in the accent if a project out of view does.
 - **Nothing waits:** `◆ waiting` with a `muted` `◆` and no number. The narrow header then says nothing of it.
 - **No projects or no bots:** the heading isn't there either.
 - **Without a factory** only `factory` and `settings` are there. Forge starts on `factory`, with the form that makes one
   in the page and no views over it: `⏎` puts the keys in the form, `esc` takes them out and keeps what's filled in.
 - **Styles:** headings and the factory's name `muted`. The place you're in has its name `strong` and a `›`.
-  While the keys are here it's lit over its 29 cells. The number and `◆ asks you` are in the accent. The line is
+  While the keys are here it's lit over its 29 cells. The number, `◆` and `asks you` are in the accent. The line is
   drawn as the edge between two panes is today.
 
 ## The header
@@ -135,32 +140,32 @@ you find it again when you come back, and it can't pass for the cursor.
 120×32
 ```
                              │
-   ◆ waiting               3 │ › board    chat    files    about
+    ◆  waiting             3 │ › board    chat    files    about
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-   projects                  │
- › shop           ◆ asks you │   ‹ backlog 11                                                               done 21 ›
-   checkout       ◆ asks you │
-   mobile till               │   ready 3                       in progress 4                 review 1
                              │
-   bots                      │   #88 Tax rates for 2026      › #83 Semicolons, not commas    #80 Refund a part of an
-   ▟█▙ lead                  │   ▙█▟ waits for #83             ▙█▟ ● working                     order
-   ▙█▟ developer             │                                                               ▜█▛ ◆ finished
-   ▚█▞ mobile                │   #90 Unpair a lost phone       #84 Retry a failed payment
-   ▛█▜ qa                    │   ▚█▞ waits for #86             ▙█▟ × failed
-   ▜█▛ reviewer              │
-   ▛▀▜ designer              │   #91 Faster search             #85 Check the file in
-                             │   ▙█▟ waits for #83                 Excel
-   knowledge                 │                                 ▛█▜ ◆ asks you
-   factory              acme │
-   settings                  │                                 #86 Pair on the same
-                             │                                     network
+   projects                  │   ‹ backlog 11                                                               done 21 ›
+ ›  ◆  shop         asks you │
+    ◆  checkout     asks you │   ready 3                       in progress 4                 review 1
+       mobile till           │
+                             │   #88 Tax rates for 2026      › #83 Semicolons, not commas    #80 Refund a part of an
+                             │   ▙█▟ waits for #83             ▙█▟ ● working                     order
+   bots                      │                                                               ▜█▛ ◆ finished
+   ▟█▙ lead                  │   #90 Unpair a lost phone       #84 Retry a failed payment
+                             │   ▚█▞ waits for #86             ▙█▟ × failed
+   ▙█▟ developer             │
+                             │   #91 Faster search             #85 Check the file in
+   ▚█▞ mobile                │   ▙█▟ waits for #83                 Excel
+                             │                                 ▛█▜ ◆ asks you
+   ▛█▜ qa                    │
+                             │                                 #86 Pair on the same
+   ▜█▛ reviewer              │                                     network
                              │                                 ▚█▞ ● working
+   ▛▀▜ designer              │
                              │
                              │
-                             │
-                             │
-                             │
-                             │
+       knowledge             │
+       factory          acme │
+       settings              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to shop · @ a bot · / commands
@@ -170,32 +175,32 @@ you find it again when you come back, and it can't pass for the cursor.
 164×44. Rows left out are blank and counted in brackets, here and below:
 ```
                              │
-   ◆ waiting               3 │ › board    chat    files    about
+    ◆  waiting             3 │ › board    chat    files    about
                              ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-   projects                  │
- › shop           ◆ asks you │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
-   checkout       ◆ asks you │
-   mobile till               │   #97 Gift cards             #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
-                             │   ▛▀▜ designer               ▙█▟ waits for #83              commas                     order                      /orders
-   bots                      │                                                         ▙█▟ ● working              ▜█▛ ◆ finished             ▙█▟ developer
-   ▟█▙ lead                  │   #98 Dark mode for the      #90 Unpair a lost phone
-   ▙█▟ developer             │       till                   ▚█▞ waits for #86          #84 Retry a failed                                    #78 Export endpoint
-   ▚█▞ mobile                │   ▛▀▜ designer                                              payment                                           ▙█▟ developer
-   ▛█▜ qa                    │                              #91 Faster search          ▙█▟ × failed
-   ▜█▛ reviewer              │   #99 Print a receipt        ▙█▟ waits for #83                                                                #77 Search by customer
-   ▛▀▜ designer              │       twice                                             #85 Check the file in                                 ▛█▜ qa
-                             │   unassigned                                                Excel
-   knowledge                 │                                                         ▛█▜ ◆ asks you                                        #75 A receipt by mail
-   factory              acme │   #101 Sort customers by                                                                                      ▙█▟ developer
-   settings                  │        name                                             #86 Pair on the same
-                             │   ▙█▟ developer                                             network                                           #74 Round to the cent
+                             │
+   projects                  │   backlog 11                 ready 3                    in progress 4              review 1                   done 21
+ ›  ◆  shop         asks you │
+    ◆  checkout     asks you │   #97 Gift cards             #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
+       mobile till           │   ▛▀▜ designer               ▙█▟ waits for #83              commas                     order                      /orders
+                             │                                                         ▙█▟ ● working              ▜█▛ ◆ finished             ▙█▟ developer
+                             │   #98 Dark mode for the      #90 Unpair a lost phone
+   bots                      │       till                   ▚█▞ waits for #86          #84 Retry a failed                                    #78 Export endpoint
+   ▟█▙ lead                  │   ▛▀▜ designer                                              payment                                           ▙█▟ developer
+                             │                              #91 Faster search          ▙█▟ × failed
+   ▙█▟ developer             │   #99 Print a receipt        ▙█▟ waits for #83                                                                #77 Search by customer
+                             │       twice                                             #85 Check the file in                                 ▛█▜ qa
+   ▚█▞ mobile                │   unassigned                                                Excel
+                             │                                                         ▛█▜ ◆ asks you                                        #75 A receipt by mail
+   ▛█▜ qa                    │   #101 Sort customers by                                                                                      ▙█▟ developer
+                             │        name                                             #86 Pair on the same
+   ▜█▛ reviewer              │   ▙█▟ developer                                             network                                           #74 Round to the cent
                              │                                                         ▚█▞ ● working                                         ▙█▟ developer
-                             │   #102 Export to PDF
+   ▛▀▜ designer              │   #102 Export to PDF
                              │   unassigned                                                                                                  #73 A till on two
                              │                                                                                                                   phones
-                             │   #103 A discount by code                                                                                     ▚█▞ mobile
-                             │   ▛▀▜ designer
-                             │                                                                                                               #72 Empty cart message
+       knowledge             │   #103 A discount by code                                                                                     ▚█▞ mobile
+       factory          acme │   ▛▀▜ designer
+       settings              │                                                                                                               #72 Empty cart message
                              │   #104 Stock count on the                                                                                     ▛▀▜ designer
                              │        till
                              │   unassigned                                                                                                  #71 Log in with a code
@@ -281,32 +286,32 @@ you find it again when you come back, and it can't pass for the cursor.
 120×32
 ```
                              │
-   ◆ waiting               3 │   board  › chat    files    about
+    ◆  waiting             3 │   board  › chat    files    about
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-   projects                  │
- › shop           ◆ asks you │
-   checkout       ◆ asks you │   ▜█▛ reviewer
-   mobile till               │     │ #80 reads well and its tests pass. One note on rounding is on the card. It's
-                             │     │ finished if you say so.
-   bots                      │       · 14 reads · 1 command
-   ▟█▙ lead                  │
-   ▙█▟ developer             │   ▙█▟ developer
-   ▚█▞ mobile                │     │ #84 failed: the payment sandbox answered 503 three times. I stopped there, and
-   ▛█▜ qa                    │     │ nothing was charged.
-   ▜█▛ reviewer              │       · 1 edit · 4 commands · × 1 failed
-   ▛▀▜ designer              │
-                             │   ▟█▙ lead
-   knowledge                 │     │ Semicolons are on #83 now, and #88 waits for it.
-   factory              acme │
-   settings                  │     ▌ you
-                             │     ▌ Does the export still open in Excel after that?
                              │
-                             │   ▟█▙ lead
+   projects                  │
+ ›  ◆  shop         asks you │   ▜█▛ reviewer
+    ◆  checkout     asks you │     │ #80 reads well and its tests pass. One note on rounding is on the card. It's
+       mobile till           │     │ finished if you say so.
+                             │       · 14 reads · 1 command
+                             │
+   bots                      │   ▙█▟ developer
+   ▟█▙ lead                  │     │ #84 failed: the payment sandbox answered 503 three times. I stopped there, and
+                             │     │ nothing was charged.
+   ▙█▟ developer             │       · 1 edit · 4 commands · × 1 failed
+                             │
+   ▚█▞ mobile                │   ▟█▙ lead
+                             │     │ Semicolons are on #83 now, and #88 waits for it.
+   ▛█▜ qa                    │
+                             │     ▌ you
+   ▜█▛ reviewer              │     ▌ Does the export still open in Excel after that?
+                             │
+   ▛▀▜ designer              │   ▟█▙ lead
                              │     │ qa checks exactly that on #85. It needs your yes for one command before it can.
                              │
-                             │   ▙█▟ developer
-                             │     │ #83: the export writes semicolons now. The tests for the import are next.
-                             │       · 3 edits · 14 reads · 2 commands
+       knowledge             │   ▙█▟ developer
+       factory          acme │     │ #83: the export writes semicolons now. The tests for the import are next.
+       settings              │       · 3 edits · 14 reads · 2 commands
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Then start #88 as soon as #83 is in▏
@@ -415,32 +420,32 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 120×32
 ```
                              │
-   ◆ waiting               3 │ › work    instructions    permissions    skills    memory
+    ◆  waiting             3 │ › work    instructions    permissions    skills    memory
                              ├──────────────────────────────────────────────────────────────────────────────────────────
-   projects                  │
-   shop           ◆ asks you │   █ ▄▄ █  shop
-   checkout       ◆ asks you │    ▀▀▀▀ › #83 Semicolons, not commas                                         ● working
-   mobile till               │           │ The export writes semicolons now. The tests for the import are next.
-                             │             · 3 edits · 14 reads · 2 commands
-   bots                      │             $ cargo test -p shop-export
-   ▟█▙ lead                  │
- › ▙█▟ developer             │           #84 Retry a failed payment                                          × failed
-   ▚█▞ mobile                │           │ The payment sandbox answered 503 three times. I stopped there, and nothing
-   ▛█▜ qa                    │           │ was charged.
-   ▜█▛ reviewer              │             · 1 edit · 4 commands · × 1 failed
-   ▛▀▜ designer              │
-                             │           #88 Tax rates for 2026                                         waits for #83
-   knowledge                 │           #91 Faster search                                              waits for #83
-   factory              acme │           #101 Sort customers by name                                          backlog
-   settings                  │
-                             │           #79 Paginate GET /orders                                                done
+                             │
+   projects                  │   █ ▄▄ █  shop
+    ◆  shop         asks you │    ▀▀▀▀ › #83 Semicolons, not commas                                         ● working
+    ◆  checkout     asks you │           │ The export writes semicolons now. The tests for the import are next.
+       mobile till           │             · 3 edits · 14 reads · 2 commands
+                             │             $ cargo test -p shop-export
+                             │
+   bots                      │           #84 Retry a failed payment                                          × failed
+   ▟█▙ lead                  │           │ The payment sandbox answered 503 three times. I stopped there, and nothing
+                             │           │ was charged.
+ › ▙█▟ developer             │             · 1 edit · 4 commands · × 1 failed
+                             │
+   ▚█▞ mobile                │           #88 Tax rates for 2026                                         waits for #83
+                             │           #91 Faster search                                              waits for #83
+   ▛█▜ qa                    │           #101 Sort customers by name                                          backlog
+                             │
+   ▜█▛ reviewer              │           #79 Paginate GET /orders                                                done
                              │           #78 Export endpoint                                                     done
-                             │           #75 A receipt by mail                                                   done
+   ▛▀▜ designer              │           #75 A receipt by mail                                                   done
                              │           ↓ 6 more
                              │
-                             │           checkout
-                             │           #41 A second address                                           waits for #40
-                             │
+       knowledge             │           checkout
+       factory          acme │           #41 A second address                                           waits for #40
+       settings              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to developer in the factory's chat · @ another bot
@@ -562,32 +567,32 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 120×32
 ```
                              │
- › ◆ waiting               3 │ › ▛█▜ qa · #85 Check the file in Excel
+ ›  ◆  waiting             3 │ › ▛█▜ qa · #85 Check the file in Excel
                              │       ◆ wants to run a command
-   projects                  │       $ cargo test --workspace --locked
-   shop           ◆ asks you │       in       ~/code/shop
-   checkout       ◆ asks you │       reason   check the export
-   mobile till               │       as       you, on this Mac
-                             │         1  allow once
-   bots                      │         2  allow for this run · recommended
-   ▟█▙ lead                  │         3  always allow `cargo test …` for qa, on this Mac
-   ▙█▟ developer             │         4  always allow, and share with the team · proposes qa's bot.toml
-   ▚█▞ mobile                │         n  deny · say why if you like
-   ▛█▜ qa                    │         e  edit the command first
+                             │       $ cargo test --workspace --locked
+   projects                  │       in       ~/code/shop
+    ◆  shop         asks you │       reason   check the export
+    ◆  checkout     asks you │       as       you, on this Mac
+       mobile till           │         1  allow once
+                             │         2  allow for this run · recommended
+                             │         3  always allow `cargo test …` for qa, on this Mac
+   bots                      │         4  always allow, and share with the team · proposes qa's bot.toml
+   ▟█▙ lead                  │         n  deny · say why if you like
+                             │         e  edit the command first
+   ▙█▟ developer             │
+                             │   ▜█▛ reviewer · #80 Refund a part of an order                                   done?
+   ▚█▞ mobile                │   ▛▀▜ designer · #40 Apple Pay on the web                                 mentions you
+                             │
+   ▛█▜ qa                    │
+                             │
    ▜█▛ reviewer              │
-   ▛▀▜ designer              │   ▜█▛ reviewer · #80 Refund a part of an order                                   done?
-                             │   ▛▀▜ designer · #40 Apple Pay on the web                                 mentions you
-   knowledge                 │
-   factory              acme │
-   settings                  │
+                             │
+   ▛▀▜ designer              │
                              │
                              │
-                             │
-                             │
-                             │
-                             │
-                             │
-                             │
+       knowledge             │
+       factory          acme │
+       settings              │
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Write to qa about #85 · @ another bot
@@ -712,32 +717,32 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 120×32
 ```
                              │
-   ◆ waiting               3 │ › chat    activity    used
+    ◆  waiting             3 │ › chat    activity    used
                              ├──────────────────────────────────────────────────────────────────────────────────────────
+                             │
    projects                  │
-   shop           ◆ asks you │
-   checkout       ◆ asks you │
-   mobile till               │
+    ◆  shop         asks you │
+    ◆  checkout     asks you │
+       mobile till           │
+                             │
                              │
    bots                      │
    ▟█▙ lead                  │
+                             │
    ▙█▟ developer             │
+                             │
    ▚█▞ mobile                │
-   ▛█▜ qa                    │
+                             │
+   ▛█▜ qa                    │   ▟█▙ lead
+                             │     │ mobile till has two cards left, both with mobile. Nothing there waits for you.
    ▜█▛ reviewer              │
-   ▛▀▜ designer              │
-                             │
-   knowledge                 │
- › factory              acme │   ▟█▙ lead
-   settings                  │     │ mobile till has two cards left, both with mobile. Nothing there waits for you.
-                             │
                              │     ▌ you
-                             │     ▌ Customers ask for gift cards. Can we do that?
+   ▛▀▜ designer              │     ▌ Customers ask for gift cards. Can we do that?
                              │
                              │   ▟█▙ lead
-                             │     │ Yes. It touches the till and the checkout, so I'd make it a project of its own,
-                             │     │ gift cards: designer first, developer after. #97 would move there from shop's
-                             │     │ backlog. Shall I make it?
+       knowledge             │     │ Yes. It touches the till and the checkout, so I'd make it a project of its own,
+ ›     factory          acme │     │ gift cards: designer first, developer after. #97 would move there from shop's
+       settings              │     │ backlog. Shall I make it?
                              │
                              ├──────────────────────────────────────────────────────────────────────────────────────────
                              │ ❯ Yes, make it▏
@@ -778,12 +783,12 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 
 60×20
 ```
-   ◆ waiting               3
+    ◆  waiting             3
 
    projects
- › shop           ◆ asks you
-   checkout       ◆ asks you
-   mobile till
+ ›  ◆  shop         asks you
+    ◆  checkout     asks you
+       mobile till
 
    bots
    ▟█▙ lead
@@ -793,20 +798,20 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    ▜█▛ reviewer
    ▛▀▜ designer
 
-   knowledge
-   factory              acme
-   settings
+       knowledge
+       factory          acme
+       settings
 ────────────────────────────────────────────────────────────
    ↑/↓ project or bot   ⏎ open   ^o what waits       ● on
 ```
 80×24
 ```
-   ◆ waiting               3
+    ◆  waiting             3
 
    projects
- › shop           ◆ asks you
-   checkout       ◆ asks you
-   mobile till
+ ›  ◆  shop         asks you
+    ◆  checkout     asks you
+       mobile till
 
    bots
    ▟█▙ lead
@@ -816,9 +821,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
    ▜█▛ reviewer
    ▛▀▜ designer
 
-   knowledge
-   factory              acme
-   settings
+       knowledge
+       factory          acme
+       settings
 
 
 

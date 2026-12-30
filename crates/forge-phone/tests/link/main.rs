@@ -4,16 +4,17 @@
 mod no_relay;
 
 use forge_phone::keys::{MacKey, Signs};
-use forge_phone::link::{LinkError, MacLink, PhoneLink, Way};
+use forge_phone::link::{FromRelay, LinkError, MacLink, PhoneLink, Way};
 use forge_phone::pairing::PairingSecret;
 use forge_phone::relay::{
-    HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Pass, PlaceKey, Refusal, Why,
+    FromMac, HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Pass, PlaceKey, Refusal, ToMac, Why,
 };
 use forge_phone::{Error, LINE, Peer};
 use forge_testkit::fake_mac::{FakeMac, Seen};
 use forge_testkit::relay::Relay;
 use no_relay::NoRelay;
 use std::sync::Arc;
+use std::task::{Context, Waker};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
@@ -145,6 +146,24 @@ async fn the_longest_lines_go_both_ways_at_once_and_asking_may_be_cut_short() {
     assert!(from_mac == Some(down), "the phone got another line");
 }
 
+/// While the relay is slow, what a phone is owed waits with whoever can still
+/// throw it away.
+#[tokio::test]
+async fn a_macs_link_takes_one_message_ahead() {
+    let relay = Relay::start(&[PASS]).await;
+    let connected = MacLink::connect(&relay.named(), "forged/test", &PASS, &PLACE).await;
+    // Nobody asks the link what comes next, so nothing goes out.
+    let (_link, outbox) = connected.unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut takes = || {
+        std::pin::pin!(outbox.piece(1, b"one"))
+            .poll(&mut cx)
+            .is_ready()
+    };
+    assert!(takes());
+    assert!(!takes(), "it took a second one");
+}
+
 #[tokio::test]
 async fn a_relay_refuses_a_mac_without_a_pass_it_knows() {
     let relay = Relay::start(&[PASS]).await;
@@ -221,7 +240,7 @@ async fn a_clean_end_is_told_from_a_connection_that_was_cut() {
     assert_eq!(ended, Err(LinkError::Channel(Error::Closed)));
 
     let (mut mac, mut phone) = both(&relay).await;
-    mac.cut(1).await;
+    mac.cut(1);
     let ended = next_line(&mut phone, &mut mac).await;
     assert_eq!(ended, Err(LinkError::Closed(Why::Closed)));
 
@@ -274,6 +293,40 @@ async fn pongs_keep_a_silent_connection() {
             assert_eq!(answer, Ok("yes".to_string()));
         }
     }
+    drop(done);
+    working.await.unwrap().unwrap_err();
+}
+
+/// That a message was taken says nothing: the relay may be long gone.
+#[tokio::test]
+async fn a_control_message_is_heard_once_a_later_ping_got_its_pong() {
+    let relay = Relay::start(&[PASS]).await;
+    let connected = MacLink::connect(&relay.named(), "forged/test", &PASS, &PLACE).await;
+    let (mut mac, outbox) = connected.expect("the relay takes it");
+    let doors = FromMac::Doors { doors: vec![DOOR] };
+    outbox.say(&doors).await.unwrap();
+    // The link takes the second once it's asked, and so sends the first.
+    let (sent, heard) = tokio::join!(outbox.piece(9, b"no control message"), mac.next());
+    sent.unwrap();
+    let closed = FromRelay::Control(ToMac::Closed { ch: 9 });
+    assert_eq!(heard, Ok(closed));
+    tokio::time::pause();
+    // While a thread works, time stands still but for `advance`.
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let working = tokio::task::spawn_blocking(move || wait.recv());
+    let ping_is_due = PING_EVERY + Duration::from_secs(1);
+    tokio::time::advance(ping_is_due).await;
+    let heard = {
+        let mut next = std::pin::pin!(mac.next());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(next.as_mut().poll(&mut cx).is_pending());
+        // The ping is out, and this only behind it.
+        outbox.say(&doors).await.unwrap();
+        next.await
+    };
+    assert_eq!(heard, Ok(FromRelay::Heard(1)));
+    tokio::time::advance(ping_is_due).await;
+    assert_eq!(mac.next().await, Ok(FromRelay::Heard(2)));
     drop(done);
     working.await.unwrap().unwrap_err();
 }
@@ -369,6 +422,35 @@ async fn refuses_an_address_where_no_relay_answers() {
     let Err(LinkError::Unreachable(_)) = phone(&way, &key()).await else {
         panic!("nobody was there");
     };
+}
+
+/// They stand in `forge phone list`.
+#[test]
+fn what_a_person_can_do_something_about_is_said_in_words() {
+    for (why, said) in [
+        (
+            LinkError::Refused(Refusal::Pass),
+            "the relay refused the connection: it doesn't take this Mac's pass",
+        ),
+        (
+            LinkError::Refused(Refusal::SlowDown),
+            "the relay refused the connection: too many requests from this address",
+        ),
+        (
+            LinkError::Closed(Why::Replaced),
+            "the relay closed the connection: a newer one took its place",
+        ),
+        (
+            LinkError::Closed(Why::TooMany),
+            "the relay closed the connection: too many messages in a minute",
+        ),
+        (
+            LinkError::Closed(Why::BadFrame),
+            "the relay closed the connection: bad_frame",
+        ),
+    ] {
+        assert_eq!(why.to_string(), said);
+    }
 }
 
 #[tokio::test]

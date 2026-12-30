@@ -41,8 +41,8 @@ for, or how to let paused routines start again. The rest was in `forge` commands
 - There is one key less to learn, and nothing to look for behind it.
 - Most of what's left out is in `forge file show`, `forge memory list`, `forge run show`, `forge card show`, on
   the factory page, or in the list after `@`. The run that wrote a document in Knowledge is in `git log`, as its
-  commit's `Forge-Run`, and where `tui.toml` is stands in the guide (`docs/guide/trouble.md`). Only the run that
-  wrote a project's file can't be read anywhere.
+  commit's `Forge-Run`, and where `tui.toml` is stands in the guide (`docs/guide/trouble.md`). The run that
+  wrote a project's file is in `forge file show` since card #238.
 - The model a message will start isn't said before it starts. It's in the run's first step. The factory's default
   model is in Settings, and a bot's own in its file.
 - A page that gets a new fact has to decide whether it's useful there. "Behind `v`" is no answer any more.

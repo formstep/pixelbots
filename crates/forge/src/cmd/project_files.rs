@@ -102,7 +102,7 @@ fn about(detail: &FileDetail) -> String {
         shown.version,
         file.newest.version,
         size(shown.bytes),
-        by(shown),
+        by_run(shown),
         date_and_clock(shown.at_ms)
     );
     if let Some(removed) = file.removed_at_ms {
@@ -125,11 +125,22 @@ fn about(detail: &FileDetail) -> String {
 
 /// Who wrote a version: `researcher on #115`, or you.
 fn by(version: &FileVersion) -> String {
-    let bot = version.by.as_deref().map_or("you".into(), one_line);
-    match version.card {
-        Some(card) => format!("{bot} on #{card}"),
-        None => bot,
-    }
+    who(version) + &on_card(version)
+}
+
+/// The same with the run it was written in: `researcher in run #412 on #115`.
+fn by_run(version: &FileVersion) -> String {
+    let run = version.run.map(|run| format!(" in run #{run}"));
+    who(version) + &run.unwrap_or_default() + &on_card(version)
+}
+
+fn who(version: &FileVersion) -> String {
+    version.by.as_deref().map_or("you".into(), one_line)
+}
+
+fn on_card(version: &FileVersion) -> String {
+    let card = version.card.map(|card| format!(" on #{card}"));
+    card.unwrap_or_default()
 }
 
 /// `312 bytes`, or `1.2 KB`, as the most a file may have is said in KB.
@@ -231,7 +242,23 @@ mod tests {
     }
 
     #[test]
-    fn a_shown_file_says_which_version_it_is_and_which_others_there_are() {
+    fn who_wrote_a_version_is_said_as_far_as_its_known() {
+        let written = |by: Option<&str>, run, card| {
+            by_run(&FileVersion {
+                by: by.map(String::from),
+                run,
+                card,
+                ..websites().newest
+            })
+        };
+        let bot = Some("writer");
+        assert_eq!(written(bot, Some(4), None), "writer in run #4");
+        assert_eq!(written(bot, None, Some(9)), "writer on #9");
+        assert_eq!(written(None, None, None), "you");
+    }
+
+    #[test]
+    fn a_shown_file_says_which_version_it_is_who_wrote_it_and_which_others_there_are() {
         let shown = FileVersion {
             version: 8,
             tainted: true,
@@ -247,7 +274,7 @@ mod tests {
         assert_eq!(
             about(&detail),
             format!(
-                "websites.md · version 8 of 9 · 1.2 KB · researcher on #115 · {when}\n\
+                "websites.md · version 8 of 9 · 1.2 KB · researcher in run #412 on #115 · {when}\n\
                  Other versions kept: 9\n\
                  ! Written after its run read untrusted content"
             )

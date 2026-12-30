@@ -37,7 +37,7 @@ class StorageTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
-        self.root = self.base/"forge-dogfood"
+        self.root = self.base/".dogfood"
         self.home = self.root/"home"
         self.factory = self.home/"factories/forge-dev"
         self.card = self.factory/"worktrees/card-12"
@@ -88,6 +88,17 @@ class StorageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             storage.backup(self.root, "../outside")
 
+    def test_snapshot_of_a_database_nobody_has_open(self):
+        database = sqlite3.connect(self.factory/"forge.db")
+        database.execute("pragma journal_mode=wal")
+        database.execute("create table test(value)")
+        database.close()
+        # forged's SQLite leaves none of these, macOS's own does.
+        for end in ("-wal", "-shm"):
+            Path(str(self.factory/"forge.db")+end).unlink(missing_ok=True)
+        storage.backup(self.root, "stopped")
+        self.assertTrue((self.root/"home.bak-stopped/factories/forge-dev/forge.db").is_file())
+
     @patch.object(storage, "LIMIT", 1)
     def test_report_then_pressure(self):
         self.assertEqual(storage.maintain(self.root), 1)
@@ -111,6 +122,12 @@ class StorageTests(unittest.TestCase):
         os.utime(self.profile/"deps")
         storage.maintain(self.root, True)
         self.assertTrue(storage.caches(self.profile))
+
+    def test_the_installed_builds_cache_is_the_operators(self):
+        installed = self.root/"target/release"
+        put(self.root/"target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n")
+        put(installed/".cargo-lock")
+        self.assertIn((installed, True), storage.profiles(self.root))
 
     def test_ignore_links_and_unmarked_targets(self):
         other = put(self.base/"keep/item")

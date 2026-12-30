@@ -10,8 +10,8 @@ marked **Unconfirmed** where it stands, and listed with how to find out in
 [§15](#15-what-couldnt-be-confirmed).
 
 Built so far: R1 and R2 of [§12](#12-milestones), the relay alone, deployed nowhere, and
-`forge-phone` with a fake phone; forged knows no phone yet. "Today" means the code on `main` at
-`9d880efa`.
+`forge-phone` with a fake phone; and R3, a phone that's paired and reads, tried with the fake phone
+and no iPhone. "Today" means the code on `main` at `9d880efa`.
 
 ---
 
@@ -254,7 +254,7 @@ other out without end. forged therefore waits at least 30 seconds before connect
 | forged | its socket closed or failed, a pong didn't come, or a timer fired more than 10 seconds late by the wall clock (the Mac slept) | at once the first time, then after 1, 2, 4 … 60 seconds, each ±20%; the wait starts over once a connection has lasted 60 seconds |
 | the app, while it's in front | close code 4410 | at once |
 | the app, while it's in front | any other close, a failure, a handshake or a `session.ping` not answered within 10 seconds | after 1, 2, 4 … 30 seconds |
-| the app | close code 4403 | not by itself: it says this phone isn't let in (removed on the Mac, or its door is closed for some minutes, [§5.7](#57-limits-for-each-phone)) and offers to try again or to pair again |
+| the app | close code 4403 | not by itself: it says this phone isn't let in (removed on the Mac) and offers to try again or to pair again |
 
 The app closes its socket when it leaves the foreground: at once, or, when a write it sent has no
 answer yet, as soon as that comes and at most 3 seconds later. forged takes a connected phone as one
@@ -579,9 +579,9 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 
 | Key | Held by | Kept where | Made | Gone |
 |---|---|---|---|---|
-| The Mac's key | forged | Keychain, service `forge`, account `phone/key`, as PKCS#8 in base64 | at the first pairing | when the last phone is removed |
-| The place key | forged | Keychain, account `phone/place` | with the Mac's key | with it |
-| The relay pass | forged | Keychain, account `phone/pass` (and `phone/pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
+| The Mac's key | forged | Keychain, service `forge`, account `phone/mac-key`, as PKCS#8 in base64 | at the first pairing | when the last phone is removed |
+| The place key | forged | Keychain, account `phone/place-key` | with the Mac's key | with it |
+| The relay pass | forged | Keychain, account `phone/relay-pass`, with the address it was typed for, as it's sent to no other relay (and `phone/relay-pass-before` during a move, [§4.8](#48-moving-to-another-relay-address)) | typed by you | typed anew |
 | A phone's connection key, one for each Mac | the app | the Secure Enclave. It never leaves it, is in no backup, and signs only while the phone is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), without Face ID: the app connects only while it's in front | at pairing | when the pairing is deleted in the app |
 | A phone's answer key, one for each Mac | the app | the Secure Enclave, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature needs Face ID or Touch ID, and the key is useless once a face or finger is added or removed | at pairing | with the pairing, or when the phone's biometry changes |
 | The pairing secret | forged | memory only | by `forge phone pair` | at its first use, or after 2 minutes |
@@ -593,9 +593,11 @@ SubjectPublicKeyInfo in DER (91 bytes for P-256).
 
 On the Mac the three secrets go through `platform::secrets::Store`, as every secret Forge holds:
 the Keychain for the installed Forge, files only you can read under `FORGE_HOME/secrets/` for a
-development daemon. The Mac's key is a Keychain item and not a Secure Enclave key, since that asks
-for a signed app, which Forge isn't yet. `phone.toml` is in forged's folder, which a sandboxed
-command can't read (`platform/sandbox.rs` gives it no access at all).
+development daemon. Each name after `phone/` has a `-`, which no bot's secret can have, so none is
+ever a secret of a bot in a factory called `phone`. The Mac's key is a Keychain item and not a
+Secure Enclave key, since that asks for a signed app, which Forge isn't yet. `phone.toml` is in
+forged's folder, which a sandboxed command can't read (`platform/sandbox.rs` gives it no access at
+all).
 
 ### 4.2 The connection
 
@@ -798,7 +800,7 @@ pairing door = the first 16 bytes of SHA-256("forge-phone pairing door v1" ‖ 0
 
 With an address of 40 characters the text is 175 characters, a QR code of 41 modules a side at
 error correction L. Drawn with half blocks, two modules to a line, and a margin, that's 23 lines
-and 45 columns. The longest address makes it 49 modules: 29 lines and 57 columns.
+and 45 columns. The longest address makes it 49 modules: 27 lines and 53 columns.
 [§5.10](#510-the-tui) says what happens in a smaller terminal.
 
 `parsePairingCode` refuses, each with its own words: another prefix, a character outside the
@@ -859,7 +861,12 @@ of a port and a dot at the end of the name are refused too.
    and the answer would be lost on the way. The app connects again by its own door. forged waits up
    to 30 seconds for that first connection. If it doesn't come (the answer was lost on the way), forged
    removes the phone again and says "the phone didn't come back; start again", and the app, which
-   got no answer, drops its keys and says the same. Only then is `forge phone pair` done:
+   got no answer, drops its keys and says the same. When the phone does come in, forged saves its
+   `seen` in `phone.toml` before it says "paired" anywhere. So a phone without `seen` never came
+   back, also when forged was restarted in those 30 seconds: at its start forged waits 30 seconds
+   for each of those, counted from when its door is open, and then removes it. If removing a phone
+   that didn't come back fails, forged tries again, and never reports it as done before it is.
+   Only once the phone is back and saved is `forge phone pair` done:
    `Paired as phone 1.` The Mac shows a notification, "A phone was paired with Forge (phone 1)", whoever started the pairing. It holds
    the number and not the name, which is the phone's own words (`platform/notify.rs` shows no
    words from outside on a screen that may be locked).
@@ -895,10 +902,34 @@ characters (§16.8); the digits are what you check.
 3. forged sends the relay `doors` without its door, and the relay closes its socket (4403).
 
 Steps 1 and 2 need no relay, so a relay that's away or dishonest can't keep a removed phone in. A
-write the phone had sent and that forged had begun is finished; the phone doesn't hear of it.
+write the phone had sent and that forged had begun is finished; the phone doesn't hear of it. Nor
+does it get the rest of a long answer that was going out. Only what the link had taken by then may
+still reach it: the message it's sending, one that waits behind it, and what the WebSocket has not
+written yet. That's 320 KiB at most, and beside it what the system keeps for a slow connection.
+
+**What can't be finished is said,** by the removal itself and then by `forge phone list` until it's
+done. The phone is shut out all the same:
+
+- **The file can't be written.** The removal is refused with the reason, and forged tries again
+  every second. If it restarts before that works, the file still has the phone and lets it in:
+  remove it again.
+- **The relay isn't connected.** It hears of it with the next `doors`. A connection may be dead for a
+  while before it says so, so the relay counts as told only once the pong came of a ping that went
+  out after that `doors`. That shows that `doors` reached the relay's end of the socket, not that the
+  relay closed the door: Cloudflare answers pings without waking the object
+  ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). While forged is connected
+  this isn't said: the relay is being told.
+- **The keys can't be deleted** when the last phone goes.
+
+A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
 
 When the last phone is removed, forged deletes the Mac's key and the place key and closes its
-connection to the relay. A Forge with no paired phone connects to nothing.
+connection to the relay. A Forge with no paired phone connects to nothing. If the secret store
+refuses, forged tries again every minute, and when it starts again: it knows by `phone.toml`, which
+stays. Until a first phone was kept there is no such file. So the keys of a first pairing may be left
+if forged was stopped or killed before a first phone was kept, or if deleting them failed and forged
+started again before a later try worked. No phone it serves knows them, and the next first pairing
+deletes them and makes new ones.
 
 Deleting a pairing in the app deletes its keys there. The Mac lists the phone until you remove it,
 with when it was last seen.
@@ -939,9 +970,28 @@ crates/forged/src/
 ├── phone.rs            what the rest of forged calls: start, pair, remove, who's paired
 └── phone/
     ├── paired.rs       phone.toml: the relay, the switch, the paired phones
-    ├── link.rs         the connection out: its life, the doors, the channels
-    ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
-    ├── calls.rs        the list of methods, the limits on a phone's params, request ids
+    ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
+    ├── leftover.rs     whether keys may be left there that no phone needs, and when to try again
+    ├── pass.rs         `phone/relay-pass` there, with the relay it's for
+    ├── link.rs         the connection out: its life, the doors, what goes to the relay
+    ├── awake.rs        whether the Mac slept, seen from a timer that comes late by the clock
+    ├── channels.rs     the open channels, each with a task that serves it (§5.2)
+    ├── channels/task.rs  that task: it waits for the phone, its calls, its events and the relay
+    ├── state.rs        the pairing and the paired phones behind one lock (§4.5)
+    ├── state/errands.rs  what the secret store is asked, beside that lock
+    ├── state/removal.rs  taking a phone out, and what goes with it (§4.6)
+    ├── state/status.rs   what `phone.status` answers (§5.9)
+    ├── starting.rs     a pairing that's asked for and not open yet, and why it won't start
+    ├── away.rs         the phones that haven't come back yet, and those that are to be removed
+    ├── here.rs         which phones are connected now
+    ├── standing.rs     how this Mac stands with the relay: since when, another Mac, what's untold
+    ├── tries.rs        how often connecting failed by each phone's door (§5.7)
+    ├── serving.rs      one phone's channel: its TLS, its lines, how long it may take
+    ├── calls.rs        the gate: hello, the list of methods, the limits on a phone's params, request ids
+    ├── reads.rs        a read that was let through, handed to the handlers
+    ├── owed.rs         the open requests and what waits to be sent, with their limits (§5.7)
+    ├── follows.rs      the subscriptions (§5.6)
+    ├── pieces.rs       what bots are writing, joined to four lines a second (§5.6)
     ├── pairing.rs      an open pairing: the secret, the wait, the digits, your answer
     ├── answers.rs      what a phone may answer, an ask's `shown`, the signature's check
     ├── compat.rs       the phone surface's older versions (with R12)
@@ -963,7 +1013,7 @@ key = "<the connection key's public key, base64 of its DER>"
 answer_key = "<the answer key's public key, base64 of its DER>"    # absent: it can't sign
 door = "<32 hex>"
 paired = 2026-12-24T10:20:00Z
-seen = 2026-12-24T18:02:11Z
+seen = 2026-12-24T18:02:11Z    # absent: it never came back after its pairing (§4.5, step 7)
 push = { token = "<hex>", environment = "production" }    # absent: no notifications
 ```
 
@@ -980,17 +1030,27 @@ log and in `forge phone list`.
   connections it's a socket a library opens itself, which the lock of ADR 34 leaves out.
 - **On connecting** forged sends `doors`. For each `open` from the relay it makes a
   `Channel::mac`, expecting the key of the phone whose door it is, or any key on the pairing door,
-  and a task that serves it (`serving.rs`). Bytes for the relay go through one bounded queue, so a
-  slow relay slows the phones' tasks and not forged. A phone's task puts all its channel has to
-  send in that queue before it gives the channel the next line, so no more than one line waits
-  there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel and tells
-  the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell that an
-  answer or an event is missing. The phone connects again and asks for what it missed.
+  and a task that serves it (`channels.rs`). It ends with its channel, with its phone's removal, with
+  the connection and with forged. Bytes for the relay go through one bounded queue, so a slow relay
+  slows the phones' tasks and not forged. The queue holds one message, and the tasks get their turn
+  in the order they came, so a long answer lets the others' in between. A phone's task puts all its
+  channel has to send in that queue before it gives the channel the next line, so no more than one
+  line waits there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel
+  and tells the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell
+  that an answer or an event is missing. The phone connects again and asks for what it missed.
+- **What a phone sends while 16 of its requests are open** waits, up to 256 messages of the relay
+  ([§5.7](#57-limits-for-each-phone)). Below that its calls are worked on side by side, and answers
+  go out before events. The secret store is asked without holding what the phones
+  share, so a Keychain that waits for you holds up only what needs its answer.
 - **Sleep, a changed network, a restart.** A pong that doesn't come, or a timer that fires late,
   ends the connection, and forged connects again
   ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). After a restart forged
   connects as soon as it has read `phone.toml`. `daemon.restart { drain }` lets the old forged end
-  each channel with `close_notify` and close its socket before the new one connects.
+  each channel with `close_notify` and close its socket before the new one connects. It does so once
+  the runs are done or their time is up, and phones can read until then. It gives the phones 2
+  seconds for it and the whole 5; what isn't sent by then is cut. A phone you remove in that time is
+  cut off as ever ([§4.6](#46-removing-a-phone)). A clock that's set forward by more
+  than 10 seconds looks like sleep and costs a new connection.
 - **Nothing of a channel outlives its connection.** Each new connection to the relay means a new
   TLS connection for every phone. An answer a phone was owed is lost with the old one: it asks
   again, events come back with `since_seq`, and a write sent twice is done once
@@ -1069,10 +1129,11 @@ doesn't, so:
 
 `PROTOCOL_VERSION` stays the affair of the Mac's clients, and a phone never sends or sees it. It
 and `MIN_PROTOCOL_VERSION` went to 33 with asks of kind `question` ([§7](#7-ask_you)), which an
-older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34; a
-client at 33 is still served. How the ask a message is about ended (`ended`, on the message in
-`channel.history` and in the ask's own last event) made it 36. A phone gets the field too, and one that
-doesn't know it reads the message as before.
+older TUI can't read. How a run, a bot and a card stands (`standing`) made `PROTOCOL_VERSION` 34, and
+whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone.pair.*`,
+`phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
+about ended (`ended`, on the message in `channel.history` and in the ask's own last event). A client at
+33 is still served. A phone gets `ended` too, and one that doesn't know it reads the message as before.
 
 ### 5.4 What a phone may call
 
@@ -1142,7 +1203,11 @@ replayed, then events come as they happen. A phone is sent the `event` notificat
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
 `factory.loaded`: what the methods of the list let it read anyway. It isn't sent `memory.`, `git.`,
 `mcp.`, `project.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, or any kind outside those
-seven groups, a later one included. Each is as a client on the Mac gets it.
+seven groups, a later one included. Each is as a client on the Mac gets it. A second subscription to
+a factory takes the place of the first.
+
+The next event is taken only when nothing waits to be sent, so a phone that reads slowly has its
+events wait in the log, and gets each of them. A log that can't be read closes the channel.
 
 With `deltas: true` a phone gets `run.delta` too. forged joins the pieces of one run and one reply
 and sends at most four lines a second for a run: every line from the Mac is a message the relay is
@@ -1154,15 +1219,22 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 |---|---|---|
 | A line, either way | 6 MiB | the connection ends |
 | What waits to be sent in its channel | 16 MiB | the channel is closed ([§5.2](#52-the-connection-out)) |
+| What it sent and forged hasn't read | 256 messages, 16 MiB at most | the channel is closed |
 | Connections | one; the newer wins | the older channel is closed |
-| Requests not yet answered | 16 | forged reads no further line until one is answered |
+| Requests whose answer isn't with the link yet, refused ones too | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |
 | Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 9): "too many requests; wait a minute" |
 | `image.get` of a `whole` picture | 60 a minute | `TOO_MANY` |
 | Subscriptions | one for each factory, and as far behind as a client on the Mac may be | as on the Mac's socket |
 | Silence | 60 seconds without a line | the channel is closed (4408). The app sends `session.ping` every 20 seconds while it's in front, and forged answers each at once |
 | The handshake, then the hello | 10 seconds each | the channel is closed |
-| Handshakes that fail by one door | 5 in 10 minutes | that door is closed at the relay for 10 minutes: someone has the door and not the key |
+| Handshakes that fail by one phone's door | none: the door stays open, so nobody who has it can lock its phone out | each is counted, and the log has a limit for them ([§5.8](#58-whats-written-down)); from 10 in 24 hours `forge phone list` says so |
+
+**What counts as failed** is a channel by a paired phone's door that ends before the key is proven:
+a wrong key, broken TLS, 10 seconds passed, the other end left, or a newer connection took its
+place. forged stopping, the Mac's own connection lost or asleep, a removed phone and the pairing
+door don't count. forged counts them by the hour, in memory alone, and a day is this hour and the
+23 before it.
 
 ### 5.8 What's written down
 
@@ -1171,6 +1243,9 @@ lost (address, the close's word), a phone connected or left (number), a method r
 method), a handshake that failed (number, or `pairing`), a notification sent or refused (number,
 kind, the gateway's word). Never a key, a secret, a door, the pass, a device token, the pairing
 code, the digits, or the text of a message, a question or an answer.
+
+Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
+when their number has doubled, with the number: whoever has a copied door can't fill the log.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `card.commented`, `run.cancelled`, `approval.resolved`) carry
@@ -1205,28 +1280,80 @@ Paired as phone 1.
 
 $ forge phone list
 relay    forge-relay.example.workers.dev · connected
-answers  permission, budget, run start and gate asks: on
 
-  1  iPhone 15   paired 24 Dec   here now            notifications on
-  2  iPad        paired 2 Jan    seen 3 Jan 18:02    notifications off
+  1  iPhone 15   paired dec 24   here now
+  2  iPad        paired jan 2    seen jan 3 18:02
+
+$ forge phone remove 2
+Removed phone 2 (iPad).
 ```
+
+`seen` is when a phone last came in. While the relay doesn't answer its line says since when, and
+the row under it why. Under the phones the list says that another Mac uses this Mac's place, with
+when that was last seen, and what a removal still has to do ([§4.6](#46-removing-a-phone)). That
+another Mac was there is forgotten when the last phone goes and when forged restarts. From 10 failed
+handshakes by one phone's door in 24 hours it says how many and when the last was, also after the
+phone came in. These are forgotten when forged restarts.
+
+```text
+$ forge phone list
+relay    forge-relay.example.workers.dev · connected
+
+  1  iPhone 15   paired dec 24   here now
+  2  iPad        paired jan 2    seen jan 3 18:02
+
+Connecting as phone 2 failed 12 times in 24 hours, last tried yesterday 17:45.
+This can be the phone's own network, or someone else, who can't get in without
+the phone's key. If it goes on where the network is good, remove the phone and
+pair it again: that closes the old way in.
+```
+
+The switch of [§6.1](#61-what-it-may-answer) gets a line, and each phone its notifications, with the
+steps that build them.
 
 When its output isn't a terminal, `pair` prints the code's line alone and reads the `y` from its
 input, which is how the tests and the fake phone use it. With no relay kept and no `--relay`, it
 says "no relay yet; name one with forge phone pair --relay <address>". The client draws the QR code with the
 `qrcode` crate from the text forged gives it.
 
+**The QR code is drawn only if the whole page fits,** as one whose top is out of view can't be
+scanned. The page is the first sentence, the QR code, the code's text, `Waiting for a phone…`, the
+three blank rows between them and the cursor's row, with the sentence and the text counted as they
+wrap. With an address of 40 characters that's 32 rows at 80 columns. In a smaller window the text
+stands alone, with the size that would do: the window's columns, or the QR code's if it's wider,
+and the rows the page needs at that width. A terminal that doesn't say its size gets no such line.
+
+```text
+$ forge phone pair
+Paste this in the Forge app. Good for 2 minutes.
+
+FORGE1:AEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBOGA…
+
+For a QR code, run it again in a window of 80×32 or more.
+
+Waiting for a phone…
+```
+
 **The methods behind them** are a new group on the Mac's socket, yours alone:
 
 | Method | |
 |---|---|
-| `phone.status` | the relay and its state, the switch, the phones |
-| `phone.pair.start { relay?, pass? }` | opens a pairing; gives `{ code, expires_ms }`. Without a kept pass it says that one is needed, and the client asks for it without showing it |
-| `phone.pair.wait` | answers when a phone has shown the secret: `{ name, digits }`; or that the time is up |
-| `phone.pair.confirm { yes }` | your answer; gives `{ number }` |
-| `phone.pair.cancel` | ends the pairing |
-| `phone.remove { number }` | |
+| `phone.status` | `{ relay, connection, another_mac_ms, signed_answers, phones, unfinished }`: the relay and how the connection is, the switch, the phones, what a removal still has to do. No key and no door |
+| `phone.pair.start { relay?, pass? }` | opens a pairing; gives `{ pairing, code, expires_ms }`. Without a kept pass it says that one is needed, and the client asks for it without showing it |
+| `phone.pair.wait { pairing }` | answers when a phone has shown the secret: `{ name, digits }`; or that the time is up |
+| `phone.pair.confirm { pairing, yes }` | your answer; gives `{ number }` |
+| `phone.pair.cancel { pairing }` | ends the pairing |
+| `phone.remove { number }` | gives `{ name, unfinished }`, once the keys went with the last phone or after 10 seconds |
 | `phone.set { relay?, pass?, signed_answers? }` | |
+
+**`pairing` is the pairing's id:** 16 random bytes as hex, new at each start, and made neither of
+the code nor of the digits. Without it your `y` would go to whichever phone asks at that moment. If
+one terminal shows a phone's digits and another starts again, a second phone may ask by then, and
+the `y` typed in the first terminal would pair it with nobody having compared its digits. The digits
+can't be the id, as there are only a million: keys can be tried until they match. With an id that
+isn't the open pairing's, `wait`, `confirm` and `cancel` change nothing and say only "this pairing
+is over". Starting again takes no id: it ends the one before
+([§4.5](#45-pairing-step-by-step)).
 
 They're refused on a phone's channel (not on its list) and on a bot's session, which may call only
 `tool.list` and `tool.call` (`server.rs`). A bot's command can't run `forge phone …` either: a line
@@ -1243,8 +1370,8 @@ able to do them, so they can't be asked of one from the prompt under the page.
 Phones
   relay      forge-relay.example.workers.dev · connected
   answers    a phone may say yes or no to permission, budget, run start and gate asks     on
-  1          iPhone 15     paired 24 Dec     here now
-  2          iPad          paired 2 Jan      seen 3 Jan 18:02
+  1          iPhone 15     paired dec 24     here now
+  2          iPad          paired jan 2      seen jan 3 18:02
 ```
 
 | Key | On | Does |
@@ -1806,7 +1933,7 @@ read anything, or reach the Mac.
 | **A bot's command, sandboxed** | Reach the network, so knock at the relay like any stranger | Read `phone.toml`, the pictures or the Keychain, or reach forged's socket: Seatbelt (`platform/sandbox.rs` and its tests). Run `forge phone …`: such a line is refused. See the pairing code: the client draws it on your terminal |
 | **A bot's command, not sandboxed** (interactive runs, §16.9) | It runs as you. It can speak to forged's socket as a client does: start a pairing, read the code, confirm it, and so pair a phone of its maker's. It can read `phone.toml`, and what it gets out of the Keychain lets it stand in for the Mac | **Nothing stops it,** as nothing on this Mac is kept from such a command. What shows it: the Mac's notification at every pairing, and the phone in `forge phone list` and the settings |
 | **A bot itself** | Ask (`ask_you`, a permission) and post a picture, in its own words inside the app, marked when its run is tainted. Tell you to say yes | Put words on the lock screen: those are fixed. Make a phone answer, or change what was signed: the signature is over the ask as shown |
-| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake, and after 5 times close that door for 10 minutes, for your phone too | Get a line read by forged |
+| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake as often as it likes, and interrupt your phone each time, as the newer connection wins. `forge phone list` says so from 10 times in 24 hours. With more than 600 a minute that fail by a wrong key or broken TLS, which takes over 20 addresses, it has forged tell the relay `close` so often that the relay cuts the Mac off for a minute, and with it every phone | Get a line read by forged |
 | **Someone with the relay pass** | Open places of their own on that relay until the pass is taken back | Touch your place, which needs your place key |
 | **Someone with a copy of the Mac** (a backup with its Keychain) | Be the Mac: take its place, and your phone would trust them | Nothing stops it. What shows it: both Macs throw each other out and `forge phone list` says so. Remove every phone and pair again ([§4.7](#47-changing-the-macs-key)) |
 | **A flood** | At the relay: each unknown place wakes an object for milliseconds; 30 requests a minute for each address are let through. Many addresses can use up the free plan's 100,000 requests a day, and then the relay answers nobody until midnight UTC. At the gateway: guess tokens, which Apple refuses | Reach a Mac: that needs an open door. Make one phone ring more than 6 times a minute |
@@ -1840,11 +1967,11 @@ and none is ever removed or weakened.
 | The gateway | every row of [§9.2](#92-the-gateway); a `kind` of its own words; a body over the size |
 | `forge-phone`, TLS | a Mac with another key; a phone with another key; a phone with no key; TLS 1.2; a certificate in place of a raw key; another ALPN; a resumed session; a relay's certificate that nobody signed, or for another name; a line over 6 MiB; a line while 16 MiB wait to be sent; a line before the handshake; a stream cut without `close_notify` |
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
-| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again); a ninth phone |
-| forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)) |
-| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
+| forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
+| forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
+| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
-| forged, a removed phone | its next line; its next connection; a write it had begun is finished and not answered |
+| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups of [§5.6](#56-events) |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
@@ -2030,7 +2157,7 @@ Listed for when this is built. None is made now.
 | Forge Relay | The service a Mac and its phones each connect out to. It passes their bytes, stores none and can't read them. Anyone may host one. | `relay/` |
 | Place | Where one Mac is reached on a relay. Its id comes from a key only the Mac has. | `forge_phone::relay`, `relay/src/place.ts` |
 | Door | 16 random bytes that let one paired phone in at a place. The Mac tells the relay which are open. | `phone.toml` `door` |
-| Relay pass | The string that lets a Mac open a place on a relay. | Keychain `phone/pass`, the relay's `PASSES` |
+| Relay pass | The string that lets a Mac open a place on a relay. | Keychain `phone/relay-pass`, the relay's `PASSES` |
 | Paired phone | An iPhone whose two keys this Mac holds, after you confirmed it on the Mac. | `phone.toml`, `forged::phone` |
 | Pairing code | The text in the QR code `forge phone pair` shows: the place, the Mac's key's hash, a secret for one try, the relay's address. | `forge_phone::pairing` |
 | Phone surface | The methods, events and shapes a paired phone gets, with a version of its own. | `forge_proto::phone`, `forged::phone::calls` |

@@ -38,10 +38,15 @@ static FIXTURES: LazyLock<BTreeMap<String, Vec<Map<String, Value>>>> = LazyLock:
     by_kind
 });
 
+/// Whether a phone is sent events of this kind.
+pub fn is_for_a_phone(kind: &str) -> bool {
+    GROUPS.iter().any(|group| kind.starts_with(group))
+}
+
 /// Fails if a phone is sent `event` and the fixtures of its kind don't say
 /// so: a phone would read past a field, or wait for one that never comes.
 pub fn is_as_recorded(event: &EventRecord) {
-    if !GROUPS.iter().any(|group| event.kind.starts_with(group)) {
+    if !is_for_a_phone(&event.kind) {
         return;
     }
     let kind = &event.kind;

@@ -50,7 +50,8 @@ def exclusions(relative, folder, names):
 
 def snapshot(source, dest):
     """Get a consistent copy including committed WAL pages, then verify it."""
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as old, \
+    # Read only, SQLite can't open one in WAL that nobody has open.
+    with closing(sqlite3.connect(source.as_uri() + "?mode=rw", uri=True)) as old, \
             closing(sqlite3.connect(dest)) as new:
         old.backup(new)
         # A restore must need only this one file, even when the source uses WAL.
@@ -98,12 +99,15 @@ def backup(root, label):
 
 def profiles(root):
     # Only operator checkouts are eligible for trimming. Count bot caches too.
-    repo = root.parent / "forge"
-    places = [repo, root/"forge", root/"forge-2", *(repo/".claude/worktrees").glob("*")]
+    repo = root.parent
+    # `root` itself has the target/ its installed build is made in.
+    places = [repo, root, root/"forge", *(repo/".claude/worktrees").glob("*")]
     cards = root / "home/factories/forge-dev/worktrees"
     for place in places + list(cards.glob("card-*")):
         target = place / "target"
-        if target.resolve() != target or not (place/"crates/forged/Cargo.toml").is_file():
+        if target.resolve() != target:
+            continue
+        if place != root and not (place/"crates/forged/Cargo.toml").is_file():
             continue
         for name in ("debug", "release"):
             profile = target / name
@@ -180,8 +184,8 @@ if __name__ == "__main__":
     mode.add_argument("--trim", action="store_true")
     args = parser.parse_args()
     base = args.dogfood.resolve()
-    if base.name != "forge-dogfood" or not (base/"home/factories/forge-dev/forge.db").is_file():
-        parser.error("expected the local forge-dogfood directory")
+    if base.name != ".dogfood" or not (base/"home/factories/forge-dev/forge.db").is_file():
+        parser.error("expected the .dogfood folder of a clone of Forge")
     if args.backup is not None:
         backup(base, args.backup)
     else:

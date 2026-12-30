@@ -79,7 +79,9 @@ A card taller than the page leaves Waiting's list one row, the one picked, and `
 The Git screen has no commit history and no key that changes anything: bots commit, push and open
 pull requests. It shows once Git is built, as before.
 
-What the drawings decide beyond his answers, each open to a no:
+What the drawings decide beyond his answers, each open to a no. What they say of `v` and of one
+`details` switch for every screen, [ADR 63](../../forge/knowledge/adr/0063-only-a-runs-steps-fold.md)
+changed on 2026-12-30: only a run's steps fold, in a chat and on an open card.
 
 - A message written under a page with no `@` goes to lead.
 - What's picked on the page rides along as one muted line, `from factory · review-on-commit`.

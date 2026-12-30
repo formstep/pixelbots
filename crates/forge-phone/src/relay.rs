@@ -5,6 +5,8 @@
 //! It knows no socket: that's `link`'s. `relay/src/wire.ts` and
 //! `refusals.ts` hold the same; `relay/test/cases.json` keeps them the same.
 
+use crate::keys::KeyError;
+use aws_lc_rs::rand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -62,7 +64,21 @@ pub struct Pass(pub Hex<32>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaceKey(pub Hex<32>);
 
+impl PlaceKey {
+    /// A new one, from the system's randomness.
+    pub fn generate() -> Result<Self, KeyError> {
+        Hex::generate().map(Self)
+    }
+}
+
 impl<const N: usize> Hex<N> {
+    /// New ones, from the system's randomness.
+    pub fn generate() -> Result<Self, KeyError> {
+        let mut bytes = [0; N];
+        rand::fill(&mut bytes).map_err(|_unspecified| KeyError::NotMade)?;
+        Ok(Self(bytes))
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         let digit = |c: u8| match c {
             b'0'..=b'9' => Some(c - b'0'),

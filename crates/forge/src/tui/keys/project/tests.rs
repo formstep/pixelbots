@@ -228,7 +228,7 @@ fn an_ask_in_the_projects_chat_is_answered_there() {
     app.update(listed(vec![waits]));
     resize(&mut app, BIG);
     let shown = screen(&app, BIG.0, BIG.1);
-    assert!(shown.contains("› shop           ◆ asks you"), "{shown}");
+    assert!(shown.contains("›  ◆  shop         asks you"), "{shown}");
     app.go_to_chat("shop", Focus::Within);
     press(&mut app, KeyCode::Enter);
     settle(&mut app);

@@ -5,13 +5,15 @@ pub mod approvals;
 pub mod cards;
 pub mod chat;
 pub mod chrome_extension;
+pub mod dogfood;
 #[cfg(test)]
-mod fake_forged;
+pub(crate) mod fake_forged;
 pub mod folders;
 pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod memory;
+pub mod phone;
 pub mod project_files;
 pub mod projects;
 pub mod routines;

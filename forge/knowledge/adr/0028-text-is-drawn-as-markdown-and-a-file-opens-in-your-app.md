@@ -3,6 +3,10 @@
 Date: 2026-12-20 · Status: Markdown accepted: chat on 2026-12-20, your own words and file-only
 paragraph joining on 2026-12-25 (#163, #166). Opening files in another app and the board proposals
 below remain proposed or are superseded by later decisions; this acceptance does not accept them.
+Since card #238 `⏎` opens a project's file or a Knowledge document, always as text (spec §10.2).
+`open -t` alone doesn't make it text: the Mac's own editor draws a web page by its ending, or by what
+a `.md` holds. So only a document of plain Markdown opens itself, and of anything else a copy whose
+name ends in `.txt`, kept in Forge's data folder for a day, where sandboxed commands don't reach.
 
 ## Context
 

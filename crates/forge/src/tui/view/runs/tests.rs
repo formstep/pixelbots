@@ -32,7 +32,7 @@ fn runs_screen_lists_runs_by_day_with_the_selected_runs_steps() {
         let counted = if width < 110 {
             "◆ 1 waiting"
         } else {
-            "◆ waiting               1"
+            "◆  waiting             1"
         };
         let first = text.lines().nth(first_row(height)).unwrap();
         assert!(first.contains(counted), "{text}");

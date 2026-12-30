@@ -87,7 +87,9 @@ it; nothing else has that. What a card of theirs asks for has neither: it's the 
 didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
-their own. The prompt needs nothing more there: its two rules are drawn either way.
+their own. The prompt needs nothing more there: its two rules are drawn either way. The one
+exception is the QR code of `forge phone pair`, always black on white: a camera reads it, and many
+can't read one with its colors swapped.
 
 ## Typography
 
@@ -140,9 +142,12 @@ Space is counted in cells across and rows down.
   terminal that spaces its rows shows a column of `│` or `▌` as dashes. `Theme::solid` draws a bar so.
   Without color the characters are all there is, and they stay.
 - **The sidebar** is 29 cells and its line, at the left from 110 columns; the page has the rest. Its marks are in
-  cell 1, its words start in cell 3, and what stands at the right ends in cell 27. One blank row stands between
-  its groups while all of it fits. The place you're on has its `›`, its name in bold. Under
-  110 columns it has the screen to itself, once you ask for it.
+  cell 1, its headings start in cell 3, and what stands at the right ends in cell 27. Every name starts in cell 7:
+  cells 3 to 5 hold a bot's face, or the `◆` or `↓` of a row in their middle, or nothing. One blank row stands
+  between two bots, so their faces don't touch, and two between the groups. Where not all of it fits, the groups'
+  second row goes first, then the ones between bots, all at once, then the groups' other one, and then the list
+  scrolls. The place you're on
+  has its `›`, its name in bold. Under 110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
   accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells
@@ -166,11 +171,15 @@ Space is counted in cells across and rows down.
   helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
-  cuts it. Its path stands under them, muted.
+  cuts it. Its path stands under them, muted, and `⏎` opens the document there. The prompt's rule says
+  nothing of one that opens. Of one that doesn't it says `× not opened:` and why, in coral, until the next
+  key, without its name: that's the lit row. A project's file that doesn't open says the same. Of a document
+  that isn't plain Markdown a copy opens, and the rule says so, muted, as for a project's file.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why, and the number of the card it was
-  written for, which opens it.
+  written for, which opens it. No path is shown, as it has none: `⏎` opens a copy, and the prompt's rule
+  says so, muted, until the next key.
 - **Two panes side by side,** where the page has 110 columns: a list with what's selected in it beside it. Space is
   the edge between them, and a lit row is lit up to it. Without color it's a line.
 - **The chat** has a margin of 3 cells on each side. A chat shorter than its page ends at the
@@ -424,7 +433,8 @@ column, so nothing a bot wrote starts a row where a name does.
   own, and doesn't scroll with it. Where it and the picked line don't both fit, the picked line and its result keep their rows,
   and this is cut: its last row is then `…`.
 - **Face:** 6×3 pixels in 3 cells on one row, then 1 blank cell and the name; 6 cells on two rows beside the list on a bot's
-  `work` page, from 80 columns. Small faces on rows under each other touch, as in the sidebar: no blank row parts them.
+  `work` page, from 80 columns. Small faces fill their rows, so in the sidebar a blank
+  row parts two of them while there's room for it. In the lists that open over the prompt they touch.
   forged picks its outline and hue once, twelve of each, and it's never bold. It looks left and right while its
   bot works, and while its bot's own page or the lead's chat loads, with the word beside it and no other spinner. It's
   still otherwise, and still while all its bot does is read for your `@all`. The outline never says a

@@ -241,6 +241,20 @@ import Testing
         #expect(!heard.contains { $0.contains("**") || $0.contains("```") || $0.contains("☐") })
     }
 
+    /// A long cell wraps where the words around its table do.
+    @Test func aLongCellIsAsWideAsTheTextAroundIt() async throws {
+        // Without a space every line but the last is full.
+        let long = String(repeating: "i", count: 300)
+        for setting in [Setting.dark, .narrow] {
+            let heard = try await stage(
+                "developer", "| Row |\n|---|\n| \(long) |\n\nAfter it.", setting).heard()
+            let cell = try #require(heard.first { $0.label.contains(long) }).frame
+            let text = setting.screen.width - 2 * Space.margin
+            #expect(cell.minX == Space.margin, "\(setting.name)")
+            #expect(cell.width <= text && cell.width > text - Space.s, "\(cell.width) of \(text)")
+        }
+    }
+
     /// Where a text's addresses, its lines and the areas added to the
     /// addresses are.
     private struct Laid {
@@ -494,14 +508,91 @@ import Testing
         let whereabouts = Whereabouts()
         whereabouts.tap(.projects)
         let opens = { (address: String) in
-            OpensCards.open(
-                try #require(URL(string: address)), from: .card(83), on: whereabouts)
+            OpensCards.open(try #require(URL(string: address)), on: whereabouts)
         }
         #expect(try opens("forge-card:86"))
         #expect(whereabouts.open[.projects] == [.card(86)])
-        #expect(try opens("forge-card:83"), "you're on it")
         #expect(try !opens("https://x.y/86"), "the system's")
         #expect(whereabouts.open[.projects] == [.card(86)])
+    }
+
+    /// A card's own number is no link, in its chat or on its text's page: a
+    /// tap would do nothing. Another's is one.
+    @Test func aCardsOwnNumberIsNoLink() async throws {
+        for (text, isLink) in [("The rest of #83.", false), ("The rest of #83 is on #86.", true)] {
+            for place in [Place.card(83), .asked(card: 83), .message(.card(83), "m")] {
+                // Not lead's: its hue is a link's color.
+                let link = try card(text, by: #"{"bot": "developer"}"#)
+                link.answer(.channelHistory, """
+                    [{"seq": 1, "id": "m", "channel": "#83", "ts_ms": 1798109000000,
+                      "author": "developer", "author_kind": "bot", "approval": null,
+                      "text": \(try json(text))}]
+                    """)
+                let demo = try await Demo(link: link)
+                // What a card reads as it opens, its pages have.
+                demo.store.show([.chat(.card(83)), .card(83)])
+                await demo.session.settled()
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    of: demo.session, .dark, whereabouts, at: place)
+                #expect(try await stage.heard().contains { $0.label.contains("The rest of #83") })
+                #expect(try stage.picture().has(.markLink, .dark) == isLink, "\(place): \(text)")
+            }
+        }
+    }
+
+    /// Of a text that names two cards, only the other one's is a link on a
+    /// card. A project's chat has both.
+    @Test func aTextLinksTheCardsYouArentOn() async throws {
+        let demo = try await Demo(link: try card("", by: #""you""#))
+        let markup = Markup("The rest of #83 is on #86.")
+        guard case .line(let line)? = markup.blocks.first else {
+            Issue.record("no line")
+            return
+        }
+        for (talk, links) in [
+            (Talk.card(83), ["forge-card:86"]), (.card(86), ["forge-card:83"]),
+            (.project("shop"), ["forge-card:83", "forge-card:86"]),
+        ] {
+            let ink = Ink(
+                markup: markup, cards: demo.store.linkedCards(in: talk),
+                measures: Measures(.large), scheme: .dark)
+            #expect(
+                ink.words(of: line).runs.compactMap(\.link).map(\.absoluteString) == links,
+                "\(talk)")
+        }
+    }
+
+    /// With the Mac away the page has the line that says so, over a text
+    /// that's still whole.
+    @Test func aLongTextStaysWithTheMacAway() async throws {
+        for (name, author) in [("yours", #""you""#), ("bots", #"{"bot": "lead"}"#)] {
+            let link = try card(Self.log, by: author)
+            let demo = try await Demo(link: link)
+            demo.store.show([.card(83)])
+            await demo.session.settled()
+            link.lose(.macAway)
+            try await until { demo.session.reach != nil }
+            let head = try #require(demo.session.reach).head
+            for setting in [Setting.dark, .light, .narrow] {
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: .asked(card: 83), tab: .projects),
+                    of: demo.session, setting, whereabouts, at: .asked(card: 83))
+                let heard = try await stage.heard()
+                let says = "\(name), \(setting.name)"
+                #expect(heard.contains { $0.label.hasPrefix(head) }, "\(says)")
+                #expect(heard.contains { $0.label.contains("row 1 of") }, "\(says)")
+                try stage.picture().keep("card-asked-\(name)-away-\(setting.name)")
+                try await stage.scroll()
+                #expect(
+                    try await stage.heard().contains { $0.label.contains("row 373 of") }, "\(says)")
+                try stage.picture().keep("card-asked-\(name)-away-end-\(setting.name)")
+            }
+        }
     }
 
     @Test func aLongCardIsCutWhoeverWroteIt() async throws {

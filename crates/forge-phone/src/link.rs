@@ -19,8 +19,9 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 /// Messages that wait to be sent on a Mac's socket. Whoever sends one more
-/// waits too.
-const QUEUE: usize = 32;
+/// waits too. What's in here can't be taken back from a phone that's removed,
+/// and more of them make a long answer no faster.
+const QUEUE: usize = 1;
 
 /// Why there's no connection to a relay, or no longer one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -28,12 +29,12 @@ pub enum LinkError {
     /// No connection, or no safe one.
     #[error("can't reach the relay: {0}")]
     Unreachable(String),
-    #[error("the relay refused the connection: {}", .0.answer().1)]
+    #[error("the relay refused the connection: {}", refusal_said(*.0))]
     Refused(Refusal),
     #[error("no relay answers at this address: HTTP {0}")]
     NoRelay(u16),
     /// The relay closed it and says why.
-    #[error("the relay closed the connection: {}", .0.close().1)]
+    #[error("the relay closed the connection: {}", close_said(*.0))]
     Closed(Why),
     /// It ended without a reason of the relay's.
     #[error("the connection to the relay was lost")]
@@ -49,12 +50,43 @@ pub enum LinkError {
     Channel(#[from] Error),
 }
 
+/// For a person. What only a bug brings about keeps the relay's word.
+fn refusal_said(why: Refusal) -> &'static str {
+    match why {
+        Refusal::Pass => "it doesn't take this Mac's pass",
+        Refusal::SlowDown => "too many requests from this address",
+        Refusal::BadRequest | Refusal::NotFound | Refusal::Upgrade | Refusal::Relay => {
+            why.answer().1
+        }
+    }
+}
+
+/// The same for a close.
+fn close_said(why: Why) -> &'static str {
+    match why {
+        Why::Replaced => "a newer one took its place",
+        Why::TooMany => "too many messages in a minute",
+        Why::Relay
+        | Why::BadFrame
+        | Why::Door
+        | Why::NoMac
+        | Why::Closed
+        | Why::Again
+        | Why::TooLarge => why.close().1,
+    }
+}
+
 /// What a Mac hears from its relay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FromRelay {
     Control(ToMac),
     /// Bytes of the phone on that channel.
     Piece(u32, Vec<u8>),
+    /// A ping got its pong, so the first that many control messages of this
+    /// connection reached the relay's end of the socket. That one was taken
+    /// by [`Outbox::say`] doesn't mean so. Nor does this mean that the relay
+    /// did what they say: Cloudflare answers pings by itself.
+    Heard(u64),
 }
 
 /// A Mac's connection to its relay, with its phones in it.
@@ -65,7 +97,8 @@ pub struct MacLink {
 }
 
 /// Sends on a [`MacLink`], from any task. What's in it goes out while the
-/// link is asked for what comes next.
+/// link is asked for what comes next. It has room for one message, so who
+/// sends two before asking waits for ever.
 #[derive(Debug, Clone)]
 pub struct Outbox(mpsc::Sender<Message>);
 
@@ -99,6 +132,7 @@ impl MacLink {
             Message::Binary(frame) => {
                 channel_of(&frame).map(|(ch, piece)| FromRelay::Piece(ch, piece.to_vec()))
             }
+            Message::Pong(_) => Some(FromRelay::Heard(socket.heard())),
             _ => None,
         };
         heard.ok_or(LinkError::Nonsense)
@@ -197,8 +231,10 @@ impl PhoneLink {
     async fn take_in(&mut self) -> Result<(), LinkError> {
         let Self { socket, channel } = self;
         let got = socket.next(|_| channel.to_send().map(Message::binary));
-        let Message::Binary(bytes) = got.await? else {
-            return Err(LinkError::Nonsense);
+        let bytes = match got.await? {
+            Message::Binary(bytes) => bytes,
+            Message::Pong(_) => return Ok(()),
+            _ => return Err(LinkError::Nonsense),
         };
         if let Err(why) = self.channel.received(&bytes) {
             self.leave().await;
