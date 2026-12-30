@@ -375,7 +375,6 @@ final class ChatScroll {
     }
 
     func moves(_ phase: ScrollPhase, in geometry: ScrollGeometry, startsAtTop: Bool) {
-        ChatMotion.tells("phase \(phase)")
         if phase == .idle { motion.ends() } else { motion.begins() }
         isManual = phase == .tracking || phase == .interacting || phase == .decelerating
         switch phase {
@@ -392,11 +391,11 @@ final class ChatScroll {
     }
 
     /// Back once older messages can come in. SwiftUI doesn't hold the chat's
-    /// place under a finger or while it runs on, so they wait for its end.
+    /// place while a finger drags it or while it runs on, so they wait for its
+    /// end. A finger that only rests isn't told of: they may still come under
+    /// it, just before it drags, and what's read then goes along with it.
     func awaitsOlder() async {
-        ChatMotion.tells("page asks, moving \(motion.isOn)")
         await motion.isOver()
-        ChatMotion.tells("page may come")
         read = groups
     }
 

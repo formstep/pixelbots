@@ -1,36 +1,42 @@
 import Observation
 import UIKit
 
-/// Looks at each frame where the messages stand, and how far those in view
-/// have moved in any of the first frames after older ones came in. They come
-/// only once nothing moves the chat, so that's not at all, until a finger
-/// drags it again.
+/// Looks at each frame where the messages stand, and whether those in view
+/// keep their place after older ones came in: `KeptPlace` says what that is.
 @MainActor @Observable
 final class Watch: NSObject {
-    /// "‹pages> pages, ‹most> points, ‹lost> lost, ‹dragged> dragged", over all
-    /// pages that came, where lost are those after which nothing was left of
-    /// what was in view. Dragged are those that came while a finger dragged:
-    /// none may, and how far what's read moves can't be told of them.
+    /// "‹pages> pages, ‹most> points, ‹lost> lost, ‹dragged> dragged" over all
+    /// pages that came, and a line for each with what was seen of it.
     private(set) var report = "nothing"
-    let trace = Trace()
     @ObservationIgnored private var count: () -> Int = { 0 }
     @ObservationIgnored private var link: CADisplayLink?
-    @ObservationIgnored private var before: (count: Int, places: [String: CGFloat]) = (0, [:])
-    @ObservationIgnored private var pages = 0
-    @ObservationIgnored private var most: CGFloat = 0
-    @ObservationIgnored private var lost = 0
-    @ObservationIgnored private var dragged = 0
-    /// What was in view before the last page came, and the frames since.
-    @ObservationIgnored private var read: [String: CGFloat] = [:]
-    @ObservationIgnored private var since = Int.max
-    private static let frames = 4
+    @ObservationIgnored private weak var list: UIScrollView?
+    @ObservationIgnored private var before: (count: Int, look: KeptPlace.Look) = (0, .init())
+    @ObservationIgnored private var pages: [KeptPlace] = []
+    @ObservationIgnored private var finger: CGFloat = 0
+    /// Whether a finger dragged when the messages changed since the last
+    /// frame. A frame may be late, and see a finger that came after them.
+    @ObservationIgnored private var changedUnderFinger: Bool?
 
     func start(_ count: @escaping () -> Int) {
         self.count = count
-        trace.start(count)
+        follows()
         let link = CADisplayLink(target: self, selector: #selector(look))
         link.add(to: .main, forMode: .common)
         self.link = link
+    }
+
+    /// Told in the middle of the change, not at the next frame.
+    private func follows() {
+        withObservationTracking {
+            _ = count()
+        } onChange: {
+            MainActor.assumeIsolated {
+                self.changedUnderFinger =
+                    self.changedUnderFinger == true || self.list?.isDragging == true
+                Task { self.follows() }
+            }
+        }
     }
 
     @objc private func look() {
@@ -38,33 +44,44 @@ final class Watch: NSObject {
             .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
             let list = scrolls(in: window).max(by: { $0.contentSize.height < $1.contentSize.height })
         else { return }
-        let now = (count: count(), places: places(in: list))
-        defer { before = now }
-        let hasCome = before.count > 0 && now.count > before.count
-        trace.looks(at: list, places: now.places, before: before.places, hasCome: hasCome)
-        if hasCome {
-            (pages, since, read) = (pages + 1, 0, before.places)
-            if list.isDragging {
-                dragged += 1
-                tells()
-            }
+        if self.list !== list {
+            self.list = list
+            list.panGestureRecognizer.addTarget(self, action: #selector(pans))
         }
-        if list.isDragging { since = .max }
-        guard since < Self.frames else { return }
-        since += 1
-        // The first is asked in the middle of its layout: where the day stood
-        // on top, everything is said to be some 100 points higher. That's
-        // never drawn. A film of the Simulator, with a mark in it for each of
-        // these frames, has every message in its place from the first on.
-        guard since > 1 else { return }
-        let moved = read.compactMap { id, y in now.places[id].map { abs($0 - y) } }
-        if moved.isEmpty { lost += 1 }
-        most = max(most, moved.max() ?? 0)
-        tells()
+        if list.isDragging { finger = list.panGestureRecognizer.translation(in: nil).y }
+        let motion: KeptPlace.Motion =
+            list.isDragging ? .dragged : list.isDecelerating ? .runsOn : .still
+        let now = (
+            count: count(),
+            look: KeptPlace.Look(places: places(in: list), finger: finger, motion: motion)
+        )
+        defer { (before, changedUnderFinger) = (now, nil) }
+        let hasCome = before.count > 0 && now.count > before.count
+        if hasCome {
+            pages.append(
+                KeptPlace(
+                    after: before.look, isUnderFinger: changedUnderFinger ?? list.isDragging))
+        }
+        guard let last = pages.indices.last, !pages[last].isOver else { return }
+        pages[last].sees(now.look)
+        if hasCome || pages[last].isOver { tells() }
+    }
+
+    /// Where the finger leaves is told only here, not at the next frame.
+    @objc private func pans(_ pan: UIPanGestureRecognizer) {
+        if pan.state == .ended || pan.state == .cancelled { finger = pan.translation(in: nil).y }
     }
 
     private func tells() {
-        report = "\(pages) pages, \(Int(most.rounded(.up))) points, \(lost) lost, \(dragged) dragged"
+        let most = Int((pages.map(\.most).max() ?? 0).rounded(.up))
+        let lost = pages.count { $0.isLost }
+        let dragged = pages.count { $0.isUnderFinger }
+        let lines = pages.map { page in
+            "  \(page.isUnderFinger ? "under a finger" : "page"): \(page.story.joined(separator: " "))"
+                + (page.isOver ? "" : " unfinished")
+        }
+        report = (["\(pages.count) pages, \(most) points, \(lost) lost, \(dragged) dragged"] + lines)
+            .joined(separator: "\n")
     }
 
     private func scrolls(in view: UIView) -> [UIScrollView] {

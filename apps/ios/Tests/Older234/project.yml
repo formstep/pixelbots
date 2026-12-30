@@ -27,6 +27,6 @@ targets:
   Older234UI:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests]
+    sources: [Tests, App/KeptPlace.swift]
     dependencies:
       - target: Older234

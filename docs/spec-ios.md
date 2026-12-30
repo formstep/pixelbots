@@ -224,8 +224,8 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 
 - **A chat** loads its newest 50 messages (`channel.history { channel, limit: 50 }`) and 50 older
   ones (`before`: the oldest `seq` on screen) each time you reach the top. They
-  come in once the chat is still, not under a finger or while it runs on, and what you read stays
-  in its place. forged refuses an answer over 6 MiB with "the answer is too long for a phone; ask
+  come in once the chat is still, not while a finger drags it or while it runs on, and what you read
+  stays in its place. forged refuses an answer over 6 MiB with "the answer is too long for a phone; ask
   for less" (R§5.4); the app then asks again with half the `limit`, down to 1.
 - **Lists are lazy** (rows are made as they come on screen). What waits, runs and a routine's history
   ask for 50 (`limit`) and show "Show more" at the end while forged gave as many as were asked

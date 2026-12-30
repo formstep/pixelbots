@@ -47,13 +47,14 @@ import XCTest
         sleep(1)
         let seen = app.descendants(matching: .any)["seen"].firstMatch.label
         print("\(name): \(seen)")
-        print(app.descendants(matching: .any)["trace"].firstMatch.label)
-        let numbers = seen.split(separator: " ").compactMap { Int($0) }
+        let sums = seen.prefix { $0 != "\n" }
+        let numbers = sums.split(separator: " ").compactMap { Int($0) }
         guard numbers.count == 4 else { return XCTFail("\(name): \(seen)") }
         XCTAssertGreaterThan(numbers[0], 0, "\(name): no page came")
-        XCTAssertLessThanOrEqual(numbers[1], 1, "\(name): it moved")
+        XCTAssertLessThanOrEqual(numbers[1], 1, "\(name): it left its place, or the finger")
         XCTAssertEqual(numbers[2], 0, "\(name): what was read is gone")
-        XCTAssertEqual(numbers[3], 0, "\(name): a page came under the finger")
+        XCTAssertEqual(numbers[3], 0, "\(name): a page came while the finger dragged")
+        XCTAssertFalse(seen.contains("unfinished"), "\(name): a page wasn't followed to its end")
         app.terminate()
     }
 }
