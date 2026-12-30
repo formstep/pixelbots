@@ -119,7 +119,7 @@ fn factory(item: &Item, size: (u16, u16), why: WaitReason) -> App {
 
 #[test]
 fn the_limit_switch_as_drawn() {
-    let help = "Off: Forge asks you first.";
+    let help = "On, work that stopped at your Claude limit goes on by itself once it resets.";
     let line = "› go on after a limit";
     for (name, told, value) in [
         ("on", Some(goes_on()), "on"),

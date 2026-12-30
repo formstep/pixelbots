@@ -6,7 +6,8 @@
 //! footer shows brings it into view. What a screen hides otherwise is
 //! listed in [`HIDDEN`], and the test fails once an entry no longer holds.
 
-use super::tests::{FIXTURES, Fixture, keys, on, runs};
+use super::fixtures::{FIXTURES, Fixture, on, runs};
+use super::tests::keys;
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::keys::hints;
 use crate::tui::keys::tests::{press, run, with_bots};
@@ -14,7 +15,7 @@ use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::{knowledge, of_the_project};
 use crate::tui::places::View;
 use crate::tui::project::tests::forty;
-use crate::tui::settings::lines::tests::{on_factory, project};
+use crate::tui::settings::lines::tests::on_factory;
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{buffer, composer_area, first_row};
@@ -64,10 +65,9 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
     (
-        "under the settings, a message",
+        "a secret's value cut short",
         Details::Both,
-        "the rest of the settings stay out of view while you write under them; esc gives \
-         ↑/↓ back",
+        "the servers under the secret stay out of view unsaid until ⏎ or esc ends its value",
     ),
 ];
 
@@ -330,30 +330,6 @@ const WALKED: &[Fixture] = &[
     ("settings, nothing listed yet", on_settings),
     ("settings, a few of each part", on_factory),
     ("settings with 12 of each part", full_settings),
-    // The first routine's view starts at it, below its part's text.
-    ("settings, 30 routines", || {
-        let mut app = on_factory();
-        let list = app.routines.list.as_mut().expect("routines listed");
-        let first = list.routines[0].clone();
-        let named = |n| forge_proto::RoutineInfo {
-            name: format!("review-{n}"),
-            ..first.clone()
-        };
-        list.routines = (1..=30).map(named).collect();
-        app
-    }),
-    // The project has text to bring into view above it and below it.
-    ("settings, one project listed and 12 bots", || {
-        let mut app = on_settings();
-        app.update(Msg::Projects(Ok(vec![project("shop", true)])));
-        let first = app.bots[0].clone();
-        let named = |n| forge_proto::BotInfo {
-            id: format!("bot-{n}"),
-            ..first.clone()
-        };
-        app.bots = (1..=12).map(named).collect();
-        app
-    }),
     ("40 documents", many_documents),
     ("40 files of a project", many_project_files),
     ("40 documents, every one pinned", || {
@@ -551,6 +527,7 @@ fn long_card() -> App {
         columns: Vec::new(),
         card: card.clone(),
         description_by: card.created_by.clone(),
+        tainted: false,
         activity: (1..=30).map(event).collect(),
         works: None,
     }))));
@@ -689,24 +666,12 @@ fn many_memories() -> App {
     app
 }
 
-/// Settings with 12 projects, routines, secrets and servers each.
+/// Settings with 12 secrets and servers each.
 fn full_settings() -> App {
-    use crate::tui::routines::RoutinesMsg;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::lines::tests::routine;
-    use forge_proto::{McpConnect, RoutineList, RoutineSwitch};
+    use forge_proto::McpConnect;
     let mut app = on_factory();
-    let projects = (1..=12).map(|n| project(&format!("project-{n}"), n == 1));
-    app.update(Msg::Projects(Ok(projects.collect())));
-    let routines = (1..=12).map(|n| routine(&format!("review-{n}"), RoutineSwitch::On));
-    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
-        host: Some("erik-mbp".into()),
-        here: true,
-        this_mac: Some("erik-mbp".into()),
-        paused_at_ms: None,
-        routines: routines.collect(),
-    })));
     let secrets = (1..=12).map(|n| secret(&format!("SECRET_{n}"), n % 2 == 0));
     let servers = (1..=12).map(|n| server(&format!("server-{n}"), McpConnect::Token));
     app.update(Msg::Secrets(SecretsMsg::Listed(
@@ -719,7 +684,8 @@ fn full_settings() -> App {
 fn many_asks() -> App {
     use crate::tui::keys::asks::tests::{ask, settle};
     let mut app = with_bots();
-    let asks = (1..=30).map(|id| ask(id, "shop", &format!("cargo test --test t{id}"), &[]));
+    // Each from another chat, so that no two rows read the same.
+    let asks = (1..=30).map(|id| ask(id, &format!("chat-{id}"), "cargo test", &[]));
     app.update(Msg::Asks(asks.collect()));
     app.open_waiting();
     settle(&mut app);

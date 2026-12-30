@@ -508,16 +508,29 @@ async fn a_card_comes_in_once_nothing_works_in_its_copy() {
         [
             writes("src/csv.rs", "csv\n"),
             FakeTurn::text("Exported."),
+            writes("src/more.rs", "more\n"),
+            FakeTurn::text("More."),
             crate::harness::command("true qa"),
             FakeTurn::text("It's fine."),
         ],
         qa_bot,
     )
     .await;
+    let gate = shop.d.home.path().join("gate");
+    let lines = format!("while [ ! -e {} ]; do sleep 0.05; done", gate.display());
+    program(shop.at(), "check.sh", &lines);
+    shop.checks(&["./check.sh"]).await;
     let asked = shop.finished().await;
+    // Another card holds it up, for you to ask qa after your yes.
+    let for_developer = json!({ "assignee": { "bot": "developer" }, "column": "ready" });
+    yours(&shop.client, "Import CSV", for_developer).await;
+    let other = shop.asks().await;
+    shop.yes(&other).await;
+    shop.yes(&asked).await;
     post(&shop.client, "#1", "@qa is it right?").await;
     let ask = next_ask_of(&shop.client, &mut shop.notes, ApprovalKind::Permission).await;
-    shop.yes(&asked).await;
+    std::fs::write(&gate, "").expect("open");
+    shop.in_now(2).await;
     let waits = ComingNow::Once {
         bots: vec!["qa".into()],
         asks: true,

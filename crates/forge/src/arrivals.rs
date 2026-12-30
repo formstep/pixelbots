@@ -108,7 +108,10 @@ fn why(missed: &DidntComeIn) -> String {
             ..
         } => format!("{} took longer than {}", code(command), lasting(*ms)),
         NotInWhy::Check { command, .. } => format!("{} failed", code(command)),
-        NotInWhy::InTheWay { .. } => "changes of yours are in the way".into(),
+        NotInWhy::InTheWay { files } if files.len() == 1 => {
+            "a file you changed is in the way".into()
+        }
+        NotInWhy::InTheWay { .. } => "files you changed are in the way".into(),
         NotInWhy::Gone => format!("the branch {onto} is gone"),
         NotInWhy::Unlinked => "its folder isn't linked any more".into(),
         NotInWhy::Other(trouble) => one_line(&trouble.said),
@@ -121,17 +124,19 @@ fn why(missed: &DidntComeIn) -> String {
 }
 
 /// That it didn't come in at `clock`, where you're asked again. Twice in a
-/// row the ask itself says so.
-pub fn missed_at(missed: &DidntComeIn, clock: &str) -> Option<String> {
-    if missed.again {
-        return None;
-    }
+/// row it says why too, else that's [`reason`]'s.
+pub fn missed_at(missed: &DidntComeIn, clock: &str) -> String {
     let nothing = if left_as_it_was(missed) {
         " Nothing of yours has changed."
     } else {
         ""
     };
-    Some(format!("It didn't come in at {clock}.{nothing}"))
+    if missed.again {
+        let why = why(missed);
+        format!("It didn't come in, twice: {why} at {clock}.{nothing}")
+    } else {
+        format!("It didn't come in at {clock}.{nothing}")
+    }
 }
 
 fn left_as_it_was(missed: &DidntComeIn) -> bool {
@@ -211,18 +216,24 @@ pub fn beside_news(news: &CardNews) -> Option<Beside> {
             YourFiles::Behind(why) => printed(why),
             _ => None,
         },
-        CardNews::DidntComeIn(missed) => beside(missed),
+        CardNews::DidntComeIn(missed) => match &missed.why {
+            NotInWhy::InTheWay { files } => named_files(files),
+            _ => beside(missed),
+        },
         CardNews::NotCommitted { .. } => None,
     }
 }
 
-/// The same for work that didn't come in.
+fn named_files(files: &[String]) -> Option<Beside> {
+    let files: Vec<String> = files.iter().map(|file| one_line(file)).collect();
+    (!files.is_empty()).then_some(Beside::Files(files))
+}
+
+/// The same for work that didn't come in, where you're asked again: that
+/// names the files in the way as they are now ([`in_the_way`]).
 pub fn beside(missed: &DidntComeIn) -> Option<Beside> {
     match &missed.why {
-        NotInWhy::Conflicts { files } => {
-            let files: Vec<String> = files.iter().map(|file| one_line(file)).collect();
-            (!files.is_empty()).then_some(Beside::Files(files))
-        }
+        NotInWhy::Conflicts { files } => named_files(files),
         NotInWhy::Check { printed: said, .. } => printed(said),
         NotInWhy::Other(trouble) => trouble.printed.as_deref().and_then(printed),
         NotInWhy::InTheWay { .. } | NotInWhy::Gone | NotInWhy::Unlinked => None,
@@ -359,6 +370,26 @@ mod tests {
             why,
             at_ms: 0,
             again,
+            to_do: None,
+        }
+    }
+
+    /// Where you're asked again the ask names them itself.
+    #[test]
+    fn files_in_the_way_are_named_under_the_news_alone() {
+        for (files, says) in [
+            (vec!["a\u{1b}[2J.rs"], "a file you changed is in the way"),
+            (vec!["a.rs", "b.rs"], "files you changed are in the way"),
+        ] {
+            let files: Vec<String> = files.into_iter().map(String::from).collect();
+            let not = missed(NotInWhy::InTheWay { files }, false);
+            assert_eq!(didnt_come_in(&not)[0], says);
+            assert_eq!(beside(&not), None);
+            let shown = beside_news(&CardNews::DidntComeIn(not));
+            let Some(Beside::Files(files)) = shown else {
+                panic!("{shown:?}");
+            };
+            assert_eq!(files[0], "a.rs");
         }
     }
 
@@ -415,16 +446,21 @@ mod tests {
         let at = |missed: &DidntComeIn| missed_at(missed, "14:12");
         let still = missed(trouble(false), false);
         assert_eq!(
-            at(&still).as_deref(),
-            Some("It didn't come in at 14:12. Nothing of yours has changed.")
+            at(&still),
+            "It didn't come in at 14:12. Nothing of yours has changed."
         );
         let says = "Git refused to merge it.".to_string();
         assert_eq!(reason(&still), Some((says, Some("Try again.".into()))));
         let moved = missed(trouble(true), false);
-        assert_eq!(at(&moved).as_deref(), Some("It didn't come in at 14:12."));
+        assert_eq!(at(&moved), "It didn't come in at 14:12.");
         assert_eq!(didnt_come_in(&moved), ["Git refused to merge it"]);
         let twice = missed(failed(None), true);
-        assert_eq!((at(&twice), reason(&twice)), (None, None));
+        assert_eq!(
+            at(&twice),
+            "It didn't come in, twice: `cargo test` failed again at 14:12. Nothing of yours has \
+             changed."
+        );
+        assert_eq!(reason(&twice), None);
     }
 
     #[test]

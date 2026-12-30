@@ -15,7 +15,8 @@ use forge_proto::{
     ApprovalKind, ApprovalStatus, BotInfo, CardInfo, FactoryParams, GrantScope, Notification,
     RunStatus, RunSummary, method,
 };
-use forge_store::notes::{MAX_WAITING, NewNote, findings};
+use forge_store::notes::NewNote;
+use forge_store::notes::findings::{self, MAX_LEFT};
 use serde_json::json;
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -365,19 +366,19 @@ async fn twenty_findings_are_given_to_one_run_and_one_more_isnt_sent() {
     let (d, client, mut notes) = started(|_| {}).await;
     d.fake
         .push_for("Lead", [FakeTurn::text("[nothing to add]")]);
-    let turns = (0..=MAX_WAITING).map(|n| note("lead", &format!("Finding {n}.")));
+    let turns = (0..=MAX_LEFT).map(|n| note("lead", &format!("Finding {n}.")));
     let turns: Vec<_> = turns.chain([FakeTurn::text("Built.")]).collect();
     works(&d, &client, &mut notes, turns).await;
     the_one(&client).await;
     let request = d.fake.requests().into_iter().find(|r| {
         let last = r.messages.last().expect("a message");
-        last.content == "Built." || tool_results(&r.messages).len() == MAX_WAITING + 1
+        last.content == "Built." || tool_results(&r.messages).len() == MAX_LEFT + 1
     });
     let told = tool_results(&request.expect("developer's last turn").messages);
-    assert!(told[MAX_WAITING].starts_with("Nothing was sent: lead has 20 notes waiting"));
-    assert!(told[MAX_WAITING].contains("from this run, the most one run may leave it"));
+    assert!(told[MAX_LEFT].starts_with("Nothing was sent: lead has 20 notes waiting"));
+    assert!(told[MAX_LEFT].contains("from this run, the most one run may leave it"));
     let opened = &asked_with(&d, TASK)[0];
-    for n in 0..MAX_WAITING {
+    for n in 0..MAX_LEFT {
         assert!(
             opened.contains(&format!("\nFinding {n}.\n")),
             "{n}: {opened}"

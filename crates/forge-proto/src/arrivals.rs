@@ -81,6 +81,10 @@ pub struct DidntComeIn {
     /// It was the same the time before, so you're asked and no bot is.
     #[serde(default)]
     pub again: bool,
+    /// How to bring it in after all, in Forge's words, if its card was in
+    /// Done as this was said. An ask never has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_do: Option<String>,
 }
 
 /// Why a card's work didn't come in.
@@ -116,13 +120,17 @@ pub enum NotInWhy {
 pub struct Trouble {
     /// What went wrong, in Forge's words alone: `Git refused to merge it`.
     pub said: String,
-    /// What you can do about it, if Forge knows.
+    /// What you can do about it, if Forge knows: a sentence in an ask. In
+    /// what's said on a card it has no end, and [`DidntComeIn::to_do`] is
+    /// the sentence to show.
     #[serde(default)]
     pub to_do: Option<String>,
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
-    /// Your branch has moved, and Forge couldn't move it back.
+    /// Your branch may have moved: Forge couldn't read where it is. From an
+    /// older factory: it has, and Forge couldn't move it back, which counts
+    /// as in now ([`YourFiles::Behind`]).
     #[serde(default)]
     pub moved: bool,
 }
@@ -210,10 +218,21 @@ mod tests {
                 why,
                 at_ms: 7,
                 again: true,
+                to_do: None,
             });
             let wire = json!({ "didnt_come_in": { "onto": "main", "why": wire, "at_ms": 7,
                 "again": true } });
             on_the_wire(&not, &wire);
         }
+        let in_done = CardNews::DidntComeIn(DidntComeIn {
+            onto: "main".into(),
+            why: NotInWhy::Gone,
+            at_ms: 7,
+            again: false,
+            to_do: Some("x".into()),
+        });
+        let wire = json!({ "didnt_come_in": { "onto": "main", "why": "gone", "at_ms": 7,
+            "again": false, "to_do": "x" } });
+        on_the_wire(&in_done, &wire);
     }
 }

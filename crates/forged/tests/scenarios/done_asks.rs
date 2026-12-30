@@ -23,14 +23,14 @@ use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The asks whether a card is done, answered or waiting, newest first.
-async fn asked(client: &Client) -> Vec<ApprovalInfo> {
+pub async fn asked(client: &Client) -> Vec<ApprovalInfo> {
     let mut all = all_approvals(client).await;
     all.retain(|asked| asked.ask.kind() == ApprovalKind::Done);
     all
 }
 
 /// What `asked` asks; it must be whether a card is done.
-fn whether(asked: &ApprovalInfo) -> &DoneAsk {
+pub fn whether(asked: &ApprovalInfo) -> &DoneAsk {
     match &asked.ask {
         Ask::Done(done) => done,
         other => panic!("not whether a card is done: {other:?}"),
@@ -38,7 +38,10 @@ fn whether(asked: &ApprovalInfo) -> &DoneAsk {
 }
 
 /// The next ask whether a card is done.
-async fn next_done(client: &Client, notes: &mut UnboundedReceiver<Notification>) -> ApprovalInfo {
+pub async fn next_done(
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+) -> ApprovalInfo {
     next_ask_of(client, notes, ApprovalKind::Done).await
 }
 
@@ -434,7 +437,8 @@ async fn an_ask_of_another_kind_takes_no_words() {
 }
 
 /// What you write on the card without a name does what `n` does, and what
-/// goes on with the card ends its ask.
+/// goes on with the card ends its ask: a question to another bot until
+/// that's answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_ask_goes_when_you_write_or_the_card_moves() {
     let turns = [FakeTurn::text("One."), FakeTurn::text("Two.")];
@@ -444,14 +448,22 @@ async fn the_ask_goes_when_you_write_or_the_card_moves() {
     let first = export(&client).await;
     ready(&client, &first).await;
     let asked = next_done(&client, &mut notes).await;
-    // A note, and a question to another bot, leave it.
+    // A note leaves it.
     post(&client, "#1", "@you: ask Ada").await;
-    let lead = post(&client, "#1", "@lead is that right?").await;
-    completed(&client, lead.runs[0].number).await;
     assert_eq!(
         approval(&client, asked.id).await.status,
         ApprovalStatus::Pending
     );
+    let lead = post(&client, "#1", "@lead is that right?").await;
+    assert_eq!(
+        approval(&client, asked.id).await.status,
+        ApprovalStatus::Expired
+    );
+    completed(&client, lead.runs[0].number).await;
+    let asked = next_done(&client, &mut notes).await;
+    let said = whether(&asked).said.as_ref().expect("the newest words");
+    assert_eq!((&*said.bot, &*said.text), ("lead", "It's fine."));
+    assert_eq!((&*asked.requested_by, asked.run), ("developer", Some(1)));
 
     let posted = post(&client, "#1", "the header is missing").await;
     assert_eq!(posted.runs[0].card, Some(1));

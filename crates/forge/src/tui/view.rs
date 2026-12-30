@@ -237,15 +237,16 @@ pub fn project_file_reading(app: &App) -> Reading {
     project::files::reading(app, page(app))
 }
 
-/// Whether Waiting shows all of its lit item, as it's laid out now.
-pub fn waiting_lit_is_whole(app: &App) -> bool {
-    waiting::lit_is_whole(app, page(app))
+/// Which rows of Waiting's open item show, as it's laid out now; none while
+/// nothing waits.
+pub fn waiting_reading(app: &App) -> Option<Reading> {
+    waiting::reading(app, page(app))
 }
 
-/// The next item of Waiting, down or up from the one it's laid out around,
-/// that doesn't show whole.
-pub fn waiting_next_folded(app: &App, down: bool) -> Option<super::waiting::Item> {
-    waiting::next_folded(app, page(app), down)
+/// The first row to show of Waiting's open item so that its answers are in
+/// view; none while they are, as it's laid out now.
+pub fn waiting_answers_from(app: &App) -> Option<usize> {
+    waiting::answers_from(app, page(app))
 }
 
 /// Whether the runs' page shows the selected run's steps only in part, so
@@ -310,10 +311,10 @@ pub fn settings_picked_shown(app: &App) -> bool {
     settings::picked_shown(app, page(app))
 }
 
-/// Whether every row of the Settings screen's selected line is on screen
-/// now, what came of `⏎` on it included.
-pub fn settings_picked_whole(app: &App) -> bool {
-    settings::picked_whole(app, page(app))
+/// Whether every row of the Settings screen's `line` is on screen now, why
+/// something on it failed included.
+pub fn settings_whole(app: &App, line: &Line) -> bool {
+    settings::whole(app, page(app), line)
 }
 
 /// Keep both model draft viewports within the current Settings body.

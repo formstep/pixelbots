@@ -167,6 +167,7 @@ fn twice_in_a_row_the_keys_are_to_try_again_or_not_yet() {
             },
             at_ms: 0,
             again: true,
+            to_do: None,
         });
     });
     assert_eq!(

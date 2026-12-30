@@ -311,8 +311,8 @@ Built by card #183. To print it:
 ```
  › go on after a limit         on
 
-   Work that stopped at your Claude limit goes on by itself once it resets.
-   Off: Forge asks you first.
+   On, work that stopped at your Claude limit goes on by itself once it
+   resets.
 ```
 Forge's line in the chat, with the switch on and then off:
 ```
@@ -330,7 +330,7 @@ With it off, this one item stands with Travis after the reset:
 
 Agreed with designer as it was built:
 
-- **In Settings** it's the last line of "This Mac". Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
+- **In Settings** it's the last of this Mac's settings, which come first. Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
 - **The time in the chat** is the reset's own, with `at` only for one today: `Forge asks you tomorrow 01:00`. Until Forge knows the switch the line ends after `reached`. Once the time has passed it's `● Claude's limit was reached`, with nothing after.
 - **The item** stands after the asks, and goes with its last run. One run is `may #83 go on?`, and one without a card `may developer go on?`, with where it talks under it. `y` lets go on the runs it counted when it was drawn, and none that came since. There's no `n`.
 - **In a chat** `y` is only a letter: the run is answered in Waiting.

@@ -2,18 +2,16 @@
 //! whether the TUI takes the mouse and whether the prompt is at the foot of
 //! every screen, and whether chats and open cards show each step, which
 //! `details` switches and the Settings screen doesn't show. The TUI keeps it
-//! in `tui.toml` in Forge's data
-//! folder, never in forged's `local.toml`: it's read once when the TUI
-//! starts and handed to the app, and the runtime writes it again whenever
-//! it changes. A missing or broken file is the defaults. `NO_COLOR` still
-//! wins over colors on. The Settings screen's state and its keys are here:
-//! `⏎` acts on the selected line, and nothing acts on a line `↑`/`↓`
-//! have read past. Its parts and lines are `lines`', and how it's drawn is
-//! `view::settings`'s. The factory's settings that forged reports are read
-//! only here, beyond what their own modules do: switching a routine on
-//! this Mac (`routines`), a secret's value or a server's connection
-//! (`secrets`), and what becomes of work that stopped at your Claude limit
-//! (`after_limit`).
+//! in `tui.toml` in Forge's data folder, never in forged's `local.toml`:
+//! it's read once when the TUI starts and handed to the app, and the runtime
+//! writes it again whenever it changes. A missing or broken file is the
+//! defaults. `NO_COLOR` still wins over colors on. The Settings screen's
+//! state and its keys are here: `⏎` acts on the selected line, and nothing
+//! acts on a line `↑`/`↓` have read past. Its parts and lines are `lines`',
+//! and how it's drawn is `view::settings`'s. What else is set there has a
+//! module of its own: the models (`models`), a secret's value or a server's
+//! connection (`secrets`), and what becomes of work that stopped at your
+//! Claude limit (`after_limit`).
 
 pub mod lines;
 pub mod models;
@@ -290,6 +288,7 @@ impl App {
         }
         // You've moved on: a late list doesn't take you to the secrets.
         self.settings.to_secrets = false;
+        self.unsay_secrets();
         let line = self.settings_line();
         let acting = matches!(key.code, KeyCode::Enter | KeyCode::Char(' ' | 's' | 'd'));
         // Nothing acts on a line you can't see: the page shows it again.
@@ -306,9 +305,6 @@ impl App {
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
                 return self.switch_setting(*setting);
             }
-            (KeyCode::Enter | KeyCode::Char(' '), Line::Routine(name)) => {
-                return self.keep_line_shown(|app| app.routines.switch(name));
-            }
             (KeyCode::Enter | KeyCode::Char('s'), Line::Secret(_) | Line::Server(_)) => {
                 return self.set_secret(&line);
             }
@@ -322,12 +318,12 @@ impl App {
     /// Do `change`, which may add rows to the page, take some off or move
     /// the keys. Where a click or reading on placed the page it stays,
     /// unless the line the keys are on was on screen before and isn't
-    /// whole there now, what came of `⏎` on it included: the page then
+    /// whole there now, why it couldn't be kept included: the page then
     /// shows that line's view again.
     pub(super) fn keep_line_shown<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
         let shown = self.settings.read.is_some() && view::settings_picked_shown(self);
         let done = change(self);
-        if shown && !view::settings_picked_whole(self) {
+        if shown && !view::settings_whole(self, &self.settings_line()) {
             self.settings.read = None;
         }
         done
@@ -620,7 +616,7 @@ pub(crate) mod tests {
         for line in on_factory().settings_lines() {
             let enter = after(on_factory, &line, KeyCode::Enter);
             let second = match line {
-                Line::Mac(_) | Line::Routine(_) | Line::Models => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Models => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
@@ -656,14 +652,6 @@ pub(crate) mod tests {
             (
                 Line::Mac(Setting::Mouse),
                 "↑/↓ setting   ⏎ give it back   tab ask   esc back",
-            ),
-            (
-                Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   ⏎ switch off   tab ask   esc back",
-            ),
-            (
-                Line::Routine("heal-incident".into()),
-                "↑/↓ setting   ⏎ switch on   tab ask   esc back",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),

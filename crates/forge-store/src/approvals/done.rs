@@ -1,10 +1,11 @@
-//! Whether a card whose work ended is done (spec §8.4, §10.1, ADR 46): one
-//! open ask per card at most.
+//! Whether a card whose work ended is done (spec §8.4, §10.1, ADR 46, 65):
+//! one open ask per card at most.
 //!
-//! It's kept with the run that ended, for that run's project and taint, and
-//! outlives it. It closes when the card is moved or worked on again
+//! It's kept with the run that ended, for that run's project, and outlives
+//! it. It closes when the card is moved or worked on again, by any bot
 //! ([`close_done`]), whoever does that: both are the store's to write, so no
-//! ask is left open about a card that isn't as it was.
+//! ask is left open about a card that isn't as it was. Whether it comes back
+//! is [`crate::cards::finished`]'s to say.
 
 use super::{Approval, COLUMNS, NewApproval, answer, ask, close, from_row};
 use crate::runs::Run;
@@ -42,22 +43,6 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
     ask(tx, new)
 }
 
-/// Ask `anew` in place of `was`: one that your answer didn't fit any more,
-/// or that you answered with a yes that came to nothing.
-pub fn ask_done_anew(tx: &mut Tx<'_>, was: &Approval, anew: DoneAsk) -> Result<Approval> {
-    if let Some(open) = open_done(tx.conn(), anew.card)? {
-        close(tx, open.id, Closed::Superseded, "forge")?;
-    }
-    let new = NewApproval {
-        ask: &Ask::Done(Box::new(anew)),
-        run_id: was.run_id.as_deref(),
-        call_key: None,
-        requested_by: &was.requested_by,
-        channel: was.channel.as_deref(),
-    };
-    ask(tx, new)
-}
-
 /// What you wrote on card `number` has its bot work on: your no, if you're
 /// asked whether it's done.
 pub fn not_done(tx: &mut Tx<'_>, number: i64) -> Result<()> {
@@ -68,7 +53,7 @@ pub fn not_done(tx: &mut Tx<'_>, number: i64) -> Result<()> {
 }
 
 /// Card `number` was moved, or is worked on again: whether it's done isn't
-/// asked any more.
+/// asked now.
 pub fn close_done(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     if let Some(open) = open_done(tx.conn(), number)? {
         close(tx, open.id, Closed::Expired, "forge")?;

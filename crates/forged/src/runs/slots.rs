@@ -12,8 +12,6 @@ use super::RunControl;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::tools::board;
-use forge_core::authz::Authorization;
-use forge_core::board::request::{Cause, Requester};
 use forge_core::run::RunMode;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
@@ -126,17 +124,8 @@ impl Line {
         host.store
             .read(move |c| {
                 let first = first_asker(c, run)?;
-                let answers_you = first.bot == lead.as_str()
-                    && matches!(
-                        board::requester(c, &first)?,
-                        Requester {
-                            authorization: Authorization::YouConfirmed,
-                            mode: RunMode::Interactive,
-                            cause: Cause::YourMessage,
-                            ..
-                        }
-                    );
-                Ok(if answers_you {
+                let leads = first.bot == lead.as_str();
+                Ok(if leads && board::requester(c, &first)?.you_asked() {
                     Self::Lead
                 } else {
                     Self::Ordinary
@@ -199,6 +188,7 @@ pub async fn acquire(
 mod tests {
     use super::*;
     use crate::testing::{FACTORY, forged, forged_with_factory, new_run};
+    use forge_core::authz::Authorization;
     use forge_store::messages::{self, NewMessage};
     use forge_store::runs::{NewRun, StartedBy};
     use forge_store::{Tx, channels, snapshots};

@@ -42,7 +42,7 @@ const QUOTE: &str = "▎";
 /// What a list item's marker is drawn as, unless it's a number.
 const BULLET: &str = "•";
 /// What a rule is drawn with, a column each.
-const RULE: &str = "─";
+pub(super) const RULE: &str = "─";
 
 /// Words and what they're laid out on.
 pub(super) struct Words<'a> {
@@ -143,8 +143,9 @@ impl Words<'_> {
         rows.into_iter().map(edged).collect()
     }
 
-    /// A text that has its pane to itself, as a file does: nothing is
-    /// before its rows, since nothing of Forge's stands among them.
+    /// A text that has its place to itself, as a memory and what you ask for
+    /// on a card do: nothing is before its rows, since nothing of Forge's
+    /// stands among them.
     pub(super) fn page(&self) -> Vec<Row> {
         self.blocks(Reply::Whole)
     }

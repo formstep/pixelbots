@@ -5,7 +5,6 @@
 //! an edge of its own. The words are [`forge::arrivals`]'s.
 
 use super::{HANG, Theme, UNDER, card};
-use crate::tui::app::App;
 use crate::tui::details::Level;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{wrap, wrap_styled, wrap_whole};
@@ -21,16 +20,6 @@ use ratatui::text::Span;
 /// printed are shown, with the details off.
 const FILES: usize = 5;
 const PRINTED: usize = 3;
-
-/// How much shows of what isn't Forge's about the work of card `number`, and
-/// what shows the rest: `v` on its page, and in Waiting the page itself.
-pub(in crate::tui::view) fn shows_whole(app: &App, number: u64) -> (Level, String) {
-    if app.card_page() == Some(number) {
-        (app.details, " · v".into())
-    } else {
-        (Level::Overview, format!(": ⏎ opens card #{number}"))
-    }
-}
 
 /// What Forge does with a card's work now, and that nothing of yours has
 /// changed meanwhile, in rows `width` wide after the marks' columns.
@@ -54,7 +43,7 @@ pub(super) fn stated(state: (&str, Style), rest: &str, t: &Theme, width: usize) 
 }
 
 /// What came of it at `ts_ms`; `rest` says what shows what's left out.
-pub(in crate::tui::view) fn news(
+pub(super) fn news(
     news: &CardNews,
     ts_ms: i64,
     t: &Theme,
@@ -81,6 +70,13 @@ pub(in crate::tui::view) fn news(
         .enumerate()
         .map(|(i, row)| row.after([Span::raw(" ".repeat(indent(i).into()))]))
         .collect();
+    // How a card in Done gets its work in after all, which no ask says.
+    if let CardNews::DidntComeIn(missed) = news
+        && let Some(to_do) = &missed.to_do
+    {
+        let lines = wrap(&one_line(to_do), set_in(width)).into_iter();
+        rows.extend(lines.map(|line| Row::text(UNDER, line, t.muted)));
+    }
     if let Some(what) = arrivals::beside_news(news) {
         rows.extend(aside(&what, t, width, (level, rest)));
     }
@@ -176,6 +172,7 @@ mod tests {
             why,
             at_ms: 0,
             again: false,
+            to_do: None,
         })
     }
 

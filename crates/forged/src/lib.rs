@@ -121,6 +121,7 @@ async fn serve_on(
     let telling = notifier::start(Arc::clone(&daemon));
     daemon.in_background(workflows::keep_going(Arc::clone(&daemon)));
     daemon.in_background(board::held::keep_looking(Arc::clone(&daemon)));
+    daemon.in_background(board::done::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(copies::arriving::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(copies::gone::keep_looking(Arc::clone(&daemon)));
     daemon.in_background(upkeep::keep_up(Arc::clone(&daemon)));

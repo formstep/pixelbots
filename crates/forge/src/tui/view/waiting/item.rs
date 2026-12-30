@@ -1,14 +1,16 @@
-//! One thing that waits on you, on Waiting: a row that says who, in which
-//! project and on which card, and under it what it wants and the keys that
-//! answer it. The lit one stands on a ground of its own.
+//! One thing that waits on you, on Waiting: a row that says who and on which
+//! card, and at its right what it asks. The open one has under that row what
+//! it wants and the keys that answer it, on a ground of its own while they
+//! do.
 
 use super::go_on;
 use super::quoted::with_its_message;
+use super::wants::{ANSWERING, unsaid, wants};
 use super::{PAD, SET_IN};
 use crate::tui::app::App;
 use crate::tui::spots::Listed;
 use crate::tui::view::Theme;
-use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS};
+use crate::tui::view::ask::{KEY, PICKED, SET_APART, UNPICKED, WAITS, done_in_waiting};
 use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::cursor::Cursor;
 use crate::tui::view::rows::Row;
@@ -16,12 +18,15 @@ use crate::tui::view::text::{tail_cut, wrap, wrap_styled};
 use crate::tui::waiting::Item;
 use forge::columns::wide;
 use forge::text::{card_of, clean, one_line};
-use forge_proto::LEAD_CHAT;
+use forge_proto::{Ask, LEAD_CHAT};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
+use std::ops::Range;
 
 /// Who the asks are from that no bot makes.
 const FORGE: &str = "forge";
+/// The blank columns before what an item asks, at least.
+const APART: usize = 2;
 
 /// Forge's own words for what no ask's card says.
 struct Said<'a> {
@@ -33,6 +38,13 @@ struct Said<'a> {
     explains: &'a [&'a str],
     /// What each of its keys does.
     keys: &'a [(&'a str, &'a str)],
+}
+
+/// What stands under an open item's first row.
+pub(super) struct Under {
+    pub rows: Vec<Row>,
+    /// Those of its answers, where they can be read past.
+    pub answers: Option<Range<usize>>,
 }
 
 /// What an item is drawn with: whether it's the one the page is on, and how
@@ -71,36 +83,70 @@ impl<'a> Drawn<'a> {
         self.on_it == Some(Cursor::Lit)
     }
 
-    /// Its first row alone.
-    pub fn head(&self) -> Row {
-        let (app, t) = (self.app, self.t);
-        let who = app.who_waits(self.item).unwrap_or(FORGE);
-        let mut spans = vec![match self.on_it {
+    /// All there is of it while another one is open: who, where, and at the
+    /// right what it asks.
+    pub fn folded(&self) -> Row {
+        self.first(wants(self.app, self.t, self.item))
+    }
+
+    /// Its first row, with what it `asks` at the right. Its title or its
+    /// chat's name gives way to that first, then its bot's name. A card's
+    /// number doesn't.
+    fn first(&self, asks: Vec<Span<'static>>) -> Row {
+        let t = self.t;
+        let mark = match self.on_it {
             Some(cursor) => Span::styled(PICKED, cursor.mark(t)),
             None => Span::raw(UNPICKED),
-        }];
-        if app.bots.iter().any(|bot| bot.id == who) {
-            spans.extend(avatar::named(app, t, who, Look::Still));
-        } else {
-            let bold = t.text.add_modifier(Modifier::BOLD);
-            spans.push(Span::styled(format!("    {}", clean(who)), bold));
+        };
+        let across = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
+        let asks_wide = across(&asks);
+        let apart = if asks_wide > 0 { APART } else { 0 };
+        let all = usize::from(self.width.saturating_sub(PAD)).saturating_sub(mark.width());
+        let room = all.saturating_sub(asks_wide + apart);
+        let (number, words) = self.stands();
+        let mut left = self.who(room.saturating_sub(across(&number)));
+        left.extend(number);
+        if let Some(words) = words {
+            let room = room.saturating_sub(across(&left));
+            let shown = tail_cut(&words.content, room);
+            // Less than a letter of it says nothing.
+            let shown = Some(shown).filter(|shown| wide(shown) <= room && room > 2);
+            left.extend(shown.map(|shown| Span::styled(shown, words.style)));
         }
-        let used: usize = spans.iter().map(Span::width).sum();
-        let room = usize::from(self.width.saturating_sub(PAD)).saturating_sub(used);
-        spans.extend(self.stands(room));
-        let row = Row::new(0, spans);
+        if asks_wide > 0 {
+            let blank = all.saturating_sub(across(&left) + asks_wide);
+            left.push(Span::raw(" ".repeat(blank)));
+            left.extend(asks);
+        }
+        left.insert(0, mark);
+        let row = Row::new(0, left);
         self.finished(match self.on_it {
             Some(cursor) => row.fill(0, self.width, cursor.ground(t)),
             None => row,
         })
     }
 
-    /// Where it arose, after who it's from: its card's title is cut to the
-    /// `room`, the project and the number aren't.
-    fn stands(&self, room: usize) -> Vec<Span<'static>> {
+    /// Whom it's from, in at most `room` columns.
+    fn who(&self, room: usize) -> Vec<Span<'static>> {
         let (app, t) = (self.app, self.t);
-        let Some(place) = app.arose_in(self.item) else {
-            return Vec::new();
+        let who = app.who_waits(self.item).unwrap_or(FORGE);
+        let [face, name] = if app.bots.iter().any(|bot| bot.id == who) {
+            avatar::named(app, t, who, Look::Still)
+        } else {
+            let bold = t.text.add_modifier(Modifier::BOLD);
+            let name = Span::styled(format!(" {}", clean(who)), bold);
+            [Span::raw("   "), name]
+        };
+        let shown = tail_cut(&name.content, room.saturating_sub(face.width()).max(1));
+        vec![face, Span::styled(shown, name.style)]
+    }
+
+    /// Where it arose, after whom it's from: a card's number, and what gives
+    /// way after it, the card's title or the chat's name.
+    fn stands(&self) -> (Vec<Span<'static>>, Option<Span<'static>>) {
+        let t = self.t;
+        let Some(place) = self.app.arose_in(self.item) else {
+            return (Vec::new(), None);
         };
         let Some(card) = card_of(place) else {
             let place = if place == LEAD_CHAT {
@@ -108,26 +154,19 @@ impl<'a> Drawn<'a> {
             } else {
                 clean(place)
             };
-            return vec![Span::styled(
-                tail_cut(&format!(" · {place}"), room),
-                t.muted,
-            )];
+            return (
+                Vec::new(),
+                Some(Span::styled(format!(" · {place}"), t.muted)),
+            );
         };
-        let mut spans = Vec::new();
-        if let Some(project) = app.board.project_of(card) {
-            spans.push(Span::styled(format!(" · {}", clean(project)), t.muted));
-        }
-        spans.push(Span::styled(" · ", t.muted));
-        spans.push(Span::styled(
-            format!("#{card}"),
-            t.text.add_modifier(Modifier::UNDERLINED),
-        ));
-        let used: usize = spans.iter().map(Span::width).sum();
-        if let Some(title) = self.title(card) {
-            let title = tail_cut(&format!(" {title}"), room.saturating_sub(used));
-            spans.push(Span::styled(title, t.text));
-        }
-        spans
+        let number = t.text.add_modifier(Modifier::UNDERLINED);
+        let number = vec![
+            Span::styled(" · ", t.muted),
+            Span::styled(format!("#{card}"), number),
+        ];
+        let title = self.title(card);
+        let title = title.map(|title| Span::styled(format!(" {title}"), t.text));
+        (number, title)
     }
 
     /// The title of `card`, as its board or the run says it.
@@ -145,23 +184,43 @@ impl<'a> Drawn<'a> {
         on_board.or_else(of_run).map(one_line)
     }
 
-    /// All of it, in at most `most` rows.
-    pub fn whole(&self, most: usize) -> Vec<Row> {
-        let mut rows = vec![self.head()];
-        let room = most.saturating_sub(1);
-        let mut under = self.under(room);
-        under.truncate(room);
-        rows.extend(under.into_iter().map(|row| self.set_in(row)));
-        rows
+    /// Its first row while it's open: what it asks stands under it, and only
+    /// a warning that doesn't is at the right.
+    pub fn head(&self) -> Row {
+        let warns = unsaid(self.app, self.t, self.item);
+        self.first(warns.into_iter().collect())
     }
 
-    /// What stands under its first row.
-    fn under(&self, most: usize) -> Vec<Row> {
+    /// What stands under its first row, in at most `most` rows if it can
+    /// give way that far: whether a card is done can't always.
+    pub fn under(&self, most: usize) -> Under {
+        let app = self.app;
+        if let Item::Ask(id) = self.item
+            && !app.asks.answering(id)
+            && let Some(ask) = app.asks.get(id)
+            && let Ask::Done(done) = &ask.ask
+        {
+            let width = self.width.saturating_sub(SET_IN);
+            let asked = done_in_waiting(app, ask, done, &self.own, width, most);
+            return Under {
+                rows: asked.rows,
+                answers: Some(asked.answers),
+            };
+        }
+        let mut rows = self.cut_to(most);
+        rows.truncate(most);
+        Under {
+            rows,
+            answers: None,
+        }
+    }
+
+    fn cut_to(&self, most: usize) -> Vec<Row> {
         let app = self.app;
         let width = self.width.saturating_sub(SET_IN);
         match self.item {
             Item::Ask(id) if app.asks.answering(id) => {
-                vec![Row::text(PAD, "answering…", self.t.muted)]
+                vec![Row::text(PAD, ANSWERING, self.t.muted)]
             }
             Item::Ask(id) => app.asks.get(id).map_or_else(Vec::new, |ask| {
                 with_its_message(app, &self.own, ask, width, most)
@@ -256,7 +315,7 @@ impl<'a> Drawn<'a> {
 
     /// A row under the first one: further in than it, behind the edge that
     /// the lit one has where nothing is told by color.
-    fn set_in(&self, row: Row) -> Row {
+    pub fn set_in(&self, row: Row) -> Row {
         let edge = if self.lit() { self.t.edge } else { "" };
         let blank = " ".repeat(usize::from(SET_IN) - wide(edge));
         self.finished(row.after([Span::styled(edge, self.t.muted), Span::raw(blank)]))

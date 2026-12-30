@@ -3,7 +3,9 @@
 
 use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
-use crate::tui::card_page::tests::unopened::{unopened, unopened_at_length};
+use crate::tui::card_page::tests::unopened::{
+    unopened, unopened_at_length, unopened_without_a_text,
+};
 use crate::tui::card_page::tests::written::{
     confirming, in_a_workflow, interrupted, waiting_for_a_card,
 };
@@ -15,8 +17,9 @@ use crate::tui::keys::tests::{press, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::theme::Theme;
+use crate::tui::view::chat::card::tests::{nothing_said, with_all_its_history, written};
 use crate::tui::view::tests::buffer;
-use forge_proto::RunStatus;
+use forge_proto::{Actor, RunStatus};
 use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
@@ -27,6 +30,30 @@ const STATES: &[State] = &[
         let mut app = in_backlog();
         press(&mut app, KeyCode::Tab);
         type_text(&mut app, "And on the tablet it's an icon.");
+        app
+    }),
+    ("a, the text yours", || written(&Actor::You, false, TEXT)),
+    ("a, the text yours and nothing said", || {
+        let mut app = written(&Actor::You, false, TEXT);
+        nothing_said(&mut app, 84);
+        app
+    }),
+    ("a, by a run that had read untrusted content", || {
+        written(&Actor::Bot("lead".into()), true, TEXT)
+    }),
+    ("a, the text yours and the title tainted", || {
+        written(&Actor::You, true, TEXT)
+    }),
+    ("a, the text Forge's and the title tainted", || {
+        written(&Actor::Forge, true, TEXT)
+    }),
+    ("a, no text and the title tainted", || {
+        written(&Actor::You, true, "")
+    }),
+    ("a, its history folded", with_all_its_history),
+    ("a, its history shown", || {
+        let mut app = with_all_its_history();
+        press(&mut app, KeyCode::Char('v'));
         app
     }),
     ("b. At work", at_work),
@@ -80,7 +107,11 @@ const STATES: &[State] = &[
     ("Its details didn't load", unopened),
     ("Its details didn't load, after home", unopened),
     ("Its details didn't load, a long reason", unopened_at_length),
+    ("Its details didn't load, no text", unopened_without_a_text),
 ];
+
+const TEXT: &str = "A button over the list of orders that downloads what the list shows, with \
+                    its filters.\n\n1. It's called Export\n2. Without an order it isn't there";
 
 fn writing(mut app: App) -> App {
     press(&mut app, KeyCode::Tab);
@@ -182,17 +213,78 @@ const PROMPTS: &[(&str, &str)] = &[
 /// The sketch's rows of a state, in 80 columns.
 const SKETCHES: &[(&str, &str)] = &[
     (
+        "a, the text yours",
+        "   #84 Export button on the orders page
+   backlog · ▚▄▞ developer · waits for #83
+
+   A button over the list of orders that downloads what the list shows, with
+   its filters.
+
+   1. It's called Export
+   2. Without an order it isn't there
+
+   ──────────────────────────────────────────────────────────────────────────
+
+     ▌ you
+     ▌ Not on the phone's layout yet: the bar is full there.
+",
+    ),
+    (
+        "a, by a run that had read untrusted content",
+        "   ▟█▙ written by lead · ! tainted
+     │ A button over the list of orders that downloads what the list shows,",
+    ),
+    (
+        "a, the text yours and the title tainted",
+        "   #84 Export button on the orders page
+   ! tainted title · backlog · ▚▄▞ developer · waits for #83
+
+   A button over the list of orders that downloads what the list shows, with
+   its filters.
+
+   1. It's called Export
+   2. Without an order it isn't there
+
+   ──────────────────────────────────────────────────────────────────────────
+
+     ▌ you
+     ▌ Not on the phone's layout yet: the bar is full there.
+",
+    ),
+    (
+        "a, the text Forge's and the title tainted",
+        "   ! tainted title · backlog · ▚▄▞ developer · waits for #83
+
+   written by forge
+   A button over the list of orders that downloads what the list shows, with",
+    ),
+    (
+        "a, no text and the title tainted",
+        "   #84 Export button on the orders page
+   ! tainted · backlog · ▚▄▞ developer · waits for #83
+
+     ▌ you",
+    ),
+    (
+        "Its details didn't load, no text",
+        "   title by someone · backlog · ▚▄▞ developer · waits for #83
+   × who wrote its title didn't load: can't reach forged
+",
+    ),
+    (
         "a. In Backlog, with a note of yours",
         "   #84 Export button on the orders page
    backlog · ▚▄▞ developer · waits for #83
 
-   ▟█▙ lead
+   ▟█▙ written by lead
      │ A button over the list of orders that downloads what the list shows,
      │ with its filters.
      │
      │ • It's called Export, and stands right of the search field
      │ • While the file is made it says so, and can't be pressed again
      │ • Without an order in the list it isn't there
+
+   ──────────────────────────────────────────────────────────────────────────
 
      ▌ you
      ▌ Not on the phone's layout yet: the bar is full there.
@@ -202,10 +294,11 @@ const SKETCHES: &[(&str, &str)] = &[
         "b. At work",
         "   #83 Semicolons, not commas
    in progress · ▚▄▞ developer · then #84 starts
-
-   ▟█▙ lead
+   … what it asks for is above · home
      │ Excel in German and Norwegian opens a CSV with commas as one column.
      │ Shops there need semicolons; the others keep their commas.
+
+   ──────────────────────────────────────────────────────────────────────────
 
    ▚▄▞ developer
      │ I'll start with how the writer quotes a field today.
@@ -223,8 +316,8 @@ const SKETCHES: &[(&str, &str)] = &[
         "   #80 Export endpoint GET /orders.csv
    in progress · ▚▄▞ developer · then #83 starts
    … what it asks for is above · home
-     │ • It streams: a shop may have 200,000 orders
-     │ • Only the shop's owner may call it
+
+   ──────────────────────────────────────────────────────────────────────────
 
    ▚▄▞ developer
      │ The endpoint works, and streams: 200k rows take 3 s and 40 MB. Dates

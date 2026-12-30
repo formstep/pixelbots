@@ -46,6 +46,9 @@ struct FaceView: View {
         } else {
             let high = CGFloat(Pixels.height) * pixel
             Symbol.noBot.drawn(high)
+                // A line as high as the words' around it would move it off
+                // the middle.
+                .lineHeight(nil)
                 .foregroundStyle(Paint.muted)
                 .fixedSize()
                 .frame(width: CGFloat(Pixels.width) * pixel, height: high)

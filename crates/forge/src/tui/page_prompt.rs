@@ -124,6 +124,10 @@ pub enum Said {
     /// The project or the bot of this name went, or several did, and what you
     /// had begun to write there is in the factory's chat now.
     DraftKept(Option<String>),
+    /// `/secrets` opened Settings, and they aren't listed yet.
+    SecretsLoad,
+    /// `/secrets` opened Settings, and no bot is granted one.
+    NoSecrets,
 }
 
 impl Said {

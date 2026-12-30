@@ -74,13 +74,16 @@ pub enum Clash {
 pub struct Trouble {
     /// What went wrong, in Forge's words alone: `Git refused to merge it`.
     pub said: String,
-    /// What you can do about it, if Forge knows.
-    #[serde(default)]
-    pub to_do: Option<String>,
+    /// What you can do to mend it, if Forge knows, without a full stop:
+    /// `Change it with …`. Whoever says it says what comes after that.
+    #[serde(default, rename = "to_do")]
+    pub mends: Option<String>,
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
-    /// Your branch has moved, and Forge couldn't move it back.
+    /// Your branch may have moved: Forge couldn't read where it is. An older
+    /// factory wrote it of one that couldn't be moved back, which is work
+    /// that came in now ([`YourFiles::Behind`]).
     #[serde(default)]
     pub moved: bool,
 }
@@ -193,6 +196,10 @@ pub enum News {
         at_ms: i64,
         /// It was the same the time before.
         again: bool,
+        /// How to bring it in after all, in Forge's words, if its card was
+        /// in Done as this was said: nothing asks you about that one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_do: Option<String>,
     },
     /// What a run left in the card's copy can't be committed, and why.
     NotCommitted {

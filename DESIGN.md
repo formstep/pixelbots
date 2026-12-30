@@ -80,9 +80,10 @@ form's field.
   dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
-nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent, and so does a form's field while they write in it; nothing else has
-that. What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
+nothing of Forge's or the person's has one there. Every row of what the person said, in a chat or on
+a card, starts with a thick `▌` there, in the accent, and so does a form's field while they write in
+it; nothing else has that. What a card of theirs asks for has neither: it's the card's own text (see
+"A card's page"). What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
 didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
@@ -145,7 +146,8 @@ Space is counted in cells across and rows down.
   its groups while all of it fits. The place you're on has its `›`, its name in bold. Under
   110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
-  `bots`, `routines` and `used`. A routine too long for its row breaks after a `·` and goes on 2 cells
+  `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
+  accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells
   further in, so the next one's name stands out.
 - **The columns** share every cell of the page's width, up to 40 each, the first ones taking what an even split
   leaves over: two at 60 cells, three at 80, all five from 120. A card's text ends 1 cell before its
@@ -154,10 +156,16 @@ Space is counted in cells across and rows down.
   where they are. A title takes up to two rows. Where the screen has no blank rows between its parts, it does
   so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Write to shop for a first card`. An open card's facts name only what it has: no
   priority while it's normal, no missing description.
-- **Waiting** has the asks under each other, oldest first, a blank row between them. Each is whole, or its first row
-  alone where it doesn't fit under the lit one. Only the lit one is on a panel, under its first row, and has its answers' keys in the
-  accent; none is while the keys are elsewhere. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
-  at any size.
+- **Waiting** has the asks under each other, oldest first. One is open, the lit one, with a blank row before it and
+  after it, and every other is a row: the face, who, the card's number and title, and at the right what it asks in a
+  word or two (`done?`, `run a command?`), after `!` or `×` in coral if there's something to know. Once you've
+  answered one, `answering…` stands there instead, muted, until Forge replies. The title gives way first, then the
+  bot's name, never the number or what's asked. A project's name stands there only for an ask from a chat. The
+  open one is on a panel, under its first row, and has its answers' keys in the accent; while the keys are
+  elsewhere it stays open without either. Its first row keeps the `!` at the right only where nothing under it says
+  in words that its run read content from outside. A bot's question and its last message have their `│` there too.
+  Inside an ask there are no blank rows here, at any size, but for one in a done card between its answers and what
+  helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. Its path stands under them, muted.
@@ -219,13 +227,23 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Message:** the bot's face and name, and with details the time, then its words, then what it did. A face has 3
   cells and the name follows after one; the bar stands under the face's third cell, and the words under the name.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
-  own, where its work is: what its copy won't have, then its branch and how much changed, then how to
-  try it, then the commit it came in as. It doesn't name its copy's folder: `forge card show` does. What it
-  asks for is the first message under them, and all that was said and done on it follows, drawn as in the
-  chat. It opens at the newest message, or at its top while no run has started. Where its details don't load, all else is there: its text is headed `· someone`,
-  and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
-  its own until they do, over the row that's blank or says what's above. What a key came to takes the
-  reason's place until the next key.
+  own, where its work is: how many of your files its copy won't have and what's brought along, then its
+  branch and how much changed, then how to try it, then the commit it came in as. It doesn't name its
+  copy's folder: `forge card show` does. What it asks for is the card's own text, not a message: on the
+  title's edge, with no name, time or bar. A bot's has one muted line over it, `▟█▙ written by lead`, the
+  name in its hue and not bold, then `· ! tainted` in the accent if a run that had read untrusted content
+  wrote its title or its text, and `│` down its side, so it never passes for yours. Over a text of yours or
+  Forge's the mark is about the title, so it's the first of the facts: `! tainted title` in the accent.
+  Without a text it's `! tainted` there. It never stands in both places, and never on your text. A muted
+  rule as wide as the text's column, a blank row on each side, parts the text from what was said; without a
+  text, or with nothing said, there's none. What was said follows, drawn as in the chat. The card's history
+  is hidden: `v` shows it among the messages, by time, with the runs' steps. It opens at the newest message,
+  or at its top while no run has started. Where its details don't load, all else is there: its text is drawn
+  as a bot's under `·  written by someone`, and why (`× who wrote its text didn't load: can't reach forged`)
+  stays under the facts in rows of its own until they do, over the row that's blank or says what's above.
+  What a key came to takes the reason's place until the next key. Without a text, the first fact is
+  `title by someone`, muted, until it's known who wrote it, and the reason is `× who wrote its title didn't
+  load: …`.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   face and no time. It goes when the last has finished.
@@ -302,7 +320,13 @@ column, so nothing a bot wrote starts a row where a name does.
   goes first. A command's ask then gives up its `reason` from the end, the row of `e` (uncounted, and never
   once it's picked), a long `rule` whole, `in`, its facts and what it's `given`, and only then rows of the
   command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
-  out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
+  out. Every other ask is cut from the end of its box. A done card in Waiting gives up the bot's words, then
+  the line of the files, and nothing else. Once none of those words show, the `⋯` row stands right under the
+  answers and counts all that's left out. It never goes: below that the page is read on in, with `… 2 more
+  lines · pgdn`.
+  On its card's page it gives up the files, then `not tested`, then what `y` does from its end, and says so in
+  the `⋯` row; the question, the keys and the warnings stay longest.
+  In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
 - **Forge's own item on Waiting that doesn't fit** (an interrupted run, one that isn't started yet) keeps its
@@ -315,16 +339,24 @@ column, so nothing a bot wrote starts a row where a name does.
   choices are the bot's words without a `│`: the key before them is Forge's, and picking one only sends those
   words back. If its run read content from outside, a warning stands right above the answers. `e` takes your
   words as `n` does (see Prompt), and an empty `⏎` sends nothing. `y` and `n` do nothing.
-- **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
-  `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
-  for each thing it does: the branch it comes into and the check it has to pass, what happens to your
-  own files, and every card and bot it starts. `n` takes your words first (see Prompt). The bot's last
-  message stands once, above it.
+- **Done card:** the question in bold, `Is it done?`, or `Try again?` when its work didn't come in
+  twice. Under it, after `!`, what to know before you answer. Then `y` with a row for each thing it
+  does: the branch it's merged into and the check it has to pass, what happens to your own files, and
+  every card and bot it starts; and `n`, which takes your words first (see Prompt). Both keys are
+  in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting,
+  where the question has no `◆`, that's the first paragraph of the last report on the card behind `│`,
+  at most 3 rows of it, under its bot's face and name if that isn't the card's own, then `… 9 more
+  lines` if there's more; a line that counts the files (`12 files changed, 1 of them in main too`);
+  and `not tested`, if so. On the card's page, where the message
+  stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
+  your checkout and only the edit tools' are known) and `not tested`.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and
   that nothing of yours has changed. Files' names and what a check printed stand under it behind the
-  `│`. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines so far: a project's chat has none yet.
+  `│`. On a card in Done, which asks nothing, a sentence before them says how to bring it in after
+  all. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines
+  so far: a project's chat has none yet.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2
@@ -348,9 +380,19 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Choice:** `[ ]` and `[x]` where you may pick several, `( )` and `(x)` where you pick one. A bot has
   its face before its name.
 - **Status:** a glyph and a word, the same pair everywhere.
-- **What came of a key on a line** (`⏎` in Settings, `space` or `r` on a routine) stands on
-  the line it's about: in Settings last in the value column, in the factory's lists under the line,
-  from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
+- **Settings** has only what you set there. A part is its bold heading, right over its rows, and a
+  blank row after them; the first, this Mac's display, has no heading, and a part with nothing in it
+  isn't there. No sentence introduces a part. A row is a name at the text edge and its value in one
+  column, 28 cells on; what can't be changed there has no mark. One sentence is said of the lit row,
+  under its part. A secret's names each command that gets it, a server's its address, whole. A
+  failure is `×` and why, in coral, on its row. A server's row says only `× failed`, and why stands
+  under its part, over its address. When a secret wasn't kept or a server wasn't connected just now,
+  `×` and why stand under the row's value, in its column, and wrap there, also once you've moved to
+  another row, if all of that row is in view then; else the chat says it, and only the chat. The
+  server's older `× failed` and its reason give way to it. The last line, muted, says where
+  everything else is.
+- **What came of a key on a line** (`space` or `r` on a routine) stands on the line it's about, under
+  it in the factory's lists, from the column after the name. It's muted, or `×` and why in coral, and lit with its line. It
   wraps there and stays when you move, until the next such key in that part or until the screen
   opens again. The help under a list, and then the other lines, give way to it. It's cut only where
   it alone is taller than that list, and its last row is then `…`.
@@ -400,7 +442,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
 - Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
-  `forge` command has it (ADR 63). Only the steps of a run fold: in a chat by `/details` or a click, on
-  an open card by `v` too.
+  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history: in a
+  chat by `/details` or a click, on an open card by `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

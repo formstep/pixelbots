@@ -10,7 +10,7 @@ use crate::redaction;
 use crate::rpc::Failure;
 use crate::runs::Planned;
 use forge_core::Slug;
-use forge_core::chat::{Asked, Place, card_refs, mentions};
+use forge_core::chat::{Asked, Place, card_refs, mentions, names};
 use forge_core::config::Factory;
 use forge_store::messages::Message;
 use forge_store::runs::Run;
@@ -94,11 +94,7 @@ fn only_named<'a>(factory: &Factory, text: &str, asked: &'a Asked) -> Option<&'a
         return None;
     };
     let alone = asked.roll_call.is_empty() && asked.unknown.is_empty();
-    let called = |name: &String| {
-        let called = factory.team().called(name, |_| false);
-        called.is_some_and(|id| id.as_str() == bot)
-    };
-    (alone && mentions(text).iter().any(called)).then_some(bot)
+    (alone && names(factory, text, bot)).then_some(bot)
 }
 
 /// What came of your message besides being written down.

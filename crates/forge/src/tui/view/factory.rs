@@ -296,18 +296,23 @@ impl<'a> Lines<'a> {
 }
 
 /// The list of `part` in a pane `width` wide, a blank row between its parts
-/// if there's a `gap`, under what's about every routine, where that shows.
+/// if there's a `gap`, under what's about every routine, where that shows, or
+/// why the connections can't be read.
 fn listing(app: &App, t: &Theme, part: Part, width: u16, gap: bool) -> Listing {
     let mut lines = Lines::of(app, t, &app.factory_items(), width, MARGIN);
     lines.gap = gap;
     lines.picked = app.factory_item();
-    if matches!(part, Part::Overview | Part::Routines) {
-        let mut held = super::routines::about_all(&app.routines, t, lines.inner());
-        if gap && !held.is_empty() {
-            held.push(Row::blank());
+    let mut held = match part {
+        Part::Overview | Part::Routines => {
+            super::routines::about_all(&app.routines, t, lines.inner())
         }
-        lines.list.held = held;
+        Part::Connections => setup::unread(&lines),
+        Part::Used | Part::Runs | Part::Log => Vec::new(),
+    };
+    if gap && !held.is_empty() {
+        held.push(Row::blank());
     }
+    lines.list.held = held;
     match part {
         Part::Overview => overview::groups(&mut lines),
         part => setup::list(&mut lines, part),
