@@ -301,6 +301,29 @@ async fn an_ask_that_comes_back_still_says_why_the_work_didnt_come_in() {
     assert_eq!(done_ask(&last).missed, None);
 }
 
+/// The same of a check that couldn't start: both asks say how to mend it, or
+/// to try again.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_that_comes_back_still_says_how_to_mend_a_check() {
+    let mut shop = Shop::with([], qa_bot).await;
+    shop.d.fake.push_for("Developer", exports());
+    let checks = [FakeTurn::text("It's right.")];
+    shop.d.fake.push_for("QA", checks);
+    shop.checks(&["cargo-tset"]).await;
+    let asked = shop.finished().await;
+    shop.yes(&asked).await;
+    let before = shop.asks().await;
+    post(&shop.client, "#1", "@qa is it right?").await;
+    let after = shop.asks().await;
+    let missed = |ask| done_ask(ask).missed.clone().expect("why");
+    let NotInWhy::Other(trouble) = missed(&before).why else {
+        panic!("{before:?}");
+    };
+    let to_do = trouble.to_do.expect("what to do");
+    assert!(to_do.ends_with(", or try again with `y`."), "{to_do}");
+    assert_eq!(missed(&after), missed(&before));
+}
+
 /// The bot that is to mend what didn't come in fails: you're asked, with
 /// what went wrong.
 #[tokio::test(flavor = "multi_thread")]
