@@ -124,6 +124,64 @@ mod tests {
         );
     }
 
+    /// Its run has a project, which may be one it was only given later.
+    #[test]
+    fn a_memory_from_before_projects_were_kept_says_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..52] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 52).unwrap();
+        // A bare run, without the channel and config it belongs to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(
+            "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                 workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                 project)
+             VALUES ('r', 1, 'qa', 'all', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'r', 's', 1, 1, 1, 'shop');
+             INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
+                 created_at, updated_at)
+             VALUES ('qa', 'Seed it.', '', 'r', 0, 'bot', 1, 1);",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let kept = crate::memories::list(&conn, "qa", 10).unwrap();
+        assert_eq!((kept[0].run, kept[0].project.as_deref()), (Some(1), None));
+    }
+
+    /// What a card's run left the lead before there were findings starts no
+    /// run as you upgrade: the lead's next one is given it, as it was to be.
+    #[test]
+    fn a_note_that_waited_before_there_were_findings_is_an_ordinary_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..53] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 53).unwrap();
+        // A bare run, without the channel and config it belongs to.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(
+            "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+                 workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+                 project, card)
+             VALUES ('r', 1, 'qa', 'all', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'r', 's', 1, 1, 1, 'shop', 3);
+             INSERT INTO notes (from_bot, to_bot, body, origin_run_id, created_at)
+             VALUES ('qa', 'lead', 'Seed it.', 'r', 1);",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let findings = crate::notes::findings::ready(&conn).unwrap();
+        assert_eq!(findings, [""; 0]);
+        assert_eq!(crate::notes::waiting(&conn, "lead").unwrap(), 1);
+        let given = crate::notes::for_run(&conn, "lead").unwrap();
+        assert_eq!((given.len(), given[0].body.as_str()), (1, "Seed it."));
+        assert_eq!(given[0].found_by, None);
+    }
+
     #[test]
     fn old_model_turn_steps_become_model_calls() {
         let dir = tempfile::tempdir().unwrap();

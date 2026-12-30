@@ -908,6 +908,7 @@ impl Agent {
             .write(self.daemon.now_ms(), move |tx| {
                 if let Some(text) = &answer
                     && crate::reports::may_post(tx, &run, current.as_deref(), text)?
+                    && crate::findings::may_post(&run, current.as_deref(), text)
                 {
                     let id = ids.new_uuid().to_string();
                     messages::insert(tx, reply_of(&run, &id, text, 0))?;

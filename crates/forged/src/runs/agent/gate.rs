@@ -163,7 +163,7 @@ impl Agent {
         // A run that only answers reads, and does nothing else (spec §5.5,
         // §6.2); and the overview is the lead's alone (ADR 48).
         let kept_from =
-            |tool| answering::refused(self.run.mode, tool).or_else(|| self.isnt_the_leads(tool));
+            |tool| answering::kept_from(&self.run, tool).or_else(|| self.isnt_the_leads(tool));
         if let Ok(parsed) = &parsed
             && let Some(why) = kept_from(parsed.tool())
         {

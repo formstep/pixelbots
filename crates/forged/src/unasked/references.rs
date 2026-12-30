@@ -5,7 +5,7 @@
 //! prose are not references. This grants no access and resolves no URL.
 
 /// Refuse the whole optional reply if it tries to introduce a reference.
-pub(super) fn plain(text: &str) -> bool {
+pub fn plain(text: &str) -> bool {
     text.split_whitespace().all(|word| !reference(word))
 }
 

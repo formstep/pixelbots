@@ -100,6 +100,9 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
   sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.
+- [x] Findings go through the lead, and a memory says which project it's from (ADR 52; card #135; database 54;
+  spec §5.3, §5.5, §6.1): what a card's run leaves the lead is passed on in one short run once that run has
+  ended (`scenarios/findings.rs`, `survives_kill/findings.rs`, `scenarios/memories.rs`)
 - [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
   left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted

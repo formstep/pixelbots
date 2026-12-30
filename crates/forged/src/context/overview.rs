@@ -138,7 +138,8 @@ pub fn leads(factory: &Factory, run: &Run) -> bool {
 }
 
 /// What `run` opens with, if it's one of the lead's that does: any but its
-/// answer to another bot and one of a setup, from when bots had them.
+/// answer to another bot, one that passes findings on, which is about those
+/// alone, and one of a setup, from when bots had them.
 pub async fn opening(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -152,7 +153,7 @@ pub async fn opening(
         }
         RunMode::Question | RunMode::Setup | RunMode::Onboarding => false,
     };
-    if !opens || !leads(factory, run) {
+    if !opens || run.passes_findings_on() || !leads(factory, run) {
         return Ok(None);
     }
     let now = tell(daemon, host, factory, run, Shown::Short, secrets).await?;

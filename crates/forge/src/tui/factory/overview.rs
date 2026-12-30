@@ -5,6 +5,7 @@
 
 use super::Item;
 use crate::tui::app::{App, Part};
+use crate::tui::roll_call::is_unasked;
 use forge::when::date;
 use forge_proto::{McpServerInfo, RoutineSwitch, RunStatus, RunSummary, UsageSummary};
 
@@ -156,7 +157,9 @@ impl App {
             let ago = self.now_ms - run.updated_at_ms;
             let item = Item::Run(run.number);
             let failed = run.status == RunStatus::Failed;
-            if failed && ago < FAILED_FOR && !self.was_tried_again(run) {
+            // Nobody waits for what nobody asked for.
+            let missed = failed && ago < FAILED_FOR && !is_unasked(run);
+            if missed && !self.was_tried_again(run) {
                 // A routine that switched itself off says so of its runs.
                 let mut tripped = self.tripped();
                 let told = tripped.any(|name| run.routine.as_deref() == Some(name));
@@ -172,8 +175,8 @@ impl App {
 
     /// Whether the bot took up what `failed` was for again.
     fn was_tried_again(&self, failed: &RunSummary) -> bool {
-        let newer = self.runs.iter().filter(|r| r.number > failed.number);
-        newer.into_iter().any(|r| same_work(failed, r))
+        let mut newer = self.runs.iter().filter(|r| r.number > failed.number);
+        newer.any(|r| !is_unasked(r) && same_work(failed, r))
     }
 
     /// The routines that switched themselves off after failing, by name.

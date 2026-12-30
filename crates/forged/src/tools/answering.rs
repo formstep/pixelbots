@@ -7,6 +7,7 @@
 
 use super::{Tool, questions};
 use forge_core::run::RunMode;
+use forge_store::runs::Run;
 
 /// What a roll call is told when it calls a tool that does more than read.
 const ROLL_CALL: &str = "Not run: this is a roll call, which only reads. It changes nothing, runs \
@@ -20,9 +21,29 @@ const SETUP_READS: &str = "Not run: this run began as a setup, which only reads 
 pub const ASKS_NOTHING: &str = "Not run: your rules have the person asked about this, and a roll \
     call never asks them. Answer with what you know.";
 
+/// What the lead is told when its run that passes findings on calls a tool
+/// that does anything else.
+const PASSES_ON: &str = "Not run: this run only passes on what others should know. It reads, leaves \
+    notes and proposes a decision or a term. It changes nothing else, runs nothing, asks nobody \
+    and starts no work.";
+
+/// Why `run` may not call `tool` (none for an MCP server's), as its bot is
+/// told; `None` if what it's for doesn't keep it from it. A run that passes
+/// findings on (ADR 52) is a roll call that may do three things more.
+pub fn kept_from(run: &Run, tool: Option<Tool>) -> Option<&'static str> {
+    let why = refused(run.mode, tool)?;
+    if !run.passes_findings_on() {
+        return Some(why);
+    }
+    match tool {
+        Some(Tool::LeaveNote | Tool::ProposeAdr | Tool::ProposeGlossaryTerm) => None,
+        _ => Some(PASSES_ON),
+    }
+}
+
 /// Why a run of `mode` may not call `tool` (none for an MCP server's), as
 /// its bot is told; `None` if the mode doesn't keep it from it.
-pub fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
+fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
     let reads = matches!(
         tool,
         Some(
@@ -84,6 +105,42 @@ mod tests {
             let mcp = refused(mode, None);
             assert_eq!(mcp.is_some(), mode.only_answers(), "{mode}: {mcp:?}");
         }
+    }
+
+    /// Every tool there is, for each kind of roll call: only the lead's run
+    /// that passes findings on may do more than read, and only three things.
+    #[tokio::test]
+    async fn a_run_that_passes_findings_on_may_read_leave_notes_and_propose_knowledge() {
+        use crate::testing::{forged_with_factory, new_run};
+        use forge_store::runs::{NewRun, StartedBy, insert};
+        const MORE: [Tool; 3] = [Tool::LeaveNote, Tool::ProposeAdr, Tool::ProposeGlossaryTerm];
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let made = host.write(1, |tx| {
+            forge_store::snapshots::put(tx, "snap", "{}")?;
+            let source = insert(tx, new_run("source", "developer", "all"))?;
+            let mut roll_call = |id, started_by| {
+                let new = NewRun {
+                    mode: RunMode::RollCall,
+                    started_by,
+                    ..new_run(id, "lead", "all")
+                };
+                insert(tx, new)
+            };
+            Ok([
+                roll_call("passes", StartedBy::Findings(&source))?,
+                roll_call("report", StartedBy::Report)?,
+                roll_call("yours", StartedBy::Message("m"))?,
+            ])
+        });
+        let [passes, report, yours] = made.await.expect("the runs are made");
+        for tool in Tool::ALL {
+            let reads = refused(RunMode::RollCall, Some(tool)).is_none();
+            let may = |run| kept_from(run, Some(tool)).is_none();
+            assert_eq!(may(&passes), reads || MORE.contains(&tool), "{tool:?}");
+            assert_eq!((may(&report), may(&yours)), (reads, reads), "{tool:?}");
+        }
+        assert_eq!(kept_from(&passes, None), Some(PASSES_ON), "an MCP server's");
+        assert_eq!(kept_from(&report, None), Some(ROLL_CALL));
     }
 
     #[test]

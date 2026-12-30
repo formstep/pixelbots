@@ -3,10 +3,13 @@
 //! result, in one transaction; whether the run had read untrusted content
 //! by then is read in that transaction and marks the note. A note never
 //! holds a secret (§16.2), and the bot it's for reads it as a bot's words.
+//! What a card's run leaves the lead is a finding, for the lead to pass on
+//! once that run has ended (see [`crate::findings`]).
 
 use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
+use forge_store::notes::findings::{self, MAX_LEFT};
 use forge_store::notes::{self, Full, MAX_WAITING, NewNote};
 use forge_store::{StoreError, Tx};
 use serde::Deserialize;
@@ -26,6 +29,8 @@ pub struct NoteSend {
     pub to_bot: String,
     pub run_id: String,
     pub body: String,
+    /// Whether it's a finding, for the lead to pass on.
+    pub finding: bool,
 }
 
 /// What the model is told about `leave_note`.
@@ -54,6 +59,9 @@ pub struct Sender<'a> {
     pub run_id: &'a str,
     /// The factory's bots, by id.
     pub bots: Vec<&'a str>,
+    /// The factory's lead, if the run works on a card: what it leaves the
+    /// lead is a finding.
+    pub finds_for: Option<&'a str>,
 }
 
 /// Check a note: refused for yourself, a bot that isn't in the factory,
@@ -81,6 +89,7 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
         to_bot: to.to_string(),
         run_id: by.run_id.to_string(),
         body,
+        finding: by.finds_for == Some(to),
     }))
 }
 
@@ -88,28 +97,44 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
 /// told, and whether it was sent. Marked if the run has read untrusted
 /// content by now, or can't be found.
 pub fn put(tx: &mut Tx<'_>, n: &NoteSend) -> Result<(String, bool), StoreError> {
-    let sent = notes::send(
-        tx,
-        NewNote {
-            from_bot: &n.from_bot,
-            to_bot: &n.to_bot,
-            body: &n.body,
-            run_id: &n.run_id,
-        },
-    )?;
-    Ok(match sent {
+    let to = &n.to_bot;
+    let new = NewNote {
+        from_bot: &n.from_bot,
+        to_bot: to,
+        body: &n.body,
+        run_id: &n.run_id,
+    };
+    if n.finding {
+        return Ok(match findings::send(tx, new)? {
+            Ok(note) => (
+                format!(
+                    "Left note {} for {to}, which passes on what others should know once this \
+                     run has ended.",
+                    note.id
+                ),
+                true,
+            ),
+            Err(Full) => (
+                format!(
+                    "Nothing was sent: {to} has {MAX_LEFT} notes waiting from this run, the most \
+                     one run may leave it; go on without this one."
+                ),
+                false,
+            ),
+        });
+    }
+    Ok(match notes::send(tx, new)? {
         Ok(note) => (
             format!(
-                "Left note {} for {}: it's delivered into {}'s next run.",
-                note.id, n.to_bot, n.to_bot
+                "Left note {} for {to}: it's delivered into {to}'s next run.",
+                note.id
             ),
             true,
         ),
         Err(Full) => (
             format!(
-                "Nothing was sent: {} has {MAX_WAITING} notes waiting already, the most it \
-                 gets; go on without this one.",
-                n.to_bot
+                "Nothing was sent: {to} has {MAX_WAITING} notes waiting already, the most it \
+                 gets; go on without this one."
             ),
             false,
         ),
@@ -127,6 +152,7 @@ mod tests {
             bot: "domain-expert",
             run_id: "r",
             bots: vec!["domain-expert", "qa"],
+            finds_for: None,
         };
         let left = |bot: &str, text: &str| {
             let args = LeaveNoteArgs {
@@ -142,6 +168,7 @@ mod tests {
                 to_bot: "qa".into(),
                 run_id: "r".into(),
                 body: "Say account, not customer.".into(),
+                finding: false,
             }))
         );
         for (bot, text, why) in [
@@ -158,6 +185,31 @@ mod tests {
             let refused = left(bot, text);
             assert!(!refused.ok && refused.write.is_none(), "{why}");
             assert!(refused.text.contains(why), "{why}: {}", refused.text);
+        }
+    }
+
+    #[test]
+    fn only_what_a_cards_run_leaves_the_lead_is_a_finding() {
+        let secrets = Redactor::new([]);
+        for (finds_for, to, finding) in [
+            (Some("lead"), "@lead", true),
+            (Some("lead"), "qa", false),
+            (None, "lead", false),
+        ] {
+            let by = Sender {
+                bot: "developer",
+                run_id: "r",
+                bots: vec!["developer", "lead", "qa"],
+                finds_for,
+            };
+            let args = LeaveNoteArgs {
+                bot: to.into(),
+                text: "Exports need semicolons.".into(),
+            };
+            let Some(Write::Note(sent)) = leave(&args, &by, &secrets).write else {
+                panic!("no note to {to}");
+            };
+            assert_eq!(sent.finding, finding, "{finds_for:?} to {to}");
         }
     }
 }

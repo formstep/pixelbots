@@ -77,37 +77,44 @@ impl Opening {
         let id = bot.config.bot.id.as_str();
         let found = memories::search(conn, id, request, None, context::MEMORY_LIMIT)?;
         let recalled = context::recalled(&found, secrets);
-        // A run that only answers can't act on them: they wait for one that can.
-        let notes = if mode.only_answers() {
-            Vec::new()
-        } else {
-            notes::for_run(conn, id)?
+        let mut opening = Self {
+            given,
+            asked,
+            recalled: None,
+            notes: Vec::new(),
+            sources: Vec::new(),
         };
-        let mut sources = Vec::new();
-        if let Some(r) = &recalled {
-            given.push(ChatMessage::user(r.text.clone()));
+        if let Some(r) = recalled {
+            opening.give(ChatMessage::user(r.text.clone()));
             if r.tainted {
-                sources.push("a memory saved after reading untrusted content".into());
+                let source = "a memory saved after reading untrusted content";
+                opening.sources.push(source.into());
             }
+            opening.recalled = Some(r);
         }
-        if let Some((text, tainted)) = context::notes_given(&notes, secrets) {
-            given.push(ChatMessage::user(text));
-            if tainted {
-                sources.push("a note left after reading untrusted content".into());
-            }
+        // A run that only answers can't act on them: they wait for one that can.
+        if !mode.only_answers() {
+            opening.hand_over(notes::for_run(conn, id)?, secrets);
         }
         let files = project_files::list(conn, work.project(), Which::Current)?;
         if let Some(text) = context::files_there(work.project(), &files, secrets) {
-            given.push(ChatMessage::user(text));
+            opening.give(ChatMessage::user(text));
         }
-        sources.extend(trust::of_messages(history));
-        Ok(Self {
-            given,
-            asked,
-            recalled,
-            notes,
-            sources,
-        })
+        opening.sources.extend(trust::of_messages(history));
+        Ok(opening)
+    }
+
+    /// Give it `notes`, without `secrets`: they're delivered into the run
+    /// that starts from this, and a marked one taints it.
+    pub fn hand_over(&mut self, notes: Vec<Note>, secrets: &Redactor) {
+        if let Some((text, tainted)) = context::notes_given(&notes, secrets) {
+            self.give(ChatMessage::user(text));
+            if tainted {
+                let source = "a note left after reading untrusted content";
+                self.sources.push(source.into());
+            }
+        }
+        self.notes.extend(notes);
     }
 
     /// Add to what it's given, before what it reads of its chat.
