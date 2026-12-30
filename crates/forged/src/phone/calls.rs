@@ -675,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn only_factory_loaded_and_the_seven_event_groups_are_sent() {
+    fn factory_loaded_and_the_seven_event_groups_are_sent_and_no_name_near_them() {
         assert!(event("factory.loaded"));
         for group in [
             "message", "run", "approval", "card", "channel", "routine", "artifact",
@@ -748,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn events_outside_the_seven_groups_never_reach_a_phone() {
+    fn every_other_kind_of_event_never_reaches_a_phone() {
         for kind in [
             "memory.saved",
             "memory.updated",

@@ -27,7 +27,8 @@ No dogfood integration, deployment, real device or personal configuration change
   tool methods, phone administration and the current-card reader stay unavailable.
 - The event predicate allows only `factory.loaded` and the seven specified
   dot-delimited groups (since card #271 `project.made` and `project.changed`
-  too). It will be used for both replay and live events. Deltas, their coalescing and actual event forwarding are not implemented yet.
+  too). It will be used for both replay and live events. Deltas, their
+  coalescing and actual event forwarding are not implemented yet.
 
 `Hello` proves only that the params passed these checks, **not** that a phone is
 paired or authenticated. Pairing-secret/key checks
@@ -55,8 +56,8 @@ observed failing (exit 101), then restored:
 | Default malformed params | `malformed_hello_params_do_not_open_the_gate` |
 | Permit listed writes | `even_listed_writes_are_refused_while_the_phone_is_read_only` |
 | Permit unlisted methods | `every_method_outside_the_list_is_forbidden_after_hello`, `unknown_names_and_near_misses_are_not_reads` |
-| Broaden factory.loaded to factory.* | `events_outside_the_seven_groups_never_reach_a_phone` |
-| Drop the event-group dot | `only_factory_loaded_and_the_seven_event_groups_are_sent` |
+| Broaden factory.loaded to factory.* | `every_other_kind_of_event_never_reaches_a_phone` |
+| Drop the event-group dot | `factory_loaded_and_the_seven_event_groups_are_sent_and_no_name_near_them` |
 
 No denial test was weakened. `cargo fmt --all`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings` and
@@ -914,7 +915,7 @@ nothing else is said):
 | The refusals have no `data` | `pairing::tests::a_wrong_secret_ends_the_pairing`, `a_no_is_told_to_the_phone_before_its_door_closes`, `a_code_is_good_for_120_seconds`, `removing_the_last_phone_ends_an_open_pairing` |
 | That a right secret came too late is told | `pairing::tests::after_120_seconds_nothing_waits_for_the_timer` |
 | Whoever sends no right hello is told how the pairing stands | `pairing::tests::any_line_but_the_right_hello_ends_the_pairing`, `a_line_after_the_hello_ends_the_pairing_before_your_yes` |
-| Every kind of `project.` is sent | `calls::tests::of_projects_only_that_one_is_made_or_changed_is_sent`, `events_outside_the_seven_groups_never_reach_a_phone`, `follows::tests::whats_missed_and_what_comes_is_whole_and_only_of_its_groups` |
+| Every kind of `project.` is sent | `calls::tests::of_projects_only_that_one_is_made_or_changed_is_sent`, `every_other_kind_of_event_never_reaches_a_phone`, `follows::tests::whats_missed_and_what_comes_is_whole_and_only_of_its_groups` |
 | `project.made` has a field that `project.list` hasn't | the scenario `phone_reads::a_phone_is_told_that_a_project_is_made_or_changed_and_no_more_than_it_may_read` |
 | Each failure at the pairing door is logged | `state::status::tests::a_flood_at_the_pairing_door_is_a_few_lines_in_each_hour_and_counts_for_no_phone` |
 | One whose task ends by itself isn't | `link::tests::failed::a_handshake_that_fails_at_the_pairing_door_is_told_the_state` |

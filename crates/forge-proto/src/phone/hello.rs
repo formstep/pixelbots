@@ -100,7 +100,7 @@ pub enum Update {
 }
 
 /// The `data` of the [`crate::code::FORBIDDEN`] that a phone which asked to
-/// be paired is answered. Any other refusal at the pairing door has none.
+/// be paired is answered. Any other `FORBIDDEN` at the pairing door has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotPaired {
     pub why: WhyNotPaired,
