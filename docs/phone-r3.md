@@ -719,8 +719,9 @@ Where the spec left something open:
 - **A removal the file doesn't take** is an error that says the phone is shut out. A forged that
   restarts before it worked would let the phone in again, as only that file says who's paired.
 - **A shut-out phone isn't in the list of phones,** only in what's still to do.
-- **What the relay hasn't heard** is known for doors this forged told it. It's said while there's no
-  connection: with one, the relay is being told.
+- **What the relay hasn't heard** is known for doors this forged told it. It has heard only once it
+  answered a ping sent after the new `doors` ("After review 1013", below). It's said while there's
+  no connection: with one, the relay is being told.
 - **Another Mac** is remembered with its time also once this one is connected again, as the two
   throw each other out in turn. It's forgotten when the last phone goes, and by a restart.
 - **`phone.remove` waits up to 10 seconds** for the keys to go with the last phone, as a Keychain may
@@ -740,7 +741,7 @@ nothing else is said):
 | The removed phone isn't shut out | `state::removal::tests::a_removed_phone_is_refused_everything_at_once` and 13 more |
 | That it's still in the file isn't said | `state::removal::tests::a_phone_that_stays_in_the_file_is_refused_and_said_to_be_there` |
 | A shut-out phone is listed as paired | `state::status::tests::what_a_removal_has_left_to_do_is_said_until_its_done` |
-| The relay is said not to have heard, though it's being told; or for ever | `standing::tests::a_removed_phone_is_untold_until_the_relay_hears_of_it` |
+| The relay is said not to have heard, though it's being told; or for ever | `standing::tests::a_removed_phone_is_untold_until_the_relay_hears_of_it` (stricter since: told isn't heard) |
 | Keys that are left aren't said | `tests::removed::keys_that_cant_be_deleted_are_said_until_they_are` and two more |
 | The removal doesn't wait for the keys | `tests::removed::with_the_last_phone_go_the_keys_and_the_connection` |
 | It waits for ever | `tests::removed::a_removal_doesnt_wait_for_the_keys_for_ever` |
@@ -757,15 +758,71 @@ nothing else is said):
 `cargo test -p forge --bin forge --locked phone::paired::tests::the_list_as_printed -- --nocapture`
 prints the list.
 
+## After review 1013 of `e5606532`
+
+- **The relay has heard of a removal** once the pong came of a ping sent after `doors`. A message
+  the socket took may never arrive, so `told` followed by `lost` leaves the phone unheard.
+- **`phone.remove` waits for the keys,** up to its 10 seconds, also while a phone that asks, or a
+  pairing that starts, holds up deleting them.
+- **`Task::run`** sends `Close` in one place.
+- **Designer's words** are in the list, the removal and the refusals. The test
+  `the_list_as_printed` prints the states.
+
+Each was broken alone, its test seen failing (exit 101), and restored (`phone::`, where nothing else
+is said):
+
+| Broken check | Test catching it |
+|---|---|
+| Told counts as heard | `link::tests::the_relay_has_heard_of_a_removal_once_a_later_ping_got_its_pong` and two more |
+| A pong counts for messages sent after its ping | in `forge-phone`, `a_control_message_is_heard_once_a_later_ping_got_its_pong` |
+| The link doesn't look which message was heard | the first of them |
+| Whatever is heard clears every removed phone | `standing::tests::a_removed_phone_is_untold_while_the_relay_heard_only_of_its_door` |
+| The removal's answer isn't held back | `state::removal::tests::a_phone_that_asks_holds_up_the_answer_with_the_keys`, `a_pairing_that_starts_holds_up_the_answer_with_the_keys` |
+| Keys aren't said to be left while a pairing that lost them hangs | the second of them |
+
+The new words weren't broken on purpose.
+
+## Sleep, and a forged that stops
+
+- **`awake.rs`** compares the timers with the clock forged was given, every 5 seconds. If the clock
+  is more than 10 seconds ahead, the Mac slept: the connection is dropped without a goodbye and made
+  again at once. What has to be waited in any case (30 seconds after another Mac took the place, 60
+  after "slow down") stays, less the time slept. A clock set forward looks the same.
+- **On `daemon.restart { drain }`** phones can read until the runs are done or their time is up. Then
+  each channel sends the line it had begun and `close_notify`, and the socket is closed. To the app
+  that's `Closed`, where a cut connection is another error. A removed phone gets nothing more. The
+  phones have 2 seconds, the whole 5.
+- **In shared files:** `daemon.rs` got one call in `drain`. `server.rs`, `sessions.rs` and
+  `bridge.rs` are as they were.
+- Tests that move the clock on by hand now run with a Mac that never seems to sleep
+  (`awake()` in `phone/tests.rs`), as they aren't about sleep.
+
+Broken and restored as above; three of the drain's checks were broken in one go, each with a test of
+its own that failed:
+
+| Broken check | Test catching it |
+|---|---|
+| A late timer isn't noticed in a connection | `link::tests::a_timer_that_comes_late_by_the_clock_ends_the_connection`, `tests::slept::a_mac_that_slept_connects_again_and_its_phones_come_back` |
+| Nor while it waits to connect | `tests::slept::a_mac_that_slept_while_it_waited_connects_at_once` |
+| A connection's own sleep counts again after it | `tests::slept::sleep_before_another_mac_came_doesnt_shorten_the_wait_after_it` |
+| Sleep ends every wait | `link::tests::after_sleep_it_connects_at_once_unless_it_has_to_wait` |
+| The channel ends without `close_notify` | `tests::leaving::a_forged_that_stops_ends_its_phones_connections_as_tls_does`, `channels::tests::once_forged_stops_a_phone_gets_the_rest_and_a_clean_end` |
+| The link doesn't wait for the channels' ends; `drain` doesn't leave the phones | the first of them |
+| A removed phone is still sent the rest as forged stops | `channels::tests::once_forged_stops_a_removed_phone_still_gets_nothing_more` |
+| A relay that says nothing is waited for | `tests::leaving::a_forged_that_stops_doesnt_wait_for_a_relay_that_says_nothing` |
+| forged waits for its phones for ever | `tests::leaving::a_forged_that_stops_doesnt_wait_for_its_phones_for_ever` |
+
 ## Remaining R3 work
 
-`state.rs` has 664 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
-want a look; `phone/tests.rs` has 876.
+`state.rs` has 673 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
+want a look; `phone/tests.rs` has 901 and `channels/tests.rs` 635.
 
 1. Done: the reads, above.
 2. Done: `phone.status` and `phone.remove`, above. `phone.set` comes with the answers.
-3. The limit on failed handshakes, seeing that the Mac slept from a late timer, and ending the
-   phones' TLS on `daemon.restart { drain }`.
+3. Seeing that the Mac slept, and ending the phones' TLS on `daemon.restart { drain }`, are done,
+   above. **The limit on failed handshakes isn't built:** spec-relay §5.7 closes a door for 10
+   minutes after 5 failures, which locks out its own phone too if a stranger has the door. The card
+   says that never happens to a phone that does nothing wrong. Onur decides which holds.
 4. The complete fake acceptance test: a throwaway forged with fake Claude and
    loopback relay prints a pairing code; fake phone pairs after `y`, reads a chat,
    and is cut off by removal. No live environment is needed or authorized.

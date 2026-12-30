@@ -969,6 +969,7 @@ crates/forged/src/
     ├── leftover.rs     whether keys may be left there that no phone needs, and when to try again
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, what goes to the relay
+    ├── awake.rs        whether the Mac slept, seen from a timer that comes late by the clock
     ├── channels.rs     the open channels, each with a task that serves it (§5.2)
     ├── channels/task.rs  that task: it waits for the phone, its calls, its events and the relay
     ├── state.rs        the pairing and the paired phones behind one lock (§4.5)
@@ -1039,7 +1040,10 @@ log and in `forge phone list`.
   ends the connection, and forged connects again
   ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). After a restart forged
   connects as soon as it has read `phone.toml`. `daemon.restart { drain }` lets the old forged end
-  each channel with `close_notify` and close its socket before the new one connects.
+  each channel with `close_notify` and close its socket before the new one connects. It does so once
+  the runs are done or their time is up, and phones can read until then. It gives the phones 2
+  seconds for it and the whole 5; what isn't sent by then is cut. A clock that's set forward by more
+  than 10 seconds looks like sleep and costs a new connection.
 - **Nothing of a channel outlives its connection.** Each new connection to the relay means a new
   TLS connection for every phone. An answer a phone was owed is lost with the old one: it asks
   again, events come back with `since_seq`, and a write sent twice is done once
@@ -1932,7 +1936,7 @@ and none is ever removed or weakened.
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
-| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, and its events; all of it also while the file can't be written; a write it had begun is finished and not answered |
+| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups of [§5.6](#56-events) |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
