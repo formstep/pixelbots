@@ -903,7 +903,9 @@ characters (§16.8); the digits are what you check.
 
 Steps 1 and 2 need no relay, so a relay that's away or dishonest can't keep a removed phone in. A
 write the phone had sent and that forged had begun is finished; the phone doesn't hear of it. Nor
-does it get the rest of a long answer that was going out.
+does it get the rest of a long answer that was going out. Only what the link had taken by then may
+still reach it: the message it's sending, one that waits behind it, and what the WebSocket has not
+written yet. That's 320 KiB at most, and beside it what the system keeps for a slow connection.
 
 **What can't be finished is said,** by the removal itself and then by `forge phone list` until it's
 done. The phone is shut out all the same:
@@ -915,7 +917,8 @@ done. The phone is shut out all the same:
   while before it says so, so the relay counts as told only once the pong came of a ping that went
   out after that `doors`. That shows that `doors` reached the relay's end of the socket, not that the
   relay closed the door: Cloudflare answers pings without waking the object
-  ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). While forged is connected this isn't said: the relay is being told.
+  ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). While forged is connected
+  this isn't said: the relay is being told.
 - **The keys can't be deleted** when the last phone goes.
 
 A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
@@ -1940,7 +1943,7 @@ and none is ever removed or weakened.
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
-| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
+| forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups of [§5.6](#56-events) |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |

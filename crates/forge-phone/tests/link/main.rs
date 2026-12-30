@@ -146,6 +146,24 @@ async fn the_longest_lines_go_both_ways_at_once_and_asking_may_be_cut_short() {
     assert!(from_mac == Some(down), "the phone got another line");
 }
 
+/// While the relay is slow, what a phone is owed waits with whoever can still
+/// throw it away.
+#[tokio::test]
+async fn a_macs_link_takes_one_message_ahead() {
+    let relay = Relay::start(&[PASS]).await;
+    let connected = MacLink::connect(&relay.named(), "forged/test", &PASS, &PLACE).await;
+    // Nobody asks the link what comes next, so nothing goes out.
+    let (_link, outbox) = connected.unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut takes = || {
+        std::pin::pin!(outbox.piece(1, b"one"))
+            .poll(&mut cx)
+            .is_ready()
+    };
+    assert!(takes());
+    assert!(!takes(), "it took a second one");
+}
+
 #[tokio::test]
 async fn a_relay_refuses_a_mac_without_a_pass_it_knows() {
     let relay = Relay::start(&[PASS]).await;
@@ -222,7 +240,7 @@ async fn a_clean_end_is_told_from_a_connection_that_was_cut() {
     assert_eq!(ended, Err(LinkError::Channel(Error::Closed)));
 
     let (mut mac, mut phone) = both(&relay).await;
-    mac.cut(1).await;
+    mac.cut(1);
     let ended = next_line(&mut phone, &mut mac).await;
     assert_eq!(ended, Err(LinkError::Closed(Why::Closed)));
 
@@ -287,13 +305,15 @@ async fn a_control_message_is_heard_once_a_later_ping_got_its_pong() {
     let (mut mac, outbox) = connected.expect("the relay takes it");
     let doors = FromMac::Doors { doors: vec![DOOR] };
     outbox.say(&doors).await.unwrap();
-    outbox.piece(9, b"no control message").await.unwrap();
+    // The link takes the second once it's asked, and so sends the first.
+    let (sent, heard) = tokio::join!(outbox.piece(9, b"no control message"), mac.next());
+    sent.unwrap();
+    let closed = FromRelay::Control(ToMac::Closed { ch: 9 });
+    assert_eq!(heard, Ok(closed));
     tokio::time::pause();
     // While a thread works, time stands still but for `advance`.
     let (done, wait) = std::sync::mpsc::channel::<()>();
     let working = tokio::task::spawn_blocking(move || wait.recv());
-    let closed = FromRelay::Control(ToMac::Closed { ch: 9 });
-    assert_eq!(mac.next().await, Ok(closed));
     let ping_is_due = PING_EVERY + Duration::from_secs(1);
     tokio::time::advance(ping_is_due).await;
     let heard = {

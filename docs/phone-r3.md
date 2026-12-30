@@ -552,8 +552,7 @@ Where the spec left something open, the stricter reading:
   is up, so such a phone can be there for up to 120 seconds after its last message. Before its hello
   was answered nothing gives a phone more time.
 - **A removed phone** gets no answer and has no further line read, also if the link hasn't heard of
-  the removal. What was queued for it before may still go out: one message in the queue and one
-  the link is sending.
+  the removal. What the link had taken before may still go out ("After review 1033", below).
 - **Channels have numbers of forged's own** for the state, never used twice. The relay's could be
   given out again while a line of the older channel is still on its way there.
 - **Keys that went while a pairing waited to start** end that start: "the last phone was removed,
@@ -815,6 +814,23 @@ its own that failed:
 | A relay that stops reading is waited for longer than 2 seconds | `link::tests::phones_are_left_after_2_seconds_if_the_relay_stops_reading` |
 | A relay that says nothing is waited for | `tests::leaving::a_forged_that_stops_doesnt_wait_for_a_relay_that_says_nothing` |
 | forged waits for its phones for ever | `tests::leaving::a_forged_that_stops_doesnt_wait_for_its_phones_for_ever` |
+
+## After review 1033 of `6af30ff2`
+
+- **The link to the relay takes one message ahead** (`QUEUE` in `forge-phone/src/link.rs`), where it
+  took 32. An answer of 5.9 MB through the relay on this Mac took 9.1 ms with either, the middle of
+  30 in a release build, and another phone's short calls beside it were as quick. The relay on the
+  Internet wasn't tried.
+- **What a removed phone may still get,** at most, once the link sees the removal: the message it's
+  sending, the one that waits behind it, and what the WebSocket library has not written yet. It
+  begins to write past 128 KiB, so that's 128 KiB and one message more: 320 KiB together, where it
+  was 2.3 MiB. Beside it is what the system keeps for a connection that's slow, which Forge doesn't
+  set. One more piece may wait in the tasks' queue; it goes out after the new `doors`, so the relay
+  has nobody to give it to.
+- **Whoever sends two messages without asking the link for what comes next** waits for ever now.
+  `forged` always does both at once. `forge_testkit::fake_mac` didn't, and does.
+
+`a_macs_link_takes_one_message_ahead` in `forge-phone` fails with a queue of two.
 
 ## Remaining R3 work
 

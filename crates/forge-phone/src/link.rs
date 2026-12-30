@@ -19,8 +19,9 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 /// Messages that wait to be sent on a Mac's socket. Whoever sends one more
-/// waits too.
-const QUEUE: usize = 32;
+/// waits too. What's in here can't be taken back from a phone that's removed,
+/// and more of them make a long answer no faster.
+const QUEUE: usize = 1;
 
 /// Why there's no connection to a relay, or no longer one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -96,7 +97,8 @@ pub struct MacLink {
 }
 
 /// Sends on a [`MacLink`], from any task. What's in it goes out while the
-/// link is asked for what comes next.
+/// link is asked for what comes next. It has room for one message, so who
+/// sends two before asking waits for ever.
 #[derive(Debug, Clone)]
 pub struct Outbox(mpsc::Sender<Message>);
 

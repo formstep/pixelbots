@@ -5,9 +5,9 @@
 //! tests that try many texts ([`random`]), what the factory page and the
 //! lead's overview say alike ([`overview`]), Forge Relay in Rust
 //! ([`relay`]) and one that reads only when it's asked to ([`held_relay`]),
-//! a Mac's end and a phone for it ([`fake_mac`], [`fake_phone`]), a certificate nobody trusts ([`certificate`]) and the
-//! fixtures the iPhone app reads ([`phone`]). Next: git fixtures and a
-//! Sentry fake.
+//! a Mac's end and a phone for it ([`fake_mac`], [`fake_phone`]), a
+//! certificate nobody trusts ([`certificate`]) and the fixtures the iPhone
+//! app reads ([`phone`]). Next: git fixtures and a Sentry fake.
 //! (The fake `claude` runs are forged's: `forge-fake-claude`.)
 
 pub mod certificate;
