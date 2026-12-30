@@ -1,10 +1,10 @@
 # R3 / card #206: isolated implementation
 
-R3 is **not complete**. Its fake-only usable-when flow has not run. A phone can be
-paired through a relay you name ("The wiring", below), and then reads and follows events
-("The reads"). It writes nothing. Each section is as it was written, so those before
+R3 is built, and its usable-when flow has run with the fake phone alone ("The acceptance run",
+below). A phone can be paired through a relay you name ("The wiring"), and then reads and follows
+events ("The reads"). It writes nothing. Each section is as it was written, so those before
 "The wiring" say that nothing is wired, and those before "The reads" that nothing is read.
-Keep #206 open; independent security review and Onur's review are required before any main merge.
+Independent security review and Onur's review are required before any main merge.
 No dogfood integration, deployment, real device or personal configuration changes.
 
 ## First step: read-only gate
@@ -832,21 +832,80 @@ its own that failed:
 
 `a_macs_link_takes_one_message_ahead` in `forge-phone` fails with a queue of two.
 
+## Handshakes that fail by a phone's door
+
+Onur decided on 2026-12-30 that a phone's door stays open, however often a handshake fails by it.
+Closing it for 10 minutes, as the spec had it, was never built. `tries.rs` counts instead, and from
+10 in 24 hours `phone.status` and `forge phone list` say so (spec-relay §5.7, §5.9).
+
+- **Who counts:** a channel's task, if it ends by itself, and `channels.rs`, if the link ends it.
+  `State::handshake_failed` logs each and counts it.
+- **A day is this hour and the 23 before it,** so between 23 and 24 hours. An hour that's still to
+  come, after the clock was set back, doesn't count.
+- **Memory:** one number for each hour, so 24 for a phone and 192 for 8 phones, however many fail.
+  A removed phone's go with it.
+- **The log** gets a line for each, of about 120 bytes. What limits it is the log's own limit: once
+  an hour forged puts a log over 10 MiB aside, and keeps three. A relay that behaves cuts a Mac off
+  that sends it more than 600 control messages a minute, and forged sends a `close` for each
+  failure, so an hour brings about 4 MB at most. A relay that doesn't behave can bring more within
+  the hour. A forged started by hand writes to its terminal, or to where you send that.
+- **These are counted though nobody tried anything:** a phone that leaves before the Mac has read
+  the last bytes of its handshake, and one whose handshake takes 10 seconds because the Mac's own
+  connection died and nobody knew yet.
+
+**Past 600 a minute every phone is out for a minute.** The `close` that forged sends for each
+failure counts at the relay as the Mac's, so the relay cuts the Mac off (4429) and forged waits a
+minute. It takes more than 20 addresses, as one gets 30 connections a minute. Tried here with 620
+failures in a row, and the paired phone was told that the Mac isn't there. That was so before this
+step, and isn't changed: it needs a decision about the relay's limit.
+
+Each was broken, a few at a time, its test seen failing (exit 101), and restored (`phone::`, where
+nothing else is said):
+
+| Broken check | Test catching it |
+|---|---|
+| The door closes after 10 failures | `tests::failing::a_phone_gets_in_after_hundreds_of_failures_by_its_own_door` |
+| 9 are enough; it takes 11 | `tries::tests::nine_arent_said_and_ten_are`, `state::status::tests::ten_failed_handshakes_are_said_also_once_the_phone_came_in` |
+| A phone that comes in clears them | the second of them |
+| An hour counts for 25 | `tries::tests::an_hour_falls_out_after_a_day`, `a_flood_keeps_one_number_for_each_hour` |
+| A removed phone's are kept; one that's shut out and still in the file is said | `state::status::tests::a_removed_phones_failed_handshakes_are_forgotten` |
+| They aren't logged | `state::status::tests::each_failed_handshake_is_logged_with_its_phone_and_why` |
+| Another key and broken TLS don't count; 10 seconds don't | `link::tests::failed::a_handshake_that_fails_or_takes_too_long_counts` |
+| Whoever left, was replaced or sent too much doesn't | `link::tests::failed::whoever_leaves_or_is_replaced_before_it_proved_a_key_counts`, `tests::failing::a_connection_that_breaks_off_before_tls_is_counted` |
+| One that proved its key counts | `link::tests::failed::a_phone_that_proved_its_key_never_counts` |
+| The Mac's own connection that's gone, or forged stopping, counts | `link::tests::failed::what_the_mac_ends_itself_doesnt_count` |
+| A phone that's being removed counts | `link::tests::failed::a_removed_phone_doesnt_count` |
+| The list says it after what a removal left | in `forge`, `cmd::phone::paired::tests::phones_that_fail_to_connect_are_said_with_what_to_do` |
+
+`link::tests::failed::the_pairing_door_doesnt_count` was broken by nothing: a pairing's channel has
+no phone's number to count by.
+
+## The acceptance run
+
+`crates/forged/tests/phone_accepted.rs` does R3's "usable when" (spec-relay §12) with the real
+programs: `forged` with the fake `claude`, `forge`, `forge-fake-phone` and the relay of
+`forge_testkit`, in a temporary folder that is their `HOME` too.
+
+1. A bot answers a post, and `forge phone pair` prints a code.
+2. `forge-fake-phone pair <code>` shows the digits the Mac asks about, and is paired after `y`.
+3. `forge-fake-phone call channel.history` prints what the Mac reads, and its post is refused.
+4. `forge phone remove 1` cuts off a phone that's following the events, a later call isn't let in,
+   and the keys are gone.
+
+It found one difference: the Mac asked about `178694` where the phone showed `178 694`. `forge`
+groups the digits now, as the spec has them; the made-up forged in its tests had sent them grouped.
+
+With a removal that removes nobody, it fails at step 4. `forge` and `forge-fake-phone` are other
+crates' programs, so `cargo test -p forged` alone uses those that were built before:
+`cargo build --workspace --bins` first, or `cargo test --workspace`.
+
 ## Remaining R3 work
 
-`state.rs` has 673 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
-want a look; `phone/tests.rs` has about 900 and `channels/tests.rs` 635. The acceptance test of point
-4 gets a file of its own.
+None that's known, but for the reviews. `phone.set` comes with the answers (R9). Nobody has scanned
+the QR code with a camera, and nothing ran through the relay on Cloudflare: that's R4.
 
-1. Done: the reads, above.
-2. Done: `phone.status` and `phone.remove`, above. `phone.set` comes with the answers.
-3. Seeing that the Mac slept, and ending the phones' TLS on `daemon.restart { drain }`, are done,
-   above. **The limit on failed handshakes isn't built:** spec-relay §5.7 closes a door for 10
-   minutes after 5 failures, which locks out its own phone too if a stranger has the door. The card
-   says that never happens to a phone that does nothing wrong. Onur decides which holds.
-4. The complete fake acceptance test: a throwaway forged with fake Claude and
-   loopback relay prints a pairing code; fake phone pairs after `y`, reads a chat,
-   and is cut off by removal. No live environment is needed or authorized.
+`state.rs` has 676 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
+want a look; `phone/tests.rs` has about 900 and `channels/tests.rs` 634.
 
 `server.rs` keeps its bot-session rules; coordinate before any edit there.
 #153 reports and #185's current-card tool remain independent and unexposed to a phone.
