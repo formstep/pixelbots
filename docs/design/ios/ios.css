@@ -814,6 +814,21 @@ html[data-device="se"] { --keyboard: 260px; }
 .card-lines:has(> .card-line) { gap: var(--space-2xl); }
 .card-line:not(:has(.said)) { padding: var(--space-m) 0; margin: calc(0px - var(--space-m)) 0; }
 
+/* What a card asks for: the card's own text, on the title's edge, with no bubble, name or time. Yours is Body. A bot's
+   (.theirs) is Reading, under a line that says who wrote it and, after content from outside, a warning. */
+.card-text { display: flex; flex-direction: column; gap: var(--space-m); font: 400 var(--body) var(--sans); line-height: calc(var(--line) + 2px); overflow-wrap: anywhere; }
+.card-text.theirs { font: 400 var(--reading) var(--serif); }
+.card-text ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
+.card-text ul ::marker { color: var(--muted); }
+.card-text code { font-family: var(--mono); font-size: 0.9em; line-height: 1; background: var(--panel); border-radius: 6px; padding: 1px 5px; }
+.written { display: flex; flex-direction: column; gap: var(--space-xs); color: var(--muted); font: 400 var(--subheadline) var(--sans); }
+.written .face, .written .ph-circle-dashed { margin-right: var(--space-s); }
+.written .warning { color: var(--text); }
+/* Its marks are as wide as a face beside a name, so the words keep one edge. */
+.written .sym { flex: none; display: inline-block; width: calc(8 * 2px); text-align: center; }
+/* Where the card ends and what's said on it begins: from edge to edge of the screen, as no rule in a text can be. */
+.card-end { height: var(--hair); margin: 0 calc(0px - var(--margin)); background: var(--edge); flex: none; }
+
 /* A chat with the keyboard up: its newest line stands over the prompt and the line above it. */
 .content.above-keyboard { padding-bottom: calc(var(--keyboard) + var(--space-s) + 3 * var(--line) + 34px + var(--space-m) + 2 * var(--space-2xl)); }
 /* Pictures in the prompt: a row of them, and one more line of text. At the largest sizes nothing of the chat is left. */
