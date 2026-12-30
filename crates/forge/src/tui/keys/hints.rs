@@ -284,7 +284,6 @@ fn settings(app: &App) -> Vec<Hint> {
             crate::tui::settings::models::Status::Unavailable(_) => keys.push(("⏎", "try again")),
             _ => {}
         },
-        (Line::Mac(Setting::Details), _) => keys.push(("⏎", on_off(app.details.shown()))),
         (Line::Mac(Setting::Colors), _) => keys.push(("⏎", on_off(app.settings.colors))),
         (Line::Mac(Setting::Mouse), _) if app.mouse_captured => keys.push(("⏎", "give it back")),
         (Line::Mac(Setting::Mouse), _) => keys.push(("⏎", "take it")),

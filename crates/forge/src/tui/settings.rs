@@ -1,6 +1,7 @@
-//! This Mac's display (spec §17.2, settings): whether the details show,
-//! whether colors are on, whether the TUI takes the mouse,
-//! and whether the prompt is at the foot of every screen. The TUI keeps it
+//! This Mac's display (spec §17.2, settings): whether colors are on,
+//! whether the TUI takes the mouse and whether the prompt is at the foot of
+//! every screen, and whether chats and open cards show each step, which
+//! `details` switches and the Settings screen doesn't show. The TUI keeps it
 //! in `tui.toml` in Forge's data
 //! folder, never in forged's `local.toml`: it's read once when the TUI
 //! starts and handed to the app, and the runtime writes it again whenever
@@ -70,7 +71,7 @@ struct File {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 enum Details {
-    OnEveryScreen(bool),
+    Switch(bool),
     /// From before there was one switch: one for each screen, which says
     /// nothing anymore.
     ByScreen(toml::Table),
@@ -88,7 +89,7 @@ impl From<Display> for File {
             colors: d.colors,
             mouse: d.mouse,
             prompt: d.prompt,
-            details: Details::OnEveryScreen(d.details.shown()),
+            details: Details::Switch(d.details.shown()),
         }
     }
 }
@@ -97,8 +98,8 @@ impl From<File> for Display {
     fn from(f: File) -> Self {
         Self {
             details: match f.details {
-                Details::OnEveryScreen(true) => Level::Details,
-                Details::OnEveryScreen(false) | Details::ByScreen(_) => Level::Overview,
+                Details::Switch(true) => Level::Details,
+                Details::Switch(false) | Details::ByScreen(_) => Level::Overview,
             },
             colors: f.colors,
             mouse: f.mouse,
@@ -153,10 +154,6 @@ impl Kept {
         (kept, display)
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// Whether `now` isn't what was last written.
     pub fn differs(&self, now: Display) -> bool {
         now != self.written
@@ -187,8 +184,6 @@ pub fn characters_here() -> Characters {
 /// One line of the Settings screen's This Mac part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
-    /// Whether every screen shows its details.
-    Details,
     Colors,
     Mouse,
     /// Whether the prompt is drawn while you aren't writing in it.
@@ -200,13 +195,7 @@ pub enum Setting {
 
 impl Setting {
     /// The lines in the order they stand.
-    pub const ALL: [Self; 5] = [
-        Self::Details,
-        Self::Colors,
-        Self::Mouse,
-        Self::Prompt,
-        Self::AfterLimit,
-    ];
+    pub const ALL: [Self; 4] = [Self::Colors, Self::Mouse, Self::Prompt, Self::AfterLimit];
 }
 
 /// The Settings screen: what only it holds, and where its list is.
@@ -220,8 +209,6 @@ pub struct Settings {
     /// What small faces are drawn with in this terminal. Nothing sets it but
     /// the terminal itself.
     pub characters: Characters,
-    /// Where the display is kept, once the runtime said: a detail.
-    pub file: Option<PathBuf>,
     /// The line selected; `App::settings_line` is the one the keys are on.
     pub selected: Line,
     /// Whether `/secrets` opened the screen, to land on the secrets once
@@ -239,7 +226,6 @@ impl Default for Settings {
             colors: Display::default().colors,
             no_color: false,
             characters: Characters::Quadrants,
-            file: None,
             selected: Line::default(),
             to_secrets: false,
             read: None,
@@ -256,9 +242,8 @@ impl Settings {
 }
 
 impl App {
-    /// An app that shows `display`, kept in `file`, with `NO_COLOR` set or
-    /// not.
-    pub fn with_display(display: Display, no_color: bool, file: PathBuf) -> Self {
+    /// An app that shows `display`, with `NO_COLOR` set or not.
+    pub fn with_display(display: Display, no_color: bool) -> Self {
         let mut app = Self::default();
         app.details = display.details;
         app.mouse_captured = display.mouse;
@@ -270,7 +255,6 @@ impl App {
         app.settings = Settings {
             colors: display.colors,
             no_color,
-            file: Some(file),
             ..Settings::default()
         };
         app
@@ -380,7 +364,6 @@ impl App {
 
     fn switch_setting(&mut self, setting: Setting) -> Vec<Effect> {
         match setting {
-            Setting::Details => self.switch_details(),
             Setting::Colors => self.settings.colors = !self.settings.colors,
             Setting::Mouse => return vec![self.switch_mouse()],
             Setting::Prompt if self.prompt_off => self.show_prompt(),
@@ -483,7 +466,7 @@ pub(crate) mod tests {
         kept.keep(Display::default()).unwrap();
         assert!(!path.exists(), "nothing changed, nothing written");
 
-        let mut app = App::with_display(display, false, path.clone());
+        let mut app = App::with_display(display, false);
         type_text(&mut app, "/details");
         press(&mut app, KeyCode::Enter);
         assert!(kept.differs(app.display()));
@@ -492,7 +475,7 @@ pub(crate) mod tests {
         assert!(read.details.shown(), "the switch is kept");
         assert!(!kept.differs(app.display()));
 
-        let again = App::with_display(read, false, path);
+        let again = App::with_display(read, false);
         assert!(again.details.shown(), "and comes back");
     }
 
@@ -503,7 +486,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
         let (mut kept, display) = Kept::read(path.clone());
-        let mut app = App::with_display(display, false, path.clone());
+        let mut app = App::with_display(display, false);
         assert!(app.prompt_shown());
         assert_eq!(app.focus(), Focus::Typing);
         press(&mut app, KeyCode::BackTab);
@@ -511,7 +494,7 @@ pub(crate) mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("prompt = false"), "{text}");
 
-        let mut again = App::with_display(Display::read(&path), false, path);
+        let mut again = App::with_display(Display::read(&path), false);
         assert!(!again.prompt_shown());
         assert!(!kept.differs(again.display()));
         press(&mut again, KeyCode::BackTab);
@@ -558,15 +541,15 @@ pub(crate) mod tests {
 
     #[test]
     fn the_app_shows_the_display_it_is_given_and_no_color_wins() {
-        let app = App::with_display(changed(), false, "/t/tui.toml".into());
+        let app = App::with_display(changed(), false);
         assert_eq!(app.display(), changed());
         assert!(!app.mouse_captured);
         assert!(!app.settings.colored(), "colors off");
 
         let on = Display::default();
-        let app = App::with_display(on, false, "/t/tui.toml".into());
+        let app = App::with_display(on, false);
         assert!(app.settings.colored());
-        let app = App::with_display(on, true, "/t/tui.toml".into());
+        let app = App::with_display(on, true);
         assert!(!app.settings.colored(), "NO_COLOR wins over colors on");
         assert_eq!(app.display(), on, "and isn't kept as colors off");
     }
@@ -574,7 +557,6 @@ pub(crate) mod tests {
     /// The app on the Settings screen's list, opened as you would.
     pub(crate) fn on_settings() -> App {
         let mut app = with_bots();
-        app.settings.file = Some("/Users/erik/Library/Application Support/forge/tui.toml".into());
         app.update(crate::tui::after_limit::tests::goes_on());
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
@@ -616,9 +598,6 @@ pub(crate) mod tests {
         }
         let mut app = on_settings();
         assert_eq!((app.screen, app.focus()), (Screen::Settings, Focus::Within));
-        press(&mut app, KeyCode::Enter);
-        assert!(app.details.shown());
-        select(&mut app, Setting::Colors);
         press(&mut app, KeyCode::Enter);
         assert!(!app.display().colors);
         select(&mut app, Setting::Mouse);
@@ -670,10 +649,6 @@ pub(crate) mod tests {
             said
         };
         let rows = [
-            (
-                Line::Mac(Setting::Details),
-                "↑/↓ setting   ⏎ switch on   tab ask   esc back",
-            ),
             (
                 Line::Mac(Setting::Colors),
                 "↑/↓ setting   ⏎ switch off   tab ask   esc back",

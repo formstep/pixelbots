@@ -6,9 +6,9 @@
 //! server. A value being typed shows a dot for each character, never the
 //! character. The bots and commands a secret is given to, why a server
 //! last failed, and the address of a server that needs connecting (where
-//! its token or sign-in goes) never fold. A server that needs nothing
-//! can't be selected: why it failed stays in its row, and with details on
-//! its address and how it runs follow there.
+//! its token or sign-in goes) always show (ADR 27). A server that needs
+//! nothing can't be selected: why it failed and its address stand in its
+//! row. How a server runs is on the factory page.
 
 use super::Theme;
 use super::rows::Row;
@@ -74,21 +74,17 @@ pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if app.secrets.servers.is_empty() {
         page.say("No MCP servers yet.", t.muted);
     }
-    let details = app.details.shown();
     for s in &app.secrets.servers {
         if connectable(s) {
             let line = Line::Server(s.id.clone());
             page.line(t, &line, &s.id, &[server_value(t, s)]);
             continue;
         }
-        let mut value = vec![match &s.last_error {
+        let state = match &s.last_error {
             Some(why) => (format!("needs nothing · × failed: {}", clean(why)), t.bad),
             None => ("needs nothing".to_string(), t.muted),
-        }];
-        if details {
-            value.extend([(clean(&s.reach), t.muted), (running(s), t.muted)]);
-        }
-        page.fixed(t, &s.id, &value);
+        };
+        page.fixed(t, &s.id, &[state, (clean(&s.reach), t.muted)]);
     }
     if let Some(Item::Server(s)) = app.secrets.find(line) {
         let rows = server_detail(page, app, t, s);
@@ -135,16 +131,6 @@ fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
     (state, style)
 }
 
-/// How a server runs and how many tools it has.
-fn running(s: &McpServerInfo) -> String {
-    let tools = s.tools.map_or_else(
-        || "tools not listed yet".to_string(),
-        |n| format!("{n} tools"),
-    );
-    let running = if s.running { "running" } else { "not running" };
-    format!("{} · {running} · {tools}", clean(&s.instances))
-}
-
 /// The selected secret: each bot and the commands it's given to, and the
 /// value being typed for it, as dots.
 fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
@@ -169,8 +155,7 @@ fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
 }
 
 /// The selected server, which needs connecting: what `⏎` does, why it
-/// last failed, where it is, and with details on how it runs and its
-/// tools; then the value being typed for it, as dots.
+/// last failed and where it is; then the value being typed for it, as dots.
 fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Row> {
     let how = match &s.connect {
         McpConnect::Nothing => return Vec::new(),
@@ -183,11 +168,8 @@ fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Ro
         rows.extend(page.said(&format!("× it failed: {}", clean(why)), t.bad));
     }
     // ⏎ gives it a credential: where it goes is what you approve, so it
-    // never folds (ADR 27).
+    // always shows (ADR 27).
     rows.extend(page.said(&clean(&s.reach), t.text));
-    if app.details.shown() {
-        rows.extend(page.said(&running(s), t.muted));
-    }
     let typing = app.secrets.entering.as_ref();
     if let Some(entry) = typing.filter(|e| e.server.as_ref().is_some_and(|c| c.id == s.id)) {
         let name = format!("{} {}", clean(&s.id), clean(&entry.name));

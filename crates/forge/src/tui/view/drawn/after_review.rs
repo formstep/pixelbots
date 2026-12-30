@@ -1,7 +1,7 @@
 //! What came last of the review (card #179,
-//! docs/design/terminal-after-review-screens.md): one switch for the
-//! details, a project's name alone in the prompt, what
-//! waits for Claude, and the footer at a reached limit. To print it:
+//! docs/design/terminal-after-review-screens.md): a project's name alone in
+//! the prompt, what waits for Claude, and the footer at a reached limit. To
+//! print it:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1
@@ -14,8 +14,6 @@ use crate::tui::keys::tests::{press, run, type_text, with_bots};
 use crate::tui::messages::tests::none_said;
 use crate::tui::project::tests::{cards_of, forty, forty_cards};
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::settings::Setting;
-use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{noon, on};
@@ -162,20 +160,6 @@ mod after_the_review_as_drawn {
                 let full = footer.ends_with("● Forge is on");
                 assert_eq!(full, width != 60, "{footer}");
             }
-        }
-    }
-
-    #[test]
-    fn one_switch_for_details() {
-        for value in ["off", "on"] {
-            let mut app = on_settings();
-            select(&mut app, Setting::Details);
-            if value == "on" {
-                app.switch_details();
-            }
-            let line = format!("› details {value}");
-            let help = "The factory page always shows them.";
-            says(&format!("details {value}"), &mut app, &[&line, help]);
         }
     }
 

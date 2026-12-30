@@ -3,12 +3,9 @@
 //! changed: the projects, and the routines as they're switched on this
 //! Mac, which Settings can change;
 //! and what it doesn't show (the default model, budgets, each bot's model
-//! and permissions) with the file that holds it. With details on, a
-//! project's folder, a routine's file and the keys inside each file
-//! show; a routine switched off after failing says so either way. What
-//! came of `⏎` on a routine stands last in its row's value, so scrolling
-//! to the row shows it. The secrets and servers are
-//! `view::secrets`'.
+//! and permissions) with the file that holds it. What came of `⏎` on a
+//! routine stands last in its row's value, so scrolling to the row shows
+//! it. The secrets and servers are `view::secrets`'.
 
 use super::{Page, Value};
 use crate::tui::app::App;
@@ -19,9 +16,8 @@ use crate::tui::view::routines::{came_of_it, switch_style};
 use forge::routines::{RESUME, none_start, starts, switch};
 use forge::text::{clean, tilde_home};
 
-/// The projects: what one is, which is the main one, and with details on,
-/// each one's folder on this Mac. A folder that isn't here shows either way:
-/// no bot can work there.
+/// The projects: what one is, which is the main one, and each one's folder
+/// on this Mac. One that isn't here stands out: no bot can work there.
 pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     page.heading(
         t,
@@ -41,23 +37,14 @@ pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
     // The main one, then by name, as the board has them.
     let mut list: Vec<_> = app.projects.list.iter().collect();
     list.sort_by_key(|project| (!project.main, &project.name));
-    let details = app.details.shown();
     for p in list {
         let (folder, style) = match (&p.folder, &p.path) {
-            (Some(folder), None) => {
-                let missing = format!("folder {folder} isn't linked here");
-                (Some(missing), t.accent)
-            }
-            (_, Some(path)) => (details.then(|| tilde_home(path)), t.muted),
-            (None, None) => (details.then(|| "no folder".into()), t.muted),
+            (Some(folder), None) => (format!("folder {folder} isn't linked here"), t.accent),
+            (_, Some(path)) => (tilde_home(path), t.muted),
+            (None, None) => ("no folder".into(), t.muted),
         };
-        let facts: Vec<String> = p
-            .main
-            .then(|| "main".into())
-            .into_iter()
-            .chain(folder)
-            .collect();
-        page.fixed(t, &p.name, &[(facts.join(" · "), style)]);
+        let main = if p.main { "main · " } else { "" };
+        page.fixed(t, &p.name, &[(format!("{main}{folder}"), style)]);
     }
 }
 
@@ -116,10 +103,8 @@ pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     };
     let what = format!("{}, it starts {}.", clean(&a.when), clean(&starts(a)));
     let mut rows = page.said(&capitalized(&what), t.muted);
-    if app.details.shown() {
-        let file = format!("routines/{}.toml", clean(&a.name));
-        rows.extend(page.said(&file, t.muted));
-    }
+    let file = format!("routines/{}.toml", clean(&a.name));
+    rows.extend(page.said(&file, t.muted));
     rows.extend(page.said("The factory page shows what it did.", t.muted));
     page.under(rows);
 }
@@ -134,8 +119,7 @@ fn capitalized(text: &str) -> String {
 
 /// What Settings doesn't show, and the file that holds it: forge.toml for
 /// the default model and budgets, each bot's bot.toml for its model and
-/// permissions; with details on, the keys in it. Settings can't change
-/// them.
+/// permissions. Settings can't change them.
 pub(super) fn files(page: &mut Page, app: &App, t: &Theme) {
     page.heading(
         t,
@@ -145,19 +129,10 @@ pub(super) fn files(page: &mut Page, app: &App, t: &Theme) {
            factory's folder; a change to permissions waits for your yes.",
         ],
     );
-    let details = app.details.shown();
-    let (factory, bot) = if details {
-        (
-            "[defaults] model, [budgets]",
-            "[model] model, [permissions]",
-        )
-    } else {
-        ("default model, budgets", "model, permissions")
-    };
-    let value = |text: String| -> [Value; 1] { [(text, t.text)] };
-    page.fixed(t, "the factory", &value(format!("forge.toml · {factory}")));
+    let mut row = |name: &str, holds: String| page.fixed(t, name, &[(holds, t.text)]);
+    row("the factory", "forge.toml · default model, budgets".into());
     for b in &app.bots {
-        let file = format!("bots/{}/bot.toml · {bot}", clean(&b.id));
-        page.fixed(t, &b.id, &value(file));
+        let file = format!("bots/{}/bot.toml · model, permissions", clean(&b.id));
+        row(&b.id, file);
     }
 }

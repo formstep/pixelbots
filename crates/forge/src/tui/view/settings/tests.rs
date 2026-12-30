@@ -220,22 +220,17 @@ fn every_part_starts_at_the_text_edge_and_every_value_in_one_column() {
         app.secrets.servers.clone(),
     )));
     let mut wrong = Vec::new();
-    for details in [false, true] {
-        if details != app.details.shown() {
-            app.switch_details();
-        }
-        for (width, height) in [(80, 24), (130, 50), (60, 20)] {
-            app.update(Msg::Resized { width, height });
-            for line in app.settings_lines() {
-                app.settings.selected = line.clone();
-                let drawn = screen(&app, width, height);
-                let rows: Vec<&str> = drawn.lines().collect();
-                // But for the prompt under it.
-                let page = crate::tui::view::page(&app);
-                for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
-                    if let Err(why) = laid_out(beside(r)) {
-                        wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
-                    }
+    for (width, height) in [(80, 24), (130, 50), (60, 20)] {
+        app.update(Msg::Resized { width, height });
+        for line in app.settings_lines() {
+            app.settings.selected = line.clone();
+            let drawn = screen(&app, width, height);
+            let rows: Vec<&str> = drawn.lines().collect();
+            // But for the prompt under it.
+            let page = crate::tui::view::page(&app);
+            for r in &rows[usize::from(page.y)..usize::from(page.bottom())] {
+                if let Err(why) = laid_out(beside(r)) {
+                    wrong.push(format!("{width}×{height}, {line:?}: {why}: {r:?}"));
                 }
             }
         }
@@ -277,19 +272,15 @@ fn the_settings_screen_lists_this_macs_display() {
     let text = screen(&app, 80, 24);
     assert_eq!(text.lines().next(), Some("   settings"), "{text}");
     assert!(has_row(&text, "  This Mac"), "{text}");
-    for (mark, name, value) in [
-        ("›", "details", "off"),
-        (" ", "colors", "on"),
-        (" ", "the mouse", "Forge takes it"),
-    ] {
+    for (mark, name, value) in [("›", "colors", "on"), (" ", "the mouse", "Forge takes it")] {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }
-    assert!(!text.contains("tui.toml"), "where it's kept is a detail");
+    assert!(!text.contains("details"), "v and /details switch them");
     press(&mut app, KeyCode::Enter);
     select(&mut app, Setting::Mouse);
     press(&mut app, KeyCode::Enter);
     let text = screen(&app, 80, 24);
-    assert!(has_row(&text, &row(" ", "details", "on")), "{text}");
+    assert!(has_row(&text, &row(" ", "colors", "off")), "{text}");
     assert!(
         has_row(&text, &row("›", "the mouse", "the terminal has it")),
         "{text}"
@@ -298,18 +289,6 @@ fn the_settings_screen_lists_this_macs_display() {
         flat(&text).contains("Given back, a drag selects text. /mouse switches it too."),
         "{text}"
     );
-}
-
-#[test]
-fn with_details_on_it_says_where_the_display_is_kept() {
-    let mut app = on_settings();
-    app.switch_details();
-    let text = screen(&app, 80, 24);
-    assert!(
-        flat(&text).contains("kept in /Users/erik/Library/Application Support/forge/tui.toml"),
-        "{text}"
-    );
-    assert!(has_row(&text, &row("›", "details", "on")), "{text}");
 }
 
 #[test]
@@ -325,13 +304,12 @@ fn no_color_wins_over_colors_on_and_the_screen_says_so() {
             .iter()
             .any(|c| c.fg != Color::Reset || c.bg != Color::Reset)
     };
-    let file = std::path::PathBuf::from("/t/tui.toml");
-    let mut app = App::with_display(Display::default(), false, file.clone());
+    let mut app = App::with_display(Display::default(), false);
     assert!(colored(&app), "colors on");
     app.settings.colors = false;
     assert!(!colored(&app), "colors off: no color at all");
 
-    let mut app = App::with_display(Display::default(), true, file);
+    let mut app = App::with_display(Display::default(), true);
     app.update(Msg::Resized {
         width: 80,
         height: 24,
@@ -366,9 +344,9 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         words.contains("When a message or a card names no project, it goes to the main one."),
         "{text}"
     );
-    assert!(has_row(&text, &row(" ", "shop", "main")), "{text}");
-    assert!(has_row(&text, "  docs"), "{text}");
-    assert!(!text.contains("/code/"), "a folder is a detail: {text}");
+    for (name, folder) in [("shop", "main · /code/shop"), ("docs", "/code/docs")] {
+        assert!(has_row(&text, &row(" ", name, folder)), "{text}");
+    }
 
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     let words = flat(&text);
@@ -386,10 +364,11 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "what went wrong never folds: {text}"
     );
     assert!(
-        words.contains("On a commit to main, it starts reviewer. The factory page"),
+        words.contains(
+            "On a commit to main, it starts reviewer. routines/heal-incident.toml The factory page"
+        ),
         "{text}"
     );
-    assert!(!text.contains(".toml"), "its file is a detail: {text}");
 
     let text = drawn_on(&mut app, &Line::Server("github".into()));
     let words = flat(&text);
@@ -403,8 +382,8 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "{text}"
     );
     assert!(
-        has_row(&text, &row(" ", "files", "needs nothing")),
-        "{text}"
+        words.contains("files needs nothing https://files.example/mcp"),
+        "where it is stands under its state: {text}"
     );
     assert!(words.contains("⏎ asks for its token."), "{text}");
     assert!(
@@ -415,10 +394,9 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         text.contains("https://github.example/mcp"),
         "where its token goes never folds: {text}"
     );
-    assert!(!text.contains("not running"), "how it runs folds: {text}");
     assert!(
-        !text.contains("https://files"),
-        "where a server that needs nothing is, is a detail: {text}"
+        !text.contains("not running"),
+        "the factory page says it: {text}"
     );
     let text = drawn_on(&mut app, &Line::Models);
     let words = flat(&text);
@@ -441,47 +419,11 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
 }
 
 #[test]
-fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
+fn a_page_without_steps_is_the_same_with_the_details_switched() {
     let mut app = on_factory();
+    let shown = sized(&mut app, 80, 24);
     app.switch_details();
-
-    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
-    assert!(text.contains("main · /code/shop"), "{text}");
-    assert!(text.contains("/code/docs"), "{text}");
-    assert!(
-        flat(&text).contains("routines/heal-incident.toml"),
-        "{text}"
-    );
-
-    let text = drawn_on(&mut app, &Line::Server("github".into()));
-    let words = flat(&text);
-    assert!(text.contains("https://github.example/mcp"), "{text}");
-    assert!(
-        text.contains("shared · not running · tools not listed yet"),
-        "{text}"
-    );
-    assert!(words.contains("× it failed: 401 Unauthorized"), "{text}");
-    assert!(
-        words.contains("files needs nothing https://files.example/mcp shared · not running"),
-        "its address and how it runs follow in its column: {text}"
-    );
-    let text = drawn_on(&mut app, &Line::Models);
-    let words = flat(&text);
-    assert!(
-        has_row(
-            &text,
-            &row(
-                " ",
-                "the factory",
-                "forge.toml · [defaults] model, [budgets]"
-            )
-        ),
-        "{text}"
-    );
-    assert!(
-        words.contains("lead bots/lead/bot.toml · [model] model, [permissions]"),
-        "a value wraps in its column: {text}"
-    );
+    assert_eq!(sized(&mut app, 80, 24), shown);
 }
 
 #[test]

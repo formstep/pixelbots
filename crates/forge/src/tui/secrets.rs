@@ -382,7 +382,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Settings' own keys (`v`, `s`, `d`, `space`, `j`, `k`) and the ones that
+    /// Settings' own keys (`s`, `d`, `space`, `j`, `k`) and the ones that
     /// start a command or the shell are a value's characters like any other.
     #[test]
     fn every_character_of_a_value_is_kept_and_acts_on_nothing_else() {
@@ -685,7 +685,7 @@ pub(crate) mod tests {
         )));
         assert_eq!(
             app.settings_line(),
-            Line::Mac(crate::tui::settings::Setting::Colors)
+            Line::Mac(crate::tui::settings::Setting::Mouse)
         );
     }
 
