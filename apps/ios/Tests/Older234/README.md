@@ -5,7 +5,8 @@ chat of the made-up factory with 600 messages, short or of many heights, each ol
 a moment. It links no phone bridge, reads no keys and connects to nothing.
 
 `Watch` looks at each frame where the messages stand and tells the tests how many pages came
-and how far what was in view moved: a point at most, and nothing of it gone.
+and how far what was in view moved: a point at most, and nothing of it gone. A page that comes
+while a finger drags is a failure of its own.
 
 Use an existing Simulator. In this folder `xcodegen generate`, then from the repository's root:
 

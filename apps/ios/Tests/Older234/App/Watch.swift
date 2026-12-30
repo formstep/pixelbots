@@ -7,8 +7,10 @@ import UIKit
 /// drags it again.
 @MainActor @Observable
 final class Watch: NSObject {
-    /// "‹pages> pages, ‹most> points, ‹lost> lost", over all pages that came,
-    /// where lost are those after which nothing was left of what was in view.
+    /// "‹pages> pages, ‹most> points, ‹lost> lost, ‹dragged> dragged", over all
+    /// pages that came, where lost are those after which nothing was left of
+    /// what was in view. Dragged are those that came while a finger dragged:
+    /// none may, and how far what's read moves can't be told of them.
     private(set) var report = "nothing"
     @ObservationIgnored private var count: () -> Int = { 0 }
     @ObservationIgnored private var link: CADisplayLink?
@@ -16,6 +18,7 @@ final class Watch: NSObject {
     @ObservationIgnored private var pages = 0
     @ObservationIgnored private var most: CGFloat = 0
     @ObservationIgnored private var lost = 0
+    @ObservationIgnored private var dragged = 0
     /// What was in view before the last page came, and the frames since.
     @ObservationIgnored private var read: [String: CGFloat] = [:]
     @ObservationIgnored private var since = Int.max
@@ -37,6 +40,10 @@ final class Watch: NSObject {
         defer { before = now }
         if before.count > 0, now.count > before.count {
             (pages, since, read) = (pages + 1, 0, before.places)
+            if list.isDragging {
+                dragged += 1
+                tells()
+            }
         }
         if list.isDragging { since = .max }
         guard since < Self.frames else { return }
@@ -49,7 +56,11 @@ final class Watch: NSObject {
         let moved = read.compactMap { id, y in now.places[id].map { abs($0 - y) } }
         if moved.isEmpty { lost += 1 }
         most = max(most, moved.max() ?? 0)
-        report = "\(pages) pages, \(Int(most.rounded(.up))) points, \(lost) lost"
+        tells()
+    }
+
+    private func tells() {
+        report = "\(pages) pages, \(Int(most.rounded(.up))) points, \(lost) lost, \(dragged) dragged"
     }
 
     private func scrolls(in view: UIView) -> [UIScrollView] {

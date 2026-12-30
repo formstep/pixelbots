@@ -48,10 +48,11 @@ import XCTest
         let seen = app.descendants(matching: .any)["seen"].firstMatch.label
         print("\(name): \(seen)")
         let numbers = seen.split(separator: " ").compactMap { Int($0) }
-        guard numbers.count == 3 else { return XCTFail("\(name): \(seen)") }
+        guard numbers.count == 4 else { return XCTFail("\(name): \(seen)") }
         XCTAssertGreaterThan(numbers[0], 0, "\(name): no page came")
         XCTAssertLessThanOrEqual(numbers[1], 1, "\(name): it moved")
         XCTAssertEqual(numbers[2], 0, "\(name): what was read is gone")
+        XCTAssertEqual(numbers[3], 0, "\(name): a page came under the finger")
         app.terminate()
     }
 }
