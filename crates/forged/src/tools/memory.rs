@@ -290,15 +290,17 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
             }
         }
         Some(Beside::Replaces(id)) if m.kept_for == For::ItsProject => {
-            let old = memories::current(tx.conn(), bot, id)?;
-            if let Some(Whose::Project(project)) = old.map(|old| old.whose)
-                && project != run.project
+            // One for every project is refused by the store, whoever asks.
+            let elsewhere = memories::current(tx.conn(), bot, id)?
+                .filter(|old| old.whose != Whose::EveryProject)
+                .and_then(|old| held_elsewhere(&old, &run));
+            if let Some(held) = elsewhere
                 && let Err(why) = told
             {
                 let said = format!(
-                    "Nothing was saved: memory {id} is from {project}, not from this project. It's \
-                     replaced only in a run the person started with their own message, and {why}. \
-                     Save this one as `new`, or with `same_as`: both stand."
+                    "Nothing was saved: memory {id} is {held}. It's replaced only in a run the \
+                     person started with their own message, and {why}. Save this one as `new`, or \
+                     with `same_as`: both stand."
                 );
                 return Ok((said, false));
             }

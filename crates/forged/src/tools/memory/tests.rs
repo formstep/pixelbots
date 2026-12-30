@@ -318,7 +318,8 @@ async fn an_unmarked_one_that_holds_elsewhere_is_dropped_only_when_you_told_the_
     tried.await.expect("tried");
 }
 
-/// Its project's own, and a marked one of any project (ADR 67, point 19).
+/// Its project's own, one whose project isn't known, and a marked one of any
+/// project (ADR 67, point 19).
 #[tokio::test]
 async fn a_run_nobody_told_drops_its_projects_own_and_any_marked_one() {
     let (_dir, store) = store().await;
@@ -327,7 +328,12 @@ async fn a_run_nobody_told_drops_its_projects_own_and_any_marked_one() {
         call(tx, "marked", &args("Seed the zebra."));
         call(tx, "marked", &args("A page about cards."));
         of_shop(tx, 3);
-        for id in [1, 2, 3] {
+        call(tx, "card", &args("Clippy runs last."));
+        let sql = "UPDATE memories SET project = NULL WHERE id = 4";
+        tx.conn().execute(sql, [])?;
+        let unknown = memories::get(tx.conn(), 4)?.expect("saved");
+        assert_eq!((unknown.whose, unknown.tainted), (Whose::NotKnown, false));
+        for id in [1, 2, 3, 4] {
             let (said, ok) = dropping(tx, "card", id, "it's wrong");
             assert!(ok, "{said}");
         }
@@ -403,6 +409,7 @@ async fn one_for_every_project_gives_way_only_to_what_you_say() {
         };
         let (said, ok) = call(tx, "card", &instead(false));
         assert!(!ok && said.contains("both stand"), "{said}");
+        assert!(said.contains("one for this project alone"), "{said}");
         let (_, ok) = call(tx, "card", &instead(true));
         assert!(!ok);
         let (said, _) = call(tx, "told", &instead(true));
