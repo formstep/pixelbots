@@ -264,7 +264,10 @@ fn loaded(host: &FactoryHost) -> Result<Arc<Loaded>, Failure> {
 }
 
 /// An event of `host`'s log as the wire carries it.
-fn event_record(host: &FactoryHost, e: forge_store::events::Event) -> forge_proto::EventRecord {
+pub(crate) fn event_record(
+    host: &FactoryHost,
+    e: forge_store::events::Event,
+) -> forge_proto::EventRecord {
     forge_proto::EventRecord {
         seq: e.seq,
         factory: host.id.clone(),
