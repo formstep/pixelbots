@@ -1,6 +1,6 @@
 //! How Forge tells a bot what it knows from the store: facts in Forge's own
-//! words, a line each, and after them, in one fence (spec §16.1), what bots
-//! and programs wrote of them, each line named by what it's of.
+//! words, a line each, and after them, in one fence (spec §16.1), what others
+//! than Forge wrote of them, each line named by what it's of.
 
 use super::untrusted;
 use crate::asks;
@@ -60,7 +60,7 @@ impl<'a> Telling<'a> {
         if !self.written.is_empty() {
             let _ = write!(
                 text,
-                "\nWhat bots and programs wrote of these. {}",
+                "\nWhat others than Forge wrote of these. {}",
                 untrusted(&self.written.join("\n"))
             );
         }
@@ -168,7 +168,8 @@ impl<'a> Telling<'a> {
         self.wrote(&format!("ask {id}"), &what, tainted)
     }
 
-    /// A run that was cut off, `of` whichever bot if that needs saying.
+    /// A run that was cut off, `of` whichever bot if that needs saying: as
+    /// [`stands`] has it, with since when.
     pub fn cut_off(&self, run: &Run, of: &str) -> String {
         let since = self.ago(run.updated_at_ms);
         format!(
@@ -217,6 +218,9 @@ pub(super) fn stands(run: &Run) -> &'static str {
             WaitReason::Start => "waits for Claude Code to start",
         },
         (RunStatus::Queued, _) => "waits for its turn",
+        (status, _) if waits_to_be_resumed(status) => {
+            "was cut off, and goes on once the person resumes it"
+        }
         _ => "is running",
     }
 }

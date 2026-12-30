@@ -234,7 +234,7 @@ Besides these permissions, every bot reads its project's files and writes them i
 
 ### 5.2 Instructions, skills and knowledge
 
-A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → memories found for this request → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
+A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → memories found for this request → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Every run but a roll call's, which has it with the rest of its bot's work (§6.2), is told its bot's other runs, so that a bot can say what it's working on: those in the same project that are queued, at work, wait or were cut off and can be resumed, as things stood when this run started, each with its card or the chat it's in and since when. It's five at most, newest first, with a count of the rest, and nothing if there are none. Runs that only answer aren't among them. The cards' titles are fenced as untrusted (§16.1), and one written after reading outside content is left out. A run in another project is left out, since chats and cards stay in their project (ADR 52). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
 
 ### 5.3 Memory
 
@@ -344,7 +344,8 @@ none.
   and `propose_adr` and `propose_glossary_term` where the lead's own rules let it. Every other call is
   refused, whatever its rules say.
 - **It writes one message or none** in the project's chat: its last reply, if you should know. If it fails
-  it says nothing.
+  it says nothing. If another bot leads by the time it ends, its message is left out, and the notes it
+  passed on stay.
 - **It isn't a report:** `[chat] reports` and `reports_per_day` don't count for it. The day's tokens and
   the lead's own budget do. Those tokens, and whether the same bot still leads, are looked at before it's
   queued and again when it gets its slot.

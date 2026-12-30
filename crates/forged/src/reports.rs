@@ -4,10 +4,11 @@
 
 mod opening;
 
+use crate::context::overview::leads;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::runs;
-use crate::unasked::{plain, still_leads, within_tokens};
+use crate::unasked::within_tokens;
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::reports::{self, Batch};
@@ -115,12 +116,13 @@ pub async fn claim(
         return Ok(Claim::NotReport);
     }
     let id = run.id.clone();
-    let loaded = loaded.filter(|l| eligible(l) && still_leads(l, run));
+    let loaded = loaded.filter(|l| eligible(l) && leads(&l.factory, run));
     let loaded = loaded.cloned();
     let today = daemon.cfg.here.day_began(daemon.now_ms());
     host.write(daemon.now_ms(), move |tx| {
         let Some(batch) = reports::for_run(tx.conn(), &id)? else {
-            return Ok(Claim::NotReport);
+            // Never an ordinary roll call: nobody called one.
+            return Ok(Claim::Skipped);
         };
         let Some(loaded) = loaded else {
             reports::skip(tx, batch.id)?;
@@ -138,19 +140,44 @@ pub async fn claim(
     .await
 }
 
-/// Publish permission is checked in the completion transaction, too: an
-/// ask may have ended, work reopened or reports been switched off meanwhile.
-pub fn may_post(
-    tx: &Tx<'_>,
-    run: &Run,
-    loaded: Option<&Loaded>,
-    text: &str,
-) -> Result<bool, StoreError> {
+/// Whether what the report `run` was given is so still, as it ends: an ask
+/// may have ended, work reopened or reports been switched off meanwhile.
+pub fn still_holds(tx: &Tx<'_>, run: &Run, loaded: &Loaded) -> Result<bool, StoreError> {
     let Some(batch) = reports::for_run(tx.conn(), &run.id)? else {
-        return Ok(true); // A user-requested roll call keeps its own rules.
+        return Ok(false);
     };
-    Ok(loaded.is_some_and(|l| eligible(l) && still_leads(l, run))
-        && !batch.items.is_empty()
-        && reports::unchanged(tx.conn(), &batch)?
-        && plain(text))
+    Ok(eligible(loaded) && !batch.items.is_empty() && reports::unchanged(tx.conn(), &batch)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{forged_with_factory, new_run};
+    use forge_store::{channels, snapshots};
+
+    /// The two are queued together, so this shouldn't occur; if it does, the
+    /// run neither starts nor posts.
+    #[tokio::test]
+    async fn a_report_without_its_batch_is_skipped_and_holds_no_more() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let loaded = host.loaded().expect("the factory");
+        let queued = host.write(daemon.now_ms(), |tx| {
+            snapshots::put(tx, "snap", "{}")?;
+            channels::ensure(tx, "all", "factory")?;
+            let report = NewRun {
+                mode: RunMode::RollCall,
+                started_by: StartedBy::Report,
+                ..new_run("report", "lead", "all")
+            };
+            forge_store::runs::insert(tx, report)
+        });
+        let run = queued.await.expect("queued");
+        assert!(run.is_report() && eligible(&loaded) && leads(&loaded.factory, &run));
+
+        let claimed = claim(&daemon, &host, &run, Some(&loaded)).await;
+        assert!(matches!(claimed, Ok(Claim::Skipped)), "{claimed:?}");
+
+        let holds = host.write(daemon.now_ms(), move |tx| still_holds(tx, &run, &loaded));
+        assert!(!holds.await.expect("read"));
+    }
 }
