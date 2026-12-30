@@ -323,7 +323,7 @@ impl App {
     pub(super) fn keep_line_shown<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
         let shown = self.settings.read.is_some() && view::settings_picked_shown(self);
         let done = change(self);
-        if shown && !view::settings_picked_whole(self) {
+        if shown && !view::settings_whole(self, &self.settings_line()) {
             self.settings.read = None;
         }
         done

@@ -110,8 +110,8 @@ impl App {
     }
 
     /// Another page shows, or Settings opens anew: it starts on its selected
-    /// line, with nothing half typed and nothing said of a line, and `/secrets`
-    /// waits for no list any more.
+    /// line, with nothing half typed and nothing said of a line, and neither
+    /// `/secrets` nor `/connect` waits for a list any more.
     pub(in crate::tui) fn left_settings(&mut self) {
         self.settings.read = None;
         self.settings.to_secrets = false;

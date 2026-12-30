@@ -94,6 +94,11 @@ fn a_page_read_on_past_the_picked_line_stays_when_an_answer_comes() {
 fn clicked(status: Status, name: &str) -> App {
     let mut app = on_factory();
     app.settings.models.status = status;
+    click(app, name)
+}
+
+/// `app` with 40 secrets and a click on `name`, as in [`clicked`].
+fn click(mut app: App, name: &str) -> App {
     app.update(secrets_numbered(1..=40));
     sized(&mut app, 80, 24);
     app.settings.selected = Line::Secret(name.into());
@@ -109,7 +114,7 @@ fn clicked(status: Status, name: &str) -> App {
 
 /// Whether the lit line is whole on screen.
 fn whole(app: &App) -> bool {
-    crate::tui::view::settings_picked_whole(app)
+    crate::tui::view::settings_whole(app, &app.settings_line())
 }
 
 fn secrets_numbered(numbers: impl Iterator<Item = u32>) -> Msg {
@@ -126,7 +131,10 @@ type Change = (&'static str, fn(&mut App));
 fn the_clicked_line_stays_on_screen_when_the_models_change() {
     let first = "SECRET_05";
     // On the top row, and what's over it gets shorter.
-    let shrinks: [Change; 3] = [
+    let shrinks: [Change; 4] = [
+        ("there's no factory", |app| {
+            app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+        }),
         ("they load again", |app| {
             app.load_models();
         }),
@@ -156,6 +164,15 @@ fn the_clicked_line_stays_on_screen_when_the_models_change() {
         app.update(Msg::Models(call, Reply::Read(Err(why.clone()))));
         assert!(whole(&app), "{why}");
     }
+    // The first factory brings the models, which push a line near the foot.
+    let mut app = on_factory();
+    app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+    let mut app = click(app, "SECRET_40");
+    app.update(Msg::Connected {
+        daemon: "1".into(),
+        factory: "acme".into(),
+    });
+    assert!(whole(&app), "a factory is there");
 }
 
 #[test]

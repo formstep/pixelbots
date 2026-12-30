@@ -296,10 +296,10 @@ impl App {
 
     fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Connected { daemon, factory } => {
-                self.keep_line_shown(|app| app.settings.models.invalidate());
-                self.connected(daemon, factory)
-            }
+            Msg::Connected { daemon, factory } => self.keep_line_shown(|app| {
+                app.settings.models.invalidate();
+                app.connected(daemon, factory)
+            }),
             Msg::Disconnected => {
                 self.disconnected();
                 Vec::new()

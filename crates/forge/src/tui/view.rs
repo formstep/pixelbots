@@ -311,10 +311,10 @@ pub fn settings_picked_shown(app: &App) -> bool {
     settings::picked_shown(app, page(app))
 }
 
-/// Whether every row of the Settings screen's selected line is on screen
-/// now, why something on it failed included.
-pub fn settings_picked_whole(app: &App) -> bool {
-    settings::picked_whole(app, page(app))
+/// Whether every row of the Settings screen's `line` is on screen now, why
+/// something on it failed included.
+pub fn settings_whole(app: &App, line: &Line) -> bool {
+    settings::whole(app, page(app), line)
 }
 
 /// Keep both model draft viewports within the current Settings body.

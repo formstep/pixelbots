@@ -121,7 +121,8 @@ impl App {
     /// forged serves no factory, as it says on every try until there is
     /// one: what you've written stays.
     pub(super) fn no_factory(&mut self, here: Here) -> Vec<Effect> {
-        self.connection = Connection::NoFactory;
+        // Settings then has no models over its secrets.
+        self.keep_line_shown(|app| app.connection = Connection::NoFactory);
         self.settle_doubts_unlisted();
         self.new_factory
             .get_or_insert_with(|| NewFactory::new(here));

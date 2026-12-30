@@ -17,6 +17,7 @@
 mod not_kept;
 
 use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::keys::KeyMode;
 use crate::tui::places::Place;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
@@ -215,17 +216,22 @@ impl App {
     /// `/secrets`: the Settings screen, on its secrets once they're listed;
     /// what it shows loads.
     pub(crate) fn open_secrets(&mut self) -> Vec<Effect> {
-        let effects = self.go_to_place(&Place::Settings, Focus::Within);
-        self.settings.to_secrets = true;
-        self.land_on_secrets();
-        effects
+        self.go_to_secrets(None)
     }
 
     /// `/connect <server>`: open the secrets, and connect the server once
-    /// it's listed.
+    /// it's listed, if you're still in them then.
     pub(crate) fn connect_server(&mut self, server: &str) -> Vec<Effect> {
-        self.secrets.connecting = Some(server.to_string());
-        self.open_secrets()
+        self.go_to_secrets(Some(server.to_string()))
+    }
+
+    fn go_to_secrets(&mut self, connecting: Option<String>) -> Vec<Effect> {
+        let effects = self.go_to_place(&Place::Settings, Focus::Within);
+        // Going there ended what the page waited for before.
+        self.secrets.connecting = connecting;
+        self.settings.to_secrets = true;
+        self.land_on_secrets();
+        effects
     }
 
     /// What forged said: the list, or a value kept or removed, which the
@@ -240,7 +246,10 @@ impl App {
                 });
                 self.drop_value_without_line();
                 self.land_on_secrets();
-                let Some(id) = self.secrets.connecting.take() else {
+                // With the keys elsewhere you'd type its token there.
+                let in_them = self.key_mode() == KeyMode::Within(Screen::Settings);
+                let asked = self.secrets.connecting.take().filter(|_| in_them);
+                let Some(id) = asked else {
                     return self.relisted();
                 };
                 let found = self.secrets.to_connect().find(|s| s.id == id);
@@ -257,12 +266,7 @@ impl App {
             SecretsMsg::Unlisted(why) => {
                 self.unsay_secrets();
                 self.settings.to_secrets = false;
-                // The page says why; elsewhere nothing would say it of the
-                // server you named.
-                let asked = self.secrets.connecting.take().is_some();
-                if asked && self.screen != Screen::Settings {
-                    self.note(&why);
-                }
+                self.secrets.connecting = None;
                 self.keep_line_shown(|app| app.secrets.unlisted = Some(why));
                 Vec::new()
             }
@@ -272,7 +276,7 @@ impl App {
                 vec![load()]
             }
             SecretsMsg::Failed { line, why } => {
-                self.say_failed(line, why);
+                self.say_failed(&line, &why);
                 Vec::new()
             }
             SecretsMsg::SignIn { server, page } => {
@@ -870,8 +874,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// What `/secrets` waits to say is said there or not at all; of a server
-    /// you named and left, why it can't be connected is said in the chat.
+    /// What `/secrets` waits to say is said there or not at all.
     #[test]
     fn a_page_you_left_before_the_list_came_says_nothing_elsewhere() {
         for gone_to in [Screen::Knowledge, Screen::Factory] {
@@ -880,12 +883,46 @@ pub(crate) mod tests {
             app.show(gone_to, Focus::Within);
             app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
             assert_eq!(app.page_said(), None, "{gone_to:?}");
+        }
+    }
 
-            let mut app = with_bots();
-            app.connect_server("docs");
-            app.show(gone_to, Focus::Within);
-            app.update(Msg::Secrets(SecretsMsg::Unlisted("refused".into())));
-            assert_eq!(app.entries().last().unwrap().text, "refused");
+    /// `/connect` takes a token or signs in only where you see it: once you
+    /// left, by any way, no list starts it, also not once you're back.
+    #[test]
+    fn leaving_before_the_list_came_ends_connect() {
+        type Way = (&'static str, fn(&mut App));
+        let ways: [Way; 3] = [
+            ("another page", |app| {
+                app.show(Screen::Knowledge, Focus::Within);
+            }),
+            ("another page and back", |app| {
+                app.show(Screen::Knowledge, Focus::Within);
+                app.show(Screen::Settings, Focus::Within);
+            }),
+            ("the places over the page", |app| {
+                press(app, KeyCode::Esc);
+                assert!(!app.page_on_screen());
+            }),
+        ];
+        for (how, leave) in ways {
+            for connect in [McpConnect::Token, McpConnect::SignIn] {
+                let mut app = with_bots();
+                app.connect_server("docs");
+                leave(&mut app);
+                let noted = app.entries().len();
+                let listed = || {
+                    let docs = server("docs", connect.clone());
+                    Msg::Secrets(SecretsMsg::Listed(Vec::new(), vec![docs]))
+                };
+                assert_eq!(app.update(listed()), [], "{how}: nothing starts");
+                assert_eq!(app.secrets.entering, None, "{how}");
+                app.show(Screen::Settings, Focus::Within);
+                assert_eq!(app.update(listed()), [], "{how}: nor later");
+                assert_eq!(app.secrets.entering, None, "{how}: nor later");
+                app.update(Msg::Disconnected);
+                assert_eq!(app.entries().len(), noted, "{how}: nothing to say");
+                assert!(!screen(&app, 80, 24).contains("not kept"), "{how}");
+            }
         }
     }
 

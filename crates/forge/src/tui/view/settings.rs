@@ -103,7 +103,7 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     let t = Theme::plain();
     let (width, height) = size(ground(app, area));
     let (page, top) = shown(app, &t, (width, height));
-    let Some(Range { start, .. }) = page.picked else {
+    let Some(Range { start, .. }) = page.picked() else {
         return Walk::Stay;
     };
     let step = height.saturating_sub(2).max(1);
@@ -166,16 +166,16 @@ pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
 pub fn picked_shown(app: &App, area: Rect) -> bool {
     let size = size(ground(app, area));
     let (page, top) = shown(app, &Theme::plain(), size);
-    page.picked
+    page.picked()
         .is_some_and(|rows| (top..top + size.1).contains(&rows.start))
 }
 
-/// Whether every row of the selected line is on screen in the body
-/// `area`; what's said of it under its part doesn't count.
-pub fn picked_whole(app: &App, area: Rect) -> bool {
+/// Whether every row of `line` is on screen in the body `area`; what's
+/// said of the selected one under its part doesn't count.
+pub fn whole(app: &App, area: Rect, line: &Line) -> bool {
     let size = size(ground(app, area));
     let (page, top) = shown(app, &Theme::plain(), size);
-    page.picked
+    page.rows_of(line)
         .is_some_and(|rows| top <= rows.start && rows.end <= top + size.1)
 }
 
@@ -207,7 +207,7 @@ fn scrolled(app: &App, t: &Theme, line: &Line, (width, height): (usize, usize)) 
     let Some(Range { start, end }) = page.to_show() else {
         return (page, 0);
     };
-    let last = page.lines.last().is_some_and(|last| *last == start);
+    let last = page.lines.last().is_some_and(|(last, _)| last == line);
     let end = if last { page.rows.len() } else { end };
     let top = end.saturating_sub(height);
     // A value shows where you type it, however much is said over it.
@@ -227,10 +227,8 @@ pub(super) struct Page {
     cursor: Cursor,
     rows: Vec<Row>,
     width: usize,
-    /// The first row of each line the keys can be on, from the top.
-    lines: Vec<usize>,
-    /// The selected line's own rows.
-    picked: Option<Range<usize>>,
+    /// Each line the keys can be on and its own rows, from the top.
+    lines: Vec<(Line, Range<usize>)>,
     /// The rows of what's said of the selected line, its blank row first.
     help: Option<Range<usize>>,
 }
@@ -243,9 +241,19 @@ impl Page {
             rows: Vec::new(),
             width,
             lines: Vec::new(),
-            picked: None,
             help: None,
         }
+    }
+
+    /// The rows of `line` itself, if it's on the page.
+    fn rows_of(&self, line: &Line) -> Option<Range<usize>> {
+        let (_, rows) = self.lines.iter().find(|(of, _)| of == line)?;
+        Some(rows.clone())
+    }
+
+    /// The selected line's own rows.
+    fn picked(&self) -> Option<Range<usize>> {
+        self.rows_of(&self.on)
     }
 
     /// `row` as it stands on the page whatever line is selected: what's
@@ -261,7 +269,7 @@ impl Page {
     /// The rows the screen scrolls to: from the selected line's first to
     /// the last of what's said of it.
     fn to_show(&self) -> Option<Range<usize>> {
-        let picked = self.picked.clone()?;
+        let picked = self.picked()?;
         let end = self.help.as_ref().map_or(picked.end, |help| help.end);
         Some(picked.start..end)
     }
@@ -296,17 +304,16 @@ impl Page {
     /// is lit across the page and starts the rows to show.
     pub(super) fn line(&mut self, t: &Theme, line: &Line, name: &str, value: &[Value]) {
         let at = self.rows.len();
-        self.lines.push(at);
         let picked = *line == self.on;
         let rows = self.laid(t, name, value, picked).into_iter();
         let rows = rows.map(|row| row.on(Listed::Setting(line.clone())));
         if picked {
             let rows = self.on_them(t, rows.collect());
             self.rows.extend(rows);
-            self.picked = Some(at..self.rows.len());
         } else {
             self.rows.extend(rows);
         }
+        self.lines.push((line.clone(), at..self.rows.len()));
     }
 
     /// `rows` as those of the line selected.
