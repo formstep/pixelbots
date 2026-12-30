@@ -425,6 +425,8 @@ fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::Approval
         D::Decision => W::Decision,
         D::Done => W::Done,
         D::Question => W::Question,
+        D::Plan => W::Plan,
+        D::ProjectChange => W::ProjectChange,
     }
 }
 
