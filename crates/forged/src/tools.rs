@@ -77,6 +77,8 @@ pub enum Tool {
     FactoryOverview,
     ProposeProject,
     ChangeProject,
+    CreateCardInProject,
+    MoveCardToProject,
 }
 
 /// The permission a call needs.
@@ -107,6 +109,8 @@ pub enum Access {
     /// `projects = "ask"` in `bot.toml`, in a run your own message started
     /// (ADR 50).
     Projects,
+    /// That, and `[permissions.board]` for the same on its own board.
+    AnyBoard(BoardAction),
 }
 
 /// What a call of a tool does.
@@ -119,7 +123,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -149,13 +153,16 @@ impl Tool {
         Self::FactoryOverview,
         Self::ProposeProject,
         Self::ChangeProject,
+        Self::CreateCardInProject,
+        Self::MoveCardToProject,
     ];
 
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
         use Access::{
-            Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Projects, Skills, You,
+            AnyBoard, Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Projects,
+            Skills, You,
         };
         use Effect::{Changes, Reads};
         match self {
@@ -194,6 +201,16 @@ impl Tool {
             // Each proposal is itself the ask.
             Self::ProposeProject => ("propose_project", Projects, Changes),
             Self::ChangeProject => ("change_project", Projects, Changes),
+            Self::CreateCardInProject => (
+                "create_card_in_project",
+                AnyBoard(BoardAction::CreateCard),
+                Changes,
+            ),
+            Self::MoveCardToProject => (
+                "move_card_to_project",
+                AnyBoard(BoardAction::MoveCard),
+                Changes,
+            ),
         }
     }
 
@@ -248,6 +265,8 @@ impl Tool {
             Self::FactoryOverview => overview::spec(),
             Self::ProposeProject => projects::propose_spec(),
             Self::ChangeProject => projects::change_spec(),
+            Self::CreateCardInProject => board::elsewhere::new_spec(),
+            Self::MoveCardToProject => board::elsewhere::move_spec(),
             Self::ReadCardComments => card_comments::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
@@ -355,6 +374,8 @@ impl Call {
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(args(name, arguments)?)),
             Tool::MoveCard => Self::Board(BoardCall::Move(args(name, arguments)?)),
             Tool::EditCard => Self::Board(BoardCall::Edit(args(name, arguments)?)),
+            Tool::CreateCardInProject => Self::Board(BoardCall::Elsewhere(args(name, arguments)?)),
+            Tool::MoveCardToProject => Self::Board(BoardCall::ToProject(args(name, arguments)?)),
             Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
             Tool::ProposeSkillChange => {
                 Self::Own(OwnCall::Skill(SkillCall::Propose(args(name, arguments)?)))
@@ -415,6 +436,8 @@ impl Call {
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Board(BoardCall::Move(_)) => Tool::MoveCard,
             Self::Board(BoardCall::Edit(_)) => Tool::EditCard,
+            Self::Board(BoardCall::Elsewhere(_)) => Tool::CreateCardInProject,
+            Self::Board(BoardCall::ToProject(_)) => Tool::MoveCardToProject,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
@@ -796,6 +819,46 @@ mod tests {
                 refused.contains("aren't valid") || refused.contains("no tool"),
                 "{tool} {args}: {refused}"
             );
+        }
+    }
+
+    /// One on another project's board names that project, and says no more
+    /// of the card than one on its own does.
+    #[test]
+    fn a_call_on_another_board_names_its_project_and_nothing_it_may_not() {
+        for (tool, args, said) in [
+            (
+                "create_card_in_project",
+                r#"{"project":" shop ","title":"Export"}"#,
+                "create_card_in_project Export in shop",
+            ),
+            (
+                "move_card_to_project",
+                r#"{"card":3,"project":"shop"}"#,
+                "move_card_to_project #3 to shop",
+            ),
+        ] {
+            let call = Call::parse(tool, args).expect(args);
+            assert_eq!(call.summary(&Redactor::default()), said);
+        }
+        for (tool, args) in [
+            ("create_card_in_project", r#"{"title":"x"}"#),
+            (
+                "create_card_in_project",
+                r#"{"project":"shop","title":"x","column":"ready"}"#,
+            ),
+            (
+                "create_card_in_project",
+                r#"{"project":"shop","title":"x","created_by":"you"}"#,
+            ),
+            ("move_card_to_project", r#"{"card":3}"#),
+            (
+                "move_card_to_project",
+                r#"{"card":3,"project":"shop","column":"ready"}"#,
+            ),
+        ] {
+            let refused = Call::parse(tool, args).expect_err(args);
+            assert!(refused.contains("aren't valid"), "{tool}: {refused}");
         }
     }
 

@@ -94,6 +94,14 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
             "change_project",
             json!({ "project": MAIN, "instructions": "Mine now." }),
         ),
+        (
+            "create_card_in_project",
+            json!({ "project": MAIN, "title": "Fix it", "assignee": "developer" }),
+        ),
+        (
+            "move_card_to_project",
+            json!({ "card": 1, "project": MAIN }),
+        ),
         ("save_memory", json!({ "text": "Ship on friday." })),
         ("leave_note", json!({ "bot": "lead", "text": "Look." })),
         ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),

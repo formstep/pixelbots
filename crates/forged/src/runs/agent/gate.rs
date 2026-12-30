@@ -527,6 +527,7 @@ impl Agent {
         let Ask::Permission(asked) = ask else {
             return None;
         };
+        let tool = &asked.tool;
         let (shown, now) = match (&asked.target, &decided.ready) {
             (AskTarget::File { path, .. }, Ready::File(_)) if *path != decided.target => {
                 (path.clone(), decided.target.clone())
@@ -560,8 +561,7 @@ impl Agent {
                 return (now.as_deref() != Some(asked.starts.as_str())).then(|| {
                     format!(
                         "Nothing was written: the card would start {} now, and the person was \
-                         shown that it starts {}. Call create_ready_card again to ask them about \
-                         it.",
+                         shown that it starts {}. Call {tool} again to ask them about it.",
                         now.as_deref().unwrap_or("nothing"),
                         asked.starts
                     )

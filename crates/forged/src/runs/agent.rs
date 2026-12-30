@@ -664,6 +664,9 @@ impl Agent {
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
                 Access::Projects => projects_are_open,
+                Access::AnyBoard(action) => {
+                    projects_are_open && !rules.never(Action::Board(action))
+                }
             })
             .filter(|t| tools::answering::kept_from(&self.run, Some(*t)).is_none())
             .map(|t| t.spec(columns))

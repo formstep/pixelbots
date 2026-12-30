@@ -1,0 +1,15 @@
+{
+  "seq": 4241,
+  "factory": "acme",
+  "ts_ms": 1798376980000,
+  "kind": "card.changed",
+  "subject": "card:84",
+  "data": {
+    "number": 84,
+    "changed": ["project"],
+    "from_project": "shop",
+    "to_project": "csv-export",
+    "by": "bot:lead",
+    "run": "0193e0c2-1150-7a10-9c3e-5b1f0a6d2e50"
+  }
+}

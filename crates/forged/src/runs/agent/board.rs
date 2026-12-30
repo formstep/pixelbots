@@ -1,9 +1,10 @@
 //! A run's board calls (spec §8.1, §10.1): decided by the bot's rule for
 //! the action, checked against the run's board before any ask, and written
-//! as the bot on that board: its project's. Work on a
-//! card is started only for your own request, by the bot's `ready_card`
-//! rule, and asks what it starts (ADR 15): a card made in Ready, one moved
-//! there, or one moved to Done (ADR 46). A proposal of
+//! as the bot on that board: its project's, or any other for a bot with the
+//! `projects` rule in your own request (ADR 50). Work on a card is started
+//! only for your own request, by the bot's `ready_card` rule, and asks what
+//! it starts (ADR 15): a card made in Ready, one moved there, or one moved to
+//! Done (ADR 46). A proposal of
 //! knowledge, a brief (ADR 19), a glossary term or a decision record (ADR
 //! 24), is decided by its rule too.
 
@@ -11,6 +12,7 @@ use super::{Agent, Decided, Ready};
 use crate::board::Starter;
 use crate::redaction;
 use crate::tools::board::changes::Against;
+use crate::tools::board::elsewhere::{NO_RULE, NOT_ASKED, Reach};
 use crate::tools::board::{self as tool, BoardCall, BoardWrite, CardArgs, Would};
 use crate::tools::command::Check;
 use crate::tools::knowledge;
@@ -21,7 +23,7 @@ use forge_core::board::BoardAction;
 use forge_core::board::request::{NotYours, Start};
 use forge_core::chat::Asked;
 use forge_core::ids::InvalidSlug;
-use forge_core::permissions::{Action, Capability, RuleSet, RuleSource, Verdict};
+use forge_core::permissions::{Action, Capability, ProjectsRule, RuleSet, RuleSource, Verdict};
 use forge_core::redact::Redactor;
 use forge_store::{Connection, StoreError};
 
@@ -50,7 +52,20 @@ impl Agent {
             let check = Check::Deny(refused(call, &Would::Write, call.action(), own.source));
             return Ok(Ok(decided(check, call.action(), own.source, Would::Write)));
         }
-        let would = match self.would(call).await? {
+        let reach = if self.projects_are_open(rules).await? {
+            Reach::EveryBoard
+        } else {
+            Reach::OwnBoard
+        };
+        if call.leaves_its_board() && reach == Reach::OwnBoard {
+            let why = match rules.projects {
+                ProjectsRule::Never => NO_RULE,
+                ProjectsRule::Ask => NOT_ASKED,
+            };
+            let check = Check::Deny(why.into());
+            return Ok(Ok(decided(check, call.action(), None, Would::Write)));
+        }
+        let would = match self.would(call, reach).await? {
             Ok(would) => would,
             Err(why) => return Ok(Err(why)),
         };
@@ -86,7 +101,11 @@ impl Agent {
     }
 
     /// What a board call would do now, or why it can't, for the model.
-    async fn would(&self, call: &BoardCall) -> Result<Result<Would, String>, StoreError> {
+    async fn would(
+        &self,
+        call: &BoardCall,
+        reach: Reach,
+    ) -> Result<Result<Would, String>, StoreError> {
         let by = match Slug::new(&self.run.bot) {
             Ok(by) => by,
             Err(e) => return Ok(Err(no_bot(&e))),
@@ -107,6 +126,7 @@ impl Agent {
                 board: &board,
                 secrets: &secrets,
                 starter: starter.as_ref(),
+                reach,
             };
             tool::would(c, &call, &to)
         };
@@ -148,7 +168,8 @@ impl Agent {
     pub(super) async fn card_starter(&self, write: Option<&Write>) -> Option<Starter> {
         match write {
             Some(Write::Board(w))
-                if w.call.needs_starter() || matches!(w.call, BoardCall::CreateCard(_)) =>
+                if w.call.needs_starter()
+                    || matches!(w.call, BoardCall::CreateCard(_) | BoardCall::Elsewhere(_)) =>
             {
                 self.starter().await.ok()
             }
@@ -176,12 +197,11 @@ impl Agent {
     ) -> Outcome {
         match Slug::new(&self.run.bot) {
             Ok(by) => {
-                let asks = match &call {
-                    BoardCall::Comment(a) => self.asks(&a.text),
-                    BoardCall::CreateCard(_)
-                    | BoardCall::ReadyCard(_)
-                    | BoardCall::Move(_)
-                    | BoardCall::Edit(_) => Asked::default(),
+                let asks = match (&call, &would) {
+                    // Your words, carried to the card: they start nobody.
+                    (_, Would::Carry) => Asked::default(),
+                    (BoardCall::Comment(a), _) => self.asks(&a.text),
+                    _ => Asked::default(),
                 };
                 Outcome::writing(Write::Board(Box::new(BoardWrite {
                     call,
@@ -215,6 +235,9 @@ pub(super) fn ask_target(
     secrets: &Redactor,
 ) -> Result<AskTarget, StoreError> {
     let shown = |text: &str| secrets.redact(text.trim()).into_owned();
+    if let BoardCall::Elsewhere(a) = call {
+        return ask_target(&a.there(), a.project.trim(), would, secrets);
+    }
     let card = |a: &CardArgs, ready| AskTarget::Card {
         project: project.to_string(),
         title: shown(&a.title),
@@ -239,7 +262,14 @@ pub(super) fn ask_target(
             text: shown(&a.text),
         },
         // One that says nothing of what it would do isn't asked about.
-        (BoardCall::ReadyCard(_) | BoardCall::Move(_) | BoardCall::Edit(_), _) => {
+        (
+            BoardCall::ReadyCard(_)
+            | BoardCall::Move(_)
+            | BoardCall::Edit(_)
+            | BoardCall::Elsewhere(_)
+            | BoardCall::ToProject(_),
+            _,
+        ) => {
             return Err(StoreError::Corrupt(format!(
                 "what `{}` would do isn't known, so it can't be asked about",
                 call.target()
@@ -275,8 +305,13 @@ fn refused(
                 would.target(call)
             )
         }
-        BoardCall::Move(_) | BoardCall::Edit(_) => format!("{why} Nothing was written."),
-        BoardCall::CreateCard(_) | BoardCall::ReadyCard(_) | BoardCall::Comment(_) => why,
+        BoardCall::Move(_) | BoardCall::Edit(_) | BoardCall::ToProject(_) => {
+            format!("{why} Nothing was written.")
+        }
+        BoardCall::CreateCard(_)
+        | BoardCall::ReadyCard(_)
+        | BoardCall::Comment(_)
+        | BoardCall::Elsewhere(_) => why,
     }
 }
 

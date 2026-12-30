@@ -634,6 +634,7 @@ mod tests {
                 },
                 from: forge_core::board::Column::Backlog.into(),
                 to: forge_core::board::Column::Ready.into(),
+                into: None,
                 starts: vec![forge_core::approval::StartAsk {
                     card: 5,
                     title: text(),

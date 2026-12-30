@@ -115,13 +115,16 @@ pub fn asking(bot: &str, ask: &PermissionAsk, secrets: &Redactor) -> String {
 /// starts a run of developer`.
 fn moving(asked: &MoveAsk, secrets: &Redactor) -> String {
     let card = &asked.card;
+    let (number, title) = (card.number, quoted(&card.title, secrets));
+    let own = board_name(&card.project);
+    if let Some(into) = &asked.into {
+        let into = board_name(into.as_str());
+        return format!("move card #{number} {title} from {own} to {into}");
+    }
     let mut said = format!(
-        "move card #{} {} from {} to {} on {}",
-        card.number,
-        quoted(&card.title, secrets),
+        "move card #{number} {title} from {} to {} on {own}",
         secrets.redact(&asked.from.name),
         secrets.redact(&asked.to.name),
-        board_name(&card.project)
     );
     if !asked.says_what_starts() {
         return said;
@@ -361,6 +364,7 @@ mod tests {
             },
             from: Column::InProgress.into(),
             to: to.into(),
+            into: None,
             starts,
             sets_off: Vec::new(),
         };
@@ -399,6 +403,12 @@ mod tests {
                  by the routine `draft`"
             )
         );
+        let away = MoveAsk {
+            into: forge_core::Slug::new("shop").ok(),
+            ..moved(Column::InProgress, Vec::new())
+        };
+        let away = says(AskTarget::Move(Box::new(away)));
+        assert!(away.ends_with("from project `app`'s board to project `shop`'s board"));
         let edited = AskTarget::Edit(Box::new(EditAsk {
             number: 4,
             version: 9,
