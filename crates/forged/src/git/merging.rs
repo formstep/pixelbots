@@ -407,7 +407,7 @@ pub struct Move<'a> {
 }
 
 /// Why a branch didn't move. Nothing has changed then, but for
-/// [`NotIn::Stays`].
+/// [`NotIn::Stays`], and [`NotIn::Unread`] can't tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotIn {
     /// It isn't where it was merged at any more.
@@ -421,6 +421,20 @@ pub enum NotIn {
     /// Git wouldn't change the files of the checkout `on_it`, and why, nor
     /// move the branch back: it has the merge.
     Stays { on_it: PathBuf, why: String },
+    /// Git wouldn't move it, or move it back, nor say where it is now, and
+    /// why.
+    Unread(String),
+}
+
+impl NotIn {
+    /// Of a branch that was `found` where it has nothing of the work.
+    fn elsewhere(found: Result<Option<copying::Branch>, String>) -> Self {
+        match found {
+            Ok(Some(_)) => Self::Moved,
+            Ok(None) => Self::Gone,
+            Err(why) => Self::Unread(why),
+        }
+    }
 }
 
 /// Move the branch as `step` says, if it's still at `step.from`, and with it
@@ -470,8 +484,7 @@ pub async fn bring_in(
         let now = copying::branch(dir, env, step.branch).await;
         return Err(match now {
             Ok(Some(now)) if now.tip == step.from => refused(why),
-            Ok(None) => NotIn::Gone,
-            _ => NotIn::Moved,
+            now => NotIn::elsewhere(now),
         });
     }
     if let Some(files) = on_it
@@ -484,16 +497,16 @@ pub async fn bring_in(
             return Err(NotIn::Refused(why));
         };
         // Git also refuses because you moved or deleted it in that moment.
-        if copying::has(dir, env, step.branch, step.to).await {
-            return Err(NotIn::Stays {
-                on_it: files.to_path_buf(),
-                why: format!("{why}\n{e}"),
-            });
-        }
-        return Err(match copying::branch(dir, env, step.branch).await {
-            Ok(None) => NotIn::Gone,
-            _ => NotIn::Moved,
-        });
+        return Err(
+            match copying::contains(dir, env, step.branch, step.to).await {
+                Ok(true) => NotIn::Stays {
+                    on_it: files.to_path_buf(),
+                    why: format!("{why}\n{e}"),
+                },
+                Ok(false) => NotIn::elsewhere(copying::branch(dir, env, step.branch).await),
+                Err(why) => NotIn::Unread(why),
+            },
+        );
     }
     Ok(())
 }

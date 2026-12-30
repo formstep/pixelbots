@@ -217,6 +217,27 @@ async fn a_branch_that_cant_be_moved_back_has_the_work_only_if_its_there() {
     }
 }
 
+/// Git fails at the move, or as your files come along, and at all after it:
+/// nothing says where the branch is, so it's neither in nor elsewhere.
+#[tokio::test]
+async fn a_branch_that_cant_be_read_any_more_is_neither_in_nor_moved() {
+    for before in [" update-ref ", " read-tree -m "] {
+        let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+        let (main, merge) = repo.merge().await;
+        let git = forge_testkit::git::Racing::new(before, "echo '[' >> .git/config");
+        let step = Move {
+            branch: "main",
+            from: &main,
+            to: &merge,
+        };
+        let env = git.env(repo.env().await);
+        let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
+        assert!(git.happened(), "{before}: Git didn't fail");
+        assert!(matches!(came, Err(NotIn::Unread(_))), "{before}: {came:?}");
+        assert_eq!(repo.read("a.txt"), "one\n", "{before}");
+    }
+}
+
 /// Changed, staged, new, and one Git ignores: each is yours, and each has to
 /// be where the card's work goes.
 #[tokio::test]

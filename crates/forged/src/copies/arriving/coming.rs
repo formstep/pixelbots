@@ -256,7 +256,7 @@ impl Coming<'_> {
             && let Err(e) = self.bring_in(Some(&on_it), from, &merge).await
         {
             let why = match e {
-                NotIn::Refused(why) | NotIn::Stays { why, .. } => why,
+                NotIn::Refused(why) | NotIn::Stays { why, .. } | NotIn::Unread(why) => why,
                 NotIn::InTheWay(files) => files.join(", "),
                 NotIn::Moved | NotIn::Gone => "the branch moved on".into(),
             };
@@ -488,6 +488,13 @@ fn came_of(brought: Result<(), NotIn>) -> Result<Brought, Halt> {
         Err(NotIn::Gone) => Err(Halt::Because(Cause::Gone)),
         Err(NotIn::InTheWay(files)) => Err(Halt::Because(Cause::InTheWay { files })),
         Err(NotIn::Refused(why)) => Err(refused("move the branch and your files")(why)),
+        Err(NotIn::Unread(why)) => Err(Halt::Because(Cause::Other(Trouble {
+            said: "Forge couldn't read where the branch is now".into(),
+            printed: Some(why),
+            // It may have, so nobody says that nothing of yours changed.
+            moved: true,
+            ..Trouble::default()
+        }))),
     }
 }
 
@@ -547,6 +554,23 @@ mod tests {
             refused,
             Err(Halt::Because(Cause::Other(Trouble { moved: false, .. })))
         ));
+    }
+
+    /// It's not in, not merged anew, and nobody says that nothing changed.
+    #[test]
+    fn a_branch_that_cant_be_read_doesnt_count_as_in() {
+        let Err(Halt::Because(Cause::Other(trouble))) =
+            came_of(Err(NotIn::Unread("fatal: no".into())))
+        else {
+            panic!("it didn't come in");
+        };
+        let expected = Trouble {
+            said: "Forge couldn't read where the branch is now".into(),
+            mends: None,
+            printed: Some("fatal: no".into()),
+            moved: true,
+        };
+        assert_eq!(trouble, expected);
     }
 
     #[test]

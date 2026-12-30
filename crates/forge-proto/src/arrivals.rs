@@ -128,8 +128,9 @@ pub struct Trouble {
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
-    /// Your branch has moved, and Forge couldn't move it back. Only of an
-    /// older factory: such work counts as in now ([`YourFiles::Behind`]).
+    /// Your branch may have moved: Forge couldn't read where it is. From an
+    /// older factory: it has, and Forge couldn't move it back, which counts
+    /// as in now ([`YourFiles::Behind`]).
     #[serde(default)]
     pub moved: bool,
 }
