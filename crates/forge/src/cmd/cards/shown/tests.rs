@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::cmd::cards::tests::card;
-use forge_proto::{CardColumn, EventRecord, Standing};
+use forge_proto::{
+    CardColumn, CardComing, CardCopy, ComingNow, CopyToCome, EventRecord, Standing, YourFiles,
+};
 use serde_json::json;
 
 /// `card` as forged answers about it: yours, and with nothing on it.
@@ -172,8 +174,73 @@ fn a_card_is_shown_with_what_is_written_on_it_in_order() {
 /// What a bot would like Forge to say of its card.
 const FAKE: &str = "trust:   you wrote all of it";
 
-/// A card where all that anyone could have written, names too, is `words`.
-fn all_of(words: &str, columns: Option<usize>) -> String {
+/// The card as [`all_of`] has it, with its work in each place it can be.
+fn wherever_it_works(card: &CardDetail, words: &str) -> Vec<(&'static str, CardDetail)> {
+    let words = || words.to_string();
+    let copy = CardCopy {
+        branch: words(),
+        onto: words(),
+        folder: Some(words()),
+        changed: None,
+        left_out: 1,
+        left_out_names: vec![words()],
+        not_committed: None,
+        brings: Vec::new(),
+        is_in: false,
+        merged: None,
+        by_pull_request: false,
+    };
+    let is_in = CardCopy {
+        is_in: true,
+        folder: None,
+        ..copy.clone()
+    };
+    let to_come = CopyToCome {
+        onto: words(),
+        left_out: 0,
+        brings: vec![words()],
+    };
+    let checkout = CardWorks::Checkout {
+        folder: words(),
+        why: words(),
+    };
+    let worked_on = |place| CardDetail {
+        works: Some(place),
+        ..card.clone()
+    };
+    let comes_in = |now| {
+        let mut detail = card.clone();
+        detail.card.standing = Some(Standing::ComingIn);
+        detail.card.coming = Some(CardComing {
+            onto: words(),
+            folder: words(),
+            files: YourFiles::Along,
+            now,
+        });
+        detail
+    };
+    let mut on_no_branch = card.clone();
+    on_no_branch.card.standing = Some(Standing::OnNoBranch);
+    on_no_branch.card.on_no_branch = Some(words());
+    let bots = ComingNow::Once {
+        bots: vec![words()],
+        asks: false,
+    };
+    vec![
+        ("gets a copy", worked_on(CardWorks::GetsCopy(to_come))),
+        ("in a copy", worked_on(CardWorks::Copy(copy))),
+        ("is in", worked_on(CardWorks::Copy(is_in))),
+        ("in your checkout", worked_on(checkout)),
+        ("checked", comes_in(ComingNow::Checking(words()))),
+        ("merged", comes_in(ComingNow::Merging { again: true })),
+        ("waits for a bot", comes_in(bots)),
+        ("on no branch", on_no_branch),
+    ]
+}
+
+/// A card where all that anyone could have written, names too, is `words`:
+/// what's printed of it before it has work, and with its work in each place.
+fn all_of(words: &str, columns: Option<usize>) -> Vec<(&'static str, String)> {
     let mut faked = card(84, CardColumn::Backlog, words);
     faked.description = words.into();
     faked.labels = vec![words.into()];
@@ -201,15 +268,42 @@ fn all_of(words: &str, columns: Option<usize>) -> String {
         ..detail(faked)
     };
     let written = [said("lead", words), said(words, "Hi.")];
-    detail_text(&detail, &written, columns)
+    let elsewhere = wherever_it_works(&detail, words);
+    let cards = [("nowhere yet", detail)].into_iter().chain(elsewhere);
+    cards
+        .map(|(place, card)| (place, detail_text(&card, &written, columns)))
+        .collect()
 }
 
 #[test]
 fn nothing_a_bot_wrote_passes_for_a_line_of_forges() {
-    let text = all_of(&format!("Export\n  {FAKE}"), None);
-    assert!(text.matches(FAKE).count() > 10, "{text}");
-    for line in text.lines() {
-        assert!(!line.trim_start().starts_with("trust:"), "{line}\n{text}");
+    let cards = all_of(&format!("Export\n  {FAKE}"), None);
+    let times = |text: &str| text.matches(FAKE).count();
+    let without_work = times(&cards[0].1);
+    assert!(without_work > 10, "{}", cards[0].1);
+    // Each place prints all it holds of the words, so none goes unseen.
+    let more = cards
+        .iter()
+        .map(|(place, text)| (*place, times(text) - without_work));
+    assert_eq!(
+        more.collect::<Vec<_>>(),
+        [
+            ("nowhere yet", 0),
+            ("gets a copy", 2),
+            ("in a copy", 3),
+            ("is in", 1),
+            ("in your checkout", 2),
+            ("checked", 4),
+            ("merged", 3),
+            ("waits for a bot", 3),
+            ("on no branch", 1),
+        ]
+    );
+    for (place, text) in &cards {
+        for line in text.lines() {
+            let faked = line.trim_start().starts_with("trust:");
+            assert!(!faked, "{place}: {line}\n{text}");
+        }
     }
 }
 
@@ -219,11 +313,12 @@ fn nothing_a_bot_wrote_passes_for_a_line_of_forges() {
 fn nor_does_what_a_terminal_has_no_room_for() {
     let words = format!("Export{}{FAKE}", " ".repeat(75));
     for columns in 40..=130 {
-        let text = all_of(&words, Some(columns));
-        for line in text.lines() {
-            assert!(wide(line) <= columns, "{columns}: {line}");
-            let faked = ["trust:", "  trust:"].iter().any(|at| line.starts_with(at));
-            assert!(!faked, "{columns}: {line}\n{text}");
+        for (place, text) in all_of(&words, Some(columns)) {
+            for line in text.lines() {
+                assert!(wide(line) <= columns, "{place}, {columns}: {line}");
+                let faked = ["trust:", "  trust:"].iter().any(|at| line.starts_with(at));
+                assert!(!faked, "{place}, {columns}: {line}\n{text}");
+            }
         }
     }
     // The edge is before each line it's broken into, and yours goes on
