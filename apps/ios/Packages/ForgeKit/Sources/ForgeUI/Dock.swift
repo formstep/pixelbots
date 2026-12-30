@@ -274,19 +274,11 @@ struct Prompt: View {
                         .animation(nil, value: hint)
                         .accessibilityHidden(true)
                 }
-                TextField("", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .type(.body)
-                    .foregroundStyle(Paint.text)
-                    // It takes a new limit at once, so on the way down it
-                    // keeps the old one, and `AtMost` does the moving.
-                    .lineLimit(1...(isAtRest ? lines : grownLines))
-                    .focused(isWriting)
-                    // Empty, it's one line. The system's field has been seen
-                    // to give the height of one drawn before it, at another
-                    // text size.
-                    .frame(height: isEmpty ? measures.line : nil, alignment: .top)
-                    .accessibilityLabel(Text(verbatim: hint.spoken))
+                // On the way down the field keeps its old limit, and
+                // `AtMost` does the moving.
+                DraftField(
+                    text: $text, hint: hint, lines: isAtRest ? lines : grownLines,
+                    isWriting: isWriting)
                     .modifier(AtMost(height: CGFloat(lines) * (measures.line + 1)))
                     .animation(Motion.keyboard, value: lines)
                     .overlay {
