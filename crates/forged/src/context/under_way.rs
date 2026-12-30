@@ -14,6 +14,7 @@ use forge_core::conversation::ChatMessage;
 use forge_core::redact::Redactor;
 use forge_core::run::RunMode;
 use forge_store::cards::{self, Card};
+use forge_store::projects::Scope;
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
 
@@ -62,8 +63,8 @@ struct Others {
 impl Others {
     /// Those of the bot of `reader` in its project.
     fn of(conn: &Connection, reader: &Run) -> Result<Self, StoreError> {
-        let mut going = runs::going_of(conn, &reader.bot)?;
-        going.retain(|run| run.id != reader.id && run.project == reader.project);
+        let mut going = runs::going_of(conn, &reader.bot, Scope::Project(&reader.project))?;
+        going.retain(|run| run.id != reader.id);
         let all = going.len();
         going.truncate(MAX_RUNS);
         let with_card = |run: Run| {

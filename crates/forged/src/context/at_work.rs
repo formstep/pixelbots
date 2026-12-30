@@ -98,14 +98,10 @@ impl Known {
     /// That of `bot` in `scope`.
     fn of(conn: &Connection, bot: &Slug, scope: Scope<'_>) -> Result<Self, StoreError> {
         let mut open = Vec::new();
-        for card in cards::open_of(conn, bot)? {
-            if scope.has(&card.project) {
-                let authors = cards::authors(conn, card.number)?;
-                open.push((card, authors));
-            }
+        for card in cards::open_of(conn, bot, scope)? {
+            let authors = cards::authors(conn, card.number)?;
+            open.push((card, authors));
         }
-        let mut going = runs::going_of(conn, bot.as_str())?;
-        going.retain(|run| scope.has(&run.project));
         let mut asks = Vec::new();
         for ask in approvals::pending_of(conn, bot.as_str())? {
             if scope == Scope::Every || asker(conn, &ask)?.is_some_and(|r| scope.has(&r.project)) {
@@ -114,7 +110,7 @@ impl Known {
         }
         Ok(Self {
             cards: open,
-            going,
+            going: runs::going_of(conn, bot.as_str(), scope)?,
             ended: runs::last_ended_of(conn, bot.as_str(), scope, LAST_ENDED)?,
             asks: with_taint(conn, asks)?,
         })

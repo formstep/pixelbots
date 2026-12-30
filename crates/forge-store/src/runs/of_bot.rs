@@ -8,15 +8,18 @@ use crate::projects::Scope;
 use forge_core::run::{RunMode, RunStatus};
 use rusqlite::{Connection, params};
 
-/// The runs of `bot` that haven't ended, but for those that only answer.
-pub fn going_of(conn: &Connection, bot: &str) -> Result<Vec<Run>> {
+/// The runs of `bot` in `scope` that haven't ended, but for those that only
+/// answer.
+pub fn going_of(conn: &Connection, bot: &str, scope: Scope<'_>) -> Result<Vec<Run>> {
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM runs
          WHERE bot = ?1 AND mode NOT IN (SELECT value FROM json_each(?2))
              AND status NOT IN (SELECT value FROM json_each(?3))
+             AND (?4 IS NULL OR project = ?4)
          ORDER BY number DESC"
     ))?;
-    let rows = st.query_map(params![bot, only_answering(), ended()], from_row)?;
+    let of = params![bot, only_answering(), ended(), scope.project()];
+    let rows = st.query_map(of, from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -100,7 +103,10 @@ mod tests {
                 .unwrap();
         }
         let (going, last) = store
-            .read(|c| Ok((going_of(c, "qa")?, last_ended_of(c, "qa", Scope::Every, 2)?)))
+            .read(|c| {
+                let going = going_of(c, "qa", Scope::Every)?;
+                Ok((going, last_ended_of(c, "qa", Scope::Every, 2)?))
+            })
             .await
             .unwrap();
         assert_eq!(ids(going), ["queued", "going"]);
@@ -109,6 +115,36 @@ mod tests {
 
     fn ids(runs: Vec<Run>) -> Vec<String> {
         runs.into_iter().map(|run| run.id).collect()
+    }
+
+    #[tokio::test]
+    async fn those_going_on_in_a_project_are_its_own() {
+        let (_dir, store) = store().await;
+        store
+            .write(1, |tx| {
+                for (id, project) in [("here", "shop"), ("elsewhere", "web")] {
+                    let new = new_run(id);
+                    insert(
+                        tx,
+                        NewRun {
+                            bot: "qa",
+                            project,
+                            ..new
+                        },
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        for (scope, going) in [
+            (Scope::Project("shop"), &["here"][..]),
+            (Scope::Project("nowhere"), &[]),
+            (Scope::Every, &["elsewhere", "here"]),
+        ] {
+            let read = store.read(move |c| going_of(c, "qa", scope)).await;
+            assert_eq!(ids(read.unwrap()), going, "{scope:?}");
+        }
     }
 
     /// The limit counts the project's own: newer runs elsewhere take no

@@ -58,14 +58,17 @@ pub fn open(conn: &Connection) -> Result<Vec<Card>> {
     Ok(open.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The cards on any board that `bot` is responsible for and that aren't
-/// done, newest (the highest number) first.
-pub fn open_of(conn: &Connection, bot: &Slug) -> Result<Vec<Card>> {
+/// The cards in `scope` that `bot` is responsible for and that aren't done,
+/// newest (the highest number) first.
+pub fn open_of(conn: &Connection, bot: &Slug, scope: Scope<'_>) -> Result<Vec<Card>> {
     let mut st = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM cards WHERE assignee = ?1 AND column_key <> ?2 ORDER BY number DESC"
+        "SELECT {COLUMNS} FROM cards
+         WHERE assignee = ?1 AND column_key <> ?2 AND (?3 IS NULL OR project = ?3)
+         ORDER BY number DESC"
     ))?;
     let assignee = Who::Bot(bot.clone()).to_text();
-    let open = st.query_map(params![assignee, Column::Done.as_str()], from_row)?;
+    let of = params![assignee, Column::Done.as_str(), scope.project()];
+    let open = st.query_map(of, from_row)?;
     Ok(open.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -305,7 +308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_bots_open_cards_are_its_own_on_every_board_newest_first() {
+    async fn a_bots_open_cards_are_its_own_on_one_board_or_every_one_newest_first() {
         let (_dir, store) = store().await;
         let (open, _) = store
             .write(1, |tx| {
@@ -326,14 +329,23 @@ mod tests {
                     };
                     make(tx, &new)?;
                 }
-                let own = open_of(tx.conn(), &Slug::new("qa").unwrap())?;
-                Ok((own, super::open(tx.conn())?))
+                let qa = Slug::new("qa").unwrap();
+                let own = |scope| open_of(tx.conn(), &qa, scope);
+                Ok([
+                    own(Scope::Every)?,
+                    own(Scope::Project("shop"))?,
+                    own(Scope::Project("nowhere"))?,
+                    super::open(tx.conn())?,
+                ])
             })
             .await
             .unwrap();
-        let numbers = |cards: &[Card]| cards.iter().map(|c| c.number).collect::<Vec<_>>();
-        assert_eq!(numbers(&open.0), [2, 1]);
-        assert_eq!(numbers(&open.1), [6, 5, 4, 2, 1], "everyone's");
+        let numbers = |cards: &Vec<Card>| cards.iter().map(|c| c.number).collect::<Vec<_>>();
+        let [every, shop, nowhere, everyones] = open.each_ref().map(numbers);
+        assert_eq!(every, [2, 1]);
+        assert_eq!(shop, [2]);
+        assert!(nowhere.is_empty(), "{nowhere:?}");
+        assert_eq!(everyones, [6, 5, 4, 2, 1]);
     }
 
     #[tokio::test]
