@@ -203,7 +203,7 @@ mod tests {
     }
 
     /// A bot may have written it, and the Mac's editor draws a web page by
-    /// its name or by how it begins.
+    /// its name or by what's in it.
     #[tokio::test]
     async fn any_other_document_opens_as_a_copy_of_its_page() {
         let dir = tempfile::tempdir().expect("a folder");
