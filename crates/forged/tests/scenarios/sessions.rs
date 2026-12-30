@@ -197,8 +197,8 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
     .collect()
 }
 
-/// Letting a phone in, which then reaches bots as you do. `phone.remove`
-/// isn't there yet, and is refused all the same.
+/// Letting a phone in, which then reaches bots as you do; which ones are,
+/// and taking one away from you.
 fn pairing() -> Vec<(&'static str, Value)> {
     let pairing = "0".repeat(32);
     vec![
@@ -212,7 +212,8 @@ fn pairing() -> Vec<(&'static str, Value)> {
             json!({ "pairing": pairing, "yes": true }),
         ),
         (method::PHONE_PAIR_CANCEL, json!({ "pairing": pairing })),
-        ("phone.remove", json!({ "number": 1 })),
+        (method::PHONE_STATUS, Value::Null),
+        (method::PHONE_REMOVE, json!({ "number": 1 })),
     ]
 }
 

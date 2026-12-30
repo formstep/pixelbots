@@ -179,6 +179,7 @@ mod tests {
             "forge phone pair",
             "forge phone pair --relay relay.example",
             "echo y | forge phone pair",
+            "forge phone list",
             "forge phone remove 1",
         ] {
             assert_eq!(prepared(&ws, line).err().as_deref(), Some(only), "{line}");

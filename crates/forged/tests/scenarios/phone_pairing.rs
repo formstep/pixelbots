@@ -104,12 +104,17 @@ fn start(
     (at_the_mac, in_hand)
 }
 
-/// A phone that was paired through `relay`.
+/// A phone that was paired through `relay`, the first.
 pub async fn paired_phone(d: &Daemon, relay: &Relay) -> FakePhone {
+    paired_as(1, d, relay).await
+}
+
+/// A phone that was paired through `relay` and got this number.
+pub async fn paired_as(number: u32, d: &Daemon, relay: &Relay) -> FakePhone {
     let (at_the_mac, in_hand) = start(d.client().await, relay, true, true);
     let phone = done(in_hand).await.expect("let in");
     let (paired, _) = done(at_the_mac).await;
-    assert_eq!(paired.expect("paired"), Some(1));
+    assert_eq!(paired.expect("paired"), Some(number));
     phone
 }
 
