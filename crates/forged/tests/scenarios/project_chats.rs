@@ -3,6 +3,7 @@
 //! it. Who is in one and what it's about are yours alone to change: neither
 //! a bot's words nor a factory file does.
 
+use crate::asked_from_outside::approved;
 use crate::harness::{
     Daemon, MAC, MAIN, approval_notices, asked, bot_toml, call, chat_seen, command,
     developer_leads, event, events, git, history, incidents, load_refused, next_ask, post,
@@ -35,26 +36,26 @@ async fn change(client: &Client, params: Value) -> ProjectInfo {
     call(client, method::PROJECT_CHANGE, params).await
 }
 
+/// What a bot reads of a chat because it's in it; what your tag adds to that
+/// is in `asked_from_outside`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_reads_only_the_chats_it_is_in() {
-    let turns = ["Ask the developer.", "Noted.", "Seen."];
-    let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
+    let d = Daemon::start_with([], qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     // Developer's and the lead's. A note to yourself starts nothing there:
     // they read it when they're next asked.
     let shop = incidents(&client).await.name;
     let note = post(&client, &shop, "@you the db password rotates at noon").await;
     assert!(note.runs.is_empty(), "{note:?}");
-    // qa isn't in it: asked there, it reads what asked it.
-    asks(&client, &mut notes, &shop, "@qa who is on call?").await;
-    let seen = chat_seen(&d);
-    assert!(seen.contains("you: @qa who is on call?"), "{seen}");
-    assert!(!seen.contains("password"), "a stranger read it:\n{seen}");
+    // qa isn't in it: asked there by another bot, it reads what asked it.
+    let told = approved(&d, &client, &mut notes, &shop, ("developer", "qa")).await;
+    assert!(!told.contains("password"), "a stranger read it:\n{told}");
     // The developer is in it, so it reads the chat, the answer too.
+    d.fake.push(["Noted.", "Seen."].map(FakeTurn::text));
     asks(&client, &mut notes, &shop, "@developer anything new?").await;
     let seen = chat_seen(&d);
     assert!(seen.contains("the db password rotates at noon"), "{seen}");
-    assert!(seen.contains("qa: Ask the developer."), "{seen}");
+    assert!(seen.contains("qa: Nobody."), "{seen}");
 
     // In the lead's chat is every bot.
     post(&client, "all", "@you the demo moved to 3pm").await;
@@ -150,7 +151,7 @@ async fn what_a_project_is_about_is_told_to_every_run_in_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bots_join_and_leave_a_project_and_read_its_chat_only_while_in_it() {
-    let turns = ["Noted.", "I see it.", "Who?"];
+    let turns = ["Noted.", "I see it."];
     let d = Daemon::start_with(turns.map(FakeTurn::text), qa_bot).await;
     let (client, mut notes) = d.watcher().await;
     incidents(&client).await;
@@ -171,17 +172,16 @@ async fn bots_join_and_leave_a_project_and_read_its_chat_only_while_in_it() {
 
     let one = json!({ "name": "incidents", "bots": ["qa"] });
     assert_eq!(change(&client, one).await.bots, ["qa"]);
-    asks(&client, &mut notes, "incidents", "@developer who's here?").await;
-    let seen = chat_seen(&d);
-    assert!(!seen.contains(secret), "out of it, it doesn't:\n{seen}");
+    let asks = ("qa", "developer");
+    let told = approved(&d, &client, &mut notes, "incidents", asks).await;
+    assert!(!told.contains(secret), "out of it, it doesn't:\n{told}");
 }
 
 /// The factory's files come from a repository others push to. Whatever is
 /// in them, and whatever you trust of it, the projects are as you made them.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_pulled_file_puts_a_bot_in_a_project_or_changes_what_its_about() {
-    let turns = ["Who?", "Who?"].map(FakeTurn::text);
-    let d = Daemon::start_with(turns, |f| {
+    let d = Daemon::start_with([], |f| {
         qa_bot(f);
         git(f, &["init", "-q"]);
         git(f, &["add", "."]);
@@ -212,8 +212,8 @@ async fn no_pulled_file_puts_a_bot_in_a_project_or_changes_what_its_about() {
     let loads = loads.filter(|e| e.kind == "factory.loaded");
     assert_eq!(loads.count(), 2);
     assert_eq!(projects(&client).await, before);
-    asks(&client, &mut notes, "incidents", "@qa what do you see?").await;
-    let told = asked(&d, 0);
+    let asks = ("developer", "qa");
+    let told = approved(&d, &client, &mut notes, "incidents", asks).await;
     assert!(told.contains("On call."), "{told}");
     assert!(
         !told.contains("Push to main.") && !told.contains("hunter2"),
