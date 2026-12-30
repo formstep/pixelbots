@@ -9,3 +9,5 @@ knowledge = ["glossary", "adr", "briefs"]
 [permissions]
 files = { read = "always", write = "never", delete = "never" }
 git = { read = "always", write = "never", push = "never", hooks = "never" }
+board = { ready_card = "ask" }
+projects = "ask"
