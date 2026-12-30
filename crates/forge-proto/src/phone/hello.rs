@@ -99,6 +99,26 @@ pub enum Update {
     Mac,
 }
 
+/// The `data` of the [`crate::code::FORBIDDEN`] that a phone which asked to
+/// be paired is answered. Any other refusal at the pairing door has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotPaired {
+    pub why: WhyNotPaired,
+}
+
+/// Why a phone isn't paired: as much as the error's message says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNotPaired {
+    /// The code is used up, too old or wrong. Which of these isn't said, as
+    /// whoever tries codes would learn from it.
+    BadCode,
+    /// It was refused on the Mac, or ended there.
+    Refused,
+    /// Nobody confirmed on the Mac in time.
+    NotConfirmed,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -225,8 +225,8 @@ Mockups: [chat-long.html](design/ios/chat-long.html),
 - **A chat** loads its newest 50 messages (`channel.history { channel, limit: 50 }`) and 50 older
   ones (`before`: the oldest `seq` on screen) each time you reach the top. They
   come in once the chat is still, not while a finger drags it or while it runs on, and what you read
-  stays in its place. forged refuses an answer over 6 MiB with "the answer is too long for a phone; ask
-  for less" (R§5.4); the app then asks again with half the `limit`, down to 1.
+  stays in its place. forged refuses an answer over 6 MiB with `TOO_LONG` (10, R§5.4); the app then
+  asks again with half the `limit`, down to 1.
 - **Lists are lazy** (rows are made as they come on screen). What waits, runs and a routine's history
   ask for 50 (`limit`) and show "Show more" at the end while forged gave as many as were asked
   for; it asks for 50 more than before.
@@ -350,8 +350,9 @@ scan again.", "Waiting for your Mac", and **Cancel**. The phone has no yes of it
 | What happens | The app |
 |---|---|
 | The hello is answered with `paired` | keeps the pairing ([§9.1](#91-keys)), connects by its own door and shows Waiting |
-| `FORBIDDEN`, "this pairing code is used up or wrong…" | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
-| `FORBIDDEN`, "pairing was refused on the Mac" or "nobody confirmed on the Mac in time" | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
+| `FORBIDDEN` with `data.why` `bad_code` (R§4.5) | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
+| `FORBIDDEN` with `data.why` `refused` or `not_confirmed` | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
+| Any error that has no row here, as `FORBIDDEN` without a `why` or with one the app doesn't know | Welcome, with forged's sentence |
 | `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Scan again** |
 | The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Run `forge phone pair` again." |
 | The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
@@ -1247,7 +1248,7 @@ of `ForgeWire`'s types, and says so when the app can't read one.
   | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)); `board.show` and `card.show` of what's on screen, which may stand otherwise. Any other board or card is asked for again once it's shown |
   | `approval.` | `approval.list` and `project.list`, whose `waits` it changes; `board.show` and `card.show` as for `run.`: "didn't come in" ends with such an event alone |
   | `card.` | `board.show` of that card's project; `project.list`, whose `open` it changes; `run.list`, whose `card_title` it may change; `card.show` if that card is on screen |
-  | `project.` | `project.list` and `board.list`. R§5.6 doesn't send a phone these yet: until it does, a new project shows with the next of the others |
+  | `project.` | `project.list` and `board.list`. A phone is sent `project.made` and `project.changed` (R§5.6) |
   | `routine.` | `routine.list` |
   | `artifact.` | nothing yet |
   | `factory.loaded` | `factory.list`, and everything for that factory |

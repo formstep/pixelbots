@@ -72,8 +72,7 @@ pub(super) struct Task {
 }
 
 impl Task {
-    /// Serve it until it's over: why a paired phone's handshake failed, if it
-    /// did.
+    /// Serve it until it's over: why its handshake failed, if it did.
     pub(super) async fn run(mut self) -> Option<String> {
         let mut here = None;
         let Err(why) = self.go_on(&mut here).await;
@@ -104,11 +103,10 @@ impl Task {
     }
 
     /// What the state is told if this ends by the other end's doing, before
-    /// that proved a paired phone's key.
+    /// that proved its key: a paired phone's, or any at the pairing door.
     fn failed(&self, why: &Ended) -> Option<String> {
-        let is_paired = self.served.number().is_some();
         let is_its_doing = matches!(why, Ended::Late | Ended::Channel(_));
-        let has_failed = is_paired && is_its_doing && self.served.proven().is_none();
+        let has_failed = is_its_doing && self.served.proven().is_none();
         has_failed.then(|| why.to_string())
     }
 

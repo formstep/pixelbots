@@ -679,6 +679,8 @@ async fn a_refused_phone_reads_why() {
         ),
         "{said}"
     );
+    let said: serde_json::Value = serde_json::from_str(&said).unwrap();
+    assert_eq!(said["error"]["data"], json!({ "why": "bad_code" }));
     assert!(why(waiting.await.unwrap()).contains("couldn't be paired"));
     assert_eq!(mac.numbers(), []);
 }

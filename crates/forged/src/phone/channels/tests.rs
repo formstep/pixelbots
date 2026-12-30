@@ -292,8 +292,9 @@ async fn an_answer_too_long_for_a_phone_is_an_error() {
     mac.asks(1, 2, "board.show", &json!({}));
     let said = mac.hears(1).await;
     assert_eq!(said["id"], 2);
-    let why = "the answer is too long for a phone; ask for less";
-    assert_eq!(said["error"]["message"], why);
+    let recorded = include_str!("../../../../forge-proto/tests/phone/v1/error/too_long.json");
+    let recorded: Value = serde_json::from_str(recorded).unwrap();
+    assert_eq!(said["error"], recorded);
     mac.asks(1, 3, "bot.list", &json!({}));
     assert_eq!(mac.hears(1).await["result"], "quick", "it's served on");
 }

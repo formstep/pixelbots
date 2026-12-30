@@ -90,6 +90,7 @@ const KINDS: &[&str] = &[
     "mcp.called",
     "approval.requested",
     "project.made",
+    "project.linked",
     "card.moved",
     "note.sent",
     "channel.created",
@@ -124,11 +125,12 @@ async fn whats_missed_and_what_comes_is_whole_and_only_of_its_groups() {
     }
     // It waits for the next now.
     near.happens(KINDS, json!({})).await;
-    for _ in 0..8 {
+    for _ in 0..9 {
         let event = near.event().await;
         seen.push((event.seq, event.kind));
     }
     assert_eq!(seen, near.sent().await);
+    assert!(seen.iter().any(|(_, kind)| kind == "project.made"));
 }
 
 #[tokio::test]

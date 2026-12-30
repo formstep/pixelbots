@@ -3,12 +3,19 @@
 //! brings about before the phone's key is proven, and no other.
 
 use super::*;
+use crate::phone::pairing::AttemptId;
 
 impl Near {
-    /// How many are counted, by whichever door.
+    /// How many are counted, by whichever phone's door.
     async fn failures(&self) -> u32 {
         let shared = &self.connection.shared;
         shared.with(|state, _| state.failures()).await
+    }
+
+    /// How many failed by the pairing door.
+    async fn pairing_failures(&self) -> u32 {
+        let shared = &self.connection.shared;
+        shared.with(|state, _| state.pairing_failures()).await
     }
 
     /// Somebody has the door and not the key.
@@ -175,10 +182,8 @@ async fn a_removed_phone_doesnt_count() {
     assert_eq!(near.failures().await, 0);
 }
 
-/// Whoever has the code may try as often as they like for its 2 minutes.
-#[tokio::test]
-async fn the_pairing_door_doesnt_count() {
-    let mut near = Near::new().await;
+/// Open a pairing: its id and its door.
+async fn pairing(near: &Near) -> (AttemptId, Id) {
     let (done, begun) = oneshot::channel();
     let start = Start {
         relay: near.connection.way.relay.clone(),
@@ -188,7 +193,92 @@ async fn the_pairing_door_doesnt_count() {
     let way = near.connection.way.clone();
     let open = move |state: &mut State, now| state.begin(start, way, now);
     near.connection.shared.with(open).await;
-    let door = begun.await.unwrap().expect("open").code.secret.door();
+    let begun = begun.await.unwrap().expect("open");
+    (begun.id, begun.code.secret.door())
+}
+
+/// Each that somebody at the other end brings about, whether its task ends
+/// it or the link. What's told of it has its limit in the state's log, and
+/// there's no line beside that.
+#[tokio::test]
+async fn a_handshake_that_fails_at_the_pairing_door_is_told_the_state() {
+    let mut near = Near::new().await;
+    let log = crate::log::InMemory::default();
+    let to = log.clone();
+    let secrets = near.connection.daemon.cfg.secrets.clone();
+    let subscriber = crate::log::subscriber(move || to.clone(), secrets);
+    let _logging = tracing::subscriber::set_default(subscriber);
+    let (_, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    near.connection.opened(2, door).await;
+    assert_eq!(near.pairing_failures().await, 1, "a newer connection came");
+    near.connection.piece(2, b"GET /".to_vec()).await;
+    near.connection.out.clear();
+    assert!(near.closes().await.contains(&2));
+    assert_eq!(near.pairing_failures().await, 2, "it spoke no TLS");
+    near.connection.opened(3, door).await;
+    near.connection.channels.end(3, End::Left).await;
+    assert_eq!(near.pairing_failures().await, 3, "it left");
+    near.connection.opened(4, door).await;
+    while near.channels() == [4] {
+        near.connection.piece(4, vec![0x16]).await;
+    }
+    assert_eq!(near.pairing_failures().await, 4, "it sent too much");
+    let said = log.text();
+    assert!(!said.contains("a phone's channel was closed"), "{said}");
+
+    // Last, as the time stands still from here.
+    let mut near = Near::new().await;
+    let (_, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    tokio::time::pause();
+    assert!(near.closes().await.contains(&1));
+    assert_eq!(near.pairing_failures().await, 1, "it said nothing");
+}
+
+/// It proved a key, or the Mac's connection went, forged stops, or you ended
+/// the pairing.
+#[tokio::test]
+async fn what_ends_otherwise_at_the_pairing_door_is_no_failed_handshake() {
+    let mut near = Near::new().await;
+    let (_, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    near.shakes_hands().await;
+    let is_proven = async {
+        while !near.connection.channels.is_proven(1) {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(SOON, is_proven).await.expect("any key will do");
+    near.connection.channels.end(1, End::Left).await;
+    assert_eq!(near.pairing_failures().await, 0, "its key is proven");
+
+    let mut near = Near::new().await;
+    let (id, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    near.connection.channels.end_all().await;
+    assert_eq!(near.pairing_failures().await, 0, "the connection went");
+    near.connection.opened(1, door).await;
+    let no = move |state: &mut State, now| state.confirm(id, false, now).map(drop);
+    near.connection.shared.with(no).await.unwrap();
+    let look = near.connection.shared.look().await;
+    near.connection.heed(look).await;
+    assert_eq!(near.channels(), [0; 0]);
+    assert_eq!(near.pairing_failures().await, 0, "you ended the pairing");
+
+    let mut near = Near::new().await;
+    let (_, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    near.connection.shared.leaving.cancel();
+    assert_eq!(near.closes().await, [1]);
+    assert_eq!(near.pairing_failures().await, 0, "forged stops");
+}
+
+/// Whoever has the code may try as often as they like for its 2 minutes.
+#[tokio::test]
+async fn the_pairing_door_doesnt_count() {
+    let mut near = Near::new().await;
+    let (_, door) = pairing(&near).await;
     near.connection.opened(1, door).await;
     near.connection.opened(2, door).await;
     near.connection.piece(2, b"GET /".to_vec()).await;

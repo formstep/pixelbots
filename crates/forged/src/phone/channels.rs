@@ -67,9 +67,13 @@ struct Open {
 }
 
 impl Open {
-    /// Why its handshake failed, if it's ended now for `why`.
+    /// Why its handshake failed, if it's ended now for `why`. That its door
+    /// was closed is the Mac's doing: the pairing is over, or the phone was
+    /// removed.
     fn failed(&self, why: End) -> Option<String> {
-        (!self.is_proven.load(Ordering::Relaxed)).then(|| why.to_string())
+        let is_its_doing = !matches!(why, End::Shut);
+        let has_failed = is_its_doing && !self.is_proven.load(Ordering::Relaxed);
+        has_failed.then(|| why.to_string())
     }
 }
 
@@ -183,8 +187,8 @@ impl Channels {
             // If it was done just before, it knows better.
             let done = (&mut open.task).await;
             let failed = done.unwrap_or_else(|_ended| open.failed(why));
-            // Before that it's a failed handshake, and logged as one: anybody
-            // with the door can bring about as many as they like.
+            // Before its key is proven it's a failed handshake, and logged as
+            // one: anybody with the door can bring about as many as they like.
             if failed.is_none() && matches!(why, End::TooMuch) {
                 tracing::warn!(number = open.number, "a phone's channel was closed: {why}");
             }
@@ -244,7 +248,15 @@ impl Channels {
     async fn left(&self, open: &Open, failed: Option<&str>) {
         let own = open.own;
         match (open.number, failed.map(str::to_string)) {
-            (None, _) => self.shared.with(move |state, _| state.closed(own)).await,
+            (None, failed) => {
+                let left = move |state: &mut State, now| {
+                    if let Some(why) = failed {
+                        state.pairing_handshake_failed(&why, now);
+                    }
+                    state.closed(own);
+                };
+                self.shared.with(left).await;
+            }
             (Some(number), Some(why)) => {
                 let failed =
                     move |state: &mut State, now| state.handshake_failed(number, &why, now);
@@ -252,6 +264,12 @@ impl Channels {
             }
             (Some(_), None) => {}
         }
+    }
+
+    /// Whether channel `ch` has proved its key.
+    #[cfg(test)]
+    pub(super) fn is_proven(&self, ch: u32) -> bool {
+        self.open[&ch].is_proven.load(Ordering::Relaxed)
     }
 
     #[cfg(test)]

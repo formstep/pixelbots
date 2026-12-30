@@ -11,7 +11,8 @@ use std::mem::discriminant;
 use std::path::Path;
 use std::sync::LazyLock;
 
-/// The groups a phone is sent (docs/spec-relay.md §5.6).
+/// The groups a phone is sent (docs/spec-relay.md §5.6), and the kinds that
+/// are sent of others.
 const GROUPS: &[&str] = &[
     "message.",
     "run.",
@@ -21,6 +22,8 @@ const GROUPS: &[&str] = &[
     "routine.",
     "artifact.",
     "factory.loaded",
+    "project.made",
+    "project.changed",
 ];
 
 /// The data of each kind's fixtures.

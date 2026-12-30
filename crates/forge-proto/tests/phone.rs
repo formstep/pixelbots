@@ -51,6 +51,8 @@ const EVENTS: &[&str] = &[
     "factory.loaded",
     "message.posted",
     "message.shared",
+    "project.changed",
+    "project.made",
     "routine.fired",
     "routine.paused_all",
     "routine.resumed_all",
@@ -297,6 +299,15 @@ fn error(name: &str, json: &Value) -> Result<Value, String> {
         let data = read.data.as_ref().ok_or("it says which side to update")?;
         again::<phone::Mismatch>(data)?;
     }
+    if read.code == code::FORBIDDEN
+        && let Some(data) = &read.data
+    {
+        // All it holds, so that no more is told than why.
+        let now = again::<phone::NotPaired>(data)?;
+        if now != *data {
+            return Err(format!("its data is {data} and is read as {now}"));
+        }
+    }
     serde_json::to_value(read).map_err(|e| e.to_string())
 }
 
@@ -354,6 +365,8 @@ fn wanted() -> Vec<String> {
     wanted.extend(codes.map(|name| format!("error/{name}")));
     wanted.push("error/version_mismatch-app".into());
     wanted.push("error/version_mismatch-mac".into());
+    let not_paired = ["bad_code", "refused", "not_confirmed"];
+    wanted.extend(not_paired.map(|why| format!("error/forbidden-{why}")));
     wanted.push(format!("delta/{}", notify::RUN_DELTA));
     wanted
 }
@@ -481,6 +494,17 @@ fn a_file_without_a_type_or_of_another_kind_is_seen() {
             "version_mismatch",
             json!({ "code": 1, "message": "no" }),
         ),
+        (
+            "error",
+            "forbidden",
+            json!({ "code": 7, "message": "no", "data": { "why": "late" } }),
+        ),
+        (
+            "error",
+            "forbidden",
+            json!({ "code": 7, "message": "no", "data": { "why": "bad_code", "was": "wrong" } }),
+        ),
+        ("event", "project.linked", json!({})),
         ("knowledge", "read", json!({})),
     ] {
         assert!(of(folder, name, json).is_some(), "{folder}/{name}");

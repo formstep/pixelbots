@@ -833,7 +833,8 @@ of a port and a dot at the end of the name are refused too.
 
 5. **forged checks the secret** in constant time. If it's wrong, used or late, the answer is
    `FORBIDDEN`, "this pairing code is used up or wrong; make a new one with forge phone pair", and
-   that pairing is over. The channel and the door close as after a `y` (below).
+   that pairing is over. The channel and the door close as after a `y` (below). Which of the three it
+   was isn't said.
 6. **Both ends work out six digits** and show them:
 
    ```text
@@ -874,6 +875,19 @@ of a port and a dot at the end of the name are refused too.
    "nobody confirmed on the Mac in time", and everything about it is forgotten. The channel and the
    door close as after a `y`, so that the phone hears why. If no phone had come in by then, the door
    just closes.
+
+**Why, for the app:** these refusals say it in the error's `data` too, so that no app has to read the
+sentence.
+
+| `data` | Message |
+|---|---|
+| `{"why":"bad_code"}` | "this pairing code is used up or wrong; make a new one with forge phone pair" |
+| `{"why":"refused"}` | "pairing was refused on the Mac". Also when the pairing was ended there in another way |
+| `{"why":"not_confirmed"}` | "nobody confirmed on the Mac in time" |
+
+It never says more than the sentence. Any other `FORBIDDEN` at the pairing door, as for a line that's
+no pairing hello, has no `data`. A word may be added, so an app shows the message for one it doesn't
+know, and for an error without `data`.
 
 **The pairing door lets one hello in.** From the first hello on, whatever the answer to it will be,
 forged answers every new `open` by the pairing door with `close` and makes no `Channel` for it, also
@@ -1165,8 +1179,9 @@ the phone. Whoever adds one adds it to the test beside the list too.
   ([§8.3](#83-on-messages)). Text that starts with `/` or `!` is text. Slash commands and the `!`
   shell are the TUI's own, `rpc/chat.rs` gives such text no meaning today, and a test keeps it so
   for a phone.
-- An answer whose line would pass 6 MiB isn't sent; the phone gets an error, "the answer is too
-  long for a phone; ask for less", and asks for fewer (`channel.history`'s `limit`).
+- An answer whose line would pass 6 MiB isn't sent; the phone gets `TOO_LONG` (10), "the answer is too
+  long for a phone; ask for less", and asks for fewer (`channel.history`'s `limit`). Nothing else is
+  answered with that code.
 - Every factory registered on this Mac can be named; `factory.list` shows them.
 
 **What that leaves out, plainly.** A phone can't change a bot, a permission, a routine, a secret, a
@@ -1201,10 +1216,14 @@ app makes one for each thing a person does, and sends the same one when it sends
 `session.subscribe { factory, since_seq, deltas }` works as on the Mac: what was missed is
 replayed, then events come as they happen. A phone is sent the `event` notifications whose kind
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
-`factory.loaded`: what the methods of the list let it read anyway. It isn't sent `memory.`, `git.`,
-`mcp.`, `project.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, or any kind outside those
-seven groups, a later one included. Each is as a client on the Mac gets it. A second subscription to
-a factory takes the place of the first.
+`factory.loaded`, `project.made` and `project.changed`: what the methods of the list let it read
+anyway. It isn't sent `memory.`, `git.`, `mcp.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, any
+other kind of `project.`, or any kind outside those seven groups, a later one included. Each is as a
+client on the Mac gets it. A second subscription to a factory takes the place of the first.
+
+**Of a project** an event says its name, its folder's name and, when it's made, whether it's the main
+one. All of that is in `project.list`, which has the rest too. The kinds are sent by their whole
+names: a log from before 25 December 2026 has others, and `project.linked` holds a folder's path.
 
 The next event is taken only when nothing waits to be sent, so a phone that reads slowly has its
 events wait in the log, and gets each of them. A log that can't be read closes the channel.
@@ -1234,7 +1253,8 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 a wrong key, broken TLS, 10 seconds passed, the other end left, or a newer connection took its
 place. forged stopping, the Mac's own connection lost or asleep, a removed phone and the pairing
 door don't count. forged counts them by the hour, in memory alone, and a day is this hour and the
-23 before it.
+23 before it. The same at the pairing door, with any key, is counted apart, for the log's limit alone;
+a pairing that ended meanwhile doesn't count there.
 
 ### 5.8 What's written down
 
@@ -1245,7 +1265,9 @@ kind, the gateway's word). Never a key, a secret, a door, the pass, a device tok
 code, the digits, or the text of a message, a question or an answer.
 
 Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
-when their number has doubled, with the number: whoever has a copied door can't fill the log.
+when their number has doubled, with the number: whoever has a copied door can't fill the log. Those at
+the pairing door have the same limit and a count of their own, which goes on from one pairing to the
+next.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `card.commented`, `run.cancelled`, `approval.resolved`) carry
@@ -1973,7 +1995,7 @@ and none is ever removed or weakened.
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
-| forged, events | every kind outside the seven groups of [§5.6](#56-events) |
+| forged, events | every kind outside the seven groups and the three whole names of [§5.6](#56-events), those near `project.made` and `project.changed` too; a field of these two that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
 | Notifications | each "not sent when" of [§9.3](#93-when-one-is-sent) |
@@ -2257,8 +2279,8 @@ the app's spec has to know all of them. The ADR says the ones that change its ow
    [§3.6](#36-what-it-answers-when-somethings-wrong), of which only 4403 stops it from trying
    again; drop its keys when a pairing's hello gets no answer.
 10. **New words:** place, door, relay pass, pairing code, phone surface, signed answer.
-11. **A new error code,** `TOO_MANY` (9), and forged holding the Mac awake on mains power while an
-    ask a phone may answer waits ([§16](#16-settled-questions)).
+11. **Two new error codes,** `TOO_MANY` (9) and `TOO_LONG` (10), and forged holding the Mac awake on mains
+    power while an ask a phone may answer waits ([§16](#16-settled-questions)).
 
 ---
 
