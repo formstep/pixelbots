@@ -3,7 +3,9 @@
 
 use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::{App, Msg};
-use crate::tui::card_page::tests::unopened::{unopened, unopened_at_length};
+use crate::tui::card_page::tests::unopened::{
+    unopened, unopened_at_length, unopened_without_a_text,
+};
 use crate::tui::card_page::tests::written::{
     confirming, in_a_workflow, interrupted, waiting_for_a_card,
 };
@@ -38,6 +40,15 @@ const STATES: &[State] = &[
     }),
     ("a, by a run that had read untrusted content", || {
         written(&Actor::Bot("lead".into()), true, TEXT)
+    }),
+    ("a, the text yours and the title tainted", || {
+        written(&Actor::You, true, TEXT)
+    }),
+    ("a, the text Forge's and the title tainted", || {
+        written(&Actor::Forge, true, TEXT)
+    }),
+    ("a, no text and the title tainted", || {
+        written(&Actor::You, true, "")
     }),
     ("a, its history folded", with_all_its_history),
     ("a, its history shown", || {
@@ -96,6 +107,7 @@ const STATES: &[State] = &[
     ("Its details didn't load", unopened),
     ("Its details didn't load, after home", unopened),
     ("Its details didn't load, a long reason", unopened_at_length),
+    ("Its details didn't load, no text", unopened_without_a_text),
 ];
 
 const TEXT: &str = "A button over the list of orders that downloads what the list shows, with \
@@ -221,6 +233,43 @@ const SKETCHES: &[(&str, &str)] = &[
         "a, by a run that had read untrusted content",
         "   ▟█▙ written by lead · ! tainted
      │ A button over the list of orders that downloads what the list shows,",
+    ),
+    (
+        "a, the text yours and the title tainted",
+        "   #84 Export button on the orders page
+   ! tainted title · backlog · ▚▄▞ developer · waits for #83
+
+   A button over the list of orders that downloads what the list shows, with
+   its filters.
+
+   1. It's called Export
+   2. Without an order it isn't there
+
+   ──────────────────────────────────────────────────────────────────────────
+
+     ▌ you
+     ▌ Not on the phone's layout yet: the bar is full there.
+",
+    ),
+    (
+        "a, the text Forge's and the title tainted",
+        "   ! tainted title · backlog · ▚▄▞ developer · waits for #83
+
+   written by forge
+   A button over the list of orders that downloads what the list shows, with",
+    ),
+    (
+        "a, no text and the title tainted",
+        "   #84 Export button on the orders page
+   ! tainted · backlog · ▚▄▞ developer · waits for #83
+
+     ▌ you",
+    ),
+    (
+        "Its details didn't load, no text",
+        "   title by someone · backlog · ▚▄▞ developer · waits for #83
+   × who wrote its title didn't load: can't reach forged
+",
     ),
     (
         "a. In Backlog, with a note of yours",

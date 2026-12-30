@@ -18,7 +18,9 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, RULE, bar};
 use forge::arrivals::CANT_START;
-use forge::cards::{activity, column, replaced, says_something, word};
+use forge::cards::{
+    activity, column, has_text, mark_is_the_titles, replaced, says_something, word,
+};
 use forge::columns::wide;
 use forge::text::{clean, one_line, tilde_home};
 use forge::works;
@@ -103,7 +105,11 @@ fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> 
     let said = |text: String| vec![Span::styled(text, t.muted)];
     let with_links = |text: &str| linked_in(app, (text, t.muted), t, usize::MAX);
     // Its project is the lit place.
-    let mut facts = vec![said(column(&card.place().column)), who(app, card, t)];
+    let where_and_who = [said(column(&card.place().column)), who(app, card, t)];
+    let mut facts: Vec<Fact> = trust(app, card, t)
+        .into_iter()
+        .chain(where_and_who)
+        .collect();
     if !card.waits_for.is_empty() {
         facts.push(with_links(&format!(
             "waits for {}",
@@ -137,6 +143,26 @@ fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> 
             .map(|due| said(format!("due {}", one_line(due)))),
     );
     laid_out(facts, t, width)
+}
+
+/// That a tainted run wrote on the card, or that it isn't known who wrote
+/// its title, where no line over a bot's text says it. Your text and
+/// Forge's have no part in it, so over one of those it names the title.
+fn trust(app: &App, card: &CardInfo, t: &Theme) -> Option<Fact> {
+    let (says, style) = if is_tainted(app, card) {
+        if mark_is_the_titles(card, describer(app, card)) {
+            ("! tainted title", t.accent)
+        } else if has_text(card) {
+            return None;
+        } else {
+            ("! tainted", t.accent)
+        }
+    } else if lacks_its_titles_author(app, card) && app.has_all_of(card.number) {
+        ("title by someone", t.muted)
+    } else {
+        return None;
+    };
+    Some(vec![Span::styled(says, style)])
 }
 
 fn numbers(cards: &[u64]) -> String {
@@ -246,15 +272,22 @@ pub(super) fn notice(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     under_the_top(&one_line(&notice.text), style, width)
 }
 
-/// Why it isn't known who wrote what card `number` asks for, once its
-/// details didn't load: the line over the text can't say it.
+/// Why it isn't known who wrote what card `number` asks for, or its title
+/// if that's all it has, once its details didn't load: what stands for the
+/// author can't say it.
 pub(super) fn unopened(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
-    let card = app.board.card(number);
-    let unknown = card
-        .is_some_and(|card| !card.description.trim().is_empty() && describer(app, card).is_none());
-    let why = app.board.unopened.as_ref().filter(|_| unknown);
-    let says = why.map(|why| format!("× who wrote its text didn't load: {}", one_line(why)));
-    says.map_or_else(Vec::new, |says| under_the_top(&says, t.bad, width))
+    let (Some(card), Some(why)) = (app.board.card(number), &app.board.unopened) else {
+        return Vec::new();
+    };
+    let what = if lacks_its_titles_author(app, card) {
+        "title"
+    } else if has_text(card) && describer(app, card).is_none() {
+        "text"
+    } else {
+        return Vec::new();
+    };
+    let says = format!("× who wrote its {what} didn't load: {}", one_line(why));
+    under_the_top(&says, t.bad, width)
 }
 
 fn under_the_top(says: &str, style: Style, width: usize) -> Vec<Row> {
@@ -287,16 +320,29 @@ fn describer<'a>(app: &'a App, card: &'a CardInfo) -> Option<&'a Actor> {
     by.or_else(|| is_as_you_made_it(card).then_some(&card.created_by))
 }
 
+/// Whether a run that had read untrusted content wrote the card's title or
+/// its text, as far as its details say. They're never wrong that one did,
+/// however old: a card stays tainted.
+fn is_tainted(app: &App, card: &CardInfo) -> bool {
+    detail(app, card).is_some_and(|detail| detail.tainted)
+}
+
+/// Whether the card has only its title and nothing says yet who wrote that,
+/// nor that it's tainted.
+fn lacks_its_titles_author(app: &App, card: &CardInfo) -> bool {
+    !has_text(card) && !is_tainted(app, card) && describer(app, card).is_none()
+}
+
 /// What the card asks for, on the edge of its title; none if it has only
 /// that. Only yours and Forge's stand there bare: a bot's has a line over it
 /// that says whose it is, and the edge down its side that a bot's words
 /// have. Where it isn't known who wrote it a bot may have, so it's drawn as
 /// a bot's.
 pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
-    let text = clean(card.description.trim_end());
-    if text.trim().is_empty() {
+    if !has_text(card) {
         return None;
     }
+    let text = clean(card.description.trim_end());
     let by = describer(page.app, card);
     let mut rows = Stack::from(written_by(page, card, by));
     rows.share(match by {
@@ -312,8 +358,8 @@ pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
     })
 }
 
-/// The line over a text you didn't write: who did, and that it's tainted,
-/// in as many rows as that takes.
+/// The line over a text you didn't write: who did, and that it's tainted
+/// unless the [facts](trust) say it, in as many rows as that takes.
 fn written_by(page: &Page<'_>, card: &CardInfo, by: Option<&Actor>) -> Vec<Row> {
     let Page { app, t, .. } = *page;
     let said = |words: &'static str| Span::styled(words, t.muted);
@@ -328,8 +374,8 @@ fn written_by(page: &Page<'_>, card: &CardInfo, by: Option<&Actor>) -> Vec<Row> 
         // The dot stands in the middle of a face's three cells.
         None => vec![said(" ·  written by someone")],
     };
-    let tainted = detail(app, card).is_some_and(|detail| detail.tainted);
-    let mark = tainted.then(|| vec![Span::styled("! tainted", t.accent)]);
+    let marked = is_tainted(app, card) && !mark_is_the_titles(card, by);
+    let mark = marked.then(|| vec![Span::styled("! tainted", t.accent)]);
     laid_out(
         std::iter::once(who).chain(mark).collect(),
         t,
