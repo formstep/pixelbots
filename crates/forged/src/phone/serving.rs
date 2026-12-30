@@ -191,11 +191,22 @@ impl Served {
     /// Something came that isn't read yet. Whether that gives the phone more
     /// time: not before its hello was answered.
     pub(super) fn is_there(&mut self, now: Instant) -> bool {
-        let is_in = matches!(&self.by, By::Phone { session, .. } if session.is_reading());
+        let is_in = self.is_in();
         if is_in {
             self.until = Some(now + self.within.silence);
         }
         is_in
+    }
+
+    /// Whether its hello wasn't answered in time. How long a phone may be
+    /// silent after that is no part of it.
+    pub(super) fn is_late_to_begin(&self, now: Instant) -> bool {
+        !self.is_in() && self.until.is_some_and(|until| until <= now)
+    }
+
+    /// Whether it's a paired phone whose hello was answered.
+    fn is_in(&self) -> bool {
+        matches!(&self.by, By::Phone { session, .. } if session.is_reading())
     }
 
     /// Answer the hello with number `id`.

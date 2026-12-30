@@ -616,6 +616,7 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 | What came while an answer was sent doesn't count, so a phone that pings is closed | `channels::tests::a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent` |
 | What had come before the silence began counts too | the same, and `channels::tests::a_phone_that_goes_silent_during_its_call_is_closed` |
 | What waits unread puts off the hello's 10 seconds | `channels::tests::a_hello_that_waits_unread_for_10_seconds_is_too_late` |
+| A hello in one piece with a refused call is answered, though sending the refusal took longer than its 10 seconds (review 993) | the same |
 | Keys that couldn't be deleted aren't tried again | `state::tests::keys_that_cant_be_deleted_are_tried_again`, `tests::keys_that_couldnt_be_deleted_go_later` |
 | They're tried over and over; the link isn't told when to look | the first of them |
 | After a restart nobody thinks of keys that were left; a Mac that never paired asks for some | `state::tests::a_forged_that_starts_again_deletes_the_keys_that_were_left` |

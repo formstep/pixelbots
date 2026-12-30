@@ -322,6 +322,10 @@ impl Task {
             *here = Some(Here(number));
         }
         while let Some(line) = self.served.next_line()? {
+            // The answer to the line before may have taken long to send.
+            if self.served.is_late_to_begin(Instant::now()) {
+                return Err(Ended::Late);
+            }
             match self.served.number() {
                 Some(number) => self.line(number, &line).await?,
                 None => self.pairing_line(line).await,

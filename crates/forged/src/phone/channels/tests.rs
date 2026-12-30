@@ -148,9 +148,14 @@ impl Mac {
     }
 
     fn asks(&mut self, ch: u32, id: u64, method: &str, params: &Value) {
+        self.says(ch, id, method, params);
+        self.sends(ch);
+    }
+
+    /// Phone `ch` has a request to send, which isn't brought over yet.
+    fn says(&mut self, ch: u32, id: u64, method: &str, params: &Value) {
         let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         self.phone(ch).send_line(&line.to_string()).unwrap();
-        self.sends(ch);
     }
 
     /// Bring over the next piece there is, and say whose it was.
@@ -292,16 +297,25 @@ async fn a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent() {
 /// Whatever else it sends: only the answered hello gives a phone more time.
 #[tokio::test(start_paused = true)]
 async fn a_hello_that_waits_unread_for_10_seconds_is_too_late() {
-    for (seconds, is_late) in [(9, false), (11, true)] {
+    for (seconds, in_one_piece) in [(9, false), (9, true), (11, false), (11, true)] {
+        let is_late = seconds > 10;
         let mut mac = Mac::new().await;
         mac.comes_again(1, 3).await;
         // Phone 2's long answer fills the queue, so that what phone 1 is
         // refused can't go out.
         mac.asks(2, 2, "card.show", &json!({}));
         mac.settled().await;
-        mac.asks(1, 1, "run.list", &json!({}));
-        mac.settled().await;
-        mac.asks(1, 2, "session.hello", &hello());
+        if in_one_piece {
+            mac.says(1, 1, "run.list", &json!({}));
+            mac.says(1, 2, "session.hello", &hello());
+            let piece = mac.phone(1).to_send().expect("both lines");
+            assert_eq!(mac.phone(1).to_send(), None, "they're one piece");
+            mac.channels.piece(1, piece).unwrap();
+        } else {
+            mac.asks(1, 1, "run.list", &json!({}));
+            mac.settled().await;
+            mac.asks(1, 2, "session.hello", &hello());
+        }
         sleep(Duration::from_secs(seconds)).await;
         let refused = mac.hears(1).await;
         assert!(refused["error"].is_object(), "{refused}");
