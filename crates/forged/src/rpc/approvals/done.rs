@@ -231,7 +231,8 @@ fn edited(file: &EditedFile, secrets: &Redactor) -> forge_proto::EditedFile {
     }
 }
 
-/// `missed` with every text in it as an ask shows it.
+/// `missed` with every text in it as an ask shows it: what mends it ends
+/// with that you can try again.
 fn missed_shown(missed: DidntComeIn, secrets: &Redactor) -> DidntComeIn {
     let one = |text: &str| as_shown(text, Lines::One, secrets);
     let many = |text: &str| as_shown(text, Lines::Many, secrets);
@@ -258,7 +259,8 @@ fn missed_shown(missed: DidntComeIn, secrets: &Redactor) -> DidntComeIn {
             NotInWhy::Unlinked => NotInWhy::Unlinked,
             NotInWhy::Other(trouble) => NotInWhy::Other(Trouble {
                 said: one(&trouble.said),
-                to_do: trouble.to_do.as_deref().map(one),
+                to_do: (trouble.to_do)
+                    .map(|mends| one(&format!("{mends}, or try again with `y`."))),
                 printed: trouble.printed.as_deref().map(many),
                 moved: trouble.moved,
             }),

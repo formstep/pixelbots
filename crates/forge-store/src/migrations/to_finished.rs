@@ -111,8 +111,25 @@ fn what_mends_a_check_loses_the_end_that_an_ask_gives_it() {
                 params![card, serde_json::to_string(missed).unwrap()],
             )
             .unwrap();
+            // The ask that followed has it too.
+            conn.execute(
+                "INSERT INTO approvals (kind, status, payload, requested_by, created_at)
+                 VALUES ('done', 'approved', json_object('card', ?1, 'missed', json(?2)), 'qa', 1)",
+                params![card, serde_json::to_string(missed).unwrap()],
+            )
+            .unwrap();
         }
     });
+    let asked = |card: i64| {
+        let missed = "SELECT payload ->> '$.missed' FROM approvals
+            WHERE payload ->> '$.card' = ?1";
+        let missed: String = conn.query_row(missed, [card], |r| r.get(0)).unwrap();
+        Some(serde_json::from_str::<Missed>(&missed).unwrap())
+    };
+    for card in 1..=3 {
+        let kept = card_arrivals::of_card(&conn, card).unwrap().unwrap();
+        assert_eq!(asked(card), kept.missed);
+    }
     let now = |card| card_arrivals::of_card(&conn, card).unwrap().unwrap().missed;
     assert_eq!(now(1), Some(missed(Some("Change it with `c \"…\"`"))));
     assert_eq!([now(2), now(3)].map(Option::unwrap), before[1..]);

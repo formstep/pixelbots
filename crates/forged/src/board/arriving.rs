@@ -5,7 +5,6 @@
 //!
 //! Bringing the work in is [`crate::copies::arriving`]'s.
 
-use super::done::or_again;
 use super::{Starter, Why, Work};
 use crate::host::post_news;
 use forge_core::approval::DoneChanged;
@@ -139,7 +138,7 @@ impl Starter {
         }
         let (mut anew, last) = self.whether_done(tx.conn(), &card)?;
         match why {
-            Again::Missed(missed) => anew.missed = Some(or_again(missed)),
+            Again::Missed(missed) => anew.missed = Some(missed),
             Again::OtherWork => anew.changed = Some(DoneChanged::Commit),
             Again::TakenBack => {}
         }

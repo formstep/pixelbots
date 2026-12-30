@@ -75,16 +75,15 @@ pub struct Trouble {
     /// What went wrong, in Forge's words alone: `Git refused to merge it`.
     pub said: String,
     /// What you can do to mend it, if Forge knows, without a full stop:
-    /// `Change it with …`. Whoever says it says what comes after that; in an
-    /// ask it's there with its end.
+    /// `Change it with …`. Whoever says it says what comes after that.
     #[serde(default, rename = "to_do")]
     pub mends: Option<String>,
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
-    /// Your branch has moved, and Forge couldn't move it back. That's work
-    /// that came in now ([`YourFiles::Behind`]); this is read of a factory
-    /// that wrote it before.
+    /// Your branch may have moved: Forge couldn't read where it is. An older
+    /// factory wrote it of one that couldn't be moved back, which is work
+    /// that came in now ([`YourFiles::Behind`]).
     #[serde(default)]
     pub moved: bool,
 }

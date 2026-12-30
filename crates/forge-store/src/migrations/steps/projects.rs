@@ -342,5 +342,8 @@ pub(super) const STEPS: [&str; 16] = [
     UPDATE card_arrivals SET missed = json_set(missed, '$.cause.other.to_do',
             replace(missed ->> '$.cause.other.to_do', ', or try again with `y`.', ''))
         WHERE missed ->> '$.cause.other.to_do' IS NOT NULL;
+    UPDATE approvals SET payload = json_set(payload, '$.missed.cause.other.to_do',
+            replace(payload ->> '$.missed.cause.other.to_do', ', or try again with `y`.', ''))
+        WHERE kind = 'done' AND payload ->> '$.missed.cause.other.to_do' IS NOT NULL;
     ",
 ];
