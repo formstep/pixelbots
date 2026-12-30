@@ -236,16 +236,17 @@ import Testing
     }
 
     /// Over a reply being written it looks, and before its first word in the
-    /// run's own line. A message that's there is still.
+    /// run's own line. That of who wrote the card is still.
     @Test func inAChatTheRunsOneFaceLooks() async throws {
         let demo = try await Demo()
         let stage = try await stage(.card(86), .projects, demo.session, moving)
         let heard = try await stage.heard()
         let who = try #require(heard.last { $0.label.hasPrefix("mobile, ") }).frame
-        let earlier = try #require(heard.first { $0.label.hasPrefix("lead, ") }).frame
+        let author = try #require(
+            heard.first { $0.label == "What the card asks for, written by lead" }).frame
         let line = try #require(heard.first { $0.label.hasPrefix("working, ") }).frame
         let wanted = [looks, 1, 1]
-        #expect(try await stage.ways(in: [who, earlier, line].map(face), wanted: wanted) == wanted)
+        #expect(try await stage.ways(in: [who, author, line].map(face), wanted: wanted) == wanted)
 
         let wordless = try await Demo(link: StagedLink(answers: [.channelHistory: "[]"], isWriting: false))
         for (setting, count) in [(moving, looks), (.dark, 1)] {
