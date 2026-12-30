@@ -180,6 +180,10 @@ pub struct CardDetail {
     pub card: CardInfo,
     /// Who wrote its description: the bot, if any of it may be a bot's.
     pub description_by: Actor,
+    /// A run that had read untrusted content by then wrote its title or its
+    /// description (spec §16.1). It stays so whoever changes them since.
+    #[serde(default)]
+    pub tainted: bool,
     /// The columns of its board, whose ids its activity names.
     #[serde(default)]
     pub columns: Vec<ColumnInfo>,

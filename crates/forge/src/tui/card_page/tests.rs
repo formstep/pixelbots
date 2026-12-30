@@ -152,6 +152,7 @@ pub(crate) fn detailed(app: &mut App, card: &CardInfo, activity: Vec<forge_proto
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         card: card.clone(),
         description_by: card.created_by.clone(),
+        tainted: false,
         columns: Vec::new(),
         activity,
         works: None,

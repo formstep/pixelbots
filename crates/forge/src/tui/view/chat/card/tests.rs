@@ -157,6 +157,7 @@ fn a_card_says_where_its_work_is() {
         let detail = CardDetail {
             card: card.clone(),
             description_by: card.created_by.clone(),
+            tainted: false,
             columns: Vec::new(),
             activity: Vec::new(),
             works,
@@ -259,6 +260,7 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
             columns: Vec::new(),
             card: card.clone(),
             description_by: by,
+            tainted: false,
             activity: vec![changed(9, 30, &["description"], &json!({}))],
             works: None,
         })))

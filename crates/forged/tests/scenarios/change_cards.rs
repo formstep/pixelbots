@@ -594,8 +594,8 @@ async fn a_bots_edit_keeps_what_it_replaced_and_is_never_taken_for_yours() {
     // reads your title as yours, and lead's description as lead's.
     let shown = shown(&client, 1).await;
     assert_eq!(
-        (shown.card.created_by, shown.description_by),
-        (Actor::You, Actor::Bot("lead".into()))
+        (shown.card.created_by, shown.description_by, shown.tainted),
+        (Actor::You, Actor::Bot("lead".into()), false)
     );
     let version = shown.card.version;
     let ready = json!({ "number": 1, "version": version, "column": "ready" });
@@ -636,7 +636,10 @@ async fn a_tainted_runs_edit_taints_the_runs_that_read_the_card() {
     run_to_end(&client, &mut notes, "@lead what failed?", "completed").await;
     assert_eq!(last_results(&d), ["Changed card #1: its description."]);
 
-    let version = card(&client, 1).await.version;
+    let changed = shown(&client, 1).await;
+    assert_eq!(changed.description_by, Actor::Bot("lead".into()));
+    assert!(changed.tainted, "who opens the card is told");
+    let version = changed.card.version;
     let ready = json!({ "number": 1, "version": version, "column": "ready" });
     let _: CardInfo = call(&client, method::CARD_MOVE, ready).await;
     event(&mut notes, "run.completed", "run:2").await;
