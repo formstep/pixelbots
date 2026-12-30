@@ -526,19 +526,77 @@ These can't be left out, as there's no value to go on with; each has a test of w
 can't be set up for a channel; a pairing's answer can't be put in its channel. Each ends the
 pairing or the channel, or starts none.
 
+## A task for each phone, after review 952 of `5b05b801`
+
+What review 937 wanted before any read is served (point 6). A phone still reads nothing: `NotYet`
+in `serving.rs` refuses each read in the words it had.
+
+- **`channels.rs` has a task for each channel** and owns them all. It ends one when the relay
+  closes its channel, a newer one takes its place or its phone is removed, and all of them when the
+  connection is lost or forged stops. `link.rs` waits for no phone.
+- **Fair turns:** the tasks' queue to the relay holds one message, and whoever has more to send
+  goes to its end each time.
+- **The secret store is asked beside the lock,** in `state/errands.rs`, one thing after another. A
+  task alone wasn't enough: every phone's line needs that lock.
+- **Moved first, without a change:** `starting.rs` out of `state.rs`, `tests/away.rs` out of
+  `tests.rs`.
+
+Where the spec left something open, the stricter reading:
+
+- **One call at a time for each phone,** its lines in the order they came. §5.7 allows 16 open
+  requests; that comes with the reads. Until then a `session.ping` waits behind a slow call too.
+- **What a phone sends during its call** waits, up to 256 messages (16 MiB). One more closes it.
+- **The 60 seconds of silence go on during a call.** That something came is enough, as it isn't
+  read yet. It's looked at only when the time is up, so such a phone can be there for up to 120
+  seconds after its last message.
+- **A removed phone** gets no answer and has no further line read, also if the link hasn't heard of
+  the removal. What was queued for it before may still go out: one message in the queue and one
+  the link is sending.
+- **Channels have numbers of forged's own** for the state, never used twice. The relay's could be
+  given out again while a line of the older channel is still on its way there.
+- **Keys that went while a pairing waited to start** end that start: "the last phone was removed,
+  and this Mac's keys with it; start again".
+
+Of what's left as it is:
+
+- A Keychain call can't be broken off. The task that waits for it ends; its thread stays until the
+  Keychain answers.
+- Whether a pass is there may be asked just while a new one is written. Then a start can be
+  refused for want of a pass, and works the next time.
+
+Each was broken alone, its test seen failing (exit 101), and restored (`phone::`):
+
+| Broken check | Test catching it |
+|---|---|
+| A channel goes on when its number is given out again (review 952) | `link::tests::a_number_given_out_again_ends_the_channel_that_had_it` |
+| The state knows a channel by the relay's number | the same |
+| The secret store is asked with the lock held | `tests::side_by_side::a_keychain_that_hangs_for_a_pairing_holds_up_no_phone` |
+| Keys that went meanwhile are used for a pairing | `state::tests::a_pairing_isnt_opened_with_keys_that_went_meanwhile` |
+| That no pairing came is said before the keys are gone | `state::tests::that_no_pairing_came_is_said_once_the_keys_are_gone`, `tests::a_pass_the_relay_refuses_is_said_and_not_kept` |
+| The keys are deleted while a pairing starts with them | the first two of `state::tests::` above |
+| The calls of all phones wait for each other | `channels::tests::a_slow_call_holds_up_its_own_phone_alone`, `tests::side_by_side::a_keychain_that_hangs_for_one_phone_holds_up_nobody_else` |
+| The queue has room for a whole answer | `channels::tests::a_long_answer_doesnt_hold_up_another_phones_short_one` |
+| A phone removed during its call is answered | `channels::tests::a_phone_removed_during_its_call_gets_no_answer` |
+| A removed phone's next line is read | `channels::tests::a_removed_phones_next_line_isnt_read` |
+| Silence doesn't count during a call; what comes meanwhile doesn't | `channels::tests::a_phone_that_goes_silent_during_its_call_is_closed` |
+| What has no room is dropped, and the channel goes on | `channels::tests::only_so_much_waits_for_a_task`, `link::tests::a_phone_that_takes_no_answers_is_closed` |
+| Ending one channel, or all, doesn't wait for the task's end | `channels::tests::a_channel_thats_ended_leaves_no_task` |
+| The relay's `closed` ends no task | `tests::side_by_side::a_task_ends_when_its_phone_leaves` and three more |
+| A door that's closed ends no task | `link::tests::a_channel_isnt_served_once_its_door_is_closed` |
+| Tasks go on when their owner is dropped | `tests::side_by_side::the_tasks_end_when_forged_stops` |
+| They do, and a lost connection doesn't end them either | `tests::side_by_side::the_tasks_end_when_the_connection_is_lost_and_both_phones_come_back` |
+| The relay isn't told of a task that broke off | `link::tests::a_task_that_breaks_off_ends_its_channel_alone` |
+
+**Two things end a task twice over,** so no test fails without one of them alone. A lost connection
+calls `end_all`, and drops the owner right after. A removed phone's task is ended by its door here,
+and by the relay's `closed`; `tests::side_by_side::a_task_ends_when_its_phone_is_removed_and_nothing_is_answered`
+shows both together.
+
 ## Remaining R3 work
 
-**First, before any read is served** (review 937, point 6):
-
-- **A task for each phone,** as spec-relay §5.2 has it. Now `link.rs` serves all of them in one
-  task and waits for the lock on each line, so a slow Keychain stops every phone.
-- **Fair turns among them.** `next_out` always takes the lowest channel first, so one phone's long
-  answer holds up the others.
-
-- **Modules of their own** for the reads, `phone.status` and `phone.remove` (review 944, point 3),
-  with their tests beside them. `state.rs` has 687 lines and `pairing.rs` 630, past the 600 at
-  which the house rules want a look, and `phone/tests.rs` has 938 of the 1000 at which it must be
-  split.
+The reads, `phone.status` and `phone.remove` get modules of their own, with their tests beside them
+(review 944, point 3). `state.rs` has 659 lines and `pairing.rs` 630, past the 600 at which the
+house rules want a look; `phone/tests.rs` has 836.
 
 1. Read dispatch through the gate and the existing RPC handlers; size and open
    request limits, subscription replay/live filtering, delta coalescing, and the

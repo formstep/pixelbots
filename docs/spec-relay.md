@@ -948,8 +948,11 @@ crates/forged/src/
     ├── paired.rs       phone.toml: the relay, the switch, the paired phones
     ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
-    ├── link.rs         the connection out: its life, the doors, the channels
-    ├── state.rs        the pairing, the paired phones and the keys behind one lock (§4.5)
+    ├── link.rs         the connection out: its life, the doors, what goes to the relay
+    ├── channels.rs     the open channels, each with a task that serves it (§5.2)
+    ├── state.rs        the pairing and the paired phones behind one lock (§4.5)
+    ├── state/errands.rs  what the secret store is asked, beside that lock
+    ├── starting.rs     a pairing that's asked for and not open yet, and why it won't start
     ├── away.rs         the phones that haven't come back yet, or are to be removed for it
     ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
     ├── calls.rs        the list of methods, the limits on a phone's params, request ids
@@ -991,12 +994,17 @@ log and in `forge phone list`.
   connections it's a socket a library opens itself, which the lock of ADR 34 leaves out.
 - **On connecting** forged sends `doors`. For each `open` from the relay it makes a
   `Channel::mac`, expecting the key of the phone whose door it is, or any key on the pairing door,
-  and a task that serves it (`serving.rs`). Bytes for the relay go through one bounded queue, so a
-  slow relay slows the phones' tasks and not forged. A phone's task puts all its channel has to
-  send in that queue before it gives the channel the next line, so no more than one line waits
-  there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel and tells
-  the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell that an
-  answer or an event is missing. The phone connects again and asks for what it missed.
+  and a task that serves it (`channels.rs`). It ends with its channel, with its phone's removal, with
+  the connection and with forged. Bytes for the relay go through one bounded queue, so a slow relay
+  slows the phones' tasks and not forged. The queue holds one message, and the tasks get their turn
+  in the order they came, so a long answer lets the others' in between. A phone's task puts all its
+  channel has to send in that queue before it gives the channel the next line, so no more than one
+  line waits there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel
+  and tells the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell
+  that an answer or an event is missing. The phone connects again and asks for what it missed.
+- **What a phone sends while its task is busy** waits, up to 256 messages of the relay
+  ([§5.7](#57-limits-for-each-phone)). The secret store is asked without holding what the phones
+  share, so a Keychain that waits for you holds up only what needs its answer.
 - **Sleep, a changed network, a restart.** A pong that doesn't come, or a timer that fires late,
   ends the connection, and forged connects again
   ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). After a restart forged
@@ -1163,6 +1171,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 |---|---|---|
 | A line, either way | 6 MiB | the connection ends |
 | What waits to be sent in its channel | 16 MiB | the channel is closed ([§5.2](#52-the-connection-out)) |
+| What it sent and forged hasn't read | 256 messages, 16 MiB at most | the channel is closed |
 | Connections | one; the newer wins | the older channel is closed |
 | Requests not yet answered | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |
@@ -1877,7 +1886,7 @@ and none is ever removed or weakened.
 | `forge-phone`, TLS | a Mac with another key; a phone with another key; a phone with no key; TLS 1.2; a certificate in place of a raw key; another ALPN; a resumed session; a relay's certificate that nobody signed, or for another name; a line over 6 MiB; a line while 16 MiB wait to be sent; a line before the handshake; a stream cut without `close_notify` |
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
 | forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
-| forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)) |
+| forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; a write it had begun is finished and not answered |
