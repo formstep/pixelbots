@@ -11,7 +11,7 @@
 //! rested on one for [`REST_MS`], what it still needs is worked out and asked
 //! for. Whoever goes straight to a place ([`App::go_to_view`]) does both.
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen, board};
+use crate::tui::app::{App, Effect, Focus, Request, Screen};
 use crate::tui::board::BoardCall;
 use crate::tui::page_prompt::Said;
 use crate::tui::places::{Place, Stop, View};
@@ -96,17 +96,21 @@ impl App {
     /// views has none.
     pub(in crate::tui) fn turn_to_view(&mut self, place: &Place, view: Option<View>, focus: Focus) {
         let (screen, chat) = match (place, view) {
-            (Place::Waiting, _) => (Screen::Waiting, Some(LEAD_CHAT)),
-            (Place::Knowledge, _) => (Screen::Knowledge, None),
-            (Place::Settings, _) => (Screen::Settings, None),
-            (Place::Factory, Some(View::Activity | View::Used)) => {
-                (Screen::Factory, Some(LEAD_CHAT))
+            (Place::Waiting, _) => (Screen::Waiting, LEAD_CHAT),
+            // What you write under any of its views stands in its chat.
+            (Place::Factory, view) => {
+                let screen = match view {
+                    Some(View::Activity | View::Used) => Screen::Factory,
+                    Some(View::Knowledge) => Screen::Knowledge,
+                    Some(View::Settings) => Screen::Settings,
+                    _ => Screen::Chat,
+                };
+                (screen, LEAD_CHAT)
             }
-            (Place::Factory, _) => (Screen::Chat, Some(LEAD_CHAT)),
             // What it works on is in every project, and what you write to it
             // stands in the factory's chat.
-            (Place::Bot(_), Some(View::Memory)) => (Screen::Memory, Some(LEAD_CHAT)),
-            (Place::Bot(_), _) => (Screen::Work, Some(LEAD_CHAT)),
+            (Place::Bot(_), Some(View::Memory)) => (Screen::Memory, LEAD_CHAT),
+            (Place::Bot(_), _) => (Screen::Work, LEAD_CHAT),
             (Place::Project(name), view) => {
                 let screen = match view {
                     Some(View::Chat) => Screen::Chat,
@@ -114,7 +118,7 @@ impl App {
                     Some(View::About) => Screen::About,
                     _ => Screen::Project,
                 };
-                (screen, Some(name.as_str()))
+                (screen, name.as_str())
             }
         };
         let there = (self.screen, &self.place_lit()) == (screen, place);
@@ -127,7 +131,7 @@ impl App {
             self.turn_to_bot(bot);
         }
         // In the chat you're in already nothing starts anew.
-        if let Some(chat) = chat.filter(|chat| !there || self.current != *chat) {
+        if !there || self.current != chat {
             self.turn_to_chat(chat);
         }
         self.settle_project();
@@ -167,11 +171,7 @@ impl App {
     /// you turned to it, however you came here.
     fn load_here(&mut self) -> Vec<Effect> {
         self.moves.held = None;
-        let mut effects = match self.place_lit() {
-            // They're of no project and no chat.
-            Place::Knowledge | Place::Settings => board(self.board.load()),
-            Place::Waiting | Place::Project(_) | Place::Bot(_) | Place::Factory => self.load_chat(),
-        };
+        let mut effects = self.load_chat();
         // What the chat needs too is asked for once.
         for load in self.load_shown() {
             if !effects.contains(&load) {
@@ -270,7 +270,7 @@ impl App {
     /// If the place you were in isn't there any more, now that there are
     /// others than those `before`: the next one, or the last. The prompt's
     /// rule says which went, so unless you were among the places its page is
-    /// on screen, also where only they are a step out of it.
+    /// on screen.
     pub(in crate::tui) fn leave_place_gone(&mut self, before: &[Place]) -> Vec<Effect> {
         let lit = self.place_lit();
         let places = self.places();
@@ -289,9 +289,6 @@ impl App {
         };
         self.unsay();
         let effects = self.go_to_place(next, focus);
-        if focus != Focus::Places && !self.page_on_screen() {
-            self.put_keys(Focus::Within);
-        }
         // What you began to write there or elsewhere may have moved with it.
         let says = match self.page_said() {
             Some(Said::DraftKept(of)) if of.as_ref() == Some(&name) => return effects,

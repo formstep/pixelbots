@@ -717,7 +717,7 @@ fn on_every_page_without_the_line_the_rule_says_where_the_words_are() {
             app.go_to_bot("developer", View::Work);
         }),
         ("knowledge", |app| {
-            app.go_to_view(&Place::Knowledge, None, Focus::Within);
+            app.go_to_view(&Place::Factory, Some(View::Knowledge), Focus::Within);
         }),
         ("the board", |app| drop(app.go_to_project("shop"))),
         ("the factory's chat", |app| {
@@ -752,8 +752,8 @@ fn a_click_in_the_sidebar_leaves_and_says_where_the_words_are() {
     settle(&mut app);
     let mut app = written(app, WHY);
     app.update(Msg::Asks(Vec::new()));
-    click_on(&mut app, "knowledge");
-    assert_eq!(app.screen, Screen::Knowledge);
+    click_on(&mut app, "factory");
+    assert_eq!(app.place_lit(), Place::Factory);
     let shown = screen(&app, BIG.0, BIG.1);
     assert!(shown.contains("── your words are on #80 ──"), "{shown}");
 }

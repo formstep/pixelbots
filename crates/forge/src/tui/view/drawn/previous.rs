@@ -318,7 +318,6 @@ const SKETCHES: &[(&str, u16, &str)] = &[
      │ #88 is the smallest: the total on the invoice is
      │ rounded twice. The plan is on the card, and
      │ developer has read the code it touches.
-     │
 ────────────────────────────────── ↓ newer messages pgdn ───",
     ),
     (

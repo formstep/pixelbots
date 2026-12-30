@@ -73,7 +73,8 @@ fn a_long_field_says_what_is_out_of_view() {
     drawn("its start", &app, (60, 20), start);
 }
 
-/// A form loses its blank rows before it cuts a field shorter.
+/// A form loses its blank rows before it cuts a field shorter. Each height is
+/// with the row that names the factory at 60 columns.
 #[test]
 fn a_blank_row_goes_before_the_rows_of_a_field() {
     let mut app = writing();
@@ -85,16 +86,16 @@ fn a_blank_row_goes_before_the_rows_of_a_field() {
       ▌ orders orders orders orders orders orders
       ▌ orders orders orders orders orders orders
     › ▌ orders orders orders orders";
-    drawn("whole", &app, (60, 17), whole);
+    drawn("whole", &app, (60, 18), whole);
     let close = "      You look it over before anything is written.
       url · ↑ 3
       ▌ orders orders orders orders orders orders";
-    drawn("without the blank row", &app, (60, 15), close);
+    drawn("without the blank row", &app, (60, 16), close);
     let cut = "      You look it over before anything is written.
       url · ↑ 5
       ▌ orders orders orders orders orders orders
     › ▌ orders orders orders orders
 
          look at the template";
-    drawn("cut", &app, (60, 14), cut);
+    drawn("cut", &app, (60, 15), cut);
 }

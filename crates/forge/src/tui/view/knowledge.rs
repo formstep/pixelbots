@@ -579,9 +579,11 @@ mod tests {
     fn with_nothing_to_list_the_page_starts_under_the_header() {
         let mut app = on_knowledge();
         app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
-        for (width, height) in [(60, 20), (80, 24)] {
+        // At 60 the page's first row names the factory.
+        for (width, height, first) in [(60, 20, 3), (80, 24, 2)] {
+            app.update(Msg::Resized { width, height });
             let shot = screen(&app, width, height);
-            let row = shot.lines().nth(2).expect("a row under the header's rule");
+            let row = shot.lines().nth(first).expect("a row under the header");
             assert!(row.starts_with("   The factory's glossary"), "{shot}");
         }
     }

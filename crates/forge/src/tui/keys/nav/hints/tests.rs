@@ -179,14 +179,14 @@ const PAGES: &[Page] = &[
     (
         "documents that load",
         |app| {
-            app.go_to_place(&Place::Knowledge, Focus::Navigating);
+            view(app, &Place::Factory, View::Knowledge);
         },
         true,
     ),
     (
         "no documents",
         |app| {
-            app.go_to_place(&Place::Knowledge, Focus::Navigating);
+            view(app, &Place::Factory, View::Knowledge);
             app.update(Msg::Knowledge(KnowledgeMsg::Listed(Vec::new())));
         },
         false,
@@ -194,7 +194,7 @@ const PAGES: &[Page] = &[
     (
         "documents",
         |app| {
-            app.go_to_place(&Place::Knowledge, Focus::Navigating);
+            view(app, &Place::Factory, View::Knowledge);
             app.update(Msg::Knowledge(KnowledgeMsg::Listed(knowledge())));
         },
         true,
@@ -260,7 +260,7 @@ const PAGES: &[Page] = &[
     (
         "settings",
         |app| {
-            app.go_to_place(&Place::Settings, Focus::Navigating);
+            view(app, &Place::Factory, View::Settings);
         },
         true,
     ),

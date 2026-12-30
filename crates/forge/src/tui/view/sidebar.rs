@@ -34,9 +34,6 @@ const NEW: &str = " + ";
 const NONE: &str = "   ";
 /// What a project that waits for you says, beside its `◆`.
 const ASKS: &str = "asks you";
-/// The last places, which stay while the others scroll.
-const LAST: usize = 3;
-
 /// Draw the places in `area`.
 pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     app.spots.pane(area, Pane::Places);
@@ -59,8 +56,8 @@ impl Line {
 /// The rows for a sidebar `height` rows tall. Two bots have a blank row
 /// between them and two groups have two, so a group still shows as one.
 /// Where that doesn't fit, the groups have one; then the bots have none,
-/// then the groups; then the projects and the bots scroll as one list
-/// between what waits and the last three.
+/// then the groups; then the projects and the bots scroll as one list under
+/// the first group, which stays.
 fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
     let height = usize::from(height);
     let groups = groups(app, t);
@@ -89,17 +86,16 @@ fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
         }
         return rows;
     }
-    let bare = |lines: Vec<Line>| lines.into_iter().map(|line| line.row);
-    let mut lines: Vec<Line> = groups.into_iter().flatten().collect();
-    if lines.len() <= height {
-        return bare(lines).collect();
+    let mut groups = groups.into_iter();
+    let first = groups.next().into_iter().flatten();
+    let mut rows: Vec<Row> = first.map(|line| line.row).collect();
+    let listed: Vec<Line> = groups.flatten().collect();
+    let room = height.saturating_sub(rows.len());
+    if listed.len() <= room {
+        rows.extend(listed.into_iter().map(|line| line.row));
+    } else {
+        rows.extend(scrolled(app, t, listed, room));
     }
-    let last = lines.split_off(lines.len().saturating_sub(LAST));
-    let listed = lines.split_off(1.min(lines.len()));
-    let room = height.saturating_sub(lines.len() + last.len());
-    let mut rows: Vec<Row> = bare(lines).collect();
-    rows.extend(scrolled(app, t, listed, room));
-    rows.extend(bare(last));
     rows
 }
 
@@ -157,13 +153,11 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
     let mut first = Vec::new();
     let mut projects = Vec::new();
     let mut bots = Vec::new();
-    let mut last = Vec::new();
     for stop in app.stops() {
         let group = match &stop {
-            Stop::Place(Place::Waiting) => &mut first,
+            Stop::Place(Place::Waiting | Place::Factory) => &mut first,
             Stop::Place(Place::Project(_)) | Stop::NewProject => &mut projects,
             Stop::Place(Place::Bot(_)) => &mut bots,
-            Stop::Place(Place::Knowledge | Place::Factory | Place::Settings) => &mut last,
         };
         group.push(line(app, t, stop));
     }
@@ -173,7 +167,7 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
             group.insert(0, Line { row, stop: None });
         }
     }
-    let all = [first, projects, bots, last].into_iter();
+    let all = [first, projects, bots].into_iter();
     all.filter(|group| !group.is_empty()).collect()
 }
 
@@ -221,8 +215,6 @@ fn place_words(app: &App, t: &Theme, place: &Place, lit: bool) -> Vec<Span<'stat
         }
         Place::Project(project) => (Span::raw(NONE), one_line(project), None),
         Place::Bot(bot) => (avatar::still(app, t, bot), clean(bot), None),
-        Place::Knowledge => (Span::raw(NONE), "knowledge".into(), None),
-        Place::Settings => (Span::raw(NONE), "settings".into(), None),
         Place::Factory => {
             let of = match &app.connection {
                 Connection::Connected { factory, .. } => clean(factory),

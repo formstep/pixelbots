@@ -623,7 +623,10 @@ pub(crate) mod tests {
         while app.settings_line() != Line::default() {
             press(&mut app, KeyCode::Up);
         }
-        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
+        for (key, focus) in [
+            (KeyCode::Up, Focus::Within),
+            (KeyCode::Esc, Focus::Navigating),
+        ] {
             press(&mut app, key);
             assert_eq!((app.screen, app.focus()), (Screen::Settings, focus));
             assert_eq!(app.settings_line(), Line::default(), "it stays there");

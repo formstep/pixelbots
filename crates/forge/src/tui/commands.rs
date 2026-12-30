@@ -16,7 +16,7 @@ pub use says::WORKFLOW;
 
 use super::app::{App, Effect, Focus, Part, Request};
 use super::completion::{self, Offers};
-use super::places::Place;
+use super::places::{Place, View};
 use args::{one, word, written};
 use forge_proto::LEAD_CHAT;
 
@@ -367,7 +367,10 @@ pub const COMMANDS: &[Command] = &[
         about: "open what all projects share",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.go_to_place(&Place::Knowledge, Focus::Within)),
+        run: |app, _| {
+            let knowledge = Some(View::Knowledge);
+            Ok(app.go_to_view(&Place::Factory, knowledge, Focus::Within))
+        },
     },
     Command {
         name: "settings",
@@ -376,7 +379,7 @@ pub const COMMANDS: &[Command] = &[
         about: "this Mac's display, models, secrets, servers",
         group: Group::Forge,
         offers: None,
-        run: |app, _| Ok(app.go_to_place(&Place::Settings, Focus::Within)),
+        run: |app, _| Ok(app.go_to_settings()),
     },
     Command {
         name: "doctor",
@@ -414,10 +417,10 @@ pub const COMMANDS: &[Command] = &[
 
 /// What `/help` says: the few keys everything else is reached with.
 const HELP: [&str; 12] = [
-    "at the left is what waits on you, your projects, the bots, knowledge, the factory and \
-     settings: ↑/↓ go through them, ←/→ through the views of one, ⏎ goes into the page and \
-     esc back out · ^o goes to what waits on you from anywhere: one ask is open there, ↑/↓ open \
-     another",
+    "at the left is what waits on you, the factory, your projects and the bots: ↑/↓ go through \
+     them, ←/→ through the views of one, ⏎ goes into the page and esc back out · the factory has \
+     its chat, its activity, what was used, knowledge and settings · ^o goes to what waits on you \
+     from anywhere: one ask is open there, ↑/↓ open another",
     "a project has its board, its chat, its files and what it's about · the arrows move \
      between its cards, and ⏎ opens one · ⏎ on a file opens a copy to read in your text \
      editor, and on a document in knowledge the document itself, or a copy if it isn't plain \
@@ -577,10 +580,40 @@ mod tests {
         }
     }
 
-    /// `/help` names the places from the top of the sidebar, and a project's
-    /// views as the header does.
+    /// Each goes straight to its view of the factory, from wherever you are
+    /// and whichever view you left it on.
     #[test]
-    fn help_names_every_place_and_a_projects_views() {
+    fn knowledge_and_settings_open_their_view_of_the_factory() {
+        use crate::tui::keys::tests::with_bots;
+        for (command, view) in [
+            ("knowledge", View::Knowledge),
+            ("settings", View::Settings),
+            ("secrets", View::Settings),
+            ("connect github", View::Settings),
+        ] {
+            for width in [80, 120] {
+                let mut app = with_bots();
+                app.update(crate::tui::app::Msg::Resized { width, height: 24 });
+                app.go_to_view(&Place::Factory, Some(View::Used), Focus::Within);
+                app.go_to_project("shop");
+                run(&mut app, command);
+                assert_eq!(app.place_lit(), Place::Factory, "/{command}");
+                assert_eq!(app.view_lit(), Some(view), "/{command}");
+                assert_eq!(app.focus(), Focus::Within, "/{command}");
+                app.go_out();
+                assert_eq!(app.focus(), Focus::Navigating, "/{command}: its views");
+                assert!(app.page_on_screen());
+                app.go_to_project("shop");
+                app.go_to_place(&Place::Factory, Focus::Within);
+                assert_eq!(app.view_lit(), Some(view), "as you left it");
+            }
+        }
+    }
+
+    /// `/help` names the places from the top of the sidebar, and the views of
+    /// the factory and of a project as the header does.
+    #[test]
+    fn help_names_every_place_and_the_views_of_two() {
         let in_order = |line: &str, names: &[&str]| {
             let mut after = 0;
             for name in names {
@@ -588,8 +621,9 @@ mod tests {
                 after += at.unwrap_or_else(|| panic!("no {name} in {line}"));
             }
         };
-        let places = "waits, projects, bots, knowledge, factory, settings";
-        in_order(HELP[0], &places.split(", ").collect::<Vec<_>>());
+        in_order(HELP[0], &["waits", "factory", "projects", "bots"]);
+        let views = ["chat", "activity", "used", "knowledge", "settings"];
+        in_order(HELP[0], &views);
         in_order(HELP[1], &["board", "chat", "files", "about"]);
     }
 

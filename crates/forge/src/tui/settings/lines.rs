@@ -8,8 +8,9 @@
 
 use super::Setting;
 use super::models::Status;
-use crate::tui::app::{App, Connection, Effect, Request};
+use crate::tui::app::{App, Connection, Effect, Focus, Request};
 use crate::tui::page_prompt::Said;
+use crate::tui::places::{Place, View};
 use crate::tui::secrets::SecretCall;
 
 /// A part of the Settings screen that has lines, in the order they stand.
@@ -131,6 +132,11 @@ impl App {
         self.secrets.left();
     }
 
+    /// `/settings`: that view of the factory, with the keys in it.
+    pub(in crate::tui) fn go_to_settings(&mut self) -> Vec<Effect> {
+        self.go_to_view(&Place::Factory, Some(View::Settings), Focus::Within)
+    }
+
     /// What the Settings screen shows, asked for again.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         vec![
@@ -193,7 +199,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::{Focus, Msg, Screen};
+    use crate::tui::app::{Msg, Screen};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};

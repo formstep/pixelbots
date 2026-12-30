@@ -453,7 +453,8 @@ fn laid_out(row: &str) -> Result<(), String> {
 fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
-    assert_eq!(text.lines().next(), Some("   settings"), "{text}");
+    let header = "   factory    chat    activity    used    knowledge  › settings";
+    assert_eq!(text.lines().next(), Some(header), "{text}");
     for (mark, name, value) in [("›", "colors", "on"), (" ", "the mouse", "Forge takes it")] {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }

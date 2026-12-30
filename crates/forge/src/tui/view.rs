@@ -519,7 +519,7 @@ fn draw_body(frame: &mut Frame<'_>, app: &App, t: &Theme, [body, footer]: [Rect;
         rows.push(Row::text(MARGIN, "No factory yet.", t.strong));
         rows.push(Row::text(
             MARGIN,
-            "`factory` asks what it needs to make one.",
+            "`new` in `factory` asks what it needs to make one.",
             t.muted,
         ));
         rows::paint(frame, body, &rows);

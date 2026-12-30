@@ -214,11 +214,18 @@ pub(crate) mod tests {
         let mut app = with_bots();
         type_text(&mut app, "half a thought");
         let mut app = drawn(app, 120, 40);
-        click_target(&mut app, Target::Place(Place::Knowledge));
-        let there = (Screen::Knowledge, Focus::Navigating);
+        click_target(&mut app, Target::Place(Place::Waiting));
+        let there = (Screen::Waiting, Focus::Navigating);
         assert_eq!((app.screen, app.focus()), there);
         click_target(&mut app, Target::Place(Place::Factory));
         assert_eq!((app.screen, app.focus()), (Screen::Chat, Focus::Navigating));
+        for (view, screen) in [
+            (View::Knowledge, Screen::Knowledge),
+            (View::Settings, Screen::Settings),
+        ] {
+            click_target(&mut app, Target::View(view));
+            assert_eq!((app.screen, app.focus()), (screen, Focus::Navigating));
+        }
         assert_eq!(app.composer.text(), "half a thought");
 
         click_target(&mut app, Target::Place(Place::Project("shop".into())));
@@ -251,8 +258,8 @@ pub(crate) mod tests {
             let there = (Screen::About, Focus::Navigating);
             assert_eq!((app.screen, app.focus()), there, "{width}×{height}");
             if app.panes.has_sidebar() {
-                click_on(&mut app, "knowledge");
-                assert_eq!(app.screen, Screen::Knowledge, "{width}×{height}");
+                click_on(&mut app, "factory");
+                assert_eq!(app.place_lit(), Place::Factory, "{width}×{height}");
             }
         }
     }

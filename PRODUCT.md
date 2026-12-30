@@ -46,14 +46,14 @@ matters, with all I need to decide."
 
 Every screen is in impeccable's **Operate** mode: the person completes a task.
 
-- **The sidebar** has every place: what waits, the projects, the bots, knowledge, the factory, the settings. It
-  says which project asks you. In a narrow terminal it's hidden until you ask for it.
+- **The sidebar** has every place: what waits, the factory, the projects, the bots. It says which project asks you.
+  In a narrow terminal it's hidden until you ask for it.
 - **Waiting** has everything that waits on you: one ask open and whole, and a row for each of the others. You
   answer there.
 - **A project** has its cards in columns, its chat, its files and what it's about.
 - **A bot** shows what it works on in every project, and how it's set up.
-- **The factory** has a chat, where the lead answers what belongs to no project; its activity; and what was used.
-- **Knowledge and settings** are views of the same work.
+- **The factory** has a chat, where the lead answers what belongs to no project; its activity; what was used; the
+  knowledge all projects share; and the settings.
 
 ## Personality
 

@@ -362,7 +362,7 @@ fn cut_off_with_no_factory_the_words_are_in_the_factorys_chat() {
 fn cut_off_with_no_factory_its_said_wherever_you_are_once_there_is_one() {
     let mut app = cut_off(on_waiting());
     app.update(Msg::NoFactory(no_factory_in_shop()));
-    app.go_to_view(&Place::Settings, None, Focus::Within);
+    app.go_to_view(&Place::Factory, Some(View::Settings), Focus::Within);
     app.update(Msg::Tick);
     assert_eq!(app.page_said(), None);
     app.update(Msg::Connected {
@@ -397,7 +397,7 @@ fn where_the_words_of_two_asks_went_is_said_one_after_the_other() {
     assert_rule(&app, MAY_HAVE_ARRIVED);
     app.update(Msg::Tick);
     assert_rule(&app, MAY_HAVE_ARRIVED);
-    app.go_to_view(&Place::Knowledge, None, Focus::Within);
+    app.go_to_view(&Place::Factory, Some(View::Knowledge), Focus::Within);
     app.update(Msg::Tick);
     assert_shows(&app, "your words are in shop's chat");
 
@@ -458,7 +458,7 @@ fn where_the_words_of_the_second_ask_went_is_said_after_the_reply_to_a_message()
             app.update(Msg::Tick);
             assert_shows(&app, reply);
             assert!(!shown(&app).contains(THERE), "{at}: {}", shown(&app));
-            app.go_to_view(&Place::Knowledge, None, Focus::Within);
+            app.go_to_view(&Place::Factory, Some(View::Knowledge), Focus::Within);
             app.update(Msg::Tick);
             assert_shows(&app, THERE);
         }
@@ -470,7 +470,7 @@ fn where_the_words_of_two_asks_went_is_said_once_if_its_one_place() {
     let mut app = cut_off_beside_words_left_in("#80");
     app.update(Msg::Asks(Vec::new()));
     assert_rule(&app, MAY_HAVE_ARRIVED);
-    app.go_to_view(&Place::Knowledge, None, Focus::Within);
+    app.go_to_view(&Place::Factory, Some(View::Knowledge), Focus::Within);
     app.update(Msg::Tick);
     assert_eq!(app.page_said(), None);
 }
