@@ -210,6 +210,11 @@ pub fn chat_scrolls(app: &App) -> bool {
     chat::scrolls(app, page(app))
 }
 
+/// Whether what's said of older messages is in view in the open chat.
+pub fn older_in_view(app: &App) -> bool {
+    chat::older_in_view(app, page(app))
+}
+
 /// Whether the first row of message `id` is in view in the open chat.
 pub fn message_starts_in_view(app: &App, id: &str) -> bool {
     chat::message_starts_in_view(app, page(app), id)

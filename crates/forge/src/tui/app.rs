@@ -46,7 +46,7 @@ use super::to_card::Plan;
 use super::view::Laid;
 use crate::replies::{Replies, Stream};
 use forge_proto::{
-    ApprovalInfo, Ask, BotInfo, Check, EventRecord, FileChanged, LEAD_CHAT, MessageInfo,
+    ApprovalInfo, Ask, AskEnded, BotInfo, Check, EventRecord, FileChanged, LEAD_CHAT, MessageInfo,
     PostPreview, RunChanged, RunDetail, RunStatus, RunSummary, ToolCalled,
 };
 use serde::Deserialize;
@@ -316,7 +316,8 @@ impl App {
             Msg::Event(e) => self.heard(e),
             Msg::Board(m) => {
                 self.board.take(m);
-                Vec::new()
+                // A card's page shows its messages once the card is here.
+                self.fill_page()
             }
             Msg::Delta(d) => {
                 // Its reply is drawn whole, not by what the piece added.
@@ -424,7 +425,7 @@ impl App {
         {
             self.go_to(place);
         }
-        Vec::new()
+        self.fill_page()
     }
 
     /// What `/doctor` found, a line a check.
@@ -670,10 +671,13 @@ impl App {
             // The overview says of each project how much is left and whether
             // it asks you.
             kind if kind.starts_with("card.") => vec![Effect::Request(Request::LoadProjects)],
-            kind if kind.starts_with("approval.") => vec![
-                Effect::Request(Request::LoadAsks),
-                Effect::Request(Request::LoadProjects),
-            ],
+            kind if kind.starts_with("approval.") => {
+                self.asks.have_ended(ended(&e));
+                vec![
+                    Effect::Request(Request::LoadAsks),
+                    Effect::Request(Request::LoadProjects),
+                ]
+            }
             kind if kind.starts_with("run.") => {
                 // A run's change of state (`run.granted` isn't one).
                 if let Ok(run) = RunChanged::deserialize(&e.data) {
@@ -873,6 +877,13 @@ impl App {
     pub fn edit_for(&self, id: u64) -> Option<&str> {
         self.asks.edit_for(id)
     }
+}
+
+/// Which ask the event `e` says has ended, and how; an older forged doesn't
+/// say.
+fn ended(e: &EventRecord) -> Option<(u64, AskEnded)> {
+    let how = AskEnded::deserialize(e.data.get("ended")?).ok()?;
+    Some((e.data.get("id")?.as_u64()?, how))
 }
 
 /// The board's calls, as effects.

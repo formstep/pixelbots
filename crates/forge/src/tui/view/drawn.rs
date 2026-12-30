@@ -32,6 +32,7 @@
 //! cargo test -p forge --locked --bin forge a_question_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_usage_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge what_your_answers_leave_as_drawn -- --nocapture --test-threads 1
 //! ```
 
 use super::tests::{app, beside, buffer, in_shop};
@@ -57,6 +58,7 @@ use ratatui::style::Modifier;
 mod about;
 mod after_limit;
 mod after_review;
+mod answers;
 mod arriving;
 pub(super) mod asks;
 mod card;
