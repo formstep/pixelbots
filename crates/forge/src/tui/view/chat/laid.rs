@@ -20,6 +20,8 @@ const KEPT_FOR: u64 = 32;
 /// Whose words they are, which decides how they're drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Said {
+    /// A card's own text, in which nothing of a bot's stands unmarked.
+    OnACard,
     ByYou,
     ByBot(Reply),
 }
@@ -73,6 +75,7 @@ impl Laid {
             return Rc::clone(&kept.rows);
         }
         let rows: Rc<[Row]> = match said {
+            Said::OnACard => words.page(),
             Said::ByYou => words.yours(),
             Said::ByBot(reply) => words.bots(reply),
         }

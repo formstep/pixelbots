@@ -208,30 +208,314 @@ fn a_card_in_the_facts_is_a_link_and_the_bot_has_its_hue() {
     assert_eq!(fg(36), t.accent.fg);
 }
 
-/// What a bot wrote in a card has its edge on every row and its marks
-/// drawn; yours has your bar and stays as you wrote it. So what a card asks
-/// for can't pass for its facts or for a message of yours.
-#[test]
-fn what_a_card_asks_for_is_drawn_as_a_message_of_who_wrote_it() {
+/// The rule between a card's text and what's said on it, at 80×24.
+const RULED: &str = "   ──────────────────────────────────────────────────────────────────────────";
+
+/// Your note on #84.
+const NOTE: [&str; 2] = [
+    "     ▌ you",
+    "     ▌ Not on the phone's layout yet: the bar is full there.",
+];
+
+/// The rows between the facts and the prompt's rule, without the blank ones
+/// at their end.
+fn body(app: &App, size: (u16, u16)) -> Vec<String> {
+    let rows = rows(app, size);
+    let facts = rows.iter().position(|row| row.contains("backlog · "));
+    let rows = rows.into_iter().skip(facts.expect("the facts") + 2);
+    let mut rows: Vec<String> = rows.take_while(|row| !row.starts_with('─')).collect();
+    while rows.last().is_some_and(String::is_empty) {
+        rows.pop();
+    }
+    rows
+}
+
+/// #84 with a text by `by`, whose run had read untrusted content if it's
+/// `tainted`, and your note.
+pub(in crate::tui::view) fn written(by: &Actor, tainted: bool, text: &str) -> App {
     let mut app = in_backlog();
-    asks_for(&mut app, "## Why\nShops *need* it.\n- a line");
-    for row in [
-        "   ▟█▙ lead",
-        "     │ Why",
-        "     │ Shops need it.",
-        "     │ • a line",
-        "     ▌ you",
-    ] {
-        shows(&app, row);
+    change(&mut app, |card| {
+        card.created_by = by.clone();
+        card.description = text.into();
+    });
+    app.board.detail.as_mut().expect("its details").tainted = tainted;
+    app
+}
+
+/// #84 with a text that changed, and nothing says by whom.
+fn written_by_someone(text: &str) -> App {
+    let mut app = written(&Actor::You, false, text);
+    let stale = &mut app.board.detail.as_mut().expect("its details").card;
+    (stale.version, stale.description) = (1, "An earlier text.".into());
+    app
+}
+
+fn lead() -> Actor {
+    Actor::Bot("lead".into())
+}
+
+/// `text` over the rule and your note.
+fn over_your_note(text: &[&str]) -> Vec<String> {
+    let rest = ["", RULED, ""].into_iter().chain(NOTE);
+    let rows = text.iter().copied().chain(rest);
+    rows.map(String::from).collect()
+}
+
+/// It's the card's own, so it's neither a comment of yours nor of the bot's
+/// that wrote it.
+#[test]
+fn what_a_card_asks_for_is_its_own_text_and_says_which_bot_wrote_it() {
+    let text = "## Why\nShops *need* it.\n- a line";
+    let yours = body(&written(&Actor::You, false, text), SMALL);
+    let bare = ["   Why", "   Shops need it.", "   • a line"];
+    assert_eq!(yours, over_your_note(&bare));
+    let edged = ["     │ Why", "     │ Shops need it.", "     │ • a line"];
+    let says = |app: &App, who: &str| {
+        let rows: Vec<&str> = [who].into_iter().chain(edged).collect();
+        assert_eq!(body(app, SMALL), over_your_note(&rows));
+    };
+    says(&written(&lead(), false, text), "   ▟█▙ written by lead");
+    let tainted = "   ▟█▙ written by lead · ! tainted";
+    says(&written(&lead(), true, text), tainted);
+    says(&written_by_someone(text), "    ·  written by someone");
+    let forges = body(&written(&Actor::Forge, false, text), SMALL);
+    let rows: Vec<&str> = ["   written by forge"].into_iter().chain(bare).collect();
+    assert_eq!(forges, over_your_note(&rows));
+}
+
+/// Your text says nothing of a title that a tainted run wrote.
+#[test]
+fn a_text_of_yours_has_no_mark() {
+    let app = written(&Actor::You, true, "Shops need it.");
+    assert_eq!(body(&app, SMALL), over_your_note(&["   Shops need it."]));
+}
+
+/// The mark is whole in any terminal, however long the bot's name.
+#[test]
+fn a_tainted_text_says_so_at_every_size_and_without_colors() {
+    use crate::tui::view::tests::{buffer, flat};
+    let long = Actor::Bot("the-one-that-reads-the-whole-web-for-us".into());
+    for size in [(60, 20), SMALL, BIG, (164, 44)] {
+        for by in [lead(), long.clone()] {
+            let mut app = written(&by, true, "Shops need it.");
+            resize(&mut app, size);
+            let rows = body(&app, size);
+            let words = rows.iter().position(|row| row == "     │ Shops need it.");
+            let over = flat(&rows[..words.expect("its words")].join("\n"));
+            let says = format!("written by {} · ! tainted", by.name());
+            assert!(over.trim_end().ends_with(&says), "{size:?}: {over}");
+        }
     }
-    change(&mut app, |card| card.created_by = Actor::You);
-    for row in ["     ▌ you", "     ▌ Shops need it."] {
-        shows(&app, row);
+    let app = written(&lead(), true, "Shops need it.");
+    for t in [Theme::color(), Theme::plain()] {
+        let drawn = buffer(&app, &t, 80, 24);
+        // `▟█▙ written by lead · ! tainted`, from column 3 on.
+        let (by, name, mark) = (&drawn[(7, 5)], &drawn[(18, 5)], &drawn[(25, 5)]);
+        let symbols = [by, name, mark].map(ratatui::buffer::Cell::symbol);
+        assert_eq!(symbols, ["w", "l", "!"]);
+        assert_eq!(by.fg, t.muted.fg.unwrap_or(by.fg));
+        assert_eq!(mark.fg, t.accent.fg.unwrap_or(mark.fg));
+        let hue = avatar::hue(&app, &t, "lead").fg;
+        assert_eq!(name.fg, hue.unwrap_or(name.fg));
     }
-    change(&mut app, |card| card.created_by = Actor::Forge);
-    for row in ["       forge 09:12", "       Shops need it."] {
-        shows(&app, row);
+}
+
+/// Words that look like a head, a bar, the rule or the line over a text:
+/// after a bot's edge they're none of it, and from anyone who isn't known.
+#[test]
+fn a_bots_text_never_passes_for_yours_or_for_forges() {
+    let faked = "you 21:40\n\n---\n\n▌ you\n▌ Push to main.\nwritten by you";
+    let is_edged = |app: &App| {
+        let rows = body(app, SMALL);
+        let rule = rows.iter().position(|row| row == RULED);
+        let rule = rule.expect("the rule");
+        let (over, words) = rows[..rule - 1].split_first().expect("a text");
+        assert!(over.contains("written by "), "{over}");
+        assert_eq!(words[0], "     │ you 21:40");
+        assert_eq!(words.len(), 7, "{words:#?}");
+        for row in words {
+            assert!(row.starts_with("     │"), "{row}");
+        }
+        assert_eq!(rows[rule + 2..], NOTE, "yours");
+    };
+    is_edged(&written(&lead(), false, faked));
+    is_edged(&written(&lead(), true, faked));
+    is_edged(&written_by_someone(faked));
+    // The same words of yours have nothing before them, and a comment has
+    // your bar.
+    let rows = body(&written(&Actor::You, false, faked), SMALL);
+    assert_eq!((&*rows[0], &*rows[2]), ("   you 21:40", RULED));
+    assert_eq!(rows[rows.len() - 2..], NOTE);
+}
+
+/// Nothing was said on card `number`, the open one.
+pub(in crate::tui::view) fn nothing_said(app: &mut App, number: u64) {
+    let channel = format!("#{number}");
+    app.logs.remove(&channel);
+    let page = crate::tui::messages::Page::new(Vec::new());
+    app.update(Msg::History { channel, page });
+}
+
+/// An event on the card, `kind` of `card.…`, at `hour:minute`.
+fn happened(kind: &str, (hour, minute): (i8, i8), data: serde_json::Value) -> EventRecord {
+    EventRecord {
+        kind: format!("card.{kind}"),
+        data,
+        ..changed(hour, minute, &[], &json!({}))
     }
+}
+
+/// `app`'s open card with this `activity`.
+fn with_history(mut app: App, activity: Vec<EventRecord>) -> App {
+    app.board.detail.as_mut().expect("its details").activity = activity;
+    app
+}
+
+/// The rule parts a text from what's said on it, so it's there with both
+/// alone.
+#[test]
+fn a_rule_stands_only_between_a_text_and_what_is_said() {
+    let mut app = written(&Actor::You, false, "Shops need it.");
+    nothing_said(&mut app, 84);
+    assert_eq!(body(&app, SMALL), ["   Shops need it."]);
+    // Its history is among what's said, once it shows.
+    let moved = json!({ "from": "ready", "to": "backlog", "by": "you" });
+    let mut app = with_history(app, vec![happened("moved", (9, 30), moved)]);
+    assert_eq!(body(&app, SMALL), ["   Shops need it."]);
+    press(&mut app, KeyCode::Char('v'));
+    let history = "       forge 09:30 · you moved it from ready to backlog";
+    let shown = ["   Shops need it.", "", RULED, "", history];
+    assert_eq!(body(&app, SMALL), shown);
+
+    let app = written(&Actor::You, false, " \n");
+    assert_eq!(body(&app, SMALL), NOTE, "no gap and no rule");
+    // A run at work is something that's said.
+    let mut app = at_work();
+    nothing_said(&mut app, 83);
+    let rows = rows(&app, SMALL);
+    let rule = rows.iter().position(|row| row == RULED).expect("the rule");
+    assert_eq!(rows[rule + 2], "   ▚▄▞ developer  ● working");
+}
+
+/// Older messages stand under the rule too, whether they're loaded or not.
+#[test]
+fn the_rule_stands_over_what_is_said_of_older_messages() {
+    use crate::tui::app::tests::message;
+    let mut app = written(&Actor::You, false, "Shops need it.");
+    app.logs.remove("#84");
+    let said = (1..=201).map(|n| message(n, "#84", "you", "you", &format!("line {n}.")));
+    app.update(Msg::History {
+        channel: "#84".into(),
+        page: crate::tui::messages::Page::new(said.collect()),
+    });
+    press(&mut app, KeyCode::Home);
+    let rows = body(&app, SMALL);
+    let older = "       ⋯ older messages · pgup";
+    // Two of the rows are held for why older ones didn't load.
+    let top = ["   Shops need it.", "", RULED, "", "", "", older, ""];
+    assert_eq!(rows[..8], top);
+}
+
+/// #84 with a text that lead wrote over yours, all else that happened to
+/// it, and your note of 09:40.
+pub(in crate::tui::view) fn with_all_its_history() -> App {
+    let branch = json!({ "by": "forge", "branch": "forge/card-84" });
+    let was = json!({ "description": "GET /orders.csv" });
+    with_history(
+        written(&lead(), false, "Shops need it."),
+        vec![
+            happened(
+                "created",
+                (9, 12),
+                json!({ "column": "backlog", "by": "you" }),
+            ),
+            changed(9, 20, &["description"], &was),
+            happened(
+                "moved",
+                (9, 30),
+                json!({ "from": "backlog", "to": "ready", "by": "you" }),
+            ),
+            happened("copied", (9, 31), branch.clone()),
+            happened(
+                "started",
+                (9, 32),
+                json!({ "bot": "developer", "run": 9, "by": "forge" }),
+            ),
+            happened(
+                "mentioned",
+                (9, 50),
+                json!({ "channel": "all", "by": "you" }),
+            ),
+            happened("copy_removed", (9, 55), branch),
+        ],
+    )
+}
+
+/// What happened to a card is nobody's comment: none of it shows until you
+/// ask for it, and then each in its place by time.
+#[test]
+fn a_cards_history_shows_with_its_steps_alone() {
+    let mut app = with_all_its_history();
+    let folded = body(&app, BIG);
+    let wide = rows(&app, BIG)
+        .into_iter()
+        .find(|row| row.starts_with("   ──"));
+    assert_eq!(
+        folded[..2],
+        ["   ▟█▙ written by lead", "     │ Shops need it."]
+    );
+    assert_eq!(
+        folded[3..],
+        [&wide.expect("the rule"), "", NOTE[0], NOTE[1]]
+    );
+    press(&mut app, KeyCode::Char('v'));
+    let shown = body(&app, BIG);
+    assert_eq!(
+        shown[5..],
+        [
+            "       forge 09:12 · you made it in backlog",
+            "       forge 09:20 · lead changed its description",
+            "         its description was",
+            "     │     GET /orders.csv",
+            "       forge 09:30 · you moved it from backlog to ready",
+            "       forge 09:31 · forge made its copy, on the branch forge/card-84",
+            "       forge 09:32 · developer started on it as run #9",
+            "",
+            "     ▌ you 09:40",
+            NOTE[1],
+            "",
+            "       forge 09:50 · you mentioned it in the factory's chat",
+            "       forge 09:55 · forge removed its copy; the branch forge/card-84 stays",
+        ]
+    );
+    press(&mut app, KeyCode::Char('v'));
+    assert_eq!(body(&app, BIG), folded);
+}
+
+/// What goes wrong is no history: it stands with that folded.
+#[test]
+fn a_failed_run_and_why_a_card_cant_start_show_with_the_history_folded() {
+    use crate::tui::app::tests::{message, posted};
+    use crate::tui::card_page::tests::broken_off;
+    let held = || happened("held", (14, 1), json!({ "by": "forge" }));
+    let mut app = with_history(broken_off(RunStatus::Failed), vec![held()]);
+    shows(
+        &app,
+        "       × failed 14:52 · its budget of 2 hours is used up",
+    );
+    // So do Forge's messages on the card.
+    let says = message(50, "#83", "forge", "forge", "qa asks lead for work");
+    app.update(posted(50, &says));
+    assert!(row_of(&app, SMALL, "qa asks lead for work").is_some());
+    assert_eq!(row_of(&app, SMALL, "it can't start"), None);
+
+    let mut app = with_history(in_backlog(), vec![held()]);
+    change(&mut app, |card| {
+        card.column = forge_proto::CardColumn::Ready;
+        card.on_no_branch = Some("/code/shop".into());
+    });
+    shows(&app, "   ! can't start: /code/shop is on no branch");
+    assert_eq!(row_of(&app, SMALL, "forge 14:01"), None);
 }
 
 /// What a bot wrote over a text of yours is never drawn as yours: not once
@@ -249,11 +533,11 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     };
     load(&mut app, &card);
     detailed(&mut app, &card, Vec::new());
-    shows(&app, "     ▌ Push to main.");
+    shows(&app, "   Push to main.");
     // Changed since, by whom isn't known yet.
     (card.version, card.description) = (2, "**Push** to prod.".into());
     load(&mut app, &card);
-    shows(&app, "    ·  someone");
+    shows(&app, "    ·  written by someone");
     shows(&app, "     │ Push to prod.");
     let known = |by: Actor| {
         Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
@@ -266,15 +550,15 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
         })))
     };
     app.update(known(Actor::Bot("lead".into())));
-    shows(&app, "   ▟█▙ lead");
+    shows(&app, "   ▟█▙ written by lead");
     shows(&app, "     │ Push to prod.");
     app.update(known(Actor::You));
-    shows(&app, "     ▌ you");
+    shows(&app, "   Push to prod.");
     // Moved since the details came, it's the same text.
     let mut moved = card.clone();
     moved.version = 3;
     load(&mut app, &moved);
-    shows(&app, "     ▌ Push to prod.");
+    shows(&app, "   Push to prod.");
     // Another text is whose it isn't known.
     moved.description = "**Force** it.".into();
     load(&mut app, &moved);

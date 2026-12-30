@@ -94,12 +94,19 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
     };
     let mut talk = Talk::on(page, Runs::here(app, entries));
     if let Some(text) = text {
+        talk.under_text = Some(card::rule(&talk.page));
         talk.flow.push(Some(Spot::Text), text);
     }
-    talk.flow.older(app.older(), t, width);
+    if *app.older() != Older::None {
+        talk.gap();
+        talk.flow.older(app.older(), t, width);
+    }
     talk.messages(entries, order.read, &changes);
     talk.at_work();
     if let Some(coming) = &card.coming {
+        if talk.last == Last::Nothing {
+            talk.gap();
+        }
         let rows = arrival::coming(coming, t, width);
         talk.flow.push(None, rows.into());
     }
@@ -239,6 +246,9 @@ struct Talk<'a> {
     last: Last<'a>,
     /// What the run that wrote last did, not said yet.
     did: Option<Did<'a>>,
+    /// The rule between a card's text and what's said on it, until something
+    /// is.
+    under_text: Option<Row>,
 }
 
 impl<'a> Talk<'a> {
@@ -249,12 +259,19 @@ impl<'a> Talk<'a> {
             flow: Flow::default(),
             last: Last::Nothing,
             did: None,
+            under_text: None,
         }
     }
 
-    /// A blank row, unless nothing is above it.
+    /// A blank row, unless nothing is above it, and the rule under a card's
+    /// text before the first of what's said there.
     fn gap(&mut self) {
-        if !self.flow.is_empty() {
+        if self.flow.is_empty() {
+            return;
+        }
+        self.flow.gap();
+        if let Some(rule) = self.under_text.take() {
+            self.flow.under([rule]);
             self.flow.gap();
         }
     }

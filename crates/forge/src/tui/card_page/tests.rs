@@ -193,7 +193,8 @@ fn reopen(app: &mut App) {
     let number = app.card_page().expect("the open card");
     let card = app.board.card(number).expect("it's known").clone();
     open_again(app);
-    let waits = card.version > 1;
+    // Whether a bot's run had read untrusted content only they say.
+    let waits = card.version > 1 || card.created_by != Actor::You;
     let size = (app.panes.width, app.panes.height);
     let loading = row_of(app, size, "loading…");
     assert_eq!(loading.is_some(), waits);
@@ -551,7 +552,7 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     asks_for(&mut app, &format!("The first line.\n\n{long}"));
     reopen(&mut app);
     let before = rows(&app, SMALL);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_shows(&app, SMALL, "The first line.");
     assert_shows(&app, SMALL, "↓ newer messages end");
 
@@ -577,7 +578,7 @@ fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
     let mut app = in_backlog();
     resize(&mut app, (60, 20));
     reopen(&mut app);
-    assert_shows(&app, (60, 20), "▟█▙ lead");
+    assert_shows(&app, (60, 20), "▟█▙ written by lead");
     assert_shows(&app, (60, 20), "↓ newer messages end");
 }
 
@@ -601,13 +602,13 @@ fn home_and_end_go_to_what_it_asks_for_and_to_the_newest() {
     let mut app = long_text();
     assert_shows(&app, SMALL, ABOVE);
     press(&mut app, KeyCode::Home);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_eq!(row_of(&app, SMALL, ABOVE), None, "it's in view");
     assert_shows(&app, SMALL, "↓ newer messages end");
     press(&mut app, KeyCode::End);
     assert_eq!(app.place_here(), &Place::Newest);
     click_on(&mut app, ABOVE);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     // Over a draft `home` is the start of what you wrote.
     press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Tab);
