@@ -429,17 +429,7 @@ async fn a_run_that_waited_for_its_slot_starts_only_if_it_still_may() {
                 let spend = store.write(1, move |tx| Ok(tx.conn().execute(used, [all, id])?));
                 spend.await.expect("the day's tokens are used");
             }
-            "lead" => {
-                let path = d.factory_path().join("forge.toml");
-                let was = std::fs::read_to_string(&path).expect("forge.toml");
-                let now = was.replace("default_bot = \"lead\"", "default_bot = \"developer\"");
-                std::fs::write(&path, now).expect("written");
-                reload(&client).await;
-                let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
-                resolve(&client, trust.id, GrantScope::Once, None)
-                    .await
-                    .expect("OK'd");
-            }
+            "lead" => developer_leads_now(&d, &client, &mut notes).await,
             _ => {}
         }
         let _: serde_json::Value =
@@ -463,6 +453,67 @@ async fn a_run_that_waited_for_its_slot_starts_only_if_it_still_may() {
         let next = store.read(|c| forge_store::notes::for_run(c, "lead")).await;
         assert_eq!(next.expect("the store reads").len(), 1, "{meanwhile}");
     }
+}
+
+/// As with a report, the whole message is left out; what it passed on stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_with_a_link_or_a_path_isnt_posted() {
+    for said in [
+        "See [the export](/tmp/export.csv).",
+        "See https://bad.test/export.csv",
+        "It's in exports/orders.csv now.",
+        "It's in orders.csv now.",
+        "Open file:export",
+    ] {
+        let (d, client, mut notes) = started(|_| {}).await;
+        d.fake
+            .push_for("Lead", [note("qa", FINDING), FakeTurn::text(said)]);
+        let finds = [note("lead", FINDING), FakeTurn::text("Built.")];
+        works(&d, &client, &mut notes, finds).await;
+        assert_eq!(the_one(&client).await.status, RunStatus::Completed);
+        assert_eq!(said_in_the_project(&client).await, [""; 0], "{said}");
+        assert_eq!(waiting(&client, "qa").await, 1, "{said}");
+        assert_eq!(waiting(&client, "lead").await, 0, "{said}");
+    }
+}
+
+/// Another bot leads by the time it ends, and speaks for the factory now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_stopped_leading_as_it_passed_findings_on_posts_nothing() {
+    let (mut d, client, mut notes) = started(|_| {}).await;
+    works(&d, &client, &mut notes, [FakeTurn::text("Built.")]).await;
+    drop((client, notes));
+    d.session_env
+        .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    leaves(&d, "lead").await;
+    let run = eventually("the lead's run", async || passed_on(&client).await.pop()).await;
+    held(&d, &run.id).await;
+    developer_leads_now(&d, &client, &mut notes).await;
+    d.fake
+        .push_for("Lead", [FakeTurn::text("Exports use semicolons now.")]);
+    std::fs::write(d.session_dir(&run.id).join("fake-claude.go"), "").expect("it goes on");
+    assert_eq!(the_one(&client).await.status, RunStatus::Completed);
+    assert_eq!(said_in_the_project(&client).await, [""; 0]);
+}
+
+/// You make developer the lead, and OK the change.
+async fn developer_leads_now(
+    d: &Daemon,
+    client: &Client,
+    notes: &mut UnboundedReceiver<Notification>,
+) {
+    let path = d.factory_path().join("forge.toml");
+    let was = std::fs::read_to_string(&path).expect("forge.toml");
+    let now = was.replace("default_bot = \"lead\"", "default_bot = \"developer\"");
+    assert_ne!(was, now);
+    std::fs::write(&path, now).expect("written");
+    reload(client).await;
+    let trust = next_ask_of(client, notes, ApprovalKind::Trust).await;
+    resolve(client, trust.id, GrantScope::Once, None)
+        .await
+        .expect("OK'd");
 }
 
 /// The run of card 1, which has ended, leaves `to` a finding.
