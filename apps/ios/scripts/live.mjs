@@ -45,6 +45,7 @@ const forge = {
 const started = [];
 
 function start(program, words, options) {
+  if (ending) throw new Error("it's being taken down");
   const child = spawn(program, words, { detached: true, ...options });
   child.on("error", (why) => console.error(`live.mjs: ${program}: ${why}`));
   started.push(child);
@@ -81,21 +82,45 @@ function freePort() {
   });
 }
 
-function takeDown() {
-  // Each has a group of its own: wrangler starts workerd, forged its bots.
-  for (const child of started.reverse()) {
-    if (child.exitCode !== null || child.pid === undefined) continue;
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      // It has just ended.
-    }
+// Whether there was anybody in the group to get it; 0 only asks.
+function signal(group, name) {
+  try {
+    process.kill(-group, name);
+    return true;
+  } catch {
+    return false;
   }
 }
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    takeDown();
-    rmSync(home, { recursive: true, force: true });
+
+// Those of the groups that still run after `seconds`.
+async function remaining(groups, seconds) {
+  let left = groups.filter((group) => signal(group, 0));
+  for (let wait = 0; left.length > 0 && wait < seconds * 10; wait += 1) {
+    await sleep(100);
+    left = left.filter((group) => signal(group, 0));
+  }
+  return left;
+}
+
+// Each has a group of its own, which may outlive its first process: wrangler starts workerd,
+// forged its bots. The folder goes once nobody writes in it any more.
+async function endAll() {
+  const groups = started.map((child) => child.pid).filter((pid) => pid !== undefined);
+  for (const group of groups.reverse()) signal(group, "SIGTERM");
+  const stubborn = await remaining(groups, 5);
+  for (const group of stubborn) signal(group, "SIGKILL");
+  for (const group of await remaining(stubborn, 5)) console.error(`live.mjs: ${group} still runs`);
+  rmSync(home, { recursive: true, force: true });
+}
+
+let ending;
+function takeDown() {
+  ending ??= endAll();
+  return ending;
+}
+for (const name of ["SIGINT", "SIGTERM"]) {
+  process.on(name, async () => {
+    await takeDown();
     process.exit(1);
   });
 }
@@ -141,7 +166,5 @@ try {
   console.error(`live.mjs: ${why.message}`);
   process.exitCode = 1;
 } finally {
-  takeDown();
-  await sleep(500);
-  rmSync(home, { recursive: true, force: true });
+  await takeDown();
 }
