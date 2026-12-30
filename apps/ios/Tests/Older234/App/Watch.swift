@@ -5,8 +5,9 @@ import UIKit
 /// keep their place after older ones came in: `KeptPlace` says what that is.
 @MainActor @Observable
 final class Watch: NSObject {
-    /// "‹pages> pages, ‹most> points, ‹lost> lost, ‹dragged> dragged" over all
-    /// pages that came, and a line for each with what was seen of it.
+    /// "‹pages> pages, ‹most> points, ‹lost> lost, ‹dragged> dragged, ‹ran on>
+    /// ran on" over all pages that came, the last two for those that came
+    /// while the chat did, and a line for each with what was seen of it.
     private(set) var report = "nothing"
     @ObservationIgnored private var count: () -> Int = { 0 }
     @ObservationIgnored private var link: CADisplayLink?
@@ -14,9 +15,19 @@ final class Watch: NSObject {
     @ObservationIgnored private var before: (count: Int, look: KeptPlace.Look) = (0, .init())
     @ObservationIgnored private var pages: [KeptPlace] = []
     @ObservationIgnored private var finger: CGFloat = 0
-    /// Whether a finger dragged when the messages changed since the last
-    /// frame. A frame may be late, and see a finger that came after them.
-    @ObservationIgnored private var changedUnderFinger: Bool?
+    /// What the chat did when the messages changed since the last frame. A
+    /// frame may be late, and see a finger that came after them.
+    @ObservationIgnored private var changed: KeptPlace.Motion?
+
+    /// The pan says whether a finger drags. `isDragging` doesn't: it stays
+    /// true while the chat runs on after the finger left.
+    private var motion: KeptPlace.Motion {
+        guard let list else { return .still }
+        switch list.panGestureRecognizer.state {
+        case .began, .changed: return .dragged
+        default: return list.isDecelerating ? .runsOn : .still
+        }
+    }
 
     func start(_ count: @escaping () -> Int) {
         self.count = count
@@ -32,8 +43,8 @@ final class Watch: NSObject {
             _ = count()
         } onChange: {
             MainActor.assumeIsolated {
-                self.changedUnderFinger =
-                    self.changedUnderFinger == true || self.list?.isDragging == true
+                // Of several in one frame, one that may not come is told.
+                if self.changed == nil || self.changed == .still { self.changed = self.motion }
                 Task { self.follows() }
             }
         }
@@ -48,20 +59,15 @@ final class Watch: NSObject {
             self.list = list
             list.panGestureRecognizer.addTarget(self, action: #selector(pans))
         }
-        if list.isDragging { finger = list.panGestureRecognizer.translation(in: nil).y }
-        let motion: KeptPlace.Motion =
-            list.isDragging ? .dragged : list.isDecelerating ? .runsOn : .still
+        let motion = motion
+        if motion == .dragged { finger = list.panGestureRecognizer.translation(in: nil).y }
         let now = (
             count: count(),
             look: KeptPlace.Look(places: places(in: list), finger: finger, motion: motion)
         )
-        defer { (before, changedUnderFinger) = (now, nil) }
+        defer { (before, changed) = (now, nil) }
         let hasCome = before.count > 0 && now.count > before.count
-        if hasCome {
-            pages.append(
-                KeptPlace(
-                    after: before.look, isUnderFinger: changedUnderFinger ?? list.isDragging))
-        }
+        if hasCome { pages.append(KeptPlace(after: before.look, came: changed ?? motion)) }
         guard let last = pages.indices.last, !pages[last].isOver else { return }
         pages[last].sees(now.look)
         if hasCome || pages[last].isOver { tells() }
@@ -75,13 +81,23 @@ final class Watch: NSObject {
     private func tells() {
         let most = Int((pages.map(\.most).max() ?? 0).rounded(.up))
         let lost = pages.count { $0.isLost }
-        let dragged = pages.count { $0.isUnderFinger }
+        let dragged = pages.count { $0.came == .dragged }
+        let ranOn = pages.count { $0.came == .runsOn }
+        let sums =
+            "\(pages.count) pages, \(most) points, \(lost) lost, \(dragged) dragged, \(ranOn) ran on"
         let lines = pages.map { page in
-            "  \(page.isUnderFinger ? "under a finger" : "page"): \(page.story.joined(separator: " "))"
+            "  \(name(page.came)): \(page.story.joined(separator: " "))"
                 + (page.isOver ? "" : " unfinished")
         }
-        report = (["\(pages.count) pages, \(most) points, \(lost) lost, \(dragged) dragged"] + lines)
-            .joined(separator: "\n")
+        report = ([sums] + lines).joined(separator: "\n")
+    }
+
+    private func name(_ came: KeptPlace.Motion) -> String {
+        switch came {
+        case .still: "page"
+        case .dragged: "under a finger"
+        case .runsOn: "while it ran on"
+        }
     }
 
     private func scrolls(in view: UIView) -> [UIScrollView] {

@@ -4,6 +4,7 @@ import CoreGraphics
 /// it stood, and under a finger at most one look behind it, until the finger
 /// leaves it there.
 struct KeptPlace {
+    /// Still, dragged by a finger, or running on after the finger left.
     enum Motion { case still, dragged, runsOn }
 
     /// The chat at one frame.
@@ -14,8 +15,9 @@ struct KeptPlace {
         var motion = Motion.still
     }
 
-    /// The messages changed while a finger dragged. None may.
-    let isUnderFinger: Bool
+    /// What the chat did when the messages changed. Only a still one may get
+    /// a page.
+    let came: Motion
     /// How far anything was from where it may be.
     private(set) var most: CGFloat = 0
     /// Nothing was left of what was in view.
@@ -32,11 +34,11 @@ struct KeptPlace {
     /// How many looks a page gets that no finger drags.
     private static let atRest = 4
 
-    init(after before: Look, isUnderFinger: Bool) {
-        self.isUnderFinger = isUnderFinger
+    init(after before: Look, came: Motion) {
+        self.came = came
         read = before.places
         start = before.motion == .dragged ? before.finger : 0
-        hasDragged = isUnderFinger
+        hasDragged = came == .dragged
     }
 
     mutating func sees(_ now: Look) {
@@ -52,8 +54,8 @@ struct KeptPlace {
         // never drawn. A film of the Simulator, with a mark in it for each of
         // these frames, has every message in its place from the first on.
         guard looks > 1 else { return }
-        // A flick goes on from the finger, so it doesn't end where that left.
-        if hasDragged, now.motion == .runsOn {
+        // Then it goes on from the finger, and nothing says how far it should.
+        if now.motion == .runsOn {
             story.append("runs on")
             isOver = true
             return

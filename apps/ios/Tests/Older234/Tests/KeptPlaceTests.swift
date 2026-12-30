@@ -44,6 +44,32 @@ final class KeptPlaceTests: XCTestCase {
         XCTAssertEqual(page.most, 0, "\(page.story)")
     }
 
+    /// Two runs in the Simulator: the finger left at 155, and the chat ran on
+    /// for some 600 points more.
+    func testWhatRunsOnFromTheFingerIsInPlace() {
+        let runs: [[(CGFloat, CGFloat)]] = [
+            [(0, 0), (46, 70), (70, 70), (70, 116), (116, 137), (137, 155), (154, 155)],
+            [(0, 0), (23, 46), (46, 70), (70, 94), (94, 116), (116, 137), (137, 155), (155, 155)],
+        ]
+        for run in runs {
+            var page = kept(run, then: [])
+            for moved: CGFloat in [176, 197, 762] { page.sees(look(moved, 155, .runsOn)) }
+            page.sees(KeptPlace.Look(finger: 155, motion: .runsOn))
+            XCTAssertLessThanOrEqual(page.most, 1, "\(page.story)")
+            XCTAssertTrue(page.isOver)
+            XCTAssertFalse(page.isLost)
+            XCTAssertEqual(page.story.suffix(2), ["176/155", "runs on"])
+        }
+    }
+
+    func testAPageWhileTheChatRunsOnIsToldAsThat() {
+        var page = KeptPlace(after: look(0, 155, .runsOn), came: .runsOn)
+        for moved: CGFloat in [20, 40] { page.sees(look(moved, 155, .runsOn)) }
+        XCTAssertEqual(page.came, .runsOn)
+        XCTAssertTrue(page.isOver)
+        XCTAssertEqual(page.story, ["20/0", "40/0", "runs on"])
+    }
+
     func testAtRestNothingMoves() {
         XCTAssertEqual(kept([], then: [(-100, 0), (0, 0), (0, 0), (0, 0)]).most, 0)
         let moved = kept([], then: [(0, 0), (0, 0), (5, 0), (5, 0)])
@@ -53,15 +79,15 @@ final class KeptPlaceTests: XCTestCase {
 
     /// The finger's way before the page doesn't count.
     func testAPageUnderTheFingerIsToldAndMeasured() {
-        var page = KeptPlace(after: look(0, 100, .dragged), isUnderFinger: true)
+        var page = KeptPlace(after: look(0, 100, .dragged), came: .dragged)
         page.sees(look(0, 120, .dragged))
         page.sees(look(-300, 140, .dragged))
-        XCTAssertTrue(page.isUnderFinger)
+        XCTAssertEqual(page.came, .dragged)
         XCTAssertEqual(page.most, 320, "\(page.story)")
     }
 
     func testWhatIsGoneIsLost() {
-        var page = KeptPlace(after: look(0, 0, .still), isUnderFinger: false)
+        var page = KeptPlace(after: look(0, 0, .still), came: .still)
         for _ in 0..<4 { page.sees(KeptPlace.Look(places: ["Message 9.": 100])) }
         XCTAssertTrue(page.isLost)
     }
@@ -71,7 +97,7 @@ final class KeptPlaceTests: XCTestCase {
     private func kept(
         _ dragged: [(CGFloat, CGFloat)], then still: [(CGFloat, CGFloat)]
     ) -> KeptPlace {
-        var page = KeptPlace(after: look(0, 0, .still), isUnderFinger: false)
+        var page = KeptPlace(after: look(0, 0, .still), came: .still)
         for (moved, finger) in dragged { page.sees(look(moved, finger, .dragged)) }
         for (moved, finger) in still { page.sees(look(moved, finger, .still)) }
         return page

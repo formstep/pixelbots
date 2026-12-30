@@ -49,11 +49,12 @@ import XCTest
         print("\(name): \(seen)")
         let sums = seen.prefix { $0 != "\n" }
         let numbers = sums.split(separator: " ").compactMap { Int($0) }
-        guard numbers.count == 4 else { return XCTFail("\(name): \(seen)") }
+        guard numbers.count == 5 else { return XCTFail("\(name): \(seen)") }
         XCTAssertGreaterThan(numbers[0], 0, "\(name): no page came")
         XCTAssertLessThanOrEqual(numbers[1], 1, "\(name): it left its place, or the finger")
         XCTAssertEqual(numbers[2], 0, "\(name): what was read is gone")
         XCTAssertEqual(numbers[3], 0, "\(name): a page came while the finger dragged")
+        XCTAssertEqual(numbers[4], 0, "\(name): a page came while the chat ran on")
         XCTAssertFalse(seen.contains("unfinished"), "\(name): a page wasn't followed to its end")
         app.terminate()
     }
