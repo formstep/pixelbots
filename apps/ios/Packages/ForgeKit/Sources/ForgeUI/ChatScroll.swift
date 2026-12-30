@@ -24,9 +24,8 @@ final class ChatScroll {
 
     /// Until you scroll up, and again once you're back at the newest line.
     private(set) var follows = true
-    private var isMoving = false
+    let motion = ChatMotion()
     private var isManual = false
-    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
     /// What the app does with the chat's place. Until it's over, or somebody
     /// scrolls, the chat's position may be held.
@@ -250,7 +249,7 @@ final class ChatScroll {
     /// Whether a jump to a message is over: it stands at the top, or as near
     /// it as the chat's end lets it, and nothing moves any more.
     func hasArrived(at id: String) -> Bool {
-        guard !isMoving, let frame = frames[id], let viewport, let geometry else { return false }
+        guard !motion.isOn, let frame = frames[id], let viewport, let geometry else { return false }
         return isAtStart(of: id)
             || frame.minY > viewport.minY && geometry.offEnd >= -Space.hair
     }
@@ -272,7 +271,7 @@ final class ChatScroll {
     /// estimates and reserved chrome have settled. No timer or row-count
     /// estimate decides arrival.
     func alignMessage(_ id: String) {
-        guard !isMoving, frames[id] != nil else { return }
+        guard !motion.isOn, frames[id] != nil else { return }
         move = .jump(from: geometry?.contentOffset.y)
         atOnce { position.scrollTo(id: id, anchor: .top) }
     }
@@ -303,7 +302,7 @@ final class ChatScroll {
         if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
         // Rows not drawn yet have guessed heights. Correct only while the
         // reader follows, never while a finger or an animation moves them.
-        if !isMoving, move != .toEnd { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
+        if !motion.isOn, move != .toEnd { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
         onMeasure?(nil)
     }
 
@@ -376,11 +375,11 @@ final class ChatScroll {
     }
 
     func moves(_ phase: ScrollPhase, in geometry: ScrollGeometry, startsAtTop: Bool) {
-        isMoving = phase != .idle
-        if !isMoving { rests() }
+        if phase == .idle { motion.ends() } else { motion.begins() }
         isManual = phase == .tracking || phase == .interacting || phase == .decelerating
         switch phase {
         case .interacting:
+            placed = nil
             if !browses { showsPrevious = true }
             takesOver()
         case .idle:
@@ -394,23 +393,8 @@ final class ChatScroll {
     /// Back once older messages can come in. SwiftUI doesn't hold the chat's
     /// place under a finger or while it runs on, so they wait for its end.
     func awaitsOlder() async {
-        while isMoving {
-            await withCheckedContinuation { waiting.append($0) }
-        }
+        await motion.isOver()
         read = groups
-    }
-
-    /// The chat is left, maybe while it moves, and nothing tells how that
-    /// ends. Nobody may wait for it.
-    func leaves() {
-        isMoving = false
-        rests()
-    }
-
-    private func rests() {
-        let waiting = waiting
-        self.waiting = []
-        waiting.forEach { $0.resume() }
     }
 
     /// At once, whatever else moves: an animated scroll while the chat

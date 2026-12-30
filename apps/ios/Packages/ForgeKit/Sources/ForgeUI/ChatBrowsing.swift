@@ -66,7 +66,7 @@ struct ChatBrowsing: ViewModifier {
             }
             .onDisappear {
                 previous.cancel()
-                scroll.leaves()
+                scroll.motion.ends()
             }
     }
 }

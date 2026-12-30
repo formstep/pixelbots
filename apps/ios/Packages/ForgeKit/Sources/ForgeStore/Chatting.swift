@@ -43,7 +43,7 @@ extension FactoryStore {
     /// `once` that's back.
     @discardableResult
     public func readOlder(
-        in talk: Talk, quietly: Bool = false, once isReady: @escaping () async -> Void = {}
+        in talk: Talk, quietly: Bool = false, once isReady: @escaping () async -> Void
     ) async -> OlderPage {
         let chat = chat(talk)
         while let reading = chat.readingOlder {

@@ -99,7 +99,7 @@ final class PreviousMessage {
     }
 
     /// An older page comes into the chat `once` that's back.
-    func find(in store: FactoryStore, talk: Talk, once isReady: @escaping () async -> Void = {}) {
+    func find(in store: FactoryStore, talk: Talk, once isReady: @escaping () async -> Void) {
         let chat = store.chat(talk)
         guard !isBusy, canFind(in: chat, isConnected: store.isConnected) else { return }
         if let candidate, isNext(candidate, in: chat) {

@@ -224,6 +224,20 @@ struct ChatScrollTests {
         #expect(!scroll.showsPrevious, "now it's the reader")
     }
 
+    /// The step that puts the place right never came: the finger was first.
+    @Test func afterAFingerNoStepOfAnotherSizeIsAwaited() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        scroll.stands(geometry(at: 270, view: 500), startsAtTop: false)
+        scroll.moves(.interacting, in: geometry(at: 270, view: 500), startsAtTop: false)
+        scroll.stands(geometry(at: 250, view: 500), startsAtTop: false)
+        scroll.moves(.idle, in: geometry(at: 250, view: 500), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 300, view: 500), startsAtTop: false)
+        #expect(!scroll.showsPrevious, "it's the reader, who comes by the old place")
+    }
+
     @Test func olderMessagesWaitUntilNothingMovesTheChat() async {
         let scroll = ChatScroll()
         await scroll.awaitsOlder()
@@ -240,7 +254,7 @@ struct ChatScrollTests {
                 #expect(!hasCome)
             }
             if isLeft {
-                scroll.leaves()
+                scroll.motion.ends()
             } else {
                 scroll.moves(.idle, in: geometry(at: 200), startsAtTop: false)
             }

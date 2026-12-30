@@ -41,7 +41,7 @@ struct OlderPictures {
         }
         try #require(!before.isEmpty)
         for page in 1...given.pages {
-            _ = await demo.store.readOlder(in: .lead)
+            _ = await demo.store.readOlder(in: .lead, once: {})
             try await stage.settle()
             #expect(chat.messages.count == min(given.total, 50 + page * 50))
             let after = try await stage.heard()
