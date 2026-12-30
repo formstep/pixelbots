@@ -59,6 +59,10 @@ impl App {
             self.note(why);
             return Vec::new();
         }
+        // Its card says so.
+        if self.waits_to_be_read(id, ask, answer.act) {
+            return Vec::new();
+        }
         let words = matches!(
             answer.act,
             Act::Answer(GrantScope::Deny) | Act::SayWhatsMissing | Act::InWords

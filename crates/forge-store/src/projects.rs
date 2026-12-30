@@ -56,6 +56,14 @@ impl Projects {
         self.iter().find(|p| p.name.as_str() == name)
     }
 
+    /// These and `new`, as they'd be once it's made.
+    #[must_use]
+    pub fn with(&self, new: &NewProject) -> Self {
+        let mut all = self.0.clone();
+        all.push(new.at(i64::MAX, false));
+        Self(all)
+    }
+
     /// The one that work which names none is for.
     pub fn main(&self) -> &Project {
         self.iter()
@@ -159,6 +167,20 @@ pub struct NewProject {
     pub bots: Vec<Slug>,
 }
 
+impl NewProject {
+    fn at(&self, created_at: i64, main: bool) -> Project {
+        Project {
+            name: self.name.clone(),
+            about: self.about.clone(),
+            folder: self.folder.clone(),
+            own_columns: own(self.columns.clone()),
+            bots: self.bots.clone(),
+            main,
+            created_at,
+        }
+    }
+}
+
 /// Make a project beside those there are. A name is taken once.
 pub fn make(tx: &mut Tx<'_>, new: &NewProject) -> Result<Project> {
     let now = tx.now_ms();
@@ -172,15 +194,7 @@ fn insert(tx: &mut Tx<'_>, new: &NewProject, main: bool, created_at: i64) -> Res
             new.name
         )));
     }
-    let project = Project {
-        name: new.name.clone(),
-        about: new.about.clone(),
-        folder: new.folder.clone(),
-        own_columns: own(new.columns.clone()),
-        bots: new.bots.clone(),
-        main,
-        created_at,
-    };
+    let project = new.at(created_at, main);
     tx.conn().execute(
         &format!("INSERT INTO projects ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"),
         params![

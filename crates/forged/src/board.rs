@@ -39,6 +39,7 @@ use forge_core::chat::Place;
 use forge_core::redact::Redactor;
 use forge_core::{IdGen, Slug};
 use forge_store::cards::{self, Card};
+use forge_store::projects::NewProject;
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError, Tx};
 use std::collections::HashSet;
@@ -96,6 +97,16 @@ impl Starter {
     pub fn for_run(self, by: Run) -> Self {
         Self {
             by: Some(by),
+            ..self
+        }
+    }
+
+    /// Starting cards of a project that `new` makes, before it's there: a
+    /// plan says what its cards start, and one yes makes both.
+    pub fn with_project(self, new: &NewProject) -> Self {
+        Self {
+            places: self.places.with(new),
+            flows: self.flows.with_project(new),
             ..self
         }
     }

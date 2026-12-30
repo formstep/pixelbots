@@ -267,6 +267,8 @@ wire_enum!(
         Decision => "decision",
         Done => "done",
         Question => "question",
+        Plan => "plan",
+        ProjectChange => "project_change",
     }
 );
 
@@ -515,7 +517,9 @@ mod tests {
                 "term",
                 "decision",
                 "done",
-                "question"
+                "question",
+                "plan",
+                "project_change"
             ]
         );
         assert_eq!(

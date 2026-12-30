@@ -139,6 +139,9 @@ pub(super) enum Ready {
     /// Knowledge, checked, to propose: never asked about, as the proposal
     /// waits for you (ADR 19, ADR 24).
     Knowledge(tools::knowledge::Knowledge),
+    /// A project or a change to one, worked out, to propose: never asked
+    /// about, as it's the ask itself (ADR 50). `None` for one refused.
+    Projects(Option<Box<tools::projects::ToAsk>>),
 }
 
 impl Agent {
@@ -360,6 +363,7 @@ impl Agent {
         let checked = match (call, self.workspace.clone()) {
             (Call::Board(b), _) => return self.decide_board(b, &rules).await,
             (Call::Knowledge(k), _) => return Ok(self.decide_knowledge(k, &rules).await),
+            (Call::Projects(p), _) => return self.decide_projects(p, &rules).await,
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
@@ -426,7 +430,12 @@ impl Agent {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
             Call::Knowledge(k) => Some(k.reason()),
-            Call::File(_) | Call::Own(_) | Call::Ask(_) | Call::AskYou(_) | Call::Mcp(_) => None,
+            Call::File(_)
+            | Call::Own(_)
+            | Call::Ask(_)
+            | Call::AskYou(_)
+            | Call::Mcp(_)
+            | Call::Projects(_) => None,
         };
         let mut ask = PermissionAsk {
             tool: call.name(),
@@ -622,6 +631,11 @@ impl Agent {
                 )
             }
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
+            Ready::Projects(_) => {
+                return Err(StoreError::Corrupt(
+                    "a call that proposes a project is never asked about: it is the ask".into(),
+                ));
+            }
             // Never asked (see `decide_knowledge`); were it, it's the file
             // it would write.
             Ready::Knowledge(proposed) => (

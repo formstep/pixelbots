@@ -42,6 +42,7 @@ mod page_prompt;
 mod panes;
 mod picked;
 mod places;
+mod plan;
 mod project;
 mod project_files;
 mod projects;

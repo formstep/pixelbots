@@ -1,0 +1,46 @@
+{
+  "id": 818,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "plan",
+    "by": "lead",
+    "project": "csv-export",
+    "instructions": "Customers export their orders as CSV.",
+    "bots": ["developer", "qa"],
+    "folder": "shop",
+    "path": "/Users/onur/git/shop",
+    "cards": [
+      {
+        "title": "Export endpoint GET /orders.csv",
+        "text": "Only the owner may call it.",
+        "bot": "developer",
+        "after": [],
+        "then": "starts",
+        "work": "a run of developer"
+      },
+      {
+        "title": "Check the file in Excel",
+        "text": "",
+        "bot": "qa",
+        "after": [1],
+        "then": "waits",
+        "work": "a run of qa"
+      },
+      {
+        "title": "A month's orders",
+        "text": "Let the owner pick the month.",
+        "bot": "developer",
+        "after": [],
+        "then": "backlog",
+        "work": ""
+      }
+    ],
+    "tainted": false,
+    "stale": null
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

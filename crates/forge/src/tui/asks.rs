@@ -16,6 +16,14 @@ pub fn answers_shown(ask: &Ask) -> Vec<Answer> {
     shown
 }
 
+/// How far on ask `id`'s card is read, by the first row that shows of the
+/// part that's read on in.
+#[derive(Debug, Clone, Copy)]
+struct Read {
+    id: u64,
+    from: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct Asks {
     /// Oldest first, as forged lists them.
@@ -28,6 +36,10 @@ pub struct Asks {
     /// The answer you're on in an ask's card, before `⏎` gives it. There's
     /// none until you pick one, so no `⏎` typed for something else answers.
     picked: Option<(u64, Act)>,
+    /// How far you've read the plan you read last.
+    read: Option<Read>,
+    /// The plans whose end you've had in view.
+    read_to_end: HashSet<u64>,
     /// What you wrote for a no and didn't send, one for an ask.
     unsent: Vec<No>,
     /// The nos forged may have taken: the connection ended before it said so,
@@ -48,6 +60,8 @@ impl Asks {
         let open = |id: &u64| self.list.iter().any(|a| a.id == *id);
         self.answered.retain(open);
         self.edit = self.edit.take().filter(|(id, _)| open(id));
+        self.read = self.read.filter(|read| open(&read.id));
+        self.read_to_end.retain(open);
         let unsent = std::mem::take(&mut self.unsent).into_iter();
         let (waits, gone) = unsent.partition(|no| self.still(&no.to).is_some());
         self.unsent = waits;
@@ -176,6 +190,29 @@ impl Asks {
         self.edit = (!command.is_empty() && !as_asked).then_some((id, command));
         // What you picked was for the command as it stood.
         self.picked = None;
+    }
+
+    /// The first row that shows of what's read on in on ask `id`'s card.
+    pub fn read_on_from(&self, id: u64) -> usize {
+        self.read
+            .filter(|read| read.id == id)
+            .map_or(0, |read| read.from)
+    }
+
+    /// Read on in ask `id`'s card, to its row `from`.
+    pub fn read_on(&mut self, id: u64, from: usize) {
+        self.read = Some(Read { id, from });
+    }
+
+    /// Whether the end of ask `id`'s card was in view, however far on it's
+    /// read now.
+    pub fn was_read(&self, id: u64) -> bool {
+        self.read_to_end.contains(&id)
+    }
+
+    /// The end of ask `id`'s card is in view.
+    pub fn now_read(&mut self, id: u64) {
+        self.read_to_end.insert(id);
     }
 
     /// The answer you've picked in ask `id`'s card, if you have.

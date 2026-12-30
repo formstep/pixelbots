@@ -364,8 +364,8 @@ impl App {
     /// on (down) or back (up): a page of the document on the Knowledge
     /// screen or of a project's file; what a project is about; on the factory
     /// page a page of what's picked, or of the selected run's steps; on
-    /// Waiting a page of the open item; else
-    /// what was said on the open card or in the chat. None where the places
+    /// Waiting a page of the open item; a page of the plan that has the keys
+    /// (`plan`); else what was said on the open card or in the chat. None where the places
     /// stand in the page's stead.
     pub(super) fn page(&mut self, by: isize) -> Vec<Effect> {
         if !self.page_on_screen() {
@@ -380,6 +380,11 @@ impl App {
         } else {
             Reading::page_back
         };
+        // While you write under it, they scroll the chat over it.
+        let plan = self.screen == Screen::Waiting || self.ask_has_keys();
+        if plan && self.read_plan(page) {
+            return Vec::new();
+        }
         match self.screen {
             Screen::Knowledge => self.read_on(page),
             Screen::Project | Screen::Work | Screen::Memory => {}

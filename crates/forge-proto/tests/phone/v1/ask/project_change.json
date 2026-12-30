@@ -1,0 +1,21 @@
+{
+  "id": 818,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "project_change",
+    "by": "lead",
+    "project": "shop",
+    "instructions": [
+      { "kind": "kept", "line": 1, "text": "The web shop." },
+      { "kind": "added", "line": 2, "text": "Prices are in kroner." }
+    ],
+    "bots": { "was": ["developer"], "now": ["developer", "qa"] },
+    "tainted": true,
+    "stale": null
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

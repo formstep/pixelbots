@@ -270,6 +270,8 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         // tainted run's words, also if the run that asks is clean.
         Ask::Done(a) => format!("whether card #{} is done, as its work has ended", a.card),
         Ask::Question(a) => format!("{by} asks the person about {}: {}", a.about, a.question),
+        Ask::Plan(a) => a.what(),
+        Ask::ProjectChange(a) => a.what(),
     }
 }
 

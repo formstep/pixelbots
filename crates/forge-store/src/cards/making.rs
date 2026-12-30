@@ -1,9 +1,11 @@
-//! New cards: yours, a bot's, and the one a bot makes in Ready for your own
-//! request.
+//! New cards: yours, a bot's, the one a bot makes in Ready for your own
+//! request, and those of a plan you said yes to.
 
 use super::{Card, check, check_blockers, end_of, found, names, subject};
+use crate::approvals::Approval;
 use crate::{Result, StoreError, Tx, channels, counters, runs};
 use forge_core::Slug;
+use forge_core::approval::{ApprovalStatus, Ask};
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{self, Change, Column, Due, Priority, Who};
 use rusqlite::params;
@@ -30,7 +32,44 @@ pub struct NewCard<'a> {
 
 pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
     check(by, Change::Create(c.column))?;
-    insert(tx, c, by)
+    let tainted = by_tainted(tx, c)?;
+    insert(tx, c, by, tainted)
+}
+
+/// Whether the run making a card has read untrusted content by now.
+fn by_tainted(tx: &Tx<'_>, c: &NewCard<'_>) -> Result<bool> {
+    c.run.map_or(Ok(false), |run| runs::tainted(tx.conn(), run))
+}
+
+/// A card of the project a bot proposed, once you said yes to it: `plan` is
+/// that ask, answered.
+///
+/// The card is the bot's, and marked as the plan was. It may be in Ready
+/// and wait for others there, since you were shown that it would; the
+/// caller starts what starts in the same transaction ([`starting`]).
+///
+/// [`starting`]: super::starting
+pub fn create_planned(tx: &mut Tx<'_>, c: &NewCard<'_>, plan: &Approval) -> Result<Card> {
+    let refused = |why: &str| Err(StoreError::Conflict(why.into()));
+    let Ask::Plan(asked) = &plan.ask else {
+        return refused("a plan's card is made only by a yes to a plan");
+    };
+    if plan.status != ApprovalStatus::Approved || c.project != asked.project.as_str() {
+        return refused("a plan's cards are made only in its project, once you said yes to it");
+    }
+    let by = Slug::new(&asked.by).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+    let fits = match c.column {
+        Column::Backlog => true,
+        Column::Ready => !asked.tainted && matches!(c.assignee, Some(Who::Bot(_))),
+        Column::InProgress | Column::Review | Column::Done => false,
+    };
+    if !fits {
+        return refused(
+            "a plan's card goes to Backlog, or to Ready for a bot if the plan's bot had read \
+             nothing from outside",
+        );
+    }
+    insert(tx, c, &Who::Bot(by), asked.tainted)
 }
 
 /// A bot's card in Ready: the one a bot makes, for your own request.
@@ -56,18 +95,15 @@ pub fn create_ready(
                 .into(),
         ));
     }
-    insert(tx, c, &Who::Bot(by.clone()))
+    let tainted = by_tainted(tx, c)?;
+    insert(tx, c, &Who::Bot(by.clone()), tainted)
 }
 
-fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
+fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who, tainted: bool) -> Result<Card> {
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
     let place = Spot::new(c.column, c.column_id.cloned());
     let rank = end_of(tx.conn(), c.project, c.column)?;
-    let tainted = match c.run {
-        Some(run) => runs::tainted(tx.conn(), run)?,
-        None => false,
-    };
     let now = tx.now_ms();
     tx.conn().execute(
         "INSERT INTO cards (number, project, column_key, rank, title, description, priority,
@@ -111,6 +147,124 @@ mod tests {
     use super::*;
     use crate::cards::testing::{bot, make, new};
     use crate::testing::store;
+    use forge_core::approval::plan::{Pace, PlanAsk};
+
+    /// The lead's plan for the project `shop`, in run `r`.
+    fn approval(status: ApprovalStatus, tainted: bool) -> Approval {
+        let slug = |name: &str| Slug::new(name).expect("a name");
+        Approval {
+            id: 1,
+            ask: Ask::Plan(Box::new(PlanAsk {
+                by: "lead".into(),
+                project: slug("shop"),
+                instructions: String::new(),
+                bots: vec![slug("developer")],
+                folder: None,
+                cards: Vec::new(),
+                pace: Pace::SideBySide,
+                tainted,
+            })),
+            status,
+            run_id: Some("r".into()),
+            call_key: None,
+            requested_by: "lead".into(),
+            channel: None,
+            resolution: None,
+            resolved_at_ms: None,
+            created_at_ms: 0,
+            workflow_run_id: None,
+        }
+    }
+
+    /// A plan's cards are the bot's, in Ready and waiting too, and only by
+    /// your yes to it: not by a no, an ask that waits, another kind of ask
+    /// or in another project; and never in Ready once its bot had read
+    /// something from outside, whose mark they keep.
+    #[tokio::test]
+    async fn a_plans_cards_are_made_only_by_your_yes_to_it() {
+        let (_dir, store) = store().await;
+        let yes = approval(ApprovalStatus::Approved, false);
+        let made = store.write(1, move |tx| {
+            crate::testing::insert_run(tx, "r")?;
+            // What it reads once it has proposed isn't in the plan.
+            runs::taint(tx, "r", "a web page")?;
+            let dev = bot("developer");
+            let first = NewCard {
+                run: Some("r"),
+                ..new("Endpoint", Column::Ready, Some(&dev))
+            };
+            let first = create_planned(tx, &first, &yes)?;
+            let waits = NewCard {
+                blocked_by: &[first.number],
+                ..new("Button", Column::Ready, Some(&dev))
+            };
+            Ok([first, create_planned(tx, &waits, &yes)?])
+        });
+        let ([first, waits], _) = made.await.expect("made");
+        assert_eq!((&first.created_by, first.tainted), (&bot("lead"), false));
+        assert_eq!((waits.column, waits.blocked_by), (Column::Ready, vec![1]));
+
+        let from_outside = approval(ApprovalStatus::Approved, true);
+        let marked = store.write(2, move |tx| {
+            create_planned(tx, &new("An idea", Column::Backlog, None), &from_outside)
+        });
+        assert!(marked.await.expect("made").0.tainted);
+
+        let mut other = approval(ApprovalStatus::Approved, false);
+        other.ask = Ask::Budget(forge_core::approval::BudgetAsk {
+            budget: forge_core::budget::Exhausted::ToolCalls,
+            reached: String::new(),
+            more: String::new(),
+        });
+        let refused = [
+            ("a yes to something else", other, "shop", Column::Backlog),
+            (
+                "one that waits",
+                approval(ApprovalStatus::Pending, false),
+                "shop",
+                Column::Backlog,
+            ),
+            (
+                "your no",
+                approval(ApprovalStatus::Rejected, false),
+                "shop",
+                Column::Backlog,
+            ),
+            (
+                "another project",
+                approval(ApprovalStatus::Approved, false),
+                "app",
+                Column::Backlog,
+            ),
+            (
+                "from outside, in Ready",
+                approval(ApprovalStatus::Approved, true),
+                "shop",
+                Column::Ready,
+            ),
+            (
+                "done already",
+                approval(ApprovalStatus::Approved, false),
+                "shop",
+                Column::Done,
+            ),
+        ];
+        for (what, plan, project, column) in refused {
+            let made = store.write(3, move |tx| {
+                let dev = bot("developer");
+                let card = NewCard {
+                    project,
+                    ..new("Mine", column, Some(&dev))
+                };
+                create_planned(tx, &card, &plan).map(drop)
+            });
+            let made = made.await.map(drop);
+            assert!(
+                matches!(made, Err(StoreError::Conflict(_))),
+                "{what}: {made:?}"
+            );
+        }
+    }
 
     /// Your own request's run makes a card in Ready, only assigned to a
     /// bot, by that run, waiting for nothing (ADR 15); the bot's other

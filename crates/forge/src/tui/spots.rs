@@ -101,6 +101,8 @@ pub enum Pane {
     Column(usize),
     /// The list of what you could write, over the screen.
     Completions,
+    /// The card of a plan taller than its room, under a chat.
+    Plan,
     /// What you write, at the foot of the screen.
     Prompt,
     /// The sidebar.

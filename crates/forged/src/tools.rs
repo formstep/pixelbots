@@ -18,6 +18,7 @@ pub mod memory;
 pub mod notes;
 pub mod overview;
 pub mod project_files;
+pub mod projects;
 pub mod proposals;
 pub mod questions;
 pub mod skills;
@@ -28,6 +29,7 @@ pub use memory::{MemorySave, SaveMemoryArgs};
 pub use notes::{LeaveNoteArgs, NoteSend};
 pub use overview::OverviewArgs;
 pub use project_files::ProjectFileCall;
+pub use projects::ProjectsCall;
 pub use questions::AskBotArgs;
 pub use questions::you::AskYouArgs;
 pub use skills::SkillCall;
@@ -73,6 +75,8 @@ pub enum Tool {
     AskBot,
     AskYou,
     FactoryOverview,
+    ProposeProject,
+    ChangeProject,
 }
 
 /// The permission a call needs.
@@ -100,6 +104,9 @@ pub enum Access {
     You,
     /// None: the factory's lead alone (ADR 48), whatever a bot's rules say.
     Lead,
+    /// `projects = "ask"` in `bot.toml`, in a run your own message started
+    /// (ADR 50).
+    Projects,
 }
 
 /// What a call of a tool does.
@@ -112,7 +119,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -140,13 +147,15 @@ impl Tool {
         Self::AskBot,
         Self::AskYou,
         Self::FactoryOverview,
+        Self::ProposeProject,
+        Self::ChangeProject,
     ];
 
     /// Its name, the permission a call needs and what one does: all three
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
         use Access::{
-            Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Skills, You,
+            Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Projects, Skills, You,
         };
         use Effect::{Changes, Reads};
         match self {
@@ -182,6 +191,9 @@ impl Tool {
             Self::AskBot => ("ask_bot", Ask, Changes),
             Self::AskYou => ("ask_you", You, Changes),
             Self::FactoryOverview => ("factory_overview", Lead, Reads),
+            // Each proposal is itself the ask.
+            Self::ProposeProject => ("propose_project", Projects, Changes),
+            Self::ChangeProject => ("change_project", Projects, Changes),
         }
     }
 
@@ -234,6 +246,8 @@ impl Tool {
             Self::AskBot => questions::spec(),
             Self::AskYou => questions::you::spec(),
             Self::FactoryOverview => overview::spec(),
+            Self::ProposeProject => projects::propose_spec(),
+            Self::ChangeProject => projects::change_spec(),
             Self::ReadCardComments => card_comments::spec(),
             Self::ReadFile => files::read::spec(),
             Self::ListFiles => files::list::spec(),
@@ -278,6 +292,8 @@ pub enum Call {
     /// Knowledge proposed: a brief (ADR 19), a glossary term or a
     /// decision record (ADR 24), each decided by its own rule.
     Knowledge(knowledge::Args),
+    /// A project proposed, or a change to one (ADR 50).
+    Projects(ProjectsCall),
     /// A question to another bot (spec §5.5).
     Ask(AskBotArgs),
     /// A question to you (spec §5.5).
@@ -370,6 +386,8 @@ impl Call {
             Tool::AskYou => Self::AskYou(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
             Tool::ReadCardComments => Self::Own(OwnCall::CardComments(args(name, arguments)?)),
+            Tool::ProposeProject => Self::Projects(ProjectsCall::Propose(args(name, arguments)?)),
+            Tool::ChangeProject => Self::Projects(ProjectsCall::Change(args(name, arguments)?)),
         })
     }
 
@@ -414,6 +432,8 @@ impl Call {
             Self::Own(OwnCall::CardComments(_)) => Tool::ReadCardComments,
             Self::Ask(_) => Tool::AskBot,
             Self::AskYou(_) => Tool::AskYou,
+            Self::Projects(ProjectsCall::Propose(_)) => Tool::ProposeProject,
+            Self::Projects(ProjectsCall::Change(_)) => Tool::ChangeProject,
             Self::Mcp(_) => return None,
         })
     }
@@ -448,6 +468,7 @@ impl Call {
             Self::Board(b) => Cow::Owned(b.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
             Self::Knowledge(k) => Cow::Owned(k.target()),
+            Self::Projects(p) => Cow::Borrowed(p.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Own(OwnCall::ProjectFile(f)) => Cow::Borrowed(f.target()),
@@ -541,6 +562,9 @@ pub enum Write {
     Board(Box<BoardWrite>),
     /// A skill change or a brief put in Waiting.
     Proposal(proposals::Proposed),
+    /// A project, or a change to one, put in Waiting; boxed, as it carries
+    /// all of a plan.
+    Projects(Box<projects::ToAsk>),
     /// A memory saved.
     Memory(MemorySave),
     /// A note sent to another bot.
