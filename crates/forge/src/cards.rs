@@ -189,11 +189,28 @@ pub fn has_text(card: &CardInfo) -> bool {
     !clean(&card.description).trim().is_empty()
 }
 
-/// Whether the mark of a tainted card is its title's for certain, where its
-/// text counts as written `by` this one: a text a bot wrote any of stays
-/// that bot's, so no run wrote one of yours.
-pub fn mark_is_the_titles(card: &CardInfo, by: Option<&Actor>) -> bool {
-    has_text(card) && matches!(by, Some(Actor::You | Actor::Forge))
+/// Where the mark of a tainted card goes, which is in one place alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// By the title, as the title's: such a run wrote that for certain.
+    Title,
+    /// By the title, as the card's: there's no text to set it over.
+    Card,
+    /// Over the text, which such a run may have written.
+    OverText,
+}
+
+/// Where it goes on `card`, whose text counts as written `by` this one, if
+/// that's known. A text a bot wrote any of stays that bot's, so no run wrote
+/// one of yours or Forge's.
+pub fn mark(card: &CardInfo, by: Option<&Actor>) -> Mark {
+    if !has_text(card) {
+        return Mark::Card;
+    }
+    match by {
+        Some(Actor::You | Actor::Forge) => Mark::Title,
+        Some(Actor::Bot(_)) | None => Mark::OverText,
+    }
 }
 
 /// A column as its board heads it: one of the five in small letters (`in

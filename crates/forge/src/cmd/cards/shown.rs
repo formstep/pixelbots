@@ -5,19 +5,15 @@
 //! Nothing a bot wrote starts a line where Forge's do: what has to be on
 //! one line is, and the rest has an edge before each of its lines.
 
+use crate::cmd::SET_IN;
 use forge::arrivals;
 use forge::cards::{
-    State, activity, assignee, column, has_text, mark_is_the_titles, replaced, says_something,
-    state,
+    Mark, State, activity, assignee, column, has_text, mark, replaced, says_something, state,
 };
 use forge::columns::{cut, hung, wide};
 use forge::text::{clean, one_line};
 use forge::works;
 use forge_proto::{Actor, CardDetail, CardInfo, CardWorks, MessageInfo};
-
-/// How far in the rest of a line too long for the terminal goes on: under
-/// what follows the line's name.
-const SET_IN: usize = 11;
 
 /// The lines so far, for a terminal of so many columns, if it's one.
 struct Lines {
@@ -174,10 +170,9 @@ pub(super) fn detail_text(
     out.say(&format!("#{} {}", c.number, one_line(&c.title)));
     out.say(&format!("  {}", facts(c)));
     if d.tainted {
-        let what = if mark_is_the_titles(c, Some(&d.description_by)) {
-            "wrote its title"
-        } else {
-            "wrote on this card"
+        let what = match mark(c, Some(&d.description_by)) {
+            Mark::Title => "wrote its title",
+            Mark::Card | Mark::OverText => "wrote on this card",
         };
         out.say(&format!(
             "  trust:   a run that read content from outside {what}"

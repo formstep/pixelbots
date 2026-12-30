@@ -5,6 +5,7 @@
 mod done;
 mod question;
 
+use super::SET_IN;
 use super::chat::Notes;
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
@@ -376,10 +377,6 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     }
     out
 }
-
-/// How far in what goes on from a line of an ask starts: the column after
-/// its name.
-const SET_IN: usize = 11;
 
 /// Words of more than one line, cleaned, with each line after the first
 /// set in under it: none can pass for a line of the ask's own.

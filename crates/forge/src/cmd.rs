@@ -24,6 +24,10 @@ fn factory_params(factory: Option<String>) -> forge_proto::FactoryParams {
     forge_proto::FactoryParams { factory }
 }
 
+/// How far in what goes on from a line that begins with a name (`trust:`)
+/// starts: the column after that name.
+const SET_IN: usize = 11;
+
 /// How wide the terminal is that prints what's said; none where that goes
 /// to a file or a pipe.
 fn terminal_columns() -> Option<usize> {

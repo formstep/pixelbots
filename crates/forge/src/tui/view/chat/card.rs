@@ -18,9 +18,7 @@ use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled, wrap_whole};
 use crate::tui::view::words::{EDGE, RULE, bar};
 use forge::arrivals::CANT_START;
-use forge::cards::{
-    activity, column, has_text, mark_is_the_titles, replaced, says_something, word,
-};
+use forge::cards::{self, Mark, activity, column, has_text, replaced, says_something, word};
 use forge::columns::wide;
 use forge::text::{clean, one_line, tilde_home};
 use forge::works;
@@ -146,21 +144,15 @@ fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> 
 }
 
 /// That a tainted run wrote on the card, or that it isn't known who wrote
-/// its title, where no line over a bot's text says it. Your text and
-/// Forge's have no part in it, so over one of those it names the title.
+/// its title, unless the line [over its text](written_by) says it.
 fn trust(app: &App, card: &CardInfo, t: &Theme) -> Option<Fact> {
-    let (says, style) = if is_tainted(app, card) {
-        if mark_is_the_titles(card, describer(app, card)) {
-            ("! tainted title", t.accent)
-        } else if has_text(card) {
-            return None;
-        } else {
-            ("! tainted", t.accent)
+    let (says, style) = match mark(app, card) {
+        Some(Mark::Title) => ("! tainted title", t.accent),
+        Some(Mark::Card) => ("! tainted", t.accent),
+        None if lacks_its_titles_author(app, card) && app.has_all_of(card.number) => {
+            ("title by someone", t.muted)
         }
-    } else if lacks_its_titles_author(app, card) && app.has_all_of(card.number) {
-        ("title by someone", t.muted)
-    } else {
-        return None;
+        Some(Mark::OverText) | None => return None,
     };
     Some(vec![Span::styled(says, style)])
 }
@@ -327,6 +319,11 @@ fn is_tainted(app: &App, card: &CardInfo) -> bool {
     detail(app, card).is_some_and(|detail| detail.tainted)
 }
 
+/// Where the card's page says that it's tainted, if it is.
+fn mark(app: &App, card: &CardInfo) -> Option<Mark> {
+    is_tainted(app, card).then(|| cards::mark(card, describer(app, card)))
+}
+
 /// Whether the card has only its title and nothing says yet who wrote that,
 /// nor that it's tainted.
 fn lacks_its_titles_author(app: &App, card: &CardInfo) -> bool {
@@ -374,8 +371,10 @@ fn written_by(page: &Page<'_>, card: &CardInfo, by: Option<&Actor>) -> Vec<Row> 
         // The dot stands in the middle of a face's three cells.
         None => vec![said(" ·  written by someone")],
     };
-    let marked = is_tainted(app, card) && !mark_is_the_titles(card, by);
-    let mark = marked.then(|| vec![Span::styled("! tainted", t.accent)]);
+    let mark = match mark(app, card) {
+        Some(Mark::OverText) => Some(vec![Span::styled("! tainted", t.accent)]),
+        Some(Mark::Title | Mark::Card) | None => None,
+    };
     laid_out(
         std::iter::once(who).chain(mark).collect(),
         t,
