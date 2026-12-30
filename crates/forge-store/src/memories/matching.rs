@@ -1,7 +1,8 @@
 //! Which of a bot's memories share words with a text (full-text search,
-//! `memories_fts`): those a run is given, those a search finds, and those
-//! that are like a new one. No model compares them. What's gone is never
-//! among them.
+//! `memories_fts`).
+//!
+//! Those a run is given, those a search finds, and those that are like a new
+//! one. No model compares them. What's gone is never among them.
 
 use super::{COLUMNS, FROM, Memory, query};
 use crate::Result;

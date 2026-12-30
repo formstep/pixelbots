@@ -157,8 +157,14 @@ there start with those memories, the ones that share words with what it's asked 
 that holds everywhere, tell the bot yourself: `@docs-writer remember for every project: say which
 commands you ran`. A card, a routine or a run that read something from outside can't save one for
 every project. What you write with `forge memory add` is for every project too. A memory from before
-Forge kept this says `project not known`, and a run gets it only if it fits what's asked. See and prune
-them with `/memory docs-writer`, or:
+Forge kept this says `project not known`, and a run gets it only if it fits what's asked.
+
+Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:
+`@docs-writer forget that the build needs Node 18`, or `@docs-writer why do you believe that?`. It finds
+the memory you mean, in any project, and drops it, replaces it or says what it learned it from. What's
+replaced or dropped can still be read by its bot for 30 days, and then its text is deleted. So is what you
+delete. At 500 the least used one makes room. One marked `!` was saved after its bot read something from
+outside: later runs are told its number and not its words. See all of a bot's with `/memory docs-writer`, or:
 
 ```sh
 forge memory list docs-writer --least-used

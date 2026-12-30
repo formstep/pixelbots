@@ -222,12 +222,12 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         return Ok(Err(Refused::Marked));
     }
     if let Some(old) = &old {
-        let replaced = Going {
+        let going = Going {
             how: How::Replaced,
             run,
             why: None,
         };
-        gone::go(tx, old, replaced)?;
+        gone::go(tx, old, going)?;
     } else if count(tx.conn(), new.bot)? >= MAX_PER_BOT
         && !gone::make_room(tx, new.bot, tainted, run)?
     {
@@ -518,7 +518,7 @@ mod tests {
         crate::runs::taint(tx, "m", "a page")
     }
 
-    fn instead_of<'a>(id: i64, run: &'a str, kept_for: For) -> NewMemory<'a> {
+    fn instead_of(id: i64, run: &str, kept_for: For) -> NewMemory<'_> {
         NewMemory {
             by: By::Run(run, kept_for),
             beside: Some(Beside::Replaces(id)),

@@ -1,7 +1,9 @@
 //! Memories that are gone (ADR 67): replaced, dropped, let go to make room,
-//! or deleted by you. No list, search or run has one, and its bot can read it
-//! by its number for [`GONE_KEPT_MS`]. Then its text goes for good; the row
-//! stays, so that no number is given out twice.
+//! or deleted by you.
+//!
+//! No list, search or run has one, and its bot can read it by its number for
+//! [`GONE_KEPT_MS`]. Then its text goes for good; the row stays, so that no
+//! number is given out twice.
 
 use super::{COLUMNS, FROM, LEAST_USED, Memory, Refused, event_data, may_touch, query, subject};
 use crate::{Result, Tx, runs};
