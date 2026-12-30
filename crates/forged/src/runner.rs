@@ -630,8 +630,8 @@ fn told(left: &Left) -> Option<String> {
                 format!(", such as {}", listed(found))
             };
             Some(format!(
-                "forge: the command was stopped, but Forge couldn't look for what it started \
-                 outside its process group ({why}), so something may still run{such_as}\n"
+                "forge: the command was stopped, but Forge couldn't look for all it started \
+                 ({why}), so something may still run{such_as}\n"
             ))
         }
     }
