@@ -55,7 +55,6 @@ fn asked_from_a_page(bots: &[&str]) -> App {
 
 #[test]
 fn an_all_you_send_as_drawn() {
-    let detailed = detailed(asking_everyone("@all @developer fix the build"));
     let screens = vec![
         (
             "@all",
@@ -66,11 +65,6 @@ fn an_all_you_send_as_drawn() {
             "@all @developer",
             asking_everyone("@all @developer fix the build"),
             "starts developer · asks 12 more: they only read",
-        ),
-        (
-            "@all @developer, details on",
-            detailed,
-            "asks 12 more: they only read",
         ),
         (
             "@all, sent from the knowledge",

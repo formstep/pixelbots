@@ -346,7 +346,7 @@ pub const COMMANDS: &[Command] = &[
         name: "details",
         also: &[],
         args: Args::None,
-        about: "show or hide the details, on every screen",
+        about: "show or hide each step, in chats and on cards",
         group: Group::Forge,
         offers: None,
         run: super::details::command,
@@ -415,8 +415,8 @@ const HELP: [&str; 10] = [
     "tab writes from anywhere: to the project, the bot or the card you're on, else to the \
      lead · alt+⏎ breaks a line, ↑ in an empty prompt brings back your last message · ⇧tab \
      hides the prompt on every screen, or shows it again",
-    "v in any list shows or hides the details on every screen: each step, numbers, paths, \
-     tokens · /details does it in a chat",
+    "/details shows or hides what bots did step by step, in every chat and on every open \
+     card · on a card v does it too",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
