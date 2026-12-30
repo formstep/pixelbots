@@ -12,15 +12,14 @@ protocol Vault: Sendable {
     func signer(_ name: KeyName) throws -> (any PhoneSigner)?
     func delete(_ name: KeyName) throws
 
-    /// The account of every item.
-    func accounts() throws -> [String]
-    func item(_ account: String) throws -> Data?
-    /// Writes a new item, or replaces the whole of the one that's there.
-    func put(_ item: Data, at account: String) throws
-    func remove(_ account: String) throws
+    /// The pairing, if there is one. There's never more than one.
+    func item() throws -> Data?
+    /// Writes the pairing, or replaces the whole of the one that's there, in
+    /// one step.
+    func put(_ item: Data) throws
 
-    /// Deletes every item and every key. One that can't be deleted doesn't
-    /// save the others, and is an error.
+    /// Deletes the pairing and every key. What can't be deleted doesn't save
+    /// the rest, and is an error.
     func wipe() throws
 }
 

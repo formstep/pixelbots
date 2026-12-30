@@ -30,7 +30,16 @@ private final class Phone {
     func refuses(_ steps: FakeVault.Step...) { vault.state.withLock { $0.refuses = Set(steps) } }
 
     var keys: Set<KeyName> { vault.state.withLock { Set($0.keys.keys) } }
-    var items: [String: Data] { vault.state.withLock(\.items) }
+    var item: Data? { vault.state.withLock(\.item) }
+
+    /// Changes the pairing that's kept into one this app can't read.
+    func spoilThePairing(_ spoil: (inout [String: Any]) -> Void) throws {
+        let kept = try #require(item)
+        var fields = try #require(try JSONSerialization.jsonObject(with: kept) as? [String: Any])
+        spoil(&fields)
+        let spoiled = try JSONSerialization.data(withJSONObject: fields)
+        vault.state.withLock { $0.item = spoiled }
+    }
 }
 
 @discardableResult
@@ -87,19 +96,24 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
     }
 
     @Test func onlyAPhoneThatHasNoneGoesWithoutFaceID() throws {
-        func isSetUp(_ code: LAError.Code) throws -> Bool {
-            try Biometry.isSetUp(can: false, NSError(domain: LAErrorDomain, code: code.rawValue))
+        func isSetUp(_ code: LAError.Code, kind: LABiometryType = .faceID) throws -> Bool {
+            let why = NSError(domain: LAErrorDomain, code: code.rawValue)
+            return try Biometry.isSetUp(can: false, why, kind: kind)
         }
-        #expect(try Biometry.isSetUp(can: true, nil))
+        #expect(try Biometry.isSetUp(can: true, nil, kind: .faceID))
         #expect(try isSetUp(.biometryLockout))
-        for none in [LAError.biometryNotEnrolled, .biometryNotAvailable, .passcodeNotSet] {
-            #expect(try !isSetUp(none))
+        #expect(try !isSetUp(.biometryNotEnrolled))
+        #expect(try !isSetUp(.passcodeNotSet))
+        #expect(try !isSetUp(.biometryNotAvailable, kind: .none))
+        // Turned off for this app in Settings, which isn't having none.
+        for kind in [LABiometryType.faceID, .touchID] {
+            #expect(throws: (any Error).self) { try isSetUp(.biometryNotAvailable, kind: kind) }
         }
         #expect(throws: (any Error).self) { try isSetUp(.notInteractive) }
-        #expect(throws: (any Error).self) { try Biometry.isSetUp(can: false, nil) }
+        #expect(throws: (any Error).self) { try Biometry.isSetUp(can: false, nil, kind: .none) }
         // The same number of somebody else's.
         let other = NSError(domain: "other", code: LAError.biometryNotEnrolled.rawValue)
-        #expect(throws: (any Error).self) { try Biometry.isSetUp(can: false, other) }
+        #expect(throws: (any Error).self) { try Biometry.isSetUp(can: false, other, kind: .none) }
     }
 
     // MARK: A pairing that doesn't come through
@@ -162,7 +176,37 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         await #expect(throws: KeepError.otherKeys) {
             try await pairings.keep(try paired(studio), with: old, name: "")
         }
-        #expect(phone.items.isEmpty)
+        #expect(phone.item == nil)
+    }
+
+    /// It deletes the keys of the try, which is then no pairing to keep.
+    @Test(arguments: [studio, laptop])
+    func aSecondStartDuringATryLeavesThePairingBefore(place: Data) async throws {
+        let first = try phone.start()
+        let before = try await pair(first, studio)
+        let keys = try await first.makeKeys(for: place)
+        let second = try phone.start()
+        await #expect(throws: KeepError.otherKeys) {
+            try await first.keep(try paired(place, door: "1"), with: keys, name: "")
+        }
+        try await first.drop(keys)
+        for pairings in [first, second] {
+            #expect(try await pairings.current() == before)
+            _ = try await pairings.signer(for: before)
+        }
+        #expect(phone.keys == Set(before.keys))
+    }
+
+    /// Also where only the key for answers is gone.
+    @Test func aPairingIsntKeptWithOneOfItsKeysGone() async throws {
+        let pairings = try phone.start()
+        let keys = try await pairings.makeKeys(for: studio)
+        let answers = try #require(keys.madeForAnswers)
+        try phone.vault.delete(answers.name)
+        await #expect(throws: KeepError.otherKeys) {
+            try await pairings.keep(try paired(studio), with: keys, name: "")
+        }
+        #expect(phone.item == nil)
     }
 
     @Test func keysForOneMacArentKeptForAnother() async throws {
@@ -171,7 +215,7 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         await #expect(throws: KeepError.otherKeys) {
             try await pairings.keep(try paired(laptop), with: keys, name: "")
         }
-        #expect(phone.items.isEmpty)
+        #expect(phone.item == nil)
     }
 
     // MARK: One pairing after another
@@ -181,9 +225,19 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         let pairings = try phone.start()
         try await pair(pairings, studio)
         let new = try await pair(pairings, place, door: "1")
-        #expect(phone.items.keys.elementsEqual([new.account]))
         #expect(phone.keys == Set(new.keys))
         #expect(try await phone.start().current() == new)
+    }
+
+    @Test func keysOfThePairingBeforeThatCantBeDeletedGoAtTheNextStart() async throws {
+        let pairings = try phone.start()
+        try await pair(pairings, studio)
+        phone.refuses(.delete)
+        let new = try await pair(pairings, laptop)
+        #expect(phone.keys.count == 4)
+        phone.refuses()
+        #expect(try await phone.start().current() == new)
+        #expect(phone.keys == Set(new.keys))
     }
 
     /// Whenever the app is killed, the next start has the old pairing or the
@@ -194,8 +248,6 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         for lives in 0..<12 {
             let phone = Phone()
             let pairings = try phone.start()
-            // So that the older one's order isn't the lowest there is.
-            try await pair(pairings, laptop)
             let before = try await pair(pairings, studio)
             phone.vault.state.withLock { $0.lives = lives }
             let new = try? await pair(pairings, place, door: "1")
@@ -207,8 +259,40 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
             #expect(isNew || current == before)
             // Once it was said to be kept, it is.
             #expect(new == nil || current == new)
-            #expect(phone.items.count == 1 && phone.keys == Set(current.keys), "\(lives)")
+            #expect(phone.keys == Set(current.keys), "\(lives)")
             ends.insert(isNew ? "new" : "old")
+        }
+        #expect(ends == ["new", "old"])
+    }
+
+    /// The same where the pairing before can't be read: it stays as it is with
+    /// its keys, or the new one is there and can be read.
+    @Test(arguments: [studio, laptop])
+    func anAppThatsKilledLeavesTheUnreadablePairingOrTheNewOne(place: Data) async throws {
+        var ends: Set<String> = []
+        for lives in 0..<12 {
+            let phone = Phone()
+            let before = try await pair(try phone.start(), studio)
+            try phone.spoilThePairing { $0["version"] = 2 }
+            let spoiled = phone.item
+            let pairings = try phone.start()
+            phone.vault.state.withLock { $0.lives = lives }
+            let new = try? await pair(pairings, place, door: "1")
+            phone.vault.state.withLock { $0.lives = nil }
+
+            let next = try phone.start()
+            if phone.item == spoiled {
+                #expect(new == nil, "\(lives)")
+                await #expect(throws: KeepError.unreadable) { try await next.current() }
+                #expect(phone.keys.isSuperset(of: before.keys), "\(lives)")
+                ends.insert("old")
+            } else {
+                let current = try #require(try await next.current())
+                #expect(current.way.door == Secret(String(repeating: "1", count: 32)))
+                #expect(new == nil || current == new)
+                #expect(phone.keys == Set(current.keys), "\(lives)")
+                ends.insert("new")
+            }
         }
         #expect(ends == ["new", "old"])
     }
@@ -226,8 +310,18 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         phone.refuses(.item)
         let pairings = try phone.start()
         await #expect(throws: FakeVault.locked) { try await pairings.current() }
-        #expect(phone.keys == Set(kept.keys) && phone.items.count == 1)
+        #expect(phone.keys == Set(kept.keys) && phone.item != nil)
         phone.refuses()
+        #expect(try await pairings.current() == kept)
+    }
+
+    /// Should iOS say that there's no pairing, and not that it's locked.
+    @Test func aStartThatIsShownNoPairingDeletesNoKey() async throws {
+        let kept = try await pair(try phone.start(), studio)
+        phone.vault.state.withLock { $0.hidesItem = true }
+        let pairings = try phone.start()
+        #expect(phone.keys == Set(kept.keys))
+        phone.vault.state.withLock { $0.hidesItem = false }
         #expect(try await pairings.current() == kept)
     }
 
@@ -236,7 +330,7 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         ("another version", { $0["version"] = 2 }),
         ("no door", { $0["door"] = nil }),
         ("a door that is none", { $0["door"] = "x" }),
-        ("another place than its account's", { $0["place"] = laptop.base64EncodedString() }),
+        ("a short place", { $0["place"] = studio.dropLast().base64EncodedString() }),
         ("a short hash", { $0["macKey"] = Data(repeating: 7, count: 31).base64EncodedString() }),
         ("no relay's address", { $0["relay"] = "relay.example/elsewhere" }),
     ]
@@ -245,17 +339,14 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         for (what, spoil) in Self.unreadable {
             let phone = Phone()
             let kept = try await pair(try phone.start(), studio)
-            var item = try #require(
-                try JSONSerialization.jsonObject(with: kept.item()) as? [String: Any])
-            spoil(&item)
-            let spoiled = try JSONSerialization.data(withJSONObject: item)
-            phone.vault.state.withLock { $0.items[kept.account] = spoiled }
+            try phone.spoilThePairing(spoil)
+            let spoiled = phone.item
 
             let pairings = try phone.start()
             await #expect(throws: KeepError.unreadable, "\(what)") { try await pairings.current() }
             // A try beside it deletes nothing of it either.
             try await pairings.drop(try await pairings.makeKeys(for: laptop))
-            #expect(phone.items == [kept.account: spoiled], "\(what)")
+            #expect(phone.item == spoiled, "\(what)")
             #expect(phone.keys == Set(kept.keys), "\(what)")
 
             let new = try await pair(pairings, laptop)
@@ -290,7 +381,7 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         try await pair(pairings, studio)
         let halfway = try await pairings.makeKeys(for: laptop)
         try await pairings.forget()
-        #expect(phone.items.isEmpty && phone.keys.isEmpty)
+        #expect(phone.item == nil && phone.keys.isEmpty)
         #expect(try await pairings.current() == nil)
         await #expect(throws: KeepError.otherKeys) {
             try await pairings.keep(try paired(laptop), with: halfway, name: "")
@@ -305,14 +396,14 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         await #expect(throws: FakeVault.locked) { try await pairings.forget() }
         phone.refuses()
         try await pairings.forget()
-        #expect(phone.items.isEmpty && phone.keys.isEmpty)
+        #expect(phone.item == nil && phone.keys.isEmpty)
     }
 
     @Test func aNewInstallStartsClean() async throws {
         try await pair(try phone.start(), studio)
         try phone.deleteTheApp()
         #expect(try await phone.start().current() == nil)
-        #expect(phone.items.isEmpty && phone.keys.isEmpty)
+        #expect(phone.item == nil && phone.keys.isEmpty)
     }
 
     /// Nobody gets to an old pairing, and the next start tries again.
@@ -324,7 +415,7 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         for _ in 0..<2 { #expect(throws: FakeVault.locked) { try phone.start() } }
         phone.refuses()
         #expect(try await phone.start().current() == nil)
-        #expect(phone.items.isEmpty && phone.keys.isEmpty)
+        #expect(phone.item == nil && phone.keys.isEmpty)
     }
 
     /// Else the next start would delete a pairing made after this one.
@@ -338,7 +429,7 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         let files = FileManager.default
         try files.setAttributes([.posixPermissions: 0], ofItemAtPath: phone.folder.path)
         #expect(throws: (any Error).self) { try phone.start() }
-        #expect(phone.items.count == 1 && phone.keys == Set(kept.keys))
+        #expect(phone.item != nil && phone.keys == Set(kept.keys))
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: phone.folder.path)
         #expect(try await phone.start().current() == kept)
     }

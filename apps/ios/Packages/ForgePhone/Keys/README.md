@@ -1,5 +1,8 @@
 # The phone's keys, in a real Keychain
 
+An Xcode project in the package's folder, but not of the package: what guards these keys never
+merges by itself, and nor does a change to these tests.
+
 What's kept and deleted when is tested on the Mac, with a made-up Keychain
 (`PairingsTests` in ForgePhone). These tests look at whether iOS does what that builds on: a key
 made by the Secure Enclave, found again and never given away; two keys with one tag; the pairing's

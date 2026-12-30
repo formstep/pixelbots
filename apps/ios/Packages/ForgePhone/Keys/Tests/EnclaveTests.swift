@@ -107,7 +107,7 @@ private let message = Data("a handshake".utf8)
     func withAFaceAndNoAnswerKeyThePairingStopsAndLeavesNothing() async throws {
         let pairings = try Pairings(in: vault, folder: folder)
         await #expect(throws: Self.noFaces) { try await pairings.makeKeys(for: studio) }
-        #expect(try vault.keys().isEmpty && vault.accounts().isEmpty)
+        #expect(try vault.keys().isEmpty && vault.item() == nil)
         #expect(try await pairings.current() == nil)
     }
 
@@ -143,26 +143,38 @@ private let message = Data("a handshake".utf8)
         #expect(SecItemCopyMatching(query as CFDictionary, nil) == errSecItemNotFound)
     }
 
-    @Test func anItemIsWrittenReplacedAndRemoved() throws {
-        #expect(try vault.accounts().isEmpty && vault.item("pairing/a") == nil)
-        try vault.put(Data("one".utf8), at: "pairing/a")
-        try vault.put(Data("other".utf8), at: "pairing/b")
-        try vault.put(Data("two".utf8), at: "pairing/a")
-        #expect(Set(try vault.accounts()) == ["pairing/a", "pairing/b"])
-        #expect(try vault.item("pairing/a") == Data("two".utf8))
-        try vault.remove("pairing/a")
-        #expect(try vault.accounts() == ["pairing/b"] && vault.item("pairing/a") == nil)
-        try vault.remove("pairing/a")
+    /// Whatever its account, and also one in iCloud.
+    private static var anyItem: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrSynchronizable: kSecAttrSynchronizableAny]
     }
 
-    @Test func anItemIsForThisPhoneAloneAndOnlyWhileUnlocked() throws {
+    @Test func theItemIsWrittenReplacedAndDeleted() throws {
+        #expect(try vault.item() == nil)
+        for item in ["one", "two"] {
+            try vault.put(Data(item.utf8))
+            #expect(try vault.item() == Data(item.utf8))
+            // There's never a second one beside it.
+            var found: CFTypeRef?
+            let all = Self.anyItem.merging([
+                kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true,
+            ]) { $1 }
+            try #require(SecItemCopyMatching(all as CFDictionary, &found) == errSecSuccess)
+            #expect((found as? [[CFString: Any]])?.count == 1)
+        }
+        try vault.wipe()
+        #expect(try vault.item() == nil)
+        #expect(SecItemCopyMatching(Self.anyItem as CFDictionary, nil) == errSecItemNotFound)
+        // Nothing there to delete is no error.
+        try vault.wipe()
+    }
+
+    @Test func theItemIsForThisPhoneAloneAndOnlyWhileUnlocked() throws {
         // Written, and written over.
         for item in ["one", "two"] {
-            try vault.put(Data(item.utf8), at: "pairing/a")
-            let has = try attributes([
-                kSecClass: kSecClassGenericPassword, kSecAttrService: "forge",
-                kSecAttrAccount: "pairing/a", kSecAttrSynchronizable: kSecAttrSynchronizableAny,
-            ])
+            try vault.put(Data(item.utf8))
+            let has = try attributes(Self.anyItem)
+            #expect(has[kSecAttrService] as? String == "forge")
+            #expect(has[kSecAttrAccount] as? String == "pairing")
             #expect(
                 has[kSecAttrAccessible] as? String
                     == kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
@@ -196,6 +208,6 @@ private let message = Data("a handshake".utf8)
         try FileManager.default.removeItem(at: folder)
         let anew = try Pairings(in: vault, folder: folder)
         #expect(try await anew.current() == nil)
-        #expect(try vault.keys().isEmpty && vault.accounts().isEmpty)
+        #expect(try vault.keys().isEmpty && vault.item() == nil)
     }
 }

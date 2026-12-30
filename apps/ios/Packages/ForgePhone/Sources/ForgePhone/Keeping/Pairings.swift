@@ -19,19 +19,20 @@ public actor Pairings {
             try start.isOver()
         }
         self.vault = vault
-        // Only beside a pairing it could read: a locked phone may show none
-        // where there is one.
-        if let all = try? Self.all(in: vault), !all.isEmpty { Self.tidy(vault, sparing: []) }
+        // Only beside a pairing it could read. A locked phone should refuse to
+        // show one; should it say there's none instead, the keys stay too.
+        if let pairing = try? Self.pairing(in: vault) {
+            Self.deleteKeys(in: vault, but: pairing.keys)
+        }
     }
 
     /// The pairing to connect by; none if the phone isn't paired.
     ///
     /// Throws `unreadable` if one is there that this app can't read, and
-    /// `refused` while the phone is locked. Neither means that it's not
-    /// paired, and nothing is deleted.
-    public func current() throws -> Pairing? {
-        Self.newest(of: try Self.all(in: vault))
-    }
+    /// `refused` if iOS doesn't show it, as it should while the phone is
+    /// locked (not yet seen on one: docs/spec-ios.md §17). Neither means that
+    /// it's not paired, and nothing is deleted.
+    public func current() throws -> Pairing? { try Self.pairing(in: vault) }
 
     /// Signs the connections of a pairing.
     public func signer(for pairing: Pairing) throws -> any PhoneSigner {
@@ -58,13 +59,19 @@ public actor Pairings {
         }
         making = keys
         // Those of a try that the app didn't live to end. A key could just be
-        // made, so the phone isn't locked.
-        Self.tidy(vault, sparing: keys.names)
+        // made, so the phone isn't locked, and no pairing means there's none.
+        do {
+            let before = try Self.pairing(in: vault)
+            Self.deleteKeys(in: vault, but: keys.names + (before?.keys ?? []))
+        } catch {
+            // A pairing it can't read may name any of the keys.
+        }
         return keys
     }
 
-    /// Keeps a pairing that the Mac confirmed, and then deletes the one
-    /// before it. `name` is what the phone called itself.
+    /// Keeps a pairing that the Mac confirmed in place of the one before it,
+    /// also of one that can't be read, and then deletes that one's keys.
+    /// `name` is what the phone called itself.
     ///
     /// If it throws, the pairing before is as it was, and the new keys are
     /// still to `drop`.
@@ -72,21 +79,13 @@ public actor Pairings {
         _ paired: Asking.Paired, with keys: NewKeys, name: String, day: Date = .now
     ) throws -> Pairing {
         guard isMaking(keys), keys.place == paired.way.place else { throw KeepError.otherKeys }
-        let before = try vault.accounts()
-        var order = 0
-        for account in before {
-            do {
-                order = max(order, try Self.pairing(at: account, in: vault)?.order ?? 0)
-            } catch KeepError.unreadable {
-                // It goes, as any other.
-            }
-        }
-        let pairing = Pairing(paired, keys: keys, name: name, day: day, order: order + 1)
-        try vault.put(try pairing.item(), at: pairing.account)
+        // Another start may have deleted them meanwhile.
+        let there = try vault.keys()
+        guard keys.names.allSatisfy(there.contains) else { throw KeepError.otherKeys }
+        let pairing = Pairing(paired, keys: keys, name: name, day: day)
+        try vault.put(try pairing.item())
         making = nil
-        // What can't be deleted now is at the next start.
-        for account in before where account != pairing.account { try? vault.remove(account) }
-        Self.tidy(vault, sparing: [])
+        Self.deleteKeys(in: vault, but: pairing.keys)
         return pairing
     }
 
@@ -111,26 +110,13 @@ public actor Pairings {
 
     private func isMaking(_ keys: NewKeys) -> Bool { making?.names == keys.names }
 
-    private static func pairing(at account: String, in vault: any Vault) throws -> Pairing? {
-        try vault.item(account).map { try Pairing(item: $0, at: account) }
+    private static func pairing(in vault: any Vault) throws -> Pairing? {
+        try vault.item().map { try Pairing(item: $0) }
     }
 
-    private static func all(in vault: any Vault) throws -> [Pairing] {
-        try vault.accounts().compactMap { try pairing(at: $0, in: vault) }
-    }
-
-    private static func newest(of all: [Pairing]) -> Pairing? {
-        all.max { $0.order < $1.order }
-    }
-
-    /// Deletes what neither the newest pairing nor `new` needs. What can't be
-    /// deleted opens nothing any more, and is tried again the next time.
-    private static func tidy(_ vault: any Vault, sparing new: [KeyName]) {
-        // A pairing it can't read may name any of the keys.
-        guard let all = try? all(in: vault) else { return }
-        let newest = newest(of: all)
-        for old in all where old != newest { try? vault.remove(old.account) }
-        let needed = new + (newest?.keys ?? [])
+    /// A key that can't be deleted opens nothing any more, and is tried again
+    /// at the next start.
+    private static func deleteKeys(in vault: any Vault, but needed: [KeyName]) {
         for key in (try? vault.keys()) ?? [] where !needed.contains(key) {
             try? vault.delete(key)
         }
@@ -139,8 +125,9 @@ public actor Pairings {
 
 #if os(iOS)
     extension Pairings {
-        /// This phone's. Ask for it once the app is in front, when the phone
-        /// is unlocked.
+        /// This phone's. The app calls it once and holds on to the result: a
+        /// second start deletes the keys of a try that's under way. Call it
+        /// once the app is in front, when the phone is unlocked.
         @concurrent public static func open() async throws -> Pairings {
             try Pairings(
                 in: EnclaveVault(), folder: .applicationSupportDirectory.appending(path: "Forge"))

@@ -11,7 +11,9 @@ final class FakeVault: Vault {
 
     struct State {
         var keys: [KeyName: SoftwareSigner] = [:]
-        var items: [String: Data] = [:]
+        var item: Data?
+        /// Says there's no pairing where there is one.
+        var hidesItem = false
         var hasBiometry = true
         var refuses: Set<Step> = []
         /// How many more changes it takes before the app is killed.
@@ -51,36 +53,27 @@ final class FakeVault: Vault {
         }
     }
 
-    func accounts() throws -> [String] { state.withLock { Array($0.items.keys) } }
-
-    func item(_ account: String) throws -> Data? {
+    func item() throws -> Data? {
         try state.withLock { state in
             try Self.pass(.item, &state)
-            return state.items[account]
+            return state.hidesItem ? nil : state.item
         }
     }
 
-    func put(_ item: Data, at account: String) throws {
+    func put(_ item: Data) throws {
         try state.withLock { state in
             try Self.change(.put, &state)
-            state.items[account] = item
-        }
-    }
-
-    func remove(_ account: String) throws {
-        try state.withLock { state in
-            try Self.change(.remove, &state)
-            state.items[account] = nil
+            state.item = item
         }
     }
 
     func wipe() throws {
         try state.withLock { state in
-            let items = Result { try Self.change(.remove, &state) }
-            if case .success = items { state.items = [:] }
+            let item = Result { try Self.change(.remove, &state) }
+            if case .success = item { state.item = nil }
             try Self.change(.delete, &state)
             state.keys = [:]
-            try items.get()
+            try item.get()
         }
     }
 

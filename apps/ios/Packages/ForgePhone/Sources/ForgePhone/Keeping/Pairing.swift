@@ -14,24 +14,18 @@ public struct Pairing: Hashable, Sendable {
 
     let connectionKey: KeyName
     let answerKey: KeyName?
-    /// Higher than that of the pairing before it. If the app ended before
-    /// that one was deleted, this tells which one counts.
-    let order: Int
 
     /// Whether the phone can sign answers. Without Face ID or Touch ID it
     /// was paired without the key for it.
     public var hasAnswerKey: Bool { answerKey != nil }
 
-    var account: String { Self.account(of: way.place) }
     var keys: [KeyName] { [connectionKey] + (answerKey.map { [$0] } ?? []) }
 
-    init(_ paired: Asking.Paired, keys: NewKeys, name: String, day: Date, order: Int) {
+    init(_ paired: Asking.Paired, keys: NewKeys, name: String, day: Date) {
         (way, number, mac) = (paired.way, paired.number, paired.mac)
-        (self.name, self.day, self.order) = (name, day, order)
+        (self.name, self.day) = (name, day)
         (connectionKey, answerKey) = (keys.made.name, keys.madeForAnswers?.name)
     }
-
-    private static func account(of place: Data) -> String { "pairing/\(place.hex)" }
 }
 
 extension Pairing {
@@ -50,7 +44,6 @@ extension Pairing {
         var day: Date
         var connectionLabel: Data
         var answerLabel: Data?
-        var order: Int
     }
 
     func item() throws -> Data {
@@ -58,14 +51,14 @@ extension Pairing {
             Item(
                 version: Self.version, relay: way.relay, place: way.place, door: way.door,
                 macKey: way.mac, number: number, mac: mac, name: name, day: day,
-                connectionLabel: connectionKey.label, answerLabel: answerKey?.label, order: order))
+                connectionLabel: connectionKey.label, answerLabel: answerKey?.label))
     }
 
     /// Throws `KeepError.unreadable` for anything `item()` doesn't write.
-    init(item: Data, at account: String) throws {
+    init(item: Data) throws {
         guard let item = try? JSONDecoder().decode(Item.self, from: item),
-            item.version == Self.version, account == Self.account(of: item.place),
-            item.place.count == 16, item.macKey.count == 32, item.door.isDoor
+            item.version == Self.version, item.place.count == 16,
+            item.macKey.count == 32, item.door.isDoor
         else { throw KeepError.unreadable }
         way = Way(relay: item.relay, place: item.place, door: item.door, mac: item.macKey)
         guard (try? way.request(as: "")) != nil else { throw KeepError.unreadable }
@@ -75,7 +68,6 @@ extension Pairing {
         answerKey = item.answerLabel.map {
             KeyName(tag: KeyUse.answer.tag(at: item.place), label: $0)
         }
-        order = item.order
     }
 }
 

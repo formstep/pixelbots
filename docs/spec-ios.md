@@ -1432,14 +1432,15 @@ as it does any text, and nobody merges an `.xcodeproj`.
 
 ### 9.1 Keys
 
-The first version holds one pairing: one Mac. Pairing with another asks to forget the first.
-Everything is stored under the Mac's place id, so several can come later.
+A phone holds one pairing: one Mac. Pairing with another asks to forget the first. The pairing is
+one Keychain item with the same account for every Mac, so a new one replaces it in one step, also
+one the app can't read.
 
 | What | Where | How |
 |---|---|---|
 | The connection key (R§4.1) | the Secure Enclave | P-256, `kSecAttrTokenIDSecureEnclave`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no Face ID. Tag `forge.phone.<place>.connection` |
 | The answer key (R§4.1) | the Secure Enclave | the same, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature asks for Face ID or Touch ID, and the key is gone once a face or finger is added or removed. Tag `forge.phone.<place>.answer` |
-| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one | the Keychain, one item | a generic password, service `forge`, account `pairing/<place>`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
+| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one | the Keychain, one item | a generic password, service `forge`, account `pairing`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
 | Small settings: the shown factory, the lock switch, whether notifications were asked for | `UserDefaults` | nothing of your factory's content |
 
 No key can be exported, none is in a backup or in iCloud Keychain, and nothing in the Keychain is
@@ -1448,8 +1449,11 @@ looser than "while unlocked, this device only".
 - **Which key is whose.** Pairing again with the same Mac makes keys with the same tags beside the old
   ones, which stay until the new pairing succeeds. So the pairing names its keys by the label the
   Keychain gives each (`kSecAttrApplicationLabel`), and a try that fails deletes its own two alone.
+  A pairing is only written while each key it names is still there.
 - **An answer key that can't be made** stops the pairing, unless the reason is that no Face ID or
-  Touch ID is set up. Only then is the phone paired without one.
+  Touch ID is set up. Only then is the phone paired without one. Face ID turned off for Forge in iOS's
+  Settings isn't that reason: `.biometryNotAvailable` counts as "none" only where the context's
+  `biometryType` is `.none`, and stops the pairing otherwise.
 - **A pairing the app can't read,** or a phone that's locked, isn't a phone without a pairing: the app
   says so and deletes nothing.
 
@@ -1657,8 +1661,8 @@ unlocked, connected and loaded:
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
 | **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live` |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
-| **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([Tests/Keys](../apps/ios/Tests/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
-| **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
+| **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([ForgePhone/Keys](../apps/ios/Packages/ForgePhone/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
+| **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; that pairing stops with Face ID turned off for Forge; what the Keychain says while the phone is locked; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
 
 Pictures drawn on a Mac (`ImageRenderer` in `ForgeUI`'s tests) are for looking, not compared:
 macOS sets type in other sizes than iOS, so they show a layout's shape and not its truth. The
@@ -1847,6 +1851,8 @@ the Waiting tab is on every screen that has tabs.
 | What | How to find out |
 |---|---|
 | That iOS takes `.privateKeyUsage` with `.biometryCurrentSet` and "while unlocked, this device only" for one key, and which error a key gives after a face was added. The simulator can't show it (below) | I9, on Onur's phone; that the key is made at all, already at I6, as a phone with Face ID doesn't pair without it |
+| That iOS says `.biometryNotAvailable` with the phone's own `biometryType` when Face ID is turned off for Forge in Settings, so that pairing stops ([§9.1](#91-keys)) | I6, on Onur's phone: turn it off, pair |
+| What the Keychain answers while the phone is locked: a refusal (-25308), as the app takes it, or no item. With no item the app would show a phone that isn't paired; its keys stay either way | I6, on Onur's phone: read the pairing a while after locking it |
 | That the Rust package runs on an iPhone itself, and with a Secure Enclave key there. It's linked for one (below), not run on one | I6, on Onur's phone |
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
 | An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
@@ -1881,7 +1887,8 @@ the Waiting tab is on every screen that has tabs.
   enrolled or not: -25293, and under it `com.apple.LocalAuthentication` -1020, "This call is not
   supported on iOS Simulator." One with `.privateKeyUsage` alone is made and signs.
 - `SecItemCopyMatching` gives an Enclave key's item an access control that says nothing about the
-  key. `SecKeyCopyAttributes` of a key just made lists the entries it was asked for.
+  key. `SecKeyCopyAttributes` of a key just made lists the entries it was asked for. Of a key that's
+  found again it doesn't: there `SecKeyCopyAttributes` says as little as the item.
 
 Checked on 2026-12-24: Apple's page on Secure Enclave keys (P-256 only, `.privateKeyUsage`, no
 export); `biometryCurrentSet`'s page (the item is invalidated when a finger is added or removed or

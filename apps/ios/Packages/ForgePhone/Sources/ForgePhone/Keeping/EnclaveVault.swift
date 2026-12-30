@@ -7,15 +7,18 @@
     /// alone and only while it's unlocked, so none of it is in a backup or in
     /// iCloud.
     struct EnclaveVault: Vault {
-        private static let service = "forge"
-
-        /// What each query for the pairing says.
+        /// Every item of the app's.
         private static var items: [CFString: Any] {
             [
                 kSecClass: kSecClassGenericPassword,
-                kSecAttrService: service,
+                kSecAttrService: "forge",
                 kSecAttrSynchronizable: false,
             ]
+        }
+        /// The pairing. Its account is the same for every Mac, so the Keychain
+        /// holds one at most.
+        private static var pairing: [CFString: Any] {
+            items.merging([kSecAttrAccount: "pairing"]) { $1 }
         }
         /// Only the Enclave's, so that no other key is taken for one.
         private static var keys: [CFString: Any] {
@@ -57,7 +60,12 @@
         }
 
         func keys() throws -> [KeyName] {
-            try attributes(of: Self.keys).compactMap { key in
+            var query = Self.keys
+            query[kSecMatchLimit] = kSecMatchLimitAll
+            query[kSecReturnAttributes] = true
+            guard let found = try copy(query) else { return [] }
+            guard let all = found as? [[CFString: Any]] else { throw KeepError.unreadable }
+            return all.compactMap { key in
                 guard let tag = key[kSecAttrApplicationTag] as? Data,
                     let label = key[kSecAttrApplicationLabel] as? Data
                 else { return nil }
@@ -75,30 +83,23 @@
 
         func delete(_ name: KeyName) throws { try delete(Self.query(name)) }
 
-        func accounts() throws -> [String] {
-            try attributes(of: Self.items).compactMap { $0[kSecAttrAccount] as? String }
-        }
-
-        func item(_ account: String) throws -> Data? {
-            var query = Self.query(account)
+        func item() throws -> Data? {
+            var query = Self.pairing
             query[kSecReturnData] = true
             guard let found = try copy(query) else { return nil }
             guard let item = found as? Data else { throw KeepError.unreadable }
             return item
         }
 
-        func put(_ item: Data, at account: String) throws {
-            let query = Self.query(account)
+        func put(_ item: Data) throws {
             let new: [CFString: Any] = [
                 kSecValueData: item,
                 kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             ]
-            let status = SecItemUpdate(query as CFDictionary, new as CFDictionary)
+            let status = SecItemUpdate(Self.pairing as CFDictionary, new as CFDictionary)
             guard status == errSecItemNotFound else { return try check(status) }
-            try check(SecItemAdd(query.merging(new) { $1 } as CFDictionary, nil))
+            try check(SecItemAdd(Self.pairing.merging(new) { $1 } as CFDictionary, nil))
         }
-
-        func remove(_ account: String) throws { try delete(Self.query(account)) }
 
         func wipe() throws {
             let items = Result { try delete(Self.items) }
@@ -113,21 +114,6 @@
                 kSecAttrApplicationTag: Data(name.tag.utf8),
                 kSecAttrApplicationLabel: name.label,
             ]) { $1 }
-        }
-
-        private static func query(_ account: String) -> [CFString: Any] {
-            items.merging([kSecAttrAccount: account]) { $1 }
-        }
-
-        /// Without what's in them: a locked item is then listed too, and says
-        /// that it's locked once it's read, rather than being passed over.
-        private func attributes(of query: [CFString: Any]) throws -> [[CFString: Any]] {
-            var query = query
-            query[kSecMatchLimit] = kSecMatchLimitAll
-            query[kSecReturnAttributes] = true
-            guard let found = try copy(query) else { return [] }
-            guard let all = found as? [[CFString: Any]] else { throw KeepError.unreadable }
-            return all
         }
 
         private func copy(_ query: [CFString: Any]) throws -> CFTypeRef? {
