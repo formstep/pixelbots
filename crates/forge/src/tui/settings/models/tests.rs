@@ -185,6 +185,11 @@ fn reconnect_in_settings_reloads_and_rejects_pre_disconnect_preview() {
             _ => None,
         })
         .expect("reconnect must request a preview when Settings is open");
+    let secrets = Request::Secrets(crate::tui::secrets::SecretCall::Load);
+    assert!(
+        effects.contains(&Effect::Request(secrets)),
+        "why they couldn't be read is out of date: {effects:?}"
+    );
     app.update(Msg::Models(old, preview(Some(":model default"))));
     assert!(matches!(app.settings.models.status, Status::Loading));
     app.update(Msg::Models(new, preview(Some(":model claude sonnet"))));

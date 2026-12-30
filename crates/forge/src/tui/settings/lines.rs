@@ -1,15 +1,15 @@
 //! The Settings screen's list (spec §17.2): the lines the keys can be on,
-//! in the order they stand, This Mac's display first and then the
-//! factory's settings that can be changed here. A row Settings can't
-//! change is drawn but isn't a line: the factory's files, a server that
-//! needs nothing and colors while `NO_COLOR` is set.
-//! Moving in it,
+//! in the order they stand: this Mac's display, the models, the secrets and
+//! the servers that need connecting. A row Settings can't change is drawn
+//! but isn't a line, such as colors while `NO_COLOR` is set. Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
 //! for This Mac, `models`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
-use crate::tui::app::{App, Effect, Request};
+use super::models::Status;
+use crate::tui::app::{App, Connection, Effect, Request};
+use crate::tui::page_prompt::Said;
 use crate::tui::secrets::{SecretCall, connectable};
 
 /// A part of the Settings screen that has lines, in the order they stand.
@@ -17,19 +17,19 @@ use crate::tui::secrets::{SecretCall, connectable};
 pub enum Part {
     /// This Mac's display.
     Mac,
+    Models,
     Secrets,
     /// The MCP servers that need connecting on this Mac.
     Servers,
-    Models,
 }
 
 /// A line of the Settings screen: what the keys can be on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     Mac(Setting),
+    Models,
     Secret(String),
     Server(String),
-    Models,
 }
 
 impl Default for Line {
@@ -68,16 +68,16 @@ impl App {
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.servers.iter().filter(|s| connectable(s));
         mac.map(Line::Mac)
+            .chain(self.has_models().then_some(Line::Models))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
-            .chain(
-                (!matches!(
-                    self.settings.models.status,
-                    super::models::Status::Unsupported(_)
-                ))
-                .then_some(Line::Models),
-            )
             .collect()
+    }
+
+    /// Whether there's a factory whose models can be changed here.
+    fn has_models(&self) -> bool {
+        self.connection != Connection::NoFactory
+            && !matches!(self.settings.models.status, Status::Unsupported(_))
     }
 
     /// Whether Settings can change `setting` now: colors not while
@@ -127,19 +127,38 @@ impl App {
         Vec::from_iter((kind == "factory.loaded").then(secrets))
     }
 
-    /// Select the first line of the secrets, or the first after them, or
-    /// the last of all if none follows, once they're listed and if
-    /// `/secrets` asked.
+    /// Select the first of the secrets, else of the servers, else the
+    /// page's first line, once they're listed and if `/secrets` asked. The
+    /// page has no part for secrets nobody is granted, so the prompt's rule
+    /// says that there are none, and until then that they load.
     pub(in crate::tui) fn land_on_secrets(&mut self) {
-        if !self.settings.to_secrets || self.secrets.list.is_none() {
+        if !self.settings.to_secrets {
             return;
         }
+        // `/connect` comes for a server, and says itself if there's none.
+        let for_secrets = self.secrets.connecting.is_none();
+        let Some(list) = &self.secrets.list else {
+            if for_secrets {
+                self.say_on_page(Said::SecretsLoad);
+            }
+            return;
+        };
+        let none = list.is_empty();
         self.settings.to_secrets = false;
+        self.unsay_secrets();
         let lines = self.settings_lines();
         let first = lines.iter().find(|l| l.part() >= Part::Secrets);
-        if let Some(line) = first.or(lines.last()) {
-            self.settings.selected = line.clone();
-            self.settings.read = None;
+        self.settings.selected = first.or(lines.first()).cloned().unwrap_or_default();
+        self.settings.read = None;
+        if none && for_secrets {
+            self.say_on_page(Said::NoSecrets);
+        }
+    }
+
+    /// Say no more what became of `/secrets`.
+    pub(in crate::tui) fn unsay_secrets(&mut self) {
+        if matches!(self.page_said(), Some(Said::SecretsLoad | Said::NoSecrets)) {
+            self.unsay();
         }
     }
 }
@@ -192,9 +211,9 @@ pub(crate) mod tests {
         assert_eq!(
             lines[Setting::ALL.len()..],
             [
+                Line::Models,
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
-                Line::Models,
             ],
             "no project, no server that needs nothing, no file"
         );
@@ -248,7 +267,7 @@ pub(crate) mod tests {
         assert_eq!(
             app.settings_line(),
             Line::Models,
-            "the model controls follow the removed secrets and servers"
+            "none is left after it: the last of all"
         );
     }
 

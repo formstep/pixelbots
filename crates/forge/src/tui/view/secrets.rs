@@ -1,55 +1,46 @@
 //! The Settings screen's secrets and MCP servers (spec §16.2, §17.2):
 //! every secret the factory's bots are granted, one row each, with
-//! whether it's set on this Mac, then the factory's MCP servers, with
-//! whether each that needs connecting is connected here; under them, the
-//! selected line's bots and commands, or what `⏎` does to connect its
-//! server. A value being typed shows a dot for each character, never the
-//! character. The bots and commands a secret is given to, why a server
-//! last failed, and the address of a server that needs connecting (where
-//! its token or sign-in goes) always show (ADR 27). A server that needs
-//! nothing can't be selected: why it failed and its address stand in its
-//! row. How a server runs is on the factory page.
+//! whether it's set on this Mac and which bots it's for, then each MCP
+//! server that needs connecting, with whether it's connected here. Under
+//! them the selected line says what matters before you give Forge a value:
+//! which bot's commands get a secret, or where a server's token or sign-in
+//! goes, whole and always (ADR 27), and why it last failed. A value being
+//! typed shows a dot for each character, never the character, and only then
+//! it's said where values are kept. A server that needs nothing isn't here:
+//! the factory page has it, and how each one runs.
 
 use super::Theme;
 use super::rows::Row;
 use super::settings::{EDGE, Page, Value};
 use crate::tui::app::App;
-use crate::tui::secrets::{Item, connectable};
+use crate::tui::secrets::{Entry, Item, connectable};
 use crate::tui::settings::lines::Line;
-use forge::text::clean;
-use forge::when::clock;
-use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
+use forge::text::{clean, one_line};
+use forge::when::near;
+use forge_proto::{McpServerInfo, SecretInfo};
 use ratatui::text::Span;
 
 /// The most dots a value being typed shows.
 const MAX_DOTS: usize = 40;
 
-/// The secrets, and under them the selected one's bots and commands.
-pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    page.heading(
-        t,
-        "Secrets",
-        &[
-            "Values that commands need, such as an API key. Forge gives one only to the \
-           commands a bot.toml grants it, never to the bot; values stay on this Mac and are \
-           never shown.",
-        ],
-    );
-    let Some(list) = &app.secrets.list else {
-        page.say("Loading the secrets…", t.muted);
-        return;
-    };
-    if list.is_empty() {
-        page.say("No bot is granted a secret.", t.strong);
-        page.say(
-            "Grant one in a bot's bot.toml, under [permissions]: secrets = [{ name = \
-             \"STRIPE_TEST_KEY\", commands = [\"npm test\"] }]",
-            t.muted,
-        );
+/// Why neither could be listed the last time, over what was listed before.
+pub(super) fn unlisted(page: &mut Page, app: &App, t: &Theme) {
+    if let Some(why) = &app.secrets.unlisted {
+        page.heading(t, "Secrets and servers");
+        page.say(&format!("× can't be read: {}", clean(why)), t.bad);
     }
+}
+
+/// The secrets, and under them who gets the selected one.
+pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+    let list = app.secrets.secrets();
+    if list.is_empty() {
+        return;
+    }
+    page.heading(t, "Secrets");
     for s in list {
         let line = Line::Secret(s.name.clone());
-        page.line(t, &line, &s.name, &[secret_value(t, s)]);
+        page.line(t, &line, &s.name, &[secret_value(app, t, s)]);
     }
     if let Some(Item::Secret(s)) = app.secrets.find(line) {
         let rows = detail(page, app, t, s);
@@ -57,115 +48,102 @@ pub(super) fn secrets(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     }
 }
 
-/// The servers, once listed with the secrets, and under them what the
-/// selected one takes to connect.
+/// The servers that need connecting, and under them where the selected one
+/// is.
 pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    if app.secrets.list.is_none() {
+    let mut servers = app.secrets.servers.iter().filter(|s| connectable(s));
+    let Some(first) = servers.next() else {
         return;
+    };
+    page.heading(t, "MCP servers");
+    for s in std::iter::once(first).chain(servers) {
+        let line = Line::Server(s.id.clone());
+        page.line(t, &line, &s.id, &[server_value(t, s)]);
     }
-    page.heading(
-        t,
-        "MCP servers",
-        &[
-            "Tools from outside Forge that bots can call, listed in the factory's \
-           mcp/servers.toml. Some need connecting on this Mac first.",
-        ],
-    );
-    if app.secrets.servers.is_empty() {
-        page.say("No MCP servers yet.", t.muted);
-    }
-    for s in &app.secrets.servers {
-        if connectable(s) {
-            let line = Line::Server(s.id.clone());
-            page.line(t, &line, &s.id, &[server_value(t, s)]);
-            continue;
-        }
-        let state = match &s.last_error {
-            Some(why) => (format!("needs nothing · × failed: {}", clean(why)), t.bad),
-            None => ("needs nothing".to_string(), t.muted),
-        };
-        page.fixed(t, &s.id, &[state, (clean(&s.reach), t.muted)]);
-    }
-    if let Some(Item::Server(s)) = app.secrets.find(line) {
+    if let Some(Item::Server(s)) = app.secrets.find(line)
+        && connectable(s)
+    {
         let rows = server_detail(page, app, t, s);
         page.under(rows);
     }
 }
 
-/// Whether a secret is set here, in the accent while it isn't.
-fn secret_value(t: &Theme, s: &SecretInfo) -> Value {
-    match (s.set, s.last_used_ms) {
-        (false, _) => ("not set here".to_string(), t.accent),
-        (true, Some(ms)) => (format!("set · last given {}", clock(ms)), t.muted),
-        (true, None) => ("set · not given yet".to_string(), t.muted),
+/// Whether a secret is set here, which bots it's for and when a command
+/// was last given it; in the accent while it isn't set.
+fn secret_value(app: &App, t: &Theme, s: &SecretInfo) -> Value {
+    let bots: Vec<String> = s.used_by.iter().map(|used| one_line(&used.bot)).collect();
+    let bots = format!("for {}", bots.join(", "));
+    if !s.set {
+        return (format!("not set here · {bots}"), t.accent);
     }
-}
-
-/// What connecting a server takes, in a word or two.
-fn takes(s: &McpServerInfo) -> String {
-    match &s.connect {
-        McpConnect::Nothing => "needs nothing".into(),
-        McpConnect::SignIn => "signs in".into(),
-        McpConnect::Token => "token".into(),
-        McpConnect::Values(names) => names.join(", "),
-    }
-}
-
-/// What connecting a server takes, whether it's connected here, and that
-/// it failed.
-fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
-    let mut state = takes(s);
-    state.push_str(if s.connected {
-        " · connected"
-    } else {
-        " · not connected"
-    });
-    if s.last_error.is_some() {
-        state.push_str(" · × failed");
-    }
-    let style = match (&s.last_error, s.connected) {
-        (Some(_), _) => t.bad,
-        (None, true) => t.muted,
-        (None, false) => t.accent,
+    let given = match s.last_used_ms {
+        Some(ms) => format!("last given {}", near(ms, app.now_ms)),
+        None => "not given yet".into(),
     };
-    (state, style)
+    (format!("set · {bots} · {given}"), t.muted)
 }
 
-/// The selected secret: each bot and the commands it's given to, and the
-/// value being typed for it, as dots.
-fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
-    let mut rows = Vec::new();
-    for used in &s.used_by {
-        let text = format!(
-            "{} · given to {}",
-            clean(&used.bot),
-            clean(&used.commands.join(", "))
-        );
-        rows.extend(page.said(&text, t.text));
+/// Whether a server is connected here, and that it failed.
+fn server_value(t: &Theme, s: &McpServerInfo) -> Value {
+    let state = if s.connected {
+        "connected"
+    } else {
+        "needs connecting"
+    };
+    match (&s.last_error, s.connected) {
+        (Some(_), _) => (format!("{state} · × failed"), t.bad),
+        (None, true) => (state.into(), t.muted),
+        (None, false) => (state.into(), t.accent),
     }
-    rows.extend(page.said(
-        &format!("kept in this Mac's {}", store_name(&s.store)),
-        t.muted,
-    ));
+}
+
+/// The selected secret: every command that gets it, and while you type its
+/// value where that's kept, and the value as dots.
+fn detail(page: &Page, app: &App, t: &Theme, s: &SecretInfo) -> Vec<Row> {
     let typing = app.secrets.entering.as_ref();
-    if let Some(entry) = typing.filter(|e| e.name == s.name && e.server.is_none()) {
-        rows.extend(typed(&clean(&s.name), entry.value.len(), t));
+    let typing = typing.filter(|e| e.name == s.name && e.server.is_none());
+    let mut rows = Vec::new();
+    if typing.is_some() {
+        let kept = format!("Kept in {} and never shown.", store_name(&s.store));
+        rows.extend(page.said(&kept, t.muted));
+    }
+    for said in who_gets_it(s) {
+        rows.extend(page.said(&said, t.text));
+    }
+    if let Some(entry) = typing {
+        rows.extend(typed(&clean(&s.name), entry, t));
     }
     rows
 }
 
-/// The selected server, which needs connecting: what `⏎` does, why it
-/// last failed and where it is; then the value being typed for it, as dots.
+/// Every bot's commands that are given `s`: one in a sentence, more in a
+/// row each. A rule for more than one command (`npm run …`) is a row too:
+/// in a sentence it would read as cut short.
+fn who_gets_it(s: &SecretInfo) -> Vec<String> {
+    let each = s.used_by.iter().flat_map(|used| {
+        let commands = used.commands.iter();
+        commands.map(|command| (one_line(&used.bot), one_line(command)))
+    });
+    let each: Vec<(String, String)> = each.collect();
+    if let [(bot, command)] = each.as_slice()
+        && !command.ends_with('…')
+    {
+        return vec![format!("Only {bot}'s {command} gets it.")];
+    }
+    let rows = each
+        .iter()
+        .map(|(bot, command)| format!("{bot} · {command}"));
+    std::iter::once("Only these get it:".to_string())
+        .chain(rows)
+        .collect()
+}
+
+/// The selected server: why it last failed and where it is; then the value
+/// being typed for it, as dots.
 fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Row> {
-    let how = match &s.connect {
-        McpConnect::Nothing => return Vec::new(),
-        McpConnect::SignIn => "⏎ signs you in, in your browser.".to_string(),
-        McpConnect::Token => "⏎ asks for its token.".to_string(),
-        McpConnect::Values(names) => format!("⏎ asks for {}.", clean(&names.join(", "))),
-    };
-    let mut rows = page.said(&how, t.muted);
+    let mut rows = Vec::new();
     if let Some(why) = &s.last_error {
-        rows.extend(page.said(&format!("× it failed: {}", clean(why)), t.bad));
+        rows.extend(page.said(&format!("× failed: {}", clean(why)), t.bad));
     }
     // ⏎ gives it a credential: where it goes is what you approve, so it
     // always shows (ADR 27).
@@ -173,15 +151,14 @@ fn server_detail(page: &Page, app: &App, t: &Theme, s: &McpServerInfo) -> Vec<Ro
     let typing = app.secrets.entering.as_ref();
     if let Some(entry) = typing.filter(|e| e.server.as_ref().is_some_and(|c| c.id == s.id)) {
         let name = format!("{} {}", clean(&s.id), clean(&entry.name));
-        rows.extend(typed(&name, entry.value.len(), t));
+        rows.extend(typed(&name, entry, t));
     }
     rows
 }
 
-/// The value being typed for `name`, `long` so far, as dots after a blank
-/// row.
-fn typed(name: &str, long: usize, t: &Theme) -> [Row; 2] {
-    let dots = "•".repeat(long.min(MAX_DOTS));
+/// The value being typed for `name`, as dots after a blank row.
+fn typed(name: &str, entry: &Entry, t: &Theme) -> [Row; 2] {
+    let dots = "•".repeat(entry.value.len().min(MAX_DOTS));
     let spans = vec![
         Span::styled(format!("{name}: "), t.strong),
         Span::styled(dots, t.text),
@@ -192,7 +169,7 @@ fn typed(name: &str, long: usize, t: &Theme) -> [Row; 2] {
 
 fn store_name(store: &str) -> &str {
     match store {
-        "keychain" => "Keychain",
+        "keychain" => "this Mac's Keychain",
         _ => "Forge home (files only you can read)",
     }
 }

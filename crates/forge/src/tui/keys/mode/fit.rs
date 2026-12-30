@@ -63,12 +63,6 @@ const HIDDEN: &[(&str, Details, &str)] = &[
         Details::Both,
         "the settings above the secret scroll out unsaid while its value is typed",
     ),
-    (
-        "under the settings, a message",
-        Details::Both,
-        "the rest of the settings stay out of view while you write under them; esc gives \
-         ↑/↓ back",
-    ),
 ];
 
 /// What a screen says when it holds more than it shows, besides a count

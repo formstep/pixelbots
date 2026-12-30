@@ -1,6 +1,7 @@
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::keys::tests::press;
 use crate::tui::secrets::SecretsMsg;
+use crate::tui::secrets::tests::secret;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
@@ -57,7 +58,7 @@ fn tall() -> App {
 /// the keys are on isn't whole there anymore.
 #[test]
 fn an_answer_moves_the_page_only_if_the_picked_line_isnt_whole_on_it() {
-    for (why, stays) in [("no", true), (long(30).as_str(), false)] {
+    for (why, stays) in [("no", true), (long(60).as_str(), false)] {
         let mut app = on_factory();
         sized(&mut app, 80, 24);
         app.settings.selected = Line::Mac(Setting::AfterLimit);
@@ -70,7 +71,12 @@ fn an_answer_moves_the_page_only_if_the_picked_line_isnt_whole_on_it() {
 
 #[test]
 fn a_page_read_on_past_the_picked_line_stays_when_an_answer_comes() {
-    let mut app = idle_servers();
+    let mut app = on_factory();
+    let secrets = (1..=40).map(|n| secret(&format!("SECRET_{n}"), false));
+    app.update(Msg::Secrets(SecretsMsg::Listed(
+        secrets.collect(),
+        Vec::new(),
+    )));
     sized(&mut app, 80, 24);
     app.settings.selected = Line::Mac(Setting::AfterLimit);
     app.settings.read = Some(30);
@@ -79,17 +85,15 @@ fn a_page_read_on_past_the_picked_line_stays_when_an_answer_comes() {
     assert_eq!(app.settings.read, Some(30));
 }
 
-/// The factory with 40 servers that need nothing between two to connect:
-/// more rows between two lines than two screens hold.
-pub(in crate::tui::view) fn idle_servers() -> App {
-    use crate::tui::secrets::tests::server;
-    use forge_proto::McpConnect;
+/// The factory with a secret that 40 commands get, between two others:
+/// more rows under a line than two screens hold.
+pub(in crate::tui::view) fn much_used() -> App {
     let mut app = on_factory();
-    let idle = (1..=40).map(|n| server(&format!("files-{n}"), McpConnect::Nothing));
-    let mut servers = vec![server("github", McpConnect::Token)];
-    servers.extend(idle);
-    servers.push(server("sentry", McpConnect::Token));
-    app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), servers)));
+    let mut used = secret("USED", true);
+    used.used_by[0].commands = (1..=40).map(|n| format!("make step-{n}")).collect();
+    let secrets = vec![secret("BEFORE", false), used, secret("ZULU", false)];
+    let servers = app.secrets.servers.clone();
+    app.update(Msg::Secrets(SecretsMsg::Listed(secrets, servers)));
     app
 }
 
@@ -121,7 +125,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("loading", on_settings as fn() -> App),
         ("a few of each", on_factory),
         ("nothing to change but This Mac's", fresh),
-        ("40 idle servers", idle_servers),
+        ("a secret 40 commands get", much_used),
         ("a failure taller than the screen", tall),
     ] {
         for width in [60, 80, 130] {
@@ -293,7 +297,6 @@ fn the_settings_screen_lists_this_macs_display() {
     let mut app = on_settings();
     let text = screen(&app, 80, 24);
     assert_eq!(text.lines().next(), Some("   settings"), "{text}");
-    assert!(has_row(&text, "  This Mac"), "{text}");
     for (mark, name, value) in [("›", "colors", "on"), (" ", "the mouse", "Forge takes it")] {
         assert!(has_row(&text, &row(mark, name, value)), "{name}: {text}");
     }
@@ -308,7 +311,7 @@ fn the_settings_screen_lists_this_macs_display() {
         "{text}"
     );
     assert!(
-        flat(&text).contains("Given back, a drag selects text. /mouse switches it too."),
+        has_row(&text, "  Given to the terminal, a drag selects text."),
         "{text}"
     );
 }
@@ -339,10 +342,7 @@ fn no_color_wins_over_colors_on_and_the_screen_says_so() {
     assert!(!colored(&app), "NO_COLOR wins over colors on");
     app.show(Screen::Settings, Focus::Within);
     let text = screen(&app, 80, 24);
-    assert!(
-        has_row(&text, &row(" ", "colors", "off while NO_COLOR is set")),
-        "{text}"
-    );
+    assert!(has_row(&text, &row(" ", "colors", "off")), "{text}");
     assert!(
         flat(&text).contains("Colors stay off: NO_COLOR is set where Forge started."),
         "{text}"
@@ -356,70 +356,54 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 }
 
 #[test]
-fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
+fn a_server_to_connect_says_why_it_failed_and_where_its_token_goes() {
     let mut app = on_factory();
     let text = drawn_on(&mut app, &Line::Server("github".into()));
-    let words = flat(&text);
-    assert!(has_row(&text, "  MCP servers"), "{text}");
-    assert!(words.contains("mcp/servers.toml"), "{text}");
-    assert!(
-        has_row(
-            &text,
-            &row("›", "github", "token · not connected · × failed")
-        ),
-        "{text}"
-    );
-    assert!(
-        words.contains("files needs nothing https://files.example/mcp"),
-        "where it is stands under its state: {text}"
-    );
-    assert!(words.contains("⏎ asks for its token."), "{text}");
-    assert!(
-        words.contains("× it failed: 401 Unauthorized"),
-        "why never folds: {text}"
-    );
-    assert!(
-        text.contains("https://github.example/mcp"),
-        "where its token goes never folds: {text}"
-    );
-    assert!(
-        !text.contains("not running"),
-        "the factory page says it: {text}"
-    );
-    let text = drawn_on(&mut app, &Line::Models);
+    let state = row("›", "github", "needs connecting · × failed");
+    for said in [
+        "  MCP servers",
+        &state,
+        "  × failed: 401 Unauthorized",
+        "  https://github.example/mcp",
+    ] {
+        assert!(has_row(&text, said), "{said}: {text}");
+    }
+    assert!(!text.contains("files.example"), "it needs nothing: {text}");
     assert!(has_row(&text, FILES), "where the rest is: {text}");
+}
+
+/// Nobody types what they can't see: the value's row shows however many
+/// commands get the secret, and wherever a click had placed the page.
+#[test]
+fn a_value_is_typed_in_view_however_much_is_said_over_it() {
+    for (width, height) in [(60, 20), (80, 24), (164, 44)] {
+        for read in [None, Some(4)] {
+            let mut app = much_used();
+            sized(&mut app, width, height);
+            select_line(&mut app, &Line::Secret("USED".into()));
+            app.settings.read = read;
+            press(&mut app, KeyCode::Enter);
+            app.paste("sk_test");
+            let text = screen(&app, width, height);
+            assert!(text.contains("USED: •••••••▏"), "{read:?}: {text}");
+        }
+    }
 }
 
 /// The page's last row.
 const FILES: &str = "  Everything else is in the factory's files. Ask a bot to change it.";
 
 #[test]
-fn without_a_factory_no_file_of_one_is_named() {
+fn without_a_factory_only_this_macs_settings_are_there() {
     let mut app = on_settings();
     app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
     app.show(Screen::Settings, Focus::Within);
     let (page, _) = page_text(&app);
-    assert!(!page.join("\n").contains("factory's files"), "{page:?}");
-}
-
-#[test]
-fn a_server_that_needs_nothing_and_failed_keeps_why_in_its_row() {
-    let mut app = on_factory();
-    let mut servers = app.secrets.servers.clone();
-    servers[1].last_error = Some("spawn failed: no such file".into());
-    let secrets = app.secrets.list.clone().unwrap_or_default();
-    app.update(Msg::Secrets(crate::tui::secrets::SecretsMsg::Listed(
-        secrets, servers,
-    )));
-    let text = drawn_on(&mut app, &Line::Server("github".into()));
-    assert!(
-        has_row(
-            &text,
-            &row(" ", "files", "needs nothing · × failed: spawn failed: no")
-        ),
-        "{text}"
-    );
-    assert!(flat(&text).contains("× failed: spawn failed: no such file"));
+    for gone in ["factory's files", "Models"] {
+        assert!(!page.join("\n").contains(gone), "{gone}: {page:?}");
+    }
+    let mac = Setting::ALL.map(Line::Mac);
+    assert_eq!(app.settings_lines(), mac, "and no key stops elsewhere");
 }
 
 #[test]
@@ -438,7 +422,7 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
         .unwrap_or_else(|| panic!("{text}"));
     assert_eq!(
         rows[at + 1],
-        format!("{}not set here", " ".repeat(31)),
+        format!("{}not set here · for developer", " ".repeat(31)),
         "{text}"
     );
 }

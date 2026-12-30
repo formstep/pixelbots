@@ -1,8 +1,9 @@
-//! The Settings screen (spec §17.2), part by part, all laid out one way:
-//! a part's heading, a plain sentence saying what it is and, when it isn't
-//! changed here, where it is; then its rows, each a name at the text edge
-//! and a value in the one column the whole page shares; then what's said
-//! of the selected line. This Mac's display is drawn here, the models in
+//! The Settings screen (spec §17.2): what you set on this Mac, and in its
+//! last line where everything else is. Every part is laid out one way: its
+//! heading, but for the first part, which needs none; right under it its
+//! rows, each a name at the text edge and a value in the one column the
+//! whole page shares; then what's said of the selected line. A part with
+//! nothing in it isn't there. This Mac's display is drawn here, the models in
 //! `models`, and the secrets and servers in `view::secrets`. A
 //! row the keys can't stop on is drawn the same, without the mark. The
 //! screen scrolls to keep the selected line and what's said of it in view,
@@ -182,9 +183,10 @@ pub fn picked_whole(app: &App, area: Rect) -> bool {
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     let mut page = Page::new(app, width, line.clone());
     mac(&mut page, app, t, line);
+    models::rows(&mut page, app, t, line);
+    super::secrets::unlisted(&mut page, app, t);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
-    models::rows(&mut page, app, t, line);
     // Without a factory there are no files, and nobody to ask.
     if app.connection != Connection::NoFactory {
         page.rows.push(Row::blank());
@@ -207,7 +209,10 @@ fn scrolled(app: &App, t: &Theme, line: &Line, (width, height): (usize, usize)) 
     };
     let last = page.lines.last().is_some_and(|last| *last == start);
     let end = if last { page.rows.len() } else { end };
-    let top = end.saturating_sub(height).min(start);
+    let top = end.saturating_sub(height);
+    // A value shows where you type it, however much is said over it.
+    let typing = app.secrets.entering.is_some();
+    let top = if typing { top } else { top.min(start) };
     (page, top)
 }
 
@@ -280,18 +285,11 @@ impl Page {
         self.rows.extend(rows);
     }
 
-    /// A part's heading, after a blank row if another part is over it, under
-    /// it what the part is and where it's changed, each a paragraph of its
-    /// own, and a blank row.
-    pub(super) fn heading(&mut self, t: &Theme, title: &str, about: &[&str]) {
-        if !self.rows.is_empty() {
-            self.rows.push(Row::blank());
-        }
-        self.rows.push(Row::text(EDGE, title, t.strong));
-        for said in about {
-            self.say(said, t.muted);
-        }
+    /// A part's heading, after a blank row that parts it from the one over
+    /// it.
+    pub(super) fn heading(&mut self, t: &Theme, title: &str) {
         self.rows.push(Row::blank());
+        self.rows.push(Row::text(EDGE, title, t.strong));
     }
 
     /// A line the keys can be on: `name` and its `value`; the selected one
@@ -370,14 +368,13 @@ impl Page {
 
 /// This Mac's part: how Forge looks and works here.
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    let mut about = vec![
-        "How Forge looks and works on this Mac, kept for next time and never shared with \
-         your team.",
-    ];
     if app.settings.no_color {
-        about.push("Colors stay off: NO_COLOR is set where Forge started.");
+        page.say(
+            "Colors stay off: NO_COLOR is set where Forge started.",
+            t.muted,
+        );
+        page.rows.push(Row::blank());
     }
-    page.heading(t, "This Mac", &about);
     for setting in Setting::ALL {
         let value = [value(app, t, setting)];
         if app.changeable(setting) {
@@ -387,11 +384,7 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         }
     }
     if let Line::Mac(setting) = line {
-        let rows = help(*setting)
-            .iter()
-            .flat_map(|said| page.said(said, t.muted))
-            .collect();
-        page.under(rows);
+        page.under(page.said(help(*setting), t.muted));
     }
 }
 
@@ -408,8 +401,7 @@ fn name(setting: Setting) -> &'static str {
 fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let text = match setting {
-        Setting::Colors if app.settings.no_color => "off while NO_COLOR is set".into(),
-        Setting::Colors => on_off(app.settings.colors),
+        Setting::Colors => on_off(app.settings.colored()),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
         Setting::Mouse => "the terminal has it".into(),
         Setting::Prompt if app.prompt_off => "hidden until you write".into(),
@@ -424,23 +416,14 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     (text, t.text)
 }
 
-/// What the selected setting is and does, a paragraph each.
-fn help(setting: Setting) -> &'static [&'static str] {
+/// What the selected setting does, in one sentence.
+fn help(setting: Setting) -> &'static str {
     match setting {
-        Setting::Colors => {
-            &["Off, the screen has no color at all; a status still has its glyph and its word."]
+        Setting::Colors => "Off, a status still has its glyph and its word.",
+        Setting::Mouse => "Given to the terminal, a drag selects text.",
+        Setting::Prompt => "Hidden, it's there again while you write.",
+        Setting::AfterLimit => {
+            "Work that stopped at your Claude limit goes on by itself once it resets."
         }
-        Setting::Mouse => &[
-            "Taken, the wheel scrolls and a click opens what it's on.",
-            "Given back, a drag selects text. /mouse switches it too.",
-        ],
-        Setting::Prompt => &[
-            "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
-            "⇧tab hides and shows it too.",
-        ],
-        Setting::AfterLimit => &[
-            "Work that stopped at your Claude limit goes on by itself once it resets.",
-            "Off: Forge asks you first.",
-        ],
     }
 }

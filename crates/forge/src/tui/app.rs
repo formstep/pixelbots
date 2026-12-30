@@ -36,7 +36,7 @@ use super::projects::Projects;
 use super::routines::RoutinesTab;
 use super::saying_no::WordsWent;
 pub use super::screens::{Part, Screen};
-use super::secrets::SecretsPage;
+use super::secrets::{SecretCall, SecretsPage};
 use super::selection::Selection;
 use super::settings::Settings;
 pub use super::settling::CARD_SETTLE;
@@ -508,7 +508,10 @@ impl App {
         effects.extend(self.load_files_written_here());
         effects.extend(self.load_about());
         effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
-        effects.extend((self.screen == Screen::Settings).then(|| self.load_models()));
+        if self.screen == Screen::Settings {
+            let secrets = Request::Secrets(SecretCall::Load);
+            effects.extend([self.load_models(), Effect::Request(secrets)]);
+        }
         effects.extend(self.factory_reconnected());
         effects
     }

@@ -33,8 +33,9 @@ use forge_proto::{
     MemoryInfo, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
-    SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams, StarterSuggestParams,
-    TemplateInstallParams, TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
+    SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams,
+    StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, UsageSummary,
+    UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -121,6 +122,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::LoadLimits => Msg::Limits(Err(why)),
         Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
         Request::Models(call) => models::failed(call.clone(), why),
+        Request::Secrets(SecretCall::Load) => Msg::Secrets(SecretsMsg::Unlisted(why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -295,6 +297,19 @@ async fn memory(
     Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
 }
 
+/// The factory's secrets, and its MCP servers.
+async fn listed(
+    client: &Client,
+    factory: Option<String>,
+) -> Result<(Vec<SecretInfo>, Vec<McpServerInfo>), forge::ClientError> {
+    let of = |factory| FactoryParams { factory };
+    let secrets = client
+        .call(method::SECRET_LIST, of(factory.clone()))
+        .await?;
+    let servers = client.call(method::MCP_SERVERS, of(factory)).await?;
+    Ok((secrets, servers))
+}
+
 /// A call for the secrets and servers. A value goes to forged and nowhere
 /// else.
 async fn secrets(
@@ -303,20 +318,10 @@ async fn secrets(
     call: SecretCall,
 ) -> Result<Msg, forge::ClientError> {
     Ok(match call {
-        SecretCall::Load => {
-            let secrets = client
-                .call(
-                    method::SECRET_LIST,
-                    FactoryParams {
-                        factory: factory.clone(),
-                    },
-                )
-                .await?;
-            let servers: Vec<McpServerInfo> = client
-                .call(method::MCP_SERVERS, FactoryParams { factory })
-                .await?;
-            Msg::Secrets(SecretsMsg::Listed(secrets, servers))
-        }
+        SecretCall::Load => Msg::Secrets(match listed(client, factory).await {
+            Ok((secrets, servers)) => SecretsMsg::Listed(secrets, servers),
+            Err(e) => SecretsMsg::Unlisted(e.to_string()),
+        }),
         SecretCall::Set { name, value } => {
             let params = SecretSetParams {
                 factory,

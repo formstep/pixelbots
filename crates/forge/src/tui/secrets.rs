@@ -50,6 +50,9 @@ impl std::fmt::Debug for Hidden {
 pub struct SecretsPage {
     /// What forged listed, once it has.
     pub list: Option<Vec<SecretInfo>>,
+    /// Why they and the servers couldn't be listed the last time, if they
+    /// couldn't; what was listed before stays.
+    pub unlisted: Option<String>,
     /// The factory's MCP servers, listed with the secrets.
     pub servers: Vec<McpServerInfo>,
     /// A value being typed for a secret or a server.
@@ -93,6 +96,8 @@ pub struct Connecting {
 pub enum SecretsMsg {
     /// The factory's secrets, and the servers `/connect` gives something.
     Listed(Vec<SecretInfo>, Vec<McpServerInfo>),
+    /// Why neither could be listed.
+    Unlisted(String),
     /// A value kept or removed, or a server connected, as this note says.
     Changed(String),
     /// A sign-in started: its page, to open in your browser.
@@ -164,9 +169,8 @@ impl App {
     /// `/connect <server>`: open the secrets, and connect the server once
     /// it's listed.
     pub(crate) fn connect_server(&mut self, server: &str) -> Vec<Effect> {
-        let effects = self.open_secrets();
         self.secrets.connecting = Some(server.to_string());
-        effects
+        self.open_secrets()
     }
 
     /// What forged said: the list, or a value kept or removed, which the
@@ -174,8 +178,11 @@ impl App {
     pub(crate) fn secrets_msg(&mut self, msg: SecretsMsg) -> Vec<Effect> {
         match msg {
             SecretsMsg::Listed(list, servers) => {
-                self.secrets.list = Some(list);
-                self.secrets.servers = servers;
+                self.keep_line_shown(|app| {
+                    app.secrets.list = Some(list);
+                    app.secrets.servers = servers;
+                    app.secrets.unlisted = None;
+                });
                 self.land_on_secrets();
                 let Some(id) = self.secrets.connecting.take() else {
                     return self.relisted();
@@ -191,6 +198,14 @@ impl App {
                 self.settings.selected = Line::Server(id);
                 self.settings.read = None;
                 self.connect(&server)
+            }
+            SecretsMsg::Unlisted(why) => {
+                self.note(&why);
+                self.unsay_secrets();
+                self.settings.to_secrets = false;
+                self.secrets.connecting = None;
+                self.keep_line_shown(|app| app.secrets.unlisted = Some(why));
+                Vec::new()
             }
             SecretsMsg::Changed(note) => {
                 self.note(&note);
@@ -240,6 +255,8 @@ impl App {
     /// `⏎` or `s` on the secret or server `line` names: type a secret's
     /// value, or connect a server.
     pub(in crate::tui) fn set_secret(&mut self, line: &Line) -> Vec<Effect> {
+        // Where a click left the page, the row you type in may not show.
+        self.settings.read = None;
         match self.secrets.find(line) {
             Some(Item::Secret(s)) => {
                 self.secrets.entering = Some(Entry {
@@ -326,7 +343,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, Screen};
     use crate::tui::keys::tests::{press, type_text, with_bots};
-    use crate::tui::view::tests::screen;
+    use crate::tui::view::tests::{flat, screen};
     use forge_proto::SecretUse;
 
     pub(crate) fn secret(name: &str, set: bool) -> SecretInfo {
@@ -439,14 +456,90 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Down);
         let shown = screen(&app, 120, 30);
         assert!(shown.contains("DATABASE_URL"), "{shown}");
-        assert!(shown.contains("not set here"), "{shown}");
-        assert!(shown.contains("set · not given yet"), "{shown}");
-        assert!(shown.contains("developer · given to npm test"), "{shown}");
+        assert!(shown.contains("not set here · for developer"), "{shown}");
+        assert!(
+            shown.contains("set · for developer · not given yet"),
+            "{shown}"
+        );
+        let gets_it = "Only developer's npm test gets it.";
+        assert!(shown.contains(gets_it), "{shown}");
+        assert!(!shown.contains("never shown"), "until it matters: {shown}");
         press(&mut app, KeyCode::Char('s'));
         typed(&mut app, "sk_test_1yd");
         let shown = screen(&app, 120, 30);
-        assert!(shown.contains("STRIPE_TEST_KEY: •••••••••••"), "{shown}");
+        let kept = "Kept in Forge home (files only you can read) and never shown.";
+        for said in [kept, gets_it, "STRIPE_TEST_KEY: •••••••••••"] {
+            assert!(shown.contains(said), "{said}: {shown}");
+        }
         assert!(!shown.contains("sk_test"), "{shown}");
+    }
+
+    /// Whoever gets a secret is named, each command whole, and a rule for
+    /// several commands never reads as one that was cut.
+    #[test]
+    fn every_command_that_gets_a_secret_is_named() {
+        let used = |bot: &str, commands: &[&str]| SecretUse {
+            bot: bot.into(),
+            commands: commands.iter().map(ToString::to_string).collect(),
+        };
+        for (used_by, says) in [
+            (
+                vec![used("qa", &["npm test"])],
+                "Only qa's npm test gets it.",
+            ),
+            (
+                vec![used("qa", &["npm run …"])],
+                "Only these get it: qa · npm run …",
+            ),
+            (
+                vec![used("qa", &["npm test", "make e2e"]), used("lead", &["ls"])],
+                "Only these get it: qa · npm test qa · make e2e lead · ls",
+            ),
+        ] {
+            let mut app = on_secrets();
+            let secret = SecretInfo {
+                store: "keychain".into(),
+                used_by,
+                ..secret("DATABASE_URL", false)
+            };
+            app.update(Msg::Secrets(SecretsMsg::Listed(vec![secret], Vec::new())));
+            for size in [(60, 20), (80, 24), (164, 44)] {
+                let shown = screen(&app, size.0, size.1);
+                assert!(flat(&shown).contains(says), "{says}: {shown}");
+            }
+            press(&mut app, KeyCode::Enter);
+            let shown = flat(&screen(&app, 80, 24));
+            let whole = format!("Kept in this Mac's Keychain and never shown. {says}");
+            assert!(shown.contains(&whole), "{whole}: {shown}");
+        }
+    }
+
+    /// Why they can't be read stands on the page until they can, over what
+    /// was read before.
+    #[test]
+    fn secrets_that_cant_be_read_say_why_and_stay() {
+        let mut app = with_bots();
+        app.open_secrets();
+        let refused = || Msg::Secrets(SecretsMsg::Unlisted("forged: refused".into()));
+        app.update(refused());
+        let why = "Secrets and servers × can't be read: forged: refused";
+        let shown = screen(&app, 80, 24);
+        assert!(flat(&shown).contains(why), "{shown}");
+        assert!(!shown.contains("loading the secrets"), "{shown}");
+
+        let mut app = on_secrets();
+        app.update(refused());
+        let shown = screen(&app, 80, 40);
+        for said in [why, "› DATABASE_URL", "docs"] {
+            assert!(
+                flat(&shown).contains(said) || shown.contains(said),
+                "{said}: {shown}"
+            );
+        }
+        let (secrets, servers) = (app.secrets.secrets().to_vec(), app.secrets.servers.clone());
+        app.update(Msg::Secrets(SecretsMsg::Listed(secrets, servers)));
+        let shown = screen(&app, 80, 40);
+        assert!(!shown.contains("can't be read"), "{shown}");
     }
 
     #[test]
@@ -596,7 +689,8 @@ pub(crate) mod tests {
         );
         let shown = screen(&app, 120, 30);
         assert!(shown.contains("docs"), "{shown}");
-        assert!(shown.contains("signs in · connected"), "{shown}");
+        assert!(shown.contains("connected"), "{shown}");
+        assert!(!shown.contains("needs connecting"), "{shown}");
     }
 
     #[test]
@@ -612,7 +706,7 @@ pub(crate) mod tests {
             "no server `jira` in mcp/servers.toml needs connecting"
         );
 
-        // Settings lists a server that needs nothing; it isn't connected.
+        // One that needs nothing isn't in Settings.
         app.connect_server("files");
         let listed = SecretsMsg::Listed(Vec::new(), vec![server("files", McpConnect::Nothing)]);
         assert!(app.update(Msg::Secrets(listed)).is_empty());
@@ -645,6 +739,8 @@ pub(crate) mod tests {
             Line::default(),
             "nothing listed yet: the first line"
         );
+        let shown = screen(&app, 80, 24);
+        assert!(shown.contains("loading the secrets…"), "{shown}");
         app.update(Msg::Secrets(SecretsMsg::Listed(
             vec![secret("DATABASE_URL", false)],
             Vec::new(),
@@ -657,21 +753,46 @@ pub(crate) mod tests {
         let shown = screen(&app, 80, 24);
         assert!(shown.contains("› DATABASE_URL"), "{shown}");
         assert!(shown.contains("not set here"), "{shown}");
+        assert!(!shown.contains("loading the secrets"), "{shown}");
 
-        // Listed already, it lands at once; without secrets, on what's
-        // next, here the last line of all.
+        // Listed already, it lands at once.
         type_text(&mut app, "/secrets");
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.settings_line(), Line::Secret("DATABASE_URL".into()));
-        let mut app = with_bots();
-        type_text(&mut app, "/secrets");
-        press(&mut app, KeyCode::Enter);
-        app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
-        assert_eq!(app.settings_line(), Line::Models);
-        // Read back from Models to the empty secrets section.
-        press(&mut app, KeyCode::Up);
-        let shown = screen(&app, 80, 24);
-        assert!(shown.contains("No bot is granted a secret."), "{shown}");
+    }
+
+    /// The page has no part for secrets nobody is granted: the prompt's
+    /// rule says so where you asked for them, until your next key.
+    #[test]
+    fn slash_secrets_says_that_there_are_none() {
+        let none = "No bot is granted a secret: a bot.toml grants one, under [permissions]";
+        let docs = || server("docs", McpConnect::SignIn);
+        for (servers, line) in [
+            (Vec::new(), Line::default()),
+            (vec![docs()], Line::Server("docs".into())),
+        ] {
+            let mut app = with_bots();
+            type_text(&mut app, "/secrets");
+            press(&mut app, KeyCode::Enter);
+            app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), servers)));
+            assert_eq!(app.settings_line(), line);
+            let shown = screen(&app, 80, 24);
+            assert!(shown.contains(none), "{shown}");
+            press(&mut app, KeyCode::Down);
+            let shown = screen(&app, 80, 24);
+            assert!(!shown.contains("No bot is granted"), "{shown}");
+        }
+        // `/connect` comes for a server, and `/settings` for no secret.
+        for ask in ["/connect docs", "/settings"] {
+            let mut app = with_bots();
+            type_text(&mut app, ask);
+            press(&mut app, KeyCode::Enter);
+            let shown = screen(&app, 80, 24);
+            assert!(!shown.contains("loading the secrets"), "{ask}: {shown}");
+            app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), vec![docs()])));
+            let shown = screen(&app, 80, 24);
+            assert!(!shown.contains("No bot is granted"), "{ask}: {shown}");
+        }
     }
 
     #[test]

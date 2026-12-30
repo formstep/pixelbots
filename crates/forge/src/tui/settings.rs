@@ -289,6 +289,7 @@ impl App {
         }
         // You've moved on: a late list doesn't take you to the secrets.
         self.settings.to_secrets = false;
+        self.unsay_secrets();
         let line = self.settings_line();
         let acting = matches!(key.code, KeyCode::Enter | KeyCode::Char(' ' | 's' | 'd'));
         // Nothing acts on a line you can't see: the page shows it again.
