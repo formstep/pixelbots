@@ -178,6 +178,9 @@ func aRunIsListedOnceByHowItStands(status: RunStatus, kind: Overview.Kind) {
     #expect(run(1, .failed, bot: "lead").failure == "lead failed")
     #expect(run(1, .completed, said: "\n \nDone  it.\nMore").outcome == "Done it.")
     #expect(run(1, .completed, said: " \n").outcome == nil)
+    // As on the Mac, its line then says what it was for.
+    #expect(run(1, .completed, said: "```sh\ncargo test\n```").outcome == nil)
+    #expect(run(1, .completed, said: "| a |\n|---|\n| 1 |").outcome == nil)
     #expect(run(1, .cancelled, said: "I'm on it").outcome == nil, "it isn't what came of it")
     #expect(routine("a", .on).starts == "qa")
 }

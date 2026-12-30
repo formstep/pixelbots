@@ -66,7 +66,7 @@ extension Seen {
 
         /// None for what the row passes over.
         init?(_ what: SecondLine.What?, _ standing: Word<Stands>?, _ state: Standing?, atMs: Int) {
-            guard let state, let turn = standing?.turn else { return nil }
+            guard let state, let turn = standing?.turnOnBotsRow else { return nil }
             (self.what, self.state, self.turn, self.atMs) = (what, state, turn, atMs)
         }
     }
@@ -102,25 +102,5 @@ extension Seen {
         return .init(
             title: run.routine.map(inALine)
                 ?? (isFactorys ? "The factory's chat" : store.leader.chat(run.channel)))
-    }
-}
-
-extension Word<Stands> {
-    /// Where it comes among several things a bot works on: what needs you is
-    /// first. None for what's over, and for a card nothing works on yet.
-    fileprivate var turn: Int? {
-        switch self {
-        case .known(.asksYou): 0
-        case .known(.finished), .known(.didntComeIn): 1
-        case .known(.canGoOn): 2
-        case .known(.notStarting), .known(.onNoBranch): 3
-        case .known(.failed): 4
-        case .known(.working): 5
-        case .known(.comingIn): 6
-        case .known(.queued): 7
-        case .known(.waitsForClaude): 8
-        case .known(.paused), .known(.interrupted), .other: 9
-        case .known(.stopped), .known(.notStarted), .known(.waitsForCards), .known(.needsABot): nil
-        }
     }
 }

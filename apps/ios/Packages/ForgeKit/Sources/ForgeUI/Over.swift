@@ -10,65 +10,90 @@ import SwiftUI
 /// Whom a screen's prompt writes to.
 @MainActor
 struct Writer {
+    /// What the screen it stands on makes of it.
+    enum Target: Hashable {
+        /// The chat you're in, and what the line over the prompt goes by.
+        case chat(Talk, Writing)
+        /// A page of the factory: its chat gets it. `from` goes along as its
+        /// last line, as the Mac writes it: where it was written.
+        case page(from: String? = nil)
+        /// A project's page: its chat gets it.
+        case project(String)
+        /// A bot's page: the factory's chat gets it, for that bot.
+        case bot(String)
+        /// What waits: the bot that asks gets it, on its card if it has one.
+        case ask(Asker)
+    }
+
     let store: FactoryStore
-    var talk: Talk
-    var place: Writing
-    /// Whether it's written on a screen that isn't its chat.
-    var isPage = false
-    /// What goes along as its last line, as the Mac writes it: where it was
-    /// written.
-    var from: String?
-    /// Where its answer is, as that's said there.
-    var at = "in the chat"
-    /// The bot it's for, which is named at its start.
-    var bot: String?
-    /// The card it's about, which its hint says.
-    var about: Int?
-    /// Whether that card's own bot it is, which gets your words unnamed.
-    var isItsOwn = false
+    let target: Target
+
+    init(_ store: FactoryStore, _ target: Target = .page()) {
+        (self.store, self.target) = (store, target)
+    }
 
     init(_ store: FactoryStore, talk: Talk, place: Writing) {
-        (self.store, self.talk, self.place) = (store, talk, place)
+        self.init(store, .chat(talk, place))
     }
 
-    /// On a page of the factory: to its chat.
-    init(_ store: FactoryStore, from: String? = nil) {
-        self.init(store, talk: .lead, place: .page)
-        (isPage, at) = (true, store.leader.at(Leader.everyones))
-        self.from = from
-    }
-
-    init(_ store: FactoryStore, onProject name: String) {
-        self.init(store, talk: .project(name), place: .project)
-        isPage = true
-    }
-
-    init(_ store: FactoryStore, onBot bot: String) {
-        self.init(store)
-        self.bot = bot
-    }
-
-    /// To the bot that asks, on its card.
-    init(_ store: FactoryStore, to asker: Asker?) {
-        self.init(store)
-        guard let asker else { return }
-        guard let card = asker.card else {
-            bot = asker.bot
-            return
+    var talk: Talk {
+        switch target {
+        case .chat(let talk, _): talk
+        case .page, .bot: .lead
+        case .project(let name): .project(name)
+        case .ask(let asker): asker.card.map(Talk.card) ?? .lead
         }
-        (talk, about) = (.card(card), card)
-        place = .card(asker.state, bot: asker.bot)
-        (bot, at, isItsOwn) = (asker.bot, "on #\(card)", asker.isItsOwn)
     }
 
-    /// The text as it's sent. A bot you named yourself isn't named twice, and
-    /// what the Mac wouldn't take as words stays as it's written.
+    var place: Writing {
+        switch target {
+        case .chat(_, let place): place
+        case .page, .bot: .page
+        case .project: .project
+        case .ask(let asker): asker.card == nil ? .page : .card(asker.state, bot: asker.bot)
+        }
+    }
+
+    /// Whether it's written on a screen that isn't its chat.
+    var isPage: Bool {
+        if case .chat = target { false } else { true }
+    }
+
+    /// Where its answer is, as that's said there.
+    var at: String {
+        switch target {
+        case .chat, .project: "in the chat"
+        case .page, .bot: store.leader.at(Leader.everyones)
+        case .ask(let asker): asker.card.map { "on #\($0)" } ?? store.leader.at(Leader.everyones)
+        }
+    }
+
+    /// The bot it's for, which its hint says.
+    var bot: String? {
+        switch target {
+        case .bot(let bot): bot
+        case .ask(let asker): asker.bot
+        case .chat, .page, .project: nil
+        }
+    }
+
+    /// The card it's about, which its hint says.
+    var about: Int? {
+        if case .ask(let asker) = target { asker.card } else { nil }
+    }
+
+    /// The text as it's sent. A bot you named yourself isn't named twice, a
+    /// card's own bot gets your words unnamed, and what the Mac wouldn't take
+    /// as words stays as it's written.
     func whole(_ text: String) -> String {
-        var whole = text
-        if let bot, !isItsOwn, !text.hasPrefix("/"), !text.hasPrefix("!"), !Self.names(bot, in: text) {
-            whole = "@\(bot) \(text)"
+        let isBare = text.hasPrefix("/") || text.hasPrefix("!")
+        switch target {
+        case .page(let from?): return "\(text)\n\(from)"
+        case .bot(let bot) where !isBare && !Self.names(bot, in: text): return "@\(bot) \(text)"
+        case .ask(let asker) where !asker.isItsOwn && !isBare && !Self.names(asker.bot, in: text):
+            return "@\(asker.bot) \(text)"
+        case .chat, .page, .project, .bot, .ask: return text
         }
-        return from.map { "\(whole)\n\($0)" } ?? whole
     }
 
     /// Whether `@qa` stands in it as a word: `@qa-two` is another bot.

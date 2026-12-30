@@ -99,6 +99,46 @@ public struct Standing: Hashable, Sendable {
     }
 }
 
+// The two orders of what a bot works on. A new state needs its place in both.
+
+extension Word<Stands> {
+    /// Which of several things a bot works on its row in the list says: what
+    /// needs you is first. None for what's over, and for a card nothing works
+    /// on yet.
+    public var turnOnBotsRow: Int? {
+        switch self {
+        case .known(.asksYou): 0
+        case .known(.finished), .known(.didntComeIn): 1
+        case .known(.canGoOn): 2
+        case .known(.notStarting), .known(.onNoBranch): 3
+        case .known(.failed): 4
+        case .known(.working): 5
+        case .known(.comingIn): 6
+        case .known(.queued): 7
+        case .known(.waitsForClaude): 8
+        case .known(.paused), .known(.interrupted), .other: 9
+        case .known(.stopped), .known(.notStarted), .known(.waitsForCards), .known(.needsABot): nil
+        }
+    }
+}
+
+extension CardInfo {
+    /// Where one that isn't done comes on its bot's page: what goes on (0),
+    /// what stopped or is finished, what waits, the backlog.
+    public var turnOnBotsPage: Int {
+        switch standing {
+        case .known(.working), .known(.asksYou), .known(.canGoOn), .known(.queued),
+            .known(.waitsForClaude), .known(.notStarting), .known(.comingIn):
+            0
+        case .known(.finished), .known(.didntComeIn), .known(.failed), .known(.stopped),
+            .known(.notStarted), .known(.paused), .known(.interrupted), .other:
+            1
+        case .known(.onNoBranch): 2
+        case nil, .known(.waitsForCards), .known(.needsABot): column == .known(.backlog) ? 3 : 2
+        }
+    }
+}
+
 extension Word<RunStatus> {
     /// Whether nothing more comes of a run. A word the app doesn't know is
     /// taken as going on, so the run is still shown.

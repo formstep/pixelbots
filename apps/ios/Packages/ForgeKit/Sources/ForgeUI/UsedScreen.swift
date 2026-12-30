@@ -19,7 +19,7 @@ struct UsedScreen: View {
         let shared = store.usage.problem == session.limits.problem ? store.usage.problem : nil
         Page(
             session, store, tab, needs: [.bots, .projects, .runs, .usage],
-            writer: Writer(store, from: "from factory"), problems: [shared], isRead: true,
+            writer: Writer(store, .page(from: "from factory")), problems: [shared], isRead: true,
             alsoReads: session.readLimits
         ) { _ in
         } content: { seen in

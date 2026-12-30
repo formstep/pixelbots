@@ -38,6 +38,22 @@ func beginning(of text: String) -> String? {
     return start(of: text)
 }
 
+/// The words of a message from its first sentence on, where there's room for
+/// more than that: a heading over it is left out, and what follows isn't.
+/// One without a sentence begins as `beginning` says.
+public func fromFirstSentence(_ text: String) -> String? {
+    let markup = Markup(marked(text, .many))
+    let paragraphs = markup.paragraphs.map { lines in
+        (
+            isHeading: lines[0].isHeading,
+            words: lines.map { markup.words($0.pieces) }.filter { !$0.isEmpty }
+        )
+    }.filter { !$0.words.isEmpty }
+    guard !paragraphs.isEmpty else { return beginning(of: text) }
+    let first = paragraphs.firstIndex { !$0.isHeading } ?? 0
+    return paragraphs[first...].flatMap(\.words).joined(separator: " ")
+}
+
 private func wordsOfLines(_ text: String) -> [String] {
     let markup = Markup(marked(text, .many))
     return markup.said.map { markup.words($0.pieces) }.filter { !$0.isEmpty }

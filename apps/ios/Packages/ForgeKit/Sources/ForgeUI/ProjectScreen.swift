@@ -26,7 +26,7 @@ struct ProjectScreen: View {
             session, store, tab,
             needs: isGone
                 ? [.projects] : [.bots, .projects, .asks, .board(project: name), .newest(in: name)],
-            writer: isGone ? nil : Writer(store, onProject: name),
+            writer: isGone ? nil : Writer(store, .project(name)),
             problems: isGone
                 ? [store.projects.problem]
                 : [

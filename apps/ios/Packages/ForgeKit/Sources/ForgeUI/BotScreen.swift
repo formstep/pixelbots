@@ -24,7 +24,7 @@ struct BotScreen: View {
         Page(
             session, store, tab,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks]),
-            writer: isGone ? nil : Writer(store, onBot: bot), problems: problems, isRead: isRead,
+            writer: isGone ? nil : Writer(store, .bot(bot)), problems: problems, isRead: isRead,
             hasLead: false
         ) { seen in
             if let known {
@@ -118,31 +118,18 @@ struct BotsWork: Hashable, Identifiable {
     fileprivate init(_ project: String, _ all: [CardInfo]) {
         let done = all.filter(\.isDone)
             .sorted { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
-        let left = all.filter { !$0.isDone }.sorted { ($0.turn, $0.number) < ($1.turn, $1.number) }
+        let left = all.filter { !$0.isDone }
+            .sorted { ($0.turnOnBotsPage, $0.number) < ($1.turnOnBotsPage, $1.number) }
         id = project
         cards = left + done
         folded = left + done.prefix(Self.mostDone)
         self.done = done.count
-        isGoing = left.first?.turn == 0
+        isGoing = left.first?.turnOnBotsPage == 0
     }
 }
 
 extension CardInfo {
     fileprivate var isDone: Bool { column == .known(.done) }
-
-    /// Where it comes among a bot's cards that aren't done.
-    fileprivate var turn: Int {
-        switch standing {
-        case .known(.working), .known(.asksYou), .known(.canGoOn), .known(.queued),
-            .known(.waitsForClaude), .known(.notStarting), .known(.comingIn):
-            0
-        case .known(.finished), .known(.didntComeIn), .known(.failed), .known(.stopped),
-            .known(.notStarted), .known(.paused), .known(.interrupted), .other:
-            1
-        case .known(.onNoBranch): 2
-        case nil, .known(.waitsForCards), .known(.needsABot): column == .known(.backlog) ? 3 : 2
-        }
-    }
 }
 
 extension FactoryStore {
@@ -177,7 +164,7 @@ extension Seen {
             }
             line = SecondLine(.status(state), since.map(SecondLine.Part.words))
             if [.known(.working), .known(.failed)].contains(card.standing) {
-                words = run?.said.map(briefOrWritten)
+                words = run?.said.flatMap(fromFirstSentence)
             }
         } else {
             line = SecondLine()

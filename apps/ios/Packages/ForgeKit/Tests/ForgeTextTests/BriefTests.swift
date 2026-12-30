@@ -34,7 +34,24 @@ func aLineOrTwoHasTheWordsWithoutTheirMarks(_ text: String, _ words: String?) {
     #expect(cases.count > 40)
     for given in cases {
         #expect(gist(given.text) == given.sentence, "\(given.text)")
+        // Where there's room for more, the same sentence is first.
+        guard let sentence = given.sentence else { continue }
+        #expect(fromFirstSentence(given.text)?.hasPrefix(sentence) == true, "\(given.text)")
     }
+}
+
+/// On a bot's page, in the two lines under a card.
+@Test(arguments: [
+    ("## Result\n\nThe export **works**. The tests are next.\n\n## Open\n- [ ] `docs`",
+        "The export works. The tests are next. Open docs"),
+    ("Yes.\n\n```\nls\n```\nIt lists files.", "Yes. It lists files."),
+    ("# Yes\n## It works", "Yes It works"),
+    ("~~Ship today.~~ Wait.", "~~Ship today.~~ Wait."),
+    ("```sh\ncargo test\n```", "cargo test"),
+    (" \n", nil),
+] as [(String, String?)])
+func aMessageGoesOnFromItsFirstSentence(_ text: String, _ words: String?) {
+    #expect(fromFirstSentence(text) == words)
 }
 
 /// With no sentence in it, its row says what it has, not an older message.
