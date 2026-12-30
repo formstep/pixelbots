@@ -18,6 +18,8 @@ final class HistoryLink: Link {
     let run: String?
     /// The messages that are longer than a chat shows.
     let long: Set<Int>
+    /// Whether they're of many heights, from a line to most of a screen.
+    let isMixed: Bool
 
     private struct Hand {
         var older: [HistoryParams] = []
@@ -29,10 +31,10 @@ final class HistoryLink: Link {
 
     init(
         total: Int, yours: Set<Int>, largest: Int = 50, channel: String = "all", run: String? = nil,
-        long: Set<Int> = []
+        long: Set<Int> = [], isMixed: Bool = false
     ) {
         (self.total, self.yours, self.largest, self.channel) = (total, yours, largest, channel)
-        (self.run, self.long) = (run, long)
+        (self.run, self.long, self.isMixed) = (run, long, isMixed)
     }
 
     func connect() { demo.connect() }
@@ -87,7 +89,10 @@ final class HistoryLink: Link {
         let messages = (first...last).map { seq in
             let own = yours.contains(seq)
             let its = own ? nil : run.map { "\"\($0)\"" }
-            let more = long.contains(seq) ? String(repeating: "\\n\\nMore of a long message.", count: 600) : ""
+            let more = long.contains(seq)
+                ? String(repeating: "\\n\\nMore of a long message.", count: 600)
+                : isMixed
+                    ? (0..<seq * 7 % 13).map { "\\n\\nWords \($0) of \(seq)." }.joined() : ""
             return """
                 {"seq": \(seq), "id": "m\(seq)", "channel": "\(channel)", "ts_ms": 1798109000000,
                  "author": "\(own ? "you" : "lead")", "author_kind": "\(own ? "you" : "bot")",

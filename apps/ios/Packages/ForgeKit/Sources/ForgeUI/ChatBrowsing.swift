@@ -52,7 +52,7 @@ struct ChatBrowsing: ViewModifier {
             }
             // Coming near the top reads what's before it.
             .onChange(of: top, initial: true) {
-                if $1.isWanted { Task { await store.readOlder(in: talk) } }
+                if $1.isWanted { Task { await store.readOlder(in: talk, once: scroll.awaitsOlder) } }
             }
             .onChange(of: previous.ready) {
                 previous.goes(in: scroll, isReadable: isReadable)
@@ -64,6 +64,9 @@ struct ChatBrowsing: ViewModifier {
             .onChange(of: previous.state) {
                 if let words = $1.words { AccessibilityNotification.Announcement(words).post() }
             }
-            .onDisappear { previous.cancel() }
+            .onDisappear {
+                previous.cancel()
+                scroll.leaves()
+            }
     }
 }

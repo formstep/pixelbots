@@ -108,7 +108,7 @@ struct ChatScreen: View {
 
     private func findPrevious() {
         scroll.browse()
-        previous.find(in: store, talk: talk)
+        previous.find(in: store, talk: talk, once: scroll.awaitsOlder)
     }
 
     private func toNewest() {
@@ -258,7 +258,7 @@ struct ChatScreen: View {
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
             let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
-            ChatHistory(pages: pages) { row in
+            ChatHistory(pages: pages, measures: { scroll.measures($0, frame: $1) }) { row in
                 view(row, lines, messages, seen)
             } newest: {
                 // The last ones, as many as fill the screen, are laid out

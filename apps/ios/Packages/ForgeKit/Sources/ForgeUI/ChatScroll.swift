@@ -5,7 +5,11 @@ import SwiftUI
 /// arrival of another piece of a reply.
 @MainActor @Observable
 final class ChatScroll {
-    var position = ScrollPosition()
+    /// Nowhere in particular. SwiftUI keeps the group in view in it, and with
+    /// that its place when older messages come over it. It does so only while
+    /// it knows what the groups are called.
+    private static let free = ScrollPosition(idType: ChatAnchor.self)
+    var position = free
     private(set) var isAtEnd = true
     private(set) var isNearTop = false
     private(set) var faded: CGFloat = 0
@@ -22,6 +26,7 @@ final class ChatScroll {
     private(set) var follows = true
     private var isMoving = false
     private var isManual = false
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
     /// What the app does with the chat's place. Until it's over, or somebody
     /// scrolls, the chat's position may be held.
@@ -30,18 +35,38 @@ final class ChatScroll {
         case none
         /// To a message, last asked for while the chat stood there.
         case jump(from: CGFloat?)
-        /// Stays where you asked to be, or looks for it, also at the end.
+        /// Stays where you asked to be, also at the end.
         case stay(owes: Step?)
+        /// Looks for where you asked to be. What you read stays in its place.
+        case search(owes: Step?)
         /// To the newest, animated. It's corrected only once it stopped.
         case toEnd
         case toTop
         /// Holds what's read while older messages come over it.
         case hold(owes: Step?)
+
+        var owes: Step? {
+            get {
+                switch self {
+                case .stay(let step), .search(let step), .hold(let step): step
+                case .none, .jump, .toEnd, .toTop: nil
+                }
+            }
+            set {
+                switch self {
+                case .stay: self = .stay(owes: newValue)
+                case .search: self = .search(owes: newValue)
+                case .hold: self = .hold(owes: newValue)
+                case .none, .jump, .toEnd, .toTop: break
+                }
+            }
+        }
     }
     /// A step of the app's that is still to be told, and is nobody's scroll.
     private enum Step {
         /// The last of a jump: a row is measured before the scroll tells
-        /// that it moved.
+        /// that it moved. Or what's read goes on in its place under a lane
+        /// of another height.
         case any
         /// Older messages came over what's read: the new height is told
         /// first, and then the move that holds the place.
@@ -64,6 +89,11 @@ final class ChatScroll {
     /// changes where the rows stand. A jump finishes with it.
     @ObservationIgnored var onMeasure: ((String?) -> Void)?
     @ObservationIgnored private var frames: [String: CGRect] = [:]
+    @ObservationIgnored private var groups: [ChatAnchor: CGRect] = [:]
+    /// Those as they stood before older messages came. A group may tell its
+    /// new frame before their order is known.
+    @ObservationIgnored private var read: [ChatAnchor: CGRect] = [:]
+    @ObservationIgnored private var groupOf: [String: ChatAnchor] = [:]
     /// None before there are any lines to lay out.
     @ObservationIgnored private var rows: [String]?
     @ObservationIgnored private var began: String?
@@ -71,9 +101,20 @@ final class ChatScroll {
     @ObservationIgnored private var ranks: [String: Int] = [:]
     @ObservationIgnored private var geometry: ScrollGeometry?
     @ObservationIgnored private var viewport: CGRect?
+    /// Where the reader was before the viewport got another size. SwiftUI puts
+    /// that right in a step of its own.
+    @ObservationIgnored private var placed: CGFloat?
 
     func viewport(_ frame: CGRect) {
+        let before = viewport
         viewport = frame
+        // It's told before the rows go along with it.
+        if case .search = move, let before, before.minY != frame.minY,
+            let group = firstVisible.flatMap({ groupOf[$0.id] }), let stands = groups[group]
+        {
+            move.owes = .any
+            holds(group, at: stands)
+        }
         locate()
         onMeasure?(nil)
     }
@@ -97,11 +138,15 @@ final class ChatScroll {
         onMeasure?(id)
     }
 
+    func measures(_ group: ChatAnchor, frame: CGRect?) {
+        groups[group] = frame
+    }
+
     /// Rebuild rank only when reading order changes, not during scrolling.
     func laysOut(_ order: ChatOrder) {
         let under = began != order.began && seesDayOverBeginning ? began : nil
         if began != order.began, !follows, seesMessages { owesStepDown() }
-        (rows, began, later) = (order.rows, order.began, order.later)
+        (rows, began, later, groupOf) = (order.rows, order.began, order.later, order.groups)
         if let began { starts.insert(began) }
         ranks = Dictionary(
             order.rows.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
@@ -109,16 +154,28 @@ final class ChatScroll {
         // SwiftUI holds the first thing in view. That's the day, which older
         // messages take along to the top: the one it stood over is held.
         if !follows, let group = under.flatMap({ order.groups[$0] }) {
-            position = ScrollPosition(id: group, anchor: .top)
+            holds(group, at: read[group])
         }
+        read = [:]
+    }
+
+    /// Keeps a group where it stands. SwiftUI takes that as the point that's
+    /// as far down the group as it's down the viewport. One as high as the
+    /// viewport has no such point, and goes to the top.
+    private func holds(_ group: ChatAnchor, at frame: CGRect?) {
+        var anchor = UnitPoint.top
+        if let viewport, let frame, abs(viewport.height - frame.height) >= 1 {
+            anchor.y = (frame.minY - viewport.minY) / (viewport.height - frame.height)
+        }
+        position = ScrollPosition(id: group, anchor: anchor)
     }
 
     private func owesStepDown() {
         // The steps under a finger aren't read, so then none is owed.
         let step: Step? = isManual ? nil : .down
         switch move {
-        case .none, .hold: move = .hold(owes: step)
-        case .stay: move = .stay(owes: step)
+        case .none: move = .hold(owes: step)
+        case .hold, .stay, .search: move.owes = step
         case .jump, .toEnd, .toTop: break
         }
     }
@@ -200,7 +257,7 @@ final class ChatScroll {
     /// The jump is over, and whoever moves the chat now is the reader.
     func lands() {
         endsJump()
-        position = ScrollPosition()
+        position = Self.free
     }
 
     /// Without letting go of the place, which something else may hold by now.
@@ -231,7 +288,7 @@ final class ChatScroll {
         follows = false
         browses = true
         showsPrevious = true
-        move = .stay(owes: nil)
+        move = .search(owes: nil)
     }
 
     /// Told at each step of a scroll, so it writes only what's new.
@@ -255,9 +312,14 @@ final class ChatScroll {
     /// and a corrected guess of what's above leaves how far the end is.
     private func reads(from before: ScrollGeometry, to now: ScrollGeometry, startsAtTop: Bool) {
         let moved = now.contentOffset.y - before.contentOffset.y
-        guard !isOurs(moved), before.containerSize == now.containerSize,
-            before.contentInsets == now.contentInsets
-        else { return }
+        guard !takesAsOurs(moved) else { return }
+        guard before.containerSize == now.containerSize, before.contentInsets == now.contentInsets
+        else {
+            placed = placed ?? before.place
+            return
+        }
+        defer { if moved != 0 { placed = nil } }
+        if let placed, moved != 0, abs(now.place - placed) <= 1 { return }
         if moved < -1, now.offEnd - before.offEnd < -1, !now.isAtEnd {
             // Until it once stood at the end it's still being opened.
             guard !follows || startsAtTop || abs(before.offEnd) <= 1 else { return }
@@ -274,17 +336,17 @@ final class ChatScroll {
         }
     }
 
-    /// Whether the app itself moved the chat by so much. A step that's owed
-    /// is told once.
-    private func isOurs(_ moved: CGFloat) -> Bool {
+    /// Whether the app itself moved the chat by so much. If that's the step
+    /// it owed, it owes none any more.
+    private func takesAsOurs(_ moved: CGFloat) -> Bool {
         switch move {
         case .jump, .toEnd: return true
         case .toTop: return moved < 0
-        case .stay(let step?) where step.isPaid(by: moved): move = .stay(owes: nil)
-        case .hold(let step?) where step.isPaid(by: moved): move = .hold(owes: nil)
-        case .none, .stay, .hold: return false
+        case .none, .stay, .search, .hold:
+            guard let step = move.owes, step.isPaid(by: moved) else { return false }
+            move.owes = nil
+            return true
         }
-        return true
     }
 
     /// The reader moves the chat now, with a finger or without. Whatever the
@@ -292,7 +354,7 @@ final class ChatScroll {
     private func takesOver() {
         guard follows || move != .none else { return }
         (move, follows) = (.none, false)
-        position = ScrollPosition()
+        position = Self.free
         onTakeover?()
     }
 
@@ -308,12 +370,13 @@ final class ChatScroll {
     private var isReaders: Bool {
         switch move {
         case .none, .hold: true
-        case .jump, .stay, .toEnd, .toTop: false
+        case .jump, .stay, .search, .toEnd, .toTop: false
         }
     }
 
     func moves(_ phase: ScrollPhase, in geometry: ScrollGeometry, startsAtTop: Bool) {
         isMoving = phase != .idle
+        if !isMoving { rests() }
         isManual = phase == .tracking || phase == .interacting || phase == .decelerating
         switch phase {
         case .interacting:
@@ -325,6 +388,28 @@ final class ChatScroll {
             onMeasure?(nil)
         default: break
         }
+    }
+
+    /// Back once older messages can come in. SwiftUI doesn't hold the chat's
+    /// place under a finger or while it runs on, so they wait for its end.
+    func awaitsOlder() async {
+        while isMoving {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        read = groups
+    }
+
+    /// The chat is left, maybe while it moves, and nothing tells how that
+    /// ends. Nobody may wait for it.
+    func leaves() {
+        isMoving = false
+        rests()
+    }
+
+    private func rests() {
+        let waiting = waiting
+        self.waiting = []
+        waiting.forEach { $0.resume() }
     }
 
     /// At once, whatever else moves: an animated scroll while the chat
@@ -386,6 +471,9 @@ extension ScrollGeometry {
         guard !fits else { return 0 }
         return visibleRect.maxY - contentInsets.bottom - contentSize.height
     }
+
+    /// What's at the top of the viewport, in the chat.
+    fileprivate var place: CGFloat { contentOffset.y + contentInsets.top }
 
     fileprivate var fits: Bool { contentSize.height <= containerSize.height }
 

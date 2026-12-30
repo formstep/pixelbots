@@ -98,7 +98,8 @@ final class PreviousMessage {
         candidate.map { isNext($0, in: chat) } ?? false || chat.hasOlder && isConnected
     }
 
-    func find(in store: FactoryStore, talk: Talk) {
+    /// An older page comes into the chat `once` that's back.
+    func find(in store: FactoryStore, talk: Talk, once isReady: @escaping () async -> Void = {}) {
         let chat = store.chat(talk)
         guard !isBusy, canFind(in: chat, isConnected: store.isConnected) else { return }
         if let candidate, isNext(candidate, in: chat) {
@@ -107,15 +108,17 @@ final class PreviousMessage {
         }
         state = .looking
         let ticket = generation
-        job = Task { [weak self] in await self?.search(in: store, talk: talk, ticket) }
+        job = Task { [weak self] in await self?.search(in: store, talk: talk, ticket, once: isReady) }
     }
 
-    private func search(in store: FactoryStore, talk: Talk, _ ticket: Int) async {
+    private func search(
+        in store: FactoryStore, talk: Talk, _ ticket: Int, once isReady: @escaping () async -> Void
+    ) async {
         let chat = store.chat(talk)
         var count = 0
         for _ in 0..<Self.mostPages {
             let before = chat.messages.first?.seq ?? 0
-            let page = await store.readOlder(in: talk, quietly: true)
+            let page = await store.readOlder(in: talk, quietly: true, once: isReady)
             guard generation == ticket else { return }
             switch page {
             case .cancelled: return state = .idle
