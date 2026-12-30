@@ -88,12 +88,16 @@ fn a_phone_thats_to_be_removed_isnt_let_in() {
     may_write(0o500);
     let opened_before = state.opened(1, door, now);
     let before = state.came_in(1, now);
+    let answered_before = state.is_paired(1);
     state.ended(Over::NotBack(1));
+    let answered_after = state.is_paired(1);
     let opened_after = state.opened(2, door, now);
     let after = state.came_in(1, now);
     may_write(0o700);
     assert!(matches!(opened_before, Some(Expected::Phone(1, _))));
     assert!(before, "it's let in as long as it's to stay");
+    assert!(answered_before);
+    assert!(!answered_after, "it would still be answered");
     assert_eq!(opened_after, None, "its door was opened");
     assert!(!after, "it was let in");
     assert!(!state.came_in(1, now));

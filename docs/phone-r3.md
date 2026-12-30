@@ -592,6 +592,14 @@ calls `end_all`, and drops the owner right after. A removed phone's task is ende
 and by the relay's `closed`; `tests::side_by_side::a_task_ends_when_its_phone_is_removed_and_nothing_is_answered`
 shows both together.
 
+### After review 974 of `1eb9957a`
+
+Each was broken alone, its test seen failing (exit 101), and restored (`phone::`):
+
+| Broken check | Test catching it |
+|---|---|
+| A phone that's to be removed, and is still in the file, is answered | `state::tests::a_phone_thats_to_be_removed_isnt_let_in` |
+
 ## Remaining R3 work
 
 The reads, `phone.status` and `phone.remove` get modules of their own, with their tests beside them
