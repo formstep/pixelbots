@@ -24,15 +24,17 @@ board, are in SQLite (ADR 46).
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
 
-## 2. Pick up here (2026-12-22)
+## 2. Pick up here (2026-12-30)
 
-**Branches.** `main` is Forge as Onur accepted it on 2026-12-22 (their yes to `candidate/0.1`): M0
-to M4, M5 up to the pull request, M6, and what forge-dev's bots built since 2026-12-19; and, since
-2026-12-23, the cleanup. GitHub has it as of 53645172, pushed on 2026-12-23 when Onur asked; the
-other branches are only on Onur's Mac. Pushing, and every merge into `main`, stays Onur's to ask for
-each time.
+**Branches.** Work goes on in `dogfood-run`, checked out in `.dogfood/forge`: each card's branch
+`forge/card-N` is merged there once its work is reviewed. `main` on Onur's Mac follows it, at commits on
+which the whole `scripts/check.sh` passed ([AGENTS.md](../AGENTS.md), "Before a merge into main"). GitHub's
+`main` is 9d880efa; pushing stays Onur's to ask for each time. How the bots' Forge is run is below, from
+"A new build for the dogfood" on.
 
-- `draft/m6`: **work goes on here**, in the worktree `.claude/worktrees/m4` (named before the branch
+The branches below are from before that, on Onur's Mac only, and each entry says how things stood on its day:
+
+- `draft/m6`: work went on here then, in the worktree `.claude/worktrees/m4` (named before the branch
   moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and held
   the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
   ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same

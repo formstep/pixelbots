@@ -108,6 +108,9 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] Findings go through the lead, and a memory says which project it's from (ADR 52; card #135; database 54;
   spec §5.3, §5.5, §6.1): what a card's run leaves the lead is passed on in one short run once that run has
   ended (`scenarios/findings.rs`, `survives_kill/findings.rs`, `scenarios/memories.rs`)
+- [x] A memory belongs to its project (ADR 67, step 1 of [design/memory.md](design/memory.md); card #279;
+  database 56; spec §5.3): a run is given its project's and the general ones, and a bot saves a general one
+  only when you told it so (`scenarios/memories_whose.rs`). Cards #280 to #283 are the rest.
 - [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
   left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
@@ -1113,6 +1116,13 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   flaky test was this wait missing. The other flaky test (card #77, `f9e5c5b`) checks that a session's
   token is refused once its run has ended. It waits now until the session is closed, and takes
   either of the two refusals until then; anything but a refusal still fails it.
+- **A stopped command is ended with all it started, for your review** (card #272; the command
+  runner). What had a process group or a session of its own went on. Forge now finds it by parents
+  and groups in what `ps` lists, and looks again right before each signal, so a number that was
+  given out again isn't hit. The SIGKILL for what still holds the output comes after a look too. What
+  can't be ended is said in the command's result. *Not found:* a process that left the command's
+  groups and whose parent ended before a look saw it. The spec says so in §8.2, and what holds for
+  a command that ends by itself, which is as it was, but for a group that's a stranger's by then.
 - **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
   and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
   17). After a minute without a word the run is `waiting: start`, you're told in its channel and by

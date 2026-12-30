@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 16] = [
+pub(super) const STEPS: [&str; 17] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -345,5 +345,13 @@ pub(super) const STEPS: [&str; 16] = [
     UPDATE approvals SET payload = json_set(payload, '$.missed.cause.other.to_do',
             replace(payload ->> '$.missed.cause.other.to_do', ', or try again with `y`.', ''))
         WHERE kind = 'done' AND payload ->> '$.missed.cause.other.to_do' IS NOT NULL;
+    ",
+    // 56: a memory is its project's, or for every project (ADR 67). Those you
+    // wrote are for every project, as none names one. One a bot saved before
+    // its project was kept is neither: which it was isn't known.
+    r"
+    ALTER TABLE memories ADD COLUMN general INTEGER NOT NULL DEFAULT 0
+        CHECK (general IN (0, 1));
+    UPDATE memories SET general = 1 WHERE created_by = 'you' AND tainted = 0;
     ",
 ];

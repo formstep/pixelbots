@@ -118,6 +118,11 @@ above by [board-columns/draw.py](board-columns/draw.py)
 | The same at 80×24 | [BoardSmall.html](board-columns/BoardSmall.html) |
 | Ask: a bot proposes other columns, as a change to `boards.toml` | [AskColumns.html](board-columns/AskColumns.html) |
 
+## Bots' memory
+
+[memory.md](memory.md) has a bot's `memory` page with nothing to edit, the new text for the spec and
+the order of building ([ADR 67](../../forge/knowledge/adr/0067-a-memory-belongs-to-its-project-and-bots-keep-it-up.md)).
+
 ## iOS
 
 The mockups of Forge for iPhone are in [ios/](ios/README.md): one HTML page for each screen and
