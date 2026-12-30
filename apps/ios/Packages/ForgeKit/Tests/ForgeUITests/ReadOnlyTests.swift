@@ -79,7 +79,10 @@ import Testing
 
     @Test func everyAnswerIsOffAndSaysWhere() async throws {
         let session = try await Demo(link: StagedLink(canSend: false)).session
+        let light = Self.whole.with { ($0.name, $0.scheme) = ("whole-light", .light) }
+        try await self.stage(.waiting, session, light).picture().keep("waiting-read-only-whole-light")
         let stage = try await stage(.waiting, session, Self.whole)
+        try stage.picture().keep("waiting-read-only-whole-dark")
         let heard = try await stage.heard()
         let answers = ["Allow once, asks for Face ID", "Deny, asks for Face ID", "Not yet", "Answer in words"]
         for label in answers {

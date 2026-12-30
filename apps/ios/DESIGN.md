@@ -410,6 +410,7 @@ diamond doesn't say that something waits.
 | The factory menu: Knowledge | `book.closed` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
+| The app or the Mac is too old for the other | `arrow.down.circle` |
 | An answer that's signed | `faceid`, or `touchid` on a phone with Touch ID |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
@@ -817,7 +818,8 @@ Until milestone I7 the real factory can only be read. I7 removes this section an
   `tap` high. A line that held only Stop goes.
 - **Every answer is drawn and off,** "Not yet" too, under "Answer this on your Mac. This version of the app
   can't yet." It says the same with the Mac away, as connecting wouldn't help.
-- **Nothing asks you to write:** an empty line keeps only its first sentence, and Settings has no Models row.
+- **Nothing asks you to write:** an empty line keeps only its first sentence, and a project's instructions
+  don't say whom to write to. The factory's menu has no Settings, as Models is all it holds so far.
 - **The made-up factory** can send, and looks as everywhere else in this file.
 
 ### Ask (`.ask`)
@@ -894,7 +896,7 @@ Built on `Button` with the system's capsule shape, at least `control` high, Head
 | Kind | Class | Look | Where |
 |---|---|---|---|
 | Standard | `.button` | `raised`, `text` | An ask's answers. "Open Settings". "Unlock" |
-| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Pair", "Turn on notifications", "Scan again" |
+| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Paste the code" (until the app can scan), "Pair", "Turn on notifications", "Pair again" |
 | Plain | `.button.plain` | No fill, regular weight | The way out beside an accent button: "Paste the code", "Not now", "Cancel" |
 | Destructive | `.button.destructive` | No fill, `bad` | "Forget this Mac" |
 
@@ -976,6 +978,18 @@ One thing per screen, centered in the upper half, with the buttons at the foot (
 app's mark, one Title 1 line on the welcome screen (Title 2 on the others), one muted Body
 sentence. The six digits are Large Title monospaced in two groups of three. The camera's finder
 is a square with `r-picture` corners. A failure stands above the buttons as a `.failure`.
+
+- **Until the app can scan,** Welcome has one button, "Paste the code", in the accent.
+- **Connecting and the digits are one screen.** The sheet closes on Pair. "Connecting to your Mac" stands
+  over the system's `ProgressView`, and the digits take their place with a cross fade. Cancel doesn't move.
+  The phone stays awake until the pairing ends.
+- **A failure stands on the screen the pairing began from,** over its buttons, until the next try. When Face ID
+  is off for Forge, "Open Settings" is a standard button between the failure and the accent one.
+- **The field for the code** (`.paste-field`) is Footnote monospaced in `text`, with the hint `FORGE1:…` in
+  `muted`. It grows to six lines, then scrolls. What's wrong with a text stands under it as a refusal
+  (`.under-answers.refused`), and Pair is off.
+- **Apple's Paste button** is a capsule in `raised`, `control` high. Its label and symbol are Apple's.
+- **At the start** the canvas is empty for 400 ms, then has the app's mark, until the pairing is read.
 
 ### App lock (`.lock`) and notifications
 
@@ -1151,6 +1165,10 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `pair-paste` | The field | The code is monospaced and whole. "Pair" is the accent button, "Paste" the standard one |
 | `pair-confirm` | The six digits | Large, monospaced, in two groups. The app has no button that confirms: the Mac does |
 | `pair-wrong-mac` | "This isn't the Mac that showed the code" | Says that nothing was sent |
+| `welcome-paste-only`, `welcome-face-id-off` | The one sentence; the failure | One accent button. Face ID off says where to turn it on |
+| `pair-connecting` | "Connecting to your Mac" | Cancel is there from the start |
+| `pair-paste-empty`, `pair-paste-wrong` | The field | Pair is off, and a wrong text says so under the field |
+| `keys-closed`, `pairing-unreadable` | The sentence | Never Welcome, as the phone may be paired. Nothing is deleted |
 | `notifications-ask` | The question | Says exactly what a notification holds. "Not now" is as easy to reach as the accent button |
 | `locked` | "Unlock" | Nothing of the factory shows |
 | `lock-screen` | The two notifications | Neither names a bot or quotes anything |

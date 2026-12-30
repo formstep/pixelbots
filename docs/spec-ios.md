@@ -323,7 +323,8 @@ Four screens, each with one thing to do. Mockups: [welcome.html](design/ios/welc
 and scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
 "Encrypted between this phone and your Mac. The relay that carries it can't read it." It's what
 the app shows whenever it holds no pairing. A pairing that failed puts its sentence (below) over
-the buttons.
+the buttons. Until the app can scan, **Paste the code** is its only button, and the sentence ends
+"and paste the code it shows."
 
 **Scanning.** The camera in a frame, "Point the camera at the code in your terminal.", and "Paste
 the code instead". Apple's `DataScannerViewController` reads QR codes. A text that doesn't start
@@ -342,10 +343,12 @@ A code whose number after `FORGE` isn't `1`: "This code is from a newer Forge. U
 two keys ([§9.1](#91-keys)), comes in by the pairing door, makes the TLS connection and sends the
 hello with `pair`. The `name` it sends is the phone's model ("iPhone 15 Pro"), from a table of
 Apple's model identifiers in the app, or "iPhone" for one the table doesn't know. Then the
-screen: "Is this the number on your Mac?", the six digits from `pairingDigits` in two groups,
-"Your terminal shows a number too. If they're the same, press `y` there. If not, press `n` and
-scan again.", "Waiting for your Mac", and **Cancel**. The phone has no yes of its own: the Mac's
-`y` is the confirmation, and a second one here would teach people to tap through it.
+screen. At once it says "Connecting to your Mac", with **Cancel**; once the hello is sent: "Is this
+the number on your Mac?", the six digits from `pairingDigits` in two groups, "Your terminal shows a
+number too. If they're the same, press `y` there. If not, press `n` and pair again.", "Waiting for
+your Mac", and **Cancel**. The phone has no yes of its own: the Mac's `y` is the confirmation, and a
+second one here would teach people to tap through it. The phone doesn't lock by itself while it
+pairs.
 
 | What happens | The app |
 |---|---|
@@ -353,12 +356,20 @@ scan again.", "Waiting for your Mac", and **Cancel**. The phone has no yes of it
 | `FORBIDDEN` with `data.why` `bad_code` (R§4.5) | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
 | `FORBIDDEN` with `data.why` `refused` or `not_confirmed` | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
 | Any error that has no row here, as `FORBIDDEN` without a `why` or with one the app doesn't know | Welcome, with forged's sentence |
-| `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Scan again** |
+| `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Pair again** |
 | The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Run `forge phone pair` again." |
 | The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
-| `VERSION_MISMATCH` | [§4.7](#47-something-new) |
-| **Cancel**, or the app leaves the foreground | closes the connection and shows Welcome |
+| The relay closes with 4429, or refuses with 429 | Welcome, with "The relay had too many tries. Wait a minute, then run `forge phone pair` again." |
+| The phone has no network | Welcome, with "This phone is offline. Connect it, then paste the code again." |
+| The Mac doesn't answer the handshake or the hello | Welcome, with "Your Mac didn't answer. Run `forge phone pair` again." |
+| An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Run `forge phone pair` again." |
+| Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then paste the code again." and **Open Settings**, which opens the app's page there |
+| iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Run `forge phone pair` again." |
+| `VERSION_MISMATCH` | the screen of [§4.7](#47-something-new), with **Pair again** in place of **Try again**, and no App Store button until the app has a page there |
+| **Cancel** | closes the connection and shows Welcome |
+| The app leaves the foreground | closes the connection and shows Welcome, with "Pairing stopped because you left the app. Run `forge phone pair` again." |
 
+A pairing begun from another screen than Welcome goes back to that one, with the same sentence.
 Every way out but the first deletes the two keys just made (R§14, point 9).
 
 **A phone with no Face ID or Touch ID set up** can't make the answer key
@@ -863,7 +874,7 @@ didn't remove it, try again first."
 |---|---|
 | **Try again** | connects once more |
 | **Pair again** | Welcome's scanning, for a new code from `forge phone pair`. When the new pairing succeeds, the old one is deleted |
-| **Forget this Mac** | [§9.4](#94-when-its-deleted), and Welcome |
+| **Forget this Mac** | asks first: "Forget studio-mac? This phone's keys for it are deleted. If your Mac still lists this phone, run `forge phone remove 1` there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome. From I10 the question also names the chats kept here |
 
 The phone can't be sure that it was removed: a relay may lie about a door (R§3.6), and a Mac
 restored from an older backup may not know this phone. So this screen covers everything, and of
@@ -1460,6 +1471,13 @@ looser than "while unlocked, this device only".
   `biometryType` is `.none`, and stops the pairing otherwise.
 - **A pairing the app can't read,** or a phone that's locked, isn't a phone without a pairing: the app
   says so and deletes nothing.
+  - iOS doesn't open the Keychain ([keys-closed.html](design/ios/keys-closed.html)): "**Forge can't open
+    its keys** · iOS didn't let it read them on this phone. Try again, and restart the phone if that
+    doesn't help.", with **Try again**. The app also tries by itself when it comes back to the front.
+  - It can't read the pairing, or its key is gone
+    ([pairing-unreadable.html](design/ios/pairing-unreadable.html)): "**Forge can't read this phone's
+    pairing** · A newer version of the app may have written it. Update the app, or pair again. Nothing
+    was deleted.", with **Pair again**.
 
 ### 9.2 Your factory's content
 
@@ -1549,7 +1567,7 @@ one isn't answered within 10 (R§3.4, R§5.7). At most 12 requests wait for an a
 | Close 4429 (`too_many`) | reach line; tries again after 60 seconds |
 | Close 4400 or 4413 | a bug: logs it, and goes on as after a failure |
 | Close 4403 (`door`) | stops ([§5.16](#516-not-let-in)) |
-| `PhoneError.wrongKey` | stops, with one screen: "**This isn't your Mac** · The Mac that answered isn't the one this phone was paired with, and nothing was sent to it. If you removed every phone on your Mac and paired one again, pair this phone again." **Try again**, **Pair again**, **Forget this Mac** |
+| `PhoneError.wrongKey` | stops, with one screen: "**This isn't your Mac** · The Mac that answered isn't the one this phone was paired with, and nothing was sent to it. If you removed every phone on your Mac and paired one again, pair this phone again." **Try again**, **Pair again**, **Forget this Mac**, as in [§5.16](#516-not-let-in) |
 | `VERSION_MISMATCH` | stops ([§4.7](#47-something-new)) |
 
 The waits start over once a connection has lasted 60 seconds. Nothing a relay says changes what
@@ -1663,7 +1681,7 @@ unlocked, connected and loaded:
 |---|---|---|
 | **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on the phone's list (R§5.4); the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
-| **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live` |
+| **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live`. `test.sh hand` keeps the same Mac up for you to pair the app in the simulator with |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
 | **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([ForgePhone/Keys](../apps/ios/Packages/ForgePhone/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
 | **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; that pairing stops with Face ID turned off for Forge; what the Keychain says while the phone is locked; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |
@@ -1758,7 +1776,7 @@ are in R§12. No time is given.
 |---|---|---|---|
 | **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with the projects, a project's page, the bots and Activity, the prompt over them (sending comes with I2), the factory menu, the count of what waits | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
 | **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
-| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent: the prompt says "Write on your Mac for now", and there's no Stop and no Models in Settings | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
+| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent: the prompt says "Write on your Mac for now", and there's no Stop and no Settings in the menu | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
 | **I7** with R5 | Writes: messages, Stop, dismissing a mention; the outbox, its files protected as [§9.3](#93-how-its-protected) says; the app lock ([§5.15](#515-the-app-lock)) and the cover | I6 | Onur writes to the lead from anywhere: a message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once. After a minute away the app asks for Face ID |
 | **I3** | Asks, on the made-up factory: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
 | **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`forge phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |

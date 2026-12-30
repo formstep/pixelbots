@@ -87,6 +87,16 @@ enum Paint: String, CaseIterable, ShapeStyle {
             opacity: isDark ? cover.dark : cover.light)
     }
 
+    #if os(iOS)
+        /// For a control of UIKit's, which keeps the look it was made with:
+        /// this follows the phone's appearance by itself.
+        var inUIKit: UIColor {
+            UIColor { traits in
+                UIColor(color(traits.userInterfaceStyle == .dark ? .dark : .light))
+            }
+        }
+    #endif
+
     init(_ hue: Hue) {
         self =
             switch hue {

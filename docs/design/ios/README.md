@@ -90,6 +90,13 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [pair-paste](pair-paste.html) | Pasting the code, a sheet |
 | [pair-confirm](pair-confirm.html) | The six digits, waiting for the Mac |
 | [pair-wrong-mac](pair-wrong-mac.html) | The code came from another Mac |
+| [welcome-paste-only](welcome-paste-only.html) | Until the app can scan: one button |
+| [welcome-face-id-off](welcome-face-id-off.html) | Face ID is turned off for Forge |
+| [pair-paste-empty](pair-paste-empty.html) | The sheet before a code is in it |
+| [pair-paste-wrong](pair-paste-wrong.html) | A text that's no code |
+| [pair-connecting](pair-connecting.html) | After Pair, before the digits |
+| [keys-closed](keys-closed.html) | iOS didn't open the Keychain at the start |
+| [pairing-unreadable](pairing-unreadable.html) | A pairing this app can't read |
 | [notifications-ask](notifications-ask.html) | The app's own question before iOS's |
 
 ### Outside the app, and its lock

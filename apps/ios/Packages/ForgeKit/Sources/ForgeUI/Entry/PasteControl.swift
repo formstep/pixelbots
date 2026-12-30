@@ -13,8 +13,8 @@ import SwiftUI
 
         func makeUIView(context: Context) -> UIPasteControl {
             let look = UIPasteControl.Configuration()
-            look.baseBackgroundColor = Self.color(.raised)
-            look.baseForegroundColor = Self.color(.text)
+            look.baseBackgroundColor = Paint.raised.inUIKit
+            look.baseForegroundColor = Paint.text.inUIKit
             look.cornerStyle = .capsule
             look.displayMode = .iconAndLabel
             let control = UIPasteControl(configuration: look)
@@ -31,14 +31,6 @@ import SwiftUI
         ) -> CGSize? {
             let width = proposal.width ?? uiView.intrinsicContentSize.width
             return CGSize(width: width, height: Space.control)
-        }
-
-        /// The button keeps the look it was made with, so its colors follow
-        /// the phone's appearance themselves.
-        private static func color(_ paint: Paint) -> UIColor {
-            UIColor { traits in
-                UIColor(paint.color(traits.userInterfaceStyle == .dark ? .dark : .light))
-            }
         }
 
         final class Target: UIResponder {

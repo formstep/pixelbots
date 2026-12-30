@@ -603,7 +603,7 @@ b, strong { font-weight: 600; }
 .digits { font: 600 44px/52px var(--mono); letter-spacing: 0.06em; margin: var(--space-l) 0; }
 [data-size^="ax"] .digits { font: 600 var(--largetitle) var(--mono); }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--raised); border-top-color: var(--text); flex: none; }
-.paste-field { min-height: 96px; border-radius: var(--r-box); border: var(--hair) solid var(--edge); padding: var(--space-m) 14px; font: 400 var(--footnote) var(--mono); color: var(--muted); overflow-wrap: anywhere; text-align: left; }
+.paste-field { min-height: 96px; border-radius: var(--r-box); border: var(--hair) solid var(--edge); padding: var(--space-m) 14px; font: 400 var(--footnote) var(--mono); color: var(--text); overflow-wrap: anywhere; text-align: left; }
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-m); padding-top: var(--space-s); }
 .sheet-body.center { text-align: center; padding-top: var(--space-xl); }
 .sheet-body .answers { margin-top: var(--space-m); }
@@ -1045,3 +1045,4 @@ html[data-device="se"] { --keyboard: 260px; }
 /* Until the app can send (I7): the prompt is off and says where to write. */
 .field.off .disc { color: var(--muted); opacity: 0.4; }
 .live { min-height: var(--tap); }
+.paste-field .hint { color: var(--muted); }
