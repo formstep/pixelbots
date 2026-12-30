@@ -4,7 +4,7 @@
 
 use super::{COLUMNS, Run, from_row};
 use crate::Result;
-use crate::cards::Scope;
+use crate::projects::Scope;
 use forge_core::run::{RunMode, RunStatus};
 use rusqlite::{Connection, params};
 

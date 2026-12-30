@@ -16,8 +16,8 @@ use forge_core::chat::LEAD_CHAT;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_store::approvals::{self, Approval};
-use forge_store::cards::{self, Authors, Card, Scope};
-use forge_store::projects::Projects;
+use forge_store::cards::{self, Authors, Card};
+use forge_store::projects::{Projects, Scope};
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError};
 

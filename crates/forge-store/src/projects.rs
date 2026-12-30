@@ -86,6 +86,30 @@ impl Projects {
     }
 }
 
+/// The projects whose cards, or runs, are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope<'a> {
+    /// Every project's.
+    Every,
+    /// One project's.
+    Project(&'a str),
+}
+
+impl<'a> Scope<'a> {
+    /// The one project it's of, as a query takes it; `None` for all.
+    pub(crate) fn project(self) -> Option<&'a str> {
+        match self {
+            Self::Every => None,
+            Self::Project(name) => Some(name),
+        }
+    }
+
+    /// Whether what's in `project` is read.
+    pub fn has(self, project: &str) -> bool {
+        self.project().is_none_or(|only| only == project)
+    }
+}
+
 const COLUMNS: &str = "name, about, folder, columns, bots, main, created_at";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Project> {

@@ -26,7 +26,7 @@ mod held;
 mod moved;
 mod ready;
 
-pub use boards::{Count, Scope, counts, numbers, on_every_board, open, open_of, search, titles};
+pub use boards::{Count, counts, numbers, on_every_board, open, open_of, search, titles};
 pub use bots::{By, InRun, move_as_you};
 pub use held::{held, hold, is_held, let_go};
 pub use moved::{Moved, moved_since};

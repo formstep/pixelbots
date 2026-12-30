@@ -31,8 +31,8 @@ use forge_proto::{
     CardSearchParams, CardWorkflowRun, ComingNow, FactoryParams, Set, Starts,
 };
 use forge_store::card_arrivals::{self, Arrival};
-use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
-use forge_store::projects::Project;
+use forge_store::cards::{self, By, Card, Edit, NewCard};
+use forge_store::projects::{Project, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, approvals, events, runs};

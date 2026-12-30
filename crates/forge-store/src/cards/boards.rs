@@ -5,36 +5,13 @@
 //! One card, and changing it, is the parent module's.
 
 use super::{COLUMNS, Card, by_column, from_row};
+use crate::projects::Scope;
 use crate::{Result, messages, named, named_if_any};
 use forge_core::Slug;
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{Column, Who};
 use rusqlite::{Connection, params};
 use std::collections::HashMap;
-
-/// The projects whose cards, or runs, are read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope<'a> {
-    /// Every project's.
-    Every,
-    /// One project's.
-    Project(&'a str),
-}
-
-impl<'a> Scope<'a> {
-    /// The one project it's of, as a query takes it; `None` for all.
-    pub(crate) fn project(self) -> Option<&'a str> {
-        match self {
-            Self::Every => None,
-            Self::Project(name) => Some(name),
-        }
-    }
-
-    /// Whether what's in `project` is read.
-    pub fn has(self, project: &str) -> bool {
-        self.project().is_none_or(|only| only == project)
-    }
-}
 
 /// How many cards a board holds in one column.
 #[derive(Debug, Clone, PartialEq, Eq)]
