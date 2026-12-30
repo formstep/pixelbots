@@ -8,10 +8,11 @@
 //! never with the lock held. The socket is `link`'s.
 
 pub(super) mod errands;
+mod removal;
 
 use super::away::Away;
 use super::leftover::Leftover;
-use super::paired::{Paired, Refused};
+use super::paired::Paired;
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
 use super::starting::{Begun, Start, Starts, Way, WontStart};
 use crate::platform::secrets::Store;
@@ -624,35 +625,6 @@ impl State {
     fn tell(&self, progress: Progress) {
         if let Some(open) = &self.open {
             open.progress.send_replace(progress);
-        }
-    }
-
-    /// Take the phones that didn't come back out of the file. One that can't
-    /// be stays shut out, and is tried again.
-    fn remove_leaving(&mut self, now: Timestamp) {
-        for number in self.away.leaving() {
-            match self.paired.remove(number) {
-                Ok(phone) => {
-                    let name = phone.name.as_str();
-                    tracing::info!(number, name, "a phone that didn't come back was removed");
-                }
-                Err(Refused::NotPaired(_)) => {}
-                Err(why) => {
-                    if self.away.cant_be_removed(number) {
-                        tracing::warn!(number, "a phone can't be removed yet: {why}");
-                    }
-                    continue;
-                }
-            }
-            let is_told = self.away.removed(number);
-            let step = self.pairing.removed(number, &self.paired, now);
-            self.after(step);
-            if self.paired.phones().is_empty() {
-                self.starts.lose_keys();
-            }
-            if is_told {
-                self.say(Word::Over(Over::NotBack(number).to_string()));
-            }
         }
     }
 }
