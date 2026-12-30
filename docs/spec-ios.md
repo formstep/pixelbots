@@ -603,6 +603,10 @@ don't fit a phone's width, and a list keeps every title whole.
 
 Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-asks.html),
 [card-waiting.html](design/ios/card-waiting.html),
+[card-text-yours.html](design/ios/card-text-yours.html),
+[card-text-outside.html](design/ios/card-text-outside.html),
+[card-text-someone.html](design/ios/card-text-someone.html),
+[card-text-long.html](design/ios/card-text-long.html),
 [card-finished.html](design/ios/card-finished.html),
 [card-not-done.html](design/ios/card-not-done.html),
 [card-failed.html](design/ios/card-failed.html),
@@ -610,7 +614,10 @@ Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-ask
 [card-loading.html](design/ios/card-loading.html), [card-gone.html](design/ios/card-gone.html).
 
 A card is a chat, written `#61`. It's opened from its project, so back leads there. Its head has its title, its column, its bot and what it waits for
-or starts. The first message is what it asks for. Then its bot's messages with the steps folded, your
+or starts. Under the head stands what it asks for, as the card's own text and not as a message: yours bare,
+a bot's under "Written by lead", with "A run that read content from outside wrote on this card" when that's
+so, and "Written by someone" when it isn't known who wrote it. A line parts it from what's said on the
+card, once something was. Then come its bot's messages with the steps folded, your
 messages, and an ask's notice where it arose. A finished card asks whether it's done. That's said on the
 Mac, as it brings the card's changes into your files. A phone can say **Not yet**: write what's missing, and
 its bot works on with that.
@@ -618,7 +625,7 @@ its bot works on with that.
 | Part | Data |
 |---|---|
 | The head | `card.show { number }` → `card`: `number`, `title`, `place` or `column` (named by `columns[]`), `assignee`, `waits_for` |
-| The first message | `card.description` |
+| What it asks for, and who wrote it | `card.description`, `description_by`, `tainted` |
 | What's written on it | `channel.history { channel: "#61" }`, as in any chat ([§5.3](#53-a-chat)) |
 | An ask's notice | the pending ask in `approval.list` whose `run` is `card.run.number` |
 | The field: "Write to developer", or "Say what's missing" on a finished one, "Leave a note" on one nobody works on yet, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
@@ -1135,7 +1142,7 @@ the SF Symbols are imitated in them.
 | A question | [ask-question](design/ios/ask-question.html), [ask-question-words](design/ios/ask-question-words.html) | [§6.2](#62-a-question) |
 | A signed ask | [ask-command](design/ios/ask-command.html), [ask-command-light](design/ios/ask-command-light.html), [ask-command-long](design/ios/ask-command-long.html), [ask-command-away](design/ios/ask-command-away.html), [ask-command-mac-only](design/ios/ask-command-mac-only.html), [ask-command-refused](design/ios/ask-command-refused.html), [ask-answered](design/ios/ask-answered.html), [ask-file](design/ios/ask-file.html), [ask-file-more](design/ios/ask-file-more.html), [ask-card](design/ios/ask-card.html), [ask-tool](design/ios/ask-tool.html), [ask-budget](design/ios/ask-budget.html), [ask-run-start](design/ios/ask-run-start.html), [ask-gate](design/ios/ask-gate.html) | [§6.3](#63-a-signed-ask), [§6.4](#64-what-each-signed-kind-shows), [§6.8](#68-answering) |
 | The other asks | [ask-mention](design/ios/ask-mention.html), [ask-done](design/ios/ask-done.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
-| A card | [card](design/ios/card.html), [card-asks](design/ios/card-asks.html), [card-waiting](design/ios/card-waiting.html), [card-finished](design/ios/card-finished.html), [card-not-done](design/ios/card-not-done.html), [card-failed](design/ios/card-failed.html), [card-mac-away](design/ios/card-mac-away.html), [card-loading](design/ios/card-loading.html), [card-gone](design/ios/card-gone.html) | [§5.8](#58-a-card) |
+| A card | [card](design/ios/card.html), [card-asks](design/ios/card-asks.html), [card-waiting](design/ios/card-waiting.html), [card-text-yours](design/ios/card-text-yours.html), [card-text-outside](design/ios/card-text-outside.html), [card-text-someone](design/ios/card-text-someone.html), [card-text-long](design/ios/card-text-long.html), [card-finished](design/ios/card-finished.html), [card-not-done](design/ios/card-not-done.html), [card-failed](design/ios/card-failed.html), [card-mac-away](design/ios/card-mac-away.html), [card-loading](design/ios/card-loading.html), [card-gone](design/ios/card-gone.html) | [§5.8](#58-a-card) |
 | Bots, a bot | [bots](design/ios/bots.html), [bots-new](design/ios/bots-new.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html), [bot](design/ios/bot.html), [bot-end](design/ios/bot-end.html), [bot-empty](design/ios/bot-empty.html), [bot-writing](design/ios/bot-writing.html), [bot-sent](design/ios/bot-sent.html) | [§5.10](#510-the-bots-and-a-bot) |
 | The menu, Activity, Used | [factories](design/ios/factories.html), [activity](design/ios/activity.html), [activity-end](design/ios/activity-end.html), [activity-empty](design/ios/activity-empty.html), [used](design/ios/used.html), [used-near](design/ios/used-near.html), [used-reached](design/ios/used-reached.html), [used-unread](design/ios/used-unread.html), [used-old](design/ios/used-old.html), [used-loading](design/ios/used-loading.html), [used-mac-away](design/ios/used-mac-away.html) | [§5.14](#514-several-factories), [§5.9](#59-activity-and-used) |
 | Routines, runs | [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.11](#511-routines), [§5.12](#512-runs) |
