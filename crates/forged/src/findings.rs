@@ -17,7 +17,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use crate::runs::opening::{Basis, Opening};
 use crate::runs::{self, budgets_for};
-use crate::unasked::{plain, within_tokens};
+use crate::unasked::within_tokens;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::conversation::ChatMessage;
@@ -94,13 +94,6 @@ pub async fn may_start(
     host.store
         .read(move |c| within_tokens(c, &loaded, today))
         .await
-}
-
-/// Whether what `run` said last may stand in the chat, as it ends: only
-/// words, with the limits a report has, of the bot that leads now. Of any
-/// other run that isn't asked here.
-pub fn may_post(run: &Run, loaded: Option<&Loaded>, text: &str) -> bool {
-    !run.passes_findings_on() || (loaded.is_some_and(|l| leads(&l.factory, run)) && plain(text))
 }
 
 /// What the lead's runs that pass findings on are made from.

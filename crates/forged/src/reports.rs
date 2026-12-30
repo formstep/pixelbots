@@ -8,7 +8,7 @@ use crate::context::overview::leads;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::runs;
-use crate::unasked::{plain, within_tokens};
+use crate::unasked::within_tokens;
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::reports::{self, Batch};
@@ -139,21 +139,11 @@ pub async fn claim(
     .await
 }
 
-/// Publish permission is checked in the completion transaction, too: an
-/// ask may have ended, work reopened or reports been switched off meanwhile.
-pub fn may_post(
-    tx: &Tx<'_>,
-    run: &Run,
-    loaded: Option<&Loaded>,
-    text: &str,
-) -> Result<bool, StoreError> {
+/// Whether what the report `run` was given is so still, as it ends: an ask
+/// may have ended, work reopened or reports been switched off meanwhile.
+pub fn still_holds(tx: &Tx<'_>, run: &Run, loaded: &Loaded) -> Result<bool, StoreError> {
     let Some(batch) = reports::for_run(tx.conn(), &run.id)? else {
-        return Ok(true); // A user-requested roll call keeps its own rules.
+        return Ok(false);
     };
-    Ok(
-        loaded.is_some_and(|l| eligible(l) && leads(&l.factory, run))
-            && !batch.items.is_empty()
-            && reports::unchanged(tx.conn(), &batch)?
-            && plain(text),
-    )
+    Ok(eligible(loaded) && !batch.items.is_empty() && reports::unchanged(tx.conn(), &batch)?)
 }
