@@ -39,13 +39,13 @@ impl Place {
     /// The place for the clone of Forge that `here` is in, from any folder
     /// and any worktree of it.
     pub fn of(here: &Path) -> anyhow::Result<Self> {
-        const NOT_HERE: &str =
-            "this isn't a clone of the Forge repository; go to yours and try again";
+        const NOT_HERE: &str = "`forge dogfood` works only inside the Forge repository; \
+                                go to your clone of it and try again";
         let mut asked = Command::new("git");
         asked
             .current_dir(here)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-        let common = said(&mut asked).context(NOT_HERE)?;
+        let common = said(&mut asked).ok().context(NOT_HERE)?;
         let clone = Path::new(&common)
             .parent()
             .filter(|_| common.ends_with("/.git"))
@@ -289,8 +289,13 @@ mod tests {
         let (dir, shop) = clone_of(&["Cargo.toml"]);
         let (_half, half) = clone_of(&FORGES[..1]);
         for here in [dir.path(), &shop, &half] {
-            let why = Place::of(here).err().expect("refused").to_string();
-            assert!(why.starts_with("this isn't a clone of the Forge"), "{why}");
+            // All of it: what git said about it helps nobody.
+            let why = format!("{:#}", Place::of(here).err().expect("refused"));
+            assert!(
+                why.starts_with("`forge dogfood` works only inside"),
+                "{why}"
+            );
+            assert!(why.ends_with("try again"), "{why}");
         }
     }
 
