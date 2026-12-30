@@ -33,33 +33,19 @@ const STATES: &[State] = &[
         app.put_keys(Focus::Navigating);
         app
     }),
-    ("With details", || {
-        let mut app = glossary();
-        app.switch_details();
-        app
-    }),
     (READ_ON, glossary),
-    ("The product, with details", || {
-        let mut app = lit(all(), 2);
-        app.switch_details();
-        app
-    }),
+    ("The product", || lit(all(), 2)),
     ("Three pinned, the decision lit", || lit(pinned(), 4)),
-    ("Three pinned, the design lit, with details", || {
-        let mut app = lit(pinned(), 3);
-        app.switch_details();
-        app
-    }),
+    ("Three pinned, the design lit", || lit(pinned(), 3)),
     ("Three pinned, the glossary lit", || lit(pinned(), 1)),
     ("By folder", || {
         let mut app = glossary();
         press(&mut app, KeyCode::Char('t'));
         app
     }),
-    ("By folder, the design lit, with details", || {
+    ("By folder, the design lit", || {
         let mut app = lit(all(), 3);
         press(&mut app, KeyCode::Char('t'));
-        app.switch_details();
         app
     }),
     ("Who made it is cut in the list", || {
@@ -70,13 +56,11 @@ const STATES: &[State] = &[
         }
         lit(listed, 4)
     }),
-    ("Not committed, with details", || {
+    ("Not committed", || {
         let mut listed = all();
         listed[1].by = None;
         listed[1].at_ms = None;
-        let mut app = lit(listed, 2);
-        app.switch_details();
-        app
+        lit(listed, 2)
     }),
     ("Nothing yet", || opened(Vec::new())),
     ("The list loads", on_the_tab),
@@ -276,6 +260,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    ↓ 10 more
 ────────────────────────────────────────────────────────────────────────────────
    Glossary
+   knowledge/GLOSSARY.md
 
    The words of the shop, and what each one means.
 

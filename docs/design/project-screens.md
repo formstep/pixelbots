@@ -327,8 +327,8 @@ one.
 - **Title:** `strong`, from column 4. It wraps and is never cut.
 - **Facts:** one line under it, `muted`, with a bot's spark and name in its hue and card numbers as
   links. In this order: column, bot, `waits for #83`, `then #84 starts`, workflow, priority unless it's
-  normal, labels, due. It wraps. Only the labels are cut where it would take more than 3 rows, and `v`
-  shows them whole. A card with no bot says `no bot`.
+  normal, labels, due. It wraps. Only the labels are cut where it would take more than 3 rows, and
+  `forge card show` has them all. A card with no bot says `no bot`.
 - **Then one blank row.** While the card's first message is out of view it says
   `… what it asks for is above · home`, muted. A click goes there.
 - From 30 rows up there's a blank row over the title, as in the chat.

@@ -81,14 +81,6 @@ fn in_copy(card: &CardInfo, copy: &CardCopy) -> Vec<String> {
     facts
 }
 
-/// The folder of a card's copy, whole, for whoever asks for details.
-pub fn copy_folder(works: &CardWorks) -> Option<String> {
-    match works {
-        CardWorks::Copy(copy) => copy.folder.as_deref().map(|at| one_line(&tilde_home(at))),
-        CardWorks::GetsCopy(_) | CardWorks::Checkout { .. } => None,
-    }
-}
-
 /// A commit as Git shows one.
 pub fn short(commit: &str) -> String {
     one_line(commit).chars().take(7).collect()

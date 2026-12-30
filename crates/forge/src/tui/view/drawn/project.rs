@@ -339,7 +339,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, a card lit",
         164,
-        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc projects and bots   v details                                                                     ● Forge is on",
+        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc projects and bots                                                                                 ● Forge is on",
     ),
     (
         "A card that asks, opened",

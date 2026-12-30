@@ -186,12 +186,6 @@ impl App {
         if matches!(mode, KeyMode::Within(_)) && held(key) {
             return Vec::new();
         }
-        // `v` is the same key in every list that takes letters (spec
-        // §17.3), never while writing or answering.
-        if key.code == KeyCode::Char('v') && !ctrl && super::details::switched_by_v(mode) {
-            self.switch_details();
-            return Vec::new();
-        }
         if mode.switches_prompt() && key.code == KeyCode::BackTab && self.has_prompt() {
             self.switch_prompt();
             return Vec::new();

@@ -452,7 +452,7 @@ pub(crate) fn confirming(note: Option<&str>) -> App {
 #[test]
 fn naming_its_bot_starts_the_cards_workflow_where_it_has_one() {
     let keys = " · ⏎ start · esc edit ──";
-    let mut app = confirming(Some("workflow `feature` works on #80"));
+    let app = confirming(Some("workflow `feature` works on #80"));
     for size in [(60, 20), SMALL] {
         assert_shows(
             &app,
@@ -460,12 +460,6 @@ fn naming_its_bot_starts_the_cards_workflow_where_it_has_one() {
             &format!("── starts the card's workflow, qa{keys}"),
         );
     }
-    app.switch_details();
-    assert_shows(
-        &app,
-        SMALL,
-        &format!("── starts the card's workflow, qa (sonnet){keys}"),
-    );
     assert_shows(
         &confirming(None),
         SMALL,

@@ -663,7 +663,7 @@ fn many_documents() -> App {
     app
 }
 
-/// The same of a project, with details on over a text longer than the screen.
+/// The same of a project.
 fn many_project_files() -> App {
     use crate::tui::project_files::tests::{four, listed, open, sends};
     let mut app = forty();
@@ -674,7 +674,6 @@ fn many_project_files() -> App {
         ..first.clone()
     };
     listed(&mut app, (1..=40).map(file).collect());
-    app.switch_details();
     open(&mut app);
     let text: Vec<String> = (1..=60).map(long).collect();
     sends(&mut app, &text.join("\n"));

@@ -24,11 +24,6 @@ const READ_ON: &str = "The list, read on";
 
 const STATES: &[State] = &[
     ("The list", websites),
-    ("The list, with details", || {
-        let mut app = websites();
-        press(&mut app, KeyCode::Char('v'));
-        app
-    }),
     (READ_ON, websites),
     ("The list, writing under it", || {
         let mut app = websites();
@@ -57,12 +52,6 @@ const STATES: &[State] = &[
     ("Long names", || {
         let mut app = opened(long_names());
         sends(&mut app, "Nothing yet.");
-        app
-    }),
-    ("Long names, with details", || {
-        let mut app = opened(long_names());
-        sends(&mut app, "Nothing yet.");
-        press(&mut app, KeyCode::Char('v'));
         app
     }),
     ("Forty files", || {
@@ -241,6 +230,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    contacted.csv                                           writer · yesterday
    mail-texts.md                                              writer · dec 22
 ────────────────────────────────────────────────────────────────────────────────
+   card #83
    ! Written after its run read untrusted content
 
    Websites that could link to us
@@ -263,6 +253,6 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         80,
         " ❯ Write to shop about this file · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ file   pgup/pgdn read   tab ask   esc back   v details   ● Forge is on",
+   ↑/↓ file   pgup/pgdn read   tab ask   esc back               ● Forge is on",
     ),
 ];
