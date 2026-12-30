@@ -18,6 +18,21 @@ pub struct Try {
     pub card: Option<i64>,
     pub routine: Option<&'static str>,
     pub channel: &'static str,
+    pub kind: Kind,
+}
+
+/// What kind of run it is. The last two are the lead's that nobody asked
+/// for: no work anyone waits for, and no other try at any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// It does what it's asked, or its card's or routine's work.
+    Work,
+    /// It answers your `@all`.
+    YourRollCall,
+    /// It reports changed work.
+    Report,
+    /// It passes findings on.
+    PassesOn,
 }
 
 const ASKED: Try = Try {
@@ -25,6 +40,7 @@ const ASKED: Try = Try {
     card: None,
     routine: None,
     channel: "all",
+    kind: Kind::Work,
 };
 const CARD: Try = Try {
     card: Some(61),
@@ -32,6 +48,18 @@ const CARD: Try = Try {
 };
 const ROUTINE: Try = Try {
     routine: Some("scan"),
+    ..ASKED
+};
+const YOUR_ROLL_CALL: Try = Try {
+    kind: Kind::YourRollCall,
+    ..ASKED
+};
+const REPORT: Try = Try {
+    kind: Kind::Report,
+    ..ASKED
+};
+const PASSES_ON: Try = Try {
+    kind: Kind::PassesOn,
     ..ASKED
 };
 
@@ -87,6 +115,23 @@ pub const TRIES: &[(Try, Try, bool)] = &[
         true,
     ),
     (ROUTINE, ASKED, true),
+    (ASKED, YOUR_ROLL_CALL, false),
+    (YOUR_ROLL_CALL, Try { bot: "qa", ..ASKED }, true),
+    // A run nobody asked for is no other try, and its own failure is none
+    // to look at.
+    (ASKED, REPORT, true),
+    (REPORT, Try { bot: "qa", ..ASKED }, false),
+    (ASKED, PASSES_ON, true),
+    (PASSES_ON, Try { bot: "qa", ..ASKED }, false),
+    // It has the routine of the run it's of.
+    (
+        ROUTINE,
+        Try {
+            kind: Kind::PassesOn,
+            ..ROUTINE
+        },
+        true,
+    ),
 ];
 
 /// A reply, and its first sentence, without its marks but for `~~`.
