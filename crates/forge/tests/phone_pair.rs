@@ -27,7 +27,7 @@ fn answer(call: &Request) -> Response {
             return Response::err(Some(call.id), why);
         }
         method::PHONE_PAIR_START => json!({ "pairing": "1d", "code": CODE, "expires_ms": 1 }),
-        method::PHONE_PAIR_WAIT => json!({ "name": "iPhone 15", "digits": "483 921" }),
+        method::PHONE_PAIR_WAIT => json!({ "name": "iPhone 15", "digits": "483921" }),
         method::PHONE_PAIR_CONFIRM if call.params["yes"] == true => json!({ "number": 1 }),
         method::PHONE_PAIR_CONFIRM => json!({ "number": null }),
         method => panic!("{method} isn't part of pairing"),

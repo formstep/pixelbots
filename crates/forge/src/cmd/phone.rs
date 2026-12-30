@@ -156,12 +156,14 @@ fn rows_needed(code: &str, qr: &qr::Drawn, columns: usize) -> usize {
     wrapped(SCAN) + qr.rows.len() + wrapped(code) + 5
 }
 
-/// Its name is the phone's own words.
+/// Its name is the phone's own words. The digits stand in two groups, as on
+/// the phone.
 fn question(asks: &PhonePairAsks) -> String {
+    let digits = clean(&asks.digits);
+    let (first, last) = digits.split_at_checked(3).unwrap_or((&digits, ""));
     format!(
-        "{} asks to be paired. Does it show {}? [y/N]",
-        clean(&asks.name),
-        clean(&asks.digits)
+        "{} asks to be paired. Does it show {first} {last}? [y/N]",
+        clean(&asks.name)
     )
 }
 
@@ -233,9 +235,7 @@ mod tests {
                 call,
                 json!({ "pairing": "1d", "code": CODE, "expires_ms": 1 }),
             ),
-            method::PHONE_PAIR_WAIT => {
-                ok(call, json!({ "name": "iPhone 15", "digits": "483 921" }))
-            }
+            method::PHONE_PAIR_WAIT => ok(call, json!({ "name": "iPhone 15", "digits": "483921" })),
             _ => {
                 let number = (call.params["yes"] == true).then_some(1);
                 ok(call, json!({ "number": number }))
@@ -439,7 +439,7 @@ mod tests {
     fn a_phones_name_is_asked_about_without_escapes() {
         let asks = PhonePairAsks {
             name: "iPh\u{1b}[2Jone".into(),
-            digits: "483 921".into(),
+            digits: "483921".into(),
         };
         assert_eq!(
             question(&asks),
