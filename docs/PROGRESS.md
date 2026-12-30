@@ -1201,11 +1201,12 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     from the newest 30 messages there, for that run. Another bot's request you approved, `ask_bot`, a routine and
     a workflow's step read what they read before (`runs/conversation.rs`, `scenarios/asked_from_outside.rs`). Its
     words are in the spec's §6.1 and §6.2, the glossary and the guide.
-  - **A finished card asks "done?" once nobody works on it** (card #243, ADR 65; no change to the protocol,
-    database 55). It changes when you're asked and what about: every run on the card since your last no, with the
+  - **A finished card asks "done?" once nobody works on it** (card #243, ADR 65; protocol as it was, with
+    one new field that may be missing, `to_do` of work that didn't come in; database 55). It changes when you're asked and what about: every run on the card since your last no, with the
     last words of the newest that completed (`forge_store::cards::finished`, `board/done.rs`,
     `scenarios/quiet_cards.rs`, `scenarios/asked_again.rs`). The upgrade ends the open asks, and each comes back
-    once its card is quiet. A card in Done whose work didn't come in is told of with a notification. Its words
+    once its card is quiet. A card in Done whose work didn't come in, or did without your files, is told of
+    with a notification. Its words
     are in the spec's §8.4 and §10.1, the glossary and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git

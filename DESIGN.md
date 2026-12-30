@@ -330,16 +330,18 @@ column, so nothing a bot wrote starts a row where a name does.
   does: the branch it's merged into and the check it has to pass, what happens to your own files, and
   every card and bot it starts; and `n`, which takes your words first (see Prompt). Both keys are
   in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting,
-  where the question has no `◆`, that's the first paragraph of the bot's last message behind `│`, at
-  most 3 rows of it, then `… 9 more lines` if there's more; a line that counts the files (`12 files
-  changed, 1 of them in main too`); and `not tested`, if so. On the card's page, where the message
+  where the question has no `◆`, that's the first paragraph of the last report on the card behind `│`,
+  at most 3 rows of it, under its bot's face and name if that isn't the card's own, then `… 9 more
+  lines` if there's more; a line that counts the files (`12 files changed, 1 of them in main too`);
+  and `not tested`, if so. On the card's page, where the message
   stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
   your checkout and only the edit tools' are known) and `not tested`.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and
   that nothing of yours has changed. Files' names and what a check printed stand under it behind the
-  `│`. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines so far: a project's chat has none yet.
+  `│`. On a card in Done, which asks nothing, a sentence before them says how to bring it in after
+  all. Work that can't be committed is `! not committed` and why, whole. Only the card has these lines so far: a project's chat has none yet.
 - **Box over the page:** a panel for a warning or a command's form, at most 72 wide, 3 rows down. It
   stands in the chat's pane where that's at least 66 wide, else across the page, and its rows are
   blank to each side, so no cut words show beside it. Its text starts 3 cells in; `›` and `!` hang 2

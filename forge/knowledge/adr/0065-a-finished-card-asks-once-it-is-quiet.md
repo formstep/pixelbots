@@ -28,7 +28,8 @@ had worked on it since and three newer runs had ended.
 5. No bot can hold the ask back. A bot's move of the card takes the open ask away and leaves the card due; only
    your own move of a card that asks you, or Done, ends it.
 6. A card in Done is never asked about. If you put it there while its work comes in, and then that doesn't, the
-   card says so and a notification tells you.
+   card says so and a notification tells you. Your move answers for what was done only once the work is in: if
+   you move the card back to Ready, the next ask is about the runs before it too.
 7. The upgrade ends the asks that are open, as each is about one run alone. Their cards are due, so each comes
    back once its card is quiet.
 
