@@ -14,15 +14,14 @@
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
-use crate::platform::process::started::{self, Left};
-use crate::platform::process::{self, signal_group};
+use crate::platform::process;
+use crate::platform::process::started::{self, Left, Survivor};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
 use forge_core::descriptors::unshared;
 use forge_core::git::{Destructive, GitCommand, RefAtRisk, classify, is_git};
 use forge_core::redact::Redactor;
-use nix::sys::signal::Signal;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{PipeReader, PipeWriter};
@@ -285,12 +284,13 @@ async fn moved(
 }
 
 /// Wait for the output to end: when every process holding the pipe has
-/// exited. One that left its group can hold it forever: then the pipe is
-/// closed under it, and its next write fails.
+/// exited. What's left in the commands' groups is killed if it takes long.
+/// One that left its group can hold it forever: then the pipe is closed
+/// under it, and its next write fails.
 async fn drain<T>(mut reading: tokio::task::JoinHandle<T>, groups: &[u32]) {
     if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
-        for pgid in groups {
-            let _ = signal_group(*pgid, Signal::SIGKILL);
+        if let Err(why) = started::kill_left_in(groups).await {
+            tracing::warn!(error = %why, "what a command left in its groups wasn't killed");
         }
         if timeout(DRAIN_GRACE, &mut reading).await.is_err() {
             reading.abort();
@@ -619,21 +619,31 @@ async fn stop(pgids: &[u32], children: &mut [Child]) -> Option<String> {
 fn told(left: &Left) -> Option<String> {
     match left {
         Left::Running(left) if left.is_empty() => None,
-        Left::Running(left) => {
-            let each = left.iter().map(|one| match &one.name {
-                Some(name) => format!("{} ({name})", one.pid),
-                None => one.pid.to_string(),
-            });
-            let each = each.collect::<Vec<_>>().join(", ");
+        Left::Running(left) => Some(format!(
+            "forge: the command was stopped, but this couldn't be ended and still runs: {}\n",
+            listed(left)
+        )),
+        Left::Unknown { why, found } => {
+            let such_as = if found.is_empty() {
+                String::new()
+            } else {
+                format!(", such as {}", listed(found))
+            };
             Some(format!(
-                "forge: the command was stopped, but this couldn't be ended and still runs: {each}\n"
+                "forge: the command was stopped, but Forge couldn't look for what it started \
+                 outside its process group ({why}), so something may still run{such_as}\n"
             ))
         }
-        Left::Unknown(why) => Some(format!(
-            "forge: the command was stopped, but Forge couldn't look for what it started outside \
-             its process group ({why}), so something may still run\n"
-        )),
     }
+}
+
+/// Processes by number and name: `41 (helper), 42`.
+fn listed(processes: &[Survivor]) -> String {
+    let each = processes.iter().map(|one| match &one.name {
+        Some(name) => format!("{} ({name})", one.pid),
+        None => one.pid.to_string(),
+    });
+    each.collect::<Vec<_>>().join(", ")
 }
 
 /// Start one command. Returns it and, if its output goes down a pipe to the

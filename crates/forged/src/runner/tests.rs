@@ -1,5 +1,6 @@
 use super::*;
 use forge_core::command::parse;
+use nix::sys::signal::Signal;
 
 mod redirects;
 
@@ -350,7 +351,6 @@ async fn a_process_the_command_didnt_start_lives_on() {
 
 #[test]
 fn what_couldnt_be_ended_is_told_with_its_number_and_name() {
-    use crate::platform::process::started::Survivor;
     assert_eq!(told(&Left::Running(Vec::new())), None);
     let one = |pid, name: Option<&str>| Survivor {
         pid,
@@ -362,9 +362,32 @@ fn what_couldnt_be_ended_is_told_with_its_number_and_name() {
         "forge: the command was stopped, but this couldn't be ended and still runs: \
          41 (helper), 42\n"
     );
-    let unknown = told(&Left::Unknown(std::io::Error::other("`ps` failed"))).unwrap();
-    assert!(unknown.contains("(`ps` failed)"), "{unknown}");
-    assert!(unknown.contains("may still run"), "{unknown}");
+    let unknown = |found| {
+        let why = std::io::Error::other("`ps` failed");
+        told(&Left::Unknown { why, found }).unwrap()
+    };
+    let none = unknown(Vec::new());
+    assert!(
+        none.ends_with("(`ps` failed), so something may still run\n"),
+        "{none}"
+    );
+    let some = unknown(vec![one(41, Some("helper")), one(42, None)]);
+    assert!(
+        some.ends_with("(`ps` failed), so something may still run, such as 41 (helper), 42\n"),
+        "{some}"
+    );
+}
+
+/// The output is held by something Forge couldn't find, and by then the
+/// number of a command that ended leads another program's group.
+#[tokio::test]
+async fn a_group_whose_number_was_given_out_again_isnt_killed_for_the_output() {
+    let mut cmd = Command::new("sleep");
+    cmd.arg("60").process_group(0).kill_on_drop(true);
+    let mut stranger = process::spawn(&mut cmd).unwrap();
+    let held = tokio::spawn(std::future::pending::<()>());
+    drain(held, &[stranger.id().unwrap()]).await;
+    assert_eq!(stranger.try_wait().unwrap(), None, "it still runs");
 }
 
 /// Have `line`, which never ends, stopped at its time limit; the pid it had

@@ -1116,9 +1116,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **A stopped command is ended with all it started, for your review** (card #272; the command
   runner). What had a process group or a session of its own went on. Forge now finds it by parents
   and groups in what `ps` lists, and looks again right before each signal, so a number that was
-  given out again isn't hit. What can't be ended is said in the command's result. *Not found:* a
-  process that left the command's groups and whose parent had ended before Forge first looked.
-  The spec says so in §8.2, and what holds for a command that ends by itself, which is as it was.
+  given out again isn't hit. The SIGKILL for what still holds the output comes after a look too. What
+  can't be ended is said in the command's result. *Not found:* a process that left the command's
+  groups and whose parent ended before a look saw it. The spec says so in §8.2, and what holds for
+  a command that ends by itself, which is as it was, but for a group that's a stranger's by then.
 - **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
   and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
   17). After a minute without a word the run is `waiting: start`, you're told in its channel and by
