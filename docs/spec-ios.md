@@ -1090,7 +1090,8 @@ Some cases say less:
    answers are off for 2 seconds, and its notice in a chat is Forge's line.
 
 **Until the app can send answers** (I3, I9) they're drawn and off, under one line: "Answer this on your Mac.
-This version of the app can't yet." That goes for a signed ask, a question and a mention. "Not yet" works.
+This version of the app can't yet." That goes for a signed ask, a question and a mention. "Not yet" works
+once the app can send messages (I7), and is off under the same line until then.
 
 | What comes instead | The app |
 |---|---|
@@ -1756,7 +1757,7 @@ are in R§12. No time is given.
 |---|---|---|---|
 | **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with the projects, a project's page, the bots and Activity, the prompt over them (sending comes with I2), the factory menu, the count of what waits | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
 | **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
-| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
+| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent: the prompt says "Write on your Mac for now", and there's no Stop and no Models in Settings | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
 | **I7** with R5 | Writes: messages, Stop, dismissing a mention; the outbox, its files protected as [§9.3](#93-how-its-protected) says; the app lock ([§5.15](#515-the-app-lock)) and the cover | I6 | Onur writes to the lead from anywhere: a message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once. After a minute away the app asks for Face ID |
 | **I3** | Asks, on the made-up factory: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
 | **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`forge phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |

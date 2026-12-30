@@ -806,6 +806,20 @@ posted has the Mac's words there in `text` after `warning-circle` in `bad-soft`,
 **Not connected:** the prompt stays on. In a chat, what you send is held under your bubble as "Not
 sent yet".
 
+### Before the app can send (`.field.off`)
+
+Until milestone I7 the real factory can only be read. I7 removes this section and its two mockups.
+
+- **The prompt** keeps its shape, height and place, and says "Write on your Mac for now" in Body, `muted`,
+  on every screen that has one. Its two discs are at 40%, its words aren't, as they're the reason. It takes
+  no tap. VoiceOver reads it as text and skips the discs.
+- **Stop isn't there,** as nothing beside it would say why it's off. The run's state stays, in a line still
+  `tap` high. A line that held only Stop goes.
+- **Every answer is drawn and off,** "Not yet" too, under "Answer this on your Mac. This version of the app
+  can't yet." It says the same with the Mac away, as connecting wouldn't help.
+- **Nothing asks you to write:** an empty line keeps only its first sentence, and Settings has no Models row.
+- **The made-up factory** can send, and looks as everywhere else in this file.
+
 ### Ask (`.ask`)
 
 On `panel`: whole on the [Waiting](#waiting-ask-list) tab, and as a sheet from a card, a project's
@@ -1159,6 +1173,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-ask` | The ask's notice | `card-asks` with the fold open. The step that failed has its mark. The notice opens the ask: no answer is given from the chat |
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
+| `chat-read-only`, `waiting-read-only` | The newest words, the first ask | Until I7. The prompt can't be taken for one that sends. No Stop. Every answer is off, with the reason |
 | `project`, `project-long`, `project-end` | The Chat row, then the amber trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The Chat row is there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |

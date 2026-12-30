@@ -39,14 +39,48 @@ final class RelaySocket: NSObject, PieceSocket, URLSessionTaskDelegate {
         return URLSession(configuration: settings)
     }()
 
-    private let task: URLSessionWebSocketTask
+    /// How often the relay is asked whether it's still there, and how long
+    /// its answer may take (docs/spec-relay.md §3.4).
+    struct Pings {
+        var every = Duration.seconds(relayWire().pingEvery)
+        var within = Duration.seconds(relayWire().pongWithin)
+    }
 
-    init(_ request: URLRequest) {
-        task = Self.session.webSocketTask(with: request)
+    private let task: URLSessionWebSocketTask
+    private let pinging: Task<Void, Never>
+
+    init(_ request: URLRequest, pings: Pings = Pings()) {
+        let task = Self.session.webSocketTask(with: request)
         task.maximumMessageSize = Int(relayWire().longestMessage)
+        self.task = task
+        pinging = Task { await Self.ping(task, pings) }
         super.init()
         task.delegate = self
         task.resume()
+    }
+
+    deinit { pinging.cancel() }
+
+    /// Ends the socket once a pong doesn't come. A network that's gone says
+    /// nothing, and while a phone waits for its pairing nobody else asks.
+    private static func ping(_ task: URLSessionWebSocketTask, _ pings: Pings) async {
+        while (try? await Task.sleep(for: pings.every)) != nil {
+            // The system may call back more than once, which a stream takes.
+            let (pongs, pong) = AsyncStream<Void>.makeStream()
+            task.sendPing { error in
+                if error == nil { pong.yield() }
+                pong.finish()
+            }
+            let late = Task {
+                try? await Task.sleep(for: pings.within)
+                pong.finish()
+            }
+            let came: Void? = await pongs.first { true }
+            late.cancel()
+            // It was closed meanwhile, and says goodbye itself.
+            if Task.isCancelled { return }
+            if came == nil { return task.cancel() }
+        }
     }
 
     /// Queued at once and in order, which the `async` one can't promise.
@@ -66,6 +100,7 @@ final class RelaySocket: NSObject, PieceSocket, URLSessionTaskDelegate {
     }
 
     func close() {
+        pinging.cancel()
         task.cancel(with: .normalClosure, reason: nil)
     }
 

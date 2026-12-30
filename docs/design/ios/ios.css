@@ -1041,3 +1041,7 @@ html[data-device="se"] { --keyboard: 260px; }
 /* File Markdown keeps the existing chat Markdown list treatment. */
 .file-reader .md ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
 .file-reader .md ul ::marker { color: var(--muted); }
+
+/* Until the app can send (I7): the prompt is off and says where to write. */
+.field.off .disc { color: var(--muted); opacity: 0.4; }
+.live { min-height: var(--tap); }

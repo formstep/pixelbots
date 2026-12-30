@@ -128,7 +128,7 @@ struct LiveTests {
             try await question.asking.answer()
         } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
-            return refusal.message == "pairing was refused on the Mac"
+            return refusal.code == RpcError.forbidden && refusal.why == .known(.refused)
         }
     }
 

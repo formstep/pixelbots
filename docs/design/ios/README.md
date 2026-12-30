@@ -111,6 +111,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [waiting-mac-only](waiting-mac-only.html) | One that's answered on the Mac |
 | [waiting-writing](waiting-writing.html) | Writing to the bot that asks |
 | [waiting-mac-away](waiting-mac-away.html) | The Mac is away: answers off |
+| [waiting-read-only](waiting-read-only.html) | Until I7: every answer is off, "Not yet" too |
 | [waiting-loading](waiting-loading.html) | First load |
 | [waiting-failed](waiting-failed.html) | It couldn't be read again |
 | [waiting-empty](waiting-empty.html) | Nothing waits |
@@ -175,6 +176,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [chat-ask](chat-ask.html) | On a card: an open fold with a step that failed, and an ask's notice |
 | [chat-long](chat-long.html) | Scrolled up in a project's chat: Markdown, a table, a long block (drawn with 5 of its 40 lines) and a long message |
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
+| [chat-read-only](chat-read-only.html) | Until I7: the prompt is off, and there's no Stop |
 | [picture](picture.html) | A picture, whole |
 | [picture-outside](picture-outside.html) | A picture made after reading content from outside |
 | [chat-previous](chat-previous.html), [chat-previous-landed](chat-previous-landed.html) | Previous message before and after landing: top lane, separate To newest, fold and ask unobscured |
