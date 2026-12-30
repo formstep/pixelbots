@@ -25,7 +25,7 @@ struct MessageScreen: View {
                 let bots = Set((store.bots.value ?? []).map(\.id))
                 let style = text.isYours ? .yours(naming: bots, hasMenu: false) : MarkdownStyle.read
                 // As in its chat, a card's number opens in a bot's words.
-                let cards = text.isYours ? [] : store.cardNumbers
+                let cards = text.isYours ? [] : store.linkedCards(in: talk)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style)

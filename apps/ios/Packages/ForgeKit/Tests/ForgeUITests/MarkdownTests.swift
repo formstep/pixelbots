@@ -516,6 +516,66 @@ import Testing
         #expect(whereabouts.open[.projects] == [.card(86)])
     }
 
+    /// A card's own number is no link, in its chat or on its text's page: a
+    /// tap would do nothing. Another's is one.
+    @Test func aCardsOwnNumberIsNoLink() async throws {
+        for (text, isLink) in [("The rest of #83.", false), ("The rest of #83 is on #86.", true)] {
+            for place in [Place.card(83), .asked(card: 83), .message(.card(83), "m")] {
+                // Not lead's: its hue is a link's color.
+                let link = try card(text, by: #"{"bot": "developer"}"#)
+                link.answer(.channelHistory, """
+                    [{"seq": 1, "id": "m", "channel": "#83", "ts_ms": 1798109000000,
+                      "author": "developer", "author_kind": "bot", "approval": null,
+                      "text": \(try json(text))}]
+                    """)
+                let demo = try await Demo(link: link)
+                // What a card reads as it opens, its pages have.
+                demo.store.show([.chat(.card(83)), .card(83)])
+                await demo.session.settled()
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    of: demo.session, .dark, whereabouts, at: place)
+                #expect(try await stage.heard().contains { $0.label.contains("The rest of #83") })
+                #expect(try stage.picture().has(.markLink, .dark) == isLink, "\(place): \(text)")
+            }
+        }
+    }
+
+    /// With the Mac away the page has the line that says so, over a text
+    /// that's still whole.
+    @Test func aLongTextStaysWithTheMacAway() async throws {
+        for (name, author) in [("yours", #""you""#), ("bots", #"{"bot": "lead"}"#)] {
+            let link = try card(Self.log, by: author)
+            let demo = try await Demo(link: link)
+            demo.store.show([.card(83)])
+            await demo.session.settled()
+            link.lose(.macAway)
+            try await until { demo.session.reach != nil }
+            let head = try #require(demo.session.reach).head
+            for setting in Setting.drawn {
+                let whereabouts = Whereabouts()
+                whereabouts.tap(.projects)
+                let stage = try await Stage(
+                    PushedScreen(session: demo.session, place: .asked(card: 83), tab: .projects),
+                    of: demo.session, setting, whereabouts, at: .asked(card: 83))
+                let heard = try await stage.heard()
+                let says = "\(name), \(setting.name)"
+                #expect(heard.contains { $0.label.hasPrefix(head) }, "\(says)")
+                #expect(heard.contains { $0.label.contains("row 1 of") }, "\(says)")
+                try stage.picture().keep("card-asked-\(name)-away-\(setting.name)")
+                // In one go SwiftUI misses the end of a text this high, and
+                // draws nothing. A finger's scroll gets there.
+                if setting.size.isAccessibilitySize { continue }
+                try await stage.scroll()
+                #expect(
+                    try await stage.heard().contains { $0.label.contains("row 373 of") }, "\(says)")
+                try stage.picture().keep("card-asked-\(name)-away-end-\(setting.name)")
+            }
+        }
+    }
+
     @Test func aLongCardIsCutWhoeverWroteIt() async throws {
         for author in [#""you""#, #"{"bot": "lead"}"#] {
             let stage = try await open(.card(83), try card(Self.log, by: author), .dark)

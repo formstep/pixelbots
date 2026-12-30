@@ -1,3 +1,4 @@
+import ForgeStore
 import ForgeText
 import SwiftUI
 
@@ -118,6 +119,38 @@ struct AddressLine {
                 }
             }
         }
+    }
+}
+
+extension FactoryStore {
+    /// The cards a text of `talk` may name, which open. Not the one it's on:
+    /// you're there.
+    func linkedCards(in talk: Talk) -> Set<Int> {
+        var numbers = Set((boards.value ?? []).flatMap(\.numbers))
+        if case .card(let own) = talk { numbers.remove(own) }
+        return numbers
+    }
+}
+
+/// A card's number opens the card. An address was asked about by then. It's
+/// a view of its own because every link of the chat is made anew with it.
+struct OpensCards: ViewModifier {
+    let talk: Talk
+    @Environment(Whereabouts.self) private var whereabouts
+
+    func body(content: Content) -> some View {
+        content.environment(
+            \.openURL,
+            OpenURLAction { url in
+                Self.open(url, from: talk, on: whereabouts) ? .handled : .systemAction
+            })
+    }
+
+    /// Whether it's a card's number, which opens unless you're on that card.
+    static func open(_ url: URL, from talk: Talk, on whereabouts: Whereabouts) -> Bool {
+        guard let number = Ink.card(of: url) else { return false }
+        if talk != .card(number) { whereabouts.push(.card(number)) }
+        return true
     }
 }
 
