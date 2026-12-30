@@ -56,7 +56,7 @@ mod tests {
     use super::Level;
     use crate::tui::app::{Focus, Msg, Part, Screen};
     use crate::tui::keys::KeyMode;
-    use crate::tui::keys::mode::tests::FIXTURES;
+    use crate::tui::keys::mode::fixtures::FIXTURES;
     use crate::tui::keys::tests::{hint_line, press, run, type_text, with_bots};
     use crate::tui::view::tests::screen;
     use forge_proto::RunStatus;

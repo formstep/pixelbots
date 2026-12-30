@@ -206,11 +206,8 @@ impl Models {
 
 impl App {
     pub(in crate::tui) fn load_models(&mut self) -> Effect {
-        self.settings.models.generation += 1;
+        self.keep_line_shown(|app| app.settings.models.invalidate());
         let models = &mut self.settings.models;
-        models.status = Status::Loading;
-        models.form = None;
-        models.saved = false;
         let call = Call {
             generation: models.generation,
             action: Action::Read,
@@ -220,6 +217,10 @@ impl App {
     }
 
     pub(in crate::tui) fn models_told(&mut self, call: Call, reply: Reply) -> Vec<Effect> {
+        self.keep_line_shown(|app| app.take_models(call, reply))
+    }
+
+    fn take_models(&mut self, call: Call, reply: Reply) -> Vec<Effect> {
         let models = &mut self.settings.models;
         if models.pending.as_ref() != Some(&call) {
             return Vec::new();

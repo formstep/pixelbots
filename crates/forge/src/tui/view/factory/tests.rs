@@ -676,6 +676,50 @@ fn a_connection_that_waits_for_your_ok_says_so() {
     }
 }
 
+/// Servers that need nothing are listed nowhere else: the page says why they
+/// can't be read, over what was read before, and never that there are none
+/// unless that's known.
+#[test]
+fn connections_that_cant_be_read_say_why() {
+    let why = "× can't be read: forged: refused";
+    let none = "No connections yet";
+    let unlisted = || Msg::Secrets(SecretsMsg::Unlisted("forged: refused".into()));
+    for size in [(60, 20), (80, 24), WIDE] {
+        let mut app = acme();
+        let (width, height) = size;
+        app.update(Msg::Resized { width, height });
+        app.secrets = crate::tui::secrets::SecretsPage::default();
+        app.open_part(Part::Connections);
+        // `flat` leaves out a list that has something beside it.
+        let shown = |app: &App| {
+            let text = screen(app, width, height);
+            format!("{text}\n{}", flat(&text))
+        };
+        assert!(shown(&app).contains("Loading the connections…"));
+        assert!(!shown(&app).contains(none));
+        app.update(unlisted());
+        assert!(shown(&app).contains(why), "{}", shown(&app));
+        assert!(!shown(&app).contains(none) && !shown(&app).contains("Loading"));
+
+        // The first list has the way to it, and beside that it says the same.
+        app.open_part(Part::Overview);
+        app.pick_item_of_factory(Item::Page(Part::Connections));
+        assert_eq!(app.factory_item(), Some(Item::Page(Part::Connections)));
+        app.factory.open = true;
+        assert!(shown(&app).contains(why), "{}", shown(&app));
+
+        app.open_part(Part::Connections);
+        let servers = vec![server("github", true)];
+        app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), servers)));
+        assert!(!shown(&app).contains(why));
+        app.update(unlisted());
+        in_order(&screen(&app, width, height), &[why, "github running"]);
+
+        app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
+        assert!(shown(&app).contains(none), "{}", shown(&app));
+    }
+}
+
 /// A run that's over has the time it ended, wherever it's listed.
 #[test]
 fn a_run_has_one_time_on_every_page() {

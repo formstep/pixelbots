@@ -97,6 +97,8 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] The files tab is `knowledge` (ADR 55, point 1; card #170; protocol 31): the glossary, the main
   project's `PRODUCT.md` and `DESIGN.md`, the decisions and the specs. "Made by runs" and "Brought in" went
   with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
+- [x] Settings has only what you set there (card #245; spec §17.2): the lists of projects, routines and files
+  went, and the paragraphs over each part (the TUI's `the_settings_screens_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
   sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.

@@ -2,7 +2,7 @@
 //! name, else `pick`. In a form they `move`, since some of its lines are
 //! buttons, and where they turn a text they say so.
 
-use super::tests::FIXTURES;
+use super::fixtures::FIXTURES;
 use crate::tui::keys::{KeyMode, hints};
 use std::collections::HashSet;
 

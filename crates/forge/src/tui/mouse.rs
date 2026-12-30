@@ -458,9 +458,11 @@ pub(crate) mod tests {
     }
 
     /// The line you click stays under the pointer, whatever is said of the
-    /// one selected before.
+    /// one selected before. One near the page's foot goes up as far as shows
+    /// what's said of it.
     #[test]
     fn a_setting_clicked_is_selected_where_it_is_and_not_changed() {
+        use crate::tui::settings::lines::Part;
         let app = crate::tui::settings::lines::tests::on_factory();
         let mut app = drawn(app, 80, 24);
         let kept = app.display();
@@ -481,7 +483,11 @@ pub(crate) mod tests {
             }
             click(&mut app, Position::new(5, y));
             assert_eq!(app.settings_line(), line);
-            assert_eq!(row(&app, &line), Some(y), "{line:?} moved");
+            let now = row(&app, &line).expect("it's on screen");
+            // What was said of a line in the part over it goes, and what's
+            // said of it may need the rows.
+            let may_rise = line.part() != Part::Mac && now < y;
+            assert!(now == y || may_rise, "{line:?} moved: {now}");
         }
         assert_eq!(app.display(), kept);
     }

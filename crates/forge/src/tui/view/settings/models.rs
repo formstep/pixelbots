@@ -2,18 +2,17 @@
 pub(in crate::tui::view) mod form;
 
 use super::Page;
-use crate::tui::app::App;
+use crate::tui::app::{App, Connection};
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::models::Status;
 use crate::tui::view::Theme;
 
 pub(super) fn rows(page: &mut Page, app: &App, t: &Theme, line: &Line) {
+    if app.connection == Connection::NoFactory {
+        return;
+    }
     let models = &app.settings.models;
-    page.heading(
-        t,
-        "Models",
-        &["Use :model @bot to check individual model overrides."],
-    );
+    page.heading(t, "Models");
     match &models.status {
         Status::Unsupported(why) => {
             page.fixed(t, "provider", &[(why.clone(), t.muted)]);
@@ -27,7 +26,7 @@ pub(super) fn rows(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     }
     let (provider, model) = match &models.status {
         Status::Ready(choice) => choice.labels(),
-        _ => ("loading…", ""),
+        _ => ("loading…", "loading…"),
     };
     let saved = if models.saved && matches!(models.status, Status::Ready(_)) {
         " · saved"
@@ -42,17 +41,7 @@ pub(super) fn rows(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     );
     page.fixed(t, "model", &[(model.into(), t.text)]);
     if *line == Line::Models {
-        let (help, style) = match &models.status {
-            Status::Unavailable(why) | Status::Unsupported(why) => {
-                (format!("× Models aren't available: {why} · ⏎ retry"), t.bad)
-            }
-            Status::Loading => ("Loading this factory's models…".into(), t.muted),
-            Status::Ready(_) => (
-                "⏎ changes the factory's provider and default model.".into(),
-                t.muted,
-            ),
-        };
-        page.under(page.said(&help, style));
+        page.under(page.said(":model @bot says which model a bot has.", t.muted));
     }
 }
 

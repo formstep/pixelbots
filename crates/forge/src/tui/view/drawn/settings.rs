@@ -1,31 +1,55 @@
-//! The Settings screen as drawn (card #71, designer's sketch for card #73):
-//! each frame of the sketch at its size, in color and with `NO_COLOR`, and
-//! the rows the sketch leaves to words: a long secret's name, a server that
-//! needs nothing and failed, the parts while they load or can't be listed;
-//! the projects, with what's
-//! said of each one's folder (card #117); and what came of `⏎` on the last
-//! line of a long list (card #82, designer's sketch for #87).
+//! The Settings screen as drawn (card #245's sketch): only what you set on
+//! this Mac, and where everything else is. A factory with nothing to set
+//! but this Mac's display, one with everything, a value being typed, long
+//! names and what couldn't be read, at every size, in color and without. To
+//! print them:
+//!
+//! ```sh
+//! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
+//! ```
 
 use super::*;
 use crate::tui::secrets::SecretsMsg;
-use crate::tui::secrets::tests::secret;
+use crate::tui::secrets::tests::{secret, server};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, project, select};
-use crate::tui::settings::tests::on_settings;
-use crate::tui::view::settings::tests::results::{
-    UNREACHED, answer, ask, fifteen_of_each, routine_line,
-};
-use forge_proto::ProjectInfo;
+use crate::tui::settings::lines::tests::{on_factory, select};
+use crate::tui::settings::models::{Choice, Status};
+use forge_proto::{McpConnect, McpServerInfo, SecretInfo, SecretUse};
 
-/// The factory the sketch shows: as `on_factory`, its secret not set here.
+const SIZES: [(u16, u16); 4] = [(60, 20), (80, 24), (130, 50), (164, 44)];
+
+/// `secret`, which `bots` get for `commands` each.
+fn given(name: &str, set: bool, bots: &[&str], commands: &[&str]) -> SecretInfo {
+    let used = |bot: &&str| SecretUse {
+        bot: (*bot).into(),
+        commands: commands.iter().map(ToString::to_string).collect(),
+    };
+    SecretInfo {
+        store: "keychain".into(),
+        used_by: bots.iter().map(used).collect(),
+        ..secret(name, set)
+    }
+}
+
+fn listed(app: &mut App, secrets: Vec<SecretInfo>, servers: Vec<McpServerInfo>) {
+    app.update(Msg::Secrets(SecretsMsg::Listed(secrets, servers)));
+}
+
+/// The factory the sketch shows: a secret, and a server that's connected
+/// beside one that isn't. One that needs nothing isn't in Settings.
 fn sketched() -> App {
     let mut app = on_factory();
-    let servers = app.secrets.servers.clone();
-    app.update(Msg::Secrets(SecretsMsg::Listed(
-        vec![secret("STRIPE_TEST_KEY", false)],
-        servers,
-    )));
+    app.settings.models.status = Status::Ready(Choice::Claude("opus".into()));
+    let mut github = server("github", McpConnect::Token);
+    github.connected = true;
+    let servers = vec![
+        github,
+        server("files", McpConnect::Nothing),
+        server("sentry", McpConnect::SignIn),
+    ];
+    let stripe = given("STRIPE_TEST_KEY", true, &["qa"], &["npm test"]);
+    listed(&mut app, vec![stripe], servers);
     app
 }
 
@@ -43,166 +67,130 @@ fn print(name: &str, app: &mut App, (width, height): (u16, u16)) -> [Vec<String>
     })
 }
 
-/// Whether some row of `drawn` is `row`.
-fn has(drawn: &[String], row: &str) -> bool {
-    drawn.iter().any(|r| r == row || beside(r) == row)
+/// `app` at every size, where each drawing `has` these rows one after
+/// another.
+fn holds(name: &str, app: &mut App, has: &str) {
+    for size in SIZES {
+        for drawn in print(name, app, size) {
+            assert_holds(&drawn, has, &format!("{name}, {size:?}"));
+        }
+    }
 }
 
-const TOP: &str = "   This Mac
-   How Forge looks and works on this Mac, kept for next time and never shared
-   with your team.
+/// Every line you can pick, on one screen at 80×24. Where everything else
+/// is stands below it there, until you go on to the last line.
+const PAGE: &str = "   colors                      on
+   the mouse                   Forge takes it
+   the prompt                  shown
+ › go on after a limit         on
 
- › colors                      on
+   On, work that stopped at your Claude limit goes on by itself once it
+   resets.
+
+   Models
+   provider                    Claude Code
+   model                       opus
+
+   Secrets
+   STRIPE_TEST_KEY             set · for qa · not given yet
+
+   MCP servers
+   github                      connected
+   sentry                      needs connecting";
+
+const LAST: &str = "   MCP servers
+   github                      connected
+ › sentry                      needs connecting
+
+   https://sentry.example/mcp
+
+   Everything else is in the factory's files. Ask a bot to change it.";
+
+/// Nothing to set but this Mac's display.
+const NOTHING: &str = " › colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
    go on after a limit         on
 
-   Off, the screen has no color at all; a status still has its glyph and its
-   word.";
+   Off, a status still has its glyph and its word.
 
-const ROUTINE: &str = "   docs                        /code/docs
-
-   Routines on this Mac
-   Work that starts on its own when something happens, such as a commit to
-   main. Each is a file in the factory's routines/; switching one here
-   changes this Mac only.
-
-   review-on-commit            on
- › heal-incident               off after failing
-
-   On a commit to main, it starts reviewer.
-   routines/heal-incident.toml
-   The factory page shows what it did.";
-
-const PROJECTS: &str = "   Projects
-   What the bots work on: each project has its board, and a folder on this
-   Mac or none. When a message or a card names no project, it goes to the
-   main one.
-   In a terminal, `forge project` makes and changes them, and `forge folder`
-   says where their folders are on this Mac.
-";
-
-const LAST: &str = "   Models
-   Use :model @bot to check individual model overrides.
-
- › provider                    factory defaults
-   model                       factory defaults
-
-   ⏎ changes the factory's provider and default model.
-
-   In the factory's files
-   The rest of the factory's settings, and the file that holds each. Edit
-   them in the factory's folder; a change to permissions waits for your yes.
-
-   the factory                 forge.toml · default model, budgets
-   lead                        bots/lead/bot.toml · model, permissions
-   developer                   bots/developer/bot.toml · model, permissions";
-
-const WIDE: &str = "   Routines on this Mac
-   Work that starts on its own when something happens, such as a commit to main. Each is a file
-   in the factory's routines/; switching one here changes this Mac only.
-
-   review-on-commit            on
- › heal-incident               off after failing";
-
-const SMALL: &str = "   colors                      on
- › the mouse                   Forge takes it
-   the prompt                  shown
-";
-
-const ROUTINE_HELP: &str = "
-   On a commit to main, it starts reviewer.
-   routines/routine-15.toml
-   The factory page shows what it did.";
-
-/// The rows of the lines `of` a list not picked, each with `value`.
-fn others(name: &str, of: std::ops::RangeInclusive<usize>, value: &str) -> String {
-    let row = |n| format!("   {:<28}{value}", format!("{name}-{n}"));
-    let rows: Vec<String> = of.map(|n| row(n).trim_end().to_string()).collect();
-    rows.join("\n")
-}
+   Models
+   provider                    this Mac doesn't support";
 
 mod the_settings_screens_as_drawn {
     use super::*;
 
-    /// The sketch's frames of a routine, each a whole body: the last of 15
-    /// picked, and `⏎` failed or worked.
     #[test]
-    fn what_came_of_enter_on_the_last_of_15_routines() {
-        let worked = " › routine-15                  off
-                               routine-15 is off on this Mac";
-        let worked_60 = " › routine-15                  off
-                               routine-15 is off on this
-                               Mac";
-        let failed = " › routine-15                  on
-                               × forge: can't reach forged: No such file or
-                               directory (os error 2)";
-        let failed_60 = " › routine-15                  on
-                               × forge: can't reach
-                               forged: No such file or
-                               directory (os error 2)";
-        let list = |of| others("routine", of, "on");
-        for (came, size, body) in [
-            (
-                Ok(()),
-                (80, 24),
-                [&list(3..=14), worked, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Err(UNREACHED),
-                (80, 24),
-                [&list(4..=14), failed, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Ok(()),
-                (60, 20),
-                [&list(8..=14), worked_60, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Err(UNREACHED),
-                (60, 20),
-                [&list(9..=14), failed_60, ROUTINE_HELP].join("\n"),
-            ),
-        ] {
-            came_on(&routine_line(15), came, size, &body);
-        }
-    }
-
-    /// `came` of `⏎` on `line`, drawn: the body's rows are `body`.
-    fn came_on(line: &Line, came: Result<(), &str>, size: (u16, u16), body: &str) {
-        let mut app = fifteen_of_each();
-        app.update(Msg::Resized {
-            width: size.0,
-            height: size.1,
-        });
-        ask(&mut app, line);
-        answer(&mut app, line, came);
-        if let (Line::Routine(name), Ok(())) = (line, came) {
-            // As the list forged's event has loaded again says.
-            let mut list = app.routines.list.clone().expect("listed");
-            for a in list.routines.iter_mut().filter(|a| a.name == *name) {
-                a.switch = forge_proto::RoutineSwitch::Off;
-            }
-            let listed = crate::tui::routines::RoutinesMsg::Listed(list);
-            app.update(Msg::Routines(listed));
-        }
-        let what = if came.is_ok() { "worked" } else { "failed" };
-        for drawn in print(&format!("⏎ on {line:?} {what}"), &mut app, size) {
-            // Under the page are its prompt's two rows.
-            assert_eq!(drawn[2..drawn.len() - 4].join("\n"), body, "{line:?}");
-        }
-    }
-
-    #[test]
-    fn the_top_shows_this_macs_rows_and_the_first_one_switches_off() {
+    fn every_line_you_can_pick_is_on_one_screen() {
         let mut app = sketched();
-        for drawn in print("the top, the first row picked", &mut app, (80, 24)) {
-            assert_holds(&drawn, TOP, "the top");
-            let footer = drawn.last().expect("a footer");
-            assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ switch off   tab ask   esc back"),
-                "{footer}"
-            );
+        select(&mut app, &Line::Mac(Setting::AfterLimit));
+        for size in [(80, 24), (130, 50), (164, 44)] {
+            // A wider page has the sentence on one row.
+            let page = match size.0 {
+                80 => PAGE.to_string(),
+                _ => PAGE.replace("once it\n   resets.", "once it resets."),
+            };
+            for drawn in print("everything", &mut app, size) {
+                assert_holds(&drawn, &page, "everything");
+                assert!(!drawn.join("\n").contains("files.example"));
+            }
+        }
+        print("everything", &mut app, (60, 20));
+        select(&mut app, &Line::Server("sentry".into()));
+        for size in [(80, 24), (130, 50), (164, 44)] {
+            for drawn in print("the last line lit", &mut app, size) {
+                assert_holds(&drawn, LAST, "the page's end");
+            }
+        }
+        print("the last line lit", &mut app, (60, 20));
+    }
+
+    /// The first page has every setting of this Mac, the models and the
+    /// first secret, also with the line about `NO_COLOR` over them.
+    #[test]
+    fn the_first_page_has_a_part_of_everything() {
+        for no_color in [false, true] {
+            let mut app = sketched();
+            app.settings.no_color = no_color;
+            app.settings.selected = Line::default();
+            for drawn in print("the first page", &mut app, (80, 24)) {
+                let page = drawn[2..20].join("\n");
+                for name in [
+                    "colors",
+                    "the mouse",
+                    "the prompt",
+                    "go on after a limit",
+                    "provider",
+                    "model",
+                    "STRIPE_TEST_KEY",
+                ] {
+                    assert!(page.contains(&format!("{name}  ")), "{name}: {page}");
+                }
+                let said = "Colors stay off: NO_COLOR is set where Forge started.";
+                assert_eq!(page.contains(said), no_color, "{page}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_with_nothing_in_it_isnt_there() {
+        let mut app = on_factory();
+        listed(
+            &mut app,
+            Vec::new(),
+            vec![server("files", McpConnect::Nothing)],
+        );
+        app.settings.models.status = Status::Unsupported("this Mac doesn't support".into());
+        app.settings.selected = Line::default();
+        for size in SIZES {
+            for drawn in print("nothing to set but the display", &mut app, size) {
+                assert_holds(&drawn, NOTHING, "nothing to set");
+                let page = drawn.join("\n");
+                for gone in ["Secrets", "MCP servers", "files.example", "secret"] {
+                    assert!(!page.contains(gone), "{gone}: {page}");
+                }
+                assert!(page.contains("Everything else is in the factory's files."));
+            }
         }
     }
 
@@ -210,134 +198,210 @@ mod the_settings_screens_as_drawn {
     fn the_prompt_hidden_here_gives_the_page_its_rows() {
         let mut app = sketched();
         select(&mut app, &Line::Mac(Setting::Prompt));
-        for size in [(80, 24), (60, 20)] {
-            for drawn in print("the prompt picked", &mut app, size) {
-                assert!(has(&drawn, " › the prompt                  shown"));
-            }
-        }
+        holds(
+            "the prompt lit",
+            &mut app,
+            " › the prompt                  shown",
+        );
         press(&mut app, KeyCode::Enter);
         for size in [(80, 24), (60, 20)] {
             for drawn in print("the prompt, hidden", &mut app, size) {
                 let row = " › the prompt                  hidden until you write";
-                assert!(has(&drawn, row), "{}", drawn.join("\n"));
+                assert_holds(&drawn, row, "the prompt, hidden");
                 let rules = drawn.iter().filter(|row| row.starts_with('─'));
                 assert_eq!(rules.count(), 2, "the header's and the footer's");
-                assert!(has(&drawn, "   ⇧tab hides and shows it too."));
             }
         }
     }
 
-    /// The projects as designer had them for card #117, read only: the main
-    /// one first and the others by name, each with its folder, or that it
-    /// has none or that it isn't on this Mac.
     #[test]
-    fn the_projects_and_their_folders() {
-        let elsewhere = |main| ProjectInfo {
-            path: None,
-            ..project("shop", main)
-        };
-        let faq = ProjectInfo {
-            name: "faq".into(),
-            folder: None,
-            path: None,
-            ..project("faq", false)
-        };
-        let listed = [project("web", false), faq, project("shop", true)];
-        let mut app = sketched();
-        app.update(Msg::Projects(Ok(listed.to_vec())));
-        let whole = "   shop                        main · /code/shop
-   faq                         no folder
-   web                         /code/web";
-        let missing = "   shop                        main · folder shop isn't linked here
-   faq                         no folder
-   web                         /code/web";
-        for size in [(80, 40), (130, 50)] {
-            select(&mut app, &Line::Routine("review-on-commit".into()));
-            for drawn in print("the projects", &mut app, size) {
-                if size.0 == 80 {
-                    assert_holds(&drawn, &format!("{PROJECTS}\n{whole}"), "80 columns");
-                }
-                assert_holds(&drawn, whole, "the projects");
-            }
-        }
-
-        let mut app = sketched();
-        let mut listed = listed;
-        listed[2] = elsewhere(true);
-        app.update(Msg::Projects(Ok(listed.to_vec())));
-        select(&mut app, &Line::Routine("review-on-commit".into()));
-        for drawn in print("a folder not on this Mac", &mut app, (80, 24)) {
-            assert_holds(&drawn, missing, "a folder not on this Mac");
-        }
-        for drawn in print("a folder not on this Mac", &mut app, (60, 24)) {
-            let wrapped = "   shop                        main · folder shop isn't
-                               linked here";
-            assert_holds(&drawn, wrapped, "60 columns");
+    fn what_is_said_of_a_line_is_one_sentence() {
+        for (line, says) in [
+            (
+                Line::Mac(Setting::Mouse),
+                "   Given to the terminal, a drag selects text.",
+            ),
+            (
+                Line::Mac(Setting::Prompt),
+                "   Hidden, it's there again while you write.",
+            ),
+            (Line::Models, "   :model @bot says which model a bot has."),
+            (
+                Line::Secret("STRIPE_TEST_KEY".into()),
+                "   Only qa's npm test gets it.",
+            ),
+        ] {
+            let mut app = sketched();
+            select(&mut app, &line);
+            holds(&format!("{line:?} lit"), &mut app, says);
         }
     }
 
+    /// What a value is kept in and who gets it stand over it where you type
+    /// it, and so does where a server's goes.
     #[test]
-    fn a_routine_picked_scrolls_past_the_projects() {
+    fn a_value_being_typed() {
         let mut app = sketched();
-        select(&mut app, &Line::Routine("heal-incident".into()));
-        for drawn in print("a routine picked", &mut app, (80, 24)) {
-            assert_holds(&drawn, ROUTINE, "a routine");
-        }
-        for drawn in print("a routine picked", &mut app, (130, 50)) {
-            assert_holds(&drawn, WIDE, "a routine, wide");
-            assert!(has(&drawn, "   This Mac"), "from the top");
-        }
-    }
+        select(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
+        press(&mut app, KeyCode::Enter);
+        app.paste("sk_test");
+        let typing = "   Kept in this Mac's Keychain and never shown.
+   Only qa's npm test gets it.
 
-    #[test]
-    fn the_last_row_picked_scrolls_to_the_factorys_files_at_the_end() {
-        let mut app = sketched();
-        select(&mut app, &Line::Models);
-        for drawn in print("the last row picked", &mut app, (80, 24)) {
-            assert_holds(&drawn, LAST, "the page's end");
-            let footer = drawn.last().expect("a footer");
-            assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ change   tab ask   esc back"),
-                "{footer}"
-            );
-        }
-    }
+   STRIPE_TEST_KEY: •••••••▏";
+        holds("a secret typed", &mut app, typing);
 
-    #[test]
-    fn at_60_columns_the_help_wraps() {
         let mut app = sketched();
-        select(&mut app, &Line::Mac(Setting::Mouse));
-        for drawn in print("the mouse picked", &mut app, (60, 20)) {
-            assert_holds(&drawn, SMALL, "60×20");
-        }
-        select(&mut app, &Line::Routine("review-on-commit".into()));
-        print("a routine picked", &mut app, (60, 20));
-    }
-
-    #[test]
-    fn a_long_secret_name_and_a_server_that_needs_nothing_failed() {
-        let mut app = sketched();
-        let mut servers = app.secrets.servers.clone();
-        servers[1].last_error = Some("spawn failed: no such file or directory".into());
-        let mut long = secret("GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI", true);
-        long.last_used_ms = Some(1);
-        app.update(Msg::Secrets(SecretsMsg::Listed(
-            vec![long, secret("STRIPE_TEST_KEY", false)],
-            servers,
-        )));
         select(&mut app, &Line::Server("github".into()));
-        for drawn in print("a failed server", &mut app, (80, 24)) {
-            let failed = "   files                       needs nothing · × failed: spawn failed: no
-                               such file or directory";
-            assert_holds(&drawn, failed, "a failed server");
+        press(&mut app, KeyCode::Enter);
+        app.paste("ghp_1");
+        let typing = "   https://github.example/mcp
+
+   github token: •••••▏";
+        holds("a token typed", &mut app, typing);
+    }
+
+    #[test]
+    fn a_long_secret_name_many_bots_and_a_server_that_failed() {
+        let mut app = sketched();
+        let long = "GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI";
+        let bots = [
+            "developer",
+            "developer-two",
+            "ios-developer",
+            "qa",
+            "reviewer",
+        ];
+        let mut sentry = server("sentry", McpConnect::SignIn);
+        sentry.last_error = Some("401 Unauthorized".into());
+        listed(
+            &mut app,
+            vec![
+                given(long, false, &bots, &["npm run …", "make e2e"]),
+                given("STRIPE_TEST_KEY", true, &["qa"], &["npm test"]),
+            ],
+            vec![sentry],
+        );
+        select(&mut app, &Line::Secret(long.into()));
+        let named = " › GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI
+                               not set here · for developer, developer-two,
+                               ios-developer, qa, reviewer";
+        for drawn in print("a long name lit", &mut app, (80, 24)) {
+            assert_holds(&drawn, named, "a long name");
         }
-        for drawn in print("a long name, a failed server", &mut app, (130, 50)) {
-            let long = "   GITHUB_PERSONAL_ACCESS_TOKEN_FOR_CI
-                               set · last given 01:00";
-            assert_holds(&drawn, long, "a long name");
-            let failed = "   files                       \
-                          needs nothing · × failed: spawn failed: no such file or directory";
-            assert!(has(&drawn, failed), "{}", drawn.join("\n"));
+        let every = "   Only these get it:
+   developer · npm run …
+   developer · make e2e";
+        for size in [(60, 20), (130, 50), (164, 44)] {
+            for drawn in print("a long name lit", &mut app, size) {
+                assert_holds(&drawn, every, "who gets it");
+            }
+        }
+        select(&mut app, &Line::Server("sentry".into()));
+        let failed = "   × failed: 401 Unauthorized
+   https://sentry.example/mcp";
+        holds("a server that failed", &mut app, failed);
+        // A glyph and its word are one status: they stay on one row.
+        let narrow = " › sentry                      needs connecting ·
+                               ×\u{a0}failed";
+        for drawn in print("a server that failed", &mut app, (60, 20)) {
+            assert_holds(&drawn, narrow, "its status");
+        }
+    }
+
+    /// Why stands under what the line says now, in the value column, and only
+    /// there.
+    #[test]
+    fn what_wasnt_kept_or_connected() {
+        let failed = |app: &mut App, line: &Line, why: &str| {
+            let (line, why) = (line.clone(), why.into());
+            app.update(Msg::Secrets(SecretsMsg::Failed { line, why }));
+        };
+        let short = "a secret's value is at least 8 characters: Forge couldn't tell a shorter \
+                     one from other text, to keep it out of what bots and you see";
+        let mut app = sketched();
+        let stripe = Line::Secret("STRIPE_TEST_KEY".into());
+        select(&mut app, &stripe);
+        failed(&mut app, &stripe, short);
+        for (size, says) in [
+            (
+                (60, 20),
+                " › STRIPE_TEST_KEY             set · for qa · not given
+                               yet
+                               × a secret's value is at
+                               least 8 characters: Forge",
+            ),
+            (
+                (80, 24),
+                " › STRIPE_TEST_KEY             set · for qa · not given yet
+                               × a secret's value is at least 8 characters:
+                               Forge couldn't tell a shorter one from other
+                               text, to keep it out of what bots and you see",
+            ),
+        ] {
+            for drawn in print("a value that wasn't kept", &mut app, size) {
+                assert_holds(&drawn, says, "why, on its line");
+            }
+        }
+
+        let mut app = sketched();
+        let sentry = Line::Server("sentry".into());
+        select(&mut app, &sentry);
+        failed(&mut app, &sentry, "sentry refused the sign-in");
+        for size in [(60, 20), (80, 24)] {
+            for drawn in print("a connection that failed", &mut app, size) {
+                let says = " › sentry                      needs connecting
+                               × sentry refused the";
+                let page = drawn.join("\n");
+                assert!(page.contains(says), "{page}");
+            }
+        }
+
+        let mut app = sketched();
+        select(&mut app, &stripe);
+        press(&mut app, KeyCode::Enter);
+        app.paste("sk_test");
+        app.update(Msg::Disconnected);
+        for size in [(60, 20), (80, 24)] {
+            for drawn in print("cut short as it was typed", &mut app, size) {
+                let page = drawn.join("\n");
+                assert!(page.contains("× not kept: the"), "{page}");
+                assert!(page.contains("   esc go on"), "{page}");
+                assert!(!page.contains('•'), "{page}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_couldnt_be_read() {
+        let mut app = on_factory();
+        app.secrets = crate::tui::secrets::SecretsPage::default();
+        app.settings.models.status = Status::Unavailable("forged: refused".into());
+        app.update(Msg::Secrets(SecretsMsg::Unlisted("forged: refused".into())));
+        app.settings.selected = Line::default();
+        let says = "   Models
+   provider                    × forged: refused
+
+   Secrets and servers
+   × can't be read: forged: refused";
+        holds("couldn't be read", &mut app, says);
+    }
+
+    #[test]
+    fn slash_secrets_where_no_bot_is_granted_one() {
+        let mut app = on_factory();
+        app.secrets = crate::tui::secrets::SecretsPage::default();
+        app.open_secrets();
+        for size in SIZES {
+            for drawn in print("/secrets, loading", &mut app, size) {
+                assert!(drawn.join("\n").contains("loading the secrets…"));
+            }
+        }
+        listed(&mut app, Vec::new(), Vec::new());
+        for size in SIZES {
+            for drawn in print("/secrets, none granted", &mut app, size) {
+                assert!(drawn.join("\n").contains("No bot is granted a secret"));
+            }
         }
     }
 
@@ -345,20 +409,18 @@ mod the_settings_screens_as_drawn {
     /// the top shows every row of the page, reading on past the lines.
     #[test]
     fn reading_on_with_down() {
-        use crate::tui::view::settings::tests::{fresh, idle_servers};
+        use crate::tui::view::settings::tests::{fresh, much_used};
         let strip = |row: &str| row.replace('›', " ").trim_end().to_string();
         for (name, fixture) in [
             ("a fresh factory", fresh as fn() -> App),
-            ("40 idle servers", idle_servers),
+            ("a secret 40 commands get", much_used),
         ] {
             let mut app = fixture();
             app.update(Msg::Resized {
                 width: 80,
                 height: 24,
             });
-            let tall = rows(&buffer(&app, &Theme::plain(), 80, 400));
-            let page: Vec<String> = tall[2..tall.len() - 6].iter().map(|r| strip(r)).collect();
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = Vec::new();
             for press_n in 0..60 {
                 let drawn = rows(&buffer(&app, &Theme::plain(), 80, 24));
                 let what = format!("{name}, after {press_n} × ↓");
@@ -370,24 +432,11 @@ mod the_settings_screens_as_drawn {
                     break;
                 }
             }
-            let missed: Vec<&String> = page.iter().filter(|r| !seen.contains(*r)).collect();
-            assert!(missed.is_empty(), "{name}: never shown: {missed:?}");
-        }
-    }
-
-    #[test]
-    fn loading_and_cant_list() {
-        let mut app = on_settings();
-        app.projects = crate::tui::projects::Projects::default();
-        select(&mut app, &Line::Mac(Setting::AfterLimit));
-        press(&mut app, KeyCode::Down);
-        for drawn in print("loading", &mut app, (80, 24)) {
-            assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
-        }
-        app.update(Msg::Projects(Err("no factory `acme`".into())));
-        for drawn in print("can't list", &mut app, (80, 24)) {
-            let row = "   × can't list them: no factory `acme`";
-            assert!(has(&drawn, row), "{drawn:?}");
+            // With the last line lit, as it ended.
+            let tall = rows(&buffer(&app, &Theme::plain(), 80, 400));
+            let mut page = tall[2..tall.len() - 6].iter().map(|r| strip(r));
+            let missed = page.find(|row| !seen.contains(row));
+            assert_eq!(missed, None, "{name}: never shown");
         }
     }
 }
