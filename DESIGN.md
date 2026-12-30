@@ -228,8 +228,8 @@ column, so nothing a bot wrote starts a row where a name does.
   branch and how much changed, then how to try it, then the commit it came in as. It doesn't name its
   copy's folder: `forge card show` does. What it asks for is the card's own text, not a message: on the
   title's edge, with no name, time or bar. A bot's has one muted line over it, `▟█▙ written by lead`, the
-  name in its hue and not bold, then `· ! tainted` in the accent if so, and `│` down its side, so it never
-  passes for yours. A muted rule as wide as the text's column, a blank row on each side, parts the text
+  name in its hue and not bold, then `· ! tainted` in the accent if a run that had read untrusted content
+  wrote its title or its text, and `│` down its side, so it never passes for yours. A muted rule as wide as the text's column, a blank row on each side, parts the text
   from what was said; without a text, or with nothing said, there's none. What was said follows, drawn as
   in the chat. The card's history is hidden: `v` shows it among the messages, by time, with the runs'
   steps. It opens at the newest message, or at its top while no run has started. Where its details don't

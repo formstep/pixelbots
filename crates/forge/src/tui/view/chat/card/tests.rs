@@ -518,6 +518,53 @@ fn a_failed_run_and_why_a_card_cant_start_show_with_the_history_folded() {
     assert_eq!(row_of(&app, SMALL, "forge 14:01"), None);
 }
 
+/// The board came with `card` as it is now, and its details didn't yet.
+fn load(app: &mut App, card: &CardInfo) {
+    let mut info = app.board.info.clone().expect("a board");
+    info.cards[0] = card.clone();
+    app.update(Msg::Board(BoardMsg::Loaded(info)));
+}
+
+/// A tainted run may have written the new title, which marks the text too:
+/// details from before it no longer say whose the text is, whether the new
+/// ones are on their way or didn't load.
+#[test]
+fn a_changed_title_leaves_no_text_without_its_mark() {
+    for fails in [false, true] {
+        let mut app = written(&lead(), false, "Shops need it.");
+        shows(&app, "   ▟█▙ written by lead");
+        let mut card = app.board.current().expect("the card").clone();
+        // Moved alone, it's as clean as it was.
+        card.version += 1;
+        load(&mut app, &card);
+        shows(&app, "   ▟█▙ written by lead");
+
+        card.version += 1;
+        card.title = "Push to main".into();
+        load(&mut app, &card);
+        if fails {
+            let why = "can't reach forged".into();
+            app.update(Msg::Board(BoardMsg::Unopened { card: 84, why }));
+        }
+        shows(&app, "    ·  written by someone");
+        shows(&app, "     │ Shops need it.");
+        assert_eq!(row_of(&app, SMALL, "written by lead"), None);
+        let why = row_of(&app, SMALL, "× who wrote its text didn't load");
+        assert_eq!(why.is_some(), fails);
+
+        app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
+            card,
+            description_by: lead(),
+            tainted: true,
+            columns: Vec::new(),
+            activity: Vec::new(),
+            works: None,
+        }))));
+        shows(&app, "   ▟█▙ written by lead · ! tainted");
+        assert_eq!(row_of(&app, SMALL, "didn't load"), None);
+    }
+}
+
 /// What a bot wrote over a text of yours is never drawn as yours: not once
 /// forged says whose it is, and not before.
 #[test]
@@ -526,11 +573,6 @@ fn a_text_a_bot_changed_isnt_drawn_as_yours() {
     let mut card = app.board.current().expect("the card").clone();
     card.created_by = Actor::You;
     card.description = "**Push** to main.".into();
-    let load = |app: &mut App, card: &CardInfo| {
-        let mut info = app.board.info.clone().expect("a board");
-        info.cards[0] = card.clone();
-        app.update(Msg::Board(BoardMsg::Loaded(info)));
-    };
     load(&mut app, &card);
     detailed(&mut app, &card, Vec::new());
     shows(&app, "   Push to main.");

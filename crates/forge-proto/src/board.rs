@@ -371,7 +371,7 @@ pub struct ColumnCount {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::on_the_wire;
+    use crate::testing::{on_the_wire, read};
     use serde_json::json;
 
     #[test]
@@ -438,6 +438,39 @@ mod tests {
             wrong["run"] = bad.clone();
             serde_json::from_value::<CardInfo>(wrong).expect_err(&bad.to_string());
         }
+    }
+
+    /// The mark goes by this one name: under another it would read as clean,
+    /// as a forged from before it does.
+    #[test]
+    fn an_open_card_says_whether_a_tainted_run_wrote_it() {
+        let card = json!({
+            "number": 61, "project": "shop", "column": "ready", "place": null, "title": "x",
+            "description": "y", "priority": "normal", "labels": [], "assignee": null,
+            "due": null, "blocked_by": [], "version": 2, "created_by": "you",
+            "created_at_ms": 0, "updated_at_ms": 0, "standing": null, "run": null,
+            "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+            "on_no_branch": null,
+        });
+        let detail = CardDetail {
+            card: read(card.clone()),
+            description_by: Actor::Bot("lead".into()),
+            tainted: true,
+            columns: Vec::new(),
+            activity: Vec::new(),
+            works: None,
+        };
+        let mut wire = json!({
+            "card": card, "description_by": { "bot": "lead" }, "tainted": true,
+            "columns": [], "activity": [], "works": null,
+        });
+        on_the_wire(&detail, &wire);
+        wire.as_object_mut().expect("its fields").remove("tainted");
+        let before = CardDetail {
+            tainted: false,
+            ..detail
+        };
+        assert_eq!(read::<CardDetail>(wire), before);
     }
 
     #[test]

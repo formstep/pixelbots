@@ -195,6 +195,7 @@ mod tests {
         let you = Authors {
             title: Who::You,
             description: Who::You,
+            tainted: false,
         };
         assert_eq!(task_refs(&task, &you), [3, 2, 1, 4, 5]);
     }
@@ -205,6 +206,7 @@ mod tests {
         let you = Authors {
             title: Who::You,
             description: Who::You,
+            tainted: false,
         };
         assert_eq!(task_refs(&task, &you), [1, 2, 3, 4]);
     }
@@ -214,6 +216,7 @@ mod tests {
         let you = Authors {
             title: Who::You,
             description: Who::You,
+            tainted: false,
         };
         for text in [
             "`#1` **#2** \\#3 #1234567890123",
@@ -235,7 +238,8 @@ mod tests {
                     &task,
                     &Authors {
                         title: not_you.clone(),
-                        description: Who::You
+                        description: Who::You,
+                        tainted: false,
                     }
                 ),
                 [2]
@@ -245,7 +249,8 @@ mod tests {
                     &task,
                     &Authors {
                         title: Who::You,
-                        description: not_you.clone()
+                        description: not_you.clone(),
+                        tainted: false,
                     }
                 ),
                 [1]
@@ -256,6 +261,7 @@ mod tests {
                     &Authors {
                         title: not_you.clone(),
                         description: not_you,
+                        tainted: false,
                     }
                 )
                 .is_empty()
@@ -274,6 +280,7 @@ mod tests {
         let authors = Authors {
             title: Who::You,
             description: qa,
+            tainted: false,
         };
         let task = card_task(&exported, &authors, "");
         assert!(task.starts_with("forge: Card #61 has you as"), "{task}");
@@ -303,6 +310,7 @@ mod tests {
             &Authors {
                 title: Who::You,
                 description: Who::You,
+                tainted: false,
             },
             "What was said",
         );
@@ -323,6 +331,7 @@ mod tests {
         let you = Authors {
             title: Who::You,
             description: Who::You,
+            tainted: false,
         };
         let named = [
             (
@@ -330,6 +339,7 @@ mod tests {
                 Authors {
                     title: Who::You,
                     description: qa,
+                    tainted: false,
                 },
             ),
             (read, you),
@@ -377,6 +387,7 @@ mod tests {
         let you = Authors {
             title: Who::You,
             description: Who::You,
+            tainted: false,
         };
         let named = [(card("Rotate keys", ""), you)];
         let said = cards_given(&named, None, |_| &columns).expect("cards");

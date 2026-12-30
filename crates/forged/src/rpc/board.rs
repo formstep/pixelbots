@@ -155,12 +155,10 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
             let Some(card) = info(c, &named, n)? else {
                 return Ok(None);
             };
-            let tainted = cards::get(c, n)?.is_some_and(|card| card.tainted);
-            let authors = cards::authors(c, n)?;
-            Ok(Some((card, authors, tainted, activity(c, n)?)))
+            Ok(Some((card, cards::authors(c, n)?, activity(c, n)?)))
         })
         .await?;
-    let (mut card, authors, tainted, activity) = found.ok_or_else(|| missing(p.number))?;
+    let (mut card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
     arrivals::with_files(daemon, std::slice::from_mut(&mut card)).await;
     let columns = boards.columns(&card.project);
     Ok(CardDetail {
@@ -168,7 +166,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
         columns: columns.iter().map(columns::info).collect(),
         card,
         description_by: actor(&authors.description),
-        tainted,
+        tainted: authors.tainted,
         activity: activity
             .into_iter()
             .map(|e| crate::rpc::event_record(&host, e))

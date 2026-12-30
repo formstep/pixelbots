@@ -275,11 +275,13 @@ fn detail<'a>(app: &'a App, card: &CardInfo) -> Option<&'a CardDetail> {
 
 /// Who wrote what a card asks for as it stands now, if it's known. A bot may
 /// have changed what you wrote, and only the card's details say whether a
-/// bot's run had read untrusted content: until those with these words have
-/// come, it's known of a card that's as you made it alone.
+/// bot's run had read untrusted content, which its title counts for too:
+/// until those with this title and text have come, it's known of a card
+/// that's as you made it alone.
 fn describer<'a>(app: &'a App, card: &'a CardInfo) -> Option<&'a Actor> {
+    let words = |card: &'a CardInfo| (&card.title, &card.description);
     let these =
-        |d: &&CardDetail| d.card.version >= card.version || d.card.description == card.description;
+        |d: &&'a CardDetail| d.card.version >= card.version || words(&d.card) == words(card);
     let detail = detail(app, card).filter(these);
     let by = detail.map(|detail| &detail.description_by);
     by.or_else(|| is_as_you_made_it(card).then_some(&card.created_by))
