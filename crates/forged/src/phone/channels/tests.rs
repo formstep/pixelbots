@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, pause, resume, sleep, timeout};
 
 #[derive(Debug)]
 struct Still;
@@ -379,7 +379,12 @@ async fn a_phone_that_reads_slowly_gets_every_event_and_its_answers_first() {
     let begun = mac.hears(1).await["result"]["last_seq"].as_i64().unwrap();
     factory.has(1200).await;
     let mut seen = vec![mac.hears(1).await];
+    // Hundreds more are read from the log by now, and could be taken.
+    pause();
+    mac.settled().await;
     mac.asks(1, 3, "session.ping", &json!({}));
+    mac.settled().await;
+    resume();
     let mut before = 0;
     while seen.len() < 1200 {
         let line = mac.hears(1).await;
@@ -409,15 +414,17 @@ async fn a_phone_removed_during_its_call_gets_no_answer() {
     assert_eq!(mac.hears(2).await["id"], 2, "the other is served on");
 }
 
-/// Not even what the gate would refuse it.
+/// Not even what the gate would refuse it. `run.list` would be worked on
+/// until the test lets it be answered.
 #[tokio::test(start_paused = true)]
 async fn a_removed_phones_next_line_isnt_read() {
-    for method in ["bot.list", "no.method", "session.hello"] {
+    for method in ["run.list", "bot.list", "no.method", "session.hello"] {
         let mut mac = Mac::new().await;
         mac.removed(1).await;
         let params = json!({ "client": "forge-ios/test", "phone": 1 });
         mac.asks(1, 2, method, &params);
-        assert_eq!(mac.queue.recv().await, Some(CLOSE), "{method}");
+        let closed = timeout(Duration::from_secs(1), mac.queue.recv()).await;
+        assert_eq!(closed, Ok(Some(CLOSE)), "{method}");
     }
 }
 
