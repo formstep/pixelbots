@@ -4,16 +4,17 @@
 mod no_relay;
 
 use forge_phone::keys::{MacKey, Signs};
-use forge_phone::link::{LinkError, MacLink, PhoneLink, Way};
+use forge_phone::link::{FromRelay, LinkError, MacLink, PhoneLink, Way};
 use forge_phone::pairing::PairingSecret;
 use forge_phone::relay::{
-    HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Pass, PlaceKey, Refusal, Why,
+    FromMac, HANDSHAKE_WITHIN, Hex, PING_EVERY, PONG_WITHIN, Pass, PlaceKey, Refusal, ToMac, Why,
 };
 use forge_phone::{Error, LINE, Peer};
 use forge_testkit::fake_mac::{FakeMac, Seen};
 use forge_testkit::relay::Relay;
 use no_relay::NoRelay;
 use std::sync::Arc;
+use std::task::{Context, Waker};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
@@ -274,6 +275,38 @@ async fn pongs_keep_a_silent_connection() {
             assert_eq!(answer, Ok("yes".to_string()));
         }
     }
+    drop(done);
+    working.await.unwrap().unwrap_err();
+}
+
+/// That a message was taken says nothing: the relay may be long gone.
+#[tokio::test]
+async fn a_control_message_is_heard_once_a_later_ping_got_its_pong() {
+    let relay = Relay::start(&[PASS]).await;
+    let connected = MacLink::connect(&relay.named(), "forged/test", &PASS, &PLACE).await;
+    let (mut mac, outbox) = connected.expect("the relay takes it");
+    let doors = FromMac::Doors { doors: vec![DOOR] };
+    outbox.say(&doors).await.unwrap();
+    outbox.piece(9, b"no control message").await.unwrap();
+    tokio::time::pause();
+    // While a thread works, time stands still but for `advance`.
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let working = tokio::task::spawn_blocking(move || wait.recv());
+    let closed = FromRelay::Control(ToMac::Closed { ch: 9 });
+    assert_eq!(mac.next().await, Ok(closed));
+    let ping_is_due = PING_EVERY + Duration::from_secs(1);
+    tokio::time::advance(ping_is_due).await;
+    let heard = {
+        let mut next = std::pin::pin!(mac.next());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(next.as_mut().poll(&mut cx).is_pending());
+        // The ping is out, and this only behind it.
+        outbox.say(&doors).await.unwrap();
+        next.await
+    };
+    assert_eq!(heard, Ok(FromRelay::Heard(1)));
+    tokio::time::advance(ping_is_due).await;
+    assert_eq!(mac.next().await, Ok(FromRelay::Heard(2)));
     drop(done);
     working.await.unwrap().unwrap_err();
 }

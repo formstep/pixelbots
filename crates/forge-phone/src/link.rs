@@ -55,6 +55,10 @@ pub enum FromRelay {
     Control(ToMac),
     /// Bytes of the phone on that channel.
     Piece(u32, Vec<u8>),
+    /// It answered a ping, so it has the first that many control messages of
+    /// this connection. That one was taken by [`Outbox::say`] doesn't mean
+    /// so.
+    Heard(u64),
 }
 
 /// A Mac's connection to its relay, with its phones in it.
@@ -99,6 +103,7 @@ impl MacLink {
             Message::Binary(frame) => {
                 channel_of(&frame).map(|(ch, piece)| FromRelay::Piece(ch, piece.to_vec()))
             }
+            Message::Pong(_) => Some(FromRelay::Heard(socket.heard())),
             _ => None,
         };
         heard.ok_or(LinkError::Nonsense)
@@ -197,8 +202,10 @@ impl PhoneLink {
     async fn take_in(&mut self) -> Result<(), LinkError> {
         let Self { socket, channel } = self;
         let got = socket.next(|_| channel.to_send().map(Message::binary));
-        let Message::Binary(bytes) = got.await? else {
-            return Err(LinkError::Nonsense);
+        let bytes = match got.await? {
+            Message::Binary(bytes) => bytes,
+            Message::Pong(_) => return Ok(()),
+            _ => return Err(LinkError::Nonsense),
         };
         if let Err(why) = self.channel.received(&bytes) {
             self.leave().await;

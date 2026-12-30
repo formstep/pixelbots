@@ -81,6 +81,8 @@ async fn a_relay_that_says_nothing_is_given_up() {
 // --------------------------------------------- channels that may not go on
 
 const DOOR: Id = Hex([1; 16]);
+/// Another phone's, which isn't here.
+const OTHER: Id = Hex([2; 16]);
 
 #[derive(Debug)]
 struct Still;
@@ -123,16 +125,19 @@ impl Near {
             place: PlaceKey::generate().unwrap(),
         };
         let its_key = MacKey::generate().unwrap();
-        let new = NewPhone {
-            name: Name::claimed("iPhone 15"),
-            key: its_key.public_key(),
-            answer_key: None,
-            door: DOOR,
-        };
         let mut paired = Paired::open(home.path()).unwrap();
         let now = "2026-12-24T10:20:00Z".parse().unwrap();
-        paired.add(&relay.named(), new, now).unwrap();
-        paired.saw(1, now).unwrap();
+        let other = MacKey::generate().unwrap();
+        for (door, key) in [(DOOR, &its_key), (OTHER, &other)] {
+            let new = NewPhone {
+                name: Name::claimed("iPhone 15"),
+                key: key.public_key(),
+                answer_key: None,
+                door,
+            };
+            let number = paired.add(&relay.named(), new, now).unwrap();
+            paired.saw(number, now).unwrap();
+        }
         let state = State::new(paired, "studio".into());
         let way = Way {
             relay: relay.named(),
@@ -300,6 +305,34 @@ async fn a_number_given_out_again_ends_the_channel_that_had_it() {
     near.connection.opened(1, DOOR).await;
     assert!(asks().await.is_err(), "the pairing goes on");
     assert_eq!(near.channels(), [1]);
+}
+
+/// A removal is told on a connection that may be dead already.
+#[tokio::test]
+async fn the_relay_has_heard_of_a_removal_once_a_later_ping_got_its_pong() {
+    let mut near = Near::new().await;
+    let shared = Arc::clone(&near.connection.shared);
+    let remove = |state: &mut State, now| {
+        state.connected(now);
+        state.told(&[DOOR, OTHER], now);
+        state.remove(1, oneshot::channel().0, now).unwrap();
+    };
+    shared.with(remove).await;
+    let unfinished = async || {
+        let look = |state: &mut State, now| {
+            state.lost(&LinkError::Silent, now);
+            state.unfinished().len()
+        };
+        shared.with(look).await
+    };
+    let doors = FromMac::Doors { doors: vec![OTHER] };
+    near.connection.said(FromMac::Close { ch: 7 }).await;
+    near.connection.said(doors).await;
+    assert_eq!(unfinished().await, 1, "it was taken, and may be lost");
+    near.connection.heard(1).await;
+    assert_eq!(unfinished().await, 1, "only the close was heard");
+    near.connection.heard(2).await;
+    assert_eq!(unfinished().await, 0);
 }
 
 /// The relay closes its socket too, but isn't relied on for it.

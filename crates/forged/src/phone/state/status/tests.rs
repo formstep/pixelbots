@@ -104,16 +104,22 @@ fn what_a_removal_has_left_to_do_is_said_until_its_done() {
     let mut state = paired(home.path(), 3);
     let doors: Vec<_> = state.paired.phones().iter().map(|p| p.door).collect();
     state.connected(at(0));
-    state.told(doors.clone(), at(0));
+    state.told(&doors, at(0));
     state.cut();
     state.lost(&LinkError::Lost, at(0));
     remove(&mut state, 1);
     let untold = [PhoneUnfinished::Relay { number: 1 }];
     assert_eq!(state.status(&Here::default(), at(0)).unfinished, untold);
     state.connected(at(1));
-    state.told(doors[1..].to_vec(), at(1));
-    state.lost(&LinkError::Lost, at(1));
-    assert_eq!(state.status(&Here::default(), at(1)).unfinished, []);
+    state.told(&doors[1..], at(1));
+    state.lost(&LinkError::Silent, at(1));
+    // The connection was dead already, and nobody knew.
+    assert_eq!(state.status(&Here::default(), at(1)).unfinished, untold);
+    state.connected(at(2));
+    state.told(&doors[1..], at(2));
+    state.heard(doors[1..].to_vec());
+    state.lost(&LinkError::Lost, at(2));
+    assert_eq!(state.status(&Here::default(), at(2)).unfinished, []);
 
     may_write(home.path(), false);
     remove(&mut state, 2);

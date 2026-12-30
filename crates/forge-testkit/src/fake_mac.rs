@@ -176,6 +176,7 @@ impl FakeMac {
                 }
             }
             FromRelay::Piece(ch, bytes) => self.piece(ch, &bytes),
+            FromRelay::Heard(_) => {}
         }
     }
 

@@ -16,8 +16,9 @@ pub(super) struct Standing {
     connection: Connection,
     /// When another Mac last took this Mac's place.
     another_mac: Option<Timestamp>,
-    /// The doors the relay last heard of.
-    told: Vec<Id>,
+    /// The doors the relay may have open: those it has heard of, and those it
+    /// was told since.
+    open: Vec<Id>,
     /// The removed phones that had one of them.
     removed: BTreeMap<u32, Id>,
 }
@@ -66,15 +67,24 @@ impl Standing {
         self.connection = Connection::Away { since, why };
     }
 
-    /// The relay heard that these are the doors.
-    pub(super) fn told(&mut self, doors: Vec<Id>) {
+    /// The relay is being told that these are the doors. On a connection
+    /// that's dead and doesn't say so yet, it never hears it.
+    pub(super) fn told(&mut self, doors: &[Id]) {
+        let new = doors.iter().filter(|door| !self.open.contains(door));
+        let new: Vec<Id> = new.copied().collect();
+        self.open.extend(new);
+    }
+
+    /// The relay has heard that these are the doors, and was told no others
+    /// since.
+    pub(super) fn heard(&mut self, doors: Vec<Id>) {
         self.removed.retain(|_, door| doors.contains(door));
-        self.told = doors;
+        self.open = doors;
     }
 
     /// Phone `number` was removed, and had this door.
     pub(super) fn removed(&mut self, number: u32, door: Id) {
-        if self.told.contains(&door) {
+        if self.open.contains(&door) {
             self.removed.insert(number, door);
         }
     }
@@ -83,7 +93,7 @@ impl Standing {
     /// relay closes this one with the connection.
     pub(super) fn leaves_its_place(&mut self) {
         self.another_mac = None;
-        self.told.clear();
+        self.open.clear();
         self.removed.clear();
     }
 
@@ -173,7 +183,7 @@ mod tests {
         let mut standing = Standing::default();
         standing.removed(9, Hex([9; 16]));
         standing.connected(at(1));
-        standing.told(vec![one, two]);
+        standing.told(&[one, two]);
         standing.cut();
         standing.removed(1, one);
         assert_eq!(untold(&standing), [1], "and not one it never heard of");
@@ -182,8 +192,25 @@ mod tests {
         standing.lost(&LinkError::Lost, at(3));
         assert_eq!(untold(&standing), [1], "that failed");
         standing.connected(at(4));
-        standing.told(vec![two]);
-        standing.lost(&LinkError::Lost, at(5));
+        standing.told(&[two]);
+        standing.lost(&LinkError::Silent, at(5));
+        assert_eq!(untold(&standing), [1], "it was told and may not have heard");
+        standing.connected(at(6));
+        standing.heard(vec![two]);
+        standing.lost(&LinkError::Lost, at(7));
         assert_eq!(untold(&standing), [0; 0]);
+    }
+
+    /// What it heard of first may be what it was told before the removal.
+    #[test]
+    fn a_removed_phone_is_untold_while_the_relay_heard_only_of_its_door() {
+        let (one, two) = (Hex([1; 16]), Hex([2; 16]));
+        let mut standing = Standing::default();
+        standing.connected(at(1));
+        standing.told(&[one, two]);
+        standing.removed(1, one);
+        standing.heard(vec![one, two]);
+        standing.lost(&LinkError::Lost, at(2));
+        assert_eq!(untold(&standing), [1]);
     }
 }

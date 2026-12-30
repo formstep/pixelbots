@@ -525,10 +525,15 @@ impl State {
         self.standing.away(why.to_string(), now);
     }
 
-    /// The relay heard that these are the doors.
-    pub(super) fn told(&mut self, doors: Vec<Id>, now: Timestamp) {
+    /// These doors are on their way to the relay.
+    pub(super) fn told(&mut self, doors: &[Id], now: Timestamp) {
         self.standing.told(doors);
         self.doors_are_open(now);
+    }
+
+    /// The relay has heard that these are the doors, the last it was told.
+    pub(super) fn heard(&mut self, doors: Vec<Id>) {
+        self.standing.heard(doors);
     }
 
     /// The relay has the doors open now: the phones that have to come back

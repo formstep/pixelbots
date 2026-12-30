@@ -40,6 +40,12 @@ pub(super) struct Socket {
     unsent: bool,
     /// Writing failed. Why, what's still to be read may say.
     broken: bool,
+    /// Text messages that were written.
+    texts: u64,
+    /// Those that went out before the last ping, and before the last one
+    /// that got its pong.
+    before_ping: u64,
+    heard: u64,
     /// When the last ping was due.
     pinged: Instant,
     ping: Ping,
@@ -80,15 +86,24 @@ impl Socket {
             inner,
             unsent: false,
             broken: false,
+            texts: 0,
+            before_ping: 0,
+            heard: 0,
             pinged: now,
             ping: Ping::Answered,
             timer: Box::pin(sleep_until(now + PING_EVERY)),
         })
     }
 
-    /// The next message with something in it. Meanwhile it sends what
-    /// `outgoing` gives, and pings. Dropped before it's ready, it loses
-    /// nothing.
+    /// How many text messages the relay has for certain: a pong came for a
+    /// ping that went out after them.
+    pub(super) fn heard(&self) -> u64 {
+        self.heard
+    }
+
+    /// The next message with something in it, or the pong of the last ping.
+    /// Meanwhile it sends what `outgoing` gives, and pings. Dropped before
+    /// it's ready, it loses nothing.
     pub(super) async fn next(
         &mut self,
         mut outgoing: impl FnMut(&mut Context<'_>) -> Option<Message>,
@@ -146,8 +161,10 @@ impl Socket {
             }
             let message = if self.ping == Ping::Due {
                 self.ping = Ping::Sent;
+                self.before_ping = self.texts;
                 Message::Ping(tungstenite::Bytes::new())
             } else if let Some(message) = outgoing(cx) {
+                self.texts += u64::from(message.is_text());
                 message
             } else {
                 break;
@@ -170,12 +187,14 @@ impl Socket {
                 return Poll::Ready(Err(LinkError::Lost));
             };
             return Poll::Ready(match got {
-                Ok(Message::Pong(_)) => {
-                    if self.ping == Ping::Sent {
-                        self.ping = Ping::Answered;
-                        self.timer.as_mut().reset(self.pinged + PING_EVERY);
+                Ok(Message::Pong(pong)) => {
+                    if self.ping != Ping::Sent {
+                        continue;
                     }
-                    continue;
+                    self.ping = Ping::Answered;
+                    self.heard = self.before_ping;
+                    self.timer.as_mut().reset(self.pinged + PING_EVERY);
+                    Ok(Message::Pong(pong))
                 }
                 // Its pong goes out by itself.
                 Ok(Message::Ping(_) | Message::Frame(_)) => continue,

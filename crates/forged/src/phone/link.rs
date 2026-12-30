@@ -251,6 +251,11 @@ struct Connection {
     sending: Option<Out>,
     /// The doors the relay was told to have open.
     doors: Option<Vec<Id>>,
+    /// How many control messages it was sent.
+    said: u64,
+    /// The last doors among them, and which message that was, until the
+    /// relay has heard it.
+    unheard: Option<(u64, Vec<Id>)>,
     shared: Arc<Shared>,
     daemon: Arc<Daemon>,
     within: Within,
@@ -276,6 +281,8 @@ impl Connection {
             out: VecDeque::new(),
             sending: None,
             doors: None,
+            said: 0,
+            unheard: None,
             shared,
             daemon,
             within: service.within,
@@ -327,9 +334,8 @@ impl Connection {
                     if let Err(why) = sent {
                         return Ended::Lost(why);
                     }
-                    if let Some(Out::Say(FromMac::Doors { doors })) = self.sending.take() {
-                        let told = move |state: &mut State, now| state.told(doors, now);
-                        self.shared.with(told).await;
+                    if let Some(Out::Say(what)) = self.sending.take() {
+                        self.said(what).await;
                     }
                     continue;
                 }
@@ -348,8 +354,27 @@ impl Connection {
                 Ok(FromRelay::Control(ToMac::Open { ch, door })) => self.opened(ch, door).await,
                 Ok(FromRelay::Control(ToMac::Closed { ch })) => self.channels.end(ch).await,
                 Ok(FromRelay::Piece(ch, bytes)) => self.piece(ch, bytes).await,
+                Ok(FromRelay::Heard(said)) => self.heard(said).await,
                 Err(why) => return Ended::Lost(why),
             }
+        }
+    }
+
+    /// The link took a control message, which the relay may never get.
+    async fn said(&mut self, what: FromMac) {
+        self.said += 1;
+        if let FromMac::Doors { doors } = what {
+            self.unheard = Some((self.said, doors.clone()));
+            let told = move |state: &mut State, now| state.told(&doors, now);
+            self.shared.with(told).await;
+        }
+    }
+
+    /// The relay has the first `said` control messages for certain.
+    async fn heard(&mut self, said: u64) {
+        let doors = self.unheard.take_if(|(which, _)| *which <= said);
+        if let Some((_, doors)) = doors {
+            self.shared.with(|state, _| state.heard(doors)).await;
         }
     }
 
