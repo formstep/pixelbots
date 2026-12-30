@@ -1,43 +1,143 @@
 //! Forge's notices about asks in chat, made compact (mockup `Main`: one
 //! muted line each). forged stores each with the approval it asks or
-//! answers beside its text, which says everything for the CLI and for bots;
-//! the TUI keys on that, never on the words. It shows what an ask asks in a
-//! line, and nothing a card on screen or the answer below says already.
-//! Every other notice is shown as it is.
+//! answers beside its text, which says everything for the CLI and for bots,
+//! and tells how that ask ended; the TUI keys on those, never on the words.
+//! It shows what an ask asks in a line, and nothing a card on screen or the
+//! answer below says already. A plain yes leaves no line until the details
+//! show ([`leaves_no_line`]). Every other notice is shown as it is.
 
 use super::app::App;
 use super::messages::Entry;
 use forge::text::clean;
-use forge_proto::ApprovalNotice;
+use forge_proto::{ApprovalKind, ApprovalNotice, AskEnded, Ending, GrantScope};
+
+/// What the chat shows of a notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub text: String,
+    pub command: Command,
+}
+
+/// How much shows of the command a notice names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Whole,
+    /// Its first row, cut with `…`: what became of it matters more by now.
+    FirstRow,
+}
+
+impl Shown {
+    fn whole(text: String) -> Self {
+        Self {
+            text,
+            command: Command::Whole,
+        }
+    }
+}
 
 impl App {
     /// What the chat shows for the entry at `index` of the open chat if
     /// it is a notice: its text, shortened, or `None` for nothing, when a
-    /// card on screen or the answer below says it already.
-    pub fn notice(&self, index: usize) -> Option<String> {
-        self.notice_in(self.entries(), index)
-    }
-
-    /// The same for the entry at `index` of `entries`, those of any place.
-    pub fn notice_in(&self, entries: &[Entry], index: usize) -> Option<String> {
+    /// card on screen or the answer below says it already, or it's of an ask
+    /// that leaves no line.
+    pub fn notice(&self, index: usize) -> Option<Shown> {
+        let entries = self.entries();
         let entry = entries.get(index)?;
-        match &entry.approval {
-            None => Some(entry.text.clone()),
-            Some(ApprovalNotice::Asks { id, what }) => {
+        let Some(about) = &entry.approval else {
+            return Some(Shown::whole(entry.text.clone()));
+        };
+        let ended = self.asks.ended(about.id());
+        let folds = !self.details.shown();
+        if folds && ended.is_some_and(leaves_no_line) {
+            return None;
+        }
+        let text = match about {
+            ApprovalNotice::Asks { id, what } => {
                 // Its card is on screen, or you just answered on it.
                 if self.card().is_some_and(|card| card.id == *id) || self.asks.answering(*id) {
-                    None
-                } else if self.asks.get(*id).is_some() {
-                    Some(format!("{what} · waits for you · /asks shows it"))
-                } else if answered(*id, &entries[index + 1..]) {
-                    None
-                } else {
-                    Some(what.clone())
+                    return None;
+                }
+                if ended.is_none() && self.asks.get(*id).is_some() {
+                    let waits = format!("{what} · waits for you · ^o shows it");
+                    return Some(Shown::whole(waits));
+                }
+                if answered(*id, &entries[index + 1..]) {
+                    return None;
+                }
+                match ended.and_then(ending) {
+                    Some(ending) => format!("{what} · {ending}"),
+                    None => what.clone(),
                 }
             }
-            Some(ApprovalNotice::Answers { .. }) => Some(line(&entry.text)),
-        }
+            ApprovalNotice::Answers { .. } => line(&entry.text),
+        };
+        let command = if folds && ended.is_some_and(names_a_command) {
+            Command::FirstRow
+        } else {
+            Command::Whole
+        };
+        Some(Shown { text, command })
     }
+}
+
+/// Whether an ask that `ended` so leaves no line with the details off: a
+/// plain yes, as what came of it stands there anyway, and an ask Forge took
+/// back itself, as you did nothing. All else is worth reading again: a no,
+/// what ended without you, what you keep or trust from now on, what you
+/// changed, and what you said to a bot.
+fn leaves_no_line(ended: AskEnded) -> bool {
+    let plain = match ended.how {
+        Ending::Superseded => return true,
+        Ending::Expired => false,
+        Ending::Answered { answer, edited } => {
+            !edited && matches!(answer, GrantScope::Once | GrantScope::Run)
+        }
+    };
+    match ended.kind {
+        ApprovalKind::Permission | ApprovalKind::Budget | ApprovalKind::RunStart => plain,
+        ApprovalKind::Gate
+        | ApprovalKind::Interrupted
+        | ApprovalKind::Proposal
+        | ApprovalKind::Trust
+        | ApprovalKind::Reconnect
+        | ApprovalKind::Escalation
+        | ApprovalKind::Mention
+        | ApprovalKind::SkillChange
+        | ApprovalKind::McpTools
+        | ApprovalKind::Brief
+        | ApprovalKind::Term
+        | ApprovalKind::Decision
+        | ApprovalKind::Done
+        | ApprovalKind::Question
+        | ApprovalKind::Plan
+        | ApprovalKind::ProjectChange => false,
+    }
+}
+
+/// How an ask `ended`, at the end of its own line where no line of your
+/// answer follows: without it, it would read as one that still waits. A
+/// mention asks for nothing but to be seen.
+fn ending(ended: AskEnded) -> Option<&'static str> {
+    if ended.kind == ApprovalKind::Mention {
+        return None;
+    }
+    Some(match ended.how {
+        Ending::Answered {
+            answer: GrantScope::Deny,
+            ..
+        } => "you said no",
+        Ending::Answered { .. } => "you said yes",
+        Ending::Expired => "ended without your answer",
+        Ending::Superseded => "Forge took it back",
+    })
+}
+
+/// Whether the line of an ask that `ended` so names a command. All of
+/// anything else counts: of a file, a tool, and the rule you allowed, for
+/// the run or from now on.
+fn names_a_command(ended: AskEnded) -> bool {
+    let keeps = matches!(ended.how, Ending::Answered { answer, .. } if answer.keeps());
+    ended.command && !keeps
 }
 
 /// What a notice is about, as the TUI keeps it: what an ask asks quotes a
@@ -74,6 +174,9 @@ mod tests {
     use crate::tui::app::tests::{message, posted};
     use crate::tui::keys::asks::tests::{ask, budget_ask, show, trust_ask};
     use crate::tui::keys::tests::in_shop;
+    use crate::tui::messages::Page;
+    use forge_proto::EventRecord;
+    use serde_json::json;
 
     /// forged's whole notice of ask 7; the TUI shows what it asks instead.
     const ASKED: &str = "developer asks to run `cargo test` (reason: check my fix). It waits for \
@@ -101,6 +204,171 @@ mod tests {
         m.run_id = Some("run-1".into());
         m.approval = about;
         app.update(posted(seq, &m));
+    }
+
+    /// What the line of the entry at `index` says, if it has one.
+    fn says(app: &App, index: usize) -> Option<String> {
+        app.notice(index).map(|shown| shown.text)
+    }
+
+    /// How an ask of `kind` ended, for a command if it's a permission.
+    fn ended(kind: ApprovalKind, how: Ending) -> AskEnded {
+        AskEnded {
+            kind,
+            command: kind == ApprovalKind::Permission,
+            how,
+        }
+    }
+
+    /// forged says that ask `id` ended, as it does.
+    fn ends(app: &mut App, id: u64, ended: AskEnded) {
+        app.update(Msg::Event(EventRecord {
+            seq: 90,
+            factory: "acme".into(),
+            ts_ms: 90,
+            kind: match ended.how {
+                Ending::Answered { .. } => "approval.resolved",
+                Ending::Expired => "approval.expired",
+                Ending::Superseded => "approval.superseded",
+            }
+            .into(),
+            subject: format!("approval:{id}"),
+            data: json!({ "id": id, "ended": ended }),
+        }));
+    }
+
+    /// Every way an ask can end, with the words its line has for it.
+    fn ways() -> Vec<(Ending, &'static str)> {
+        let answered = |answer, words| {
+            [false, true].map(|edited| (Ending::Answered { answer, edited }, words))
+        };
+        let without_you = [
+            (Ending::Expired, "ended without your answer"),
+            (Ending::Superseded, "Forge took it back"),
+        ];
+        let ways = [
+            without_you,
+            answered(GrantScope::Once, "you said yes"),
+            answered(GrantScope::Run, "you said yes"),
+            answered(GrantScope::Mac, "you said yes"),
+            answered(GrantScope::Team, "you said yes"),
+            answered(GrantScope::Deny, "you said no"),
+        ];
+        assert_eq!(ways.len(), 1 + GrantScope::ALL.len(), "each answer");
+        ways.concat()
+    }
+
+    /// Each kind of ask with each answer: its two lines are both there with
+    /// the details on, and gone without them only after a plain yes or when
+    /// Forge took the ask back.
+    #[test]
+    fn only_a_plain_yes_and_what_forge_took_back_leave_no_line() {
+        let yes = |answer| Ending::Answered {
+            answer,
+            edited: false,
+        };
+        let plain = [yes(GrantScope::Once), yes(GrantScope::Run)];
+        let of_a_plain_yes = [
+            ApprovalKind::Permission,
+            ApprovalKind::Budget,
+            ApprovalKind::RunStart,
+        ];
+        for &kind in ApprovalKind::ALL {
+            for (how, words) in ways() {
+                let gone = how == Ending::Superseded
+                    || (of_a_plain_yes.contains(&kind) && plain.contains(&how));
+                // As it's told while you look, and as a page tells it later.
+                let mut live = in_shop();
+                asked(&mut live, 1);
+                notice(&mut live, 2, "You answered `ls`.", Some(answers(8)));
+                for id in [7, 8] {
+                    ends(&mut live, id, ended(kind, how));
+                }
+                let mut read = in_shop();
+                let told = live.entries().iter().map(|entry| {
+                    let mut m = message(entry.seq.unwrap(), "shop", "forge", "forge", &entry.text);
+                    m.approval = entry.approval.clone();
+                    m.ended = Some(ended(kind, how));
+                    m
+                });
+                read.update(Msg::History {
+                    channel: "shop".into(),
+                    page: Page::new(told.collect()),
+                });
+                for mut app in [live, read] {
+                    let shown = [0, 1].map(|index| app.notice(index).is_some());
+                    assert_eq!(shown, [!gone; 2], "{kind}, {how:?}");
+                    app.switch_details();
+                    let whole = |text: &str| Some(Shown::whole(text.into()));
+                    let asked = match kind {
+                        ApprovalKind::Mention => CARGO_TEST.into(),
+                        _ => format!("{CARGO_TEST} · {words}"),
+                    };
+                    assert_eq!(app.notice(0), whole(&asked), "{kind}, {how:?}");
+                    assert_eq!(app.notice(1), whole("you answered `ls`"));
+                }
+            }
+        }
+    }
+
+    /// A rule you allow is whole, and so is what's no command: the file, or
+    /// the tool, that a permission was asked for.
+    #[test]
+    fn a_line_that_stays_has_the_first_row_of_a_command_alone() {
+        let answered = |answer, edited| Ending::Answered { answer, edited };
+        for (how, of_a_command) in [
+            (answered(GrantScope::Deny, false), Command::FirstRow),
+            (answered(GrantScope::Once, true), Command::FirstRow),
+            (Ending::Expired, Command::FirstRow),
+            (answered(GrantScope::Run, true), Command::Whole),
+            (answered(GrantScope::Mac, false), Command::Whole),
+            (answered(GrantScope::Team, false), Command::Whole),
+        ] {
+            for (command, wanted) in [(true, of_a_command), (false, Command::Whole)] {
+                let mut app = in_shop();
+                asked(&mut app, 1);
+                let kind = ApprovalKind::Permission;
+                ends(&mut app, 7, AskEnded { kind, command, how });
+                let shown = app.notice(0).expect("a line");
+                assert_eq!(shown.command, wanted, "a command: {command}, {how:?}");
+            }
+        }
+    }
+
+    /// Ended is ended, though the list of what waits hasn't come again.
+    #[test]
+    fn an_ask_answered_elsewhere_isnt_said_to_wait_any_more() {
+        let mut app = in_shop();
+        asked(&mut app, 1);
+        let first = ask(6, "shop", "cargo fmt", &["cargo fmt"]);
+        show(
+            &mut app,
+            vec![first, ask(7, "shop", "cargo test", &["cargo test"])],
+        );
+        assert!(says(&app, 0).is_some_and(|line| line.contains("waits for you")));
+        let how = ended(ApprovalKind::Permission, Ending::Expired);
+        ends(&mut app, 7, how);
+        let ended = format!("{CARGO_TEST} · ended without your answer");
+        assert_eq!(says(&app, 0), Some(ended));
+    }
+
+    /// Your answer's line says it, so the ask's own has nothing to add.
+    #[test]
+    fn an_ask_with_a_line_of_your_answer_doesnt_say_how_it_ended_too() {
+        let mut app = in_shop();
+        asked(&mut app, 1);
+        let no = "You denied `cargo test`; developer is told nothing ran.";
+        notice(&mut app, 2, no, Some(answers(7)));
+        let how = Ending::Answered {
+            answer: GrantScope::Deny,
+            edited: false,
+        };
+        ends(&mut app, 7, ended(ApprovalKind::Permission, how));
+        for _ in ["off", "on"] {
+            assert_eq!(app.notice(0), None);
+            assert!(says(&app, 1).is_some_and(|line| line.starts_with("you denied")));
+            app.switch_details();
+        }
     }
 
     /// Ask 7, to run `cargo test`.
@@ -156,9 +424,11 @@ mod tests {
             vec![first, ask(7, "shop", "cargo test", &["cargo test"])],
         );
         assert_eq!(
-            app.notice(0).as_deref(),
-            Some("developer asks to run `cargo test` · waits for you · /asks shows it")
+            says(&app, 0).as_deref(),
+            Some("developer asks to run `cargo test` · waits for you · ^o shows it")
         );
+        let command = app.notice(0).map(|shown| shown.command);
+        assert_eq!(command, Some(Command::Whole), "what waits is whole");
     }
 
     #[test]
@@ -174,7 +444,7 @@ mod tests {
         app.update(Msg::Asks(Vec::new()));
         assert_eq!(app.notice(0), None, "the answer below says what was asked");
         assert_eq!(
-            app.notice(1).as_deref(),
+            says(&app, 1).as_deref(),
             Some("you allowed `cargo test` for the rest of this run")
         );
     }
@@ -205,12 +475,12 @@ mod tests {
         app.update(Msg::Asks(Vec::new()));
         assert_eq!(app.notice(0), None);
         assert_eq!(
-            app.notice(1).as_deref(),
+            says(&app, 1).as_deref(),
             Some("you let run #1 go on: 2 more tool calls")
         );
         assert_eq!(app.notice(2), None, "answered, though by no run");
         assert_eq!(
-            app.notice(3).as_deref(),
+            says(&app, 3).as_deref(),
             Some("you trusted it; it applies now")
         );
     }
@@ -220,7 +490,7 @@ mod tests {
         let mut app = in_shop();
         asked(&mut app, 1);
         notice(&mut app, 2, "run #1 was cancelled", None);
-        assert_eq!(app.notice(0).as_deref(), Some(CARGO_TEST));
+        assert_eq!(says(&app, 0).as_deref(), Some(CARGO_TEST));
     }
 
     #[test]
@@ -229,7 +499,7 @@ mod tests {
         asked(&mut app, 1);
         notice(&mut app, 2, "You allowed `ls` once.", Some(answers(8)));
         show(&mut app, vec![trust_ask(9, forge_proto::TrustChange::New)]);
-        assert_eq!(app.notice(0).as_deref(), Some(CARGO_TEST));
+        assert_eq!(says(&app, 0).as_deref(), Some(CARGO_TEST));
     }
 
     #[test]
@@ -237,7 +507,7 @@ mod tests {
         let mut app = in_shop();
         let what = "developer asks to run `\u{1b}]0;title\u{7}ls`";
         notice(&mut app, 1, what, Some(asks(7, what)));
-        assert_eq!(app.notice(0).as_deref(), Some("developer asks to run `ls`"));
+        assert_eq!(says(&app, 0).as_deref(), Some("developer asks to run `ls`"));
     }
 
     #[test]
@@ -256,13 +526,13 @@ mod tests {
             &mut app,
             vec![ask(7, "shop", "cargo test", &["cargo test"])],
         );
-        assert_eq!(app.notice(0).as_deref(), Some(ASKED));
+        assert_eq!(says(&app, 0).as_deref(), Some(ASKED));
         assert_eq!(
-            app.notice(1).as_deref(),
+            says(&app, 1).as_deref(),
             Some("developer reached its time limit (1 minute).")
         );
         assert_eq!(
-            app.notice(2).as_deref(),
+            says(&app, 2).as_deref(),
             Some("You allowed `cargo test` once.")
         );
     }

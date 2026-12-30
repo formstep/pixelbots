@@ -12,7 +12,7 @@ use super::keys::KeyMode;
 use super::{notices, view};
 use crate::replies::Reply;
 use forge::text::clean;
-use forge_proto::{ApprovalNotice, CardNews, MessageInfo};
+use forge_proto::{ApprovalNotice, AskEnded, CardNews, MessageInfo};
 use std::collections::HashSet;
 
 /// The messages a page holds.
@@ -181,6 +181,12 @@ impl Page {
         }
     }
 
+    /// How the asks its messages are about ended, of those that have.
+    fn ended(&self) -> impl Iterator<Item = (u64, AskEnded)> + '_ {
+        let told = |m: &MessageInfo| Some((m.approval.as_ref()?.id(), m.ended?));
+        self.messages.iter().filter_map(told)
+    }
+
     fn older(&self) -> Older {
         if self.more {
             Older::Unloaded
@@ -302,8 +308,10 @@ impl ChatLog {
 impl App {
     /// A chat's newest messages, loaded.
     pub(super) fn history(&mut self, channel: String, page: Page) -> Vec<Effect> {
+        self.asks.have_ended(page.ended());
         self.logs.entry(channel).or_default().newest(page);
         let mut effects = self.look_on();
+        effects.extend(self.fill_page());
         effects.extend(self.offer_launch());
         effects
     }
@@ -325,11 +333,27 @@ impl App {
         answer: Result<Page, String>,
     ) -> Vec<Effect> {
         let here = channel == *self.here();
+        if let Ok(page) = &answer {
+            self.asks.have_ended(page.ended());
+        }
         self.logs.entry(channel).or_default().older_came(answer);
         if here && let Older::Failed(why) = self.older().clone() {
             self.looking_failed(&why);
         }
-        self.look_on()
+        let mut effects = self.look_on();
+        effects.extend(self.fill_page());
+        effects
+    }
+
+    /// Ask for the messages before the loaded ones while what says that
+    /// there are some is in view: a page of lines that are folded leaves the
+    /// chat short, or empty. After a load that failed it's yours to ask.
+    pub(super) fn fill_page(&mut self) -> Vec<Effect> {
+        let short = self.shows_a_place()
+            && self.search.is_none()
+            && *self.older() == Older::Unloaded
+            && view::older_in_view(self);
+        if short { self.load_older() } else { Vec::new() }
     }
 
     /// Ask for the messages here before the loaded ones, unless they're on
@@ -360,12 +384,6 @@ impl App {
             return Vec::new();
         }
         self.load_older()
-    }
-
-    /// Whether `end` goes to the newest message: it's the end of the text
-    /// when you've written some.
-    pub fn end_is_newest(&self) -> bool {
-        *self.place_here() != Place::Newest && self.ends_are_the_places()
     }
 
     /// Whether `home` goes to what the card asks for, on its page.
@@ -439,6 +457,7 @@ impl App {
             effects.push(Effect::Request(Request::LoadHistory(self.current.clone())));
         }
         effects.extend(self.load_old_files());
+        effects.extend(self.fill_page());
         effects
     }
 

@@ -311,7 +311,7 @@ What beats what when the card opens:
    │ • Keep the API's own CSV as it is, as others read it
    │
    │ Try it with
-─────────────────────────────────────────────────────── ↓ newer messages end ───
+────────────────────────────────────────────────────── ↓ newer messages pgdn ───
    Write to developer: it reads it when its run ends · @ another bot
 ────────────────────────────────────────────────────────────────────────────────
    ↑/↓ scroll   tab write   ^c stop   v steps   esc board   o open run   ● on

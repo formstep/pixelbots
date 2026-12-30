@@ -181,7 +181,8 @@ extension Pictures {
 
     /// At the accessibility sizes a draft you aren't writing takes two lines
     /// at most, so the list stays. At the others it keeps its height.
-    @Test func aDraftAtRestLeavesTheListInReach() async throws {
+    @Test(arguments: [Tabs.projects, .waiting])
+    func aDraftAtRestLeavesTheListInReach(tab: Tabs) async throws {
         // Without the line over the prompt, which has its own test.
         let link = StagedLink()
         link.refuse(.channelPreview, "not now")
@@ -202,12 +203,12 @@ extension Pictures {
             for setting in [Setting.dark, .largest, narrow] {
                 let isLarge = setting.size.isAccessibilitySize
                 let line = Measures(setting.size).line
-                let whereabouts = at(.projects)
+                let whereabouts = at(tab)
                 whereabouts.draft = draft
                 let stage = try await Stage(
-                    FirstScreen(session: session, tab: .projects), of: session, setting, whereabouts)
+                    FirstScreen(session: session, tab: tab), of: session, setting, whereabouts)
                 let drawn = try stage.picture()
-                try drawn.keep("projects-rest-\(grown)-\(setting.name)")
+                try drawn.keep("\(tab)-rest-\(grown)-\(setting.name)")
                 let lines = CGFloat(isLarge ? atRest : grown)
                 let high = setting.prompt + (lines - 1) * line + (isLarge ? Space.tap : 0)
                 let measured = try height(drawn, setting)
@@ -230,7 +231,7 @@ extension Pictures {
                 #expect(whereabouts.draft == draft)
                 if grown == 6, isLarge {
                     let picture = try stage.picture()
-                    try picture.keep("projects-written-\(setting.name)")
+                    try picture.keep("\(tab)-written-\(setting.name)")
                     let written = try height(picture, setting)
                     #expect(written > measured + line, "\(setting.name)")
                 }

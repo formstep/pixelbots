@@ -26,18 +26,18 @@ Ask ios-developer for whatever of this its report doesn't name. Don't check with
 
   | Variant | Why |
   |---|---|
-  | iPhone 15 Pro, dark, default text | The base |
+  | iPhone 18 Pro, dark, default text | The base |
   | The same, light | Every color role |
-  | The same, dark, text at Accessibility 3 (AX3) | Reflow |
-  | The narrowest simulator the app runs on, dark | Wrapping |
   | Scrolled part of the way, and to the end | What shows under the top bar and over the dock |
   | With a prompt: the keyboard up and a message half written, then just sent | The tabs gone, the line that says who gets it |
   | Each state the screen has: first load, empty, long, failed, Mac away | They're where screens break |
   | For an ask: answers off, changed, answered, refused, Mac only | The same |
 
+  No other phones, widths or text sizes: the app is made for the latest iPhone at the normal text
+  size (docs/spec-ios.md §7). A fault seen only elsewhere isn't a finding.
 - For a change to the row, the dock or a page's name: all three tabs, since they share them.
-- The mockup's picture for each, from `docs/design/ios/render.sh` at the same width (393 for an
-  iPhone 15 Pro), appearance and text size.
+- The mockup's picture for each, from `docs/design/ios/render.sh` at the same width (402) and
+  appearance.
 - For a change to motion, haptics or VoiceOver, which a picture can't show: ios-developer's own
   words on what it does, and the UI test that covers it.
 
@@ -95,8 +95,6 @@ that fails: what's under it will change anyway.
 - **What Apple's tab bar gave is built:** VoiceOver's traits, the large label on a long press, a
   tap on the chosen tab that goes to its top.
 - **Tap areas:** nothing tapped is under 44 by 44 points (88 pixels at 2x, 132 at 3x).
-- **Large text:** rows stacked, facts in one column, nothing cut, nothing overlapping, every
-  button's label and the prompt's hint whole.
 - **Light:** every text readable, no dark-only color left, pictures and boxes still set apart.
 - **Said once:** nothing on the screen twice.
 
@@ -114,7 +112,7 @@ Answer "looks right", or a list. One finding is one line with four parts:
   `diamond.fill` in `accent-fill` (DESIGN.md, Status). By eye."
 - "Factory, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
   scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
-- "Ask (command), AX3: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
+- "Ask (command), dark: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
   grows (DESIGN.md, Buttons). By eye."
 - "Board, dark: a row's text starts at 180 pixels, 60 points. It should be 52 (`margin`, `lead`
   and `space-m`), as on Bots. Measured."

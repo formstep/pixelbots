@@ -372,6 +372,24 @@ fn notices_are_one_muted_line_and_a_card_isnt_repeated() {
         "one line for ask and answer:\n{text}"
     );
     assert!(!text.contains("is approved"), "{text}");
+
+    // Once forged says it was a plain yes, only the details show it.
+    let how = forge_proto::Ending::Answered {
+        answer: forge_proto::GrantScope::Once,
+        edited: false,
+    };
+    let kind = forge_proto::ApprovalKind::Permission;
+    let ended = forge_proto::AskEnded {
+        kind,
+        command: true,
+        how,
+    };
+    app.asks.have_ended([(7, ended)]);
+    let text = screen(&app, 120, 32);
+    assert!(!text.contains("you allowed"), "{text}");
+    app.switch_details();
+    let text = screen(&app, 120, 32);
+    assert!(text.contains(" · you allowed `cargo test` once"), "{text}");
 }
 
 #[test]

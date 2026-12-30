@@ -424,13 +424,13 @@ const HELP: [&str; 12] = [
      Markdown · `! tainted` on a card: a run that had read content from outside wrote its title \
      or its text",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \
-     pgup and pgdn scroll",
+     pgup and pgdn scroll, and end goes to the newest message while the prompt is empty",
     "tab writes from anywhere: to the project, the bot or the card you're on, else to the \
      lead · alt+⏎ breaks a line, ↑ in an empty prompt brings back your last message · ⇧tab \
      hides the prompt on every screen, or shows it again",
-    "/details shows or hides what bots did step by step, in every chat and on every open \
-     card, and there the card's history too: who made, moved and changed it · on a card v \
-     does the same",
+    "/details shows or hides what bots did step by step and what you said yes to, in every \
+     chat and on every open card, and there the card's history too: who made, moved and \
+     changed it · on a card v does the same",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
@@ -624,7 +624,10 @@ mod tests {
         for key in [
             "alt+⏎",
             "↑ in an empty prompt",
-            "pgup and pgdn",
+            "^p goes to your previous message",
+            "^n to the next one",
+            "pgup and pgdn scroll",
+            "end goes to the newest message",
             "⇧tab",
             "^q",
         ] {

@@ -10,17 +10,19 @@
 //! that doesn't read is corrupt, never an ask with nothing in it.
 
 mod done;
+mod ended;
 mod question;
 
 pub use done::{ask_done, close_done, not_done, open_done};
+pub use ended::ended_of;
 pub use question::{Questions, questions};
 
 use crate::cards::finished;
 use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk, GateAsk,
-    McpToolsAsk, MentionAsk, PermissionAsk, PlanAsk, ProjectChangeAsk, ProposalAsk, QuestionAsk,
-    Resolution, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, AskEnded, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk,
+    GateAsk, McpToolsAsk, MentionAsk, PermissionAsk, PlanAsk, ProjectChangeAsk, ProposalAsk,
+    QuestionAsk, Resolution, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -45,6 +47,11 @@ pub struct Approval {
 impl Approval {
     pub fn kind(&self) -> ApprovalKind {
         self.ask.kind()
+    }
+
+    /// How it ended; `None` while it waits.
+    pub fn ended(&self) -> Option<AskEnded> {
+        AskEnded::of(&self.ask, self.status, self.resolution.as_ref())
     }
 }
 
@@ -118,11 +125,17 @@ fn corrupt(why: String) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, why.into())
 }
 
+/// Your answer in column `at`, if there is one.
+fn read_resolution(r: &Row<'_>, at: usize) -> rusqlite::Result<Option<Resolution>> {
+    let stored: Option<String> = r.get(at)?;
+    let read = stored.map(|json| serde_json::from_str(&json)).transpose();
+    read.map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))
+}
+
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
     let kind: String = r.get(1)?;
     let kind = ApprovalKind::parse(&kind).ok_or_else(|| crate::unknown("approval kind", &kind))?;
     let payload: String = r.get(7)?;
-    let resolution: Option<String> = r.get(8)?;
     Ok(Approval {
         id: r.get(0)?,
         ask: read_ask(kind, &payload).map_err(corrupt)?,
@@ -131,25 +144,28 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
         call_key: r.get(4)?,
         requested_by: r.get(5)?,
         channel: r.get(6)?,
-        resolution: resolution
-            .map(|r| serde_json::from_str(&r))
-            .transpose()
-            .map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))?,
+        resolution: read_resolution(r, 8)?,
         resolved_at_ms: r.get(9)?,
         created_at_ms: r.get(10)?,
         workflow_run_id: r.get(11)?,
     })
 }
 
+/// What an approval's events say of it: how it ended too, once it has, so a
+/// client that hears it needs no history to know.
 fn event_data(a: &Approval) -> Value {
-    json!({
+    let mut data = json!({
         "id": a.id,
         "kind": a.kind().as_str(),
         "status": a.status.as_str(),
         "run_id": a.run_id,
         "requested_by": a.requested_by,
         "channel": a.channel,
-    })
+    });
+    if let Some(ended) = a.ended() {
+        data["ended"] = json!(ended);
+    }
+    data
 }
 
 fn subject(a: &Approval) -> String {
@@ -424,7 +440,7 @@ mod tests {
     use forge_core::approval::{GrantScope, YesNo};
     use forge_core::run::{RunStatus, WaitReason};
 
-    fn asking() -> Ask {
+    pub(super) fn asking() -> Ask {
         Ask::Permission(PermissionAsk {
             tool: "run_command".into(),
             target: forge_core::approval::AskTarget::Command {
@@ -438,7 +454,7 @@ mod tests {
         })
     }
 
-    fn permission<'a>(key: &'a str, ask: &'a Ask) -> NewApproval<'a> {
+    pub(super) fn permission<'a>(key: &'a str, ask: &'a Ask) -> NewApproval<'a> {
         NewApproval {
             ask,
             run_id: Some("r"),
@@ -448,7 +464,7 @@ mod tests {
         }
     }
 
-    fn answered(answer: GrantScope) -> Resolution {
+    pub(super) fn answered(answer: GrantScope) -> Resolution {
         Resolution {
             answer,
             command: None,

@@ -10,17 +10,15 @@ use crate::tui::keys::asks::tests::{ask, show};
 use crate::tui::keys::tests::{ctrl, press, type_text, with_bots};
 use crate::tui::messages::Page;
 use crate::tui::messages::tests::{SIZES, older, opened};
-use crate::tui::mouse::tests::{at, click, click_on};
+use crate::tui::mouse::tests::at;
 use crate::tui::view::tests::{beside, first_row, screen};
 use forge_proto::Actor;
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
-use ratatui::layout::Position;
 
 type Size = (u16, u16);
 /// A way to leave, or a state, and its name.
 type Named<T> = (&'static str, T);
 const SMALL: Size = (80, 24);
-const SAID: &str = "↑ previous message ^p";
 
 fn rows(app: &App, size: Size) -> Vec<String> {
     let text = screen(app, size.0, size.1);
@@ -29,10 +27,6 @@ fn rows(app: &App, size: Size) -> Vec<String> {
 
 fn footer(app: &App) -> String {
     rows(app, SMALL).last().expect("a footer").clone()
-}
-
-fn says_previous(app: &App) -> bool {
-    screen(app, SMALL.0, SMALL.1).contains(SAID)
 }
 
 /// Which message has its `you` row at the top of the chat.
@@ -136,25 +130,6 @@ fn a_message_partly_above_the_top_is_the_one_before() {
 }
 
 #[test]
-fn a_second_click_in_the_same_spot_goes_one_further() {
-    let mut app = of_bots(60, &[10, 20, 30]);
-    let row = usize::from(SMALL.1) - 4;
-    let shown = rows(&app, SMALL);
-    let before = shown[row].split(SAID).next().expect("the words");
-    let column = u16::try_from(before.chars().count()).expect("on the screen");
-    for x in [column, column + 20] {
-        ctrl(&mut app, 'n');
-        assert_eq!(*app.place_here(), Place::Newest);
-        for seq in [30, 20, 10] {
-            screen(&app, SMALL.0, SMALL.1);
-            click(&mut app, Position::new(x, SMALL.1 - 4));
-            assert_eq!(on_top(&app, SMALL), seq);
-        }
-        app.show_newest();
-    }
-}
-
-#[test]
 fn only_what_you_wrote_counts() {
     let mut app = of_bots(3, &[]);
     for (seq, who, kind) in [
@@ -232,7 +207,6 @@ fn another_press_while_it_looks_does_nothing() {
     ctrl(&mut app, 'p');
     let search = app.search.clone();
     assert_eq!(ctrl(&mut app, 'p'), []);
-    click_on(&mut app, SAID);
     assert_eq!(app.search, search);
     // What you write doesn't end it.
     type_text(&mut app, "hi");
@@ -362,7 +336,6 @@ fn on_a_card_its_text_counts_if_you_wrote_it() {
     card::change(&mut app, |card| card.created_by = Actor::You);
     app.show_newest();
     ctrl(&mut app, 'p');
-    assert!(!says_previous(&app), "the card's own row says it's above");
     ctrl(&mut app, 'p');
     let asks = card::row_of(&app, size, "Shops ask for their orders");
     assert!(asks.is_some_and(|row| row < 8), "{asks:?}");
@@ -389,7 +362,6 @@ fn on_a_card_older_messages_come_before_its_text() {
     ctrl(&mut app, 'p');
     let looks = Search::Yours(Sought::Looking { asked: 1 });
     assert_eq!(app.search, Some(looks));
-    assert!(says_previous(&app));
     app.update(Msg::Older {
         channel: "#80".into(),
         answer: Ok(bots(998, 999)),
@@ -435,7 +407,6 @@ fn nothing_happens_where_no_chat_shows_or_a_form_is_open() {
             let before = format!("{app:?}");
             assert_eq!(ctrl(&mut app, key), [], "{name}, ^{key}");
             assert_eq!(format!("{app:?}"), before, "{name}, ^{key}");
-            assert!(!says_previous(&app), "{name}");
         }
     }
 }
@@ -454,12 +425,12 @@ fn a_projects_files_have_no_keys_or_words_of_its_chat() {
         app.go_to_chat("shop", Focus::Typing);
         ctrl(&mut app, 'p');
         let shown = screen(&app, SMALL.0, SMALL.1);
-        assert!(shown.contains(SAID) && shown.contains("↓ newer messages"));
+        assert!(shown.contains("↓ newer messages"), "{shown}");
 
         app.show(Screen::ProjectFiles, focus);
         let shown = screen(&app, SMALL.0, SMALL.1);
         assert!(shown.contains("websites.md"), "{shown}");
-        assert!(!shown.contains(SAID) && !shown.contains("newer messages"));
+        assert!(!shown.contains("newer messages"), "{shown}");
         let before = format!("{app:?}");
         for key in ['p', 'n'] {
             assert_eq!(ctrl(&mut app, key), [], "{focus:?}, ^{key}");
@@ -469,35 +440,16 @@ fn a_projects_files_have_no_keys_or_words_of_its_chat() {
 }
 
 #[test]
-fn its_said_only_where_it_helps() {
-    let mut app = of_bots(60, &[59]);
-    assert!(!says_previous(&app), "yours is on screen, and none above");
-    let mut app2 = of_bots(60, &[20, 59]);
-    assert!(!says_previous(&app2), "one of yours starts on screen");
-    app2.scroll_chat(-1);
-    assert!(says_previous(&app2), "scrolled up");
-    ctrl(&mut app2, 'p');
-    assert!(!says_previous(&app2), "it's the first");
-    app.scroll_chat(-20);
-    assert!(!says_previous(&app), "all of yours is below");
-    assert!(says_previous(&of_bots(60, &[20])), "after a long answer");
-    assert!(says_previous(&of_bots(600, &[])), "there may be one");
-}
-
-#[test]
-fn it_isnt_said_while_text_is_selected() {
+fn it_goes_on_from_selected_text() {
     let mut app = of_bots(60, &[10, 20]);
     ctrl(&mut app, 'p');
     let button = MouseButton::Left;
     screen(&app, SMALL.0, SMALL.1);
     app.mouse(at(MouseEventKind::Down(button), 6, 6));
-    assert!(says_previous(&app), "it may be a click");
     app.mouse(at(MouseEventKind::Drag(button), 12, 8));
-    assert!(!says_previous(&app));
     let shown = screen(&app, SMALL.0, SMALL.1);
-    assert!(shown.contains("↓ newer messages"), "that one stays");
+    assert!(shown.contains("↓ newer messages"), "still said: {shown}");
     app.mouse(at(MouseEventKind::Up(button), 12, 8));
-    assert!(!says_previous(&app), "the text is lit until you go on");
     ctrl(&mut app, 'p');
     assert_eq!(on_top(&app, SMALL), 10);
 }

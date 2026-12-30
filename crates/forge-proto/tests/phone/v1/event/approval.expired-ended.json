@@ -1,0 +1,16 @@
+{
+  "seq": 4261,
+  "factory": "acme",
+  "ts_ms": 1798376960000,
+  "kind": "approval.expired",
+  "subject": "approval:818",
+  "data": {
+    "id": 818,
+    "kind": "budget",
+    "status": "expired",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "requested_by": "developer",
+    "channel": "#80",
+    "ended": { "kind": "budget", "command": false, "how": "expired" }
+  }
+}

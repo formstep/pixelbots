@@ -6,6 +6,7 @@
 
 mod cards;
 mod done;
+mod ending;
 mod permission;
 pub mod plan;
 mod question;
@@ -14,6 +15,7 @@ pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk,
 };
+pub use ending::{AskEnded, Ending};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 pub use plan::{PlanAsk, ProjectChangeAsk};
 pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
@@ -588,6 +590,15 @@ pub enum Notice {
     Asks { id: i64, what: String },
     /// It is your answer to approval `id`.
     Answers { id: i64 },
+}
+
+impl Notice {
+    /// The approval it is about.
+    pub fn id(&self) -> i64 {
+        match self {
+            Self::Asks { id, .. } | Self::Answers { id } => *id,
+        }
+    }
 }
 
 /// The answer to an ask that is only yes or no (a budget, a trust ask).

@@ -237,9 +237,13 @@ final class Stage {
     /// Taps the prompt.
     func write() async throws {
         window.makeKey()
-        let field = try #require(views(NSTextField.self).first { $0.isEditable })
-        try #require(window.makeFirstResponder(field))
+        try #require(window.makeFirstResponder(draftField()))
         try await settle()
+    }
+
+    /// The Mac-only editor stand-in, for tests of typing and selection.
+    func draftField() throws -> NSTextField {
+        try #require(views(NSTextField.self).first { $0.isEditable })
     }
 
     /// The editor in this offscreen window, which need not be the Mac's

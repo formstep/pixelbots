@@ -264,7 +264,7 @@ mod tests {
         let top = app.board.place.clone();
         turn(&mut app, (20, 12), 1);
         assert_ne!(app.board.place, top);
-        click_on(&mut app, "↓ newer messages end");
+        click_on(&mut app, "↓ newer messages pgdn");
         assert_eq!(app.board.place, Some(Place::Newest));
         click_on(&mut app, "… what it asks for is above · home");
         assert_eq!(app.board.place, top);

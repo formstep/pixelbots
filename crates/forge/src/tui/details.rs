@@ -48,7 +48,7 @@ pub fn command(app: &mut App, args: &[&str]) -> Ran {
         Level::Details => "details show in every chat and on every open card · /details hides them",
         Level::Overview => "details are hidden · /details shows them",
     });
-    Ok(Vec::new())
+    Ok(app.fill_page())
 }
 
 #[cfg(test)]

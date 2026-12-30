@@ -118,20 +118,13 @@ fn row_of(rows: &[String], words: &str) -> usize {
 }
 
 /// Asserts that the rows from the one that ends in `words` on are where
-/// they were in `before`, all the way down. The way to your previous message
-/// may come or go on the prompt's rule: older messages have one or not.
+/// they were in `before`, all the way down.
 fn assert_unmoved(app: &App, size: Size, before: &[String], words: &str, what: &str) {
     let from = row_of(before, words);
-    let without = |rows: &[String]| -> Vec<String> {
-        let rule = "─".repeat(23);
-        let rows = rows[from..].iter();
-        rows.map(|row| row.replace(" ↑ previous message ^p ", &rule))
-            .collect()
-    };
     let now = rows(app, size);
     assert_eq!(
-        without(&now),
-        without(before),
+        now[from..],
+        before[from..],
         "{what}, {size:?}: {words:?} and what's below it moved"
     );
 }
@@ -572,6 +565,40 @@ fn reading_again_after_a_reconnect_keeps_your_place_and_the_order() {
     }
 }
 
+/// Scrolled up between messages of yours, in the lead's chat, a project's and
+/// a card's: the same words, whether or not you've written something.
+#[test]
+fn the_rule_under_a_chat_has_one_hint_whatever_is_typed() {
+    use crate::tui::app::Focus;
+    use crate::tui::keys::tests::type_text;
+    type Chat = (&'static str, fn() -> App);
+    let size = SIZES[0];
+    let chats: [Chat; 3] = [
+        ("the lead's", || opened(60, SIZES[0])),
+        ("a project's", || opened_in("shop", 60, SIZES[0])),
+        ("a card's", crate::tui::yours::tests::on_a_card),
+    ];
+    for (chat, app) in chats {
+        let mut app = app();
+        let (width, height) = size;
+        app.update(Msg::Resized { width, height });
+        app.put_keys(Focus::Typing);
+        app.scroll_chat(-3);
+        for typed in ["", "hi"] {
+            type_text(&mut app, typed);
+            let shown = rows(&app, size);
+            let rule = shown.iter().find(|row| row.contains("↓ newer"));
+            let rule = rule.unwrap_or_else(|| panic!("{chat}: {shown:#?}"));
+            let hints: Vec<&str> = rule
+                .split('─')
+                .map(str::trim)
+                .filter(|words| words.contains(['↑', '↓']))
+                .collect();
+            assert_eq!(hints, ["↓ newer messages pgdn"], "{chat}, {typed:?}");
+        }
+    }
+}
+
 /// Scrolled up, the chat says there's more below; `end` or a click on that
 /// goes there, and `end` is the text's own once you've written some.
 #[test]
@@ -582,7 +609,7 @@ fn from_above_the_newest_message_end_or_a_click_goes_to_it() {
         assert!(!screen(&app, size.0, size.1).contains(cue));
         app.scroll_chat(-10);
         let up = app.place.clone();
-        assert!(screen(&app, size.0, size.1).contains(&format!("{cue} end")));
+        assert!(screen(&app, size.0, size.1).contains(cue));
         press(&mut app, KeyCode::End);
         assert_eq!(app.place, Place::Newest);
 
@@ -592,8 +619,9 @@ fn from_above_the_newest_message_end_or_a_click_goes_to_it() {
 
         app.place = up.clone();
         app.composer = "hi".into();
-        assert!(screen(&app, size.0, size.1).contains(&format!("{cue} pgdn")));
         press(&mut app, KeyCode::End);
         assert_eq!(app.place, up, "it's the end of what you wrote");
+        click_on(&mut app, cue);
+        assert_eq!(app.place, Place::Newest, "a click goes there all the same");
     }
 }

@@ -68,7 +68,8 @@ answer in a moment, and let me put the phone away."
 Project texts exist on the Mac, but their methods aren't yet allowed to phones. Bot image posting and general file delivery aren't built. Files drawings describe the intended screen, not an ability to fetch workspace files from a phone.
 
 - iPhone only, upright only, iOS 27.0 and later. The Mac runs macOS.
-- From 375 points wide (iPhone SE) to 440.
+- Made for the latest iPhone (today the iPhone 18 Pro, 402 points wide) at the normal text size.
+  Older phones, other widths and larger text aren't designed for or tested (Onur, 2026-12-30).
 - English. Every word is in a string catalog.
 - A phone reaches one Mac. That Mac may have several factories.
 - What a phone may answer: a question and a mention freely; a permission, a budget, a run's start
@@ -88,11 +89,10 @@ The root file's voice, on a smaller screen: calm, plain, exact. Besides that:
 
 ## Accessibility needs
 
-The person may use the largest text sizes, VoiceOver, Reduce Motion, Increase Contrast, or one
-thumb on a small phone. So:
+The person may use VoiceOver, Reduce Motion, Increase Contrast, or one thumb. So:
 
-- Every screen holds at every Dynamic Type size, the five accessibility sizes included, and
-  nothing an ask shows is cut at any of them.
+- Nothing an ask shows is ever cut. Text stays in the system's styles, so it grows with the
+  person's setting; how that looks isn't worked on.
 - A state is a mark and a word, never color alone.
 - Everything that's tapped measures at least 44 by 44 points.
 - VoiceOver reads a row as one thing: its name, its state, what a tap does. A command is read as

@@ -205,7 +205,7 @@ const PROMPTS: &[(&str, &str)] = &[
     ),
     (
         "e. A long text, after home",
-        "─────────────────────────────────────────────────────── ↓ newer messages end ───
+        "────────────────────────────────────────────────────── ↓ newer messages pgdn ───
  ❯ Write to developer: it reads it when its run ends · @ another bot",
     ),
 ];

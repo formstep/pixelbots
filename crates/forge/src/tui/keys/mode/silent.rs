@@ -53,7 +53,7 @@ const SILENT: &[Silent] = &[
         at: |_| true,
     },
     Silent {
-        why: "the prompt's rule names ^p where it helps, and /help has both",
+        why: "/help names both",
         keys: "^p ^n",
         at: App::shows_a_place,
     },

@@ -251,6 +251,15 @@ column, so nothing a bot wrote starts a row where a name does.
   What a key came to takes the reason's place until the next key. Without a text, the first fact is
   `title by someone`, muted, until it's known who wrote it, and the reason is `× who wrote its title didn't
   load: …`.
+- **Forge's line about an ask:** muted, on the text's edge. While the ask waits it's whole and ends in
+  `^o shows it`. A plain yes leaves none, and neither does an ask Forge took back: `v` or `/details` shows them
+  with the steps, each in its place by time. One that stays (a no, a rule you kept, a command you edited, an ask
+  that ended without you) names a command by its first row, cut with `…` before its closing quote:
+  ``you denied `cargo fmt --all && …`, and developer is told why: "…"``. Your words, a rule, a file and a tool
+  are never cut, and a command only at its first line break or where that saves a row. With less than 12 cells
+  left in the row, the command gets the next row too. An ask that ended with no answer line under it says how at
+  its end: `· you said no`, `· you said yes`, `· ended without your answer`, or `· Forge took it back`. A mention
+  doesn't.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   face and no time. It goes when the last has finished.
@@ -302,10 +311,8 @@ column, so nothing a bot wrote starts a row where a name does.
   words at the left are cut first. It names no place, since the sidebar or the header does. What a key on a card came to stands at the left too,
   until the next key. A project's file has
   no number there: its row keeps its `›` while you write. On a card's own page it isn't there: the title
-  says it. In the chat, `↓ newer messages` stands on the same rule, and left of it `↑ previous
-  message`, which goes to your own message before what's on screen. It has a place of its own, so
-  neither moves when the other goes. It's there whole or not at all, and at the newest message only
-  while none of yours starts on screen.
+  says it. In the chat, `↓ newer messages pgdn` stands on the same rule while there's more below. It's
+  the only hint about scrolling there, in the same words whether or not you've written something.
 - **Under a page** the empty prompt says where you'd write and about what: `Write to shop about #61 · @
   a bot`, `Write to lead · @ another bot` where the factory's lead answers, and on a bot's page `Write to developer in
   the factory's chat`. `@ another bot` goes while there's none. Every bot is shown by its id, the lead too. The completion list lies over the page, right above the prompt, and its rows are
@@ -455,7 +462,8 @@ column, so nothing a bot wrote starts a row where a name does.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
 - Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
-  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history: in a
-  chat by `/details` or a click, on an open card by `v` too.
+  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history and
+  Forge's lines about a plain yes: in a chat by `/details` or, for the steps, a click, on an open card by
+  `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

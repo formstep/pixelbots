@@ -107,8 +107,8 @@ empty, long, failed, Mac away, not known, gone.** DESIGN.md's "States every scre
 what each shows. An ask also has: answers off, changed while open, answered elsewhere, refused,
 answered on the Mac only. A screen with a prompt also has: writing, and what's said after sending.
 
-Then say what **VoiceOver** reads for each row and control, and what the screen does at the
-**largest text size** and with **Reduce Motion**.
+Then say what **VoiceOver** reads for each row and control, and what the screen does with
+**Reduce Motion**.
 
 ## 7. Write the mockup
 
@@ -137,9 +137,10 @@ first:
 | Pass | Command's arguments | Look for |
 |---|---|---|
 | 1 | `402 dark large` | Hierarchy, rhythm, one left edge, what's said twice |
-| 2 | `393 dark large`, `375 dark large` and `440 dark large` | Lines that now wrap or cut, and what stretches thin at 440. On 375: no island, a short screen, the last button still reachable |
-| 3 | `402 light large` | Every color role still reads. Run `contrast.py` if a color changed |
-| 4 | `393 dark ax3`, and `xxxl` for a dense screen | Rows stack, nothing is cut, buttons grow, an ask is still whole |
+| 2 | `402 light large` | Every color role still reads. Run `contrast.py` if a color changed |
+
+Only this size: the latest iPhone at the normal text size (Onur, 2026-12-30). Draw nothing for older
+phones, other widths or larger text.
 
 For each picture, check in this order: the first thing the eye lands on is **First**; the left
 edges; the gaps between parts; text that touches, overlaps or is cut; what shows through at the
@@ -148,8 +149,7 @@ finds nothing. Say in your answer which pictures you looked at, and call a page 
 rendered yet "not rendered".
 
 Measure the pages: `python3 forge/skills/ios-design/references/measure.py docs/design/ios 402
-large`, and again at 375, 440 and `ax5`, each as a command of its own: one takes minutes. It must
-find nothing.
+large`, which takes minutes. It must find nothing.
 
 If a color changed: `python3 forge/skills/ios-design/references/contrast.py
 docs/design/ios/ios.css`, and put the new numbers in DESIGN.md's table. Text needs 4.5 to 1.
@@ -191,7 +191,7 @@ Your answer, in this order:
 - **A state as a colored dot alone.**
 - **"Connected" said anywhere.** Only being away is said.
 - **Half a line showing at the prompt's edge or behind a bar's title.**
-- **A layout checked only at 393, dark, default text.**
+- **A layout checked only in dark.**
 - **A size, a color value or a safe-area number copied from a mockup into the app.**
 - **A stand-in mistaken for a design:** the mockup's glass, sheet, menu and keyboard are
   imitations.

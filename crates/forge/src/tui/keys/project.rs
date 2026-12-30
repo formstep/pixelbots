@@ -47,7 +47,7 @@ impl App {
             KeyCode::Char(' ') if !self.board.awaiting => self.hold_card(),
             KeyCode::Char('v') => {
                 self.switch_details();
-                Vec::new()
+                self.fill_page()
             }
             KeyCode::Char('y') => self.let_it_go_on_here(),
             _ => Vec::new(),

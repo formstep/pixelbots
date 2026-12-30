@@ -4,6 +4,7 @@
 //! message's own words look like is [`words`](super::super::words)'s to say,
 //! and which stands after which [`talk`](super::talk)'s.
 
+use super::first_row::by_first_row;
 use super::flow::Stack;
 use super::laid::Said;
 use super::{HANG, Theme, UNDER, arrival, shell, steps};
@@ -13,6 +14,7 @@ use crate::tui::app::App;
 use crate::tui::card_page::Unread;
 use crate::tui::details::Level;
 use crate::tui::messages::Entry;
+use crate::tui::notices::Command;
 use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{wrap, wrap_under};
@@ -44,6 +46,11 @@ pub(in crate::tui::view) fn written(
     let mut rows = vec![Row::new(0, page.head(bot, ts_ms))];
     rows.extend_from_slice(&page.said(text, Said::ByBot(Reply::Whole)));
     rows
+}
+
+/// Forge's own `text` with who says it and when.
+fn says(ts_ms: i64, text: &str) -> String {
+    format!("forge {} · {text}", clock(ts_ms))
 }
 
 /// `bot`'s face, looking around, and what goes on: a row in the place of a
@@ -132,10 +139,15 @@ impl Page<'_> {
             let (state, rest) = self.app.limit_reached(at);
             return arrival::stated((state, self.t.muted), &rest, self.t, self.width).into();
         }
-        let Some(text) = self.app.notice(index) else {
+        let Some(shown) = self.app.notice(index) else {
             return Vec::new().into();
         };
-        self.forge_says(e.ts_ms, &text).into()
+        let line = says(e.ts_ms, &shown.text);
+        let line = match shown.command {
+            Command::Whole => line,
+            Command::FirstRow => by_first_row(&line, self.notice_width()),
+        };
+        self.muted(&line).into()
     }
 
     /// Why what was said here didn't load, whole.
@@ -156,10 +168,19 @@ impl Page<'_> {
 
     /// Forge's own `text`, as one of its notices.
     pub fn forge_says(&self, ts_ms: i64, text: &str) -> Vec<Row> {
-        let line = format!("forge {} · {text}", clock(ts_ms));
+        self.muted(&says(ts_ms, text))
+    }
+
+    /// The columns a notice's rows have.
+    fn notice_width(&self) -> usize {
+        self.width.saturating_sub(usize::from(HANG))
+    }
+
+    /// A notice's `line` in rows.
+    fn muted(&self, line: &str) -> Vec<Row> {
         // The rows after its first are set in, so two notices in a row are
         // told apart.
-        let lines = wrap(&line, self.width.saturating_sub(usize::from(HANG)));
+        let lines = wrap(line, self.notice_width());
         let indents = std::iter::once(HANG).chain(std::iter::repeat(UNDER));
         let rows = indents.zip(lines);
         rows.map(|(indent, line)| Row::text(indent, line, self.t.muted))

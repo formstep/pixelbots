@@ -555,7 +555,7 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     let before = rows(&app, SMALL);
     assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_shows(&app, SMALL, "The first line.");
-    assert_shows(&app, SMALL, "↓ newer messages end");
+    assert_shows(&app, SMALL, "↓ newer messages pgdn");
 
     app.update(Msg::Runs(vec![worked(
         9,
@@ -580,7 +580,7 @@ fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
     resize(&mut app, (60, 20));
     reopen(&mut app);
     assert_shows(&app, (60, 20), "▟█▙ written by lead");
-    assert_shows(&app, (60, 20), "↓ newer messages end");
+    assert_shows(&app, (60, 20), "↓ newer messages pgdn");
 }
 
 /// A run that only answered a question there hasn't begun the card, but its
@@ -605,7 +605,7 @@ fn home_and_end_go_to_what_it_asks_for_and_to_the_newest() {
     press(&mut app, KeyCode::Home);
     assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_eq!(row_of(&app, SMALL, ABOVE), None, "it's in view");
-    assert_shows(&app, SMALL, "↓ newer messages end");
+    assert_shows(&app, SMALL, "↓ newer messages pgdn");
     press(&mut app, KeyCode::End);
     assert_eq!(app.place_here(), &Place::Newest);
     click_on(&mut app, ABOVE);
