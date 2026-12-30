@@ -1,9 +1,10 @@
 //! What a new run starts from (spec §5.2, §5.5, §6.2), in this order:
 //! - its instructions;
-//! - what it's given: the bot's memories that fit its request, the notes
-//!   other bots left it, which files its project has, for the factory's
-//!   lead how the factory is, and what other runs its bot has under way (a
-//!   run queued with its opening is told these two last, as it starts);
+//! - what it's given: its bot's memories, of its project and for every
+//!   project, the notes other bots left it, which files its project has, for
+//!   the factory's lead how the factory is, and what other runs its bot has
+//!   under way (a run queued with its opening is told these two last, as it
+//!   starts);
 //! - what it reads of its chat;
 //! - its task.
 //!
@@ -58,8 +59,8 @@ pub struct Opening {
 
 impl Opening {
     /// Its bot's instructions and what it reads of its chat. Between them
-    /// go its bot's memories that fit what it's asked and, unless the run
-    /// only answers, the notes waiting for the bot, each without the
+    /// go its bot's memories of its project and for every project and, unless
+    /// the run only answers, the notes waiting for the bot, each without the
     /// secrets known now, and the names of its project's files.
     pub fn of(conn: &Connection, basis: &Basis<'_>) -> Result<Self, StoreError> {
         let Basis {
@@ -76,7 +77,7 @@ impl Opening {
         // The first is its instructions.
         let asked = given.split_off(1);
         let id = bot.config.bot.id.as_str();
-        let found = memories::search(conn, id, request, None, context::MEMORY_LIMIT)?;
+        let found = memories::for_run(conn, id, work.project(), request)?;
         let recalled = context::recalled(&found, secrets);
         let mut opening = Self {
             given,
@@ -142,8 +143,9 @@ impl Opening {
     }
 
     /// `run` starts from this: it's journaled as the run's conversation,
-    /// which is returned. Its memories count as used once more, its notes
-    /// are delivered into the run, and the run is tainted by what it read.
+    /// which is returned. Its memories that fit count as used once more, its
+    /// notes are delivered into the run, and the run is tainted by what it
+    /// read.
     pub(crate) fn begin(self, tx: &mut Tx<'_>, run: &Run) -> Result<Vec<ChatMessage>, StoreError> {
         let mut messages = self.given;
         messages.extend(self.asked);
@@ -151,7 +153,7 @@ impl Opening {
             journal::append(tx, &run.id, message)?;
         }
         if let Some(r) = &self.recalled {
-            memories::used(tx, &r.ids)?;
+            memories::used(tx, &r.fitting)?;
         }
         notes::deliver(tx, &self.notes, &run.id, run.number)?;
         trust::taint(tx, &run.id, &self.sources)?;

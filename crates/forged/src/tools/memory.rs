@@ -4,12 +4,15 @@
 //! read untrusted text by then is read in that transaction, and marks the
 //! memory `!` (spec §16.1). Memories are private to the bot and never hold
 //! a secret (§16.2).
+//!
+//! It's of the run's project. One for every project is saved only if you
+//! told the bot so (ADR 67), which that transaction reads too.
 
-use super::{Outcome, Write};
+use super::{Outcome, Write, board};
 use forge_core::memory::{self, Kept, MAX_PER_BOT};
 use forge_core::redact::Redactor;
-use forge_store::memories::{self, Full, NewMemory};
-use forge_store::{StoreError, Tx};
+use forge_store::memories::{self, By, For, Full, NewMemory};
+use forge_store::{StoreError, Tx, runs};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,6 +22,8 @@ pub struct SaveMemoryArgs {
     pub text: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub every_project: bool,
 }
 
 /// A checked memory, still to write.
@@ -28,6 +33,7 @@ pub struct MemorySave {
     pub run_id: String,
     pub body: String,
     pub tags: Vec<String>,
+    pub kept_for: For,
 }
 
 /// What the model is told about `save_memory`.
@@ -35,9 +41,9 @@ pub fn spec() -> (&'static str, Value) {
     (
         "Save a short note to your memory, for your later runs: a fact about this project, a \
          way of working the person asked for, a fix that worked, a pitfall. Your memories are \
-         private to you; the ones that fit a request are given to you when a run starts, and \
-         the person can read, edit and delete them. Save the gist in your own words, one thing \
-         per memory, never a secret or a whole file.",
+         private to you, and of the project this run is in: your runs there start with the ones \
+         that fit, and the person can read, edit and delete them. Save the gist in your own \
+         words, one thing per memory, never a secret or a whole file.",
         json!({
             "type": "object",
             "properties": {
@@ -46,6 +52,13 @@ pub fn spec() -> (&'static str, Value) {
                     "type": "array",
                     "items": { "type": "string" },
                     "description": "Up to 8 words that help find it, lowercase with dashes"
+                },
+                "every_project": {
+                    "type": "boolean",
+                    "description": "Keep it for your runs in every project, not only this \
+                                    one's: for what the person told you that holds everywhere. \
+                                    Only a run they started with their own message, which read \
+                                    nothing from outside, may do that"
                 }
             },
             "required": ["text"],
@@ -67,23 +80,45 @@ pub fn save(args: &SaveMemoryArgs, bot: &str, run_id: &str, secrets: &Redactor) 
         run_id: run_id.to_string(),
         body,
         tags,
+        kept_for: if args.every_project {
+            For::EveryProject
+        } else {
+            For::ItsProject
+        },
     }))
 }
 
 /// Write a checked memory in the caller's transaction: what the model is
 /// told, and whether it was saved. Marked `!` if the run has read
-/// untrusted text by now, or can't be found.
+/// untrusted text by now, or can't be found. One for every project is
+/// refused unless you told the bot so, as the run is now.
 pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError> {
+    if m.kept_for == For::EveryProject {
+        let Some(run) = runs::get(tx.conn(), &m.run_id)? else {
+            return Err(StoreError::NotFound(format!("there's no run {}", m.run_id)));
+        };
+        if let Err(why) = board::requester(tx.conn(), &run)?.you_told() {
+            let said = format!(
+                "Nothing was saved: a memory for every project is saved only in a run the person \
+                 started with their own message, and {why}. Leave out `every_project` to save it \
+                 for this project."
+            );
+            return Ok((said, false));
+        }
+    }
     let saved = memories::save(
         tx,
         NewMemory {
             bot: &m.bot,
             body: &m.body,
             tags: &m.tags,
-            run_id: Some(&m.run_id),
-            you: None,
+            by: By::Run(&m.run_id, m.kept_for),
         },
     )?;
+    let whose = match m.kept_for {
+        For::ItsProject => "",
+        For::EveryProject => ", for every project",
+    };
     Ok(match saved {
         Ok(saved) if saved.tainted => (
             format!(
@@ -92,7 +127,7 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
             ),
             true,
         ),
-        Ok(saved) => (format!("Saved as memory {}.", saved.id), true),
+        Ok(saved) => (format!("Saved as memory {}{whose}.", saved.id), true),
         Err(Full) => (
             format!(
                 "Nothing was saved: you keep {MAX_PER_BOT} memories, the most a bot keeps. The \
@@ -111,6 +146,7 @@ mod tests {
         SaveMemoryArgs {
             text: text.into(),
             tags: tags.iter().map(|t| (*t).to_string()).collect(),
+            every_project: false,
         }
     }
 
@@ -126,6 +162,7 @@ mod tests {
                 run_id: "r".into(),
                 body: "Seed the db first.".into(),
                 tags: vec!["db".into()],
+                kept_for: For::ItsProject,
             }))
         );
         for (a, why) in [

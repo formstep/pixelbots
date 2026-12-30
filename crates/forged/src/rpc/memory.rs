@@ -16,7 +16,7 @@ use forge_proto::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
     MemoryUpdateParams,
 };
-use forge_store::memories::{self, Full, Memory, NewMemory};
+use forge_store::memories::{self, By, Full, Memory, NewMemory};
 use std::sync::Arc;
 
 /// The most memories one call lists: all a bot keeps.
@@ -66,7 +66,7 @@ pub async fn search(daemon: &Daemon, p: MemorySearchParams) -> Result<MemoryList
     Ok(listed(daemon, &host, &found, count).await)
 }
 
-/// Write a memory for a bot of the factory.
+/// Write a memory for a bot of the factory, for its runs in every project.
 pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<MemoryInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
@@ -89,8 +89,7 @@ pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<Memor
                     bot: &bot,
                     body: &body,
                     tags: &tags,
-                    run_id: None,
-                    you: Some(&you),
+                    by: By::You(&you),
                 },
             )
         })
