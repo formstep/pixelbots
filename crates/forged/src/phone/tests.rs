@@ -40,6 +40,7 @@ use tokio::time::{sleep, timeout};
 mod away;
 mod removed;
 mod side_by_side;
+mod slept;
 
 const PASS: Pass = Pass(Hex([0xa1; 32]));
 const OVER: &str = "this pairing is over";
@@ -90,7 +91,7 @@ impl Mac {
         let clock = Arc::new(At(AtomicI64::new(1_800_000_000_000)));
         let (to, noticed) = unbounded_channel();
         let told = Notices::Told(to);
-        let service = (Within::default(), reads.clone());
+        let service = (awake(), reads.clone());
         let (daemon, keeping) = boot(home.path(), &clock, &told, service).await;
         Self {
             relay,
@@ -189,6 +190,15 @@ impl Drop for Mac {
     fn drop(&mut self) {
         self.may_write(true);
         self.keeping.abort();
+    }
+}
+
+/// For a Mac that stays awake while a test moves its clock on: the time
+/// passes for the timers too, without anybody waiting for it.
+fn awake() -> Within {
+    Within {
+        late: Duration::MAX,
+        ..Within::default()
     }
 }
 
@@ -354,7 +364,7 @@ async fn a_phone_is_paired_once_its_digits_were_compared_and_its_back() {
     // It's let in again, also by a forged that starts again.
     connected.close().await;
     phone.connect().await.unwrap();
-    mac.restart(Within::default()).await;
+    mac.restart(awake()).await;
     soon(async || phone.connect().await.ok()).await;
     assert_eq!(why(mac.daemon.phones.asks(&started.id).await), OVER);
 }
@@ -849,7 +859,11 @@ const SHORT: Duration = Duration::from_millis(200);
 async fn a_channel_that_says_nothing_is_closed_by_either_door() {
     let mut mac = Mac::new().await;
     let phone = mac.paired().await;
-    let within = |begin, silence| Within { begin, silence };
+    let within = |begin, silence| Within {
+        begin,
+        silence,
+        ..awake()
+    };
     mac.restart(within(SHORT, SOON)).await;
     soon(async || phone.connect().await.ok()).await;
     // Not even TLS.

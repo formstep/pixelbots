@@ -14,11 +14,12 @@ use forge_phone::relay::{Pass, PlaceKey};
 use forge_proto::Request;
 use forge_testkit::relay::Relay;
 use serde_json::json;
+use std::sync::atomic::{AtomicI64, Ordering};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 // ------------------------------------------------------- what's no relay
 
@@ -84,12 +85,13 @@ const DOOR: Id = Hex([1; 16]);
 /// Another phone's, which isn't here.
 const OTHER: Id = Hex([2; 16]);
 
+/// The Mac's clock, which stands still but for what a test adds.
 #[derive(Debug)]
-struct Still;
+struct Still(AtomicI64);
 
 impl Clock for Still {
     fn now_ms(&self) -> i64 {
-        1_800_000_000_000
+        1_800_000_000_000 + self.0.load(Ordering::SeqCst)
     }
 }
 
@@ -97,6 +99,7 @@ impl Clock for Still {
 /// says what comes in; and the phone that's paired, by [`DOOR`].
 struct Near {
     connection: Connection,
+    clock: Arc<Still>,
     phone: Channel,
     _relay: Relay,
     _home: TempDir,
@@ -147,11 +150,14 @@ impl Near {
         let linked = MacLink::connect(&way.relay, END, &way.pass, &way.keys.place).await;
         let mac = way.keys.mac.public_key().hash();
         let store = Store::files(home.path());
-        let shared = Arc::new(Shared::new(state, store, Arc::new(Still)));
+        let clock = Arc::new(Still(AtomicI64::new(0)));
+        let its_clock = Arc::clone(&clock) as Arc<dyn Clock>;
+        let shared = Arc::new(Shared::new(state, store, its_clock));
         let daemon = Daemon::start(config(home.path())).await.unwrap();
         let connection = Connection::new(way, linked.unwrap(), shared, daemon, service);
         Self {
             connection,
+            clock,
             phone: Channel::phone(mac, Arc::new(its_key)).unwrap(),
             _relay: relay,
             _home: home,
@@ -305,6 +311,56 @@ async fn a_number_given_out_again_ends_the_channel_that_had_it() {
     near.connection.opened(1, DOOR).await;
     assert!(asks().await.is_err(), "the pairing goes on");
     assert_eq!(near.channels(), [1]);
+}
+
+/// Nothing else happens then: no phone, no ring, and no ping is due yet.
+#[tokio::test]
+async fn a_timer_that_comes_late_by_the_clock_ends_the_connection() {
+    let Near {
+        connection,
+        clock,
+        _relay,
+        _home,
+        ..
+    } = Near::new().await;
+    tokio::time::pause();
+    let wakes = async {
+        sleep(Duration::from_secs(1)).await;
+        clock.0.fetch_add(3_600_000, Ordering::SeqCst);
+    };
+    let ended = timeout(Duration::from_secs(10), connection.run());
+    let (ended, ()) = tokio::join!(ended, wakes);
+    let Ok(Ended::Slept(slept)) = ended else {
+        panic!("it goes on");
+    };
+    assert!(slept > Duration::from_secs(3590), "{slept:?}");
+}
+
+/// After sleep at once, whatever failed before; and what another Mac or a
+/// busy relay has forged wait goes by the clock, so sleep counts too.
+#[tokio::test(start_paused = true)]
+async fn after_sleep_it_connects_at_once_unless_it_has_to_wait() {
+    let now = Instant::now();
+    let after = |again: &Again| again.at.duration_since(now).as_secs();
+    let mut again = Again::default();
+    for _ in 0..9 {
+        again.failed(Some(&LinkError::Lost));
+    }
+    assert!(after(&again) >= 48);
+    again.woke(Duration::from_secs(11));
+    assert_eq!(after(&again), 0);
+    // And then as after any other loss.
+    again.failed(Some(&LinkError::Lost));
+    assert!(after(&again) <= 1);
+
+    let replaced = LinkError::Closed(Why::Replaced);
+    for (slept, waits) in [(11, 19), (29, 1), (30, 0), (3600, 0)] {
+        let mut again = Again::default();
+        again.lost(&replaced, Duration::ZERO);
+        assert_eq!(after(&again), 30);
+        again.woke(Duration::from_secs(slept));
+        assert_eq!(after(&again), waits, "{slept}");
+    }
 }
 
 /// A removal is told on a connection that may be dead already.

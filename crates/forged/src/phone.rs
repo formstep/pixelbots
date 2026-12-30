@@ -5,6 +5,7 @@
 //! paired or you're pairing one. A paired phone reads what the list in
 //! `forge_proto::phone` names, and changes nothing yet: writes are R5's.
 
+mod awake;
 mod away;
 mod calls;
 mod channels;

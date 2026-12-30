@@ -16,13 +16,16 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// How long a phone may take.
+/// How long a phone may take, and a timer.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Within {
     /// For the handshake, and then again for the hello.
     pub(super) begin: Duration,
     /// For its next line, once its hello was answered.
     pub(super) silence: Duration,
+    /// How late a timer may be by the wall clock. Later, the Mac slept, and
+    /// its connection to the relay counts as lost.
+    pub(super) late: Duration,
 }
 
 impl Default for Within {
@@ -30,6 +33,7 @@ impl Default for Within {
         Self {
             begin: HANDSHAKE_WITHIN,
             silence: Duration::from_secs(60),
+            late: Duration::from_secs(10),
         }
     }
 }

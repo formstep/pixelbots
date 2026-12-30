@@ -6,6 +6,7 @@
 //! [`State`]; this does it, and waits for no phone: each channel has a task
 //! of its own, in `channels`.
 
+use super::awake::Awake;
 use super::channels::{Channels, Out, Over, TooMuch};
 use super::serving::{Served, Service, Within};
 use super::starting::{Start, Way, WontStart};
@@ -67,6 +68,8 @@ pub(super) async fn is_a_relay(relay: &RelayAddress) -> Result<(), WontStart> {
 pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let mut again = Again::default();
     let mut starting: Option<(Start, Way)> = None;
+    let late = service.within.late;
+    let mut awake = Awake::new(Instant::now(), shared.now(), late);
     loop {
         let way = if let Some((start, way)) = starting.take() {
             Some((Some(start), way))
@@ -77,10 +80,14 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
                 starting = shared.with(|state, _| state.take_ready()).await;
                 continue;
             }
+            if let Some(slept) = awake.slept(Instant::now(), shared.now()) {
+                again.woke(slept);
+            }
             let may_connect = !look.doors.is_empty() && !look.is_looked_up;
             tokio::select! {
                 () = shared.changed.notified() => None,
                 () = sleep_until(look_again(&shared, look.until)) => None,
+                () = sleep_until(awake.next()), if may_connect => None,
                 () = sleep_until(again.at), if may_connect => {
                     match shared.with(|state, _| state.way()).await {
                         Ok(way) => way.map(|way| (None, way)),
@@ -125,6 +132,8 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
         let relay = connection.way.relay.clone();
         let ended = connection.run().await;
         shared.with(|state, _| state.cut()).await;
+        // The connection saw for itself.
+        awake = Awake::new(Instant::now(), shared.now(), late);
         match ended {
             Ended::Unwanted => {
                 tracing::info!(%relay, "left the relay: no phone is paired");
@@ -134,6 +143,10 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
                 tracing::info!(%relay, "the relay is gone: {why}");
                 again.lost(&why, since.elapsed());
                 shared.with(move |state, now| state.lost(&why, now)).await;
+            }
+            Ended::Slept(slept) => {
+                tracing::info!(%relay, ?slept, "the Mac slept: connecting again");
+                again.woke(slept);
             }
             Ended::Starts(start, way) => starting = Some((start, *way)),
         }
@@ -179,14 +192,18 @@ fn refused(relay: &RelayAddress, is_typed: bool, why: &LinkError) -> WontStart {
 #[derive(Debug)]
 struct Again {
     at: Instant,
+    /// Not before this, whatever happens.
+    least: Instant,
     /// Tries that failed since a connection lasted.
     failed: u32,
 }
 
 impl Default for Again {
     fn default() -> Self {
+        let now = Instant::now();
         Self {
-            at: Instant::now(),
+            at: now,
+            least: now,
             failed: 0,
         }
     }
@@ -214,7 +231,17 @@ impl Again {
         // 20 % more or less, so that many Macs don't come at once.
         let chance = Hex::<1>::generate().map_or(0.5, |byte| f64::from(byte.0[0]) / 255.0);
         let wait = wait.mul_f64(0.8 + 0.4 * chance);
-        self.at = Instant::now() + wait.max(why.map_or(Duration::ZERO, least));
+        self.least = Instant::now() + why.map_or(Duration::ZERO, least);
+        self.at = self.least.max(Instant::now() + wait);
+    }
+
+    /// The Mac slept that long: at once, as after a connection that lasted.
+    /// What has to be waited in any case goes on while it sleeps.
+    fn woke(&mut self, slept: Duration) {
+        let now = Instant::now();
+        self.failed = 0;
+        self.least = self.least.checked_sub(slept).unwrap_or(now);
+        self.at = self.least.max(now);
     }
 }
 
@@ -234,6 +261,9 @@ fn least(why: &LinkError) -> Duration {
 enum Ended {
     Unwanted,
     Lost(LinkError),
+    /// The Mac did, for that long. The relay may have let go of it since,
+    /// and the socket wouldn't say so.
+    Slept(Duration),
     /// A pairing is to start by another way. Boxed, as it's much the largest.
     Starts(Start, Box<Way>),
 }
@@ -256,6 +286,7 @@ struct Connection {
     /// The last doors among them, and which message that was, until the
     /// relay has heard it.
     unheard: Option<(u64, Vec<Id>)>,
+    awake: Awake,
     shared: Arc<Shared>,
     daemon: Arc<Daemon>,
     within: Within,
@@ -272,6 +303,7 @@ impl Connection {
     ) -> Self {
         let (link, outbox) = link;
         let (channels, queue) = Channels::new(Arc::clone(&shared), service.reads);
+        let awake = Awake::new(Instant::now(), shared.now(), service.within.late);
         Self {
             way,
             link,
@@ -283,6 +315,7 @@ impl Connection {
             doors: None,
             said: 0,
             unheard: None,
+            awake,
             shared,
             daemon,
             within: service.within,
@@ -293,8 +326,10 @@ impl Connection {
     async fn run(mut self) -> Ended {
         let ended = self.go_on().await;
         self.channels.end_all().await;
-        if !matches!(ended, Ended::Lost(_)) {
-            self.link.close().await;
+        match ended {
+            // Nobody may be there to say goodbye to.
+            Ended::Lost(_) | Ended::Slept(_) => {}
+            Ended::Unwanted | Ended::Starts(..) => self.link.close().await,
         }
         ended
     }
@@ -303,6 +338,9 @@ impl Connection {
         let mut looks = Instant::now();
         let mut is_wanted = true;
         loop {
+            if let Some(slept) = self.awake.slept(Instant::now(), self.shared.now()) {
+                return Ended::Slept(slept);
+            }
             if Instant::now() >= looks || !is_wanted {
                 let look = self.shared.look().await;
                 looks = look_again(&self.shared, look.until);
@@ -343,7 +381,7 @@ impl Connection {
                     looks = Instant::now();
                     continue;
                 }
-                () = sleep_until(looks) => continue,
+                () = sleep_until(looks.min(self.awake.next())) => continue,
                 over = self.channels.ended() => {
                     self.over(&over).await;
                     continue;
