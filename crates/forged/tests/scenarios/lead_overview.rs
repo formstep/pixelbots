@@ -100,6 +100,7 @@ async fn only_the_lead_is_told_how_to_lead_and_how_the_factory_is() {
         "ask at most two of them with `ask_bot`",
         "say whom to ask, in one line",
         "Never answer with a guess",
+        "with `every_project` if it holds in every project",
         "Never save how things stand",
     ] {
         assert!(leads.contains(says), "{says}: {leads}");
