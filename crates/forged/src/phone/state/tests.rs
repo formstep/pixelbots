@@ -31,13 +31,20 @@ impl Clock for Told {
     }
 }
 
-fn state(home: &Path) -> State {
+pub(super) fn state(home: &Path) -> State {
     let paired = Paired::open(home).unwrap();
     State::new(paired, "studio".into())
 }
 
+/// Whether anything may be written in `home`, and so `phone.toml` be put in
+/// place of the one before.
+pub(super) fn may_write(home: &Path, may: bool) {
+    let mode = if may { 0o700 } else { 0o500 };
+    std::fs::set_permissions(home, Permissions::from_mode(mode)).unwrap();
+}
+
 /// Run the errands there are, one after another, as the runner does.
-fn run_errands(state: &mut State, home: &Path) {
+pub(super) fn run_errands(state: &mut State, home: &Path) {
     let store = Store::files(home);
     for _ in 0..10 {
         let Some(errand) = state.next_errand(at(0)) else {
@@ -81,15 +88,12 @@ fn a_call_that_waited_for_the_lock_has_the_time_it_got_it_at() {
 fn a_phone_thats_to_be_removed_isnt_let_in() {
     let home = tempfile::tempdir().unwrap();
     with_phones(home.path(), "127.0.0.1:9", 1);
-    let may_write = |mode| {
-        std::fs::set_permissions(home.path(), Permissions::from_mode(mode)).unwrap();
-    };
     let now = "2026-12-24T18:00:00Z".parse().unwrap();
     let mut state = state(home.path());
     let door = state.paired.phones()[0].door;
     // It can't be removed while nothing can be written. It came in before,
     // so that alone wouldn't keep it out.
-    may_write(0o500);
+    may_write(home.path(), false);
     let opened_before = state.opened(1, door, now);
     let before = state.came_in(1, now);
     let answered_before = state.is_paired(1);
@@ -97,7 +101,7 @@ fn a_phone_thats_to_be_removed_isnt_let_in() {
     let answered_after = state.is_paired(1);
     let opened_after = state.opened(2, door, now);
     let after = state.came_in(1, now);
-    may_write(0o700);
+    may_write(home.path(), true);
     assert!(matches!(opened_before, Some(Expected::Phone(1, _))));
     assert!(before, "it's let in as long as it's to stay");
     assert!(answered_before);
@@ -109,7 +113,7 @@ fn a_phone_thats_to_be_removed_isnt_let_in() {
 }
 
 /// `seconds` after the pairings here begin.
-fn at(seconds: i64) -> Timestamp {
+pub(super) fn at(seconds: i64) -> Timestamp {
     let start: Timestamp = "2026-12-24T18:00:00Z".parse().unwrap();
     start + SignedDuration::from_secs(seconds)
 }
@@ -143,7 +147,7 @@ fn way() -> Way {
 }
 
 /// With a phone on channel 1 that asks since second 0, in this pairing.
-fn asking(home: &Path) -> (State, AttemptId) {
+pub(super) fn asking(home: &Path) -> (State, AttemptId) {
     let mut state = state(home);
     let (start, begins) = start(None);
     state.begin(start, way(), at(0));

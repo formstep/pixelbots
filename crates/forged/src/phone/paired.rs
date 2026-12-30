@@ -127,6 +127,10 @@ impl At {
         Self(second.expect("a time's second is a time"))
     }
 
+    pub(super) fn as_millisecond(self) -> i64 {
+        self.0.as_millisecond()
+    }
+
     /// `None` for a year before 0, which TOML can't write.
     fn written(self) -> Option<Datetime> {
         self.0.to_string().parse().ok()

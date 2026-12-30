@@ -1,5 +1,5 @@
 //! A phone's way into forged (docs/spec-relay.md §5): what the rest of
-//! forged calls to pair one.
+//! forged calls to pair one, list them and remove one.
 //!
 //! forged connects out to the relay you named, and only while a phone is
 //! paired or you're pairing one. A paired phone reads what the list in
@@ -9,6 +9,7 @@ mod away;
 mod calls;
 mod channels;
 mod follows;
+mod here;
 mod keys;
 mod leftover;
 mod link;
@@ -19,6 +20,7 @@ mod pass;
 mod pieces;
 mod reads;
 mod serving;
+mod standing;
 mod starting;
 mod state;
 #[cfg(test)]
@@ -26,17 +28,23 @@ mod tests;
 
 use crate::daemon::{Daemon, DaemonConfig};
 use forge_proto::{
-    PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, RpcError, code,
+    PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, PhoneRemoved,
+    PhoneStatus, RpcError, code,
 };
 use pairing::{AttemptId, NotOpen};
 use reads::Handlers;
 use serving::{Service, Within};
 use starting::{Start, WontStart};
-use state::{Progress, Shared, State, errands};
+use state::{NotRemoved, Progress, Shared, State, errands};
 use std::future::pending;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{oneshot, watch};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout};
+
+/// How long a removal's answer waits for the keys to go with the last phone:
+/// a Keychain may ask you something first.
+const KEYS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The Mac's phones.
 pub struct Phones {
@@ -135,6 +143,27 @@ impl Phones {
     pub async fn cancel(&self, pairing: &str) -> Result<(), RpcError> {
         self.confirm(pairing, false).await.map(drop)
     }
+
+    /// The paired phones, and how it stands with their relay.
+    pub async fn status(&self) -> Result<PhoneStatus, RpcError> {
+        let shared = self.shared()?;
+        let here = shared.here.clone();
+        let status = shared.with(move |state, now| state.status(&here, now));
+        Ok(status.await)
+    }
+
+    /// Remove phone `number` for good. An error doesn't mean that it's still
+    /// let in: only that it isn't out of `phone.toml`.
+    pub async fn remove(&self, number: u32) -> Result<PhoneRemoved, RpcError> {
+        let shared = self.shared()?;
+        let (done, keys_went) = oneshot::channel();
+        let remove = move |state: &mut State, now| state.remove(number, done, now);
+        let name = shared.with(remove).await.map_err(not_removed)?;
+        // Whether they went, or are still being deleted, is said below.
+        let _ = timeout(KEYS_WITHIN, keys_went).await;
+        let unfinished = shared.with(|state, _| state.unfinished()).await;
+        Ok(PhoneRemoved { name, unfinished })
+    }
 }
 
 /// Wait until something happened in an open pairing since `progress` was
@@ -199,6 +228,15 @@ fn conflict(why: impl ToString) -> RpcError {
 #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
 fn invalid(why: impl ToString) -> RpcError {
     RpcError::new(code::INVALID_PARAMS, why.to_string())
+}
+
+#[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
+fn not_removed(why: NotRemoved) -> RpcError {
+    let code = match why {
+        NotRemoved::NotPaired(_) => code::NOT_FOUND,
+        NotRemoved::StillThere(..) => code::INTERNAL,
+    };
+    RpcError::new(code, why.to_string())
 }
 
 fn not_started(why: WontStart) -> RpcError {

@@ -233,6 +233,11 @@ pub mod method {
         /// Say whether it shows them.
         pub const PHONE_PAIR_CONFIRM: &str = "phone.pair.confirm";
         pub const PHONE_PAIR_CANCEL: &str = "phone.pair.cancel";
+        /// The paired phones, and the relay they come by. Yours alone, at this
+        /// Mac, as is the next.
+        pub const PHONE_STATUS: &str = "phone.status";
+        /// Remove one for good: from then on it's refused everything.
+        pub const PHONE_REMOVE: &str = "phone.remove";
     }
 }
 

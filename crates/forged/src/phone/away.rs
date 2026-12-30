@@ -1,6 +1,7 @@
-//! The phones that were paired and haven't come back by their own door yet
-//! (docs/spec-relay.md §4.5, step 7): who still has time to, and who is to
-//! be removed for it.
+//! The phones that aren't let in, or not for long (docs/spec-relay.md §4.5,
+//! step 7, and §4.6): who was paired, hasn't come back by its own door yet
+//! and still has time to, and who is to be removed, for that or because you
+//! said so.
 //!
 //! It only keeps count of them. Taking one out of `phone.toml`, closing its
 //! door and telling anybody is `state`'s.
@@ -14,9 +15,9 @@ pub(super) struct Away {
     /// Paired by a forged that stopped before they came back, each with its
     /// wait once its door is open.
     unseen: BTreeMap<u32, Option<Wait>>,
-    /// Didn't come back, and nobody lets them in any more. Each stays here
-    /// until it's out of the file, with whether the log says why it isn't.
-    leaving: BTreeMap<u32, bool>,
+    /// Nobody lets them in any more. Each stays here until it's out of the
+    /// file, with why it isn't once that was tried.
+    leaving: BTreeMap<u32, Option<String>>,
     /// The one of them whose pairing is told so once it's removed.
     not_back: Option<u32>,
 }
@@ -62,27 +63,38 @@ impl Away {
 
     /// The time is `now`: those that had their 30 seconds are to go.
     pub(super) fn tick(&mut self, now: Timestamp) {
-        let leaving = &mut self.leaving;
-        self.unseen.retain(|number, wait| {
-            let is_late = wait.is_some_and(|wait| wait.is_over(now));
-            if is_late {
-                leaving.insert(*number, false);
-            }
-            !is_late
-        });
+        let is_late = |wait: &Option<Wait>| wait.is_some_and(|wait| wait.is_over(now));
+        let late = self.unseen.iter().filter(|(_, wait)| is_late(wait));
+        let late: Vec<u32> = late.map(|(number, _)| *number).collect();
+        for number in late {
+            self.gives_up(number);
+        }
     }
 
     /// Those from before a restart are to go now, however long they had.
     pub(super) fn give_up_unseen(&mut self) {
-        let unseen = std::mem::take(&mut self.unseen);
-        self.leaving.extend(unseen.into_keys().map(|n| (n, false)));
+        let unseen: Vec<u32> = self.unseen.keys().copied().collect();
+        for number in unseen {
+            self.gives_up(number);
+        }
     }
 
     /// Phone `number` didn't come back to the pairing that's open, which is
     /// told so once the phone is removed.
     pub(super) fn didnt_come_back(&mut self, number: u32) {
-        self.leaving.insert(number, false);
+        self.gives_up(number);
         self.not_back = Some(number);
+    }
+
+    fn gives_up(&mut self, number: u32) {
+        tracing::info!(number, "a phone didn't come back");
+        self.shut_out(number);
+    }
+
+    /// Phone `number` is to go: from here on nobody lets it in.
+    pub(super) fn shut_out(&mut self, number: u32) {
+        self.unseen.remove(&number);
+        self.leaving.entry(number).or_default();
     }
 
     /// Whether phone `number` is to be removed, so that nobody lets it in.
@@ -98,10 +110,16 @@ impl Away {
         self.leaving.keys().copied().collect()
     }
 
-    /// Phone `number` can't be removed yet. Whether the log is still to say
-    /// so.
-    pub(super) fn cant_be_removed(&mut self, number: u32) -> bool {
-        self.leaving.insert(number, true) != Some(true)
+    /// Phone `number` can't be removed yet, and `why`. Whether the log is
+    /// still to say so.
+    pub(super) fn cant_be_removed(&mut self, number: u32, why: String) -> bool {
+        self.leaving.insert(number, Some(why)).flatten().is_none()
+    }
+
+    /// Why phone `number` is still in the file, if it's to be removed and
+    /// couldn't be.
+    pub(super) fn why_still_there(&self, number: u32) -> Option<&str> {
+        self.leaving.get(&number)?.as_deref()
     }
 
     /// Phone `number` is out of the file. Whether its pairing is to be told.

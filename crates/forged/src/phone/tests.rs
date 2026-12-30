@@ -38,6 +38,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 mod away;
+mod removed;
 mod side_by_side;
 
 const PASS: Pass = Pass(Hex([0xa1; 32]));

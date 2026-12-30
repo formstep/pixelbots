@@ -9,21 +9,26 @@
 
 pub(super) mod errands;
 mod removal;
+mod status;
 
 use super::away::Away;
+use super::here::Here;
 use super::leftover::Leftover;
 use super::paired::Paired;
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
+use super::standing::Standing;
 use super::starting::{Begun, Start, Starts, Way, WontStart};
 use crate::platform::secrets::Store;
 use errands::Word;
 use forge_core::Clock;
 use forge_phone::keys::{KeyError, PublicKey, Signs as _};
+use forge_phone::link::LinkError;
 use forge_phone::pairing::{PairingCode, PairingSecret};
 use forge_phone::relay::{Id, RelayAddress, place_id};
 use forge_proto::phone::{HelloResult, MIN_PHONE_VERSION, PHONE_VERSION};
 use forge_proto::{PhonePairAsks, Response};
 use jiff::{SignedDuration, Timestamp};
+pub(super) use removal::NotRemoved;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, watch};
@@ -42,6 +47,7 @@ pub(super) struct Shared {
     /// There's an errand.
     errands: Notify,
     channels: AtomicU32,
+    pub(super) here: Here,
 }
 
 impl Shared {
@@ -53,6 +59,7 @@ impl Shared {
             changed: Notify::new(),
             errands: Notify::new(),
             channels: AtomicU32::new(0),
+            here: Here::default(),
         }
     }
 
@@ -211,6 +218,7 @@ pub(super) struct State {
     /// The phones that are paired since the last [`Self::look`].
     new: Vec<u32>,
     away: Away,
+    standing: Standing,
 }
 
 impl State {
@@ -228,6 +236,7 @@ impl State {
             words: Vec::new(),
             answers: Vec::new(),
             new: Vec::new(),
+            standing: Standing::default(),
         }
     }
 
@@ -501,6 +510,27 @@ impl State {
         phones.any(|phone| phone.number == number) && !self.away.is_leaving(number)
     }
 
+    /// The relay answers, and nobody is in yet.
+    pub(super) fn connected(&mut self, now: Timestamp) {
+        self.standing.connected(now);
+    }
+
+    /// The relay ended the connection, or there's none to be had.
+    pub(super) fn lost(&mut self, why: &LinkError, now: Timestamp) {
+        self.standing.lost(why, now);
+    }
+
+    /// The paired phones' way can't be used, so nobody is connected to.
+    pub(super) fn has_no_way(&mut self, why: &WontStart, now: Timestamp) {
+        self.standing.away(why.to_string(), now);
+    }
+
+    /// The relay heard that these are the doors.
+    pub(super) fn told(&mut self, doors: Vec<Id>, now: Timestamp) {
+        self.standing.told(doors);
+        self.doors_are_open(now);
+    }
+
     /// The relay has the doors open now: the phones that have to come back
     /// can.
     pub(super) fn doors_are_open(&mut self, now: Timestamp) {
@@ -587,6 +617,7 @@ impl State {
     /// The connection to the relay is gone.
     pub(super) fn cut(&mut self) {
         self.answers.clear();
+        self.standing.cut();
         let step = self.pairing.cut();
         self.after(step);
     }

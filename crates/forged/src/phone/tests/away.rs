@@ -41,7 +41,7 @@ async fn a_phone_that_cant_be_removed_is_shut_out_and_tried_again() {
     let refused = why(mac.start().await.map(|started| started.id));
     assert_eq!(
         refused,
-        "the phone that didn't come back can't be removed yet; try again"
+        "a phone that's to go can't be removed yet; try again"
     );
     // Tried again by itself, a second later: nothing else happens now.
     sleep(Duration::from_millis(100)).await;

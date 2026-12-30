@@ -1,12 +1,12 @@
-//! `phone.pair.*` (docs/spec-relay.md §5.9): pairing a phone, from this Mac
-//! alone. `server` refuses them on a bot's session, and no list of a phone's
-//! calls has them.
+//! `phone.*` (docs/spec-relay.md §5.9): pairing a phone, listing those that
+//! are and removing one, from this Mac alone. `server` refuses them on a
+//! bot's session, and no list of a phone's calls has them.
 
 use super::{Failure, admitting};
 use crate::daemon::Daemon;
 use forge_proto::{
     PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
-    PhonePairStartParams, PhonePairStarted,
+    PhonePairStartParams, PhonePairStarted, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
 };
 
 pub async fn start(daemon: &Daemon, p: PhonePairStartParams) -> Result<PhonePairStarted, Failure> {
@@ -28,4 +28,13 @@ pub async fn confirm(
 
 pub async fn cancel(daemon: &Daemon, p: PhonePairParams) -> Result<(), Failure> {
     Ok(daemon.phones.cancel(&p.pairing).await?)
+}
+
+pub async fn status(daemon: &Daemon) -> Result<PhoneStatus, Failure> {
+    Ok(daemon.phones.status().await?)
+}
+
+/// Also while forged drains: who's to be shut out doesn't wait for that.
+pub async fn remove(daemon: &Daemon, p: PhoneRemoveParams) -> Result<PhoneRemoved, Failure> {
+    Ok(daemon.phones.remove(p.number).await?)
 }

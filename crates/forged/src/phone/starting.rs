@@ -194,7 +194,7 @@ pub(super) enum WontStart {
     Pass(#[from] pass::Unusable),
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error("the phone that didn't come back can't be removed yet; try again")]
+    #[error("a phone that's to go can't be removed yet; try again")]
     StillThere,
     #[error(transparent)]
     NoRandomness(#[from] NoRandomness),

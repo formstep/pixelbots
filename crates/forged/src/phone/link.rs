@@ -86,6 +86,8 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
                         Ok(way) => way.map(|way| (None, way)),
                         Err(why) => {
                             tracing::warn!("phones can't be served: {why}");
+                            let no_way = move |state: &mut State, now| state.has_no_way(&why, now);
+                            shared.with(no_way).await;
                             again.failed(None);
                             None
                         }
@@ -104,11 +106,13 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
                     shared.with(move |state, _| state.failed(start, why)).await;
                 } else {
                     again.failed(Some(&why));
+                    shared.with(move |state, now| state.lost(&why, now)).await;
                 }
                 continue;
             }
         };
         tracing::info!(relay = %way.relay, "connected to the relay");
+        shared.with(State::connected).await;
         let since = Instant::now();
         let link = (link, outbox);
         let (its, whose) = (Arc::clone(&shared), Arc::clone(&daemon));
@@ -129,6 +133,7 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
             Ended::Lost(why) => {
                 tracing::info!(%relay, "the relay is gone: {why}");
                 again.lost(&why, since.elapsed());
+                shared.with(move |state, now| state.lost(&why, now)).await;
             }
             Ended::Starts(start, way) => starting = Some((start, *way)),
         }
@@ -322,9 +327,9 @@ impl Connection {
                     if let Err(why) = sent {
                         return Ended::Lost(why);
                     }
-                    let sent = self.sending.take();
-                    if matches!(sent, Some(Out::Say(FromMac::Doors { .. }))) {
-                        self.shared.with(State::doors_are_open).await;
+                    if let Some(Out::Say(FromMac::Doors { doors })) = self.sending.take() {
+                        let told = move |state: &mut State, now| state.told(doors, now);
+                        self.shared.with(told).await;
                     }
                     continue;
                 }

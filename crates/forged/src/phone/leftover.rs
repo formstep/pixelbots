@@ -45,6 +45,11 @@ impl Leftover {
         matches!(self, Self::Maybe { .. })
     }
 
+    /// Whether there may be some, to be deleted now or later.
+    pub(super) fn is_any(&self) -> bool {
+        !matches!(self, Self::Nothing)
+    }
+
     /// What came of deleting them.
     pub(super) fn tried(&mut self, deleted: Result<(), StoreError>, now: Timestamp) {
         let Err(why) = deleted else {

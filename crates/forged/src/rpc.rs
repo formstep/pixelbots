@@ -216,6 +216,8 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::PHONE_PAIR_WAIT => ok(phone::wait(daemon, params(p)?).await?),
         method::PHONE_PAIR_CONFIRM => ok(phone::confirm(daemon, params(p)?).await?),
         method::PHONE_PAIR_CANCEL => ok(phone::cancel(daemon, params(p)?).await?),
+        method::PHONE_STATUS => ok(phone::status(daemon).await?),
+        method::PHONE_REMOVE => ok(phone::remove(daemon, params(p)?).await?),
 
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),

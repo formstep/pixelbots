@@ -6,6 +6,7 @@
 
 use super::Out;
 use crate::phone::follows::Follows;
+use crate::phone::here::Stay;
 use crate::phone::owed::Owed;
 use crate::phone::reads::{Answer, Reads};
 use crate::phone::serving::{Said, Served};
@@ -65,15 +66,6 @@ pub(super) struct Task {
     pub(super) sending: Option<Sending>,
 }
 
-/// Says in the log that a phone left, however its task ends.
-struct Here(u32);
-
-impl Drop for Here {
-    fn drop(&mut self) {
-        tracing::info!(number = self.0, "a phone left");
-    }
-}
-
 impl Task {
     pub(super) async fn run(mut self) {
         let mut here = None;
@@ -102,7 +94,7 @@ impl Task {
         }
     }
 
-    async fn go_on(&mut self, here: &mut Option<Here>) -> Result<Infallible, Ended> {
+    async fn go_on(&mut self, here: &mut Option<Stay>) -> Result<Infallible, Ended> {
         loop {
             // An answer that's gone makes room for a line, and a line makes
             // answers.
@@ -190,7 +182,7 @@ impl Task {
         Ok(())
     }
 
-    async fn piece(&mut self, bytes: &[u8], here: &mut Option<Here>) -> Result<(), Ended> {
+    async fn piece(&mut self, bytes: &[u8], here: &mut Option<Stay>) -> Result<(), Ended> {
         let is_new = self.served.received(bytes, Instant::now());
         if is_new && let Some(number) = self.served.number() {
             let came_in = self
@@ -199,8 +191,7 @@ impl Task {
             if !came_in.await {
                 return Err(Ended::NotLetIn);
             }
-            tracing::info!(number, "a phone connected");
-            *here = Some(Here(number));
+            *here = Some(self.shared.here.comes(number));
         }
         Ok(())
     }

@@ -14,6 +14,7 @@ use crate::platform::secrets::{Store, StoreError};
 use forge_phone::relay::RelayAddress;
 use jiff::Timestamp;
 use std::sync::Arc;
+use tokio::sync::oneshot;
 
 /// One thing to do at the secret store. The phones are those paired when it
 /// was given out.
@@ -99,6 +100,8 @@ pub(super) enum Word {
     Refused(Start, WontStart),
     /// The open one is over, for this reason.
     Over(String),
+    /// The phone you removed is, with all that goes with it.
+    Removed(oneshot::Sender<()>),
 }
 
 impl State {
@@ -157,10 +160,16 @@ impl State {
     /// Without a paired phone, and with no pairing open or on its way, the
     /// Mac has no keys. True until they're deleted, or couldn't be.
     fn has_keys_to_forget(&self) -> bool {
-        self.leftover.is_due()
-            && self.paired.phones().is_empty()
-            && !self.starts.is_under_way()
-            && self.doors().is_empty()
+        self.leftover.is_due() && self.needs_no_keys()
+    }
+
+    /// Whether there may be keys that nobody needs any more.
+    pub(super) fn has_keys_left(&self) -> bool {
+        self.leftover.is_any() && self.needs_no_keys()
+    }
+
+    fn needs_no_keys(&self) -> bool {
+        self.paired.phones().is_empty() && !self.starts.is_under_way() && self.doors().is_empty()
     }
 
     /// Say `word`, but not before the keys are gone.
@@ -177,6 +186,8 @@ impl State {
             match word {
                 Word::Refused(start, why) => start.refuse(why),
                 Word::Over(why) => self.tell(super::Progress::Over(why)),
+                // Who asked may have gone.
+                Word::Removed(done) => drop(done.send(())),
             }
         }
     }

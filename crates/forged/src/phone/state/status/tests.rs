@@ -1,0 +1,129 @@
+//! What `phone.status` says, with a link that a test speaks for.
+
+use crate::phone::here::Here;
+use crate::phone::state::State;
+use crate::phone::state::tests::{at, may_write, state};
+use crate::phone::tests::with_phones;
+use forge_phone::link::LinkError;
+use forge_phone::relay::Why;
+use forge_proto::{PhoneConnection, PhoneUnfinished};
+use std::path::Path;
+use tokio::sync::oneshot;
+
+fn remove(state: &mut State, number: u32) {
+    // It may still be in the file.
+    let _ = state.remove(number, oneshot::channel().0, at(0));
+}
+
+fn paired(home: &Path, count: u8) -> State {
+    with_phones(home, "relay.example", count);
+    state(home)
+}
+
+#[test]
+fn each_phone_is_listed_with_when_it_came_and_whether_its_here() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 2);
+    let here = Here::default();
+    let _stay = here.comes(2);
+    let status = state.status(&here, at(0));
+    assert_eq!(status.relay.as_deref(), Some("relay.example"));
+    assert!(status.signed_answers);
+    let phones: Vec<_> = status
+        .phones
+        .iter()
+        .map(|p| (p.number, p.is_here))
+        .collect();
+    assert_eq!(phones, [(1, false), (2, true)]);
+    let first = &status.phones[0];
+    let paired = "2026-12-24T10:20:00Z".parse::<jiff::Timestamp>().unwrap();
+    assert_eq!(first.name, "iPhone 15");
+    assert_eq!(first.paired_ms, paired.as_millisecond());
+    assert_eq!(first.seen_ms, Some(first.paired_ms));
+    assert_eq!(status.unfinished, []);
+}
+
+/// None of them helps anybody in, but they're nobody's to read either.
+#[test]
+fn no_key_and_no_door_is_in_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 1);
+    let said = serde_json::to_string(&state.status(&Here::default(), at(0))).unwrap();
+    let phone = &state.paired.phones()[0];
+    assert!(!said.contains(&phone.door.to_string()), "{said}");
+    assert!(!said.contains(&String::from(phone.key)), "{said}");
+}
+
+#[test]
+fn how_the_connection_is_counts_only_while_a_phone_is_paired() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = state(home.path());
+    let never = state.status(&Here::default(), at(0));
+    assert_eq!(
+        (never.relay, never.connection),
+        (None, PhoneConnection::Off)
+    );
+
+    let mut state = paired(home.path(), 1);
+    let stands = |state: &mut State| state.status(&Here::default(), at(9)).connection;
+    assert_eq!(stands(&mut state), PhoneConnection::Connecting);
+    state.connected(at(1));
+    let since_ms = at(1).as_millisecond();
+    assert_eq!(stands(&mut state), PhoneConnection::Connected { since_ms });
+    state.cut();
+    state.lost(&LinkError::Lost, at(2));
+    let away = PhoneConnection::Away {
+        since_ms: at(2).as_millisecond(),
+        why: "the connection to the relay was lost".into(),
+    };
+    assert_eq!(stands(&mut state), away);
+    remove(&mut state, 1);
+    assert_eq!(stands(&mut state), PhoneConnection::Off);
+}
+
+#[test]
+fn another_mac_at_this_place_is_said_until_the_last_phone_goes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 2);
+    let another = |state: &mut State| state.status(&Here::default(), at(9)).another_mac_ms;
+    assert_eq!(another(&mut state), None);
+    state.lost(&LinkError::Closed(Why::Replaced), at(1));
+    state.connected(at(2));
+    let seen = Some(at(1).as_millisecond());
+    assert_eq!(another(&mut state), seen);
+    remove(&mut state, 1);
+    assert_eq!(another(&mut state), seen);
+    remove(&mut state, 2);
+    assert_eq!(another(&mut state), None, "the next has another place");
+}
+
+/// With the relay away, and then with a file that can't be written.
+#[test]
+fn what_a_removal_has_left_to_do_is_said_until_its_done() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 3);
+    let doors: Vec<_> = state.paired.phones().iter().map(|p| p.door).collect();
+    state.connected(at(0));
+    state.told(doors.clone(), at(0));
+    state.cut();
+    state.lost(&LinkError::Lost, at(0));
+    remove(&mut state, 1);
+    let untold = [PhoneUnfinished::Relay { number: 1 }];
+    assert_eq!(state.status(&Here::default(), at(0)).unfinished, untold);
+    state.connected(at(1));
+    state.told(doors[1..].to_vec(), at(1));
+    state.lost(&LinkError::Lost, at(1));
+    assert_eq!(state.status(&Here::default(), at(1)).unfinished, []);
+
+    may_write(home.path(), false);
+    remove(&mut state, 2);
+    let status = state.status(&Here::default(), at(1));
+    may_write(home.path(), true);
+    let left: Vec<u32> = status.phones.iter().map(|p| p.number).collect();
+    assert_eq!(left, [3], "it isn't said to be let in");
+    let is_said = matches!(
+        status.unfinished[..],
+        [PhoneUnfinished::File { number: 2, .. }]
+    );
+    assert!(is_said, "{:?}", status.unfinished);
+}
