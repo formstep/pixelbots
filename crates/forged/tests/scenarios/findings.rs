@@ -667,6 +667,7 @@ async fn it_does_nothing_but_read_leave_notes_and_propose_whatever_the_leads_rul
         "propose_glossary_term",
         "propose_adr",
         "read_skill",
+        "find_memories",
         "leave_note",
         "list_kept_files",
         "read_kept_file",

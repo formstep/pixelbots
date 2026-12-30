@@ -11,7 +11,8 @@
 //! It is built, journaled and marked in the transaction that makes or
 //! starts the run, so a resumed run reads what it started from and a note
 //! is given to one run only. Anything in it that was written after reading
-//! untrusted content taints the run (§16.1).
+//! untrusted content taints the run (§16.1); a marked memory and a marked
+//! file are only told of by number, which doesn't.
 
 use super::{journal, trust};
 use crate::context::{self, Recalled, Work};
@@ -77,7 +78,7 @@ impl Opening {
         // The first is its instructions.
         let asked = given.split_off(1);
         let id = bot.config.bot.id.as_str();
-        let found = memories::for_run(conn, id, work.project(), request)?;
+        let found = memories::matching::for_run(conn, id, work.project(), request)?;
         let recalled = context::recalled(&found, secrets);
         let mut opening = Self {
             given,
@@ -88,10 +89,6 @@ impl Opening {
         };
         if let Some(r) = recalled {
             opening.give(ChatMessage::user(r.text.clone()));
-            if r.tainted {
-                let source = "a memory saved after reading untrusted content";
-                opening.sources.push(source.into());
-            }
             opening.recalled = Some(r);
         }
         // A run that only answers can't act on them: they wait for one that can.

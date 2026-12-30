@@ -1,6 +1,6 @@
 //! The places of the sidebar and the views of each (ADR 58,
-//! docs/design/sidebar-screens.md): what waits on you, the projects, the
-//! bots, and what all of them share. Here is which places there are and in
+//! docs/design/sidebar-screens.md): what waits on you, the factory with what
+//! all share, the projects and the bots. Here is which places there are and in
 //! which order, which views the header names for one, and which place and
 //! view the screen you're on is. Going from one to another is `keys::nav`'s,
 //! and `view::sidebar` and `view::chrome` draw them.
@@ -15,12 +15,10 @@ use std::cmp::Reverse;
 pub enum Place {
     /// Everything that waits on you.
     Waiting,
-    Project(String),
-    Bot(String),
-    Knowledge,
     /// The factory itself; its chat is the lead's.
     Factory,
-    Settings,
+    Project(String),
+    Bot(String),
 }
 
 /// A row of the sidebar that `↑` and `↓` go to.
@@ -48,6 +46,12 @@ pub enum View {
     Activity,
     /// What the factory's work used.
     Used,
+    /// The documents all projects share.
+    Knowledge,
+    /// What you set on this Mac.
+    Settings,
+    /// The form that makes a factory, while there's none.
+    New,
 }
 
 impl View {
@@ -61,29 +65,38 @@ impl View {
             Self::Memory => "memory",
             Self::Activity => "activity",
             Self::Used => "used",
+            Self::Knowledge => "knowledge",
+            Self::Settings => "settings",
+            Self::New => "new",
         }
     }
 }
 
 impl App {
     /// Every row of the sidebar the arrows go to, from its top. Without a
-    /// factory there's only the place that asks for it, and the settings.
+    /// factory there's only the place that asks for it.
     pub fn stops(&self) -> Vec<Stop> {
         if self.connection == Connection::NoFactory {
-            return [Place::Factory, Place::Settings].map(Stop::Place).into();
+            return vec![Stop::Place(Place::Factory)];
         }
         let projects = self.projects_in_order().into_iter();
         let projects = projects.map(|project| Place::Project(project.name.clone()));
         let new_project = self.may_ask_for_project().then_some(Stop::NewProject);
         let bots = self.team().into_iter();
         let bots = bots.map(|bot| Place::Bot(bot.to_string()));
-        let last = [Place::Knowledge, Place::Factory, Place::Settings];
-        std::iter::once(Place::Waiting)
+        [Place::Waiting, Place::Factory]
+            .into_iter()
             .chain(projects)
             .map(Stop::Place)
             .chain(new_project)
-            .chain(bots.chain(last).map(Stop::Place))
+            .chain(bots.map(Stop::Place))
             .collect()
+    }
+
+    /// Whether the sidebar has a row to go to besides the one you're on.
+    pub fn has_other_stops(&self) -> bool {
+        let lit = self.stop_lit();
+        self.stops().iter().any(|stop| *stop != lit)
     }
 
     /// Every place there is, from the top of the sidebar.
@@ -139,10 +152,18 @@ impl App {
                 first.chain(files).chain([View::About]).collect()
             }
             Place::Bot(_) => vec![View::Work, View::Memory],
-            // What there is to see comes with the factory.
-            Place::Factory if self.connection == Connection::NoFactory => Vec::new(),
-            Place::Factory => vec![View::Chat, View::Activity, View::Used],
-            Place::Waiting | Place::Knowledge | Place::Settings => Vec::new(),
+            // What else there is to see comes with the factory.
+            Place::Factory if self.connection == Connection::NoFactory => {
+                vec![View::New, View::Settings]
+            }
+            Place::Factory => vec![
+                View::Chat,
+                View::Activity,
+                View::Used,
+                View::Knowledge,
+                View::Settings,
+            ],
+            Place::Waiting => Vec::new(),
         }
     }
 
@@ -150,9 +171,7 @@ impl App {
     pub fn place_lit(&self) -> Place {
         match self.screen {
             Screen::Waiting => Place::Waiting,
-            Screen::Knowledge => Place::Knowledge,
-            Screen::Settings => Place::Settings,
-            Screen::Factory => Place::Factory,
+            Screen::Factory | Screen::Knowledge | Screen::Settings => Place::Factory,
             Screen::Work | Screen::Memory => Place::Bot(self.work.bot.clone()),
             Screen::Chat if self.current == LEAD_CHAT => Place::Factory,
             Screen::Chat
@@ -174,8 +193,11 @@ impl App {
             Screen::Memory => View::Memory,
             Screen::Factory if self.factory.part == Part::Used => View::Used,
             Screen::Factory => View::Activity,
+            Screen::Knowledge => View::Knowledge,
+            Screen::Settings => View::Settings,
+            Screen::Chat if self.connection == Connection::NoFactory => View::New,
             Screen::Chat => View::Chat,
-            Screen::Waiting | Screen::Knowledge | Screen::Settings => return None,
+            Screen::Waiting => return None,
         };
         Some(view)
     }

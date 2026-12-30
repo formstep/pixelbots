@@ -115,7 +115,11 @@ fn it_is_flush_on_the_footers_rule_under_every_screen_and_leaves_the_rest_to_it(
                 let viewless = app.views_of(&app.place_lit()).is_empty();
                 let header = if size.0 >= 110 && viewless { 0 } else { 2 };
                 let top = u16::from(size.1 >= crate::tui::view::TALL);
-                let height = size.1 - 2 - top - header - takes;
+                // Or a row that names the place, where the header can't.
+                let named = size.0 < 110
+                    && app.screen != Screen::Work
+                    && crate::tui::view::header::left_out(&app, size.0).is_some();
+                let height = size.1 - 2 - top - header - u16::from(named) - takes;
                 assert_eq!(left.height, height, "{name}, {size:?}");
                 assert!(takes == 2 || left.height + top >= crate::tui::view::ROOMY);
             }

@@ -4,8 +4,10 @@
 //! note, an answer), is tainted in the transaction that gives it to the run,
 //! with what it read said in a few words.
 //!
-//! What a run reads at its start is decided here; memories and notes in
-//! [`super::opening`], answers in [`crate::tools::questions::put`]. A bot's
+//! What a run reads at its start is decided here; notes in
+//! [`super::opening`], a memory where it's read by its number
+//! ([`crate::tools::memory::find`]), answers in
+//! [`crate::tools::questions::put`]. A bot's
 //! own files and command output aren't labelled external: they come from
 //! your project, as a bot works on it.
 

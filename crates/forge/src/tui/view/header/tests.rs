@@ -71,6 +71,41 @@ fn a_header_too_narrow_leaves_out_a_cell_then_the_key_then_the_word_then_the_nam
     assert!(!header(&app, 80)[0].contains('◆'), "nothing waits");
 }
 
+/// The widths designer gives for the factory's five views, each the first
+/// that has room for more than the one before.
+#[test]
+fn the_factorys_five_views_say_more_from_each_of_these_widths() {
+    let mut app = on_shop();
+    app.go_to_view(&Place::Factory, Some(View::Knowledge), Focus::Within);
+    let nameless = "   chat   activity   used › knowledge   settings";
+    let named = "   factory   chat   activity   used › knowledge   settings";
+    let apart = "   factory    chat    activity    used  › knowledge    settings";
+    let from = [
+        (56, nameless, "◆ 3"),
+        (59, nameless, "◆ 3 ^o"),
+        (64, nameless, "◆ 3 waiting"),
+        (66, named, "◆ 3"),
+        (69, named, "◆ 3 ^o"),
+        (74, named, "◆ 3 waiting"),
+        (77, named, "◆ 3 waiting ^o"),
+        (82, apart, "◆ 3 waiting ^o"),
+    ];
+    for (at, (first, views, count)) in from.iter().enumerate() {
+        let next = from.get(at + 1).map_or(110, |(width, ..)| *width);
+        for width in *first..next {
+            let [row, _] = header(&app, width);
+            let (left, right) = row.split_at(row.find('◆').expect("a count"));
+            assert_eq!((left.trim_end(), right), (*views, *count), "{width}");
+            let says = left_out(&app, width).is_some();
+            assert_eq!(says, *views == nameless, "{width}: the page's first row");
+        }
+    }
+    app.update(Msg::Asks(Vec::new()));
+    assert_eq!(left_out(&app, 60).as_deref(), Some("factory"), "by a cell");
+    assert_eq!(left_out(&app, 61), None);
+    assert_eq!(header(&app, 80)[0], apart);
+}
+
 #[test]
 fn waiting_is_its_name_and_its_count_in_one() {
     let mut app = on_shop();

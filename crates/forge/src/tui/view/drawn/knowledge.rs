@@ -255,8 +255,9 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         60,
-        "   knowledge                               ◆ 3 waiting ^o
+        "   chat   activity   used › knowledge   settings   ◆ 3 ^o
 ────────────────────────────────────────────────────────────
+   factory
    Documents
  › Glossary                     domain-expert · yesterday
    Product                                  Onur · dec 21
@@ -272,7 +273,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         80,
-        "   knowledge                                                   ◆ 3 waiting ^o
+        "   factory   chat   activity   used › knowledge   settings     ◆ 3 waiting ^o
 ────────────────────────────────────────────────────────────────────────────────
    Documents
  › Glossary                                         domain-expert · yesterday
@@ -315,6 +316,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "The list",
         164,
-        "    ◆  waiting             3 │   Documents                                                    │   Glossary",
+        "    ◆  waiting             3 │   chat    activity    used  › knowledge    settings",
+    ),
+    (
+        "The list",
+        164,
+        "                             │   Documents                                                    │   Glossary",
     ),
 ];

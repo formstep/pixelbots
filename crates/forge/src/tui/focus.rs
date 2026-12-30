@@ -115,9 +115,9 @@ impl App {
     }
 
     /// A chat has no list, so out of its prompt you're out of the page. The
-    /// places have the whole screen only where there's no sidebar, and there
-    /// a page without views has no step between it and them, nor has a row
-    /// that's no place.
+    /// places have the whole screen only where there's no sidebar and another
+    /// to go to, and there a page without views has no step between it and
+    /// them, nor has a row that's no place.
     fn nearest(&self, wanted: Focus) -> Focus {
         let wanted = match wanted {
             Focus::Within if self.screen == Screen::Chat => Focus::Navigating,
@@ -126,7 +126,7 @@ impl App {
         let beside = self.panes.has_sidebar();
         let without_views = || self.on_new_project() || self.views_of(&self.place_lit()).is_empty();
         match wanted {
-            Focus::Places if beside => Focus::Navigating,
+            Focus::Places if beside || !self.has_other_stops() => Focus::Navigating,
             Focus::Navigating if !beside && without_views() => Focus::Places,
             wanted => wanted,
         }

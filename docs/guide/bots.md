@@ -98,14 +98,16 @@ you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the
 You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is
 every bot; in a project's chat are its bots and the lead.
 
-At the left stand the places: what waits for you, your projects, the bots, knowledge, the factory and
-the settings. `↑/↓` go through them and each shows its page at once; `←/→` go through its views, `⏎`
-goes into the page and `esc` comes back out. In a terminal under 110 columns `esc` brings the places
-up. Projects nobody has touched for three days stand last.
+At the left stand the places: what waits for you, the factory, your projects and the bots. `↑/↓` go
+through them and each shows its page at once; `←/→` go through its views, `⏎` goes into the page and
+`esc` comes back out. In a terminal under 110 columns `esc` brings the places up. Projects nobody has
+touched for three days stand last.
 
 A project has its `board` of cards, its `chat`, its `files` once it has some, and what it's `about`.
 On an open card `tab` writes on it; on the board it writes to the project. A bot has its `work` in
 every project and its `memory`. What you write on its page goes to the factory's chat, to that bot.
+The factory has its `chat`, its `activity`, what was `used`, the `knowledge` all projects share and
+the `settings`.
 What you began to write stays with its card, its bot or its chat.
 
 Mention the bots you want, by id (`@qa`) or by the `name` in their `bot.toml`, and they answer. Forge
@@ -157,8 +159,16 @@ there start with those memories, the ones that share words with what it's asked 
 that holds everywhere, tell the bot yourself: `@docs-writer remember for every project: say which
 commands you ran`. A card, a routine or a run that read something from outside can't save one for
 every project. What you write with `forge memory add` is for every project too. A memory from before
-Forge kept this says `project not known`, and a run gets it only if it fits what's asked. See and prune
-them with `/memory docs-writer`, or:
+Forge kept this says `project not known`, and a run gets it only if it fits what's asked.
+
+Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:
+`@docs-writer forget that the build needs Node 18`, or `@docs-writer why do you believe that?`. It finds
+the memory you mean, in any project, and drops it, replaces it or says what it learned it from. By itself,
+on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
+another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
+replaced or dropped can still be read by its bot for 30 days, and then its text is deleted. So is what you
+delete. At 500 the least used one makes room. One marked `!` was saved after its bot read something from
+outside: later runs are told its number and not its words. See all of a bot's with `/memory docs-writer`, or:
 
 ```sh
 forge memory list docs-writer --least-used
@@ -206,11 +216,11 @@ With `max_concurrent_runs` at work, the next waits for one to end. The lead's an
 it has a place of its own beside them, one message at a time.
 
 `max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set `bots at once` in
-`settings`: `⏎`, a number from 1 to 6, `⏎`. It holds at once and in place of the one in `forge.toml`,
-and a lower number stops nobody at work. Only you can set it, there: no bot, no phone and no `forge`
-command does. To go back to the number in `forge.toml`, stop forged (`forge daemon stop`), take
-`bots_at_once` out of the factory's `local.toml` ([where it is](trouble.md#where-forge-keeps-things))
-and start it again (`forge daemon start`).
+the factory's `settings`: `⏎`, a number from 1 to 6, `⏎`. It holds at once and in place of the one
+in `forge.toml`, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone
+and no `forge` command does. To go back to the number in `forge.toml`, stop forged
+(`forge daemon stop`), take `bots_at_once` out of the factory's `local.toml`
+([where it is](trouble.md#where-forge-keeps-things)) and start it again (`forge daemon start`).
 
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,

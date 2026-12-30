@@ -102,6 +102,8 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] `bots at once` in Settings: how many bots work at once on this Mac, 1 to 6, kept in `local.toml` and
   only yours to set (card #268; spec §14.1; protocol 37; `scenarios/at_once.rs`, the TUI's
   `how_many_bots_work_at_once`)
+- [x] `knowledge` and `settings` are views of `factory`, which stands under `waiting` (ADR 68; card #269; spec
+  §17.2; the TUI's `the_places_as_drawn` and `the_header_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
   sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.
@@ -110,7 +112,10 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
   ended (`scenarios/findings.rs`, `survives_kill/findings.rs`, `scenarios/memories.rs`)
 - [x] A memory belongs to its project (ADR 67, step 1 of [design/memory.md](design/memory.md); card #279;
   database 56; spec §5.3): a run is given its project's and the general ones, and a bot saves a general one
-  only when you told it so (`scenarios/memories_whose.rs`). Cards #280 to #283 are the rest.
+  only when you told it so (`scenarios/memories_whose.rs`).
+- [x] Bots replace, drop and look up their own memories (ADR 67, step 2; card #280; database 57; spec §5.3,
+  §16.1): a marked one is told by its number, and what's gone is read for 30 days
+  (`scenarios/memories_kept_up.rs`, `forged::tools::memory`). Cards #281 to #283 are the rest.
 - [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
   left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
@@ -1029,7 +1034,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   deleting the marked one, as the operator did for the dogfood's on 2026-12-23, when you left the
   fix to it. Give the Memory tab a key and the command line a `forge memory trust N` that say "I've
   read it", for you only and never for a bot? (Proposed: yes, for memories and cards; a note and a
-  message are read once and gone.)
+  message are read once and gone.) For memories ADR 67 decided otherwise: no key, and a run is told a
+  marked one's number alone (card #280). Cards are left.
 - **The whole codebase reviewed and cleaned up** (your request of 2026-12-22; in `main` since
   2026-12-23, by your yes, and on GitHub since that day). What's below still waits for you. Fable agents and
   then Opus ones read it area by area, others that wrote none of it reviewed the result, and `git log
@@ -1714,9 +1720,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     (Runs screen), which says nothing in the channel. Say if you want the answer in chat.
 
 - **Memories** (spec §5.2, §5.3, §16.1; accept or say otherwise):
-  - *A run given a `!` memory is tainted* (it has read what an untrusted run wrote). The
-    spec doesn't say; the other way is to leave `!` memories out of what runs start with
-    until you edit or delete them.
+  - *A run given a `!` memory is tainted.* Answered by ADR 67: it's told the number alone, and
+    is tainted once it reads the memory (card #280).
   - *Every bot has memory.* §5.2 gives a run its memories "only if the bot's config lists
     it", but `bot.toml` has no key for it; say if you want one (e.g. `[context] memory =
     false`).

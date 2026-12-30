@@ -151,17 +151,18 @@ pub fn describe(e: &EventRecord) -> String {
     clean(&text).replace('\n', " ")
 }
 
-/// A memory saved, edited or deleted (spec §5.3, §10.4).
+/// A memory saved, edited or gone (spec §5.3, §10.4).
 fn memory_line(e: &EventRecord) -> String {
     let d = &e.data;
     let bot = d["bot"].as_str().unwrap_or("a bot");
+    let in_run = |key: &str| {
+        let run = d[key].as_i64();
+        run.map(|n| format!(" in run #{n}")).unwrap_or_default()
+    };
     match e.kind.as_str() {
         "memory.saved" if d["created_by"] == "you" => format!("you wrote a memory for {bot}"),
         "memory.saved" => {
-            let run = d["run"]
-                .as_i64()
-                .map(|n| format!(" in run #{n}"))
-                .unwrap_or_default();
+            let run = in_run("run");
             let mark = if d["tainted"] == true {
                 ", marked ! (after untrusted content)"
             } else {
@@ -170,7 +171,12 @@ fn memory_line(e: &EventRecord) -> String {
             format!("{bot} saved a memory{run}{mark}")
         }
         "memory.updated" => format!("you edited {bot}'s memory"),
-        _ => format!("you deleted {bot}'s memory"),
+        _ => match d["gone"].as_str() {
+            Some("replaced") => format!("{bot} replaced a memory{}", in_run("gone_run")),
+            Some("dropped") => format!("{bot} dropped a memory{}", in_run("gone_run")),
+            Some("made_room") => format!("{bot}'s least used memory made room for a new one"),
+            _ => format!("you deleted {bot}'s memory"),
+        },
     }
 }
 
@@ -290,6 +296,18 @@ mod tests {
             "you edited qa's memory"
         );
         assert_eq!(said("memory.deleted", yours), "you deleted qa's memory");
+        for (gone, says) in [
+            ("replaced", "qa replaced a memory in run #14"),
+            ("dropped", "qa dropped a memory in run #14"),
+            (
+                "made_room",
+                "qa's least used memory made room for a new one",
+            ),
+            ("deleted", "you deleted qa's memory"),
+        ] {
+            let went = json!({ "bot": "qa", "run": 12, "gone": gone, "gone_run": 14 });
+            assert_eq!(said("memory.deleted", went), says);
+        }
         assert_eq!(
             said("run.tainted", json!({ "bot": "qa" })),
             "qa read untrusted content"

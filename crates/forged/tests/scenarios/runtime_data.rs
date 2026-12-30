@@ -94,7 +94,7 @@ fn save_memory() -> FakeTurn {
     FakeTurn::call(
         "",
         "save_memory",
-        &json!({ "text": MEMORY, "tags": ["db"] }),
+        &json!({ "text": MEMORY, "tags": ["db"], "why": "The tests failed." }),
     )
 }
 

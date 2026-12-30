@@ -161,6 +161,7 @@ async fn a_scheduled_report_is_read_only_fences_source_words_and_routes_no_menti
         names,
         [
             "read_skill",
+            "find_memories",
             "list_kept_files",
             "read_kept_file",
             "factory_overview"

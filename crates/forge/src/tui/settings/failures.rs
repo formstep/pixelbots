@@ -164,6 +164,7 @@ pub(crate) mod tests {
                 let (width, height) = (80, 24);
                 app.update(Msg::Resized { width, height });
                 press(app, KeyCode::Esc);
+                press(app, KeyCode::Esc);
                 assert!(!app.page_on_screen());
             }),
             ("its line is gone", |app| {

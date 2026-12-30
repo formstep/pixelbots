@@ -141,6 +141,7 @@ async fn a_bot_asks_another_and_goes_on_with_its_answer_even_with_one_slot() {
             "read_file",
             "list_files",
             "search_files",
+            "find_memories",
             "list_kept_files",
             "read_kept_file",
             "ask_bot"
@@ -238,7 +239,8 @@ async fn an_answering_run_only_reads() {
             ask("qa", TERM),
             FakeTurn::call("", "write_file", &json!({ "path": "x", "content": "y" })),
             command("ls"),
-            FakeTurn::call("", "save_memory", &json!({ "text": "x" })),
+            FakeTurn::call("", "save_memory", &json!({ "text": "x", "why": "x" })),
+            FakeTurn::call("", "drop_memory", &json!({ "number": 1, "why": "x" })),
             FakeTurn::call(
                 "",
                 "leave_note",
@@ -263,8 +265,8 @@ async fn an_answering_run_only_reads() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer rename").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = tool_results(&d.fake.requests()[11].messages);
-    assert_eq!(said.len(), 10, "{said:?}");
+    let said = tool_results(&d.fake.requests()[12].messages);
+    assert_eq!(said.len(), 11, "{said:?}");
     for said in said {
         assert!(
             said.starts_with("Not run: you're answering another bot's question"),
@@ -558,6 +560,7 @@ async fn an_answering_bot_asks_a_third_and_one_slot_holds_all_three() {
             "read_file",
             "list_files",
             "search_files",
+            "find_memories",
             "list_kept_files",
             "read_kept_file",
             "ask_bot",

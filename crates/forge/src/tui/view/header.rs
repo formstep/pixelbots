@@ -91,11 +91,9 @@ pub(super) fn left_out(app: &App, width: u16) -> Option<String> {
 fn name(place: &Place) -> String {
     match place {
         Place::Waiting => "waiting".into(),
+        Place::Factory => "factory".into(),
         Place::Project(name) => one_line(name),
         Place::Bot(bot) => clean(bot),
-        Place::Knowledge => "knowledge".into(),
-        Place::Factory => "factory".into(),
-        Place::Settings => "settings".into(),
     }
 }
 

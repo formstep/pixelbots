@@ -108,6 +108,13 @@ const AS_BEFORE: &str = "
     ALTER TABLE messages DROP COLUMN limit_reset_said;
     ALTER TABLE memories DROP COLUMN project;
     ALTER TABLE memories DROP COLUMN general;
+    DROP INDEX memories_replaces;
+    ALTER TABLE memories DROP COLUMN why;
+    ALTER TABLE memories DROP COLUMN replaces;
+    ALTER TABLE memories DROP COLUMN same_as;
+    ALTER TABLE memories DROP COLUMN gone;
+    ALTER TABLE memories DROP COLUMN gone_run_id;
+    ALTER TABLE memories DROP COLUMN gone_why;
     ALTER TABLE notes DROP COLUMN finding;
     ALTER TABLE runs ADD COLUMN setup INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE setups (
