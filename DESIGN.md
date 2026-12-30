@@ -230,13 +230,18 @@ column, so nothing a bot wrote starts a row where a name does.
   copy's folder: `forge card show` does. What it asks for is the card's own text, not a message: on the
   title's edge, with no name, time or bar. A bot's has one muted line over it, `▟█▙ written by lead`, the
   name in its hue and not bold, then `· ! tainted` in the accent if a run that had read untrusted content
-  wrote its title or its text, and `│` down its side, so it never passes for yours. A muted rule as wide as the text's column, a blank row on each side, parts the text
-  from what was said; without a text, or with nothing said, there's none. What was said follows, drawn as
-  in the chat. The card's history is hidden: `v` shows it among the messages, by time, with the runs'
-  steps. It opens at the newest message, or at its top while no run has started. Where its details don't
-  load, all else is there: its text is drawn as a bot's under `·  written by someone`, and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
-  its own until they do, over the row that's blank or says what's above. What a key came to takes the
-  reason's place until the next key.
+  wrote its title or its text, and `│` down its side, so it never passes for yours. Over a text of yours or
+  Forge's the mark is about the title, so it's the first of the facts: `! tainted title` in the accent.
+  Without a text it's `! tainted` there. It never stands in both places, and never on your text. A muted
+  rule as wide as the text's column, a blank row on each side, parts the text from what was said; without a
+  text, or with nothing said, there's none. What was said follows, drawn as in the chat. The card's history
+  is hidden: `v` shows it among the messages, by time, with the runs' steps. It opens at the newest message,
+  or at its top while no run has started. Where its details don't load, all else is there: its text is drawn
+  as a bot's under `·  written by someone`, and why (`× who wrote its text didn't load: can't reach forged`)
+  stays under the facts in rows of its own until they do, over the row that's blank or says what's above.
+  What a key came to takes the reason's place until the next key. Without a text, the first fact is
+  `title by someone`, muted, until it's known who wrote it, and the reason is `× who wrote its title didn't
+  load: …`.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   face and no time. It goes when the last has finished.
