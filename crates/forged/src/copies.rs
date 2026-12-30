@@ -23,7 +23,6 @@ use crate::git::{self, copying, worktree::Checkout};
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Folder;
 use crate::{context, runs, worktrees};
-use forge_core::board::Column;
 use forge_core::chat::Place;
 use forge_core::conversation::ChatMessage;
 use forge_core::run::WorkspaceKind;
@@ -191,7 +190,7 @@ async fn card_of(host: &FactoryHost, run: &Run) -> Result<Option<i64>, StoreErro
         let Some(copy) = card_copies::of_card(c, number)? else {
             return Ok(false);
         };
-        let done = cards::get(c, number)?.is_some_and(|card| card.column == Column::Done);
+        let done = cards::get(c, number)?.is_some_and(|card| card.is_done());
         // A card that's done has its work in your checkout by now.
         Ok(copy.there || !done)
     };

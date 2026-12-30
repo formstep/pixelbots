@@ -120,7 +120,9 @@ pub enum NotInWhy {
 pub struct Trouble {
     /// What went wrong, in Forge's words alone: `Git refused to merge it`.
     pub said: String,
-    /// What you can do about it, if Forge knows.
+    /// What you can do about it, if Forge knows: a sentence in an ask. In
+    /// what's said on a card it has no end, and [`DidntComeIn::to_do`] is
+    /// the sentence to show.
     #[serde(default)]
     pub to_do: Option<String>,
     /// What a program said about it: never Forge's words.

@@ -74,9 +74,11 @@ pub enum Clash {
 pub struct Trouble {
     /// What went wrong, in Forge's words alone: `Git refused to merge it`.
     pub said: String,
-    /// What you can do about it, if Forge knows.
-    #[serde(default)]
-    pub to_do: Option<String>,
+    /// What you can do to mend it, if Forge knows, without a full stop:
+    /// `Change it with …`. Whoever says it says what comes after that; in an
+    /// ask it's there with its end.
+    #[serde(default, rename = "to_do")]
+    pub mends: Option<String>,
     /// What a program said about it: never Forge's words.
     #[serde(default)]
     pub printed: Option<String>,
@@ -85,17 +87,6 @@ pub struct Trouble {
     /// that wrote it before.
     #[serde(default)]
     pub moved: bool,
-}
-
-impl Trouble {
-    /// How [`Trouble::to_do`] ends where you're asked again.
-    pub const OR_AGAIN: &str = ", or try again with `y`.";
-
-    /// What mends it, to say something else after than that you can try
-    /// again: `Change it with …`.
-    pub fn mends(&self) -> Option<&str> {
-        self.to_do.as_deref()?.strip_suffix(Self::OR_AGAIN)
-    }
 }
 
 impl Cause {

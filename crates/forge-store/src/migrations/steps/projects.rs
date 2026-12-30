@@ -338,5 +338,9 @@ pub(super) const STEPS: [&str; 16] = [
     UPDATE approvals SET status = 'expired', resolved_by = 'forge',
             resolved_at = unixepoch() * 1000
         WHERE kind = 'done' AND status = 'pending';
+    -- What mends a check is kept without the end that an ask gives it.
+    UPDATE card_arrivals SET missed = json_set(missed, '$.cause.other.to_do',
+            replace(missed ->> '$.cause.other.to_do', ', or try again with `y`.', ''))
+        WHERE missed ->> '$.cause.other.to_do' IS NOT NULL;
     ",
 ];

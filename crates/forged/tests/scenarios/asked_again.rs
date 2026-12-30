@@ -15,8 +15,8 @@ use crate::routines::{MANY_LOOKS, noticed};
 use forge_core::board::Column;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    CardColumn, CardInfo, CardNews, ComingNow, DoneChanged, GrantScope, NotInWhy, RunStatus,
-    YourFiles, method,
+    ApprovalInfo, CardColumn, CardInfo, CardNews, ComingNow, DoneChanged, GrantScope, NotInWhy,
+    RunStatus, YourFiles, method,
 };
 use forge_store::card_arrivals::{self, Step};
 use forge_store::cards;
@@ -67,6 +67,22 @@ async fn waits_its_turn(checks: impl IntoIterator<Item = FakeTurn>) -> (Shop, Pa
     (shop, gate)
 }
 
+/// Run `number` had read something from outside.
+async fn taint(shop: &Shop, number: i64) {
+    let mark = move |tx: &mut forge_store::Tx<'_>| {
+        let mark = "UPDATE runs SET tainted = 1 WHERE number = ?1";
+        Ok(tx.conn().execute(mark, [number]).map(drop)?)
+    };
+    shop.d.store().write(0, mark).await.expect("marked");
+}
+
+/// You put card #1 in Done, without a yes.
+async fn put_in_done(shop: &Shop) {
+    let version = card(&shop.client, 1).await.version;
+    let to = json!({ "number": 1, "version": version, "column": "done" });
+    let _: CardInfo = call(&shop.client, method::CARD_MOVE, to).await;
+}
+
 async fn take_back(shop: &Shop) {
     let one = json!({ "number": 1 });
     let _: CardInfo = call(&shop.client, method::CARD_TAKE_BACK, one).await;
@@ -85,11 +101,7 @@ async fn an_ask_after_a_yes_that_came_to_nothing_is_about_what_was_done_since_to
         let (mut shop, gate) = waits_its_turn(checks).await;
         post(&shop.client, "#1", "@qa is it right?").await;
         event(&mut shop.notes, "run.completed", "run:3").await;
-        let mark = |tx: &mut forge_store::Tx<'_>| {
-            let mark = "UPDATE runs SET tainted = 1 WHERE number = 3";
-            Ok(tx.conn().execute(mark, []).map(drop)?)
-        };
-        shop.d.store().write(0, mark).await.expect("marked");
+        taint(&shop, 3).await;
         match how {
             "you take it back" => take_back(&shop).await,
             "it only reads" => {
@@ -164,9 +176,7 @@ async fn put_in_done_as_it_lands(shop: &mut Shop) {
         card_arrivals::at_step(tx, 1, turn, &landing).map(drop)
     };
     shop.d.store().write(0, lands).await.expect("written");
-    let version = card(&shop.client, 1).await.version;
-    let to = json!({ "number": 1, "version": version, "column": "done" });
-    let _: CardInfo = call(&shop.client, method::CARD_MOVE, to).await;
+    put_in_done(shop).await;
 }
 
 /// The next notification that isn't of an ask.
@@ -179,33 +189,60 @@ async fn told_besides_asks(shop: &mut Shop) -> forged::Notice {
     }
 }
 
+/// `asked` comes after `run`, and is also about the first, tainted one,
+/// whose work isn't in.
+fn asks_about_both(asked: &ApprovalInfo, run: u64) {
+    let ask = done_ask(asked);
+    assert_eq!((ask.card, asked.run), (1, Some(run)));
+    assert!(ask.tainted, "after run {run}: the first was");
+    let edited: Vec<_> = ask.edited.iter().map(|file| &*file.path).collect();
+    assert_eq!(edited, ["src/lib.rs", "src/more.rs"], "after run {run}");
+}
+
+/// You put a card in Done without a yes, which merges nothing, and later in
+/// Ready: what's on its branch is still what your next yes brings in.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_on_a_branch_you_never_said_yes_to_is_asked_about_after_done_too() {
+    let more = [writes("src/more.rs", "more\n"), FakeTurn::text("More.")];
+    let mut shop = Shop::new(exports().into_iter().chain(more)).await;
+    shop.finished().await;
+    taint(&shop, 1).await;
+    put_in_done(&shop).await;
+    let done = card(&shop.client, 1).await;
+    assert_eq!(done.column, CardColumn::Done);
+    ready(&shop.client, &done).await;
+    asks_about_both(&shop.asks().await, 2);
+}
+
 /// Its work didn't come in, so you move the card from Done to Ready, as its
-/// line says. The yes you're asked for after that brings in what the first
-/// run did too, so the ask has its files and its warning.
+/// line says, and then once more without answering. The yes you're asked for
+/// after that brings in what the first run did too, so each ask has its
+/// files and its warning.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_moved_from_done_to_ready_asks_about_the_work_that_didnt_come_in_too() {
-    let more = [writes("src/more.rs", "more\n"), FakeTurn::text("More.")];
+    let more = [
+        writes("src/more.rs", "more\n"),
+        FakeTurn::text("More."),
+        FakeTurn::text("That's all."),
+    ];
     let mut shop = Shop::new(exports().into_iter().chain(more)).await;
     let gate = gated(&shop, "test -e src/more.rs").await;
     put_in_done_as_it_lands(&mut shop).await;
-    let mark = |tx: &mut forge_store::Tx<'_>| {
-        let mark = "UPDATE runs SET tainted = 1 WHERE number = 1";
-        Ok(tx.conn().execute(mark, []).map(drop)?)
-    };
-    shop.d.store().write(0, mark).await.expect("marked");
+    taint(&shop, 1).await;
     std::fs::write(&gate, "").expect("open");
     let not = shop.not_in(1, 0).await;
     let to_do = "To bring it in, move the card to Ready: its bot goes on, and you're asked again.";
     assert_eq!(not.to_do.as_deref(), Some(to_do));
 
-    let done = card(&shop.client, 1).await;
-    ready(&shop.client, &done).await;
-    let again = shop.asks().await;
-    let ask = done_ask(&again);
-    assert_eq!((ask.card, again.run), (1, Some(2)));
-    assert!(ask.tainted, "the first run was");
-    let edited: Vec<_> = ask.edited.iter().map(|file| &*file.path).collect();
-    assert_eq!(edited, ["src/lib.rs", "src/more.rs"]);
+    for run in [2, 3] {
+        let done = card(&shop.client, 1).await;
+        ready(&shop.client, &done).await;
+        asks_about_both(&shop.asks().await, run);
+        if run == 2 {
+            put_in_done(&shop).await;
+        }
+    }
+    let again = approvals(&shop.client).await.pop().expect("the last ask");
     shop.yes(&again).await;
     let came = shop.news(1, 1).await;
     assert!(matches!(came, CardNews::CameIn(_)), "{came:?}");

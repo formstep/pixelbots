@@ -4,7 +4,9 @@
 
 use super::migrate;
 use super::steps::MIGRATIONS;
+use crate::card_arrivals;
 use crate::cards::finished;
+use forge_core::arrival::{Cause, Missed, Trouble};
 use rusqlite::{Connection, params};
 
 /// A card you're asked about when Forge is upgraded is due; one you
@@ -76,6 +78,44 @@ fn an_open_ask_from_before_ends_and_comes_back_once_the_card_is_quiet() {
     conn.execute("UPDATE runs SET status = 'completed'", [])
         .unwrap();
     assert!(asks(2));
+}
+
+/// Why work didn't come in was kept with the end an ask gives it, which would
+/// be there twice as you're asked again.
+#[test]
+fn what_mends_a_check_loses_the_end_that_an_ask_gives_it() {
+    let missed = |mends: Option<&str>| Missed {
+        cause: Cause::Other(Trouble {
+            said: "`x` couldn't be started".into(),
+            mends: mends.map(String::from),
+            ..Trouble::default()
+        }),
+        at_ms: 5,
+        in_a_row: 1,
+    };
+    let before = [
+        missed(Some("Change it with `c \"…\"`, or try again with `y`.")),
+        missed(None),
+        Missed {
+            cause: Cause::Gone,
+            ..missed(None)
+        },
+    ];
+    let kept = before.clone();
+    let (_dir, conn) = upgraded(move |conn| {
+        for (card, missed) in (1..).zip(&kept) {
+            conn.execute(
+                "INSERT INTO card_arrivals (card, repository, tip, agreed_at, approval, step,
+                     missed)
+                 VALUES (?1, '/shop', 'aaa', 1, 1, '{\"step\":\"back\"}', ?2)",
+                params![card, serde_json::to_string(missed).unwrap()],
+            )
+            .unwrap();
+        }
+    });
+    let now = |card| card_arrivals::of_card(&conn, card).unwrap().unwrap().missed;
+    assert_eq!(now(1), Some(missed(Some("Change it with `c \"…\"`"))));
+    assert_eq!([now(2), now(3)].map(Option::unwrap), before[1..]);
 }
 
 /// A database that `work` was done in before, upgraded, and the folder it's

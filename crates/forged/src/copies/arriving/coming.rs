@@ -222,13 +222,13 @@ impl Coming<'_> {
         };
         self.at(landing).await?;
         let brought = self.bring_in(on_it.as_deref(), &from, &merge).await;
-        let why = match came_of(brought)? {
+        let left = match came_of(brought)? {
             Brought::MovedOn => return Ok(None),
             Brought::Along => None,
-            Brought::Behind(why) => Some(why),
+            Brought::Behind { on_it, why } => Some((on_it, why)),
         };
         let arrived = self.arrived(Some(merge), checks).await;
-        Ok(Some(behind(arrived, on_it.as_deref().zip(why))))
+        Ok(Some(behind(arrived, left)))
     }
 
     async fn bring_in(&self, on_it: Option<&Path>, from: &str, to: &str) -> Result<(), NotIn> {
@@ -256,14 +256,13 @@ impl Coming<'_> {
             && let Err(e) = self.bring_in(Some(&on_it), from, &merge).await
         {
             let why = match e {
-                NotIn::Refused(why) | NotIn::Stays(why) => why,
+                NotIn::Refused(why) | NotIn::Stays { why, .. } => why,
                 NotIn::InTheWay(files) => files.join(", "),
                 NotIn::Moved | NotIn::Gone => "the branch moved on".into(),
             };
             left = Some((on_it, why));
         }
         let arrived = self.arrived(Some(merge), checks).await;
-        let left = left.as_ref().map(|(on_it, why)| (&**on_it, why.clone()));
         Ok(behind(arrived, left))
     }
 
@@ -473,8 +472,9 @@ impl Coming<'_> {
 enum Brought {
     /// It moved, and your files with it if they're on it.
     Along,
-    /// It moved and couldn't be moved back, and why your files stayed.
-    Behind(String),
+    /// It moved and couldn't be moved back, and why the files of your
+    /// checkout `on_it` stayed.
+    Behind { on_it: PathBuf, why: String },
     /// It was elsewhere by then, so the work is merged with it anew.
     MovedOn,
 }
@@ -483,7 +483,7 @@ enum Brought {
 fn came_of(brought: Result<(), NotIn>) -> Result<Brought, Halt> {
     match brought {
         Ok(()) => Ok(Brought::Along),
-        Err(NotIn::Stays(why)) => Ok(Brought::Behind(why)),
+        Err(NotIn::Stays { on_it, why }) => Ok(Brought::Behind { on_it, why }),
         Err(NotIn::Moved) => Ok(Brought::MovedOn),
         Err(NotIn::Gone) => Err(Halt::Because(Cause::Gone)),
         Err(NotIn::InTheWay(files)) => Err(Halt::Because(Cause::InTheWay { files })),
@@ -494,7 +494,7 @@ fn came_of(brought: Result<(), NotIn>) -> Result<Brought, Halt> {
 /// `arrived`, with the files of the checkout that's on the branch `left`
 /// behind, and why, if they are. That's the one it names then, also where
 /// your folder is on another branch.
-fn behind(arrived: Arrived, left: Option<(&Path, String)>) -> Arrived {
+fn behind(arrived: Arrived, left: Option<(PathBuf, String)>) -> Arrived {
     let Some((on_it, why)) = left else {
         return arrived;
     };
@@ -534,8 +534,14 @@ mod tests {
     /// ask for what's so already.
     #[test]
     fn a_branch_that_moved_without_your_files_has_the_work() {
-        let stays = came_of(Err(NotIn::Stays("error: no".into())));
-        assert!(matches!(stays, Ok(Brought::Behind(why)) if why == "error: no"));
+        let stays = came_of(Err(NotIn::Stays {
+            on_it: "/shop".into(),
+            why: "error: no".into(),
+        }));
+        assert!(matches!(
+            stays,
+            Ok(Brought::Behind { on_it, why }) if on_it == Path::new("/shop") && why == "error: no"
+        ));
         let refused = came_of(Err(NotIn::Refused("error: no".into())));
         assert!(matches!(
             refused,
@@ -554,7 +560,7 @@ mod tests {
         };
         let elsewhere = || YourFiles::OnBranch("fix".into());
         for (files, folder) in [(YourFiles::Along, "/shop"), (elsewhere(), "/other")] {
-            let left = behind(arrived(files), Some((Path::new("/other"), "no".into())));
+            let left = behind(arrived(files), Some(("/other".into(), "no".into())));
             let expected = Arrived {
                 folder: folder.into(),
                 ..arrived(YourFiles::Behind("no".into()))

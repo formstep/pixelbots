@@ -22,7 +22,7 @@ use forge_core::approval::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, LastSaid, Resolution, SetsOff, StartAsk,
     StaysAsk, YesNo,
 };
-use forge_core::arrival::Missed;
+use forge_core::arrival::{Cause, Missed};
 use forge_core::board::columns::{BoardColumn, Spot};
 use forge_core::board::{Column, Who};
 use forge_core::chat::answers_on_card;
@@ -83,7 +83,7 @@ impl Starter {
             tainted: runs.iter().any(|run| run.tainted),
             edited: file_changes::edited(conn, &ids)?,
             agreed: agreed(conn, number, branch.as_ref())?,
-            missed: missed(conn, number, branch.as_ref(), last)?,
+            missed: missed(conn, number, branch.as_ref(), last)?.map(or_again),
             branch,
             after: self.after_done(conn, card)?,
             changed: None,
@@ -192,6 +192,9 @@ impl Starter {
         let merged_here = ask.branch.as_ref().filter(|b| !b.by_pull_request);
         let copy = card_copies::of_card(tx.conn(), ask.card)?;
         let (Some(branch), Some(copy)) = (merged_here, copy) else {
+            // Forge never knows a pull request's work to be in, so the move
+            // to Done doesn't answer for it: your yes does.
+            finished::answered(tx, ask.card)?;
             return Ok((taken, self.put_in_done(tx, ask.card)?));
         };
         card_arrivals::agreed(tx, ask.card, &copy.repository, &branch.tip, approval.id)?;
@@ -275,6 +278,16 @@ fn missed(
         let of_this_yes = missed.at_ms >= yes.agreed_at_ms;
         (!since && (of_this_yes || missed.is_twice())).then_some(missed)
     }))
+}
+
+/// `missed` as an ask says it: what mends it, or that you can try again.
+pub(super) fn or_again(mut missed: Missed) -> Missed {
+    if let Cause::Other(trouble) = &mut missed.cause
+        && let Some(mends) = &mut trouble.mends
+    {
+        mends.push_str(", or try again with `y`.");
+    }
+    missed
 }
 
 fn said(message: Message) -> LastSaid {

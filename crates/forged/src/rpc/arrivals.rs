@@ -166,7 +166,7 @@ fn not_in(cause: Cause) -> NotInWhy {
         Cause::Unlinked => NotInWhy::Unlinked,
         Cause::Other(trouble) => NotInWhy::Other(forge_proto::Trouble {
             said: trouble.said,
-            to_do: trouble.to_do,
+            to_do: trouble.mends,
             printed: trouble.printed,
             moved: trouble.moved,
         }),
@@ -203,7 +203,7 @@ mod tests {
             Cause::Unlinked,
             Cause::Other(Trouble {
                 said: "Git refused to merge it".into(),
-                to_do: Some("x".into()),
+                mends: Some("x".into()),
                 printed: Some("y".into()),
                 moved: true,
             }),

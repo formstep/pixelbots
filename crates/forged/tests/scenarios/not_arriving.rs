@@ -619,8 +619,8 @@ async fn a_check_that_doesnt_start_is_yours_to_mend() {
     };
     let says = "`cargo-tset --all` couldn't be started: there's no such program";
     assert_eq!(trouble.said, says);
-    let to_do = trouble.to_do.as_deref().unwrap_or_default();
-    assert!(to_do.contains("forge folder change app --check"), "{to_do}");
+    let to_do = "Change it with `forge folder change app --check \"…\"`, or try again with `y`.";
+    assert_eq!(trouble.to_do.as_deref(), Some(to_do));
     assert_eq!(runs(&shop.client).await.len(), 1);
     // Mended, and your next yes taken back: that reason isn't true any more.
     shop.checks(&["sleep 600"]).await;
@@ -662,6 +662,10 @@ async fn a_card_that_ends_as_a_pull_request_merges_nothing() {
     shop.yes(&asked).await;
     let done = card(&shop.client, 1).await;
     assert_eq!((done.column, done.coming), (CardColumn::Done, None));
+    // Forge never learns that it's merged, so your yes answers for it.
+    let left = |c: &forge_store::Connection| forge_store::cards::finished::work(c, 1);
+    let left = shop.d.store().read(left).await.expect("read").runs;
+    assert!(left.is_empty(), "{left:?}");
     eventually("its copy goes", async || {
         let copy = copy_of(&shop.client, 1).await;
         copy.folder.is_none().then_some(())

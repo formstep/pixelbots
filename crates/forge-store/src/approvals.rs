@@ -329,7 +329,7 @@ pub fn answer(
     )?;
     if let Ask::Done(asked) = &answered.ask {
         match answered.status {
-            ApprovalStatus::Rejected => finished::said_no(tx, asked.card)?,
+            ApprovalStatus::Rejected => finished::answered(tx, asked.card)?,
             _ => finished::not_due(tx, asked.card)?,
         }
     }

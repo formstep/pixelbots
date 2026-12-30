@@ -40,7 +40,7 @@ const STATES: &[State] = &[
         let change = "Change it with `forge folder change shop --check \"…\"`";
         let why = NotInWhy::Other(Trouble {
             said: "`cargo tset` couldn't be started: there's no such program".into(),
-            to_do: Some(format!("{change}, or try again with `y`.")),
+            to_do: Some(change.into()),
             ..Trouble::default()
         });
         missed(why, &format!("{change}, then"))

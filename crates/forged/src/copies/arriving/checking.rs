@@ -104,9 +104,8 @@ fn not_started(command: &str, why: &str, folder: &str) -> Cause {
     let why = why.trim_end_matches('.');
     Cause::Other(Trouble {
         said: format!("`{command}` couldn't be started: {why}"),
-        to_do: Some(format!(
-            "Change it with `forge folder change {folder} --check \"…\"`{}",
-            Trouble::OR_AGAIN
+        mends: Some(format!(
+            "Change it with `forge folder change {folder} --check \"…\"`"
         )),
         ..Trouble::default()
     })

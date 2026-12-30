@@ -8,6 +8,7 @@
 //! daemon's; the ask itself is in [`approvals`].
 
 use super::{By, Card, get, going};
+use crate::card_arrivals::Step;
 use crate::messages::Message;
 use crate::runs::Run;
 use crate::{Result, Tx, approvals, card_arrivals, card_copies, messages, runs};
@@ -88,10 +89,13 @@ pub(crate) fn not_due(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     Ok(())
 }
 
-/// You said that card `number` isn't done, or it's in Done with its work:
-/// what's done from now on is what you're asked about next, the runs on it
+/// All that was done on card `number` is answered for.
+///
+/// You said that it isn't done, it's in Done with nothing left to bring in
+/// ([`in_done`]), or your yes was to work that Forge brings in nowhere.
+/// What's done from now on is what you're asked about next, the runs on it
 /// that haven't ended among it.
-pub(crate) fn said_no(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+pub fn answered(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     let open = unfinished_there(tx.conn(), number)?;
     let first_open = open.iter().map(|run| run.number).min();
     tx.conn().execute(
@@ -103,25 +107,44 @@ pub(crate) fn said_no(tx: &mut Tx<'_>, number: i64) -> Result<()> {
     Ok(())
 }
 
+/// Card `number` is in Done, or its work came in while it was: nothing is due
+/// any more. What was done still counts while its branch has work that isn't
+/// in: a later yes would bring that in too.
+pub(crate) fn in_done(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    if is_all_in(tx.conn(), number)? {
+        answered(tx, number)
+    } else {
+        not_due(tx, number)
+    }
+}
+
+/// Whether the branch of card `number` has nothing that isn't in, as far as
+/// Forge brought it in: a merge of yours it doesn't know of. One that works
+/// in your checkout has no branch.
+fn is_all_in(conn: &Connection, number: i64) -> Result<bool> {
+    let Some(copy) = card_copies::of_card(conn, number)? else {
+        return Ok(true);
+    };
+    // What's written, or can't be committed yet, goes on the branch later.
+    if copy.unlanded.is_some() || copy.problem.is_some() {
+        return Ok(false);
+    }
+    let yes = card_arrivals::of_card(conn, number)?;
+    let is_in = yes.is_some_and(|yes| yes.tip == copy.tip && matches!(yes.step, Step::In(_)));
+    Ok(is_in || !copy.has_work())
+}
+
 /// `card` is moved to `to`: its ask goes, and so does a yes whose work isn't
-/// in yet. In Done nothing is due any more, but what was done still counts
-/// if its work was coming in: a yes to what's done after it would bring that
-/// in too ([`card_arrivals::arrived`] ends it). Elsewhere it's still due,
-/// unless you moved it while it was yours to answer: no bot's move holds the
-/// ask back.
+/// in yet. In Done nothing is due any more ([`in_done`]). Elsewhere it's
+/// still due, unless you moved it while it was yours to answer: no bot's
+/// move holds the ask back.
 pub(super) fn moved(tx: &mut Tx<'_>, card: &Card, to: &Spot, by: By<'_>) -> Result<()> {
     let number = card.number;
     let asked = approvals::open_done(tx.conn(), number)?.is_some();
     approvals::close_done(tx, number)?;
-    let coming = card_arrivals::coming_of(tx.conn(), number)?.is_some();
     let agreed = card_arrivals::take_back(tx, number)?.is_some();
     if to.acts_as() == Column::Done {
-        // From one such column to another nothing is answered anew.
-        return if coming || card.is_done() {
-            not_due(tx, number)
-        } else {
-            said_no(tx, number)
-        };
+        return in_done(tx, number);
     }
     if matches!(by, By::You) && (asked || agreed) {
         not_due(tx, number)?;
@@ -201,7 +224,7 @@ mod tests {
     use crate::cards::{self};
     use crate::runs::{NewRun, StartedBy};
     use crate::testing::{insert_run, store};
-    use card_arrivals::Step;
+    use card_copies::{Left, LeftOut, Making, Unlanded};
     use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
     use forge_core::arrival::{Arrived, Cause, YourFiles};
     use forge_core::board::columns::ColumnId;
@@ -286,6 +309,38 @@ mod tests {
             missed: None,
         };
         Ok(approvals::ask_done(tx, asked, None)?.id)
+    }
+
+    /// `card` has a branch that's at the commit `tip`, from `main` at `m`.
+    fn branch_at(tx: &mut Tx<'_>, card: i64, tip: &str) -> Result<()> {
+        let new = Making {
+            card,
+            repository: "/shop",
+            path: "/data/card",
+            branch: "forge/card",
+            base: "m",
+            onto: "main",
+        };
+        card_copies::making(tx, new)?;
+        card_copies::made(tx, card, tip, &LeftOut::default()).map(drop)
+    }
+
+    /// Your yes to `card` at the commit `tip`, whose work is in.
+    fn comes_in(tx: &mut Tx<'_>, card: i64, tip: &str) -> Result<()> {
+        card_arrivals::agreed(tx, card, "/shop", tip, 1)?;
+        let came = Arrived {
+            onto: "main".into(),
+            merge: Some("n".into()),
+            checks: Vec::new(),
+            folder: "/shop".into(),
+            files: YourFiles::Along,
+        };
+        card_arrivals::arrived(tx, card, came)
+    }
+
+    fn moves(tx: &mut Tx<'_>, card: i64, to: impl Into<Spot>) -> Result<()> {
+        let version = get(tx.conn(), card)?.expect("it").version;
+        cards::move_to(tx, card, version, to, By::You).map(drop)
     }
 
     async fn with(test: impl FnOnce(&mut Tx<'_>, i64) -> Result<()> + Send + 'static) {
@@ -460,7 +515,7 @@ mod tests {
             merge: "n".into(),
             checks: Vec::new(),
         };
-        for (step, comes_in) in [
+        for (step, is_in) in [
             (landing.clone(), false),
             (landing, true),
             // This yes is taken back by the move.
@@ -469,15 +524,12 @@ mod tests {
             with(move |tx, card| {
                 run_on(tx, "own", card, true)?;
                 ends(tx, "own", RunStatus::Completed)?;
+                branch_at(tx, card, "aaa")?;
                 let turn = card_arrivals::agreed(tx, card, "/shop", "aaa", 1)?.turn;
                 let turn = turn.expect("a turn");
                 card_arrivals::at_step(tx, card, turn, &step)?.expect("its turn");
-                let moves = |tx: &mut Tx<'_>, to: Spot| {
-                    let version = get(tx.conn(), card)?.expect("it").version;
-                    cards::move_to(tx, card, version, to, By::You).map(drop)
-                };
-                moves(tx, Column::Done.into())?;
-                if comes_in {
+                moves(tx, card, Column::Done)?;
+                if is_in {
                     let arrived = Arrived {
                         onto: "main".into(),
                         merge: Some("n".into()),
@@ -490,21 +542,87 @@ mod tests {
                     card_arrivals::missed(tx, card, turn, Cause::Gone)?;
                 }
                 let closed = ColumnId::new("closed").expect("an id");
-                moves(tx, Spot::new(Column::Done, Some(closed)))?;
+                moves(tx, card, Spot::new(Column::Done, Some(closed)))?;
                 assert!(due(tx.conn())?.is_empty(), "{step:?}: it's in Done");
-                moves(tx, Column::Ready.into())?;
+                moves(tx, card, Column::Ready)?;
                 assert!(due(tx.conn())?.is_empty(), "{step:?}: nothing ended since");
                 run_on(tx, "next", card, true)?;
                 ends(tx, "next", RunStatus::Completed)?;
                 assert_eq!(to_ask(tx.conn())?, [card]);
                 let runs = work(tx.conn(), card)?.runs;
                 let ids: Vec<_> = runs.iter().map(|run| run.id.as_str()).collect();
-                let about: &[&str] = if comes_in {
-                    &["next"]
-                } else {
-                    &["own", "next"]
-                };
+                let about: &[&str] = if is_in { &["next"] } else { &["own", "next"] };
                 assert_eq!(ids, about, "{step:?}");
+                Ok(())
+            })
+            .await;
+        }
+    }
+
+    /// Done says nothing about work that's on the card's branch and nowhere
+    /// else, however often you put the card there: your next yes brings it
+    /// in, so the ask has to be about it.
+    #[tokio::test]
+    async fn done_answers_only_for_what_isnt_left_on_the_cards_branch() {
+        type On = fn(&mut Tx<'_>, i64) -> Result<()>;
+        let states: [(&str, bool, On); 7] = [
+            ("no branch", true, |_, _| Ok(())),
+            ("nothing on it", true, |tx, card| branch_at(tx, card, "m")),
+            ("it's in", true, |tx, card| {
+                branch_at(tx, card, "aaa")?;
+                comes_in(tx, card, "aaa")
+            }),
+            ("it never came in", false, |tx, card| {
+                branch_at(tx, card, "aaa")
+            }),
+            ("there's more since", false, |tx, card| {
+                branch_at(tx, card, "bbb")?;
+                comes_in(tx, card, "aaa")
+            }),
+            ("more is written", false, |tx, card| {
+                branch_at(tx, card, "aaa")?;
+                comes_in(tx, card, "aaa")?;
+                let work = Unlanded {
+                    sha: "bbb".into(),
+                    parent: "aaa".into(),
+                };
+                card_copies::worked(tx, card, &Left::Written(work), None).map(drop)
+            }),
+            ("it can't be committed", false, |tx, card| {
+                branch_at(tx, card, "m")?;
+                let left = Left::Uncommitted("no".into());
+                card_copies::worked(tx, card, &left, None).map(drop)
+            }),
+        ];
+        for (name, is_answered, on) in states {
+            with(move |tx, card| {
+                run_on(tx, "own", card, true)?;
+                ends(tx, "own", RunStatus::Completed)?;
+                on(tx, card)?;
+                for to in [Column::Done, Column::Ready, Column::Done, Column::Ready] {
+                    moves(tx, card, to)?;
+                    assert!(due(tx.conn())?.is_empty(), "{name}");
+                    let counts = work(tx.conn(), card)?.runs.len();
+                    assert_eq!(counts, usize::from(!is_answered), "{name}: {to:?}");
+                }
+                Ok(())
+            })
+            .await;
+        }
+    }
+
+    /// The branch got more work as what you said yes to came in, and the
+    /// card is in Done: that work isn't in.
+    #[tokio::test]
+    async fn work_that_comes_in_answers_for_no_more_than_that() {
+        for (tip, counts) in [("aaa", 0), ("bbb", 1)] {
+            with(move |tx, card| {
+                run_on(tx, "own", card, true)?;
+                ends(tx, "own", RunStatus::Completed)?;
+                branch_at(tx, card, tip)?;
+                moves(tx, card, Column::Done)?;
+                comes_in(tx, card, "aaa")?;
+                assert_eq!(work(tx.conn(), card)?.runs.len(), counts, "{tip}");
                 Ok(())
             })
             .await;

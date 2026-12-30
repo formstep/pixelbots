@@ -5,6 +5,7 @@
 //!
 //! Bringing the work in is [`crate::copies::arriving`]'s.
 
+use super::done::or_again;
 use super::{Starter, Why, Work};
 use crate::host::post_news;
 use forge_core::approval::DoneChanged;
@@ -138,7 +139,7 @@ impl Starter {
         }
         let (mut anew, last) = self.whether_done(tx.conn(), &card)?;
         match why {
-            Again::Missed(missed) => anew.missed = Some(missed),
+            Again::Missed(missed) => anew.missed = Some(or_again(missed)),
             Again::OtherWork => anew.changed = Some(DoneChanged::Commit),
             Again::TakenBack => {}
         }
@@ -167,7 +168,7 @@ fn after_all(onto: &str, why: &Cause) -> String {
         Cause::InTheWay { .. } => Some("Commit or stash them, then".into()),
         Cause::Gone => Some(format!("Once {onto} is back,")),
         Cause::Unlinked => Some("Link it again, then".into()),
-        Cause::Other(trouble) => trouble.mends().map(|mends| format!("{mends}, then")),
+        Cause::Other(trouble) => (trouble.mends.as_ref()).map(|mends| format!("{mends}, then")),
         Cause::Conflicts { .. } | Cause::Check { .. } => None,
     };
     let first = first.unwrap_or_else(|| "To bring it in,".into());
@@ -267,15 +268,14 @@ mod tests {
         let files = |n: usize| Cause::InTheWay {
             files: vec!["a.rs".into(); n],
         };
-        let trouble = |to_do: Option<&str>| {
+        let trouble = |mends: Option<&str>| {
             Cause::Other(Trouble {
                 said: "x".into(),
-                to_do: to_do.map(String::from),
+                mends: mends.map(String::from),
                 ..Trouble::default()
             })
         };
-        let change = "Change it with `forge folder change shop --check \"…\"`, or try again \
-                      with `y`.";
+        let change = "Change it with `forge folder change shop --check \"…\"`";
         for (why, first) in [
             (files(1), "Commit or stash it, then"),
             (files(2), "Commit or stash them, then"),
