@@ -6,7 +6,10 @@
 //!
 //! Every command a bot runs is started in its own process group, so it and
 //! whatever it started can be stopped together: SIGTERM to the group first,
-//! SIGKILL if it's still there after a grace period.
+//! SIGKILL if it's still there after a grace period. What it started
+//! outside its group is found and ended by [`started`].
+
+pub mod started;
 
 use forge_core::descriptors::unshared;
 use nix::sys::signal::{Signal, killpg};
