@@ -7,7 +7,8 @@
 //! changing one are events, `project.made` and `project.changed`.
 //!
 //! A project is a place too: what's written in it stands under its name.
-//! How it stands there and on its board is [`standings`]'.
+//! How it stands there and on its board is [`standings`]'. [`Scope`] says
+//! whose cards and runs a query reads.
 
 mod standing;
 

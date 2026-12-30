@@ -253,3 +253,14 @@ async fn an_ask_of_no_known_run_is_told_in_the_factorys_chat_alone() {
         assert_eq!(listed(&told, "ask"), asks, "{place}: {told}");
     }
 }
+
+#[test]
+fn a_place_without_a_roll_call_is_told_of_no_project() {
+    for place in ["#3", "@qa", ""] {
+        assert_eq!(told_in(place), Scope::Project(place));
+        assert!(
+            Slug::new(place).is_err(),
+            "a project may be called {place:?}"
+        );
+    }
+}
