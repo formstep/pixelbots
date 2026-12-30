@@ -32,7 +32,9 @@ had worked on it since and three newer runs had ended.
 7. A move to Done, whoever's, answers for what was done only if the card's branch has nothing that Forge hasn't
    brought in. Otherwise the runs before it still count: once the card is back in Ready, the next ask is about
    them too, however often it was in Done between. A yes to a card whose workflow ends as a pull request answers
-   for all that was done, as Forge never learns that this is in.
+   for all that was done, as Forge never learns that this is in. If another workflow that opens none runs on that
+   card later, the next ask leaves out the runs before that yes, their files and their warning, though a yes to it
+   merges the whole branch: you were shown them when you said yes to the pull request.
 8. The upgrade ends the asks that are open, as each is about one run alone. Their cards are due, so each comes
    back once its card is quiet.
 
