@@ -145,7 +145,7 @@ impl Busy {
             given_up,
         };
         // Without the channels they were paired on.
-        busy.mac.restart(awake()).await;
+        busy.mac.restart(Within::default()).await;
         for number in [1, 2] {
             let phone = &busy.phones[number - 1];
             let mut phone = soon(async || phone.connect().await.ok()).await;

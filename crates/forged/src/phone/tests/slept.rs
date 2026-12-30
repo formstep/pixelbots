@@ -2,9 +2,18 @@
 //! (docs/spec-relay.md §3.4, §5.2).
 
 use super::*;
+use crate::phone::awake::LATE;
 use crate::phone::keys::Keys;
 use forge_phone::link::MacLink;
 use forge_proto::PhoneConnection;
+
+impl Mac {
+    /// Start again as a forged that notices sleep, as every real one does.
+    async fn may_sleep(&mut self) {
+        self.late = LATE;
+        self.restart(Within::default()).await;
+    }
+}
 
 /// When the connection there is now was made, by the Mac's clock.
 async fn connected_since(mac: &Mac) -> i64 {
@@ -22,7 +31,7 @@ async fn connected_since(mac: &Mac) -> i64 {
 async fn a_mac_that_slept_connects_again_and_its_phones_come_back() {
     let mut mac = Mac::new().await;
     let phone = mac.paired().await;
-    mac.restart(Within::default()).await;
+    mac.may_sleep().await;
     let before = connected_since(&mac).await;
     let mut its = soon(async || phone.connect().await.ok()).await;
 
@@ -39,7 +48,7 @@ async fn a_mac_that_slept_connects_again_and_its_phones_come_back() {
 async fn sleep_before_another_mac_came_doesnt_shorten_the_wait_after_it() {
     let mut mac = Mac::new().await;
     let phone = mac.paired().await;
-    mac.restart(Within::default()).await;
+    mac.may_sleep().await;
     let mut its = soon(async || phone.connect().await.ok()).await;
     for _ in 0..4 {
         mac.later(9);
@@ -64,7 +73,7 @@ async fn sleep_before_another_mac_came_doesnt_shorten_the_wait_after_it() {
 async fn a_mac_that_slept_while_it_waited_connects_at_once() {
     let mut mac = Mac::new().await;
     mac.paired().await;
-    mac.restart(Within::default()).await;
+    mac.may_sleep().await;
     let before = connected_since(&mac).await;
     let keys = Keys::read(&Store::files(mac.home.path())).unwrap();
     let copy = MacLink::connect(&mac.relay.named(), "a test", &PASS, &keys.place).await;

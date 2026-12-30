@@ -16,16 +16,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// How long a phone may take, and a timer.
+/// How long a phone may take.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Within {
     /// For the handshake, and then again for the hello.
     pub(super) begin: Duration,
     /// For its next line, once its hello was answered.
     pub(super) silence: Duration,
-    /// How late a timer may be by the wall clock. Later, the Mac slept, and
-    /// its connection to the relay counts as lost.
-    pub(super) late: Duration,
 }
 
 impl Default for Within {
@@ -33,7 +30,6 @@ impl Default for Within {
         Self {
             begin: HANDSHAKE_WITHIN,
             silence: Duration::from_secs(60),
-            late: Duration::from_secs(10),
         }
     }
 }
@@ -226,6 +222,9 @@ fn log_refused(number: u32, method: &str) {
 #[derive(Clone)]
 pub(super) struct Service {
     pub(super) within: Within,
+    /// How late a timer may be by the wall clock. Later, the Mac slept, and
+    /// its connection to the relay counts as lost.
+    pub(super) late: Duration,
     pub(super) reads: Arc<dyn Reads>,
 }
 

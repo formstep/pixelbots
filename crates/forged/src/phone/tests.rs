@@ -65,6 +65,8 @@ struct Mac {
     keeping: JoinHandle<()>,
     told: Notices,
     noticed: UnboundedReceiver<Notice>,
+    /// How late its timers may be from the next restart on.
+    late: Duration,
     /// What answers a phone's reads, if it isn't forged's own handlers.
     reads: Option<Arc<dyn Reads>>,
     home: tempfile::TempDir,
@@ -92,7 +94,7 @@ impl Mac {
         let clock = Arc::new(At(AtomicI64::new(1_800_000_000_000)));
         let (to, noticed) = unbounded_channel();
         let told = Notices::Told(to);
-        let service = (awake(), reads.clone());
+        let service = (Within::default(), AWAKE, reads.clone());
         let (daemon, keeping) = boot(home.path(), &clock, &told, service).await;
         Self {
             relay,
@@ -101,6 +103,7 @@ impl Mac {
             keeping,
             told,
             noticed,
+            late: AWAKE,
             reads,
             home,
         }
@@ -110,7 +113,7 @@ impl Mac {
     async fn restart(&mut self, within: Within) {
         self.keeping.abort();
         let _ = (&mut self.keeping).await;
-        let service = (within, self.reads.clone());
+        let service = (within, self.late, self.reads.clone());
         let started = boot(self.home.path(), &self.clock, &self.told, service).await;
         (self.daemon, self.keeping) = started;
     }
@@ -196,12 +199,7 @@ impl Drop for Mac {
 
 /// For a Mac that stays awake while a test moves its clock on: the time
 /// passes for the timers too, without anybody waiting for it.
-fn awake() -> Within {
-    Within {
-        late: Duration::MAX,
-        ..Within::default()
-    }
-}
+const AWAKE: Duration = Duration::MAX;
 
 struct Started {
     id: String,
@@ -221,7 +219,7 @@ async fn boot(
     home: &Path,
     clock: &Arc<At>,
     notices: &Notices,
-    (within, reads): (Within, Option<Arc<dyn Reads>>),
+    (within, late, reads): (Within, Duration, Option<Arc<dyn Reads>>),
 ) -> (Arc<Daemon>, JoinHandle<()>) {
     let cfg = DaemonConfig {
         here: Here {
@@ -236,6 +234,7 @@ async fn boot(
     let handlers = || Arc::new(Handlers(Arc::clone(&daemon)));
     let service = Service {
         within,
+        late,
         reads: reads.unwrap_or_else(|| handlers()),
     };
     let keeping = match &daemon.phones.shared {
@@ -365,7 +364,7 @@ async fn a_phone_is_paired_once_its_digits_were_compared_and_its_back() {
     // It's let in again, also by a forged that starts again.
     connected.close().await;
     phone.connect().await.unwrap();
-    mac.restart(awake()).await;
+    mac.restart(Within::default()).await;
     soon(async || phone.connect().await.ok()).await;
     assert_eq!(why(mac.daemon.phones.asks(&started.id).await), OVER);
 }
@@ -870,11 +869,7 @@ const SHORT: Duration = Duration::from_millis(200);
 async fn a_channel_that_says_nothing_is_closed_by_either_door() {
     let mut mac = Mac::new().await;
     let phone = mac.paired().await;
-    let within = |begin, silence| Within {
-        begin,
-        silence,
-        ..awake()
-    };
+    let within = |begin, silence| Within { begin, silence };
     mac.restart(within(SHORT, SOON)).await;
     soon(async || phone.connect().await.ok()).await;
     // Not even TLS.

@@ -71,7 +71,7 @@ pub(super) async fn is_a_relay(relay: &RelayAddress) -> Result<(), WontStart> {
 pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let mut again = Again::default();
     let mut starting: Option<(Start, Way)> = None;
-    let late = service.within.late;
+    let late = service.late;
     let mut awake = Awake::new(Instant::now(), shared.now(), late);
     loop {
         let way = if let Some((start, way)) = starting.take() {
@@ -316,7 +316,7 @@ impl Connection {
     ) -> Self {
         let (link, outbox) = link;
         let (channels, queue) = Channels::new(Arc::clone(&shared), service.reads);
-        let awake = Awake::new(Instant::now(), shared.now(), service.within.late);
+        let awake = Awake::new(Instant::now(), shared.now(), service.late);
         Self {
             way,
             link,

@@ -11,6 +11,8 @@ use tokio::time::Instant;
 
 /// How often it's asked at least.
 const EVERY: Duration = Duration::from_secs(5);
+/// How late a timer may be on a Mac that's awake, but busy.
+pub(super) const LATE: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub(super) struct Awake {
@@ -57,7 +59,7 @@ mod tests {
         let start = Instant::now();
         let timers = |second| start + Duration::from_secs(second);
         let clock = |second| Timestamp::from_second(second).unwrap();
-        let mut awake = Awake::new(timers(0), clock(0), Duration::from_secs(10));
+        let mut awake = Awake::new(timers(0), clock(0), LATE);
         let mut asked = |by_timers, by_clock| awake.slept(timers(by_timers), clock(by_clock));
         assert_eq!(asked(3600, 3600), None, "long awake");
         assert_eq!(asked(3605, 3615), None, "10 seconds late");

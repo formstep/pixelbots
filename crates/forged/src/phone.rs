@@ -221,6 +221,7 @@ pub async fn keep_connected(daemon: Arc<Daemon>) {
         let shared = Arc::clone(shared);
         let service = Service {
             within: Within::default(),
+            late: awake::LATE,
             reads: Arc::new(Handlers(Arc::clone(&daemon))),
         };
         serve(daemon, shared, service).await;

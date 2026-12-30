@@ -75,7 +75,7 @@ async fn cut_off(mac: &mut Mac) -> (FakePhone, String) {
     let yes = mac.yes(&started.id);
     let phone = asking.wait().await.unwrap();
     yes.abort();
-    mac.restart(awake()).await;
+    mac.restart(Within::default()).await;
     // Its 30 seconds begin once its door is open.
     let opened = async || {
         let is_open = mac.shared().with(|state, _| state.is_waited_for(1));

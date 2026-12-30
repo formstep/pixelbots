@@ -3,6 +3,7 @@
 //! is made for its test.
 
 use super::*;
+use crate::phone::awake::LATE;
 use crate::phone::paired::{Name, NewPhone, Paired};
 use crate::phone::reads::{Reading, Reads};
 use crate::platform::secrets::Store;
@@ -160,6 +161,7 @@ impl Near {
     async fn reading(reads: Arc<dyn Reads>) -> Self {
         let service = Service {
             within: Within::default(),
+            late: LATE,
             reads,
         };
         let home = tempfile::tempdir().unwrap();
