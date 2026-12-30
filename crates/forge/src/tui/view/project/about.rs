@@ -10,10 +10,9 @@ use super::super::text::{short_count, wrap, wrap_styled};
 use super::super::words::Words;
 use super::super::{Theme, airy, avatar, inside};
 use crate::tui::app::App;
-use crate::tui::details::Level;
 use crate::tui::spots::Pane;
 use forge::columns::wide;
-use forge::routines::{RESUME, none_start, none_start_briefly, starts};
+use forge::routines::{RESUME, none_start, starts};
 use forge::text::{clean, one_line, tilde_home};
 use forge::when::near;
 use forge_proto::{ProjectInfo, RoutineAction, RoutineInfo, RoutineSwitch, UsageSummary};
@@ -138,13 +137,9 @@ fn routines(app: &App, t: &Theme, width: u16) -> Vec<Row> {
     if its.is_empty() {
         return Vec::new();
     }
-    let none_start = match app.details {
-        Level::Details => none_start(list, RESUME),
-        Level::Overview => none_start_briefly(list),
-    };
     let room = usize::from(width.saturating_sub(NAME)).max(1);
     let mut lines = Vec::new();
-    if let Some(why) = none_start {
+    if let Some(why) = none_start(list, RESUME) {
         let says = format!("None starts anything here: {}.", clean(&why));
         let says = wrap(&says, room).into_iter();
         lines.extend(says.map(|line| vec![Span::styled(line, t.accent)]));

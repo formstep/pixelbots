@@ -286,7 +286,7 @@ fn a_click_on_a_column_out_of_view_brings_it_in() {
 fn the_footer_names_the_keys_of_what_the_keys_are_on() {
     let mut app = forty();
     on(&mut app, 85);
-    let at_80 = "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc back   v details       ● on";
+    let at_80 = "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc back          ● Forge is on";
     assert_eq!(footer(&mut app, SMALL), at_80);
     let at_60 = "   ↑/↓ card   ←/→ column   ⏎ open   esc back         ● on";
     assert_eq!(footer(&mut app, SMALLEST), at_60);

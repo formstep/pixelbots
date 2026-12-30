@@ -3,9 +3,9 @@
 
 use super::sidebar::print;
 use super::*;
-use crate::tui::markup::{self, Block, Reply, Voice};
 use crate::tui::project_files::tests::{four, listed, open, sends};
 use crate::tui::view::words::Words;
+use forge_text::markup::{self, Block, Reply, Voice};
 
 const DOCS: &[(&str, &str)] = &[
     ("AGENTS.md", include_str!("../../../../../../AGENTS.md")),

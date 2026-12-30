@@ -253,41 +253,49 @@ pub(crate) mod tests {
         );
     }
 
+    /// The names of Forge's tools are forged's, which this crate can't use:
+    /// they're read from its source, so a new tool can't be forgotten here.
+    fn forges_tools() -> Vec<String> {
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools.rs");
+        let source = std::fs::read_to_string(source).expect("forged's tools");
+        let many: usize = source
+            .split_once("pub const ALL: [Self; ")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .and_then(|(many, _)| many.parse().ok())
+            .expect("how many tools there are");
+        let (_, names) = source
+            .split_once("fn facts(self)")
+            .expect("the tools' names");
+        let (names, _) = names.split_once("pub fn ").expect("the next function");
+        // Each tool's arm starts with its name: `=> ("read_file", …`.
+        let names: Vec<String> = names
+            .split("=> (")
+            .skip(1)
+            .filter_map(|arm| arm.split('"').nth(1))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(names.len(), many, "{names:?}");
+        names
+    }
+
     /// What `Step.words` in apps/ios says too: its test reads this
-    /// (docs/spec-ios.md §8.9).
+    /// (docs/spec-ios.md §8.9). Each of Forge's tools is in it, so a new one
+    /// leaves the fixture behind until it's written anew, and then fails the
+    /// app's test until the app has words for it.
     #[test]
     fn the_iphone_app_says_what_a_step_did_the_same() {
-        let tools = [
-            "read_file",
-            "list_files",
-            "search_files",
-            "write_file",
-            "edit_file",
-            "delete_file",
-            "run_command",
-            "create_card",
-            "create_ready_card",
-            "comment_on_card",
-            "move_card",
-            "edit_card",
-            "read_skill",
-            "propose_skill_change",
-            "propose_brief",
-            "propose_glossary_term",
-            "propose_adr",
-            "save_memory",
-            "leave_note",
-            "ask_bot",
-            "factory_overview",
-            "finish_setup",
-            "github__create__issue",
-            "mcp_tool",
-        ];
+        let tools = forges_tools();
+        // One of old runs, one of a server and one nobody knows.
+        let others = ["finish_setup", "github__create__issue", "mcp_tool"];
         let named = tools
             .iter()
-            .map(|tool| (*tool, format!("{tool} docs/A.md: a b ")));
+            .map(String::as_str)
+            .chain(others)
+            .map(|tool| (tool, format!("{tool} docs/A.md: a b ")));
         let odd = [
             ("", "read_file src/lib.rs"),
+            ("read_card_comments", "read_card_comments #185 part 2"),
+            ("list_kept_files", "list_kept_files"),
             ("factory_overview", "factory_overview"),
             ("factory_overview", "factory_overview board"),
             ("factory_overview", "factory_overview runs"),
@@ -353,33 +361,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// The names of Forge's tools are forged's, which this crate can't use:
-    /// they're read from its source, so a new tool needs a verb here.
     #[test]
     fn each_of_forges_tools_has_a_short_verb_and_never_shows_its_name() {
-        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools.rs");
-        let source = std::fs::read_to_string(source).expect("forged's tools");
-        let many: usize = source
-            .split_once("pub const ALL: [Self; ")
-            .and_then(|(_, rest)| rest.split_once(']'))
-            .and_then(|(many, _)| many.parse().ok())
-            .expect("how many tools there are");
-        let (_, names) = source
-            .split_once("fn facts(self)")
-            .expect("the tools' names");
-        let (names, _) = names.split_once("pub fn ").expect("the next function");
-        // Each tool's arm starts with its name: `=> ("read_file", …`.
-        let names: Vec<&str> = names
-            .split("=> (")
-            .skip(1)
-            .filter_map(|arm| arm.split('"').nth(1))
-            .collect();
-        assert_eq!(names.len(), many, "{names:?}");
-        for name in names {
-            let (verb, target) = words(name, &format!("{name} x"));
+        for name in forges_tools() {
+            let (verb, target) = words(&name, &format!("{name} x"));
             assert!((1..=7).contains(&verb.len()), "{name}: {verb}");
             assert_ne!(verb, "use", "{name} has no verb of its own");
-            assert!(!format!("{verb} {target}").contains(name), "{name}");
+            assert!(!format!("{verb} {target}").contains(&name), "{name}");
         }
     }
 

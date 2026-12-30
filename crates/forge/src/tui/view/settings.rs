@@ -368,18 +368,11 @@ impl Page {
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     let mut about = vec![
         "How Forge looks and works on this Mac, kept for next time and never shared with \
-         your team."
-            .to_string(),
+         your team.",
     ];
     if app.settings.no_color {
-        about.push("Colors stay off: NO_COLOR is set where Forge started.".into());
+        about.push("Colors stay off: NO_COLOR is set where Forge started.");
     }
-    if app.details.shown()
-        && let Some(file) = &app.settings.file
-    {
-        about.push(format!("kept in {}", file.display()));
-    }
-    let about: Vec<&str> = about.iter().map(String::as_str).collect();
     page.heading(t, "This Mac", &about);
     for setting in Setting::ALL {
         let value = [value(app, t, setting)];
@@ -400,7 +393,6 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
 
 fn name(setting: Setting) -> &'static str {
     match setting {
-        Setting::Details => "details",
         Setting::Colors => "colors",
         Setting::Mouse => "the mouse",
         Setting::Prompt => "the prompt",
@@ -412,7 +404,6 @@ fn name(setting: Setting) -> &'static str {
 fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let text = match setting {
-        Setting::Details => on_off(app.details.shown()),
         Setting::Colors if app.settings.no_color => "off while NO_COLOR is set".into(),
         Setting::Colors => on_off(app.settings.colors),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
@@ -432,11 +423,6 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
 /// What the selected setting is and does, a paragraph each.
 fn help(setting: Setting) -> &'static [&'static str] {
     match setting {
-        Setting::Details => &[
-            "Each step, run and step numbers, ids, paths and tokens, on every screen.",
-            "v shows or hides them in any list, and /details in a chat.",
-            "The factory page always shows them.",
-        ],
         Setting::Colors => {
             &["Off, the screen has no color at all; a status still has its glyph and its word."]
         }

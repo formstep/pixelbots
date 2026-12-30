@@ -217,17 +217,20 @@ final class Stage {
     }
 
     /// Drags the list up by so many points, as a finger does: the list is
-    /// told that somebody moves it.
-    func scrollUp(by points: CGFloat) async throws {
+    /// told that somebody moves it. Without a finger it's told nothing, as
+    /// when VoiceOver moves it.
+    func scrollUp(by points: CGFloat, byFinger: Bool = true) async throws {
         let list = try #require(views(NSScrollView.self).first)
         let clip = list.contentView
         let center = NotificationCenter.default
-        center.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+        if byFinger { center.post(name: NSScrollView.willStartLiveScrollNotification, object: list) }
         let last = max(-list.contentInsets.top, clip.bounds.minY - points)
         clip.scroll(to: CGPoint(x: 0, y: last))
         list.reflectScrolledClipView(clip)
-        center.post(name: NSScrollView.didLiveScrollNotification, object: list)
-        center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        if byFinger {
+            center.post(name: NSScrollView.didLiveScrollNotification, object: list)
+            center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        }
         try await settle()
     }
 
@@ -238,6 +241,10 @@ final class Stage {
         try #require(window.makeFirstResponder(field))
         try await settle()
     }
+
+    /// The editor in this offscreen window, which need not be the Mac's
+    /// global key window. Tests can check its actual insertion point.
+    var draftEditor: NSTextView? { window.firstResponder as? NSTextView }
 
     /// Closes the keyboard.
     func putAway() throws {

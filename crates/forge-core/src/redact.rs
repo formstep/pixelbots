@@ -5,7 +5,10 @@
 //! values Forge knows (Keychain entries, `.env` values), matched literally,
 //! and tokens in well-known key formats (`xai-…`, `ghp_…`, `AKIA…`, private
 //! key blocks), matched by shape. This module only transforms text; finding
-//! the known values is the daemon's job.
+//! the known values is the daemon's job. Whether a sentence read out of a
+//! reply may be told is decided in `sentence`.
+
+mod sentence;
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -623,8 +626,13 @@ fn key_word(at: &str) -> Option<usize> {
     let base64 = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/');
     let word = at.bytes().take_while(base64).count();
     let padding = at[word..].bytes().take_while(|b| *b == b'=').count();
-    let telling = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
-    at[..word].bytes().any(telling).then_some(word + padding)
+    tells_of_key(&at[..word]).then_some(word + padding)
+}
+
+/// Whether `word` has a capital or a digit, as a part of a key has; one
+/// without any is more likely a word to read.
+fn tells_of_key(word: &str) -> bool {
+    word.contains(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
 /// Tokens in a known format. A token starts at a word boundary.

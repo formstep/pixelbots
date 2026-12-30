@@ -284,3 +284,16 @@ fn enter_goes_into_a_page_exactly_where_the_footer_names_it() {
         }
     }
 }
+
+/// In a narrow terminal the header says it.
+#[test]
+fn a_bots_work_names_what_waits_beside_the_sidebar() {
+    for (width, waiting) in [(80, "tab"), (120, "^o")] {
+        let mut app = on_shop(width);
+        work(&mut app);
+        let last = |app: &App| hints(app).last().expect("a hint").key.to_string();
+        assert_eq!(last(&app), "tab", "at {width}");
+        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+        assert_eq!(last(&app), waiting, "at {width}");
+    }
+}

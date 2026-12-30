@@ -52,18 +52,15 @@ const TOP: &str = "   This Mac
    How Forge looks and works on this Mac, kept for next time and never shared
    with your team.
 
- › details                     off
-   colors                      on
+ › colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
    go on after a limit         on
 
-   Each step, run and step numbers, ids, paths and tokens, on every screen.
-   v shows or hides them in any list, and /details in a chat.
-   The factory page always shows them.";
+   Off, the screen has no color at all; a status still has its glyph and its
+   word.";
 
-const ROUTINE: &str = "   shop                        main
-   docs
+const ROUTINE: &str = "   docs                        /code/docs
 
    Routines on this Mac
    Work that starts on its own when something happens, such as a commit to
@@ -74,6 +71,7 @@ const ROUTINE: &str = "   shop                        main
  › heal-incident               off after failing
 
    On a commit to main, it starts reviewer.
+   routines/heal-incident.toml
    The factory page shows what it did.";
 
 const PROJECTS: &str = "   Projects
@@ -114,6 +112,7 @@ const SMALL: &str = "   colors                      on
 
 const ROUTINE_HELP: &str = "
    On a commit to main, it starts reviewer.
+   routines/routine-15.toml
    The factory page shows what it did.";
 
 /// The rows of the lines `of` a list not picked, each with `value`.
@@ -147,22 +146,22 @@ mod the_settings_screens_as_drawn {
             (
                 Ok(()),
                 (80, 24),
-                [&list(2..=14), worked, ROUTINE_HELP].join("\n"),
+                [&list(3..=14), worked, ROUTINE_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (80, 24),
-                [&list(3..=14), failed, ROUTINE_HELP].join("\n"),
+                [&list(4..=14), failed, ROUTINE_HELP].join("\n"),
             ),
             (
                 Ok(()),
                 (60, 20),
-                [&list(7..=14), worked_60, ROUTINE_HELP].join("\n"),
+                [&list(8..=14), worked_60, ROUTINE_HELP].join("\n"),
             ),
             (
                 Err(UNREACHED),
                 (60, 20),
-                [&list(8..=14), failed_60, ROUTINE_HELP].join("\n"),
+                [&list(9..=14), failed_60, ROUTINE_HELP].join("\n"),
             ),
         ] {
             came_on(&routine_line(15), came, size, &body);
@@ -195,13 +194,13 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn the_top_shows_this_macs_rows_and_the_first_one_switches_on() {
+    fn the_top_shows_this_macs_rows_and_the_first_one_switches_off() {
         let mut app = sketched();
         for drawn in print("the top, the first row picked", &mut app, (80, 24)) {
             assert_holds(&drawn, TOP, "the top");
             let footer = drawn.last().expect("a footer");
             assert!(
-                footer.starts_with("   ↑/↓ setting   ⏎ switch on   tab ask   esc back"),
+                footer.starts_with("   ↑/↓ setting   ⏎ switch off   tab ask   esc back"),
                 "{footer}"
             );
         }
@@ -229,8 +228,8 @@ mod the_settings_screens_as_drawn {
     }
 
     /// The projects as designer had them for card #117, read only: the main
-    /// one first and the others by name; a folder that isn't on this Mac is
-    /// said with details on or off.
+    /// one first and the others by name, each with its folder, or that it
+    /// has none or that it isn't on this Mac.
     #[test]
     fn the_projects_and_their_folders() {
         let elsewhere = |main| ProjectInfo {
@@ -246,28 +245,20 @@ mod the_settings_screens_as_drawn {
         let listed = [project("web", false), faq, project("shop", true)];
         let mut app = sketched();
         app.update(Msg::Projects(Ok(listed.to_vec())));
-        let folded = "   shop                        main
-   faq
-   web";
         let whole = "   shop                        main · /code/shop
    faq                         no folder
    web                         /code/web";
         let missing = "   shop                        main · folder shop isn't linked here
-   faq
-   web";
+   faq                         no folder
+   web                         /code/web";
         for size in [(80, 40), (130, 50)] {
             select(&mut app, &Line::Routine("review-on-commit".into()));
             for drawn in print("the projects", &mut app, size) {
                 if size.0 == 80 {
-                    assert_holds(&drawn, &format!("{PROJECTS}\n{folded}"), "80 columns");
+                    assert_holds(&drawn, &format!("{PROJECTS}\n{whole}"), "80 columns");
                 }
-                assert_holds(&drawn, folded, "the projects");
+                assert_holds(&drawn, whole, "the projects");
             }
-            app.switch_details();
-            for drawn in print("the projects, details on", &mut app, size) {
-                assert_holds(&drawn, whole, "their folders");
-            }
-            app.switch_details();
         }
 
         let mut app = sketched();
@@ -309,18 +300,6 @@ mod the_settings_screens_as_drawn {
                 footer.starts_with("   ↑/↓ setting   ⏎ change   tab ask   esc back"),
                 "{footer}"
             );
-        }
-        app.switch_details();
-        for drawn in print("the last row picked, details on", &mut app, (80, 24)) {
-            let rows = "   the factory                 forge.toml · [defaults] model, [budgets]
-   lead                        bots/lead/bot.toml · [model] model,
-                               [permissions]";
-            assert_holds(&drawn, rows, "the files' keys");
-        }
-        for drawn in print("the last row picked, details on", &mut app, (130, 50)) {
-            let row =
-                "   lead                        bots/lead/bot.toml · [model] model, [permissions]";
-            assert!(has(&drawn, row), "{}", drawn.join("\n"));
         }
     }
 

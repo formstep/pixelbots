@@ -1,5 +1,6 @@
 //! The runs of a roll call (spec §6.2): those your `@all` started, found by
-//! the message it's in.
+//! the message it's in, and how a query tells them from the lead's unasked
+//! ones.
 
 use super::{COLUMNS, Run, from_row};
 use crate::Result;
@@ -14,6 +15,12 @@ pub fn roll_call(conn: &Connection, message: &str) -> Result<Vec<Run>> {
     ))?;
     let rows = st.query_map(params![message, RunMode::RollCall.as_str()], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// [`Run::unasked`] in SQL, of the row that `run` names.
+pub(crate) fn unasked(run: &str) -> String {
+    let roll_call = RunMode::RollCall.as_str();
+    format!("({run}.mode = '{roll_call}' AND {run}.trigger_message IS NULL)")
 }
 
 #[cfg(test)]

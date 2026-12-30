@@ -29,6 +29,8 @@ const LIST: u16 = 64;
 const TEXT: usize = 3;
 /// Before the name of a tainted file.
 const MARK: &str = "! ";
+/// What the mark says, over the file's text.
+const TAINTED: &str = "Written after its run read untrusted content";
 
 /// A file's name in at most `room` columns, with its mark if it's tainted.
 pub(in crate::tui::view) fn name(file: &FileInfo, room: usize, style: Style, t: &Theme) -> Spans {
@@ -131,8 +133,8 @@ fn made(app: &App, version: &FileVersion) -> String {
 }
 
 /// What stands over a file's text and stays there: what its line in the list
-/// has no room for and hasn't `shown`, with details also which run wrote it,
-/// and whether that had read untrusted content.
+/// has no room for and hasn't `shown`, the card it was written for, and
+/// whether its run had read untrusted content.
 fn over_text(app: &App, t: &Theme, file: &FileInfo, area: Rect, shown: &Shown) -> Vec<Row> {
     let width = usize::from(area.width).max(1);
     // Of the text that's there: a newer version may still be on its way.
@@ -140,24 +142,15 @@ fn over_text(app: &App, t: &Theme, file: &FileInfo, area: Rect, shown: &Shown) -
         Some(Ok(text)) => &text.shown,
         _ => &file.newest,
     };
-    let details = app.details.shown();
 
     let name = Some(one_line(&file.name)).filter(|name| !shown.says(name));
     let name = name.map(|name| wrap(&name, width)).unwrap_or_default();
-    let facts = facts(app, file, version, details, shown);
+    let facts = facts(app, file, version, shown);
     let mut lines = Vec::new();
     if !facts.is_empty() {
         lines = wrap(&facts, width);
     }
-    let taint = version.tainted.then(|| {
-        let says = if details {
-            "Written after its run read untrusted content; a run that reads it counts as having \
-             read it too"
-        } else {
-            "Written after its run read untrusted content"
-        };
-        wrap_under(MARK, says, width)
-    });
+    let taint = version.tainted.then(|| wrap_under(MARK, TAINTED, width));
     let taint = taint.unwrap_or_default();
 
     let all = name.len() + lines.len() + taint.len() + 1;
@@ -175,14 +168,8 @@ fn over_text(app: &App, t: &Theme, file: &FileInfo, area: Rect, shown: &Shown) -
     rows
 }
 
-/// `researcher · yesterday · run #412 · card #61 · version 9`.
-fn facts(
-    app: &App,
-    file: &FileInfo,
-    version: &FileVersion,
-    details: bool,
-    shown: &Shown,
-) -> String {
+/// `researcher · yesterday · card #61`.
+fn facts(app: &App, file: &FileInfo, version: &FileVersion, shown: &Shown) -> String {
     let made = made(app, &file.newest);
     let mut facts = Vec::new();
     if !shown.says(&made) {
@@ -193,11 +180,7 @@ fn facts(
             made
         });
     }
-    if details {
-        facts.extend(version.run.map(|run| format!("run #{run}")));
-        facts.extend(version.card.map(|card| format!("card #{card}")));
-        facts.push(format!("version {}", version.version));
-    }
+    facts.extend(version.card.map(|card| format!("card #{card}")));
     facts.join(" · ")
 }
 

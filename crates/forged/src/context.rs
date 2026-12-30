@@ -9,7 +9,6 @@ mod asked;
 mod at_work;
 mod came_back;
 mod cards;
-mod first_sentence;
 mod leading;
 pub mod overview;
 mod recalled;
@@ -210,6 +209,19 @@ fn reaching_you(you: Option<&str>) -> String {
     )
 }
 
+/// Where what a bot found out goes when others should know it (ADR 52); empty
+/// for the lead, which passes it on.
+fn for_others(factory: &Factory, bot: &Bot) -> String {
+    let lead = factory.team().lead;
+    if *lead == bot.config.bot.id {
+        return String::new();
+    }
+    format!(
+        "What others should know, in this project or another, leave the lead as a note with \
+         `leave_note` to `{lead}`: it passes it on to whom it concerns.\n"
+    )
+}
+
 /// How a bot writes where people read along (spec §6.2). It stands before the
 /// bot's own instructions, which may ask for more.
 const IN_A_CHAT: &str = "How to write in a chat:\n\
@@ -258,11 +270,12 @@ fn system_prompt(factory: &Factory, bot: &Bot, work: Work<'_>, you: Option<&str>
     format!(
         "You are {}, a bot in the Forge factory \"{}\".{about}\n\
          Messages from other participants start with their name, e.g. `you: ...`.\n\
-         {IN_A_CHAT}{}{}{place}\n\n{}{}",
+         {IN_A_CHAT}{}{}{}{place}\n\n{}{}",
         b.name,
         factory.forge.factory.name,
         reaching_you(you),
         team(factory, bot),
+        for_others(factory, bot),
         bot.system_prompt,
         skills(bot)
     )
@@ -409,6 +422,23 @@ mod tests {
                 assert!(at.is_some_and(|at| at < own), "{rule}: {told}");
             }
         }
+    }
+
+    /// The lead can't leave itself a note, so it isn't told to.
+    #[test]
+    fn every_bot_but_the_lead_is_told_where_what_others_should_know_goes() {
+        let dir = forge_testkit::temp_factory();
+        let factory = forge_core::config::load_factory(dir.path()).unwrap();
+        let told = |bot: &str| {
+            let work = in_shop(WorkspaceKind::Branch, "");
+            seed(&factory, &factory.bots[bot], &[], work, None)[0]
+                .content
+                .clone()
+        };
+        let sentence = "What others should know, in this project or another, leave the lead as a \
+                        note with `leave_note` to `lead`: it passes it on to whom it concerns.";
+        assert_eq!(told("developer").matches(sentence).count(), 1);
+        assert!(!told("lead").contains("What others should know"));
     }
 
     #[test]

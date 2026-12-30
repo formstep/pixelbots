@@ -7,7 +7,7 @@ use super::avatar::Look;
 use super::chat::told;
 use super::cursor::Cursor;
 use super::panes::Listing;
-use super::project::{state_now, style_of, unread};
+use super::project::{style_of, unread};
 use super::rows::{Row, paint};
 use super::text::{tail_cut, wrap};
 use super::words::{EDGE, HANG};
@@ -15,7 +15,7 @@ use super::{MARGIN, Theme, airy, avatar};
 use crate::tui::app::App;
 use crate::tui::spots::{List, Listed};
 use crate::tui::work::{Item, Part, Task, of_run};
-use forge::cards::{State, column};
+use forge::cards::{column, state};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge_proto::{RunStatus, RunSummary};
@@ -176,13 +176,9 @@ impl Drawn<'_> {
     /// `#83 Semicolons, not commas          ● working`: the title is cut, not
     /// the number nor how it stands.
     fn first(&self, task: Task<'_>) -> Row {
-        let (app, t) = (self.app, self.t);
+        let t = self.t;
         let (number, title, state) = match task {
-            Task::Card(card) => (
-                Some(card.number),
-                one_line(&card.title),
-                state_now(app, card),
-            ),
+            Task::Card(card) => (Some(card.number), one_line(&card.title), state(card)),
             Task::Answer { number, card, run } => {
                 let title = card.map(|card| one_line(&card.title));
                 (Some(number), title.unwrap_or_default(), Some(of_run(run)))
@@ -200,7 +196,7 @@ impl Drawn<'_> {
         let done = task.part() == Part::Done;
         let words = if done { t.muted } else { t.text };
         let (says, style) = match (&state, task) {
-            (Some(state), _) => (self.says(state), style_of(state, t)),
+            (Some(state), _) => (state.overview(), style_of(state, t)),
             (None, Task::Card(card)) => (column(&card.place().column), t.muted),
             (None, Task::Answer { .. } | Task::Run(_)) => (String::new(), t.muted),
         };
@@ -221,19 +217,11 @@ impl Drawn<'_> {
         Row::new(MARGIN, spans)
     }
 
-    fn says(&self, state: &State) -> String {
-        if self.app.details.shown() {
-            state.words()
-        } else {
-            state.overview()
-        }
-    }
-
     /// What the bot wrote last there, behind the edge its words have.
     fn said(&self, run: &RunSummary) -> Vec<Row> {
         let t = self.t;
         let said = run.said.as_deref().map(clean).unwrap_or_default();
-        let said = crate::tui::markup::brief(&said);
+        let said = forge_text::markup::brief(&said);
         if said.is_empty() {
             return Vec::new();
         }

@@ -45,6 +45,10 @@ impl App {
             // Pauses the card's workflow run, or lets one you paused go on;
             // never one a step paused, which asks you.
             KeyCode::Char(' ') if !self.board.awaiting => self.hold_card(),
+            KeyCode::Char('v') => {
+                self.switch_details();
+                Vec::new()
+            }
             KeyCode::Char('y') => self.let_it_go_on_here(),
             _ => Vec::new(),
         }
@@ -76,15 +80,13 @@ impl App {
 
 /// The keys of a project's board.
 pub(super) fn page_hints(app: &App) -> Vec<Hint> {
-    let on_card = app.card_at().is_some();
     let mut keys = Vec::new();
-    if on_card {
+    if app.card_at().is_some() {
         let column = Hint::new("←/→", "column").going(Goes::Next);
         keys.extend([Hint::new("↑/↓", "card"), column, Hint::new("⏎", "open")]);
     }
     keys.push(hint::to_prompt(app).going(Goes::Next));
     keys.push(hint::out(app));
-    keys.extend(on_card.then(|| Hint::new("v", "details").going(Goes::Next)));
     keys
 }
 

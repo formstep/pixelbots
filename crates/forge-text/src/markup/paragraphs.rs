@@ -2,7 +2,7 @@
 //! their words or change their source ranges. Chats use the ordinary reader.
 
 use super::{Block, Line, Look, Piece, Reader, Reply, Voice, last_comment, lines, table};
-use forge_text::code::{SET_IN, indentation};
+use crate::code::{SET_IN, indentation};
 use std::ops::Range;
 
 /// A file's paragraphs and list continuations flow as one line each.
@@ -111,7 +111,7 @@ fn trim_end(text: &str, pieces: &mut Vec<Piece>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::markup::{read, tests::shown};
+    use crate::markup::{read, tests::shown};
 
     fn lines(text: &str) -> Vec<String> {
         joined(text)

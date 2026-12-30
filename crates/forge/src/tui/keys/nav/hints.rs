@@ -29,11 +29,7 @@ pub(in crate::tui::keys) fn hints(app: &App) -> Vec<Hint> {
     if app.has_page_prompt() {
         keys.push(hint::to_prompt(app).going(Goes::First));
     }
-    if app.screen == Screen::Work {
-        keys.push(Hint::new("v", "details").going(Goes::First));
-    } else if beside {
-        keys.extend(waits(app));
-    }
+    keys.extend(if beside { waits(app) } else { None });
     keys
 }
 

@@ -49,7 +49,8 @@ extension ScrollGeometry {
 /// clear at `space-2xl`. Whatever height the dock has, it stands on it.
 struct BottomEdge: View {
     /// What's free between the bar and the dock, when it's too little to
-    /// show any of the list: then all of it is canvas.
+    /// show any of the list: then all of it is canvas. Nothing where the
+    /// list has ended before the dock.
     var over: CGFloat?
 
     var body: some View {

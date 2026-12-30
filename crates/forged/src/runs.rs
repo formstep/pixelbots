@@ -344,7 +344,7 @@ async fn drive(
         match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
             Prepared::Ready(agent) => break (run, agent),
             Prepared::NotItsTurn => {}
-            Prepared::Skipped => return crate::reports::skip(&daemon, &host, &run).await,
+            Prepared::Skipped => return crate::unasked::skip(&daemon, &host, &run).await,
             Prepared::Cannot(why) => return fail(&daemon, &host, &run, None, &why).await,
         }
     };
@@ -385,7 +385,8 @@ enum Prepared {
     Ready(Box<Agent>),
     /// Another run took its turn in the card's copy first.
     NotItsTurn,
-    /// Optional prose was consumed without a start, never deferred.
+    /// It's one of the lead's that nobody asked for, and isn't to start any
+    /// more. It's never deferred.
     Skipped,
     /// It can't run, and why.
     Cannot(String),
@@ -408,6 +409,9 @@ async fn prepare(
         crate::reports::Claim::Ready(batch) => Some(batch),
         crate::reports::Claim::Skipped => return Ok(Prepared::Skipped),
     };
+    if !crate::findings::may_start(daemon, host, run, loaded.as_ref().ok()).await? {
+        return Ok(Prepared::Skipped);
+    }
     let loaded = match loaded {
         Ok(l) => l,
         Err(why) => {

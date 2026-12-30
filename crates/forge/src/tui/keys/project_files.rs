@@ -2,7 +2,7 @@
 //! and its text is read on beside the list or under it. No key changes a
 //! file, as you ask a bot for that in the prompt under the page.
 
-use super::hint::{self, Goes, Hint};
+use super::hint::{self, Hint};
 use crate::tui::app::{App, Effect};
 use crate::tui::page_prompt::Said;
 use crate::tui::view;
@@ -33,8 +33,5 @@ pub(super) fn hints(app: &App) -> Vec<Hint> {
     keys.extend(goes_on.then(|| Hint::new("pgup/pgdn", "read")));
     keys.push(hint::to_prompt(app));
     keys.push(hint::out(app));
-    if app.lit_file().is_some() {
-        keys.push(Hint::new("v", "details").going(Goes::First));
-    }
     keys
 }

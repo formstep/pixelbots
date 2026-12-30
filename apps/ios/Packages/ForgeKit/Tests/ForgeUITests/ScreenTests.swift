@@ -72,7 +72,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
         #expect(
             drawn(seen.second(ofChat: "all"))?.hasPrefix(
-                "lead: It touches the till and the checkout") == true)
+                "lead: Yes. It touches the till and the checkout") == true)
     }
 
     @Test func aProjectReadsAsInTheMockup() async throws {
@@ -173,7 +173,7 @@ private func drawn(_ lead: Lead) -> String {
                 "rose | nightly-e2e | qa · tomorrow 02:00",
                 "Done lately",
                 "orchid | It reads well and its tests pass. | reviewer · 10:36",
-                "sky | It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after. | lead · 10:33",
+                "sky | Yes. It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after. | lead · 10:33",
                 "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
                 "lime | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
@@ -396,6 +396,36 @@ private func drawn(_ lead: Lead) -> String {
         #expect(drawn(demo.seen().second(of: card)) == "developer")
     }
 
+    /// Its marks stay in the chat: the rows have only its words.
+    @Test func aBotsWordsInARowHaveNoMarks() async throws {
+        let link = StagedLink(answers: [
+            .runList: """
+            [{"id": "r", "number": 1, "bot": "developer", "status": "running", "standing": "working",
+              "created_at_ms": 0, "updated_at_ms": 0, "channel": "#83", "card": 83,
+              "said": "## Result\\n\\nThe **export** works. See `a.rs` next."}]
+            """,
+            .channelHistory: """
+            [{"seq": 1, "id": "m", "channel": "shop", "ts_ms": 1, "author": "lead", "author_kind": "bot",
+              "text": "## Result\\n\\nThe **export** works. See `a.rs` next.", "approval": null}]
+            """,
+        ])
+        let demo = try await Demo(link: link)
+        #expect(drawn(demo.seen().second(ofChat: "shop")) == "lead: The export works.")
+        let card = CardInfo(
+            number: 83, column: .known(.inProgress), title: "**x**", priority: .known(.normal),
+            assignee: .bot("developer"), updatedAtMs: 0, standing: .known(.working),
+            run: CardRun(number: 1, bot: "developer", status: .known(.running)))
+        let told = demo.seen().told(ofBots: card)
+        #expect(told.words == "The export works. See a.rs next.")
+        #expect(told.title == "**x**", "a title stands as written")
+        var run = try #require(demo.store.runs.value?.first)
+        (run.status, run.standing) = (.known(.completed), .known(.finished))
+        run.cardTitle = "Export"
+        #expect(demo.seen().told(.ended(run)).name == "The export works.")
+        run.said = "```sh\ncargo test\n```"
+        #expect(demo.seen().told(.ended(run)).name == "#83 Export", "it said nothing of it")
+    }
+
     /// A run that waits for another bot's answer is one.
     @Test func aRunStandsAsForgedSays() async throws {
         let demo = try await Demo()
@@ -413,6 +443,32 @@ private func drawn(_ lead: Lead) -> String {
         #expect(told.name == "#79 Paginate GET /orders")
         #expect(drawn(told.second) == "developer · stop-fill stopped · yesterday 15:20")
         #expect(told.opens == .run(141))
+    }
+
+    /// Its routine stands on the second line only where the first doesn't
+    /// name it.
+    @Test func aRunNamesItsRoutineOnce() async throws {
+        let demo = try await Demo()
+        var run = try #require(
+            demo.store.runs.value?.first { $0.routine == "board-summary" && $0.hasEnded })
+        let lines = {
+            let told = demo.seen().told(.ended(run))
+            return [told.name, drawn(told.second) ?? ""]
+        }
+        #expect(
+            lines() == [
+                "The board has 4 cards in progress and nothing blocked.",
+                "lead · board-summary · yesterday 17:45",
+            ])
+        for said in [nil, "```sh\ncargo test\n```", "| a | b |\n|---|---|\n| 1 | 2 |"] {
+            run.said = said
+            #expect(lines() == ["board-summary", "lead · yesterday 17:45"])
+        }
+        (run.card, run.cardTitle) = (83, "Export")
+        #expect(lines() == ["#83 Export", "lead · board-summary · yesterday 17:45"])
+        (run.card, run.cardTitle) = (nil, nil)
+        (run.status, run.standing) = (.known(.cancelled), .known(.stopped))
+        #expect(lines() == ["board-summary", "lead · stop-fill stopped · yesterday 17:45"])
     }
 
     @Test func aBotThatsGoneIsARingInMuted() async throws {
@@ -499,13 +555,20 @@ private func drawn(_ lead: Lead) -> String {
     /// What's written on a bot's page names it, once.
     @Test func aBotsPageWritesToThatBot() async throws {
         let store = try await Demo().store
-        let writer = Writer(store, onBot: "qa")
-        #expect(writer.talk == .lead)
+        let writer = Writer(store, .bot("qa"))
+        #expect(writer.talk == .lead && writer.place == .page && writer.isPage)
+        #expect(writer.at == "in the factory's chat")
         #expect(writer.whole("Why?") == "@qa Why?")
         #expect(writer.whole("Why, @qa?") == "Why, @qa?")
         #expect(writer.whole("As @qa-two did") == "@qa As @qa-two did", "that's another bot")
         #expect(writer.whole("me@qa.com") == "@qa me@qa.com", "that's no bot")
-        #expect(Writer(store, from: "from factory").whole("Why?") == "Why?\nfrom factory")
+        #expect(writer.whole("!ls") == "!ls", "the Mac wouldn't take it as words")
+        #expect(Writer(store, .page(from: "from factory")).whole("Why?") == "Why?\nfrom factory")
+        #expect(Writer(store).bot == nil && Writer(store).whole("Why?") == "Why?")
+        let project = Writer(store, .project("shop"))
+        #expect(project.talk == .project("shop") && project.place == .project && project.isPage)
+        #expect(project.at == "in the chat" && project.whole("Why?") == "Why?")
+        #expect(!Writer(store, talk: .lead, place: .factorysChat).isPage)
     }
 
     @Test func thePromptGrowsToSixLinesOrAsFarAsTheBar() {

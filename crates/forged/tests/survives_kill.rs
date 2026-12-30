@@ -11,6 +11,8 @@ mod chaos;
 mod copies;
 #[path = "survives_kill/done.rs"]
 mod done;
+#[path = "survives_kill/findings.rs"]
+mod findings;
 #[path = "survives_kill/folder.rs"]
 mod folder;
 #[path = "survives_kill/reports.rs"]

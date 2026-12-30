@@ -1,7 +1,8 @@
 //! A bot's memory (spec §5.3, §17.2): its memories, one line each, and what
-//! the selected one's line has no room for under them. `!` marks a memory saved after its
-//! run read untrusted content. A memory's id, run, tags and use show with the
-//! Memory screen's details (spec §17.1); its text and `!` always do.
+//! the selected one's line has no room for under them, with its tags and when
+//! it was last used. `!` marks a memory saved after its run read untrusted
+//! content. A memory's id, its run and how often it was used `forge memory`
+//! says.
 
 use super::avatar::Look;
 use super::cursor::Cursor;
@@ -11,13 +12,12 @@ use super::text::{tail_cut, wrap, wrap_under};
 use super::words::Words;
 use super::{MARGIN, Theme, airy, avatar, inside};
 use crate::tui::app::App;
-use crate::tui::details::Level;
-use crate::tui::markup::brief;
 use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::text::{clean, one_line};
-use forge::when::clock;
+use forge::when::near;
 use forge_proto::MemoryInfo;
+use forge_text::markup::brief;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Span;
@@ -55,13 +55,12 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     } else {
         "newest first"
     };
-    let level = app.details;
     let all = &list.memories;
     let at = all.iter().position(|m| m.id == selected.id).unwrap_or(0);
     let lines = all.iter();
     let lines = lines.map(|m| {
         let picked = m.id == selected.id;
-        let row = line(t, m, picked, page.width, level);
+        let row = line(t, m, picked, page.width);
         if picked {
             Cursor::on_page(app).row(t, row, page.width)
         } else {
@@ -77,27 +76,20 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     // Two rows stand over the list. Keep its picked line and the blank
     // before the detail; the body must leave room for the taint explanation.
     let height = usize::from(page.height).saturating_sub(rows.len() + 2);
-    let mut full = detail(
+    let mut under_it = detail(
         t,
         selected,
-        width,
-        level,
+        app.now_ms,
         &listing.shown(1),
+        width,
         height.saturating_sub(2),
     );
-    if !full.is_empty() {
-        full.insert(0, Row::blank());
-    }
-    let shown = height.saturating_sub(full.len()).max(1).min(all.len());
+    under_it.insert(0, Row::blank());
+    let shown = height.saturating_sub(under_it.len()).max(1).min(all.len());
     // How many there are, the list says, unless too few of its rows show to
     // count the others.
-    let count = match level {
-        Level::Details => Some(format!("{} of at most {} memories", list.count, list.max)),
-        Level::Overview if shown < all.len() && !listing.counts(shown) => {
-            Some(format!("{} memories", list.count))
-        }
-        Level::Overview => None,
-    };
+    let uncounted = shown < all.len() && !listing.counts(shown);
+    let count = uncounted.then(|| format!("{} memories", list.count));
     let about = count.into_iter().chain([order.into()]);
     let about = tail_cut(&about.collect::<Vec<_>>().join(" · "), width);
     rows.push(Row::text(MARGIN, about, t.muted));
@@ -112,7 +104,7 @@ pub(super) fn memory(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     .areas(page);
     paint_targets(frame, &app.spots, head, &rows);
     listing.draw(frame, app, t, List::Memories, lines);
-    paint(frame, under, &full);
+    paint(frame, under, &under_it);
 }
 
 /// What stands for the memories while there are none to show: that they load,
@@ -128,31 +120,22 @@ fn unlisted(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     lines.map(|line| Row::text(MARGIN, line, t.bad)).collect()
 }
 
-/// Where a memory came from, for the right edge of its line: whether it's
-/// yours, and with details its run and how often it was used.
-fn source(m: &MemoryInfo, level: Level) -> String {
-    match level {
-        Level::Details => format!("{} · used {}×", from(m), m.use_count),
-        Level::Overview => yours(m).unwrap_or_default().to_string(),
-    }
-}
-
 /// One memory in the list, in a page `across` columns wide: `!` if it's
-/// marked, its first line, and where it came from at the right edge.
-fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16, level: Level) -> Row {
+/// marked, its first line, and whether it's yours at the right edge.
+fn line(t: &Theme, m: &MemoryInfo, picked: bool, across: u16) -> Row {
     let width = usize::from(across.saturating_sub(MARGIN * 2));
-    let source = tail_cut(&source(m, level), width / 3);
+    let yours = tail_cut(yours(m).unwrap_or_default(), width / 3);
     let flag = if m.tainted { "! " } else { "" };
-    let room = width.saturating_sub(wide(flag) + wide(&source) + 2);
+    let room = width.saturating_sub(wide(flag) + wide(&yours) + 2);
     let text = tail_cut(&preview(m), room);
-    let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&source));
+    let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&yours));
     Row::new(
         MARGIN,
         vec![
             Span::styled(flag, t.accent),
             Span::styled(text, if picked { t.strong } else { t.text }),
             Span::raw(" ".repeat(gap)),
-            Span::styled(source, t.muted),
+            Span::styled(yours, t.muted),
         ],
     )
     .on(Listed::Memory(m.id))
@@ -162,16 +145,7 @@ fn preview(m: &MemoryInfo) -> String {
     brief(&clean(&m.text))
 }
 
-/// Where a memory came from, in a few words.
-fn from(m: &MemoryInfo) -> String {
-    match (m.run, m.by_you) {
-        (Some(run), true) => format!("run #{run}, edited by you"),
-        (Some(run), false) => format!("run #{run}"),
-        (None, _) => "yours".into(),
-    }
-}
-
-/// Whether you wrote or edited a memory, without its run.
+/// Whether you wrote or edited a memory.
 fn yours(m: &MemoryInfo) -> Option<&'static str> {
     match (m.run, m.by_you) {
         (Some(_), true) => Some("edited by you"),
@@ -180,15 +154,28 @@ fn yours(m: &MemoryInfo) -> Option<&'static str> {
     }
 }
 
-/// What the selected memory's line hasn't `shown` whole: its text, where it
-/// came from, and what its `!` means; with details, its id, its tags and when
-/// it was last used too.
+/// `db, staging · last used yesterday 11:17`; first whether it's yours, where
+/// its line hasn't `shown` that whole.
+fn facts(m: &MemoryInfo, now_ms: i64, shown: &Shown) -> String {
+    let yours = yours(m).filter(|yours| !shown.says(yours));
+    let mut facts = Vec::from_iter(yours.map(String::from));
+    facts.extend((!m.tags.is_empty()).then(|| clean(&m.tags.join(", "))));
+    facts.push(match m.last_used_at_ms {
+        Some(at) => format!("last used {}", near(at, now_ms)),
+        None => "never used yet".into(),
+    });
+    facts.join(" · ")
+}
+
+/// What stands under the list, `width` wide and in `room` rows: what the
+/// selected memory's line hasn't `shown` whole of its text, what its `!`
+/// means, and its facts.
 fn detail(
     t: &Theme,
     m: &MemoryInfo,
-    width: usize,
-    level: Level,
+    now_ms: i64,
     shown: &Shown,
+    width: usize,
     room: usize,
 ) -> Vec<Row> {
     let warning: Vec<_> = if m.tainted {
@@ -203,7 +190,11 @@ fn detail(
     } else {
         Vec::new()
     };
-    let limit = TEXT_ROWS.min(room.saturating_sub(warning.len()));
+    let facts = wrap(&facts(m, now_ms, shown), width);
+    // The text gives way to what stands under it, but for a row of its own.
+    let left = room.saturating_sub(warning.len());
+    let limit = left.saturating_sub(facts.len()).max(left.min(1));
+    let limit = limit.min(TEXT_ROWS);
     let mut rows: Vec<Row> = Vec::new();
     let text = clean(&m.text);
     let preview = preview(m);
@@ -229,20 +220,8 @@ fn detail(
     }
     // Before what's only good to know: a small window cuts from the end.
     rows.extend(warning);
-    let details = level == Level::Details;
-    let mut about = Vec::from_iter(details.then(|| format!("memory {}", m.id)));
-    about.extend(Some(source(m, level)).filter(|source| !shown.says(source)));
-    if details {
-        about.extend((!m.tags.is_empty()).then(|| clean(&m.tags.join(", "))));
-        about.push(match m.last_used_at_ms {
-            Some(at) => format!("last used at {}", clock(at)),
-            None => "never used yet".into(),
-        });
-    }
-    if !about.is_empty() {
-        let about = wrap(&about.join(" · "), width).into_iter();
-        rows.extend(about.map(|line| Row::text(MARGIN, line, t.muted)));
-    }
+    let facts = facts.into_iter();
+    rows.extend(facts.map(|line| Row::text(MARGIN, line, t.muted)));
     rows
 }
 
@@ -284,7 +263,7 @@ mod tests {
         let m = memory(1, text);
         assert_eq!(preview(&m), "Seed the database. checked ~~do not ship~~");
         let t = Theme::color();
-        let rows = detail(&t, &m, 60, Level::Overview, &Shown::default(), usize::MAX);
+        let rows = detail(&t, &m, 0, &Shown::default(), 60, usize::MAX);
         let said = rows
             .iter()
             .map(|row| row.line.to_string())
@@ -303,14 +282,7 @@ mod tests {
         assert_eq!(seed.style, t.strong);
         assert_eq!(m.text, text, "the memory that bots receive is unchanged");
         let long = memory(1, &format!("**{}end**", "long words ".repeat(300)));
-        let rows = detail(
-            &t,
-            &long,
-            20,
-            Level::Overview,
-            &Shown::default(),
-            usize::MAX,
-        );
+        let rows = detail(&t, &long, 0, &Shown::default(), 20, usize::MAX);
         let words = &rows[..TEXT_ROWS];
         assert!(words.last().unwrap().line.to_string().ends_with('…'));
         assert!(
@@ -339,10 +311,12 @@ mod tests {
             let t = Theme::color();
             let listing = Listing {
                 picked: 0..1,
-                ..Listing::unpicked(vec![line(&t, &m, true, 100, Level::Overview)])
+                ..Listing::unpicked(vec![line(&t, &m, true, 100)])
             };
-            let rows = detail(&t, &m, 90, Level::Overview, &listing.shown(1), usize::MAX);
-            assert_eq!(!rows.is_empty(), repeated, "{source}");
+            let rows = detail(&t, &m, 0, &listing.shown(1), 90, usize::MAX);
+            let facts = rows.last().map(|row| row.line.to_string());
+            assert_eq!(facts.as_deref(), Some("   db · never used yet"), "{source}");
+            assert_eq!(rows.len() > 1, repeated, "{source}");
             if source.starts_with("[guide]") {
                 assert!(
                     rows.iter()
@@ -358,7 +332,6 @@ mod tests {
     fn a_small_window_keeps_what_a_tainted_memory_means() {
         let mut app = with_bots();
         app.open_memory("developer");
-        app.switch_details();
         for (width, height, lines) in [(60, 20, 8), (80, 20, 8), (80, 24, 12)] {
             let mut tainted = memory(2, &["One line of it."].repeat(lines).join("\n"));
             tainted.tainted = true;
@@ -367,45 +340,48 @@ mod tests {
                 .to_vec();
             app.update(listed(vec![tainted]));
             let shot = screen(&app, width, height);
-            let said = "! Saved after its run read untrusted content";
-            assert!(shot.contains(said), "{width}×{height}: {shot}");
+            for said in [
+                "! Saved after its run read untrusted content",
+                "database, migrations, staging-proxy, release",
+                // It wraps in the narrow one.
+                "used yet",
+            ] {
+                assert!(shot.contains(said), "{said}, {width}×{height}: {shot}");
+            }
         }
     }
 
     #[test]
     fn expanded_markdown_cannot_push_the_taint_explanation_offscreen() {
         for t in [Theme::color(), Theme::plain()] {
-            for details in [Level::Overview, Level::Details] {
-                let mut app = with_bots();
-                app.open_memory("developer");
-                app.details = details;
-                app.update(crate::tui::app::Msg::Resized {
-                    width: 60,
-                    height: 20,
-                });
-                let mut tainted = memory(2, "# One\n# Two\n# Three\n# Four\n# Five");
-                tainted.tainted = true;
-                app.update(listed(vec![tainted]));
-                let shown = buffer(&app, &t, 60, 20);
-                let shot = shown
-                    .content()
-                    .chunks(60)
-                    .map(|row| {
-                        row.iter()
-                            .map(ratatui::buffer::Cell::symbol)
-                            .collect::<String>()
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                for said in [
-                    "! Saved after its run read untrusted content",
-                    "a run",
-                    "given it counts as having read it too.",
-                ] {
-                    assert!(shot.contains(said), "{details:?}: {shot}");
-                }
-                assert!(shot.contains('…'), "the body is visibly truncated: {shot}");
+            let mut app = with_bots();
+            app.open_memory("developer");
+            app.update(crate::tui::app::Msg::Resized {
+                width: 60,
+                height: 20,
+            });
+            let mut tainted = memory(2, "# One\n# Two\n# Three\n# Four\n# Five");
+            tainted.tainted = true;
+            app.update(listed(vec![tainted]));
+            let shown = buffer(&app, &t, 60, 20);
+            let shot = shown
+                .content()
+                .chunks(60)
+                .map(|row| {
+                    row.iter()
+                        .map(ratatui::buffer::Cell::symbol)
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            for said in [
+                "! Saved after its run read untrusted content",
+                "a run",
+                "given it counts as having read it too.",
+            ] {
+                assert!(shot.contains(said), "{said}: {shot}");
             }
+            assert!(shot.contains('…'), "the body is visibly truncated: {shot}");
         }
     }
 
@@ -449,27 +425,16 @@ mod tests {
             assert!(shot.contains(said), "{said}:\n{shot}");
         }
         assert!(!shot.contains("Saved after its run read"), "{shot}");
-        // Its id, run, tags and use show with the details.
-        for folded in ["memory 1", "run #12", "db", "used 3×", "never used yet"] {
-            assert!(!shot.contains(folded), "{folded}:\n{shot}");
+        assert!(shot.contains("\n   db · never used yet\n"), "{shot}");
+        // `forge memory` says the rest.
+        for gone in ["memory 1", "run #12", "used 3×", "of at most 500"] {
+            assert!(!shot.contains(gone), "{gone}:\n{shot}");
         }
-        app.switch_details();
-        let shot = screen(&app, 100, 24);
-        for said in [
-            "2 of at most 500 memories",
-            "memory 1 · db · never used yet",
-            "run #12 · used 3×",
-        ] {
-            assert!(shot.contains(said), "{said}:\n{shot}");
-        }
-        app.switch_details();
 
         press(&mut app, KeyCode::Down);
         let shot = screen(&app, 100, 24);
         let said = "! Saved after its run read untrusted content";
         assert!(shot.contains(said), "{shot}");
-        // What its mark means never folds.
-        assert!(!app.details.shown());
         // Small, the list and the selected one still fit.
         let shot = screen(&app, 60, 16);
         assert!(shot.contains("! Saved after its run"), "{shot}");
@@ -508,10 +473,8 @@ mod tests {
         assert_eq!(app.screen, Screen::Work);
     }
 
-    /// Without its details a memory still says whether you wrote or edited
-    /// it; with them, its run and use too.
     #[test]
-    fn whether_a_memory_is_yours_shows_without_the_details() {
+    fn a_memorys_line_says_whether_you_wrote_or_edited_it() {
         let mut app = with_bots();
         app.open_memory("developer");
         let mut written = memory(1, "Seed the test database first.");
@@ -520,17 +483,28 @@ mod tests {
         edited.by_you = true;
         app.update(listed(vec![written, edited]));
         let shot = screen(&app, 100, 24);
-        assert!(shot.contains("edited by you"), "{shot}");
-        assert!(shot.contains("yours"), "{shot}");
+        for said in ["edited by you", "yours"] {
+            assert_eq!(shot.matches(said).count(), 1, "{said}:\n{shot}");
+        }
         assert!(!shot.contains("run #12"), "{shot}");
-        app.switch_details();
-        let shot = screen(&app, 100, 24);
-        for said in [
-            "memory 1 · db · never used yet",
-            "yours · used 3×",
-            "run #12, edited by",
-        ] {
-            assert!(shot.contains(said), "{said}:\n{shot}");
+    }
+
+    #[test]
+    fn the_lit_memory_says_when_it_was_last_used_as_seen_from_now() {
+        const DAY: i64 = 24 * 60 * 60 * 1000;
+        let mut app = with_bots();
+        app.open_memory("developer");
+        app.now_ms = crate::tui::project_files::tests::NOW;
+        let mut used = memory(1, "Seed the test database first.");
+        used.tags.push("staging".into());
+        for (days, day) in [(0, ""), (1, "yesterday "), (4, "dec 22 ")] {
+            let at = app.now_ms - days * DAY;
+            used.last_used_at_ms = Some(at);
+            app.update(listed(vec![used.clone()]));
+            let shot = screen(&app, 80, 24);
+            let clock = forge::when::clock(at);
+            let said = format!("\n   db, staging · last used {day}{clock}\n");
+            assert!(shot.contains(&said), "{said}{shot}");
         }
     }
 
@@ -572,19 +546,20 @@ mod tests {
         assert!(!cut.contains(" more"), "{cut}");
     }
 
-    /// Where a memory's line cuts where it came from, its detail says it.
+    /// Where a memory's line cuts that it's yours, what stands under it says
+    /// it.
     #[test]
-    fn where_a_memory_came_from_is_said_whole_somewhere() {
-        let mut app = with_bots();
-        app.open_memory("developer");
+    fn whether_a_memory_is_yours_is_said_whole_once() {
+        let t = Theme::plain();
         let mut edited = memory(3, "Port 8080 is the staging proxy.");
         edited.by_you = true;
-        app.update(listed(vec![edited]));
-        app.switch_details();
-        let whole = "run #12, edited by you · used 3×";
-        for width in [80, 100, 164] {
-            let shot = screen(&app, width, 24);
-            assert_eq!(shot.matches(whole).count(), 1, "{width}: {shot}");
+        for (across, under) in [(30, true), (60, false), (164, false)] {
+            let listing = Listing {
+                picked: 0..1,
+                ..Listing::unpicked(vec![line(&t, &edited, true, across)])
+            };
+            let says = facts(&edited, 0, &listing.shown(1));
+            assert_eq!(says.starts_with("edited by you · "), under, "{across}");
         }
     }
 }

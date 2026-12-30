@@ -10,10 +10,10 @@ mod table;
 
 use super::Theme;
 use super::links::link;
-use crate::tui::markup::{self, Block, Line, Quote, Reply, Rule, Voice};
 use crate::tui::spots::Broken;
 use crate::tui::view::rows::Row;
 use forge::columns::drawn;
+use forge_text::markup::{self, Block, Line, Quote, Reply, Rule, Voice};
 use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;

@@ -268,7 +268,7 @@ What the drawing leaves open, designer decided on 2026-12-26 as card #171 was bu
 What the drawing leaves open, designer decided on 2026-12-26 as card #172 was built:
 
 - **A routine:** its name, when it's next, and what it starts. One that a commit or the like starts says that instead: `review · on a commit to main · starts reviewer`. One that's off says only `off`, or `off after failing` (`bad`). They stand in the factory page's order. One that names no project is the main project's.
-- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`. `v` adds what to do about it. While they're paused each says `paused` in the place of when.
+- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`, and what to do about it. While they're paused each says `paused` in the place of when.
 - **A row too long** breaks after a `·` and goes on 2 cells further in. Nothing is cut, and all of them show.
 - **`used`** with nothing today is `nothing today · 410k tokens this week`, and with nothing at all `nothing this week`.
 - **No routines:** no row, also while they load for the first time. `used` says `loading…` then.
@@ -460,6 +460,9 @@ Agreed as card #179 was built, with designer, and with Onur when the mark comes 
 - **The facts of an opened card** say `workflow build-feature waits for Claude`, and once the limit has reset and its run needs your yes `workflow build-feature can go on`, `muted` as all facts are.
 
 ## One switch for details
+
+Changed on 2026-12-30 by [ADR 63](../../forge/knowledge/adr/0063-only-a-runs-steps-fold.md): the switch holds
+for chats and open cards, `v` works on an open card only, and Settings has no line for it.
 
 - `details` in Settings, off at first, is the only one: each step, run and step numbers, ids, paths and tokens,
   on every screen. The old values per screen are ignored.

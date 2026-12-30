@@ -855,6 +855,125 @@ html[data-device="se"] { --keyboard: 260px; }
 /* How a message begins, on the row that opens its chat: one line, and at the largest sizes three. */
 [data-size^="ax"] .row-sub.begins { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 
+/* #162/#168: isolated chat drawings; no changes to file readers or existing sheets. */
+/* Draw the dock in flow in these pages so its real wrapped height defines the viewport. */
+.screen:has(> .chat-review) { display: flex; flex-direction: column; padding-top: calc(var(--top) + var(--bar) + var(--space-s)); padding-bottom: var(--foot); }
+.screen:has(> .chat-review) > .content.chat-review { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--margin); }
+.screen:has(> .chat-review) > .dock { position: relative; left: auto; right: auto; bottom: auto; flex: none; margin: var(--space-m) var(--space-l) 0; }
+.screen:has(> .chat-review-writing) { padding-bottom: calc(var(--keyboard) + var(--space-s)); }
+:root .screen:has(> .chat-review-writing) > .content.chat-review.above-keyboard { padding: 0 var(--margin); }
+.chat-review > .chat-chrome { flex: none; background: var(--canvas); }
+.jump-lane { display: flex; flex-direction: column; align-items: center; gap: var(--space-s); min-height: calc(var(--tap) + var(--space-m)); padding-bottom: var(--space-m); }
+.message-jump { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-s); max-width: 100%; min-width: var(--tap); min-height: var(--tap); padding: var(--space-m) var(--space-l); border-radius: 999px; background: var(--raised); color: var(--text); font: 600 var(--subheadline) var(--sans); text-align: center; }
+.message-jump .sym { font-size: var(--space-xl); }
+.message-jump .label { min-width: 0; overflow-wrap: anywhere; }
+.message-jump .spinner { width: var(--space-xl); height: var(--space-xl); }
+.message-jump[aria-disabled="true"] { opacity: 0.4; }
+.jump-note { font: 400 var(--footnote) var(--sans); color: var(--muted); overflow-wrap: anywhere; }
+.chat-review .chat-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: var(--space-m); }
+.chat-review .chat-scroll > .chat { padding-top: 0; }
+.chat-review .chat-bottom { flex: none; display: flex; justify-content: center; padding-top: var(--space-m); }
+.chat-review .chat-bottom .to-newest { position: static; margin: 0; }
+.chat-review .chat-card-heading { padding-bottom: var(--space-m); }
+/* At AX sizes this browsing-state card head has already scrolled above the viewport. */
+[data-size^="ax"] .chat-review .chat-card-heading { display: none; }
+[data-size^="ax"] .message-jump { min-height: calc(2lh + 2 * var(--space-m)); }
+[data-size^="ax"] .jump-lane { font: 600 var(--subheadline) var(--sans); min-height: calc(2lh + 3 * var(--space-m)); }
+.chat-review .jump-lane .failure { align-self: stretch; }
+.chat-review .chat-chrome .reach { padding-top: 0; }
+.chat-review .chat-chrome .reach > .ph-caret-right { display: none; }
+[data-size^="ax"] .chat-review .chat-chrome .reach .rest { display: none; }
+[data-size^="ax"] .chat-review .chat-chrome .reach > .ph-caret-right { display: block; margin-left: auto; }
+/* Code/table messages alone widen your bubble; prose-only bubbles keep their current limit. */
+.mine.markdown-wide { align-self: stretch; max-width: 100%; align-items: stretch; }
+.chat .chat-md { display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; overflow-wrap: anywhere; }
+.chat .says > .chat-md { font: 400 var(--reading) var(--serif); }
+.chat .bubble.chat-md { font: 400 var(--body) var(--sans); line-height: calc(var(--line) + 2px); }
+.chat .chat-md .md-heading { font: 600 var(--reading) var(--serif); }
+.chat .bubble.chat-md .md-heading { font: 600 var(--body) var(--sans); line-height: calc(var(--line) + 2px); }
+.chat .chat-md .md-list { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
+.chat .chat-md .md-list > li::marker { color: var(--muted); }
+.chat .chat-md .md-list > li + li { margin-top: var(--space-s); }
+.chat .chat-md .md-tasks { padding: 0; list-style: none; }
+.chat .chat-md .md-tasks > li { display: flex; align-items: flex-start; gap: var(--space-s); }
+.chat .chat-md .md-tasks > li + li { margin-top: var(--space-m); }
+.chat .chat-md .task-box { flex: none; color: var(--muted); }
+.chat .chat-md .md-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-m); }
+.chat .chat-md .code-block { margin: 0; }
+.chat .bubble.chat-md .code-block { background: var(--raised); }
+.chat .bubble.chat-md .code-block .k, .chat .bubble.chat-md .code-block .n, .chat .bubble.chat-md .code-block .s, .chat .bubble.chat-md .code-block .d { color: var(--text); }
+.chat .bubble.chat-md a { color: var(--mark-link); text-decoration: underline; text-underline-offset: 3px; }
+.chat .chat-md .md-link { display: inline-block; min-width: var(--tap); min-height: var(--tap); max-width: 100%; padding: var(--space-m) 0; overflow-wrap: anywhere; }
+.chat .chat-md .quote-block { margin: 0; border-left: calc(2 * var(--hair)) solid var(--muted); padding-left: var(--space-m); display: flex; flex-direction: column; gap: var(--space-m); min-width: 0; }
+.chat .chat-md .md-table-scroll { overflow-x: auto; max-width: 100%; }
+.chat .chat-md .md-table { width: max-content; min-width: 100%; border-collapse: collapse; font: 400 var(--subheadline) var(--sans); color: var(--text); }
+.chat .chat-md .md-table th, .chat .chat-md .md-table td { padding: var(--space-xs) var(--space-l) var(--space-xs) 0; text-align: left; vertical-align: top; }
+.chat .chat-md .md-table th { font-weight: 600; border-bottom: var(--hair) solid var(--muted); }
+.chat .chat-md .md-table th > span, .chat .chat-md .md-table td > span { display: block; max-width: calc(var(--w) - 2 * var(--margin) - 2 * var(--space-l)); overflow-wrap: anywhere; }
+.chat-link-dialog .words { overflow-wrap: anywhere; }
+/* No-readable-chat writing fixtures; not app breakpoints. */
+[data-size^="ax"] .chat-review-writing,
+:root[data-device="se"]:is(:not([data-size]), [data-size="large"])
+.chat-review-writing,
+:root:is(:not([data-device]), [data-device="pro"])[data-size="xxxl"]
+.chat-review-writing {
+  visibility: hidden;
+}
+
+/* #162: fade the message viewport, never its navigation slots.
+   Canvas supplies an opaque alpha mask in either appearance. */
+.chat-review > .chat-scroll {
+  padding-bottom: var(--space-2xl);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--canvas) calc(100% - var(--space-2xl)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    var(--canvas) calc(100% - var(--space-2xl)),
+    transparent
+  );
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .chat-review > .chat-scroll {
+    -webkit-mask-image: linear-gradient(
+      to bottom,
+      var(--canvas) calc(100% - var(--space-2xl)),
+      transparent calc(100% - var(--space-2xl))
+    );
+    mask-image: linear-gradient(
+      to bottom,
+      var(--canvas) calc(100% - var(--space-2xl)),
+      transparent calc(100% - var(--space-2xl))
+    );
+  }
+}
+
+/* Draw the measured no-readable-room state for these three fixtures.
+   This device/size selector is not an app breakpoint. */
+[data-device="se"][data-size="ax5"]
+.chat-review.chat-room-guard > .chat-scroll,
+[data-device="se"][data-size="ax5"]
+.chat-review.chat-room-guard > .chat-bottom {
+  display: none;
+}
+
+[data-device="se"][data-size="ax5"]
+.chat-review.chat-room-guard > .chat-chrome {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Keep failure/result recovery; remove the ordinary Previous lane. */
+[data-device="se"][data-size="ax5"]
+.chat-review.chat-room-guard > .chat-chrome >
+.jump-lane:not(:has(.failure, .jump-note)) {
+  display: none;
+}
+
 /* #165 Files/Knowledge drawings reserve the dock's actual height, including wrapped hints
    and the sent line. The last content/tap area clears its fade by space-2xl. Opt-in only:
    ordinary chats, keyboard drawings and the whole-picture stage keep their own layouts. */

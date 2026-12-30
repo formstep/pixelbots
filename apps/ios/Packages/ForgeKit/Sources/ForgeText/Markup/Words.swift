@@ -1,4 +1,4 @@
-// The marks in a line's words, as crates/forge/src/tui/markup/inline.rs
+// The marks in a line's words, as crates/forge-text/src/markup/inline.rs
 // reads them: code first, then tags and comments, then links, then bold,
 // italic and struck words. Each is looked for once from the line's start, so
 // a long line of marks that never close takes no longer to read than any

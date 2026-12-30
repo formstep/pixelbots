@@ -298,7 +298,7 @@ fn lines_that_read_the_same_say_their_run() {
     runs.push(twin);
     app.update(Msg::Runs(runs));
     let text = flat(&drawn(&app));
-    for said in ["run #149 · Two tests", "run #148 · Two tests"] {
+    for said in ["run #149 · Hi! Two tests", "run #148 · Hi! Two tests"] {
         assert!(text.contains(said), "{said}: {text}");
     }
     assert!(!text.contains("run #153"), "reviewer's: {text}");

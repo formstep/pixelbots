@@ -1,5 +1,5 @@
 /// What tells a language's parts apart: LANGUAGES of
-/// crates/forge/src/tui/markup/syntax.rs.
+/// crates/forge/src/tui/syntax.rs.
 struct Language: Sendable {
     /// How a language's other words are told apart.
     enum Words: Hashable, Sendable {

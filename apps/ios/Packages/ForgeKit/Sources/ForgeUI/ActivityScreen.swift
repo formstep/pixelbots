@@ -26,7 +26,7 @@ struct ActivityScreen: View {
     var body: some View {
         Page(
             session, store, tab, needs: Need.ofActivity.union([.bots, .projects]),
-            writer: Writer(store, from: "from factory"),
+            writer: Writer(store, .page(from: "from factory")),
             problems: problems, isRead: isRead
         ) { _ in
         } content: { seen in

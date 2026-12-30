@@ -12,6 +12,9 @@ pub enum StartedBy<'a> {
     Message(&'a str),
     /// The lead's optional report: no asking message, card or routine.
     Report,
+    /// What this run, which has ended, left the lead: the lead's run that
+    /// passes it on. It works on no card, whatever that one did.
+    Findings(&'a Run),
     /// The card it works on.
     Card {
         number: i64,
@@ -71,7 +74,7 @@ impl<'a> StartedBy<'a> {
     /// The run that led to it.
     fn parent(self) -> Option<&'a Run> {
         match self {
-            Self::Question(asker) => Some(asker),
+            Self::Question(run) | Self::Findings(run) => Some(run),
             Self::Card { by, .. } | Self::Routine { by, .. } => by,
             Self::Message(_) | Self::Report | Self::Step(_) | Self::Backlog { .. } => None,
         }
@@ -82,6 +85,7 @@ impl<'a> StartedBy<'a> {
             Self::Message(message) => Some(message),
             Self::Card { message, .. } => message,
             Self::Question(_)
+            | Self::Findings(_)
             | Self::Report
             | Self::Routine { .. }
             | Self::Step(_)
@@ -94,7 +98,11 @@ impl<'a> StartedBy<'a> {
         match self {
             Self::Card { number, .. } | Self::Backlog { number, .. } => Some(number),
             Self::Step(workflow) => workflow.card,
-            Self::Message(_) | Self::Report | Self::Question(_) | Self::Routine { .. } => None,
+            Self::Message(_)
+            | Self::Report
+            | Self::Question(_)
+            | Self::Findings(_)
+            | Self::Routine { .. } => None,
         }
     }
 
@@ -113,10 +121,12 @@ impl<'a> StartedBy<'a> {
         }
     }
 
-    /// The workflow run, or that of the run that led to it.
+    /// The workflow run, or that of the run that led to it. Passing on what a
+    /// step found out is none of the workflow's work, nor of its budget.
     pub(super) fn workflow_run(self) -> Option<&'a str> {
         match self {
             Self::Step(workflow) => Some(&workflow.id),
+            Self::Findings(_) => None,
             _ => self.parent()?.workflow_run.as_deref(),
         }
     }
@@ -128,6 +138,7 @@ mod tests {
     use super::super::{NewRun, insert};
     use super::*;
     use crate::testing::store;
+    use forge_core::run::RunMode;
 
     /// What a routine's run leads to is the routine's too, one deeper in
     /// the same chain; its commit, and a card's message, are the run's own.
@@ -159,13 +170,18 @@ mod tests {
                 },
             )?;
             let question = started("question", StartedBy::Question(&card))?;
-            Ok([routine, card, question])
+            let mut step = card.clone();
+            step.workflow_run = Some("w".into());
+            let passes = started("passes", StartedBy::Findings(&step))?;
+            assert_eq!(passes.workflow_run, None, "it's no part of the workflow");
+            Ok([routine, card, question, passes])
         });
-        let ([routine, card, question], _) = made.await.unwrap();
+        let ([routine, card, question, passes], _) = made.await.unwrap();
         for (run, parent, depth) in [
             (&routine, None, 0),
             (&card, Some("routine"), 1),
             (&question, Some("card"), 2),
+            (&passes, Some("card"), 2),
         ] {
             let chain = (run.root_id.as_str(), run.parent_id.as_deref(), run.depth);
             assert_eq!(chain, ("routine", parent, depth), "{}", run.id);
@@ -178,5 +194,33 @@ mod tests {
         assert_eq!(own(&routine), (None, None, Some("abc".into())));
         assert_eq!(own(&card), (Some(3), Some("m".into()), None));
         assert_eq!(own(&question), (None, None, None));
+        assert_eq!(own(&passes), (None, None, None));
+    }
+
+    /// Three kinds of roll call, told apart by what started them.
+    #[tokio::test]
+    async fn a_report_and_a_run_that_passes_findings_on_are_never_taken_for_each_other() {
+        let (_dir, store) = store().await;
+        let made = store.write(5, |tx| {
+            let source = insert(tx, new_run("source"))?;
+            let mut kind = |id, mode, started_by| {
+                let new = NewRun {
+                    mode,
+                    started_by,
+                    ..new_run(id)
+                };
+                let run = insert(tx, new)?;
+                Ok::<_, crate::StoreError>((run.is_report(), run.passes_findings_on()))
+            };
+            let roll_call = RunMode::RollCall;
+            Ok([
+                kind("yours", roll_call, StartedBy::Message("m"))?,
+                kind("report", roll_call, StartedBy::Report)?,
+                kind("passes", roll_call, StartedBy::Findings(&source))?,
+                kind("asked", RunMode::Question, StartedBy::Question(&source))?,
+            ])
+        });
+        let expected = [(false, false), (true, false), (false, true), (false, false)];
+        assert_eq!(made.await.unwrap().0, expected);
     }
 }

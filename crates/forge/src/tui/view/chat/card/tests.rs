@@ -7,7 +7,7 @@ use crate::tui::board::BoardMsg;
 use crate::tui::card_page::tests::{
     BIG, SMALL, asks_for, at, at_work, change, detailed, in_backlog, resize, row_of, rows,
 };
-use crate::tui::keys::tests::{hint_line, press};
+use crate::tui::keys::tests::press;
 use crate::tui::stands;
 use crate::tui::view::tests::first_row;
 use forge_proto::{CardRun, CardWorkflowRun, RunStatus, WaitReason, WorkflowStatus};
@@ -58,7 +58,7 @@ fn a_long_title_and_many_facts_wrap() {
     assert_eq!(top(&app, (170, 40))[1..], [wide]);
 }
 
-/// Only the labels give way to a third row, and `v` shows them all.
+/// Only the labels give way to a third row; `forge card show` has them all.
 #[test]
 fn labels_are_cut_where_the_facts_would_take_a_fourth_row() {
     let mut app = in_backlog();
@@ -72,19 +72,17 @@ fn labels_are_cut_where_the_facts_would_take_a_fourth_row() {
         let cut = top(&app, size);
         assert_eq!(cut.len(), 4, "{cut:#?}");
         assert!(cut.join(" ").contains(", … · due 2026-12-31"), "{cut:#?}");
-        assert!(hint_line(&app).contains("v details"), "{}", hint_line(&app));
         press(&mut app, KeyCode::Char('v'));
-        let whole = top(&app, size);
-        assert!(whole.len() > 4, "{whole:#?}");
-        assert!(whole.join(" ").contains("label-number-20"), "{whole:#?}");
-        assert!(hint_line(&app).contains("v details"), "it folds them");
+        assert_eq!(top(&app, size), cut, "the details are its steps alone");
         press(&mut app, KeyCode::Char('v'));
     }
-    // One label that's longer than a row wraps, and nothing is lost.
+    // One that's longer than a row isn't cut in its middle.
     change(&mut app, |card| card.labels = vec!["z".repeat(100)]);
-    press(&mut app, KeyCode::Char('v'));
     let long = top(&app, SMALL).concat();
-    assert_eq!(long.matches('z').count(), 100, "{long}");
+    assert!(
+        long.contains("label … · due") && !long.contains('z'),
+        "{long}"
+    );
 }
 
 #[test]

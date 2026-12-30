@@ -154,7 +154,7 @@ fn a_column_without_cards_isnt_shown() {
 
 /// A bot's face looks around on the card it's at work on, and only there.
 #[test]
-fn a_card_says_its_state_in_words_and_with_details_its_run() {
+fn a_card_says_its_state_in_words() {
     let cat = |eyes| Shape::numbered(3).small(Characters::Sextants, eyes);
     let (open, looks) = (cat(Eyes::Open), cat(Eyes::LeftClosed));
     let mut app = at_work();
@@ -172,9 +172,6 @@ fn a_card_says_its_state_in_words_and_with_details_its_run() {
     let later = screen(&app, 164, 44);
     assert!(later.contains(&format!("{looks} ● working")), "{later}");
     assert!(later.contains(&format!("{open} waits for #61")), "{later}");
-    app.switch_details();
-    let shown = screen(&app, 164, 44);
-    assert!(shown.contains(&format!("{looks} ● run #152")), "{shown}");
 }
 
 /// By its words and its colour.
@@ -253,23 +250,9 @@ fn a_card_that_waits_for_claude_still_says_that_an_older_run_asks_you() {
         columns: five(),
         cards,
     })));
-    let older = |number, card, why| forge_proto::RunSummary {
-        card: Some(card),
-        wait_reason: why,
-        standing: stands::run(RunStatus::Waiting, why),
-        ..crate::tui::keys::tests::run(number, "all", RunStatus::Waiting)
-    };
-    app.update(Msg::Runs(vec![
-        older(8, 2, Some(forge_proto::WaitReason::GoOn)),
-        older(7, 1, None),
-    ]));
     let shown = screen(&app, 164, 44);
     assert_eq!(shown.matches("◆ asks you").count(), 1, "{shown}");
     assert_eq!(shown.matches("waits for Claude").count(), 1, "{shown}");
-    app.switch_details();
-    let shown = screen(&app, 164, 44);
-    assert!(shown.contains("◆ run #7 asks you"), "{shown}");
-    assert!(shown.contains("run #9 waits for Claude"), "{shown}");
 }
 
 /// A card whose run ended waits for your word; one that's done needs none,

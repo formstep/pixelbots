@@ -2,7 +2,7 @@
 //! Block placement and wrapping belong to the surrounding words module.
 
 use super::{BULLET, Cell, Theme, Words, cells};
-use crate::tui::markup::{Look, Piece, Voice};
+use forge_text::markup::{Look, Piece, Voice};
 use ratatui::style::{Modifier, Style};
 
 /// Your name where a bot mentions you, as in your own head.
@@ -87,7 +87,7 @@ impl Words<'_> {
 mod tests {
     use super::super::tests::{shown, words};
     use super::*;
-    use crate::tui::markup::Reply;
+    use forge_text::markup::Reply;
 
     #[test]
     fn new_marks_keep_their_styles_and_punctuation_is_not_a_link() {

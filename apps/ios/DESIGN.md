@@ -82,7 +82,7 @@ the contrast below.
 | `bot-plum` | `#A882A6` | `#491B4C` | |
 | `bot-moss` | `#8D9607` | `#20340C` | |
 | `bot-lilac` | `#C8C8F8` | `#443E6B` | |
-| `mark-link` | `#7FB4E0` | `#1B659F` | A link in a bot's Markdown, underlined |
+| `mark-link` | `#7FB4E0` | `#1B659F` | A link in Markdown, underlined |
 | `code-keyword`, `code-name`, `code-string`, `code-number` | `#BE9CEC` `#8FB8F0` `#C6CF92` `#DFA8CC` | `#7440BC` `#215DA8` `#596412` `#A13D79` | A code block's colors |
 | `stage`, `on-stage` | `#000000`, `#F6F6F8` | the same | The ground behind a picture shown whole, and text on it |
 
@@ -99,8 +99,7 @@ the contrast below.
 - **A bot's hue belongs to its face and to its name over a message.** Never to its
   words, a row's background or a button. No bot's hue is close to amber.
   On `stage` it has its dark value, in light too.
-- **The link and code colors belong to a bot's Markdown.** They never appear in an ask: an ask's
-  text is drawn as it is.
+- **The link and code colors belong to Markdown content, never to Forge's status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
 
 **Contrast, measured** with WCAG's formula by
 [contrast.py](../../forge/skills/ios-design/references/contrast.py), which reads the
@@ -389,6 +388,7 @@ diamond doesn't say that something waits.
 | A project, before its row | `hash` |
 | A card without a bot | `circle-dashed` |
 | Send | `arrow-up` |
+| To your previous message | arrow-up |
 | To the newest message | `arrow-down` |
 | Add a picture | `plus` |
 | A picture that's no longer kept | `image` |
@@ -429,7 +429,7 @@ diamond doesn't say that something waits.
   something happens, or before "can't start", where nothing has failed yet.
 - **An icon never stands alone** where it carries meaning: a word is beside it. The exceptions
   are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
-  yet", and the buttons to go back, close, share, send and add. Each has a VoiceOver label.
+  yet", and the buttons to go back, close, share, send and add, and To the newest. Each has a VoiceOver label.
 
 ### Faces
 
@@ -499,6 +499,9 @@ or a `Button` in a `LazyVStack`.
   the accessibility sizes. Yours begins with "You:". An ask that arose in the chat itself and on no card
   is "asks you" there instead. With nothing said yet a project's row is "Chat" alone, and the factory's
   says "Ask for a project, or anything else". The unread dot stands at its end.
+- **A bot's words in a row have no Markdown marks.** A Chat row and Done lately show the first sentence, by
+  the Mac's rule; a bot's page goes on from it for two lines. A message that's only code or a table begins
+  with the first line inside it, on a Chat row and on a bot's page. Done lately says what the run was for.
 - **A bot in the list of bots** (`.row-sub.stands`) has its card and how that stands on the second
   line: "#83 Semicolons, not commas · working". The title gives way with "…", the state never does and
   stands right after it. Without work it's what the bot is for. At work outside a card it's where: "The
@@ -619,14 +622,14 @@ anchored at the bottom.
 | Part | Class | Look |
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
-| Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide |
+| Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
 | Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `text` after `warning-circle` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart |
 | A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
-| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `warning-circle`, in `bad-soft`, hangs before its verb |
+| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `warning-circle`, in `bad-soft`, hangs before its verb |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
-| A bot's Markdown | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the screen's text. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined |
+| Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the screen's text. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
@@ -637,6 +640,16 @@ anchored at the bottom.
 
 - **Your bubble is `panel`, not amber.** Amber is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and yours never out of one.
+
+**Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a clear lane below the bar, reach/failure and any pinned card head. A centered solid raised capsule, text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow or glass of ours. Its label for VoiceOver is To your previous message. The lane reserves its measured height during browsing; no content runs behind it. To newest has its own bottom slot (`.chat-bottom`), space-m over the prompt. The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
+
+**No readable chat room:** before suppression, measure the candidate reach/card head, complete previous-message lane including feedback, bottom navigation slot, dock and keyboard. The remaining message viewport must accommodate one complete Reading line plus space-l and space-2xl clearances. Otherwise show plain canvas instead of messages and remove Previous message and To newest together. Keep the reach line, search failure with Try again, or bounded-search result with Look further back, whole and independently scrollable if necessary. These recovery actions are not suppressed with positional navigation. Keep the prompt, draft, anchor and live-follow state unchanged. Continue evaluating the unsuppressed candidate geometry, so hiding controls cannot make the fallback oscillate. Restore the same anchor when room returns; geometry changes do not trigger a search or landing. Hidden messages and positional controls are absent from VoiceOver; feedback is announced once, and recovery buttons retain their existing labels.
+
+**Message viewport bottom:** `.chat-scroll` fades to canvas over its final space-2xl, before the separate navigation slot. Its bottom padding is space-2xl so the final line or control can scroll wholly above the fade. Reduce Transparency uses a solid cutoff instead. Neither navigation button nor search feedback is faded.
+
+**Message viewport top, under the lane:** messages fade to canvas over the first `space-l` below the lane. There's no fade while the message at the top starts below the lane, so one you've just jumped to has its full color. The fade grows as that message scrolls away and is whole once `space-l` of it has gone. It follows the message, not the pieces a long one is laid out in, so it never flickers inside one. The lane and its capsule are never faded, and nothing runs behind them. Reduce Transparency uses a solid cutoff.
+
+**Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone, has real column headers, and wraps a cell that is wider than the available text area. A bare address (`.md-link`) is underlined mark-link, at least tap to hit; its system confirmation shows the whole destination. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
 ### A card's head (`.place-head.card`)
 
@@ -939,6 +952,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | A skeleton to its list | Cross fade, 0.2 s |
 | The reach line arriving or leaving | Fade, 0.2 s; the content moves down with it |
 | Progress | The system's `ProgressView`. No bar that fills by itself |
+| Previous-message capsule | Fade, 0.2 s, no lane collapse while browsing. A jump places the message at its measured top at once, with no travel animation, whether or not Reduce Motion is on |
 
 **Reduce Motion:** every move of ours becomes a fade of the same length, the fold opens without a spring, and
 faces stand still. **Nothing pulses, shimmers, bounces or loops** but a looking face and the system's progress view.
@@ -954,6 +968,8 @@ With SwiftUI's `sensoryFeedback`. Few, so each means something.
 | A message left the phone | `.impact(weight: .light)` |
 | A run was stopped | `.impact(weight: .medium)` |
 | A choice or a tab is tapped | The system's own, nothing added |
+
+Previous message and To newest add no haptic; they are scrolling.
 
 No haptic when something arrives, and none on scrolling.
 
@@ -1024,6 +1040,8 @@ below it, at the leading edge. A first-run
 screen drops its mark and scrolls, with its buttons after the words and no longer pinned. A
 command breaks inside a word when a word is longer than the line; nothing is cut but your own
 draft while the prompt rests.
+
+After Previous message finds and lays out its target, VoiceOver focuses that message's start, announces You and its time, and reads onward from its actual contents. No repeated top-of-chat reading and no focus stolen for every streamed delta. Looking, no earlier message, bounded-search result and failure are announced once when they change. Task markers are read as their completed/not-completed state, not as an interactive checkbox. Table headers stay associated with cells, and a horizontally scrollable table remains readable in logical row order. A link reads its complete destination and says that opening asks first.
 
 ## Do's and don'ts
 
@@ -1159,4 +1177,6 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `runs`, `run`, `run-failed` | The state | Stop only while it runs. A failure's words are the Mac's |
 | `settings`, `settings-forget` | This Mac's name | Nothing says "connected". "Forget this Mac" is last, red, and asks first |
 | `update` | "Update Forge on your Mac" or "Update Forge on this phone" | Says which side is older. Nothing kept shows behind it |
+| chat-previous, chat-previous-landed, factory-chat-previous, card-previous, chat-previous-looking, chat-previous-failed, chat-previous-more, chat-previous-none, chat-previous-away, chat-previous-down, chat-previous-newest, chat-previous-writing | The message being read | Previous message never covers words, a fold, an ask or To newest; landing preserves draft and live-follow state |
+| chat-markdown-mine, chat-markdown-mine-end, chat-markdown-bot, chat-markdown-bot-end, chat-markdown-quote-table, chat-markdown-link | Whose words they are | Your full-width bubble remains yours; nested code/quotes/tables retain structure; every address asks first and no remote image loads |
 | `not-let-in`, `not-your-mac` | The sentence | Says what happened and that nothing was sent. Three ways on: try, pair again, forget |

@@ -147,7 +147,10 @@ extension AskPage {
                 card: done.card, title: done.title, project: place.project
             ).words(sayingNumber: false)
             ask(done, who, moment)
-        case .trust, .proposal, .text, .mcpTools: askOnMac(info.ask)
+        case .trust(let trust): ask(trust)
+        case .proposal(let proposal): ask(proposal)
+        case .text(let text): ask(text)
+        case .mcpTools(let asked): ask(asked)
         case .other:
             self.place = "\(who) · \(asked.value)"
             onMac = OnMac(
@@ -269,37 +272,42 @@ extension AskPage {
         answers = .signed("Start it", "Start nothing")
     }
 
-    /// What your bots may do, and what they go by.
-    private mutating func askOnMac(_ ask: Ask) {
-        onMac = OnMac(
-            head: Self.answerThere, why: "What your bots may do is never decided from a phone.")
-        switch ask {
-        case .trust(let trust):
-            bot = nil
-            box = change(trust.diff ?? [])
-            if trust.stale == true {
-                warnings = [
-                    "It changed again since you were asked: trusting it is refused, and Forge asks "
-                        + "about it as it is now."
-                ]
-            } else if box.isEmpty {
-                warnings = ["Forge can't show what changed: read the file before you answer."]
-            }
-            notes = ["It decides what bots may do; the change isn't in the factory's last commit."]
-        case .proposal(let proposal):
-            box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
-            facts = [Fact("file", Self.code(proposal.file))]
-        case .text(let text):
-            if text.tainted { warnings = ["It's from a run that read content from outside"] }
-            if text.stale { warnings.append(text.refusal) }
-            box = change(text.diff) + [.facts([Fact("reason", flowing(text.reason), .theirs)])]
-            facts = [Fact("file", Self.code(text.file))]
-        case .mcpTools(let asked): self.ask(asked)
-        default: break
+    // MARK: What your bots may do, and what they go by
+
+    private static let neverHere = OnMac(
+        head: answerThere, why: "What your bots may do is never decided from a phone.")
+
+    private mutating func ask(_ trust: Ask.Trust) {
+        onMac = Self.neverHere
+        bot = nil
+        box = change(trust.diff ?? [])
+        if trust.stale == true {
+            warnings = [
+                "It changed again since you were asked: trusting it is refused, and Forge asks "
+                    + "about it as it is now."
+            ]
+        } else if box.isEmpty {
+            warnings = ["Forge can't show what changed: read the file before you answer."]
         }
+        notes = ["It decides what bots may do; the change isn't in the factory's last commit."]
+    }
+
+    private mutating func ask(_ proposal: Ask.Proposal) {
+        onMac = Self.neverHere
+        box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
+        facts = [Fact("file", Self.code(proposal.file))]
+    }
+
+    private mutating func ask(_ text: Ask.Text) {
+        onMac = Self.neverHere
+        if text.tainted { warnings = ["It's from a run that read content from outside"] }
+        if text.stale { warnings.append(text.refusal) }
+        box = change(text.diff) + [.facts([Fact("reason", flowing(text.reason), .theirs)])]
+        facts = [Fact("file", Self.code(text.file))]
     }
 
     private mutating func ask(_ asked: Ask.McpTools) {
+        onMac = Self.neverHere
         bot = nil
         box = [.exact(inALine(asked.reach))]
         // What Forge says of a tool is its row's name: between the server's
