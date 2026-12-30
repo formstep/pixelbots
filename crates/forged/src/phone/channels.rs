@@ -292,7 +292,7 @@ impl Task {
     /// slow kept it from being read.
     fn time_is_up(&mut self) -> Result<(), Ended> {
         let has_come = self.pieces.len() > self.counted;
-        if has_come && self.served.is_there(Instant::now()) {
+        if has_come && self.served.gives_more_time(Instant::now()) {
             self.counts_silence();
             return Ok(());
         }

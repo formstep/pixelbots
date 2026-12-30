@@ -188,9 +188,9 @@ impl Served {
         })
     }
 
-    /// Something came that isn't read yet. Whether that gives the phone more
-    /// time: not before its hello was answered.
-    pub(super) fn is_there(&mut self, now: Instant) -> bool {
+    /// Something came that isn't read yet: count the silence from `now`,
+    /// unless its hello wasn't answered. Whether the phone got more time.
+    pub(super) fn gives_more_time(&mut self, now: Instant) -> bool {
         let is_in = self.is_in();
         if is_in {
             self.until = Some(now + self.within.silence);
