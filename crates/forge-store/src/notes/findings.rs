@@ -7,16 +7,30 @@
 //! none can be started for, is an ordinary note again, for the lead's next
 //! run.
 
-use super::{COLUMNS, Note, from_row, joined};
+use super::{COLUMNS, Full, NewNote, Note, from_row, joined};
 use crate::{Result, Tx};
 use forge_core::run::RunStatus;
 use rusqlite::Connection;
 
-/// The note `id`, just sent, is a finding.
-pub fn set_aside(tx: &mut Tx<'_>, id: i64) -> Result<()> {
+/// The most findings of one run. They're given to one run of the lead's all
+/// at once, so this bounds what that one reads. No other run's count.
+pub const MAX_LEFT: usize = 20;
+
+/// Send a note that's a finding, unless its run has left [`MAX_LEFT`];
+/// announced as `note.sent`.
+pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
+    let left: i64 = tx.conn().query_row(
+        "SELECT COUNT(*) FROM notes WHERE origin_run_id = ?1 AND finding = 1",
+        [new.run_id],
+        |r| r.get(0),
+    )?;
+    if usize::try_from(left).unwrap_or(usize::MAX) >= MAX_LEFT {
+        return Ok(Err(Full));
+    }
+    let note = super::insert(tx, new)?;
     tx.conn()
-        .execute("UPDATE notes SET finding = 1 WHERE id = ?1", [id])?;
-    Ok(())
+        .execute("UPDATE notes SET finding = 1 WHERE id = ?1", [note.id])?;
+    Ok(Ok(note))
 }
 
 /// The runs that have ended, however they did, and whose findings wait; the
@@ -62,20 +76,30 @@ pub fn let_go(tx: &mut Tx<'_>, found: &[Note]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{NewNote, PER_RUN, deliver, for_run, get, run_ended, send};
+    use super::super::{
+        self as notes, MAX_WAITING, PER_RUN, deliver, for_run, get, run_ended, waiting,
+    };
     use super::*;
     use crate::runs::{self, NewRun, StartedBy};
     use crate::testing::{insert_run, store};
     use forge_core::run::RunMode;
 
-    fn leave(tx: &mut Tx<'_>, run_id: &str, body: &str) -> Result<Note> {
-        let new = NewNote {
+    fn new<'a>(run_id: &'a str, body: &'a str) -> NewNote<'a> {
+        NewNote {
             from_bot: "developer",
             to_bot: "lead",
             body,
             run_id,
-        };
-        Ok(send(tx, new)?.expect("room"))
+        }
+    }
+
+    /// An ordinary note.
+    fn leave(tx: &mut Tx<'_>, run_id: &str, body: &str) -> Result<Note> {
+        Ok(notes::send(tx, new(run_id, body))?.expect("room"))
+    }
+
+    fn find(tx: &mut Tx<'_>, run_id: &str, body: &str) -> Result<Note> {
+        Ok(send(tx, new(run_id, body))?.expect("room"))
     }
 
     fn ids(notes: &[Note]) -> Vec<i64> {
@@ -90,8 +114,7 @@ mod tests {
             store
                 .write(10, move |tx| {
                     insert_run(tx, "r")?;
-                    let found = leave(tx, "r", "Exports need semicolons.")?;
-                    set_aside(tx, found.id)?;
+                    let found = find(tx, "r", "Exports need semicolons.")?;
                     let plain = leave(tx, "r", "Hello.")?;
                     tx.conn()
                         .execute("UPDATE runs SET status = ?1", [status.as_str()])?;
@@ -115,8 +138,7 @@ mod tests {
                 tx.conn().execute("UPDATE runs SET status = 'failed'", [])?;
                 let many = i64::from(PER_RUN) + 5;
                 for n in 0..many {
-                    let found = leave(tx, "r", &format!("finding {n}"))?;
-                    set_aside(tx, found.id)?;
+                    find(tx, "r", &format!("finding {n}"))?;
                 }
                 assert_eq!(ready(tx.conn())?, ["r"], "one run of the lead's");
                 let found = of(tx.conn(), "r")?;
@@ -141,12 +163,55 @@ mod tests {
                 insert_run(tx, "r")?;
                 tx.conn()
                     .execute("UPDATE runs SET status = 'completed'", [])?;
-                let id = leave(tx, "r", "Exports need semicolons.")?.id;
-                set_aside(tx, id)?;
+                let id = find(tx, "r", "Exports need semicolons.")?.id;
                 let found = of(tx.conn(), "r")?;
                 let_go(tx, &found)?;
                 assert!(ready(tx.conn())?.is_empty() && of(tx.conn(), "r")?.is_empty());
                 assert_eq!(ids(&for_run(tx.conn(), "lead")?), [id]);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Runs that wait for you for days leave the lead room for any other
+    /// note, and its full inbox leaves them room for theirs.
+    #[tokio::test]
+    async fn findings_and_ordinary_notes_take_no_room_from_each_other() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                insert_run(tx, "r")?;
+                for n in 0..MAX_LEFT {
+                    find(tx, "r", &format!("finding {n}"))?;
+                }
+                assert_eq!(waiting(tx.conn(), "lead")?, 0);
+                for n in 0..MAX_WAITING {
+                    leave(tx, "r", &format!("note {n}"))?;
+                }
+                let more = notes::send(tx, new("r", "one more"))?;
+                assert_eq!(more.err(), Some(Full));
+                insert_run(tx, "other")?;
+                find(tx, "other", "The inbox is full.").map(drop)
+            })
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_run_leaves_at_most_20_findings_whatever_others_left() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                for run in ["r", "other"] {
+                    insert_run(tx, run)?;
+                    for n in 0..MAX_LEFT {
+                        find(tx, run, &format!("finding {n}"))?;
+                    }
+                    let more = send(tx, new(run, "one more"))?;
+                    assert_eq!(more.err(), Some(Full), "{run}");
+                    assert_eq!(of(tx.conn(), run)?.len(), MAX_LEFT, "{run}");
+                }
                 Ok(())
             })
             .await

@@ -9,7 +9,8 @@
 use super::{Outcome, Write};
 use forge_core::memory::{self, Kept};
 use forge_core::redact::Redactor;
-use forge_store::notes::{self, Full, MAX_WAITING, NewNote, findings};
+use forge_store::notes::findings::{self, MAX_LEFT};
+use forge_store::notes::{self, Full, MAX_WAITING, NewNote};
 use forge_store::{StoreError, Tx};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -96,37 +97,44 @@ pub fn leave(args: &LeaveNoteArgs, by: &Sender<'_>, secrets: &Redactor) -> Outco
 /// told, and whether it was sent. Marked if the run has read untrusted
 /// content by now, or can't be found.
 pub fn put(tx: &mut Tx<'_>, n: &NoteSend) -> Result<(String, bool), StoreError> {
-    let sent = notes::send(
-        tx,
-        NewNote {
-            from_bot: &n.from_bot,
-            to_bot: &n.to_bot,
-            body: &n.body,
-            run_id: &n.run_id,
-        },
-    )?;
-    Ok(match sent {
-        Ok(note) if n.finding => {
-            findings::set_aside(tx, note.id)?;
-            let (id, to) = (note.id, &n.to_bot);
-            let said = format!(
-                "Left note {id} for {to}, which passes on what others should know once this run \
-                 has ended."
-            );
-            (said, true)
-        }
+    let to = &n.to_bot;
+    let new = NewNote {
+        from_bot: &n.from_bot,
+        to_bot: to,
+        body: &n.body,
+        run_id: &n.run_id,
+    };
+    if n.finding {
+        return Ok(match findings::send(tx, new)? {
+            Ok(note) => (
+                format!(
+                    "Left note {} for {to}, which passes on what others should know once this \
+                     run has ended.",
+                    note.id
+                ),
+                true,
+            ),
+            Err(Full) => (
+                format!(
+                    "Nothing was sent: {to} has {MAX_LEFT} notes waiting from this run, the most \
+                     one run may leave it; go on without this one."
+                ),
+                false,
+            ),
+        });
+    }
+    Ok(match notes::send(tx, new)? {
         Ok(note) => (
             format!(
-                "Left note {} for {}: it's delivered into {}'s next run.",
-                note.id, n.to_bot, n.to_bot
+                "Left note {} for {to}: it's delivered into {to}'s next run.",
+                note.id
             ),
             true,
         ),
         Err(Full) => (
             format!(
-                "Nothing was sent: {} has {MAX_WAITING} notes waiting already, the most it \
-                 gets; go on without this one.",
-                n.to_bot
+                "Nothing was sent: {to} has {MAX_WAITING} notes waiting already, the most it \
+                 gets; go on without this one."
             ),
             false,
         ),

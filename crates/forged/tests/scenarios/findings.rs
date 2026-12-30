@@ -344,6 +344,7 @@ async fn twenty_findings_are_given_to_one_run_and_one_more_isnt_sent() {
     });
     let told = tool_results(&request.expect("developer's last turn").messages);
     assert!(told[MAX_WAITING].starts_with("Nothing was sent: lead has 20 notes waiting"));
+    assert!(told[MAX_WAITING].contains("from this run, the most one run may leave it"));
     let opened = &asked_with(&d, TASK)[0];
     for n in 0..MAX_WAITING {
         assert!(
@@ -406,8 +407,8 @@ async fn a_finding_for_a_bot_that_no_longer_leads_starts_no_run() {
                 body: FINDING,
                 run_id: &run.id,
             };
-            let left = forge_store::notes::send(tx, new)?.expect("room");
-            findings::set_aside(tx, left.id)
+            findings::send(tx, new)?.expect("room");
+            Ok(())
         })
         .await
         .expect("a finding for qa, which led");

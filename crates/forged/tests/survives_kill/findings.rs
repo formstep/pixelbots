@@ -75,8 +75,7 @@ async fn a_finding_is_passed_on_once_after_a_kill_and_never_tried_twice() {
                 body: "Use semicolons.",
                 run_id: &run.id,
             };
-            let note = notes::send(tx, new)?.expect("room");
-            findings::set_aside(tx, note.id)?;
+            let note = findings::send(tx, new)?.expect("room");
             let ended = "UPDATE runs SET status = ?1";
             tx.conn().execute(ended, [RunStatus::Completed.as_str()])?;
             Ok(note.id)

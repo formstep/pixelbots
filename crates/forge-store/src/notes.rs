@@ -47,7 +47,8 @@ pub struct NewNote<'a> {
     pub run_id: &'a str,
 }
 
-/// The bot has [`MAX_WAITING`] notes waiting already.
+/// As many notes wait already as may: [`MAX_WAITING`] for the bot, or of
+/// findings [`findings::MAX_LEFT`] of the run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Full;
 
@@ -94,6 +95,11 @@ pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
     if waiting(tx.conn(), new.to_bot)? >= MAX_WAITING {
         return Ok(Err(Full));
     }
+    insert(tx, new).map(Ok)
+}
+
+/// Write a note there's room for; announced as `note.sent`.
+fn insert(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Note> {
     let tainted = crate::runs::tainted(tx.conn(), new.run_id)?;
     tx.conn().execute(
         "INSERT INTO notes (from_bot, to_bot, body, origin_run_id, tainted, created_at)
@@ -111,7 +117,7 @@ pub fn send(tx: &mut Tx<'_>, new: NewNote<'_>) -> Result<Result<Note, Full>> {
     let note = get(tx.conn(), id)?
         .ok_or_else(|| crate::StoreError::NotFound(format!("there's no note {id}")))?;
     tx.event("note.sent", &subject(id), data(&note, None))?;
-    Ok(Ok(note))
+    Ok(note)
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Note>> {
@@ -121,17 +127,18 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Note>> {
     Ok(rows.next().transpose()?)
 }
 
-/// How many notes wait for `bot`.
+/// How many notes wait for the next run of `bot`. Findings don't: they wait
+/// for the run they're of to end, which may take days.
 pub fn waiting(conn: &Connection, bot: &str) -> Result<usize> {
     let n: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM notes WHERE to_bot = ?1 AND status = 'sent'",
+        "SELECT COUNT(*) FROM notes WHERE to_bot = ?1 AND status = 'sent' AND finding = 0",
         [bot],
         |r| r.get(0),
     )?;
     Ok(usize::try_from(n).unwrap_or(usize::MAX))
 }
 
-/// How many notes wait for each bot that has some.
+/// How many notes wait for each bot that has some, findings too.
 pub fn waiting_by_bot(conn: &Connection) -> Result<Vec<(String, u32)>> {
     let mut st = conn.prepare_cached(
         "SELECT to_bot, COUNT(*) FROM notes WHERE status = 'sent' GROUP BY to_bot",
