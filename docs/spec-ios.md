@@ -1829,8 +1829,9 @@ crate that exports `forge-phone` to Swift; PRODUCT.md and DESIGN.md are `ios-des
 under `docs/`, this file; the commands get `apps/ios/scripts/test.sh`; the skills named under
 Rules get `ios-design` and `ios-design-review`, for whoever changes a screen of the app. The code
 that decides what bots may do gets, beside the relay's spec's paths (R§13.3): the app's ask
-screens, `marked` and the wrap of a command in `ForgeText`, and all of `ForgePhone`. They change
-only with a test, and are never merged automatically.
+screens, `marked` and the wrap of a command in `ForgeText`, its pairing
+(`ForgeStore/Entry.swift` and `ForgeUI/Entry/`), and all of `ForgePhone`. They change only with a
+test, and are never merged automatically.
 
 **.gitignore:** `apps/ios/Forge.xcodeproj/`, `apps/ios/build/`,
 `apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/`,

@@ -1238,6 +1238,8 @@ never_paths = [
   "relay/**",                             # who may pass bytes to a Mac
   "crates/forge-phone/**", "apps/ios/phone/**",  # the keys, the TLS, the pairing code
   "apps/ios/Packages/ForgePhone/**",      # the iPhone app's end of it
+  "apps/ios/Packages/ForgeKit/Sources/ForgeStore/Entry.swift",  # when it pairs and forgets a Mac
+  "apps/ios/Packages/ForgeKit/Sources/ForgeUI/Entry/**",        # and what it shows as it does
   "crates/forged/src/phone.rs", "crates/forged/src/phone/**", "crates/forged/src/rpc/phone.rs",
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
