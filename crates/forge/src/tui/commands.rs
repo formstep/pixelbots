@@ -443,6 +443,7 @@ const HELP: [&str; 12] = [
      bot's bot.toml its model and permissions, routines/ the routines, mcp/servers.toml the \
      connections · ask a bot to change them; a change to permissions waits for your yes",
     "/new-project tells the lead what you want: it proposes the project, and your yes makes it · \
+     + new project at the left puts that command in the prompt · \
      `forge project` makes and changes projects, `forge folder` says where their code is on \
      this Mac",
     "^q leaves forge; the bots keep working",
@@ -603,6 +604,7 @@ mod tests {
             "mcp/servers.toml the connections",
             "waits for your yes",
             "/new-project tells the lead what you want",
+            "+ new project at the left puts that command in the prompt",
             "`forge project` makes and changes projects",
             "`forge folder` says where their code is on this Mac",
         ] {

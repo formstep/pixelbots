@@ -147,7 +147,9 @@ Space is counted in cells across and rows down.
   between two bots, so their faces don't touch, and two between the groups. Where not all of it fits, the groups'
   second row goes first, then the ones between bots, all at once, then the groups' other one, and then the list
   scrolls. The place you're on
-  has its `›`, its name in bold. Under 110 columns it has the screen to itself, once you ask for it.
+  has its `›`, its name in bold. `+ new project` is the last row under the projects, muted, with its `+` in cell 4 and
+  no blank row before it. It's no place: while it's lit the page beside it stays, with its view's `›` muted, and the
+  place that page is of has no `›`. Under 110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
   accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells

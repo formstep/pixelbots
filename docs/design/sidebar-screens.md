@@ -39,6 +39,12 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
   the `↓` of what's below. A place without a mark has them blank.
 - **Projects** stand as they do on today's projects page: the main one, then the newest, the quiet ones last.
   A project that waits for you has a `◆` before its name and `asks you` at the right; else neither. A long name is cut before that is.
+- **`+ new project`** (card #130) is the last row under the projects, also when there's none yet: `+` in cell 4, the
+  words from cell 7, all `muted`. It scrolls with the list, and `↓ 9 more` doesn't count it. It's there only where a
+  bot may propose a project. `↑/↓` go to it as to a place, but it has no page: the one you came from stays, and
+  `←/→` do nothing. While it's lit its words are `strong`, the page's place has no `›`, and the footer says `⏎ new
+  project`. `⏎` or a click opens the factory's chat with `/new-project ` in the prompt, or with what you had begun
+  there. The drawings below are of a factory where no bot may; `drawn/plan.rs` has the row at every size.
 - **Bots** are the whole team, whatever project is lit, the lead first. Each stands by its id, the lead too,
   and without a state: the cards and the bot's page say it.
 - **Too many rows:** the second blank row between the groups goes first, then the ones between bots, all at once, then
@@ -46,7 +52,7 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
   Then projects and bots scroll as one list between `◆ waiting` and the last three, which stay. Its last row counts the rest, `↓ 9 more`, with `asks you`
   at the right in the accent if a project out of view does.
 - **Nothing waits:** `◆ waiting` with a `muted` `◆` and no number. The narrow header then says nothing of it.
-- **No projects or no bots:** the heading isn't there either.
+- **No projects or no bots:** the heading isn't there either, unless `+ new project` stands under it.
 - **Without a factory** only `factory` and `settings` are there. Forge starts on `factory`, with the form that makes one
   in the page and no views over it: `⏎` puts the keys in the form, `esc` takes them out and keeps what's filled in.
 - **Styles:** headings and the factory's name `muted`. The place you're in has its name `strong` and a `›`.

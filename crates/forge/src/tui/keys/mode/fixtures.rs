@@ -164,6 +164,14 @@ fn wide(mut app: App) -> App {
     app
 }
 
+/// `app`, among the places, once the arrows took it to `+ new project`.
+fn on_new_project(mut app: App) -> App {
+    while !app.on_new_project() {
+        press(&mut app, KeyCode::Down);
+    }
+    app
+}
+
 /// A card open with its activity loaded, which its details fold away.
 fn opened() -> App {
     use crate::tui::board::BoardMsg;
@@ -336,6 +344,12 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
     ("among the places", || in_shop(View::Board, Focus::Places)),
     ("in the sidebar, on a project", || {
         wide(in_shop(View::Board, Focus::Navigating))
+    }),
+    ("in the sidebar, on + new project", || {
+        on_new_project(wide(in_shop(View::Board, Focus::Navigating)))
+    }),
+    ("among the places, on + new project", || {
+        on_new_project(in_shop(View::Board, Focus::Places))
     }),
     ("in the sidebar, on a bot, something waits", || {
         let mut app = wide(at_work());

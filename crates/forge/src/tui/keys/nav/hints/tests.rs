@@ -285,6 +285,27 @@ fn enter_goes_into_a_page_exactly_where_the_footer_names_it() {
     }
 }
 
+#[test]
+fn on_new_project_the_footer_names_it_and_no_view() {
+    for (width, focus) in [(80, Focus::Places), (120, Focus::Navigating)] {
+        let mut app = on_shop(width);
+        app.go_to_place(&Place::Project("checkout".into()), focus);
+        press(&mut app, KeyCode::Down);
+        app.update(Msg::Runs(vec![run(7, "all", RunStatus::Interrupted)]));
+        let keys = hints(&app).into_iter();
+        let keys: Vec<_> = keys
+            .map(|hint| (hint.key.to_string(), hint.does.to_string()))
+            .collect();
+        let named = [
+            ("↑/↓", "project or bot"),
+            ("⏎", "new project"),
+            ("^o", "what waits"),
+        ];
+        let named = named.map(|(key, does)| (key.to_string(), does.to_string()));
+        assert_eq!(keys, named, "at {width}");
+    }
+}
+
 /// In a narrow terminal the header says it.
 #[test]
 fn a_bots_work_names_what_waits_beside_the_sidebar() {

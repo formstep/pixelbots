@@ -1,13 +1,14 @@
 //! A project a bot proposes, and a change to one (spec §8.4, DESIGN.md's
 //! "Plan card"): on Waiting and in a project's chat, from its start and
 //! read to its end, and the new project's board after your yes. Before them
-//! `/new-project`, which asks for one.
+//! `/new-project` and the sidebar's `+ new project`, which ask for one.
 
 use super::rows;
 use crate::tui::app::{App, Focus, Msg};
 use crate::tui::board::tests::{card, running};
 use crate::tui::card_page::tests::{BIG, SMALL};
 use crate::tui::keys::tests::{press, type_text};
+use crate::tui::places::Place;
 use crate::tui::plan::tests::{change, in_chat, in_waiting, plan, plan_ask};
 use crate::tui::project::tests::cards_of;
 use crate::tui::projects::tests::{listed, project, shop};
@@ -91,9 +92,72 @@ fn the_command(_: Size) -> App {
     app
 }
 
+/// `shop`'s board, the keys on the places.
+fn among_the_places((width, height): Size) -> App {
+    let mut app = view::tests::app();
+    app.update(Msg::Resized { width, height });
+    cards_of(&mut app, "shop", Vec::new());
+    app.go_to_place(&Place::Project("shop".into()), Focus::Places);
+    app
+}
+
+fn on_the_row(size: Size) -> App {
+    let mut app = among_the_places(size);
+    press(&mut app, KeyCode::Down);
+    app
+}
+
+fn opened(size: Size) -> App {
+    let mut app = on_the_row(size);
+    press(&mut app, KeyCode::Enter);
+    app
+}
+
+fn without_projects(size: Size) -> App {
+    let mut app = among_the_places(size);
+    app.update(listed(Vec::new()));
+    app.go_to_place(&Place::Waiting, Focus::Places);
+    app
+}
+
 /// Each state, and rows of it at 80×24.
 const STATES: &[State] = &[
     ("The command", the_command, "/new-project"),
+    (
+        "The row among the places",
+        among_the_places,
+        "\
+   projects
+ ›     shop
+    +  new project
+
+
+   bots
+   ▟█▙ lead",
+    ),
+    (
+        "The row, lit",
+        on_the_row,
+        "\
+   projects
+       shop
+ ›  +  new project
+
+
+   bots
+   ▟█▙ lead",
+    ),
+    ("The row, opened", opened, " ❯ /new-project"),
+    (
+        "The row without a project",
+        without_projects,
+        "\
+   projects
+    +  new project
+
+
+   bots",
+    ),
     (
         "On Waiting",
         |size| waiting(plan(), size),
@@ -180,7 +244,7 @@ const STATES: &[State] = &[
 #[test]
 fn a_plan_as_drawn() {
     for (name, state, sketch) in STATES {
-        for size in [(60, 20), SMALL, BIG] {
+        for size in [(60, 20), SMALL, BIG, (164, 44)] {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let app = state(size);
                 let shown = rows(&buffer(&app, &t, size.0, size.1)).join("\n");

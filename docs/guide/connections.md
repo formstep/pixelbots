@@ -7,7 +7,8 @@ its bots, and the folder they work in. Several projects may work in one folder, 
 two features of one app at the same time.
 
 **Tell the lead what you want.** Type `/new-project customers want their orders as CSV`, or just
-write it in the factory's chat. The lead may ask you a question or two, then proposes the project:
+write it in the factory's chat. `+ new project`, the last row under your projects at the left, takes
+you there with the command in the prompt; it sends nothing until you do. The lead may ask you a question or two, then proposes the project:
 what its bots are told, its bots, its folder and its first cards. The ask is in Waiting and shows
 all of it, and what your yes starts at once, what waits for another card and what goes to Backlog.
 A long one is read with `pgup` and `pgdn`, and `y` works once you've seen its end. `y` makes the

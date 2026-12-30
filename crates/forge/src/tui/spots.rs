@@ -23,6 +23,8 @@ use std::ops::Range;
 pub enum Target {
     /// A place of the sidebar.
     Place(Place),
+    /// The sidebar's `+ new project`.
+    NewProject,
     /// A view of the place you're in, in the header.
     View(View),
     /// What waits on you: the count in the header.
