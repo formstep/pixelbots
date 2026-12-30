@@ -12,9 +12,12 @@ use forge_phone::Channel;
 use forge_phone::keys::{MacKey, Signs as _};
 use forge_phone::relay::{Pass, PlaceKey};
 use forge_proto::Request;
+use forge_testkit::held_relay::{Held, HeldRelay, Sent};
 use forge_testkit::relay::Relay;
 use serde_json::json;
+use std::pin::pin;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::task::{Context, Waker};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -114,11 +117,50 @@ impl Reads for Breaks {
     }
 }
 
+/// Answers every read with 5 MiB: more than 80 pieces.
+struct Long;
+
+impl Reads for Long {
+    fn answer(&self, _: u32, _: Request) -> Reading {
+        Box::pin(async { Ok(json!("x".repeat(5 << 20)).into()) })
+    }
+}
+
 impl Near {
     async fn new() -> Self {
+        Self::reading(Arc::new(Breaks)).await
+    }
+
+    /// One whose phone gets a long answer while forged stops, by a relay
+    /// that reads only when the test has it do so. Its task has asked for
+    /// the last time whether it may go on.
+    async fn leaving() -> (Self, Held) {
+        let mut near = Self::reading(Arc::new(Long)).await;
+        let relay = HeldRelay::start();
+        let way = &near.connection.way;
+        let at = relay.named();
+        let (linked, held) = tokio::join!(
+            MacLink::connect(&at, END, &way.pass, &way.keys.place),
+            relay.opened()
+        );
+        (near.connection.link, near.connection.outbox) = linked.unwrap();
+        near.connection.opened(1, DOOR).await;
+        near.hears(HELLO).await;
+        near.says(RUN_LIST).await;
+        near.phone_takes().await;
+        near.connection.shared.leaving.cancel();
+        // One was in the queue. The next comes only by the last words, as
+        // the task looks whether forged stops before it goes on sending.
+        near.phone_takes().await;
+        near.phone_takes().await;
+        (near, held)
+    }
+
+    /// One where `reads` answers the phone's reads.
+    async fn reading(reads: Arc<dyn Reads>) -> Self {
         let service = Service {
             within: Within::default(),
-            reads: Arc::new(Breaks),
+            reads,
         };
         let home = tempfile::tempdir().unwrap();
         let pass = Pass(Hex([0xa1; 32]));
@@ -427,11 +469,52 @@ async fn a_task_that_breaks_off_ends_its_channel_alone() {
     let mut near = Near::new().await;
     near.connection.opened(1, DOOR).await;
     near.hears(HELLO).await;
-    near.says(r#"{"jsonrpc":"2.0","id":2,"method":"run.list"}"#)
-        .await;
+    near.says(RUN_LIST).await;
     assert_eq!(near.closes().await, [1]);
     assert_eq!(near.channels(), [0; 0]);
 }
+
+/// The Mac still answers you while its phones are left.
+#[tokio::test]
+async fn a_phone_removed_while_forged_says_goodbye_gets_no_more_of_its_answer() {
+    let (near, held) = Near::leaving().await;
+    let sent = tokio::spawn(held.all());
+    let mut connection = near.connection;
+    let shared = Arc::clone(&connection.shared);
+    let left = {
+        let mut goodbye = pin!(connection.goodbye());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(goodbye.as_mut().poll(&mut cx).is_pending(), "it began");
+        let remove = |state: &mut State, now| state.remove(1, oneshot::channel().0, now);
+        shared.with(remove).await.unwrap();
+        timeout(SOON, goodbye).await
+    };
+    left.expect("nobody is left to wait for").unwrap();
+    assert_eq!(connection.channels.numbers(), [0; 0]);
+    connection.link.close().await;
+    let sent = timeout(SOON, sent).await.unwrap().unwrap();
+    let doors = FromMac::Doors { doors: vec![OTHER] };
+    assert!(sent.contains(&Sent::Say(doors)), "{sent:?}");
+    let pieces = sent.iter().filter(|sent| matches!(sent, Sent::Piece(..)));
+    // One before the removal, and one that was in the queue.
+    assert!(pieces.count() <= 2, "{sent:?}");
+}
+
+/// The connection is open, and nothing gets through it any more.
+#[tokio::test]
+async fn phones_are_left_after_2_seconds_if_the_relay_stops_reading() {
+    let (near, _held) = Near::leaving().await;
+    tokio::time::pause();
+    let began = Instant::now();
+    let ended = timeout(Duration::from_secs(60), near.connection.run()).await;
+    let ended = ended.expect("it waits for the relay");
+    assert!(matches!(ended, Ended::Leaving));
+    let took = began.elapsed();
+    assert!(took >= GOODBYE_WITHIN, "it didn't have to wait: {took:?}");
+    assert!(took < crate::phone::LEFT_WITHIN, "{took:?}");
+}
+
+const RUN_LIST: &str = r#"{"jsonrpc":"2.0","id":2,"method":"run.list"}"#;
 
 const HELLO: &str = r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"client":"forge-ios/test","phone":1}}"#;
 

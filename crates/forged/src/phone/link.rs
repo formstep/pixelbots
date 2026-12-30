@@ -419,7 +419,8 @@ impl Connection {
 
     /// Send what the channels' tasks still have, until each has ended. They
     /// know that forged stops. Nobody new is let in, and nothing that comes
-    /// is read.
+    /// is read. A phone that's removed meanwhile is cut off as ever: its task
+    /// asks no more whether it may go on.
     async fn goodbye(&mut self) -> Result<(), LinkError> {
         loop {
             if self.sending.is_none() {
@@ -432,6 +433,13 @@ impl Connection {
                 }
             }
             tokio::select! {
+                // A removal comes before the next piece.
+                biased;
+                () = self.shared.changed.notified() => {
+                    let look = self.shared.look().await;
+                    tell_you(&self.daemon, &look);
+                    self.heed(look).await;
+                }
                 Some(out) = self.queue.recv(), if self.sending.is_none() => {
                     self.sending = Some(out);
                 }
