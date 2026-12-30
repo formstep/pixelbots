@@ -32,6 +32,10 @@ impl ApprovalNotice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskEnded {
     pub kind: ApprovalKind,
+    /// Whether it asked to run a command, which a client may name by its
+    /// start. Whatever else a permission is asked for, such as a file, is
+    /// named whole.
+    pub command: bool,
     pub how: Ending,
 }
 
@@ -57,26 +61,31 @@ mod tests {
 
     #[test]
     fn how_an_ask_ended_has_an_answer_only_if_you_gave_one() {
-        let ended = |kind, how| AskEnded { kind, how };
+        let ended = |kind, how| AskEnded {
+            kind,
+            command: kind == ApprovalKind::Permission,
+            how,
+        };
         let answered = Ending::Answered {
             answer: GrantScope::Run,
             edited: true,
         };
         on_the_wire(
             &ended(ApprovalKind::Permission, answered),
-            &json!({ "kind": "permission",
+            &json!({ "kind": "permission", "command": true,
                 "how": { "answered": { "answer": "run", "edited": true } } }),
         );
         on_the_wire(
             &ended(ApprovalKind::Budget, Ending::Expired),
-            &json!({ "kind": "budget", "how": "expired" }),
+            &json!({ "kind": "budget", "command": false, "how": "expired" }),
         );
         on_the_wire(
             &ended(ApprovalKind::Trust, Ending::Superseded),
-            &json!({ "kind": "trust", "how": "superseded" }),
+            &json!({ "kind": "trust", "command": false, "how": "superseded" }),
         );
-        refused::<AskEnded>(json!({ "kind": "budget", "how": "answered" }));
-        refused::<AskEnded>(json!({ "kind": "budget", "how": "pending" }));
+        refused::<AskEnded>(json!({ "kind": "budget", "command": false, "how": "answered" }));
+        refused::<AskEnded>(json!({ "kind": "budget", "command": false, "how": "pending" }));
+        refused::<AskEnded>(json!({ "kind": "budget", "how": "expired" }));
     }
 
     /// Only what's known is said: a message of before, or whose ask waits or
@@ -88,7 +97,7 @@ mod tests {
         let sent = serde_json::to_value(&quiet).unwrap();
         assert!(sent.get("ended").is_none(), "{sent}");
         let mut told = message();
-        told["ended"] = json!({ "kind": "budget", "how": "expired" });
+        told["ended"] = json!({ "kind": "budget", "command": false, "how": "expired" });
         let told: MessageInfo = serde_json::from_value(told).unwrap();
         let how = told.ended.map(|ended| ended.how);
         assert_eq!(how, Some(Ending::Expired));

@@ -381,6 +381,7 @@ fn ask_ended(ended: forge_core::approval::AskEnded) -> forge_proto::AskEnded {
     use forge_proto::Ending as W;
     forge_proto::AskEnded {
         kind: approval_kind(ended.kind),
+        command: ended.command,
         how: match ended.how {
             D::Answered { answer, edited } => W::Answered {
                 answer: grant_scope_info(answer),
@@ -607,11 +608,13 @@ mod tests {
         }
         for &kind in ApprovalKind::ALL {
             for &how in &ways {
-                let ours = AskEnded { kind, how };
-                assert_eq!(
-                    serde_json::to_value(ask_ended(ours)).unwrap(),
-                    serde_json::to_value(ours).unwrap()
-                );
+                for command in [true, false] {
+                    let ours = AskEnded { kind, command, how };
+                    assert_eq!(
+                        serde_json::to_value(ask_ended(ours)).unwrap(),
+                        serde_json::to_value(ours).unwrap()
+                    );
+                }
             }
         }
     }

@@ -15,6 +15,9 @@ const SIZES: [Size; 3] = [(60, 20), (80, 24), (120, 40)];
 
 const PLACES: [&str; 3] = ["all", "shop", "#83"];
 
+/// How forged begins what an ask for a command asks, and no other.
+const ASKS_TO_RUN: &str = "developer asks to run";
+
 const CHAINED: &str = "cargo fmt --all && cargo clippy --workspace --all-targets --locked -- -D \
                        warnings && cargo test -p forge --locked --bin forge -- drawn::card";
 const WORDS: &str = "say in the card which of the tests failed before your change and which only \
@@ -60,7 +63,11 @@ impl Said {
         answer: Option<&str>,
         how: Option<Ending>,
     ) {
-        let ended = how.map(|how| AskEnded { kind, how });
+        let ended = how.map(|how| AskEnded {
+            kind,
+            command: what.starts_with(ASKS_TO_RUN),
+            how,
+        });
         let asks = self.say("forge", "forge", what);
         asks.approval = Some(ApprovalNotice::Asks {
             id,
@@ -76,7 +83,7 @@ impl Said {
 
     /// Ask `id` to run `command`.
     fn command(&mut self, id: u64, command: &str, answer: Option<&str>, how: Option<Ending>) {
-        let what = format!("developer asks to run `{command}`");
+        let what = format!("{ASKS_TO_RUN} `{command}`");
         self.asked((id, ApprovalKind::Permission), &what, answer, how);
     }
 
@@ -380,6 +387,39 @@ fn a_rule_you_allowed_is_never_cut_as_drawn() {
     }
 }
 
+/// Only a command is cut: the file you refused, or the tool, is named whole,
+/// in as many rows as it takes.
+#[test]
+fn a_file_or_a_tool_you_refused_is_never_cut_as_drawn() {
+    const FILE: &str = "crates/forge/src/tui/view/drawn/answers/of_a_long_name.rs";
+    const TOOL: &str = "issue-tracker.list_every_comment_of_an_issue_with_its_author";
+    let no = answered(GrantScope::Deny, false);
+    let denied = |what: &str| format!("You denied {what}; developer is told nothing ran.");
+    let (write, call) = (format!("write `{FILE}`"), format!("`{TOOL}`"));
+    for (name, asks, answer, how) in [
+        (FILE, &write, Some(denied(&write)), no),
+        (FILE, &write, None, Ending::Expired),
+        (TOOL, &call, Some(denied(&call)), no),
+    ] {
+        for place in PLACES {
+            for size in SIZES {
+                let mut said = Said::on(place);
+                let what = format!("developer asks to {asks}");
+                let ask = (1, ApprovalKind::Permission);
+                said.asked(ask, &what, answer.as_deref(), Some(how));
+                let app = said.open(size);
+                for t in [Theme::color(), Theme::plain()] {
+                    let shown = rows(&buffer(&app, &t, size.0, size.1));
+                    println!("\n== {how:?}, {place}, {size:?}\n\n{}", shown.join("\n"));
+                    let letters: String = shown.iter().flat_map(|r| r.split_whitespace()).collect();
+                    let whole = format!("`{name}`");
+                    assert!(letters.contains(&whole), "{how:?} in {place}, {size:?}");
+                }
+            }
+        }
+    }
+}
+
 /// An ask that still waits is whole and names the key that shows it, on
 /// each page and at every size.
 #[test]
@@ -481,33 +521,37 @@ fn a_place_of_1300_answers_opens_at_its_newest_message_as_one_without() {
 }
 
 /// Lines you're not shown are nothing new: they leave no mark, and you stay
-/// where you read.
+/// where you read, at the newest message or above it. The ask is posted
+/// while it waits, and ends after.
 #[test]
 fn answers_that_leave_no_line_mark_nothing_new() {
     for place in PLACES {
         for size in SIZES {
-            let mut said = Said::on(place);
-            for n in 0..60 {
-                said.developer(&format!("Step {n} is done."));
+            for up in [0, 10] {
+                let mut said = Said::on(place);
+                for n in 0..60 {
+                    said.developer(&format!("Step {n} is done."));
+                }
+                let mut later = Said::on(place);
+                later.all = said.all.clone();
+                later.allowed(1, CHAINED);
+                let [asks, answers] = &later.all[60..] else {
+                    panic!("an ask and its answer")
+                };
+                let (mut app, _) = opened(said, size);
+                app.scroll_chat(-up);
+                let drawn = |app: &App| rows(&buffer(app, &Theme::color(), size.0, size.1));
+                let before = drawn(&app);
+                app.update(crate::tui::app::tests::posted(asks.seq, asks));
+                let waits = drawn(&app).concat().contains(ASKS_TO_RUN);
+                assert_eq!(waits, up == 0, "its line is the newest");
+                app.asks.have_ended(asks.ended.map(|ended| (1, ended)));
+                app.update(crate::tui::app::tests::posted(answers.seq, answers));
+                let now = drawn(&app);
+                assert_eq!(now, before, "{place}, {size:?}, {up} up");
+                let cue = now.concat().contains("↓ newer messages");
+                assert_eq!(cue, up > 0, "only of what you left below");
             }
-            let mut later = Said::on(place);
-            later.all = said.all.clone();
-            later.allowed(1, CHAINED);
-            let (mut app, _) = opened(said, size);
-            let newest = rows(&buffer(&app, &Theme::color(), size.0, size.1));
-            app.asks.have_ended([(
-                1,
-                AskEnded {
-                    kind: ApprovalKind::Permission,
-                    how: answered(GrantScope::Once, false),
-                },
-            )]);
-            for m in &later.all[60..] {
-                app.update(crate::tui::app::tests::posted(m.seq, m));
-            }
-            let now = rows(&buffer(&app, &Theme::color(), size.0, size.1));
-            assert_eq!(now, newest, "{place}, {size:?}");
-            assert!(!now.concat().contains("↓ newer messages"));
         }
     }
 }

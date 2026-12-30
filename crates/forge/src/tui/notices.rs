@@ -71,7 +71,7 @@ impl App {
             }
             ApprovalNotice::Answers { .. } => line(&entry.text),
         };
-        let command = if folds && ended.is_some_and(names_what_was_asked) {
+        let command = if folds && ended.is_some_and(names_a_command) {
             Command::FirstRow
         } else {
             Command::Whole
@@ -130,12 +130,12 @@ fn ending(ended: AskEnded) -> Option<&'static str> {
     })
 }
 
-/// Whether the line of an ask that `ended` so names a command by what was
-/// asked: one you allowed a rule in, for the run or from now on, names the
-/// rule, and all of that counts.
-fn names_what_was_asked(ended: AskEnded) -> bool {
+/// Whether the line of an ask that `ended` so names a command. All of
+/// anything else counts: of a file, a tool, and the rule you allowed, for
+/// the run or from now on.
+fn names_a_command(ended: AskEnded) -> bool {
     let keeps = matches!(ended.how, Ending::Answered { answer, .. } if answer.keeps());
-    ended.kind == ApprovalKind::Permission && !keeps
+    ended.command && !keeps
 }
 
 /// What a notice is about, as the TUI keeps it: what an ask asks quotes a
@@ -209,14 +209,22 @@ mod tests {
         app.notice(index).map(|shown| shown.text)
     }
 
-    /// forged says that ask `id` of `kind` ended, as it does.
-    fn ends(app: &mut App, id: u64, kind: ApprovalKind, how: Ending) {
-        let ended = AskEnded { kind, how };
+    /// How an ask of `kind` ended, for a command if it's a permission.
+    fn ended(kind: ApprovalKind, how: Ending) -> AskEnded {
+        AskEnded {
+            kind,
+            command: kind == ApprovalKind::Permission,
+            how,
+        }
+    }
+
+    /// forged says that ask `id` ended, as it does.
+    fn ends(app: &mut App, id: u64, ended: AskEnded) {
         app.update(Msg::Event(EventRecord {
             seq: 90,
             factory: "acme".into(),
             ts_ms: 90,
-            kind: match how {
+            kind: match ended.how {
                 Ending::Answered { .. } => "approval.resolved",
                 Ending::Expired => "approval.expired",
                 Ending::Superseded => "approval.superseded",
@@ -227,27 +235,25 @@ mod tests {
         }));
     }
 
-    /// Every way an ask can end.
-    fn ways() -> Vec<Ending> {
-        let mut ways = vec![Ending::Expired, Ending::Superseded];
-        for &answer in GrantScope::ALL {
-            ways.extend([false, true].map(|edited| Ending::Answered { answer, edited }));
-        }
-        ways
-    }
-
-    /// What the line of an ask that ended so has at its end.
-    fn ending_of(kind: ApprovalKind, how: Ending) -> Option<&'static str> {
-        let said = match how {
-            Ending::Expired => "ended without your answer",
-            Ending::Superseded => "Forge took it back",
-            Ending::Answered {
-                answer: GrantScope::Deny,
-                ..
-            } => "you said no",
-            Ending::Answered { .. } => "you said yes",
+    /// Every way an ask can end, with the words its line has for it.
+    fn ways() -> Vec<(Ending, &'static str)> {
+        let answered = |answer, words| {
+            [false, true].map(|edited| (Ending::Answered { answer, edited }, words))
         };
-        (kind != ApprovalKind::Mention).then_some(said)
+        let without_you = [
+            (Ending::Expired, "ended without your answer"),
+            (Ending::Superseded, "Forge took it back"),
+        ];
+        let ways = [
+            without_you,
+            answered(GrantScope::Once, "you said yes"),
+            answered(GrantScope::Run, "you said yes"),
+            answered(GrantScope::Mac, "you said yes"),
+            answered(GrantScope::Team, "you said yes"),
+            answered(GrantScope::Deny, "you said no"),
+        ];
+        assert_eq!(ways.len(), 1 + GrantScope::ALL.len(), "each answer");
+        ways.concat()
     }
 
     /// Each kind of ask with each answer: its two lines are both there with
@@ -266,7 +272,7 @@ mod tests {
             ApprovalKind::RunStart,
         ];
         for &kind in ApprovalKind::ALL {
-            for how in ways() {
+            for (how, words) in ways() {
                 let gone = how == Ending::Superseded
                     || (of_a_plain_yes.contains(&kind) && plain.contains(&how));
                 // As it's told while you look, and as a page tells it later.
@@ -274,13 +280,13 @@ mod tests {
                 asked(&mut live, 1);
                 notice(&mut live, 2, "You answered `ls`.", Some(answers(8)));
                 for id in [7, 8] {
-                    ends(&mut live, id, kind, how);
+                    ends(&mut live, id, ended(kind, how));
                 }
                 let mut read = in_shop();
                 let told = live.entries().iter().map(|entry| {
                     let mut m = message(entry.seq.unwrap(), "shop", "forge", "forge", &entry.text);
                     m.approval = entry.approval.clone();
-                    m.ended = Some(AskEnded { kind, how });
+                    m.ended = Some(ended(kind, how));
                     m
                 });
                 read.update(Msg::History {
@@ -292,9 +298,9 @@ mod tests {
                     assert_eq!(shown, [!gone; 2], "{kind}, {how:?}");
                     app.switch_details();
                     let whole = |text: &str| Some(Shown::whole(text.into()));
-                    let asked = match ending_of(kind, how) {
-                        Some(ending) => format!("{CARGO_TEST} · {ending}"),
-                        None => CARGO_TEST.into(),
+                    let asked = match kind {
+                        ApprovalKind::Mention => CARGO_TEST.into(),
+                        _ => format!("{CARGO_TEST} · {words}"),
                     };
                     assert_eq!(app.notice(0), whole(&asked), "{kind}, {how:?}");
                     assert_eq!(app.notice(1), whole("you answered `ls`"));
@@ -303,49 +309,27 @@ mod tests {
         }
     }
 
-    /// What you allow from now on is whole, and so is a line of nothing
-    /// that was asked to run.
+    /// A rule you allow is whole, and so is what's no command: the file, or
+    /// the tool, that a permission was asked for.
     #[test]
-    fn a_line_that_stays_has_the_first_row_of_what_was_asked() {
+    fn a_line_that_stays_has_the_first_row_of_a_command_alone() {
         let answered = |answer, edited| Ending::Answered { answer, edited };
-        for (kind, how, command) in [
-            (
-                ApprovalKind::Permission,
-                answered(GrantScope::Deny, false),
-                Command::FirstRow,
-            ),
-            (
-                ApprovalKind::Permission,
-                answered(GrantScope::Once, true),
-                Command::FirstRow,
-            ),
-            (ApprovalKind::Permission, Ending::Expired, Command::FirstRow),
-            (
-                ApprovalKind::Permission,
-                answered(GrantScope::Run, true),
-                Command::Whole,
-            ),
-            (
-                ApprovalKind::Permission,
-                answered(GrantScope::Mac, false),
-                Command::Whole,
-            ),
-            (
-                ApprovalKind::Permission,
-                answered(GrantScope::Team, false),
-                Command::Whole,
-            ),
-            (
-                ApprovalKind::Trust,
-                answered(GrantScope::Once, false),
-                Command::Whole,
-            ),
+        for (how, of_a_command) in [
+            (answered(GrantScope::Deny, false), Command::FirstRow),
+            (answered(GrantScope::Once, true), Command::FirstRow),
+            (Ending::Expired, Command::FirstRow),
+            (answered(GrantScope::Run, true), Command::Whole),
+            (answered(GrantScope::Mac, false), Command::Whole),
+            (answered(GrantScope::Team, false), Command::Whole),
         ] {
-            let mut app = in_shop();
-            asked(&mut app, 1);
-            ends(&mut app, 7, kind, how);
-            let shown = app.notice(0).expect("a line");
-            assert_eq!(shown.command, command, "{kind}, {how:?}");
+            for (command, wanted) in [(true, of_a_command), (false, Command::Whole)] {
+                let mut app = in_shop();
+                asked(&mut app, 1);
+                let kind = ApprovalKind::Permission;
+                ends(&mut app, 7, AskEnded { kind, command, how });
+                let shown = app.notice(0).expect("a line");
+                assert_eq!(shown.command, wanted, "a command: {command}, {how:?}");
+            }
         }
     }
 
@@ -360,7 +344,8 @@ mod tests {
             vec![first, ask(7, "shop", "cargo test", &["cargo test"])],
         );
         assert!(says(&app, 0).is_some_and(|line| line.contains("waits for you")));
-        ends(&mut app, 7, ApprovalKind::Permission, Ending::Expired);
+        let how = ended(ApprovalKind::Permission, Ending::Expired);
+        ends(&mut app, 7, how);
         let ended = format!("{CARGO_TEST} · ended without your answer");
         assert_eq!(says(&app, 0), Some(ended));
     }
@@ -376,7 +361,7 @@ mod tests {
             answer: GrantScope::Deny,
             edited: false,
         };
-        ends(&mut app, 7, ApprovalKind::Permission, how);
+        ends(&mut app, 7, ended(ApprovalKind::Permission, how));
         for _ in ["off", "on"] {
             assert_eq!(app.notice(0), None);
             assert!(says(&app, 1).is_some_and(|line| line.starts_with("you denied")));

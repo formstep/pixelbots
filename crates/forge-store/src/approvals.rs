@@ -10,9 +10,11 @@
 //! that doesn't read is corrupt, never an ask with nothing in it.
 
 mod done;
+mod ended;
 mod question;
 
 pub use done::{ask_done, close_done, not_done, open_done};
+pub use ended::ended_of;
 pub use question::{Questions, questions};
 
 use crate::cards::finished;
@@ -24,7 +26,6 @@ use forge_core::approval::{
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
@@ -50,7 +51,7 @@ impl Approval {
 
     /// How it ended; `None` while it waits.
     pub fn ended(&self) -> Option<AskEnded> {
-        AskEnded::of(self.kind(), self.status, self.resolution.as_ref())
+        AskEnded::of(&self.ask, self.status, self.resolution.as_ref())
     }
 }
 
@@ -228,28 +229,6 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Approval>> {
             from_row,
         )
         .optional()?)
-}
-
-/// How each of the approvals `ids` ended, by its id. One that still waits
-/// isn't among them, nor is one that's gone.
-pub fn ended_of(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, AskEnded>> {
-    let ids = serde_json::to_string(ids).unwrap_or_default();
-    let mut st = conn.prepare_cached(
-        "SELECT id, kind, status, resolution FROM approvals
-         WHERE id IN (SELECT value FROM json_each(?1)) AND status <> 'pending'",
-    )?;
-    let rows = st.query_map([ids], |r| {
-        let kind = named(r, 1, "approval kind", ApprovalKind::parse)?;
-        let status = named(r, 2, "approval status", ApprovalStatus::parse)?;
-        let resolution = read_resolution(r, 3)?;
-        Ok((r.get(0)?, AskEnded::of(kind, status, resolution.as_ref())))
-    })?;
-    let mut ended = HashMap::new();
-    for row in rows {
-        let (id, how) = row?;
-        ended.extend(how.map(|how| (id, how)));
-    }
-    Ok(ended)
 }
 
 fn must_get(conn: &Connection, id: i64) -> Result<Approval> {
@@ -455,7 +434,7 @@ mod tests {
     use forge_core::approval::{GrantScope, YesNo};
     use forge_core::run::{RunStatus, WaitReason};
 
-    fn asking() -> Ask {
+    pub(super) fn asking() -> Ask {
         Ask::Permission(PermissionAsk {
             tool: "run_command".into(),
             target: forge_core::approval::AskTarget::Command {
@@ -469,7 +448,7 @@ mod tests {
         })
     }
 
-    fn permission<'a>(key: &'a str, ask: &'a Ask) -> NewApproval<'a> {
+    pub(super) fn permission<'a>(key: &'a str, ask: &'a Ask) -> NewApproval<'a> {
         NewApproval {
             ask,
             run_id: Some("r"),
@@ -479,7 +458,7 @@ mod tests {
         }
     }
 
-    fn answered(answer: GrantScope) -> Resolution {
+    pub(super) fn answered(answer: GrantScope) -> Resolution {
         Resolution {
             answer,
             command: None,
@@ -587,56 +566,6 @@ mod tests {
             matches!(missing, Err(StoreError::NotFound(_))),
             "{missing:?}"
         );
-    }
-
-    /// What an ask's last event says of how it ended is what's read of it
-    /// later.
-    #[tokio::test]
-    async fn how_an_ask_ended_is_in_its_event_and_read_of_many_at_once() {
-        use forge_core::approval::Ending;
-        let (_dir, store) = store().await;
-        let ((ids, found), events) = store
-            .write(5, |tx| {
-                insert_run(tx, "r")?;
-                let mut ids = Vec::new();
-                for key in ["once", "edited", "deny", "expired", "superseded", "waits"] {
-                    ids.push(ask(tx, permission(key, &asking()))?.id);
-                }
-                let edited = Resolution {
-                    command: Some("ls -a".into()),
-                    ..answered(GrantScope::Run)
-                };
-                answer(tx, ids[0], &answered(GrantScope::Once), "you")?;
-                answer(tx, ids[1], &edited, "you")?;
-                answer(tx, ids[2], &answered(GrantScope::Deny), "you")?;
-                close(tx, ids[3], Closed::Expired, "forge")?;
-                close(tx, ids[4], Closed::Superseded, "forge")?;
-                let mut asked = ids.clone();
-                asked.push(999);
-                let found = ended_of(tx.conn(), &asked)?;
-                Ok((ids, found))
-            })
-            .await
-            .unwrap();
-        let how = |answer, edited| Ending::Answered { answer, edited };
-        let wanted = [
-            Some(how(GrantScope::Once, false)),
-            Some(how(GrantScope::Run, true)),
-            Some(how(GrantScope::Deny, false)),
-            Some(Ending::Expired),
-            Some(Ending::Superseded),
-            None,
-        ];
-        let read: Vec<_> = ids.iter().map(|id| found.get(id).map(|e| e.how)).collect();
-        assert_eq!(read, wanted);
-        assert_eq!(found.len(), 5, "not one that waits, nor one that's gone");
-        let ends = |kind: &str| !matches!(kind, "approval.requested" | "approval.edited");
-        for event in events.iter().filter(|e| e.kind.starts_with("approval.")) {
-            let id = event.data["id"].as_i64().unwrap();
-            let said = event.data.get("ended").cloned();
-            let wanted = found.get(&id).filter(|_| ends(&event.kind));
-            assert_eq!(said, wanted.map(|e| json!(e)), "{}", event.kind);
-        }
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@
     "reply": null,
     "visibility": "all",
     "approval": { "asks": { "id": 817, "what": "developer asks to run `cargo fmt --all`" } },
-    "ended": { "kind": "permission", "how": { "answered": { "answer": "once", "edited": false } } },
+    "ended": { "kind": "permission", "command": true, "how": { "answered": { "answer": "once", "edited": false } } },
     "news": null
   },
   {
@@ -26,7 +26,7 @@
     "reply": null,
     "visibility": "all",
     "approval": { "answers": { "id": 817 } },
-    "ended": { "kind": "permission", "how": { "answered": { "answer": "once", "edited": false } } },
+    "ended": { "kind": "permission", "command": true, "how": { "answered": { "answer": "once", "edited": false } } },
     "news": null
   },
   {
@@ -41,7 +41,7 @@
     "reply": null,
     "visibility": "all",
     "approval": { "asks": { "id": 818, "what": "developer reached its token budget" } },
-    "ended": { "kind": "budget", "how": "expired" },
+    "ended": { "kind": "budget", "command": false, "how": "expired" },
     "news": null
   }
 ]

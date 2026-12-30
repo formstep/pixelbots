@@ -879,8 +879,8 @@ impl App {
     }
 }
 
-/// Which ask the event `e` says has ended, and how; an older forged doesn't
-/// say.
+/// Which ask the event `e` says has ended, and how; one that says an ask
+/// was made or edited doesn't, nor does one stored before protocol 36.
 fn ended(e: &EventRecord) -> Option<(u64, AskEnded)> {
     let how = AskEnded::deserialize(e.data.get("ended")?).ok()?;
     Some((e.data.get("id")?.as_u64()?, how))

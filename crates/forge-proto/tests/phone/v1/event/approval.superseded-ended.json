@@ -11,6 +11,6 @@
     "run_id": null,
     "requested_by": "forge",
     "channel": "all",
-    "ended": { "kind": "trust", "how": "superseded" }
+    "ended": { "kind": "trust", "command": false, "how": "superseded" }
   }
 }

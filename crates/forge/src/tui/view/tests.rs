@@ -378,7 +378,11 @@ fn notices_are_one_muted_line_and_a_card_isnt_repeated() {
         edited: false,
     };
     let kind = forge_proto::ApprovalKind::Permission;
-    let ended = forge_proto::AskEnded { kind, how };
+    let ended = forge_proto::AskEnded {
+        kind,
+        command: true,
+        how,
+    };
     app.asks.have_ended([(7, ended)]);
     let text = screen(&app, 120, 32);
     assert!(!text.contains("you allowed"), "{text}");

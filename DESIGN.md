@@ -246,10 +246,11 @@ column, so nothing a bot wrote starts a row where a name does.
   `^o shows it`. A plain yes leaves none, and neither does an ask Forge took back: `v` or `/details` shows them
   with the steps, each in its place by time. One that stays (a no, a rule you kept, a command you edited, an ask
   that ended without you) names a command by its first row, cut with `…` before its closing quote:
-  ``you denied `cargo fmt --all && …`, and developer is told why: "…"``. Your words and a rule are never cut,
-  and a command only where that saves a row. With less than 12 cells left in the row, the command gets the next
-  row too. An ask that ended with no answer line under it says how at its end: `· you said no`,
-  `· you said yes`, `· ended without your answer`, or `· Forge took it back`. A mention doesn't.
+  ``you denied `cargo fmt --all && …`, and developer is told why: "…"``. Your words, a rule, a file and a tool
+  are never cut, and a command only at its first line break or where that saves a row. With less than 12 cells
+  left in the row, the command gets the next row too. An ask that ended with no answer line under it says how at
+  its end: `· you said no`, `· you said yes`, `· ended without your answer`, or `· Forge took it back`. A mention
+  doesn't.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
   the text's edge: `9 bots haven't finished reading`. It names no bot, not even the last, and has no
   face and no time. It goes when the last has finished.
