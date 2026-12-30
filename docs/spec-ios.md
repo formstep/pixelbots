@@ -1220,6 +1220,7 @@ started with `-demo` (UI tests, App Review, a look without a Mac), and hands it 
 public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
     var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
+    var canSend: Bool { get }                    // false for RelayLink until milestone I7
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()

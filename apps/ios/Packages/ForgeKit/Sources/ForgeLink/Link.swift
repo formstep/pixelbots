@@ -7,6 +7,9 @@ public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }
     var notes: AsyncStream<Note> { get }
+    /// Whether anything can be written by it. Where it can't, no screen
+    /// offers to: the relay's only reads until milestone I7.
+    var canSend: Bool { get }
     /// Gives the result in JSON, not byte for byte as the Mac sent it. Throws
     /// a `LinkError`.
     func call(_ method: Method, _ params: Data) async throws -> Data

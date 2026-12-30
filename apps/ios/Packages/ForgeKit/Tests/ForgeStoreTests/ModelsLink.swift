@@ -9,6 +9,7 @@ import Testing
 final class ModelsLink: Link {
     let states = AsyncStream<LinkState> { $0.finish() }
     let notes = AsyncStream<Note> { $0.finish() }
+    let canSend = true
     struct State {
         var note: String? = ":model codex gpt-acme-long-context"
         var posts: [String] = []

@@ -72,17 +72,22 @@ extension View {
     /// down, the reach line takes.
     /// `isWriting` is set while the prompt stands on the keyboard. `fades` is
     /// off where something of its own stands between the list and the dock.
+    /// Where the app can't send, the prompt only says where you can write.
     func docked(
-        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0, fades: Bool = true,
-        isWriting: Binding<Bool> = .constant(false)
+        _ hint: Hint?, _ writer: Writer? = nil, canSend: Bool, under head: CGFloat = 0,
+        fades: Bool = true, isWriting: Binding<Bool> = .constant(false)
     ) -> some View {
-        modifier(Docked(hint: hint, writer: writer, head: head, fades: fades, isWriting: isWriting))
+        modifier(
+            Docked(
+                hint: hint, writer: writer, canSend: canSend, head: head, fades: fades,
+                isWriting: isWriting))
     }
 }
 
 private struct Docked: ViewModifier {
     let hint: Hint?
     let writer: Writer?
+    let canSend: Bool
     let head: CGFloat
     let fades: Bool
     @Binding var isWriting: Bool
@@ -95,8 +100,8 @@ private struct Docked: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Dock(
-                    hint: hint, writer: writer, room: room, head: head, fades: fades,
-                    hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
+                    hint: hint, writer: writer, canSend: canSend, room: room, head: head,
+                    fades: fades, hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
@@ -109,6 +114,7 @@ struct Dock: View {
     let hint: Hint?
     /// None before there's a factory to write to.
     let writer: Writer?
+    let canSend: Bool
     let room: CGFloat
     let head: CGFloat
     let fades: Bool
@@ -135,10 +141,11 @@ struct Dock: View {
     @Environment(\.measures) private var measures
 
     init(
-        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
-        hasSafeFoot: Bool, isRaised: Binding<Bool>
+        hint: Hint?, writer: Writer?, canSend: Bool, room: CGFloat, head: CGFloat,
+        fades: Bool = true, hasSafeFoot: Bool, isRaised: Binding<Bool>
     ) {
-        (self.hint, self.writer, self.room, self.head) = (hint, writer, room, head)
+        (self.hint, self.writer, self.canSend) = (hint, writer, canSend)
+        (self.room, self.head) = (room, head)
         (self.fades, self.hasSafeFoot) = (fades, hasSafeFoot)
         _isRaisedThere = isRaised
     }
@@ -148,7 +155,9 @@ struct Dock: View {
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
-            if let hint { prompt(hint) }
+            if let hint {
+                if canSend { prompt(hint) } else { ReadOnlyPrompt().padding(.horizontal, Space.l) }
+            }
             if !isRaised {
                 TabRow().transition(.opacity.animation(Motion.fade))
             }
@@ -168,7 +177,7 @@ struct Dock: View {
         }
         .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
         .task {
-            if let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
+            if canSend, let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
                 isWriting = true
             }
         }
@@ -248,7 +257,7 @@ struct Prompt: View {
     @Environment(\.dynamicTypeSize) private var size
 
     /// Around the buttons: a prompt of one line is `Fixed.prompt` high.
-    private static let inset = (Fixed.prompt - Space.tap) / 2
+    fileprivate static let inset = (Fixed.prompt - Space.tap) / 2
     private static let mostLines = 6
     /// The most it shows at the accessibility sizes while you aren't writing,
     /// so that the list stays in reach.
@@ -330,6 +339,32 @@ struct Prompt: View {
         guard room.isFinite else { return mostLines }
         let around = 2 * (Space.s + inset + Fixed.promptWords) + (isStacked ? Space.tap : 0)
         return min(mostLines, max(1, Int((room - around) / measures.line)))
+    }
+}
+
+/// Stands in the prompt's place, as high and as wide, while the app can't
+/// send (apps/ios/DESIGN.md, Before the app can send).
+private struct ReadOnlyPrompt: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.field, style: .circular)
+        PromptLayout(isStacked: false, isCentered: false) {
+            off(.add, "Add a picture")
+            Text("Write on your Mac for now")
+                .type(.body)
+                .foregroundStyle(Paint.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Fixed.promptWords)
+            off(.send, "Send")
+        }
+        .padding(Prompt.inset)
+        .background(Paint.field, in: shape)
+        .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+    }
+
+    private func off(_ symbol: Symbol, _ spoken: LocalizedStringKey) -> some View {
+        Disc(symbol: symbol, spoken: spoken)
+            .opacity(Fixed.off)
+            .accessibilityHidden(true)
     }
 }
 

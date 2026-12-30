@@ -58,6 +58,22 @@ private func bytes(_ hex: String) throws -> Data {
     }
 }
 
+/// Of another version only by its number, never by the crate's words.
+@Test func aPastedCodeIsReadOrToldApart() throws {
+    let real = try #require(try Vectors.read().codes.first).text
+    let code = PastedCode.code(try parsePairingCode(text: real))
+    #expect(PastedCode(real) == code && PastedCode(" \(real)\n") == code)
+    for text in ["FORGE2:ABC", "FORGE10:", "FORGE01:ABC", " FORGE2:x\n"] {
+        #expect(PastedCode(text) == .newer, "\(text)")
+    }
+    for text in [
+        "", "FORGE", "FORGE1", "FORGE1:", "FORGE:", "forge2:ABC", "FORGEX:", "xFORGE2:ABC",
+        String(real.dropLast(4)), real + "A", "\(real) \(real)", "https://example.com",
+    ] {
+        #expect(PastedCode(text) == .none, "\(text)")
+    }
+}
+
 @Test func theDigitsAndAnAnswersBytesAreTheSameInSwift() throws {
     let vectors = try Vectors.read()
     #expect(!vectors.digits.isEmpty && !vectors.answers.isEmpty)
@@ -83,7 +99,12 @@ private func bytes(_ hex: String) throws -> Data {
     dump(code, to: &dumped)
     let way = Way(pairing: code)
     dump(way, to: &dumped)
-    for printed in ["\(code)", String(reflecting: code), "\(way)", String(reflecting: way), dumped] {
+    let pasted = PastedCode.code(code)
+    dump(pasted, to: &dumped)
+    for printed in [
+        "\(code)", String(reflecting: code), "\(way)", String(reflecting: way), "\(pasted)",
+        String(reflecting: pasted), dumped,
+    ] {
         #expect(!printed.contains(code.secret.hex) && !printed.contains(code.door.hex))
         #expect(!printed.contains("secret"))
     }

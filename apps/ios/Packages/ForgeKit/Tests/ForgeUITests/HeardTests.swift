@@ -179,11 +179,14 @@ import Testing
 
     @Test func theBarsButtonSaysWhatItOpens() {
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: true, hasSettings: true)
                 == "Factory acme, asks wait in another factory. Its activity, what was used, factories and settings")
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false)
+            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: true)
                 == "Factory acme. Its activity, what was used, factories and settings")
+        #expect(
+            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: false)
+                == "Factory acme. Its activity, what was used and factories")
     }
 
     /// 70 with a second line, which a row with a face always has, and 46

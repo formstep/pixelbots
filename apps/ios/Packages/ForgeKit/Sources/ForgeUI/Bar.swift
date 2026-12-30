@@ -100,8 +100,11 @@ struct FactoryMenu: View {
                         row(factory, isShown: factory.id == shown.id)
                     }
                 }
-                Section {
-                    item("Settings", .settings, act: openSettings)
+                // It holds only what's written from here.
+                if session.canSend {
+                    Section {
+                        item("Settings", .settings, act: openSettings)
+                    }
                 }
             } label: {
                 Narrowed(width: most) {
@@ -110,7 +113,9 @@ struct FactoryMenu: View {
                 .dynamicTypeSize(.large)
             }
             .accessibilityLabel(
-                Text(verbatim: Self.spoken(name, waitsElsewhere: session.waitsElsewhere))
+                Text(
+                    verbatim: Self.spoken(
+                        name, waitsElsewhere: session.waitsElsewhere, hasSettings: session.canSend))
             )
             .accessibilityShowsLargeContentViewer {
                 Text(verbatim: name)
@@ -156,9 +161,10 @@ struct FactoryMenu: View {
         factory.standing?.word ?? (waiting > 0 ? waitForYou(waiting) : nil)
     }
 
-    static func spoken(_ name: String, waitsElsewhere: Bool) -> String {
+    static func spoken(_ name: String, waitsElsewhere: Bool, hasSettings: Bool) -> String {
         let elsewhere = waitsElsewhere ? ", asks wait in another factory" : ""
-        return "Factory \(name)\(elsewhere). Its activity, what was used, factories and settings"
+        let holds = hasSettings ? "what was used, factories and settings" : "what was used and factories"
+        return "Factory \(name)\(elsewhere). Its activity, \(holds)"
     }
 }
 

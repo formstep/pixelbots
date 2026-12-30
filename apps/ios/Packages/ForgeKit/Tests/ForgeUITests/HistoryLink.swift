@@ -10,6 +10,7 @@ final class HistoryLink: Link {
     private let demo = StagedLink(isWriting: false)
     var states: AsyncStream<LinkState> { demo.states }
     var notes: AsyncStream<Note> { demo.notes }
+    let canSend = true
     let total: Int
     let yours: Set<Int>
     let largest: Int

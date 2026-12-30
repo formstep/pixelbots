@@ -13,6 +13,7 @@ import Testing
 final class FakeLink: Link {
     let states: AsyncStream<LinkState>
     let notes: AsyncStream<Note>
+    let canSend = true
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation
     private let demo = DemoLink()
