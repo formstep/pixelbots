@@ -277,14 +277,14 @@ impl State {
 
     /// The pairing whose way is there, for the link to go by.
     pub(super) fn take_ready(&mut self) -> Option<(Start, Way)> {
-        self.starts.ready.take()
+        self.starts.take_ready()
     }
 
     /// The relay took `way`: open the pairing and give its code. A pass that
     /// was typed for it is kept first.
     pub(super) fn begin(&mut self, start: Start, way: Way, now: Timestamp) {
         if start.typed.is_some() {
-            self.starts.taken = Some((start, way));
+            self.starts.pass_taken(start, way);
         } else {
             self.open_up(start, way, now);
         }
@@ -292,10 +292,10 @@ impl State {
 
     fn open_up(&mut self, start: Start, way: Way, now: Timestamp) {
         // Its keys went with the last phone: the next ones are others.
-        if self.starts.keys_gone {
+        if self.starts.are_keys_gone() {
             return self.failed(start, WontStart::KeysGone);
         }
-        self.starts.is_under_way = false;
+        self.starts.done();
         match self.begun(way, now) {
             Ok(begun) => {
                 let id = begun.id;
@@ -334,7 +334,7 @@ impl State {
 
     /// No pairing came of `start`.
     pub(super) fn failed(&mut self, start: Start, why: WontStart) {
-        self.starts.is_under_way = false;
+        self.starts.done();
         self.say(Word::Refused(start, why));
     }
 
@@ -428,7 +428,7 @@ impl State {
                 .collect(),
             paired: std::mem::take(&mut self.new),
             starts: self.starts.is_any(),
-            is_ready: self.starts.ready.is_some(),
+            is_ready: self.starts.is_ready(),
             is_looked_up: matches!(self.lookup, Lookup::Asked),
         }
     }
@@ -441,7 +441,7 @@ impl State {
             self.doors(),
             self.answers.len(),
             self.new.len(),
-            (self.starts.is_any(), self.starts.ready.is_some()),
+            (self.starts.is_any(), self.starts.is_ready()),
             matches!(self.lookup, Lookup::Asked),
             self.until(),
         )
@@ -646,7 +646,7 @@ impl State {
             let step = self.pairing.removed(number, &self.paired, now);
             self.after(step);
             if self.paired.phones().is_empty() {
-                self.starts.keys_gone = self.starts.is_under_way;
+                self.starts.lose_keys();
             }
             if is_told {
                 self.say(Word::Over(Over::NotBack(number).to_string()));

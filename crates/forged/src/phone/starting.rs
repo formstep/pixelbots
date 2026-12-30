@@ -50,16 +50,26 @@ impl Start {
 pub(super) struct Starts {
     /// It waits for its turn.
     wanted: Option<Start>,
-    /// One had its turn and isn't open yet: the secret store has it, the
-    /// link, or `ready` or `taken`.
-    pub(super) is_under_way: bool,
-    /// Its way is there, for the link to go by.
-    pub(super) ready: Option<(Start, Way)>,
-    /// The relay took the pass that was typed for it, which is to be kept.
-    pub(super) taken: Option<(Start, Way)>,
+    /// It had its turn. `None`: nobody had, or it's open, or nothing came of
+    /// it.
+    under_way: Option<UnderWay>,
+}
+
+struct UnderWay {
+    step: Step,
     /// The last phone was removed since it had its turn, and the keys in its
     /// way with it.
-    pub(super) keys_gone: bool,
+    keys_gone: bool,
+}
+
+/// Who is to do something for it now.
+enum Step {
+    /// The secret store or the link, which has it.
+    Theirs,
+    /// Its way is there, for the link to go by.
+    Ready(Start, Way),
+    /// The relay took the pass that was typed for it, which is to be kept.
+    PassToKeep(Start, Way),
 }
 
 impl Starts {
@@ -71,20 +81,87 @@ impl Starts {
     }
 
     pub(super) fn is_any(&self) -> bool {
-        self.wanted.is_some() || self.is_under_way
+        self.wanted.is_some() || self.is_under_way()
     }
 
     /// Whether one waits and nothing of the one before is left to do here.
     pub(super) fn waits(&self) -> bool {
-        self.wanted.is_some() && !self.is_under_way
+        self.wanted.is_some() && !self.is_under_way()
+    }
+
+    /// Whether one had its turn and isn't open yet.
+    pub(super) fn is_under_way(&self) -> bool {
+        self.under_way.is_some()
     }
 
     /// It's the turn of the one that waits.
     pub(super) fn take_up(&mut self) -> Option<Start> {
         let start = self.wanted.take()?;
-        self.is_under_way = true;
-        self.keys_gone = false;
+        self.under_way = Some(UnderWay {
+            step: Step::Theirs,
+            keys_gone: false,
+        });
         Some(start)
+    }
+
+    /// The way for `start` is there.
+    pub(super) fn ready(&mut self, start: Start, way: Way) {
+        self.goes_on(Step::Ready(start, way));
+    }
+
+    pub(super) fn is_ready(&self) -> bool {
+        matches!(self.step(), Some(Step::Ready(..)))
+    }
+
+    pub(super) fn take_ready(&mut self) -> Option<(Start, Way)> {
+        self.is_ready().then(|| self.take_step()).flatten()
+    }
+
+    /// The relay took the pass that was typed for `start`.
+    pub(super) fn pass_taken(&mut self, start: Start, way: Way) {
+        self.goes_on(Step::PassToKeep(start, way));
+    }
+
+    pub(super) fn has_pass_to_keep(&self) -> bool {
+        matches!(self.step(), Some(Step::PassToKeep(..)))
+    }
+
+    pub(super) fn take_pass_to_keep(&mut self) -> Option<(Start, Way)> {
+        self.has_pass_to_keep().then(|| self.take_step()).flatten()
+    }
+
+    /// The Mac's keys go now: one that's under way has them no more.
+    pub(super) fn lose_keys(&mut self) {
+        if let Some(its) = &mut self.under_way {
+            its.keys_gone = true;
+        }
+    }
+
+    pub(super) fn are_keys_gone(&self) -> bool {
+        self.under_way.as_ref().is_some_and(|its| its.keys_gone)
+    }
+
+    /// The one that was under way is open, or nothing came of it.
+    pub(super) fn done(&mut self) {
+        self.under_way = None;
+    }
+
+    fn step(&self) -> Option<&Step> {
+        self.under_way.as_ref().map(|its| &its.step)
+    }
+
+    fn goes_on(&mut self, step: Step) {
+        let keys_gone = self.are_keys_gone();
+        self.under_way = Some(UnderWay { step, keys_gone });
+    }
+
+    /// Hand out what the step has.
+    fn take_step(&mut self) -> Option<(Start, Way)> {
+        let its = self.under_way.as_mut()?;
+        match std::mem::replace(&mut its.step, Step::Theirs) {
+            Step::Theirs => None,
+            Step::Ready(start, way) | Step::PassToKeep(start, way) => Some((start, way)),
+        }
     }
 }
 

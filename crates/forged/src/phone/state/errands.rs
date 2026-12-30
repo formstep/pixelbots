@@ -111,12 +111,12 @@ impl State {
     pub(super) fn has_errand(&self) -> bool {
         let may_start = self.starts.waits() && !self.pairing.is_only_delivering();
         let is_asked = matches!(self.lookup, Lookup::Asked);
-        may_start || is_asked || self.starts.taken.is_some() || self.has_keys_to_forget()
+        may_start || is_asked || self.starts.has_pass_to_keep() || self.has_keys_to_forget()
     }
 
     /// What's to do at the secret store next.
     pub(in crate::phone) fn next_errand(&mut self, now: Timestamp) -> Option<Errand> {
-        if let Some((start, way)) = self.starts.taken.take() {
+        if let Some((start, way)) = self.starts.take_pass_to_keep() {
             return Some(Errand::KeepPass(start, way));
         }
         let phones = |state: &Self| state.paired.phones().to_vec();
@@ -140,7 +140,7 @@ impl State {
 
     pub(in crate::phone) fn done(&mut self, done: Done, now: Timestamp) {
         match done {
-            Done::Prepared(start, Ok(way)) => self.starts.ready = Some((start, way)),
+            Done::Prepared(start, Ok(way)) => self.starts.ready(start, way),
             Done::PassKept(start, Ok(way)) => self.open_up(start, way, now),
             Done::Prepared(start, Err(why)) | Done::PassKept(start, Err(why)) => {
                 self.failed(start, why);
@@ -164,7 +164,7 @@ impl State {
     fn has_keys_to_forget(&self) -> bool {
         self.may_have_keys
             && self.paired.phones().is_empty()
-            && !self.starts.is_under_way
+            && !self.starts.is_under_way()
             && self.doors().is_empty()
     }
 
