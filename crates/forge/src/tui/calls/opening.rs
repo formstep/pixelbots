@@ -32,8 +32,7 @@ async fn open(opening: Opening, session: &Session, mac: &Mac) -> anyhow::Result<
             if let Some(itself) = document(session, home, path).await? {
                 (itself, Opened::Itself)
             } else {
-                let text = text
-                    .context("it isn't plain Markdown, and its text isn't on the page to copy")?;
+                let text = text.context("it isn't plain Markdown, and its page has no text")?;
                 let copy = copy(mac, name, text).await?;
                 (copy, Opened::Copy(Copied::NotMarkdown))
             }
@@ -234,7 +233,7 @@ mod tests {
         let link = dir.path().join("acme/knowledge/link.md");
         std::os::unix::fs::symlink(dir.path().join("secret.md"), link).expect("a link");
         let link = "it isn't a plain file in its folder";
-        let no_text = "it isn't plain Markdown, and its text isn't on the page to copy";
+        let no_text = "it isn't plain Markdown, and its page has no text";
         let no_factory = "Forge doesn't have this factory any more";
         for (path, text, factory, why) in [
             ("knowledge/link.md", Some("x"), "acme", link),

@@ -72,42 +72,35 @@ fn unfound(e: io::Error) -> anyhow::Error {
     }
 }
 
-/// How much of a document its beginning is looked for in.
-const HEAD: u64 = 64 * 1024;
+/// The largest document that's looked through, in bytes.
+const MOST: u64 = 4 * 1024 * 1024;
 
 /// Whether the Mac's own editor shows the document `file` as the text it is.
-/// `open -t` only says which program opens it, and that one draws a web page
-/// or an RTF document by its ending, or by how it begins if the ending is
-/// `.md`.
+/// `open -t` only says which program opens it, and that one draws a web page,
+/// a web archive or an RTF document by its ending, or by what's in it if the
+/// ending is `.md`. One larger than [`MOST`] isn't looked through, so it
+/// doesn't count as text.
 pub fn reads_as_text(file: &Path) -> anyhow::Result<bool> {
     if file.extension().is_none_or(|ending| ending != "md") {
         return Ok(false);
     }
-    let mut head = Vec::new();
+    let mut holds = Vec::new();
     let opened = File::open(file).map_err(unfound)?;
-    opened.take(HEAD).read_to_end(&mut head)?;
-    Ok(begins_as_text(&head))
+    opened.take(MOST + 1).read_to_end(&mut holds)?;
+    Ok(holds.len() as u64 <= MOST && is_plain(&holds))
 }
 
-/// Whether `head`, a file's first [`HEAD`] bytes, begins as Markdown does,
-/// and as no web page and no RTF does.
-fn begins_as_text(head: &[u8]) -> bool {
-    let text = match std::str::from_utf8(head) {
-        Ok(text) => text,
-        // It ends in the middle of a character, as it may where it's cut.
-        Err(e) if e.error_len().is_none() => {
-            let whole = head.get(..e.valid_up_to()).unwrap_or_default();
-            std::str::from_utf8(whole).unwrap_or_default()
-        }
-        // In another encoding what it begins with isn't seen here.
-        Err(_) => return false,
+/// Whether a document that holds this is text through and through, and
+/// begins as no web page and no RTF does.
+fn is_plain(holds: &[u8]) -> bool {
+    // In another encoding what it begins with isn't seen here.
+    let Ok(text) = std::str::from_utf8(holds) else {
+        return false;
     };
+    // A web archive or a zipped document has some, wherever they are.
+    let control = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r');
     let blank = |c: char| c.is_whitespace() || c == '\u{feff}';
-    match text.chars().find(|c| !blank(*c)) {
-        Some(first) => !matches!(first, '<' | '{') && !first.is_control(),
-        // Nothing but blanks: what comes after them isn't seen.
-        None => head.len() as u64 != HEAD,
-    }
+    !text.contains(control) && !text.trim_start_matches(blank).starts_with(['<', '{'])
 }
 
 /// Open `file` as text in your editor. It's done once the editor has been
@@ -300,7 +293,7 @@ pub(in crate::tui) mod tests {
     }
 
     #[test]
-    fn only_markdown_that_begins_as_markdown_reads_as_text() {
+    fn only_plain_markdown_reads_as_text() {
         let dir = tempfile::tempdir().expect("a folder");
         let reads = |name: &str, holds: &[u8]| {
             let file = dir.path().join(name);
@@ -308,8 +301,11 @@ pub(in crate::tui) mod tests {
             reads_as_text(&file).expect("read")
         };
         let late = [b"\n".repeat(64 * 1024), b"<html>".to_vec()].concat();
-        // Cut in the middle of a character, 65536 bytes in.
-        let long = "é".repeat(40_000);
+        // A web archive's start, with a long string of plain characters.
+        let archive = [&b"bplist00\x5f\x12\0\x01\0\0"[..], &b"a".repeat(64 * 1024)].concat();
+        let words = b"a".repeat(100_000);
+        let ends_with = |end: &[u8]| [&words, end].concat();
+        let most = usize::try_from(MOST).expect("it fits");
         for (holds, reads_so) in [
             (&b"# Words\n"[..], true),
             (b"", true),
@@ -317,8 +313,19 @@ pub(in crate::tui) mod tests {
             (b"\xef\xbb\xbf# Words", true),
             (b"---\ntitle: a\n---\n<b>x</b>", true),
             (b"A line first.\n<html>", true),
-            (long.as_bytes(), true),
-            ([b"#", long.as_bytes()].concat().as_slice(), true),
+            (b"# Words\r\n\r\n\t- one\r\n\t- two\r\n", true),
+            (&ends_with("é".as_bytes()), true),
+            (&b"a".repeat(most), true),
+            (&b"a".repeat(most + 1), false),
+            (&archive, false),
+            (b"PK\x03\x04 and plain words", false),
+            (&ends_with(b"\0"), false),
+            (&ends_with(b"\x0c"), false),
+            (&ends_with(b"\x7f"), false),
+            (&ends_with("\u{85}".as_bytes()), false),
+            // Cut in the middle of a character.
+            (&ends_with(b"\xc3"), false),
+            (b"\x0c# Words", false),
             (b"<html><body>", false),
             (b"<!DOCTYPE html>", false),
             (b"\n \r\n\t<!doctype html>", false),
