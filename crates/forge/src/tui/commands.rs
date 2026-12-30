@@ -410,7 +410,8 @@ const HELP: [&str; 12] = [
      esc back out · ^o goes to what waits on you from anywhere: one ask is open there, ↑/↓ open \
      another",
     "a project has its board, its chat, its files and what it's about · the arrows move \
-     between its cards, and ⏎ opens one",
+     between its cards, and ⏎ opens one · ⏎ on a file opens a copy to read in your text \
+     editor, and on a document in knowledge the document itself",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \
      pgup and pgdn scroll",
     "tab writes from anywhere: to the project, the bot or the card you're on, else to the \
