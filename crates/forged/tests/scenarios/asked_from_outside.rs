@@ -34,7 +34,7 @@ async fn night(client: &Client) {
 
 /// Post `text` in `place` and wait for the one run it starts to end; its
 /// number.
-async fn asks(
+pub async fn asks(
     client: &Client,
     notes: &mut UnboundedReceiver<Notification>,
     place: &str,

@@ -3,7 +3,7 @@
 //! it. Who is in one and what it's about are yours alone to change: neither
 //! a bot's words nor a factory file does.
 
-use crate::asked_from_outside::approved;
+use crate::asked_from_outside::{approved, asks};
 use crate::harness::{
     Daemon, MAC, MAIN, approval_notices, asked, bot_toml, call, chat_seen, command,
     developer_leads, event, events, git, history, incidents, load_refused, next_ask, post,
@@ -14,23 +14,8 @@ use crate::routines::{commit, looked, project, seen, started, with};
 use crate::workflows::{begin, start, until, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{
-    CardInfo, GrantScope, Notification, PostPreview, ProjectInfo, WorkflowStatus, method,
-};
+use forge_proto::{CardInfo, GrantScope, PostPreview, ProjectInfo, WorkflowStatus, method};
 use serde_json::{Value, json};
-use tokio::sync::mpsc::UnboundedReceiver;
-
-/// Post `text` in `place` and wait for the one run it starts to end.
-async fn asks(
-    client: &Client,
-    notes: &mut UnboundedReceiver<Notification>,
-    place: &str,
-    text: &str,
-) {
-    let posted = post(client, place, text).await;
-    assert_eq!(posted.runs.len(), 1, "{text}");
-    all_end(notes, &posted).await;
-}
 
 async fn change(client: &Client, params: Value) -> ProjectInfo {
     call(client, method::PROJECT_CHANGE, params).await
