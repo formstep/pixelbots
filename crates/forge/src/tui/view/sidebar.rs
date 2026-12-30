@@ -41,25 +41,42 @@ struct Line {
     place: Option<Place>,
 }
 
-/// The rows for a sidebar `height` rows tall. The blank rows between the
-/// groups go first where they don't all fit; then the projects and the bots
-/// scroll as one list between what waits and the last three.
+impl Line {
+    fn is_bot(&self) -> bool {
+        matches!(self.place, Some(Place::Bot(_)))
+    }
+}
+
+/// The rows for a sidebar `height` rows tall. Where they don't all fit, the
+/// blank rows between the bots go first, then the ones between the groups;
+/// then the projects and the bots scroll as one list between what waits and
+/// the last three.
 fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
     let height = usize::from(height);
     let groups = groups(app, t);
     let lines: usize = groups.iter().map(Vec::len).sum();
-    let apart = groups.len().saturating_sub(1);
-    let bare = |group: Vec<Line>| group.into_iter().map(|line| line.row);
-    if lines + apart <= height {
-        let mut rows: Vec<Row> = Vec::with_capacity(lines + apart);
+    let grouped = lines + groups.len().saturating_sub(1);
+    let bots = groups.iter().flatten().filter(|line| line.is_bot()).count();
+    let bots_apart = grouped + bots.saturating_sub(1) <= height;
+    if grouped <= height {
+        let mut rows: Vec<Row> = Vec::with_capacity(height);
         for group in groups {
             if !rows.is_empty() {
                 rows.push(Row::blank());
             }
-            rows.extend(bare(group));
+            let mut under_bot = false;
+            for line in group {
+                // Faces fill their rows, so two under each other would touch.
+                if bots_apart && under_bot {
+                    rows.push(Row::blank());
+                }
+                under_bot = line.is_bot();
+                rows.push(line.row);
+            }
         }
         return rows;
     }
+    let bare = |lines: Vec<Line>| lines.into_iter().map(|line| line.row);
     let mut lines: Vec<Line> = groups.into_iter().flatten().collect();
     if lines.len() <= height {
         return bare(lines).collect();
