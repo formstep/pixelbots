@@ -535,12 +535,6 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
         select(&mut app, Setting::Mouse);
         app
     }),
-    ("in the settings, on a routine", || {
-        on_factory_line(&Line::Routine("review-on-commit".into()))
-    }),
-    ("in the settings, on one off after failing", || {
-        on_factory_line(&Line::Routine("heal-incident".into()))
-    }),
     ("in the settings, on a server that failed", || {
         on_factory_line(&Line::Server("github".into()))
     }),

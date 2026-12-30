@@ -330,18 +330,6 @@ const WALKED: &[Fixture] = &[
     ("settings, nothing listed yet", on_settings),
     ("settings, a few of each part", on_factory),
     ("settings with 12 of each part", full_settings),
-    // The first routine's view starts at it, below its part's text.
-    ("settings, 30 routines", || {
-        let mut app = on_factory();
-        let list = app.routines.list.as_mut().expect("routines listed");
-        let first = list.routines[0].clone();
-        let named = |n| forge_proto::RoutineInfo {
-            name: format!("review-{n}"),
-            ..first.clone()
-        };
-        list.routines = (1..=30).map(named).collect();
-        app
-    }),
     ("settings, 12 bots", || {
         let mut app = on_settings();
         let first = app.bots[0].clone();
@@ -687,22 +675,12 @@ fn many_memories() -> App {
     app
 }
 
-/// Settings with 12 routines, secrets and servers each.
+/// Settings with 12 secrets and servers each.
 fn full_settings() -> App {
-    use crate::tui::routines::RoutinesMsg;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use crate::tui::settings::lines::tests::routine;
-    use forge_proto::{McpConnect, RoutineList, RoutineSwitch};
+    use forge_proto::McpConnect;
     let mut app = on_factory();
-    let routines = (1..=12).map(|n| routine(&format!("review-{n}"), RoutineSwitch::On));
-    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
-        host: Some("erik-mbp".into()),
-        here: true,
-        this_mac: Some("erik-mbp".into()),
-        paused_at_ms: None,
-        routines: routines.collect(),
-    })));
     let secrets = (1..=12).map(|n| secret(&format!("SECRET_{n}"), n % 2 == 0));
     let servers = (1..=12).map(|n| server(&format!("server-{n}"), McpConnect::Token));
     app.update(Msg::Secrets(SecretsMsg::Listed(

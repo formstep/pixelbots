@@ -10,9 +10,8 @@
 //! `⏎` acts on the selected line, and nothing acts on a line `↑`/`↓`
 //! have read past. Its parts and lines are `lines`', and how it's drawn is
 //! `view::settings`'s. The factory's settings that forged reports are read
-//! only here, beyond what their own modules do: switching a routine on
-//! this Mac (`routines`), a secret's value or a server's connection
-//! (`secrets`), and what becomes of work that stopped at your Claude limit
+//! only here, beyond what their own modules do: a secret's value or a
+//! server's connection (`secrets`), and what becomes of work that stopped at your Claude limit
 //! (`after_limit`).
 
 pub mod lines;
@@ -306,9 +305,6 @@ impl App {
             (KeyCode::Enter | KeyCode::Char(' '), Line::Mac(setting)) => {
                 return self.switch_setting(*setting);
             }
-            (KeyCode::Enter | KeyCode::Char(' '), Line::Routine(name)) => {
-                return self.keep_line_shown(|app| app.routines.switch(name));
-            }
             (KeyCode::Enter | KeyCode::Char('s'), Line::Secret(_) | Line::Server(_)) => {
                 return self.set_secret(&line);
             }
@@ -322,7 +318,7 @@ impl App {
     /// Do `change`, which may add rows to the page, take some off or move
     /// the keys. Where a click or reading on placed the page it stays,
     /// unless the line the keys are on was on screen before and isn't
-    /// whole there now, what came of `⏎` on it included: the page then
+    /// whole there now, why it couldn't be kept included: the page then
     /// shows that line's view again.
     pub(super) fn keep_line_shown<R>(&mut self, change: impl FnOnce(&mut Self) -> R) -> R {
         let shown = self.settings.read.is_some() && view::settings_picked_shown(self);
@@ -620,7 +616,7 @@ pub(crate) mod tests {
         for line in on_factory().settings_lines() {
             let enter = after(on_factory, &line, KeyCode::Enter);
             let second = match line {
-                Line::Mac(_) | Line::Routine(_) | Line::Models => KeyCode::Char(' '),
+                Line::Mac(_) | Line::Models => KeyCode::Char(' '),
                 Line::Secret(_) | Line::Server(_) => KeyCode::Char('s'),
             };
             assert_eq!(after(on_factory, &line, second), enter, "{line:?}");
@@ -656,14 +652,6 @@ pub(crate) mod tests {
             (
                 Line::Mac(Setting::Mouse),
                 "↑/↓ setting   ⏎ give it back   tab ask   esc back",
-            ),
-            (
-                Line::Routine("review-on-commit".into()),
-                "↑/↓ setting   ⏎ switch off   tab ask   esc back",
-            ),
-            (
-                Line::Routine("heal-incident".into()),
-                "↑/↓ setting   ⏎ switch on   tab ask   esc back",
             ),
             (
                 Line::Secret("STRIPE_TEST_KEY".into()),

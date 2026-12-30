@@ -7,9 +7,8 @@ use crate::tui::app::{App, Effect, Focus, Msg, Part, Screen};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::routines::tests::routine;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
-use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::routine;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{app, buffer};
 use forge_proto::{
@@ -440,16 +439,6 @@ fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
         press(&mut app, KeyCode::Down);
         assert!(!words(&app).contains("They start again."), "{how}");
     }
-}
-
-#[test]
-fn a_switch_in_settings_ends_a_result_here() {
-    let mut app = on_eight();
-    app.show(Screen::Settings, Focus::Within);
-    app.settings.selected = Line::Routine(name(3));
-    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.open_routines();
-    assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 
 #[test]

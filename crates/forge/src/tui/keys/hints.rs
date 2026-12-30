@@ -294,12 +294,6 @@ fn settings(app: &App) -> Vec<Hint> {
             Switch::AsksYou => keys.push(("⏎", on_off(false))),
             Switch::Loading | Switch::Failed(_) => {}
         },
-        (Line::Routine(name), _) => {
-            let on = app.routines.shown().into_iter().find(|a| a.name == *name);
-            if let Some(a) = on {
-                keys.push(("⏎", on_off(a.switch == RoutineSwitch::On)));
-            }
-        }
         (_, Some(SecretItem::Secret(s))) if s.set => {
             keys.extend([("⏎", "replace"), ("d", "delete")]);
         }

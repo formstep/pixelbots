@@ -1,8 +1,7 @@
 //! The Settings screen as drawn (card #71, designer's sketch for card #73):
 //! each frame of the sketch at its size, in color and with `NO_COLOR`, and
 //! the rows the sketch leaves to words: a long secret's name, a server that
-//! needs nothing and failed; and what came of `⏎` on the last
-//! line of a long list (card #82, designer's sketch for #87).
+//! needs nothing and failed.
 
 use super::*;
 use crate::tui::secrets::SecretsMsg;
@@ -10,9 +9,6 @@ use crate::tui::secrets::tests::secret;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select};
-use crate::tui::view::settings::tests::results::{
-    UNREACHED, answer, ask, fifteen_of_each, routine_line,
-};
 
 /// The factory the sketch shows: as `on_factory`, its secret not set here.
 fn sketched() -> App {
@@ -56,18 +52,6 @@ const TOP: &str = "   This Mac
    Off, the screen has no color at all; a status still has its glyph and its
    word.";
 
-const ROUTINE: &str = "   Routines on this Mac
-   Work that starts on its own when something happens, such as a commit to
-   main. Each is a file in the factory's routines/; switching one here
-   changes this Mac only.
-
-   review-on-commit            on
- › heal-incident               off after failing
-
-   On a commit to main, it starts reviewer.
-   routines/heal-incident.toml
-   The factory page shows what it did.";
-
 const LAST: &str = "   Models
    Use :model @bot to check individual model overrides.
 
@@ -84,100 +68,13 @@ const LAST: &str = "   Models
    lead                        bots/lead/bot.toml · model, permissions
    developer                   bots/developer/bot.toml · model, permissions";
 
-const WIDE: &str = "   Routines on this Mac
-   Work that starts on its own when something happens, such as a commit to main. Each is a file
-   in the factory's routines/; switching one here changes this Mac only.
-
-   review-on-commit            on
- › heal-incident               off after failing";
-
 const SMALL: &str = "   colors                      on
  › the mouse                   Forge takes it
    the prompt                  shown
 ";
 
-const ROUTINE_HELP: &str = "
-   On a commit to main, it starts reviewer.
-   routines/routine-15.toml
-   The factory page shows what it did.";
-
-/// The rows of the lines `of` a list not picked, each with `value`.
-fn others(name: &str, of: std::ops::RangeInclusive<usize>, value: &str) -> String {
-    let row = |n| format!("   {:<28}{value}", format!("{name}-{n}"));
-    let rows: Vec<String> = of.map(|n| row(n).trim_end().to_string()).collect();
-    rows.join("\n")
-}
-
 mod the_settings_screens_as_drawn {
     use super::*;
-
-    /// The sketch's frames of a routine, each a whole body: the last of 15
-    /// picked, and `⏎` failed or worked.
-    #[test]
-    fn what_came_of_enter_on_the_last_of_15_routines() {
-        let worked = " › routine-15                  off
-                               routine-15 is off on this Mac";
-        let worked_60 = " › routine-15                  off
-                               routine-15 is off on this
-                               Mac";
-        let failed = " › routine-15                  on
-                               × forge: can't reach forged: No such file or
-                               directory (os error 2)";
-        let failed_60 = " › routine-15                  on
-                               × forge: can't reach
-                               forged: No such file or
-                               directory (os error 2)";
-        let list = |of| others("routine", of, "on");
-        for (came, size, body) in [
-            (
-                Ok(()),
-                (80, 24),
-                [&list(3..=14), worked, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Err(UNREACHED),
-                (80, 24),
-                [&list(4..=14), failed, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Ok(()),
-                (60, 20),
-                [&list(8..=14), worked_60, ROUTINE_HELP].join("\n"),
-            ),
-            (
-                Err(UNREACHED),
-                (60, 20),
-                [&list(9..=14), failed_60, ROUTINE_HELP].join("\n"),
-            ),
-        ] {
-            came_on(&routine_line(15), came, size, &body);
-        }
-    }
-
-    /// `came` of `⏎` on `line`, drawn: the body's rows are `body`.
-    fn came_on(line: &Line, came: Result<(), &str>, size: (u16, u16), body: &str) {
-        let mut app = fifteen_of_each();
-        app.update(Msg::Resized {
-            width: size.0,
-            height: size.1,
-        });
-        ask(&mut app, line);
-        answer(&mut app, line, came);
-        if let (Line::Routine(name), Ok(())) = (line, came) {
-            // As the list forged's event has loaded again says.
-            let mut list = app.routines.list.clone().expect("listed");
-            for a in list.routines.iter_mut().filter(|a| a.name == *name) {
-                a.switch = forge_proto::RoutineSwitch::Off;
-            }
-            let listed = crate::tui::routines::RoutinesMsg::Listed(list);
-            app.update(Msg::Routines(listed));
-        }
-        let what = if came.is_ok() { "worked" } else { "failed" };
-        for drawn in print(&format!("⏎ on {line:?} {what}"), &mut app, size) {
-            // Under the page are its prompt's two rows.
-            assert_eq!(drawn[2..drawn.len() - 4].join("\n"), body, "{line:?}");
-        }
-    }
 
     #[test]
     fn the_top_shows_this_macs_rows_and_the_first_one_switches_off() {
@@ -214,19 +111,6 @@ mod the_settings_screens_as_drawn {
     }
 
     #[test]
-    fn a_routine_picked_scrolls_to_what_is_said_of_it() {
-        let mut app = sketched();
-        select(&mut app, &Line::Routine("heal-incident".into()));
-        for drawn in print("a routine picked", &mut app, (80, 24)) {
-            assert_holds(&drawn, ROUTINE, "a routine");
-        }
-        for drawn in print("a routine picked", &mut app, (130, 50)) {
-            assert_holds(&drawn, WIDE, "a routine, wide");
-            assert!(has(&drawn, "   This Mac"), "from the top");
-        }
-    }
-
-    #[test]
     fn the_last_row_picked_scrolls_to_the_factorys_files_at_the_end() {
         let mut app = sketched();
         select(&mut app, &Line::Models);
@@ -247,8 +131,6 @@ mod the_settings_screens_as_drawn {
         for drawn in print("the mouse picked", &mut app, (60, 20)) {
             assert_holds(&drawn, SMALL, "60×20");
         }
-        select(&mut app, &Line::Routine("review-on-commit".into()));
-        print("a routine picked", &mut app, (60, 20));
     }
 
     #[test]

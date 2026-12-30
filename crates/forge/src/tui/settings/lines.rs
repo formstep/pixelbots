@@ -6,7 +6,7 @@
 //! Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
-//! for This Mac, `routines`, `secrets`); drawing it is `view::settings`'.
+//! for This Mac, `models`, `secrets`); drawing it is `view::settings`'.
 
 use super::Setting;
 use crate::tui::app::{App, Effect, Request};
@@ -17,8 +17,6 @@ use crate::tui::secrets::{SecretCall, connectable};
 pub enum Part {
     /// This Mac's display.
     Mac,
-    /// The factory's routines, as they're switched on this Mac.
-    Routines,
     Secrets,
     /// The MCP servers that need connecting on this Mac.
     Servers,
@@ -29,7 +27,6 @@ pub enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line {
     Mac(Setting),
-    Routine(String),
     Secret(String),
     Server(String),
     Models,
@@ -46,7 +43,6 @@ impl Line {
     pub fn part(&self) -> Part {
         match self {
             Self::Mac(_) => Part::Mac,
-            Self::Routine(_) => Part::Routines,
             Self::Secret(_) => Part::Secrets,
             Self::Server(_) => Part::Servers,
             Self::Models => Part::Models,
@@ -69,11 +65,9 @@ impl App {
     /// listed yet has none.
     pub fn settings_lines(&self) -> Vec<Line> {
         let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
-        let routines = self.routines.shown().into_iter();
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.servers.iter().filter(|s| connectable(s));
         mac.map(Line::Mac)
-            .chain(routines.map(|a| Line::Routine(a.name.clone())))
             .chain(secrets.map(|s| Line::Secret(s.name.clone())))
             .chain(servers.map(|s| Line::Server(s.id.clone())))
             .chain(
@@ -116,31 +110,21 @@ impl App {
     }
 
     /// What the Settings screen shows, asked for again. A value half
-    /// typed is dropped: you left it. What came of `⏎` on a routine goes
-    /// too.
+    /// typed is dropped: you left it.
     pub(in crate::tui) fn load_settings(&mut self) -> Vec<Effect> {
         self.secrets.entering = None;
-        self.routines.switched = None;
         vec![
             self.load_models(),
             Effect::Request(Request::LoadMacSettings),
-            Self::load_routines(),
             Effect::Request(Request::Secrets(SecretCall::Load)),
         ]
     }
 
     /// What the Settings screen loads again for an event of `kind`: a
-    /// factory load may change the routines, the secrets bots are
-    /// granted and the servers.
+    /// factory load may change the secrets bots are granted and the servers.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
-        match kind {
-            "factory.loaded" => vec![
-                Self::load_routines(),
-                Effect::Request(Request::Secrets(SecretCall::Load)),
-            ],
-            kind if kind.starts_with("routine.") => vec![Self::load_routines()],
-            _ => Vec::new(),
-        }
+        let secrets = || Effect::Request(Request::Secrets(SecretCall::Load));
+        Vec::from_iter((kind == "factory.loaded").then(secrets))
     }
 
     /// Select the first line of the secrets, or the first after them, or
@@ -165,35 +149,13 @@ pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Focus, Msg, Screen};
     use crate::tui::keys::tests::{press, type_text, with_bots};
-    use crate::tui::routines::{RoutineCall, RoutinesMsg};
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
-    use forge_proto::{
-        EventRecord, McpConnect, RoutineAction, RoutineInfo, RoutineList, RoutineSwitch,
-        TriggerKind,
-    };
+    use forge_proto::{EventRecord, McpConnect};
     use ratatui::crossterm::event::KeyCode;
 
-    pub(crate) fn routine(name: &str, switch: RoutineSwitch) -> RoutineInfo {
-        RoutineInfo {
-            name: name.into(),
-            on: TriggerKind::Commit,
-            when: "on a commit to main".into(),
-            project: Some("shop".into()),
-            action: RoutineAction::Bot {
-                bot: "reviewer".into(),
-            },
-            instruction: "Review the diff.".into(),
-            guards: Vec::new(),
-            switch,
-            last: None,
-            next_ms: None,
-        }
-    }
-
     /// The Settings screen with every part of the factory's listed: a
-    /// routine on and one switched off after failing, a secret, a server
-    /// that failed and one that needs nothing.
+    /// secret, a server that failed and one that needs nothing.
     pub(crate) fn on_factory() -> App {
         let mut app = with_bots();
         type_text(&mut app, "/settings");
@@ -201,16 +163,6 @@ pub(crate) mod tests {
         app.update(crate::tui::after_limit::tests::goes_on());
         app.settings.models.status =
             super::super::models::Status::Ready(super::super::models::Choice::Defaults);
-        app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
-            host: Some("erik-mbp".into()),
-            here: true,
-            this_mac: Some("erik-mbp".into()),
-            paused_at_ms: None,
-            routines: vec![
-                routine("review-on-commit", RoutineSwitch::On),
-                routine("heal-incident", RoutineSwitch::Tripped),
-            ],
-        })));
         let mut failed = server("github", McpConnect::Token);
         failed.last_error = Some("401 Unauthorized".into());
         app.update(Msg::Secrets(SecretsMsg::Listed(
@@ -240,8 +192,6 @@ pub(crate) mod tests {
         assert_eq!(
             lines[Setting::ALL.len()..],
             [
-                Line::Routine("review-on-commit".into()),
-                Line::Routine("heal-incident".into()),
                 Line::Secret("STRIPE_TEST_KEY".into()),
                 Line::Server("github".into()),
                 Line::Models,
@@ -276,35 +226,10 @@ pub(crate) mod tests {
                     action: super::super::models::Action::Read,
                 })),
                 Effect::Request(Request::LoadMacSettings),
-                App::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ]
         );
         assert!(app.secrets.entering.is_none());
-    }
-
-    #[test]
-    fn enter_and_space_switch_the_selected_routine_on_this_mac() {
-        for key in [KeyCode::Enter, KeyCode::Char(' ')] {
-            let switched = |name: &str| {
-                let mut app = on_factory();
-                select(&mut app, &Line::Routine(name.into()));
-                press(&mut app, key)
-            };
-            assert_eq!(
-                switched("review-on-commit"),
-                [Effect::Request(Request::Routines(RoutineCall::SwitchOff(
-                    "review-on-commit".into()
-                )))]
-            );
-            assert_eq!(
-                switched("heal-incident"),
-                [Effect::Request(Request::Routines(RoutineCall::SwitchOn(
-                    "heal-incident".into()
-                )))],
-                "one off after failing switches on again"
-            );
-        }
     }
 
     #[test]
@@ -340,16 +265,12 @@ pub(crate) mod tests {
                 data: serde_json::json!({}),
             }))
         };
+        let secrets = Effect::Request(Request::Secrets(SecretCall::Load));
         let effects = heard(&mut app, "factory.loaded");
-        assert!(effects.contains(&App::load_routines()), "{effects:?}");
-        assert!(
-            effects.contains(&Effect::Request(Request::Secrets(SecretCall::Load))),
-            "{effects:?}"
-        );
-        let effects = heard(&mut app, "routine.disabled");
-        assert!(effects.contains(&App::load_routines()), "{effects:?}");
+        assert!(effects.contains(&secrets), "{effects:?}");
+        assert_eq!(heard(&mut app, "routine.disabled"), []);
         app.show(Screen::Knowledge, Focus::Navigating);
-        let effects = heard(&mut app, "routine.disabled");
-        assert!(!effects.contains(&App::load_routines()), "{effects:?}");
+        let effects = heard(&mut app, "factory.loaded");
+        assert!(!effects.contains(&secrets), "{effects:?}");
     }
 }

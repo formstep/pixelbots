@@ -1,8 +1,5 @@
-pub(in crate::tui::view) mod results;
-
 use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::keys::tests::press;
-use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
@@ -10,7 +7,6 @@ use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{beside, flat, screen};
-use forge_proto::RoutineList;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
@@ -37,15 +33,50 @@ fn has_row(drawn: &str, wanted: &str) -> bool {
 /// there are.
 pub(in crate::tui::view) fn fresh() -> App {
     let mut app = on_settings();
-    app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
-        host: Some("erik-mbp".into()),
-        here: true,
-        this_mac: Some("erik-mbp".into()),
-        paused_at_ms: None,
-        routines: Vec::new(),
-    })));
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
     app
+}
+
+/// A reason of `rows` rows in the value column of 60 columns.
+fn long(rows: usize) -> String {
+    let words: Vec<String> = (1..=rows)
+        .map(|n| format!("part-{n:02}-of-the-reason"))
+        .collect();
+    words.join(" ")
+}
+
+/// A few of each, and why the last of this Mac's settings can't be read in
+/// more rows than a small screen has.
+fn tall() -> App {
+    let mut app = on_factory();
+    app.update(Msg::MacSettings(Err(long(30))));
+    app
+}
+
+/// Where a click or reading on placed the page it stays, unless the line
+/// the keys are on isn't whole there anymore.
+#[test]
+fn an_answer_moves_the_page_only_if_the_picked_line_isnt_whole_on_it() {
+    for (why, stays) in [("no", true), (long(30).as_str(), false)] {
+        let mut app = on_factory();
+        sized(&mut app, 80, 24);
+        app.settings.selected = Line::Mac(Setting::AfterLimit);
+        app.settings.read = Some(0);
+        app.update(Msg::MacSettings(Err(why.into())));
+        assert_eq!(app.settings.read.is_some(), stays, "{why}");
+        assert!(screen(&app, 80, 24).contains("× "), "{why}: on screen");
+    }
+}
+
+#[test]
+fn a_page_read_on_past_the_picked_line_stays_when_an_answer_comes() {
+    let mut app = idle_servers();
+    sized(&mut app, 80, 24);
+    app.settings.selected = Line::Mac(Setting::AfterLimit);
+    app.settings.read = Some(30);
+    assert!(!crate::tui::view::settings_picked_shown(&app));
+    app.update(Msg::MacSettings(Err(long(30))));
+    assert_eq!(app.settings.read, Some(30));
 }
 
 /// The factory with 40 servers that need nothing between two to connect:
@@ -91,7 +122,7 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("a few of each", on_factory),
         ("nothing to change but This Mac's", fresh),
         ("40 idle servers", idle_servers),
-        ("results taller than the screen", results::tall),
+        ("a failure taller than the screen", tall),
     ] {
         for width in [60, 80, 130] {
             for height in 12..=62 {
@@ -326,28 +357,6 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 #[test]
 fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let mut app = on_factory();
-    let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
-    let words = flat(&text);
-    assert!(has_row(&text, "  Routines on this Mac"), "{text}");
-    assert!(
-        words.contains("switching one here changes this Mac only."),
-        "{text}"
-    );
-    assert!(
-        has_row(&text, &row(" ", "review-on-commit", "on")),
-        "{text}"
-    );
-    assert!(
-        has_row(&text, &row("›", "heal-incident", "off after failing")),
-        "what went wrong never folds: {text}"
-    );
-    assert!(
-        words.contains(
-            "On a commit to main, it starts reviewer. routines/heal-incident.toml The factory page"
-        ),
-        "{text}"
-    );
-
     let text = drawn_on(&mut app, &Line::Server("github".into()));
     let words = flat(&text);
     assert!(has_row(&text, "  MCP servers"), "{text}");
@@ -433,22 +442,6 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
     assert_eq!(
         rows[at + 1],
         format!("{}not set here", " ".repeat(31)),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_part_that_cant_be_listed_says_why() {
-    let mut app = on_factory();
-    app.update(Msg::Routines(RoutinesMsg::Failed(
-        RoutineCall::Load,
-        "forge: refused".into(),
-    )));
-    app.routines.list = None;
-    let text = drawn_on(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
-    let words = flat(&text);
-    assert!(
-        words.contains("× can't list them: forge: refused"),
         "{text}"
     );
 }

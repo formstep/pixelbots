@@ -1,8 +1,7 @@
 //! The factory page's routines (spec §10.4): every one of them, and the
 //! selected one's guards and what last happened to it. `space` switches it
 //! on or off on this Mac, `r` starts its bot now; `p` and `/routines
-//! pause-all` are the kill switch. The Settings screen lists the same
-//! routines and switches them the same way.
+//! pause-all` are the kill switch.
 
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::commands::{Ran, Refusal};
@@ -36,10 +35,6 @@ pub struct RoutinesTab {
     /// routine, it stays until the next `space` or `r` or until the page
     /// opens again; about all of them, until your next key on the page.
     said: Option<(RoutineCall, Said)>,
-    /// The routine last switched and what forged said to that, which
-    /// Settings shows on its line: until you switch another, or until
-    /// Settings opens again.
-    pub switched: Option<(String, Said)>,
 }
 
 /// What forged said to what you asked, shown where you asked it.
@@ -175,7 +170,6 @@ impl RoutinesTab {
     /// on, else on. What forged said before is forgotten.
     pub fn switch(&mut self, name: &str) -> Vec<Effect> {
         self.said = None;
-        self.switched = None;
         let shown = self.shown();
         let Some(found) = shown.iter().find(|a| a.name == name) else {
             return Vec::new();
@@ -212,28 +206,18 @@ impl App {
             RoutinesMsg::Happened(of, fires) => self.happened(of, Ok(fires)),
             RoutinesMsg::Did(call, note) => {
                 self.note(&note);
-                self.routines_answered(call, Said::Did(note));
+                self.routines.said = Some((call, Said::Did(note)));
             }
             RoutinesMsg::Failed(call, why) => {
                 self.note(&why);
                 match call {
                     RoutineCall::Load => self.routines.unlisted = Some(why),
                     RoutineCall::LoadHappened(of) => self.happened(of, Err(why)),
-                    call => self.routines_answered(call, Said::Failed(why)),
+                    call => self.routines.said = Some((call, Said::Failed(why))),
                 }
             }
         }
         Vec::new()
-    }
-
-    /// What forged said to `call`: the page shows it whatever you asked,
-    /// Settings only what came of a switch.
-    fn routines_answered(&mut self, call: RoutineCall, said: Said) {
-        if let RoutineCall::SwitchOn(name) | RoutineCall::SwitchOff(name) = &call {
-            let switched = Some((name.clone(), said.clone()));
-            self.keep_line_shown(|app| app.routines.switched = switched);
-        }
-        self.routines.said = Some((call, said));
     }
 
     /// What happened to `of`, if it's still the one selected: a late answer
@@ -264,6 +248,30 @@ impl App {
             KeyCode::Char(' ') => self.routines.switch(name),
             KeyCode::Char('r') => vec![call(RoutineCall::RunNow(name.into()))],
             _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use forge_proto::RoutineAction;
+
+    /// One of `shop`'s, which a commit starts.
+    pub(crate) fn routine(name: &str, switch: RoutineSwitch) -> RoutineInfo {
+        RoutineInfo {
+            name: name.into(),
+            on: TriggerKind::Commit,
+            when: "on a commit to main".into(),
+            project: Some("shop".into()),
+            action: RoutineAction::Bot {
+                bot: "reviewer".into(),
+            },
+            instruction: "Review the diff.".into(),
+            guards: Vec::new(),
+            switch,
+            last: None,
+            next_ms: None,
         }
     }
 }

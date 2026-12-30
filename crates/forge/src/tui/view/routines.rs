@@ -61,15 +61,6 @@ pub(super) fn about_all(tab: &RoutinesTab, t: &Theme, inner: usize) -> Vec<Row> 
         .collect()
 }
 
-/// How a routine's switch is lit: on, off, or off after failing.
-pub(super) fn switch_style(switch: RoutineSwitch, t: &Theme) -> Style {
-    match switch {
-        RoutineSwitch::On => t.good,
-        RoutineSwitch::Off => t.muted,
-        RoutineSwitch::Tripped => t.bad,
-    }
-}
-
 /// What's said of how a routine is now.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum State {
