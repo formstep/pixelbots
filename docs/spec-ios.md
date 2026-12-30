@@ -1115,18 +1115,19 @@ and what's Apple's own and what's drawn. This file doesn't repeat them.
   never has it ([§6.1](#61-what-every-ask-keeps)).
 - Whose words they are is seen at a glance ([§4.8](#48-whose-words-they-are)): a bot's words in a
   message or in an ask's box, Forge's outside.
-- **Large text isn't worked on for now** (Onur, 26 December 2026): what grows with the text size today
-  stays (a row's trailing part goes under its text), and nothing new is tuned, drawn or tested at the
-  accessibility sizes.
+- **One size is drawn, built and tested: the latest iPhone at the normal text size** (Onur, 26 and 30
+  December 2026). Today that's the iPhone 18 Pro, 402 points wide. Nothing is tuned, drawn or tested
+  for older phones, other widths or larger text. What adapts by itself today stays, and a fault seen
+  only there holds nothing up. Onur's own iPhone 15 Pro is 9 points narrower: what looks wrong on it is
+  mended when it's seen.
 - Every screen works with VoiceOver (each row is one element that reads its name, its state's word
   and what a tap does; the first tab reads "Waiting, 4"; a command is read as it's written,
   marks included) and with Reduce Motion.
-- Layouts hold on every iPhone that iOS 27 runs on, upright, from 375 points wide.
+- Upright only. Nothing has a fixed width, so other iPhones get the same layout, unchecked.
 
 **The mockups** are HTML pages over one stylesheet, one for each screen and state, showing the
-same made-up factory. The folder's `render.sh` draws any of them with headless Chrome at 440, 402,
-393 (an iPhone 15 Pro, Onur's phone) or 375 points wide, in dark or light, at four text sizes. They're
-a browser's pictures: Apple's own parts (the top bar's buttons, sheets, menus, the keyboard, the lock screen) and
+same made-up factory. The folder's `render.sh` draws any of them with headless Chrome in
+dark or light, 402 points wide. They're a browser's pictures: Apple's own parts (the top bar's buttons, sheets, menus, the keyboard, the lock screen) and
 the SF Symbols are imitated in them.
 
 | Screen | Mockups | Section |
@@ -1720,8 +1721,7 @@ Mac (R§11.4); building it for a device is `ios app`'s. How long the two steps t
   is **Unconfirmed**.
 - The privacy label ("Data Not Collected", if the hosted relay's logs stay as R§3.7 says), a
   privacy page, a support address.
-- VoiceOver gone through on a phone, screen by screen, and the largest text size once it's worked on
-  again ([§7](#7-the-design-and-the-mockups)).
+- VoiceOver gone through on a phone, screen by screen.
 
 ---
 
@@ -1837,7 +1837,6 @@ the Waiting tab is on every screen that has tabs.
 | That the Rust package runs on an iPhone itself, and with a Secure Enclave key there. It's linked for one (below), not run on one | I6, on Onur's phone |
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
 | An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
-| The layout on an iPhone Duo and at 430 and 440 points wide. The mockups are drawn at 375, 393 and 402 | the simulators that are installed, at I4 |
 | Whether a UI test can pass Face ID in the simulator | I9; if not, the UI test ends before the signature and the package's test covers the rest |
 | That the code scanner reads the terminal's QR code at arm's length | I6. If not, the code needs larger modules on the Mac (R§4.4) |
 | That iOS still keeps Keychain items when an app is deleted | I10: delete, install, look |

@@ -248,8 +248,8 @@ One scale. A distance is one of these or a sum of two.
 
 ## Layout
 
-- **Upright, 375 to 440 points wide.** The mockups are checked at 375, 393, 402 and 440.
-  Nothing has a fixed width but a picture's thumbnail. Everything else fills from `margin` to
+- **Upright, on the latest iPhone.** The mockups are checked at 402 points wide only, the iPhone
+  18 Pro, at the normal text size (Onur, 2026-12-30). Nothing has a fixed width but a picture's thumbnail. Everything else fills from `margin` to
   `margin`.
 - **The safe area is the system's.** The mockups assume 59 points at the top on a 393 wide
   phone, 62 on 402 and 20 on 375, which has no island and no home indicator. Those three numbers
@@ -1043,7 +1043,8 @@ Draw and build each for every screen. A screen isn't done without them.
 
 ## Accessibility
 
-- **Dynamic Type:** every text is a text style. At the accessibility sizes a row's tail goes
+- **Dynamic Type:** every text is a text style. How large text looks isn't worked on or tested
+  (Onur, 2026-12-30); what it does today stays. At the accessibility sizes a row's tail goes
   under its text, facts become one column, a command's words may break, buttons and the prompt
   grow with their words, and nothing is cut to one line. Fixed: a picture's thumbnail, the top bar
   and the tabs, which show a large label on a long press.

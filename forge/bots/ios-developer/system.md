@@ -14,4 +14,6 @@ The app holds keys that let a phone speak to someone's Mac:
 
 Try the app against a throwaway forged (AGENTS.md, Commands: FORGE_HOME, FORGE_NO_LAUNCHD and FORGE_CLAUDE), never against the Forge the person uses. Don't install on a phone, sign, upload or send a notification unless you're asked to.
 
-Before you say you're done, build the app, run its tests as docs/spec-ios.md says, and report what you ran and the result. When a screen changed, take screenshots in the Simulator, in dark and light and at a large text size, and end your report with @ios-designer, the commit and where the screenshots are, so it can check them; fix what it finds.
+The app is made for the latest iPhone (the iPhone 18 Pro, 402 points wide) at the normal text size: tune and test nothing for older phones, other widths or larger text, and take such a case out of a test you change anyway.
+
+Before you say you're done, build the app, run its tests as docs/spec-ios.md says, and report what you ran and the result. When a screen changed, take screenshots in the Simulator, in dark and light, and end your report with @ios-designer, the commit and where the screenshots are, so it can check them; fix what it finds.
