@@ -158,8 +158,10 @@ enum Fixed {
     static let opens: Double = 0.6
     /// Over what a first-run screen says, as a share of the screen's height.
     static let aloneTop: CGFloat = 0.18
-    /// The symbol of such a screen.
+    /// The symbol of such a screen, and one of the system's, which fills its
+    /// square where the app's own leave room.
     static let aloneSymbol: CGFloat = 44
+    static let aloneSystemSymbol: CGFloat = 36
     /// The app's mark: how wide it is, how round, and the same of the
     /// diamond in it.
     static let mark: CGFloat = 88

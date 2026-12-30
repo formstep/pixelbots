@@ -202,6 +202,51 @@ private final class StagedKeeper: MacKeeper {
         #expect(entry.pairing == nil && entry.ended == nil)
     }
 
+    /// They're compared with a terminal's, so they're set as it sets them.
+    /// The sans has a narrow 1.
+    @Test func theDigitsAreMonospaced() {
+        let size = { (digits: String) in NSHostingView(rootView: Digits(digits: digits)).fittingSize }
+        #expect(size("111111") == size("000000"))
+        let measures = Measures(.large)
+        let set = Text(verbatim: "000 000").font(measures.mono(.largeTitle))
+            .tracking(measures.largeTitle.size * Fixed.digitRoom)
+        #expect(size("000000").width == NSHostingView(rootView: set).fittingSize.width)
+        #expect(size("000000").height == measures.largeTitle.line + 2 * Space.l)
+    }
+
+    /// An update comes before pairing: its button isn't the way forward, and
+    /// its symbol, the system's, takes the room the app's own ones do.
+    @Test func anUpdateLooksLikeTheOtherStops() async throws {
+        let link = StagedLink()
+        let stopped = try await entry(paired(link))
+        link.lose(.notLetIn)
+        try await until { stopped.paired?.session.stop != nil }
+        let old = try await entry(
+            StagedKeeper(.nothing, .ends(.update(.mac, words: "this app needs a newer Forge"))))
+        old.pair(with: Self.code)
+        await old.settled()
+        let wrong = try await entry(StagedKeeper(.nothing, .ends(.wrongMac)))
+        wrong.pair(with: Self.code)
+        await wrong.settled()
+        for setting in Self.settings {
+            let (locked, update) = (try await stage(stopped, setting), try await stage(old, setting))
+            #expect(try await locked.heard().first?.frame.minY == update.heard().first?.frame.minY)
+            let picture = try update.picture()
+            #expect(!picture.has(.accentFill, setting.scheme) && picture.has(.raised, setting.scheme))
+            #expect(try await stage(wrong, setting).picture().has(.accentFill, setting.scheme))
+            let top = Stage.statusBar + Fixed.aloneTop * setting.screen.height
+            let symbol = CGRect(
+                x: 0, y: top, width: setting.screen.width, height: Fixed.aloneSymbol)
+            let wide = { (drawn: Drawn) in
+                stride(from: 0, to: symbol.width, by: 0.5).count {
+                    let column = CGRect(x: $0, y: symbol.minY, width: 0.5, height: symbol.height)
+                    return !drawn.isOnly(.canvas, in: column, setting.scheme)
+                }
+            }
+            #expect(abs(CGFloat(wide(picture)) / 2 - Fixed.aloneSystemSymbol) <= 1.5)
+        }
+    }
+
     @Test func theTwoEndsWithAScreenOfTheirOwn() async throws {
         let ends: [(PairingEnd, String, [String])] = [
             (.wrongMac, "pair-wrong-mac", ["This isn't the Mac that showed the code", "Nothing was sent."]),
@@ -345,6 +390,18 @@ private final class StagedKeeper: MacKeeper {
             PasteForm(draft, read: StagedKeeper().reading, pair: pair).padding(.top, Space.s)
         }
         return try await Stage(form.background(Paint.panel), of: none, setting)
+    }
+
+    /// As many narrow letters fill as many lines as wide ones.
+    @Test func theCodeIsMonospaced() {
+        let height = { (letter: String, count: Int) in
+            var draft = CodeDraft()
+            draft.paste(String(repeating: letter, count: count))
+            let form = PasteForm(draft, read: StagedKeeper().reading) { _ in }
+            return NSHostingView(rootView: form.frame(width: 300)).fittingSize.height
+        }
+        #expect(height("I", 200) == height("M", 200))
+        #expect(height("I", 200) > height("I", 1), "it grew past its least height")
     }
 
     @Test func onlyACodeCanBePaired() async throws {

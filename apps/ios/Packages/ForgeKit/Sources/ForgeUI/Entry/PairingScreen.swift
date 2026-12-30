@@ -59,8 +59,8 @@ struct Digits: View {
 
     var body: some View {
         Text(verbatim: "\(digits.prefix(3)) \(digits.dropFirst(3))")
-            .type(.largeTitle)
             .font(measures.mono(.largeTitle))
+            .type(.largeTitle)
             .tracking(measures.largeTitle.size * Fixed.digitRoom)
             .foregroundStyle(Paint.text)
             .padding(.vertical, Space.l)

@@ -95,7 +95,8 @@ struct UpdateScreen<Foot: View>: View {
     var body: some View {
         Alone {
             SystemSymbol.update.image
-                .font(.system(size: Fixed.aloneSymbol))
+                .font(.system(size: Fixed.aloneSystemSymbol))
+                .frame(height: Fixed.aloneSymbol)
                 .foregroundStyle(Paint.muted)
                 .accessibilityHidden(true)
             AloneTitle(side == .app ? "Update Forge on this phone" : "Update Forge on your Mac")

@@ -362,7 +362,7 @@ beside their license (`Sources/ForgeUI/Fonts/Phosphor`), so an icon is a charact
 color, grows with the text beside it and stands in a line of words. Never a picture file. The
 tabs and the prompt's discs have a fixed size. Below, a name is Phosphor's, and `-fill` says the
 filled cut. What the system draws itself keeps the system's SF Symbols: the back button, a
-sheet's close button, a menu's rows, the share sheet, Face ID and Touch ID.
+sheet's close button, a menu's rows, the share sheet and Face ID.
 
 The mockups draw them from the same two files, in classes with Phosphor's names: `.ph-tray`,
 `.ph-tray-fill`. What stands in for one of the system's own symbols there is a mask in a class with
@@ -411,7 +411,7 @@ diamond doesn't say that something waits.
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
-| An answer that's signed | `faceid`, or `touchid` on a phone with Touch ID |
+| An answer that's signed | `faceid` |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
   it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
@@ -896,7 +896,7 @@ Built on `Button` with the system's capsule shape, at least `control` high, Head
 | Kind | Class | Look | Where |
 |---|---|---|---|
 | Standard | `.button` | `raised`, `text` | An ask's answers. "Open Settings". "Unlock" |
-| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Paste the code" (until the app can scan), "Pair", "Turn on notifications", "Pair again" |
+| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Paste the code" (until the app can scan), "Pair", "Turn on notifications", "Pair again" (after the wrong Mac) |
 | Plain | `.button.plain` | No fill, regular weight | The way out beside an accent button: "Paste the code", "Not now", "Cancel" |
 | Destructive | `.button.destructive` | No fill, `bad` | "Forget this Mac" |
 
@@ -990,6 +990,7 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
   (`.under-answers.refused`), and Pair is off.
 - **Apple's Paste button** is a capsule in `raised`, `control` high. Its label and symbol are Apple's.
 - **At the start** the canvas is empty for 400 ms, then has the app's mark, until the pairing is read.
+- **An update comes before pairing.** On `update` "Pair again" is a standard button, as it fails until then.
 
 ### App lock (`.lock`) and notifications
 

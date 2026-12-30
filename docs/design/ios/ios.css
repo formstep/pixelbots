@@ -260,7 +260,7 @@ b, strong { font-weight: 600; }
 
 .sym { display: inline-block; flex: none; width: 1em; height: 1em; vertical-align: -0.14em; }
 .sym[class*=" ph-"] { overflow: hidden; font-family: "Phosphor"; font-style: normal; font-weight: 400; line-height: 1; text-align: center; text-indent: 0; }
-.sym[class$="-fill"] { font-family: "Phosphor Fill"; }
+.sym[class$="-fill"], .sym[class*="-fill "] { font-family: "Phosphor Fill"; }
 .sym[class*=" sf-"], .elsewhere { background: currentColor; -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; }
 .ph-tray::before, .ph-tray-fill::before { content: "\e4aa"; }
 .ph-kanban::before, .ph-kanban-fill::before { content: "\eb54"; }
@@ -600,8 +600,7 @@ b, strong { font-weight: 600; }
 .finder .corner.b { right: 30px; top: 30px; border-left: 0; border-bottom: 0; border-radius: 0 14px 0 0; }
 .finder .corner.c { left: 30px; bottom: 30px; border-right: 0; border-top: 0; border-radius: 0 0 0 14px; }
 .finder .corner.d { right: 30px; bottom: 30px; border-left: 0; border-top: 0; border-radius: 0 0 14px 0; }
-.digits { font: 600 44px/52px var(--mono); letter-spacing: 0.06em; margin: var(--space-l) 0; }
-[data-size^="ax"] .digits { font: 600 var(--largetitle) var(--mono); }
+.digits { font: 700 var(--largetitle) var(--mono); letter-spacing: 0.06em; margin: var(--space-l) 0; }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--raised); border-top-color: var(--text); flex: none; }
 .paste-field { min-height: 96px; border-radius: var(--r-box); border: var(--hair) solid var(--edge); padding: var(--space-m) 14px; font: 400 var(--footnote) var(--mono); color: var(--text); overflow-wrap: anywhere; text-align: left; }
 .sheet-body { display: flex; flex-direction: column; gap: var(--space-m); padding-top: var(--space-s); }

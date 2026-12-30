@@ -78,10 +78,11 @@ struct EntryScreen: View {
                 AloneTitle("This isn't the Mac that showed the code")
                 AloneWords("Nothing was sent.")
             } foot: {
-                pairAgain
+                pairAgain(.main)
             }
         case .update(let side, let words):
-            UpdateScreen(side: side, words: words) { pairAgain }
+            // It fails until something is updated, so it's not the way forward.
+            UpdateScreen(side: side, words: words) { pairAgain(.standard) }
         case .reading: ReadingKeys()
         case .closed:
             Alone {
@@ -116,8 +117,8 @@ struct EntryScreen: View {
 
     /// After a pairing that ended on a screen of its own. Where there's
     /// something to go back to, there's a way.
-    @ViewBuilder private var pairAgain: some View {
-        WideButton("Pair again", .main, act: paste)
+    @ViewBuilder private func pairAgain(_ kind: WideButton.Kind) -> some View {
+        WideButton("Pair again", kind, act: paste)
         switch entry.stage {
         case .paired, .unreadable: WideButton("Cancel", .plain, act: entry.goBack)
         case .reading, .closed, .unpaired: EmptyView()
