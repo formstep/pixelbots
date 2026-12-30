@@ -1,26 +1,26 @@
 //! What a card's page has beside what a chat has (spec §17.2): its title
 //! and one line of facts, which stay at the top with another on where its
-//! work is, what the card asks for as its first message, and with `v`
-//! who changed it. The messages themselves are
+//! work is, what the card asks for as its own text, the rule under that,
+//! and with `v` who changed it. The messages themselves are
 //! [`talk`](super::talk)'s. Everything a card holds is cleaned before it's
 //! drawn (§16.8).
 
 use super::flow::Stack;
 use super::laid::Said;
 use super::message::{Block, Page};
-use super::{HANG, Theme, UNDER};
+use super::{HANG, MEASURE, Theme, UNDER};
 use crate::tui::app::App;
+use crate::tui::card_page::is_as_you_made_it;
 use crate::tui::spots::Target;
 use crate::tui::view::avatar;
 use crate::tui::view::links::linked_in;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap, wrap_styled, wrap_whole};
-use crate::tui::view::words::{EDGE, Words, bar, mine};
+use crate::tui::view::words::{EDGE, RULE, bar};
 use forge::arrivals::CANT_START;
-use forge::cards::{activity, column, replaced, says_something, word};
+use forge::cards::{self, Mark, activity, column, has_text, replaced, says_something, word};
 use forge::columns::wide;
 use forge::text::{clean, one_line, tilde_home};
-use forge::when::clock;
 use forge::works;
 use forge_proto::{Actor, CardDetail, CardInfo, CardPriority, EventRecord, Standing};
 use forge_text::markup::Reply;
@@ -103,7 +103,11 @@ fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> 
     let said = |text: String| vec![Span::styled(text, t.muted)];
     let with_links = |text: &str| linked_in(app, (text, t.muted), t, usize::MAX);
     // Its project is the lit place.
-    let mut facts = vec![said(column(&card.place().column)), who(app, card, t)];
+    let where_and_who = [said(column(&card.place().column)), who(app, card, t)];
+    let mut facts: Vec<Fact> = trust(app, card, t)
+        .into_iter()
+        .chain(where_and_who)
+        .collect();
     if !card.waits_for.is_empty() {
         facts.push(with_links(&format!(
             "waits for {}",
@@ -137,6 +141,20 @@ fn facts(app: &App, card: &CardInfo, t: &Theme, width: usize, labels: usize) -> 
             .map(|due| said(format!("due {}", one_line(due)))),
     );
     laid_out(facts, t, width)
+}
+
+/// That a tainted run wrote on the card, or that it isn't known who wrote
+/// its title, unless the line [over its text](written_by) says it.
+fn trust(app: &App, card: &CardInfo, t: &Theme) -> Option<Fact> {
+    let (says, style) = match mark(app, card) {
+        Some(Mark::Title) => ("! tainted title", t.accent),
+        Some(Mark::Card) => ("! tainted", t.accent),
+        None if lacks_its_titles_author(app, card) && app.has_all_of(card.number) => {
+            ("title by someone", t.muted)
+        }
+        Some(Mark::OverText) | None => return None,
+    };
+    Some(vec![Span::styled(says, style)])
 }
 
 fn numbers(cards: &[u64]) -> String {
@@ -246,15 +264,22 @@ pub(super) fn notice(app: &App, t: &Theme, width: usize) -> Vec<Row> {
     under_the_top(&one_line(&notice.text), style, width)
 }
 
-/// Why it isn't known who wrote what card `number` asks for, once its
-/// details didn't load: the text's head can't say it.
+/// Why it isn't known who wrote what card `number` asks for, or its title
+/// if that's all it has, once its details didn't load: what stands for the
+/// author can't say it.
 pub(super) fn unopened(app: &App, t: &Theme, number: u64, width: usize) -> Vec<Row> {
-    let card = app.board.card(number);
-    let unknown = card
-        .is_some_and(|card| !card.description.trim().is_empty() && describer(app, card).is_none());
-    let why = app.board.unopened.as_ref().filter(|_| unknown);
-    let says = why.map(|why| format!("× who wrote its text didn't load: {}", one_line(why)));
-    says.map_or_else(Vec::new, |says| under_the_top(&says, t.bad, width))
+    let (Some(card), Some(why)) = (app.board.card(number), &app.board.unopened) else {
+        return Vec::new();
+    };
+    let what = if lacks_its_titles_author(app, card) {
+        "title"
+    } else if has_text(card) && describer(app, card).is_none() {
+        "text"
+    } else {
+        return Vec::new();
+    };
+    let says = format!("× who wrote its {what} didn't load: {}", one_line(why));
+    under_the_top(&says, t.bad, width)
 }
 
 fn under_the_top(says: &str, style: Style, width: usize) -> Vec<Row> {
@@ -273,74 +298,99 @@ fn detail<'a>(app: &'a App, card: &CardInfo) -> Option<&'a CardDetail> {
     detail.filter(|d| d.card.number == card.number)
 }
 
-/// Who wrote what a card asks for as it stands now and when, if it's known.
-/// A bot may have changed what you wrote: until the card's details with
-/// these words have come, that's not known of a card changed since it was
-/// made.
-fn describer<'a>(app: &'a App, card: &'a CardInfo) -> Option<(&'a Actor, i64)> {
+/// Who wrote what a card asks for as it stands now, if it's known. A bot may
+/// have changed what you wrote, and only the card's details say whether a
+/// bot's run had read untrusted content, which its title counts for too:
+/// until those with this title and text have come, it's known of a card
+/// that's as you made it alone.
+fn describer<'a>(app: &'a App, card: &'a CardInfo) -> Option<&'a Actor> {
+    let words = |card: &'a CardInfo| (&card.title, &card.description);
     let these =
-        |d: &&CardDetail| d.card.version >= card.version || d.card.description == card.description;
-    let Some(detail) = detail(app, card).filter(these) else {
-        return (card.version == 1).then_some((&card.created_by, card.created_at_ms));
-    };
-    let wrote = |e: &&EventRecord| {
-        let changed = e.data["changed"].as_array();
-        e.kind == "card.changed"
-            && changed.is_some_and(|fields| fields.iter().any(|field| field == "description"))
-    };
-    let last = detail.activity.iter().rfind(wrote);
-    let at = last.map_or(card.created_at_ms, |e| e.ts_ms);
-    Some((&detail.description_by, at))
+        |d: &&'a CardDetail| d.card.version >= card.version || words(&d.card) == words(card);
+    let detail = detail(app, card).filter(these);
+    let by = detail.map(|detail| &detail.description_by);
+    by.or_else(|| is_as_you_made_it(card).then_some(&card.created_by))
 }
 
-/// What the card asks for, as the message of who wrote it; none if it has
-/// only its title. Where it isn't known who did, a bot may have: it's drawn
-/// as a bot's, never as yours.
+/// Whether a run that had read untrusted content wrote the card's title or
+/// its text, as far as its details say. They're never wrong that one did,
+/// however old: a card stays tainted.
+fn is_tainted(app: &App, card: &CardInfo) -> bool {
+    detail(app, card).is_some_and(|detail| detail.tainted)
+}
+
+/// Where the card's page says that it's tainted, if it is.
+fn mark(app: &App, card: &CardInfo) -> Option<Mark> {
+    is_tainted(app, card).then(|| cards::mark(card, describer(app, card)))
+}
+
+/// Whether the card has only its title and nothing says yet who wrote that,
+/// nor that it's tainted.
+fn lacks_its_titles_author(app: &App, card: &CardInfo) -> bool {
+    !has_text(card) && !is_tainted(app, card) && describer(app, card).is_none()
+}
+
+/// What the card asks for, on the edge of its title; none if it has only
+/// that. Only yours and Forge's stand there bare: a bot's has a line over it
+/// that says whose it is, and the edge down its side that a bot's words
+/// have. Where it isn't known who wrote it a bot may have, so it's drawn as
+/// a bot's.
 pub(super) fn text(page: &Page<'_>, card: &CardInfo) -> Option<Block> {
-    let Page { app, t, width, .. } = *page;
-    let text = clean(card.description.trim_end());
-    if text.trim().is_empty() {
+    if !has_text(card) {
         return None;
     }
-    let by_bot = Said::ByBot(Reply::Whole);
-    let describer = describer(app, card);
-    let yours = matches!(describer, Some((Actor::You, _)));
-    let (head, words) = match describer {
-        Some((Actor::You, at)) => (mine(t, page.your_head(at)), page.said(&text, Said::ByYou)),
-        Some((Actor::Bot(id), at)) => {
-            let head = Row::new(0, page.head(&clean(id), at));
-            (head, page.said(&text, by_bot))
+    let text = clean(card.description.trim_end());
+    let by = describer(page.app, card);
+    let mut rows = Stack::from(written_by(page, card, by));
+    rows.share(match by {
+        Some(Actor::You | Actor::Forge) => {
+            let width = own_width(page);
+            Page { width, ..*page }.said(&text, Said::OnACard)
         }
-        Some((Actor::Forge, at)) => {
-            // Forge's own words, with no mark before them.
-            let unmarked = |row: Row| row.after([Span::raw("  "), Span::raw("  ")]);
-            let words = Words {
-                text: &text,
-                links: app.links(&text),
-                you: Vec::new(),
-                t,
-                width,
-            };
-            let words = words.page().into_iter().map(unmarked).collect();
-            let head = format!("forge {}", clock(at));
-            (Row::text(HANG, head, t.muted), words)
-        }
-        None => {
-            // The dot stands in the middle of a face's three cells.
-            let head = vec![
-                Span::styled(" · ", t.muted),
-                Span::styled(" someone", t.muted),
-            ];
-            (Row::new(0, head), page.said(&text, by_bot))
-        }
-    };
-    let mut rows = Stack::from(vec![head]);
-    rows.share(words);
-    Some(if yours {
-        Block::of_yours(rows)
-    } else {
-        rows.into()
+        Some(Actor::Bot(_)) | None => page.said(&text, Said::ByBot(Reply::Whole)),
+    });
+    Some(match by {
+        Some(Actor::You) => Block::of_yours(rows),
+        _ => rows.into(),
     })
+}
+
+/// The line over a text you didn't write: who did, and that it's tainted
+/// unless the [facts](trust) say it, in as many rows as that takes.
+fn written_by(page: &Page<'_>, card: &CardInfo, by: Option<&Actor>) -> Vec<Row> {
+    let Page { app, t, .. } = *page;
+    let said = |words: &'static str| Span::styled(words, t.muted);
+    let who = match by {
+        Some(Actor::You) => return Vec::new(),
+        Some(Actor::Bot(id)) => vec![
+            avatar::still(app, t, id),
+            said(" written by "),
+            Span::styled(clean(id), avatar::hue(app, t, id)),
+        ],
+        Some(Actor::Forge) => vec![said("written by forge")],
+        // The dot stands in the middle of a face's three cells.
+        None => vec![said(" ·  written by someone")],
+    };
+    let mark = match mark(app, card) {
+        Some(Mark::OverText) => Some(vec![Span::styled("! tainted", t.accent)]),
+        Some(Mark::Title | Mark::Card) | None => None,
+    };
+    laid_out(
+        std::iter::once(who).chain(mark).collect(),
+        t,
+        own_width(page),
+    )
+}
+
+/// The columns of a card's own text, which starts where the marks beside a
+/// message do.
+fn own_width(page: &Page<'_>) -> usize {
+    (page.width + usize::from(HANG)).min(usize::from(MEASURE))
+}
+
+/// The rule between the card's text and what's said on it.
+pub(super) fn rule(page: &Page<'_>) -> Row {
+    Row::text(0, RULE.repeat(own_width(page)), page.t.muted)
 }
 
 /// Who made, moved and changed the card, the oldest first. What its runs

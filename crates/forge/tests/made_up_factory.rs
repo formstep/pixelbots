@@ -3,8 +3,8 @@
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
 use forge_proto::{
-    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, FactorySummary, MacSettings, MessageInfo,
-    ProjectInfo, RoutineList, RunSummary, StepInfo, UsageLimits, UsageSummary,
+    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, CardDetail, FactorySummary, MacSettings,
+    MessageInfo, ProjectInfo, RoutineList, RunSummary, StepInfo, UsageLimits, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -67,6 +67,30 @@ fn the_made_up_factory_is_in_the_wires_shape() {
                 is_wire::<Vec<StepInfo>>(&format!("{file} run {run}"), steps);
                 let number: u64 = run.parse().expect("a run's number");
                 assert!(listed.iter().any(|r| r["number"] == number), "{run}");
+            }
+        }
+        // The app makes each card's page out of its board, with what the file
+        // says otherwise of a few.
+        if let Some(said) = factory.get("card.show") {
+            answers += 1;
+            let cards = factory["board.show"]["cards"].as_array().expect("cards");
+            for (number, its) in said.as_object().expect("cards") {
+                let what = format!("{file} card {number}");
+                let numbered: u64 = number.parse().expect("a card's number");
+                let card = cards.iter().find(|c| c["number"] == numbered);
+                let card = card.unwrap_or_else(|| panic!("{what} is on no board"));
+                let mut page = json!({
+                    "card": card, "description_by": card["created_by"], "tainted": false,
+                    "columns": [], "activity": [], "works": null,
+                });
+                for (field, value) in its.as_object().expect("fields") {
+                    // Only a newer Mac knows a person: the app says "someone".
+                    if field == "description_by" && value.get("person").is_some() {
+                        continue;
+                    }
+                    page[field] = value.clone();
+                }
+                is_wire::<CardDetail>(&what, &page);
             }
         }
         assert_eq!(

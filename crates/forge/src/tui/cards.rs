@@ -310,6 +310,7 @@ mod tests {
         app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
             card: its.clone(),
             description_by: Actor::You,
+            tainted: false,
             columns: Vec::new(),
             activity: Vec::new(),
             works: None,

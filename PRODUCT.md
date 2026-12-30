@@ -48,7 +48,8 @@ Every screen is in impeccable's **Operate** mode: the person completes a task.
 
 - **The sidebar** has every place: what waits, the projects, the bots, knowledge, the factory, the settings. It
   says which project asks you. In a narrow terminal it's hidden until you ask for it.
-- **Waiting** has everything that waits on you, each ask whole, and you answer there.
+- **Waiting** has everything that waits on you: one ask open and whole, and a row for each of the others. You
+  answer there.
 - **A project** has its cards in columns, its chat, its files and what it's about.
 - **A bot** shows what it works on in every project, and how it's set up.
 - **The factory** has a chat, where the lead answers what belongs to no project; its activity; and what was used.
@@ -78,8 +79,8 @@ person read machinery to find the work.
    then the screen needs only to show the result. What a person must do themselves is on the short
    list above.
 2. **The work first, and no machinery beside it.** A screen says in words who is doing what, always,
-   and leaves the rest out. Only the steps of a run fold, in a chat and on a card. What went wrong
-   never does.
+   and leaves the rest out. Only the steps of a run fold, in a chat and on a card, and with them
+   a card's history. What went wrong never does.
 3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
    each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
    color or without.

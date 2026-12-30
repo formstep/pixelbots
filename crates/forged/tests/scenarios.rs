@@ -12,6 +12,10 @@ mod arriving;
 mod arriving_limits;
 #[path = "scenarios/ask_names.rs"]
 mod ask_names;
+#[path = "scenarios/asked_again.rs"]
+mod asked_again;
+#[path = "scenarios/asked_from_outside.rs"]
+mod asked_from_outside;
 #[path = "scenarios/asks.rs"]
 mod asks;
 #[path = "scenarios/backlog.rs"]
@@ -156,6 +160,8 @@ mod proposals;
 mod questions;
 #[path = "scenarios/questions_to_you.rs"]
 mod questions_to_you;
+#[path = "scenarios/quiet_cards.rs"]
+mod quiet_cards;
 #[path = "scenarios/reader.rs"]
 mod reader;
 #[path = "scenarios/ready.rs"]
@@ -234,6 +240,8 @@ mod tainted;
 mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/under_way.rs"]
+mod under_way;
 #[path = "scenarios/unlinking.rs"]
 mod unlinking;
 #[path = "scenarios/updating.rs"]

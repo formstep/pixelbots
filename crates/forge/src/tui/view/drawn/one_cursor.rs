@@ -8,7 +8,7 @@ use super::pages::screens;
 use super::*;
 use crate::tui::focus::KeysOn;
 use crate::tui::keys::KeyMode;
-use crate::tui::keys::mode::tests::FIXTURES;
+use crate::tui::keys::mode::fixtures::FIXTURES;
 use crate::tui::view::{Parts, sidebar};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;

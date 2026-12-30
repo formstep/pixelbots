@@ -12,6 +12,7 @@ mod fence;
 mod gist;
 mod inline;
 mod link;
+mod opening;
 mod paragraphs;
 #[cfg(test)]
 mod phone;
@@ -20,6 +21,7 @@ mod table;
 pub use brief::brief;
 pub use fence::Fence;
 pub use gist::{Gist, gist};
+pub use opening::opening;
 pub use paragraphs::joined;
 pub use table::{Cell, Table};
 
@@ -172,14 +174,7 @@ pub fn read(text: &str, reply: Reply) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut rest = lines.as_slice();
     while !rest.is_empty() {
-        let taken = if let Some((quoted, taken)) = reader.quoted(rest, reply) {
-            blocks.extend(quoted);
-            taken
-        } else {
-            let (block, taken) = reader.block(rest, reply);
-            blocks.push(block);
-            taken
-        };
+        let taken = reader.next(rest, reply, &mut blocks);
         rest = &rest[taken..];
     }
     blocks
@@ -314,6 +309,18 @@ impl<'a> Reader<'a> {
             written_to: 0,
             items: Items::default(),
         }
+    }
+
+    /// Adds what the first of `lines` starts to `blocks`, a quote's all at
+    /// once, and says how many of them it is.
+    fn next(&mut self, lines: &[Range<usize>], reply: Reply, blocks: &mut Vec<Block>) -> usize {
+        if let Some((quoted, taken)) = self.quoted(lines, reply) {
+            blocks.extend(quoted);
+            return taken;
+        }
+        let (block, taken) = self.block(lines, reply);
+        blocks.push(block);
+        taken
     }
 
     /// Consecutive lines in one quote. Read their contents only once, with

@@ -372,6 +372,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   shop    board    chat  › about
 ────────────────────────────────────────────────────────────────────────────────
    folder   /code/shop
+   main     work that names no project comes here
    bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer
             ▙█▟ ios-developer
    used     84k tokens today · 410k this week
@@ -424,9 +425,10 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   #83 Semicolons, not commas
    in progress · ▚▄▞ developer · then #88, #91 start
 
-     ▌ you
-     ▌ Excel in German and Norwegian opens a CSV with commas as one column.
-     ▌ Shops there need semicolons; the others keep their commas.
+   Excel in German and Norwegian opens a CSV with commas as one column. Shops
+   there need semicolons; the others keep their commas.
+
+   ──────────────────────────────────────────────────────────────────────────
 
    ▚▄▞ developer
      │ I'll start with the writer.

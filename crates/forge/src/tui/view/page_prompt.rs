@@ -191,6 +191,11 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
             let says = "that file was removed · its versions stay 30 days";
             return Line::styled(whole_parts(says, width), t.muted);
         }
+        Said::SecretsLoad => return Line::styled("loading the secrets…", t.muted),
+        Said::NoSecrets => {
+            let says = "No bot is granted a secret: a bot.toml grants one, under [permissions]";
+            return Line::styled(tail_cut(says, width), t.muted);
+        }
         Said::PlaceGone(name) => return Line::styled(tail_cut(&gone(name), width), t.muted),
         Said::DraftKept(place) => {
             let kept = format!("your draft is in {LEADS_CHAT}");

@@ -22,9 +22,12 @@ It talks on the card: what it says and asks you is there, not in a chat. When th
 ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
 bot's you ask.
 
-**Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
-the card and in Waiting, with what the bot said last, the files it changed and what your yes would
-do. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
+**Then Forge asks you whether it's done.** Once the run has ended by itself and nobody works on the
+card any more, `Is it done?` is on the card and in Waiting, with what your yes would do, and under that
+what helps you decide. It's about all that was done on the card since your last no. In Waiting that's how
+the last message of the newest run that completed begins, with the name of the bot if it's another than the
+card's own, and how many files changed; `⏎` opens the card, which has the
+message whole and names the first five files. `forge approval show` names them all. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
 and the cards that waited for it start. `n` puts you in the
 prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
 
@@ -34,8 +37,16 @@ forge approval resolve 31 once
 forge card not-done 41 "the header row is missing"
 ```
 
-After a stop or a failure Forge doesn't ask. If the card, or what your yes would start, changes before
-you answer, nothing happens and Forge asks again with what is true now.
+If the run asks another bot for a review as it ends, Forge asks you about that first, and whether the
+card is done after the review, or once you've refused it. If you ask a bot something on a card that
+asks you, the question goes and comes back with the answer.
+
+If the card's own runs since your last no were all stopped or failed, Forge doesn't ask. If the card, or
+what your yes would start, changes before you answer, nothing happens and Forge asks again with what is
+true now, or once nobody works on the card.
+
+If you move a card to Done yourself, nothing is merged. Move it to Ready again later, and the next
+question is also about the work that's still on its branch, because your yes brings that in too.
 
 Writing `#41` in a message gives each bot you ask that card to read. If you name one card and
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
@@ -104,7 +115,9 @@ If it doesn't come in, nothing of yours has changed, and the card says why:
   card's folder (`cd "$(forge card folder 41)"`) and write to the bot to go on.
 - **A file you changed is in the way:** commit or stash it, and say yes again.
 
-A card you move to Done yourself is only moved: nothing is merged, and its branch stays.
+A card you move to Done yourself is only moved: nothing is merged, and its branch stays. If its work was
+about to come in and then doesn't, you get a notification, and the card says why. To bring it in after
+all, move the card to Ready: its bot goes on, and you're asked again.
 
 ### Ask a bot to change a card
 

@@ -36,7 +36,7 @@ use super::projects::Projects;
 use super::routines::RoutinesTab;
 use super::saying_no::WordsWent;
 pub use super::screens::{Part, Screen};
-use super::secrets::SecretsPage;
+use super::secrets::{SecretCall, SecretsPage};
 use super::selection::Selection;
 use super::settings::Settings;
 pub use super::settling::CARD_SETTLE;
@@ -296,13 +296,12 @@ impl App {
 
     fn take(&mut self, msg: Msg) -> Vec<Effect> {
         match msg {
-            Msg::Connected { daemon, factory } => {
-                self.settings.models.invalidate();
-                self.connected(daemon, factory)
-            }
+            Msg::Connected { daemon, factory } => self.keep_line_shown(|app| {
+                app.settings.models.invalidate();
+                app.connected(daemon, factory)
+            }),
             Msg::Disconnected => {
-                self.settings.models.invalidate();
-                self.connection = Connection::Lost;
+                self.disconnected();
                 Vec::new()
             }
             Msg::AnotherVersion => self.another_version(),
@@ -397,6 +396,12 @@ impl App {
             Msg::NoRefused { no, why } => self.no_refused(no, &why),
             Msg::NoInDoubt { no, why } => self.no_in_doubt(no, why),
         }
+    }
+
+    fn disconnected(&mut self) {
+        self.keep_line_shown(|app| app.settings.models.invalidate());
+        self.connection = Connection::Lost;
+        self.drop_value_unconnected();
     }
 
     /// An event of the factory: for the board, the screen you're on and
@@ -508,7 +513,10 @@ impl App {
         effects.extend(self.load_files_written_here());
         effects.extend(self.load_about());
         effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
-        effects.extend((self.screen == Screen::Settings).then(|| self.load_models()));
+        if self.screen == Screen::Settings {
+            let secrets = Request::Secrets(SecretCall::Load);
+            effects.extend([self.load_models(), Effect::Request(secrets)]);
+        }
         effects.extend(self.factory_reconnected());
         effects
     }
@@ -816,13 +824,13 @@ impl App {
 
     /// The ask that's shown: the oldest one in the place you're in (spec
     /// §17.3, focused card), and on Waiting the lit one
-    /// while it's whole in view. On a card's page it stands
+    /// while its answers are in view. On a card's page it stands
     /// as you write too, and has the keys while you don't. In a chat it has
     /// them as it shows, and so isn't there while you're writing a message: a
     /// `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
         let shows = match self.screen {
-            Screen::Waiting => return self.waiting_ask().filter(|_| self.lit_is_whole()),
+            Screen::Waiting => return self.waiting_ask().filter(|_| self.answers_in_view()),
             Screen::Card => true,
             // A form is where the chat's card goes, and yours to finish.
             // The factory's has none: what waits there stands on Waiting.

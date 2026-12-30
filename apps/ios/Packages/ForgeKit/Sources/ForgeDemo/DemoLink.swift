@@ -323,12 +323,15 @@ public final class DemoLink: Link {
             let shown = boards.merging(["project": name, "cards": its]) { $1 }
             answers[board(name)] = try? JSONSerialization.data(withJSONObject: shown)
         }
+        // What a few of them say otherwise.
+        let said = file[Method.cardShow.rawValue] as? [String: [String: Any]] ?? [:]
         for shown in cards {
             guard let number = shown["number"] as? Int else { continue }
             let detail: [String: Any] = [
-                "card": shown, "description_by": shown["created_by"] ?? "you",
+                "card": shown, "description_by": shown["created_by"] ?? "you", "tainted": false,
             ]
-            answers[card(number)] = try? JSONSerialization.data(withJSONObject: detail)
+            let its = detail.merging(said[String(number)] ?? [:]) { $1 }
+            answers[card(number)] = try? JSONSerialization.data(withJSONObject: its)
         }
         return answers
     }

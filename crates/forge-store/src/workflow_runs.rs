@@ -333,6 +333,11 @@ pub fn set_status(
     if run.status != after.status {
         crate::reports::changes::workflow(tx, &after)?;
     }
+    if status == WorkflowStatus::Completed
+        && let Some(card) = after.card
+    {
+        crate::cards::finished::ended(tx, card, Some(&after.workflow))?;
+    }
     Ok(after)
 }
 

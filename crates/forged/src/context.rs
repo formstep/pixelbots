@@ -14,6 +14,7 @@ pub mod overview;
 mod recalled;
 pub mod said;
 mod telling;
+pub mod under_way;
 
 pub use asked::{Failed, Step, automated, pull_given, question, requested, roll_call, said_last};
 pub use at_work::at_work;

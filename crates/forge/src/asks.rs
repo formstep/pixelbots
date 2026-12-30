@@ -10,8 +10,8 @@ pub use cards::{
     starts_tainted, starts_who,
 };
 pub use done::{
-    ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
-    stays_words,
+    ahead_words, both_words, changed_words, edited_words, files_words, finished, lines_words,
+    question, since_words, stays_words, untested_words,
 };
 pub use question::choice_words;
 

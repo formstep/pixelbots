@@ -549,7 +549,7 @@ fn on_waiting_the_card_asked_about_anew_stays_lit() {
 fn a_click_on_another_ask_leaves_the_words_with_theirs() {
     let mut app = written(two_waiting(), "the header");
     resize(&mut app, BIG);
-    click_on(&mut app, "$ ls");
+    click_on(&mut app, "run a command?");
     settle(&mut app);
     assert_eq!((app.no_to(), app.live_card()), (None, Some(7)));
     let mut app = written(app, "");

@@ -23,7 +23,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::to_card::Plan;
 use crate::tui::waiting::Item;
 use forge::asks::{Act, Answer};
-use forge::text::{card_of, clean, place};
+use forge::text::{clean, place};
 use forge_proto::{Ask, GrantScope, LEAD_CHAT, RoutineSwitch, Standing};
 
 /// The keys valid right now, for the footer.
@@ -260,10 +260,14 @@ fn memory(app: &App) -> Vec<Hint> {
 /// On the Settings screen: `⏎` acts on the selected line, and the footer
 /// says how; `d` deletes a secret's value or disconnects a server. `space`
 /// and `s` do as `⏎` where they switch or set, unsaid. A value is typed
-/// hidden. While `↑`/`↓` read past the selected line, only they and the
-/// way out are said.
+/// hidden; the rest of one that was cut short goes nowhere until `esc`, or
+/// `⏎` as you'd have ended it. While `↑`/`↓` read past the selected line,
+/// only they and the way out are said.
 fn settings(app: &App) -> Vec<Hint> {
     let page = &app.secrets;
+    if page.cut_short {
+        return vec![hint::way_out("go on")];
+    }
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
     }
@@ -294,12 +298,6 @@ fn settings(app: &App) -> Vec<Hint> {
             Switch::AsksYou => keys.push(("⏎", on_off(false))),
             Switch::Loading | Switch::Failed(_) => {}
         },
-        (Line::Routine(name), _) => {
-            let on = app.routines.shown().into_iter().find(|a| a.name == *name);
-            if let Some(a) = on {
-                keys.push(("⏎", on_off(a.switch == RoutineSwitch::On)));
-            }
-        }
         (_, Some(SecretItem::Secret(s))) if s.set => {
             keys.extend([("⏎", "replace"), ("d", "delete")]);
         }
@@ -566,10 +564,13 @@ fn waiting(app: &App) -> Vec<Hint> {
     if app.waiting() > 1 {
         keys.push(Hint::new("↑/↓", "ask"));
     }
-    // Until it's whole in view its keys only bring it back.
-    let whole = app.lit_is_whole();
+    if crate::tui::view::waiting_reading(app).is_some_and(|reading| !reading.fits()) {
+        keys.push(Hint::new("pgup/pgdn", "read"));
+    }
+    // Until its answers are in view its keys only bring them back.
+    let in_view = app.answers_in_view();
     match (app.waiting_selected(), app.card()) {
-        _ if !whole => {}
+        _ if !in_view => {}
         (Some(Item::Run(_)), _) => keys.extend(fixed(&[("r", "resume"), ("d", "discard")])),
         (Some(Item::Starting(_)), _) => keys.push(Hint::new("^c", "stop it")),
         (Some(Item::GoOn), _) => keys.push(Hint::new("y", "go on")),
@@ -577,22 +578,16 @@ fn waiting(app: &App) -> Vec<Hint> {
         _ => {}
     }
     let does = app.waiting_selected().and_then(|item| {
-        if whole {
+        if in_view {
             opens(app, item).map(|what| format!("open {what}"))
         } else {
-            Some(format!("back to {}", its_name(app, item)))
+            Some("back to the answers".into())
         }
     });
     keys.extend(does.map(|does| Hint::new("⏎", does)));
     keys.push(hint::to_prompt(app));
     keys.push(hint::out(app));
     keys
-}
-
-/// What `item` is called where it isn't in view: its card, if it's on one.
-fn its_name(app: &App, item: Item) -> String {
-    let card = app.arose_in(item).and_then(card_of);
-    card.map_or("the ask".into(), |card| format!("#{card}"))
 }
 
 /// The keys of the answers to the lit ask, which its card says each of:

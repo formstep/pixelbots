@@ -7,7 +7,8 @@
 //! changing one are events, `project.made` and `project.changed`.
 //!
 //! A project is a place too: what's written in it stands under its name.
-//! How it stands there and on its board is [`standings`]'.
+//! How it stands there and on its board is [`standings`]'. [`Scope`] says
+//! whose cards and runs a query reads.
 
 mod standing;
 
@@ -83,6 +84,30 @@ impl Projects {
     pub fn in_folder(&self, folder: &Slug) -> impl Iterator<Item = &Project> {
         self.iter()
             .filter(move |p| p.folder.as_ref() == Some(folder))
+    }
+}
+
+/// The projects whose cards, or runs, are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope<'a> {
+    /// Every project's.
+    Every,
+    /// One project's.
+    Project(&'a str),
+}
+
+impl<'a> Scope<'a> {
+    /// The one project it's of, as a query takes it; `None` for all.
+    pub(crate) fn project(self) -> Option<&'a str> {
+        match self {
+            Self::Every => None,
+            Self::Project(name) => Some(name),
+        }
+    }
+
+    /// Whether what's in `project` is read.
+    pub fn has(self, project: &str) -> bool {
+        self.project().is_none_or(|only| only == project)
     }
 }
 

@@ -9,7 +9,6 @@ use crate::daemon::Daemon;
 use crate::git::copying;
 use crate::host::FactoryHost;
 use crate::worktrees;
-use forge_core::board::Column;
 use forge_store::card_arrivals::Step;
 use forge_store::card_copies::{self, Copy};
 use forge_store::{Connection, StoreError, card_arrivals, cards};
@@ -86,7 +85,7 @@ async fn there(host: &FactoryHost) -> Result<Vec<(Copy, bool)>, StoreError> {
     let read = |c: &Connection| {
         let all = card_copies::there(c)?.into_iter().map(|copy| {
             let card = cards::get(c, copy.card)?;
-            let done = card.is_some_and(|card| card.column == Column::Done);
+            let done = card.is_some_and(|card| card.is_done());
             Ok((copy, done))
         });
         all.collect()

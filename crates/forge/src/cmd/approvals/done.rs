@@ -2,23 +2,31 @@
 //! that you'd read before you say so, a line each. The words are
 //! [`forge::asks`]' and [`forge::arrivals`]'.
 
-use super::{OUTSIDE, SET_IN, set_in};
+use super::{SET_IN, set_in};
 use forge::arrivals::{Beside, COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
-use forge::asks::{ahead_words, both_words, changed_words, edited_words, since_words, stays_words};
+use forge::asks::{
+    ahead_words, both_words, changed_words, edited_words, since_words, stays_words, untested_words,
+};
 use forge::text::one_line;
 use forge::when::clock;
 use forge_proto::{DidntComeIn, DoneAsk, DoneBranch};
 
-/// What the ask says of the card: what its bot said last, every file its
-/// work changed, what's to know before that comes in, the cards a yes frees
-/// that don't start, and how to say it isn't done.
+/// Any bot that worked on it since you last answered, not only the one whose
+/// words stand there.
+const OUTSIDE: &str = "  trust:   a bot on this card had read content from outside";
+
+/// What the ask says of the card: what was said last on it and by whom,
+/// every file its work changed, what's to know before that comes in, the
+/// cards a yes frees that don't start, and how to say it isn't done.
 pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     let mut out = vec![format!("  card:    #{} {}", d.card, one_line(&d.title))];
     out.extend(d.missed.as_ref().map_or_else(Vec::new, missed));
     out.extend(changed_words(d).map(|changed| format!("  changed: {changed}")));
     out.extend(since_words(d, clock).map(|since| format!("  since:   {since}")));
     if let Some(said) = &d.said {
-        out.push(format!("  says:    {}", set_in(&said.text)));
+        // Also the card's own, or its message could begin with another's name.
+        let by = one_line(&said.bot);
+        out.push(format!("  says:    {by}: {}", set_in(&said.text)));
     }
     out.extend(d.tainted.then(|| OUTSIDE.into()));
     match &d.branch {
@@ -40,21 +48,12 @@ pub(super) fn finished(d: &DoneAsk) -> Vec<String> {
     out
 }
 
-/// Why it didn't come in, whole: twice in a row the ask itself says that it
-/// didn't.
+/// Why it didn't come in, whole.
 fn missed(missed: &DidntComeIn) -> Vec<String> {
-    let says = missed_at(missed, &clock(missed.at_ms));
-    let mut out: Vec<String> = says.map(|says| format!("  ! {says}")).into_iter().collect();
-    match reason(missed) {
-        Some((why, to_do)) => {
-            out.push(format!("  ! {why}"));
-            out.extend(to_do.map(|to_do| format!("    {to_do}")));
-        }
-        None if missed.again => {
-            let why = forge::arrivals::didnt_come_in(missed).join(" · ");
-            out.push(format!("  ! {why}"));
-        }
-        None => {}
+    let mut out = vec![format!("  ! {}", missed_at(missed, &clock(missed.at_ms)))];
+    if let Some((why, to_do)) = reason(missed) {
+        out.push(format!("  ! {why}"));
+        out.extend(to_do.map(|to_do| format!("    {to_do}")));
     }
     // The edge keeps it from passing for a line of Forge's.
     let (Beside::Files(rows) | Beside::Printed(rows)) =
@@ -85,7 +84,8 @@ fn on_branch(branch: &DoneBranch) -> Vec<String> {
         }
     });
     out.push(format!("  branch:  {}", one_line(&branch.name)));
-    out.extend(ahead_words(branch).map(|ahead| format!("           {ahead}")));
+    let tested = ahead_words(branch).or_else(|| untested_words(branch));
+    out.extend(tested.map(|tested| format!("           {tested}")));
     if let Some(way) = &branch.comes_in {
         out.extend(no_place(way, &branch.onto).map(|nowhere| format!("  ! {nowhere}")));
         if let Some(yours) = in_the_way(&way.in_the_way) {
@@ -186,6 +186,7 @@ mod tests {
                 },
                 at_ms: 0,
                 again: true,
+                to_do: None,
             }),
         };
         ApprovalInfo {
@@ -201,6 +202,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn what_another_bot_said_last_has_its_name() {
+        let mut asked = finished_card();
+        let Ask::Done(d) = &mut asked.ask else {
+            unreachable!("it asks whether a card is done")
+        };
+        d.said.as_mut().expect("what it said").bot = "review\u{1b}[2Jer".into();
+        let says = "  says:    reviewer: It works.\n             frees:   nothing";
+        assert!(show(&asked).iter().any(|line| line == says));
+    }
+
     /// Whether a card is done: all that you'd read before you say so, and the
     /// command for each answer.
     #[test]
@@ -210,25 +222,29 @@ mod tests {
             [
                 "  31  pending   developer (run #2): #80 didn't come in, twice in a row: try again?",
                 "  card:    #80 Export CSV",
-                "  ! `cargo test` failed again · nothing of yours has changed",
+                &format!(
+                    "  ! It didn't come in, twice: `cargo test` failed again at {}. Nothing of \
+                     yours has changed.",
+                    clock(0)
+                ),
                 "    │ one",
                 "    │   answers: once",
                 "  changed: #80 has changed since. This is how it is now.",
                 &format!(
-                    "  since:   You said yes at {}. What's new since then stands first.",
+                    "  since:   1 file has changed since your yes at {}.",
                     clock(0)
                 ),
-                "  says:    It works.\n             frees:   nothing",
-                "  trust:   the run that wrote it had read content from outside",
+                "  says:    developer: It works.\n             frees:   nothing",
+                "  trust:   a bot on this card had read content from outside",
                 "  new:     src/csv.rs  +84 -3",
                 "  changed: src/csv.rs  +84 -3 · main changed it too",
                 "  branch:  forge/card-80",
-                "           main has moved on by 4 commits. They're merged with it first.",
+                "           main's 4 newer commits are merged with it first",
                 "  ! src/csv.rs has changes of yours that aren't committed.",
                 "    Until you commit or stash them, a yes brings nothing in.",
                 "  frees:   #84 stays in Ready: it has no bot",
                 "  not yet: forge card not-done 80 \"what's missing\", and developer works on",
-                "  answers: once (try again · brings it into main if `cargo test` passes; your \
+                "  answers: once (try again, and merge it into main if `cargo test` passes; your \
                  files in /code/shop change with it; then starts developer on #83)",
             ]
         );

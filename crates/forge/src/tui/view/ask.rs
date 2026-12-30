@@ -22,11 +22,12 @@ use crate::tui::asks::answers_shown;
 use crate::tui::focus::KeysOn;
 use crate::tui::spots::Broken;
 use crate::tui::waiting::Item;
+pub(super) use done::InWaiting;
 use fit::Part;
 use forge::asks::{Act, Answer};
 use forge::columns::{cut, wide};
 use forge::text::{Stretch, clean, closed_up, exactly};
-use forge_proto::{ApprovalInfo, DiffKind, DiffLine};
+use forge_proto::{ApprovalInfo, DiffKind, DiffLine, DoneAsk};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use std::ops::Range;
@@ -152,10 +153,12 @@ struct Card<'t> {
     /// The rows of its warnings: they stay for as long as anything else can
     /// go but the answers.
     warns: Vec<usize>,
-    /// The first row of the answers themselves. When what stays can't all
-    /// be shown, what goes before them is left out, not cut: no part of a
-    /// rule a bot's words make stands alone above them.
-    answers: Option<usize>,
+    /// The rows of the answers themselves. When what stays can't all be
+    /// shown, what goes before them is left out, not cut: no part of a rule
+    /// a bot's words make stands alone above them.
+    answers: Option<Range<usize>>,
+    /// The first row of each answer, which has its key.
+    keyed: Vec<usize>,
     /// The answers it takes, until they're on it.
     takes: Vec<Answer>,
     /// The answer you've picked, before `⏎` gives it.
@@ -184,6 +187,7 @@ impl<'t> Card<'t> {
             parts: Vec::new(),
             warns: Vec::new(),
             answers: None,
+            keyed: Vec::new(),
             takes: Vec::new(),
             picked: None,
             lit: 0..0,
@@ -286,20 +290,35 @@ impl<'t> Card<'t> {
     }
 
     fn warning_beside(&mut self, lead: Vec<Span<'static>>, says: &str) {
+        let bad = self.t.bad;
+        self.warned(|card| card.wrapped(lead, &[(says, bad)]));
+    }
+
+    /// Puts a warning's rows on the card, as `draws` does: what helps
+    /// against it stays for as long as the warning.
+    fn warned(&mut self, draws: impl FnOnce(&mut Self)) {
         self.close();
         let from = self.rows.len();
-        self.wrapped(lead, &[(says, self.t.bad)]);
+        draws(self);
         self.warns.extend(from..self.rows.len());
     }
 
     /// The answers it takes, each by its key. None is marked: Forge
     /// recommends no answer to an ask that isn't a permission's.
     fn answers(&mut self) {
-        self.answers = Some(self.rows.len());
         let t = self.t;
-        for a in &std::mem::take(&mut self.takes) {
-            self.answer(a, t.muted, &[(&a.label, t.text)]);
-        }
+        self.answering(|card| {
+            for a in &std::mem::take(&mut card.takes) {
+                card.answer(a, t.muted, &[(&a.label, t.text)]);
+            }
+        });
+    }
+
+    /// Puts its answers on the card, as `draws` does.
+    fn answering(&mut self, draws: impl FnOnce(&mut Self)) {
+        let from = self.rows.len();
+        draws(self);
+        self.answers = Some(from..self.rows.len());
     }
 
     /// An answer: its key, then what it does, wrapped beside the key. The
@@ -307,6 +326,7 @@ impl<'t> Card<'t> {
     /// `key_style` while it works.
     fn answer(&mut self, answer: &Answer, key_style: Style, parts: &[(&str, Style)]) {
         let from = self.rows.len();
+        self.keyed.push(from);
         let key_style = match self.keys {
             Keys::Work => key_style.add_modifier(Modifier::BOLD),
             Keys::Lit => self.t.accent.add_modifier(Modifier::BOLD),
@@ -317,12 +337,8 @@ impl<'t> Card<'t> {
         let mark = Span::styled(mark, self.t.accent);
         let key = Span::styled(format!("{:<KEY$}", answer.key()), key_style);
         self.wrapped(vec![mark, key], parts);
-        if !answer.also.is_empty() {
-            self.giving(Part::Also, |card| {
-                for also in &answer.also {
-                    card.beside(&[(also, card.t.text)]);
-                }
-            });
+        for also in &answer.also {
+            self.beside(&[(also, self.t.text)]);
         }
         if picked {
             self.lit = from..self.rows.len();
@@ -676,6 +692,24 @@ pub(super) fn under_its_name(
     most: usize,
 ) -> UnderItsName {
     fitted(app, a, t, width, Room::Tight, most, Page::Waiting)
+}
+
+/// Ask `a` whether a card is done, `d`, on the page of what waits: see
+/// [`InWaiting`].
+pub(super) fn done_in_waiting(
+    app: &App,
+    a: &ApprovalInfo,
+    d: &DoneAsk,
+    t: &Theme,
+    width: u16,
+    most: usize,
+) -> InWaiting {
+    let says = Says {
+        rule: Rule::InSight,
+        page: Page::Waiting,
+    };
+    let card = built(app, a, t, width, Room::Tight, usize::MAX, says);
+    InWaiting::of(card, app, (a, d), most)
 }
 
 /// Whether the card for an ask under the chat leaves nothing out in `most`

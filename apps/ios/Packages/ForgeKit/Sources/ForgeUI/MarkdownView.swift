@@ -14,9 +14,10 @@ struct MarkdownStyle: Hashable {
     var isColored = true
     /// The bots whose names stand out.
     var bots: Set<String> = []
-    /// Whether you wrote it. It's then on a bubble's ground, and its tables
-    /// stay within that.
-    var isYours = false
+    /// Whether its lines are as far apart as a bot's, though it's in Body.
+    var hasChatLeading = false
+    /// Whether it's on a bubble's ground: its tables stay within that.
+    var isInBubble = false
     /// Whether it stands in your bubble, where a long press opens the menu:
     /// then none of its words can be selected.
     var hasMenu = false
@@ -28,8 +29,8 @@ struct MarkdownStyle: Hashable {
 
     static func yours(naming bots: Set<String>, hasMenu: Bool) -> MarkdownStyle {
         MarkdownStyle(
-            face: .body, code: .raised, isColored: false, bots: bots, isYours: true,
-            hasMenu: hasMenu)
+            face: .body, code: .raised, isColored: false, bots: bots, hasChatLeading: true,
+            isInBubble: true, hasMenu: hasMenu)
     }
 }
 
@@ -82,7 +83,7 @@ struct MarkdownPiece: View, Equatable {
             Hung(part: part, style: style, alignment: .top) {
                 TableView(
                     markup: markup, table: table, cards: cards, style: style,
-                    runsToEdge: !style.isYours && !part.isSetIn)
+                    runsToEdge: !style.isInBubble && !part.isSetIn)
             }
         }
     }
@@ -178,7 +179,14 @@ private struct QuoteLines: View {
 extension View {
     @ViewBuilder
     fileprivate func set(in style: MarkdownStyle) -> some View {
-        if style.isYours { reads() } else { type(style.face) }
+        if style.hasChatLeading { reads() } else { type(style.face) }
+    }
+
+    /// A heading that a text has itself. It's under Forge's own, whatever it
+    /// says: level 1 is never a writer's to take.
+    fileprivate func heading(_ isHeading: Bool) -> some View {
+        accessibilityAddTraits(isHeading ? .isHeader : [])
+            .accessibilityHeading(isHeading ? .h2 : .unspecified)
     }
 }
 
@@ -228,7 +236,7 @@ private struct LineView: View {
         }
         .tint(Paint.markLink)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(line.isHeading ? .isHeader : [])
+        .heading(line.isHeading)
     }
 
     @ViewBuilder
@@ -451,7 +459,7 @@ private struct TableView: View {
                 let head = !isHead && at < table.head.count
                     ? ink.spoken(ink.words(table.head[at], in: .subheadline)) : ""
                 cell(words, spoken: (head.isEmpty ? "" : "\(head): ") + ink.spoken(words))
-                    .accessibilityAddTraits(isHead ? .isHeader : [])
+                    .heading(isHead)
                     .padding(.vertical, Fixed.cell)
                     .gridColumnAlignment(HorizontalAlignment(align))
             }

@@ -228,9 +228,10 @@ impl App {
         used.is_some_and(|usage| is_spent(usage, self.now_ms))
     }
 
-    /// Where the rest of the factory is listed.
+    /// Where the rest of the factory is listed: its connections too where
+    /// only why they can't be read is known.
     fn setup(&self) -> Vec<Item> {
-        let servers = !self.secrets.servers.is_empty();
+        let servers = !self.secrets.servers.is_empty() || self.secrets.unlisted.is_some();
         let mut items = vec![Item::Page(Part::Routines)];
         items.extend(servers.then_some(Item::Page(Part::Connections)));
         items.extend([Item::Page(Part::Runs), Item::Page(Part::Log)]);

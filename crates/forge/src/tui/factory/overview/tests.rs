@@ -3,7 +3,7 @@ use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{run, with_bots};
 use crate::tui::routines::RoutinesMsg;
-use crate::tui::settings::lines::tests::routine;
+use crate::tui::routines::tests::routine;
 use crate::tui::view::factory::tests::{acme, noon, usage};
 use forge_proto::{RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary};
 use forge_testkit::overview::{Kind, LATELY_MS, LOOKED_AT_MS, TRIES, Try};

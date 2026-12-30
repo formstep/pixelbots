@@ -20,6 +20,20 @@ type State = (&'static str, fn() -> App);
 const WEEK: &[u64] = &[126_000, 200_000, 84_000];
 
 const STATES: &[State] = &[
+    ("Its folder isn't linked", || {
+        let mut app = with(routines());
+        for project in &mut app.projects.list {
+            project.path = None;
+        }
+        app
+    }),
+    ("Not the main one, and no folder", || {
+        let mut app = with(routines());
+        for project in &mut app.projects.list {
+            (project.main, project.folder, project.path) = (false, None, None);
+        }
+        app
+    }),
     ("Routines and use", || with(routines())),
     ("All paused", || with(paused())),
     ("No Mac runs them", || {
@@ -182,6 +196,25 @@ fn what_stands_out_is_what_keeps_a_routine_from_starting() {
 
 /// The agreed rows of a state, in a terminal this wide.
 const SKETCHES: &[(&str, u16, &str)] = &[
+    (
+        "Its folder isn't linked",
+        80,
+        "   folder   shop isn't linked here: `forge folder link shop <path>` links it
+   main     work that names no project comes here",
+    ),
+    (
+        "Its folder isn't linked",
+        60,
+        "   folder   shop isn't linked here: `forge folder link
+            shop <path>` links it
+   main     work that names no project comes here",
+    ),
+    (
+        "Not the main one, and no folder",
+        80,
+        "   folder   none: its bots work without files
+   bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer",
+    ),
     (
         "Routines and use",
         80,

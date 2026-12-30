@@ -4,6 +4,7 @@
 
 use super::{fenced, untrusted, whereabouts};
 use crate::runs::roll_calls::SILENT;
+use forge_core::chat::Place;
 use forge_core::routine::Routine;
 use std::fmt::Write as _;
 
@@ -146,6 +147,15 @@ pub fn question(asker: &str, run: i64, text: &str) -> String {
 /// to speak and when not, then what Forge knows of its bot's work (`known`),
 /// which it can't look up.
 pub fn roll_call(place: &str, known: &str) -> String {
+    let heading = match Place::read(place) {
+        Some(Place::Project(name)) => format!(
+            "What Forge knows of your work in the project `{name}` now. Whether there's work in \
+             other projects isn't told here:"
+        ),
+        Some(Place::Lead | Place::Card(_) | Place::Bot(_)) | None => {
+            "What Forge knows of your work now:".into()
+        }
+    };
     let place = whereabouts(place);
     format!(
         "forge: With the message above the person asked every bot {place} at once. The \
@@ -161,7 +171,7 @@ pub fn roll_call(place: &str, known: &str) -> String {
          never posted.\n\
          This run only reads. It changes nothing, starts no work and asks the person for \
          nothing.\n\n\
-         What Forge knows of your work now:\n{known}"
+         {heading}\n{known}"
     )
 }
 

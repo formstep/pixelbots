@@ -5,7 +5,7 @@
 //! output folds to its end.
 
 mod arrival;
-mod card;
+pub(super) mod card;
 mod flow;
 mod laid;
 mod message;
@@ -31,7 +31,7 @@ use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
 use crate::tui::spots::{Pane, Target};
 use crate::tui::yours::Above;
-pub(super) use arrival::{aside, news, shows_whole};
+pub(super) use arrival::aside;
 use flow::Flow;
 pub(in crate::tui) use flow::Scrolled;
 pub(in crate::tui) use laid::Laid;

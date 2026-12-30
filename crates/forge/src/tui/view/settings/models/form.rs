@@ -218,10 +218,6 @@ fn layout(app: &App, t: &Theme, area: Rect) -> Option<Layout> {
     let page = Page::new(app, usize::from(area.width), Line::Models);
     let height = usize::from(ground(app, area).height);
     let mut rows = page.said("Change this factory's models", t.strong);
-    rows.extend(page.said(
-        "Use :model @bot to check individual model overrides.",
-        t.muted,
-    ));
     rows.push(Row::blank());
     let mut choices = choices(&page, form, t);
     let changed =

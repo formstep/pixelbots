@@ -1,112 +1,37 @@
-//! An ask in Waiting that's about what a bot said, a mention or whether a
-//! card is done: what it wants, the bot's message as the chat draws it, then
-//! the rest of the ask. Where the message doesn't fit whole it's cut from its
-//! end, and a line says how much is left and what shows it. Where none of it
-//! fits, a line in its place says so.
+//! A mention in Waiting: what it wants, the bot's message as the chat draws
+//! it, then the rest of the ask. Where the message doesn't fit whole it's cut
+//! from its end, and a line says how much is left and what shows it. Where
+//! none of it fits, a line in its place says so.
 
 use super::PAD;
 use crate::tui::app::App;
 use crate::tui::mentions::Stands;
-use crate::tui::not_done::whether_done;
 use crate::tui::view::Theme;
 use crate::tui::view::ask::{UnderItsName, card_less_a_row, under_its_name};
-use crate::tui::view::chat::{MEASURE, news, shows_whole, written};
+use crate::tui::view::chat::{MEASURE, written};
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::{tail_cut, wrap};
 use forge::text::{clean, place};
 use forge::when::clock;
-use forge_proto::{ApprovalInfo, CardNews, LastSaid};
+use forge_proto::ApprovalInfo;
 
 /// The message an ask is about.
 struct Quoted<'a> {
-    said: Said<'a>,
+    bot: &'a str,
+    text: &'a str,
     at_ms: i64,
     /// Where the rest of it is, in words.
     rest: String,
 }
 
-enum Said<'a> {
-    Bot {
-        bot: &'a str,
-        text: &'a str,
-    },
-    /// Forge, of the work of card `card`, that it didn't come in.
-    Forge {
-        card: u64,
-        news: CardNews,
-    },
-}
-
-impl Quoted<'_> {
-    /// All of it as rows, its words `width` wide; none if it has none.
-    fn rows(&self, app: &App, t: &Theme, width: u16) -> Vec<Row> {
-        let width = width.into();
-        match &self.said {
-            Said::Bot { bot, text } => {
-                let text = clean(text);
-                if text.trim().is_empty() {
-                    return Vec::new();
-                }
-                // Whose it is, the ask's first row says.
-                let whole = written(app, t, (&clean(bot), self.at_ms), text.trim_end(), width);
-                whole.into_iter().skip(1).collect()
-            }
-            Said::Forge { card, news: it } => {
-                let (level, rest) = shows_whole(app, *card);
-                news(it, self.at_ms, t, width, (level, &rest))
-            }
-        }
-    }
-
-    /// What there's a line about where none of it fits.
-    fn name(&self) -> &'static str {
-        match self.said {
-            Said::Bot { .. } => "its message",
-            Said::Forge { .. } => "why it didn't",
-        }
-    }
-
-    /// What of it isn't there, if `rows` of its rows are cut. Forge's are
-    /// the last of more, so they aren't counted.
-    fn left_out(&self, rows: usize) -> String {
-        match self.said {
-            Said::Bot { .. } if rows == 1 => "1 more line".into(),
-            Said::Bot { .. } => format!("{rows} more lines"),
-            Said::Forge { .. } => "the rest".into(),
-        }
-    }
-}
-
 impl<'a> Quoted<'a> {
     /// The message `a` is about, if it's about one.
     fn of(app: &App, a: &'a ApprovalInfo) -> Option<Self> {
-        if let Some(done) = whether_done(a) {
-            let card = done.card;
-            let rest = format!(": ⏎ opens card #{card}");
-            if let Some(missed) = done.missed.as_ref().filter(|missed| missed.again) {
-                let news = CardNews::DidntComeIn(missed.clone());
-                return Some(Self {
-                    said: Said::Forge { card, news },
-                    at_ms: missed.at_ms,
-                    rest,
-                });
-            }
-            let LastSaid {
-                bot, text, at_ms, ..
-            } = done.said.as_ref()?;
-            return Some(Self {
-                said: Said::Bot { bot, text },
-                at_ms: *at_ms,
-                rest,
-            });
-        }
         let (mention, stands) = app.mention_in(a)?;
         let place = place(&mention.channel);
         Some(Self {
-            said: Said::Bot {
-                bot: &mention.bot,
-                text: &mention.text,
-            },
+            bot: &mention.bot,
+            text: &mention.text,
             at_ms: a.created_at_ms,
             rest: match stands {
                 Stands::Message(_) => format!(": ⏎ opens it in {place}"),
@@ -114,6 +39,18 @@ impl<'a> Quoted<'a> {
                 Stands::InChat => format!(", in {place} at {}", clock(a.created_at_ms)),
             },
         })
+    }
+
+    /// All of it as rows, its words `width` wide; none if it has none.
+    fn rows(&self, app: &App, t: &Theme, width: u16) -> Vec<Row> {
+        let text = clean(self.text);
+        if text.trim().is_empty() {
+            return Vec::new();
+        }
+        // Whose it is, the ask's first row says.
+        let by = (&*clean(self.bot), self.at_ms);
+        let whole = written(app, t, by, text.trim_end(), width.into());
+        whole.into_iter().skip(1).collect()
     }
 }
 
@@ -142,7 +79,8 @@ pub(super) fn with_its_message(
         return told(asked, whole);
     }
     let says = |rows| {
-        let more = format!("⋯ {}{}", said.left_out(rows), said.rest);
+        let s = if rows == 1 { "" } else { "s" };
+        let more = format!("⋯ {rows} more line{s}{}", said.rest);
         let lines = wrap(&more, text.into()).into_iter();
         lines.map(|line| Row::text(PAD, line, t.accent)).collect()
     };
@@ -152,8 +90,7 @@ pub(super) fn with_its_message(
     let Some(less) = card_less_a_row(app, a, t, width, most) else {
         return asked.rows;
     };
-    let line = format!("⋯ {}{}", said.name(), said.rest);
-    let line = tail_cut(&line, text.into());
+    let line = tail_cut(&format!("⋯ its message{}", said.rest), text.into());
     told(less, vec![Row::text(PAD, line, t.accent)])
 }
 
@@ -197,9 +134,8 @@ mod tests {
     use super::*;
     use crate::tui::keys::asks::tests::{mention_ask, show, written_in};
     use crate::tui::keys::tests::with_bots;
-    use crate::tui::not_done::tests::{but, done_ask};
     use forge::text::LEADS_CHAT;
-    use forge_proto::{Ask, EditedFile};
+    use forge_proto::Ask;
 
     const WIDTH: u16 = 54;
 
@@ -219,28 +155,13 @@ mod tests {
         [both, alone].map(|rows| words(&rows))
     }
 
-    /// A mention of 30 lines in `place`, in `message`.
-    fn mention(place: &str, message: Option<&str>) -> ApprovalInfo {
+    /// A mention that says `text` in `place`, in `message`.
+    fn mention(place: &str, message: Option<&str>, text: &str) -> ApprovalInfo {
         let mut asked = written_in(mention_ask(8), place, message);
         if let Ask::Mention(m) = &mut asked.ask {
-            m.text = "a line\n".repeat(30);
+            m.text = text.into();
         }
         asked
-    }
-
-    /// #80, which read from outside and edited five files.
-    fn finished(said: &str) -> ApprovalInfo {
-        but(done_ask(31), |d| {
-            d.tainted = true;
-            d.said.as_mut().expect("what it said").text = said.into();
-            d.edited = (1..=5)
-                .map(|n| EditedFile {
-                    path: format!("file-{n}"),
-                    lines: None,
-                    deleted: false,
-                })
-                .collect();
-        })
     }
 
     /// `rows` without those that `whole`, the ask alone, doesn't have.
@@ -251,22 +172,19 @@ mod tests {
 
     #[test]
     fn a_line_says_where_the_message_is_when_none_of_it_fits() {
+        let long = "a line\n".repeat(30);
         let at = clock(0);
         for (asked, line) in [
             (
-                finished(&"a line\n".repeat(30)),
-                "⋯ its message: ⏎ opens card #80".to_string(),
-            ),
-            (
-                mention("#61", Some("m10")),
+                mention("#61", Some("m10"), &long),
                 "⋯ its message: ⏎ opens card #61".to_string(),
             ),
             (
-                mention("all", Some("m10")),
+                mention("all", Some("m10"), &long),
                 format!("⋯ its message: ⏎ opens it in {LEADS_CHAT}"),
             ),
             (
-                mention("all", None),
+                mention("all", None, &long),
                 format!("⋯ its message, in {LEADS_CHAT} at {at}"),
             ),
         ] {
@@ -283,17 +201,8 @@ mod tests {
                 if most > all {
                     assert_ne!(says.is_some(), begun, "{most}: {rows:#?}");
                     assert_eq!(of_the_ask(&rows, &whole), whole, "{most}");
-                } else if most == all {
-                    assert_eq!(rows, whole, "the ask stays whole");
-                } else if says.is_some() {
-                    // Only its box gives up a row, and the count says so.
-                    let counts = |row: &&String| !row.contains("more line");
-                    let kept = alone.iter().filter(counts).filter(|r| !r.contains("file-"));
-                    for row in kept {
-                        assert!(rows.contains(row), "{most}: {row:?} in {rows:#?}");
-                    }
-                    assert!(alone.iter().any(|row| row.contains("file-")), "{most}");
                 } else {
+                    // The ask has no row to spare.
                     assert_eq!(rows, alone, "{most}");
                 }
             }
@@ -302,15 +211,16 @@ mod tests {
 
     #[test]
     fn a_message_without_words_has_no_line() {
+        let asked = mention("all", Some("m10"), " \n\u{1b}[2J ");
         for most in 0..=12 {
-            let [rows, _] = drawn(&finished(" \n\u{1b}[2J "), WIDTH, most);
+            let [rows, _] = drawn(&asked, WIDTH, most);
             assert!(!rows.join("\n").contains("its message"), "{rows:#?}");
         }
     }
 
     #[test]
     fn a_message_that_fits_stands_whole_right_after_what_the_ask_wants() {
-        let asked = finished("Done.\n\nIt works.");
+        let asked = mention("all", Some("m10"), "Done.\n\nIt works.");
         let [rows, alone] = drawn(&asked, WIDTH, 100);
         assert_eq!(rows[0], alone[0]);
         assert_eq!(
@@ -323,7 +233,7 @@ mod tests {
 
     #[test]
     fn a_long_place_is_cut_to_one_row() {
-        let asked = mention(&"long-name-".repeat(8), Some("m10"));
+        let asked = mention(&"long-name-".repeat(8), Some("m10"), &"a line\n".repeat(30));
         let [_, whole] = drawn(&asked, 44, 100);
         let [rows, _] = drawn(&asked, 44, whole.len() + 1);
         assert!(

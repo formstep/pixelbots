@@ -6,16 +6,12 @@
 mod references;
 pub use references::plain;
 
+use crate::context::overview::leads;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use forge_core::run::RunStatus;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError};
-
-/// Whether the bot of `run`, which led when it was queued, still does.
-pub fn still_leads(loaded: &Loaded, run: &Run) -> bool {
-    loaded.factory.team().lead.as_str() == run.bot
-}
+use forge_store::{Connection, StoreError, Tx};
 
 /// The factory token budget uses the same local-day accounting as routines,
 /// independently of the UTC-day report-start allowance.
@@ -35,6 +31,29 @@ pub fn read_result(run: &Run, text: String) -> String {
         )
     } else {
         text
+    }
+}
+
+/// Whether what `run` said last may stand in the chat. It's decided in the
+/// transaction that ends it, as much may have changed since it started. What
+/// nobody asked for has only words, and is of the bot that leads now; a
+/// report also has to be true still. Of any other run it isn't asked here.
+pub fn may_post(
+    tx: &Tx<'_>,
+    run: &Run,
+    loaded: Option<&Loaded>,
+    text: &str,
+) -> Result<bool, StoreError> {
+    if !run.unasked() {
+        return Ok(true);
+    }
+    let Some(loaded) = loaded.filter(|l| leads(&l.factory, run) && plain(text)) else {
+        return Ok(false);
+    };
+    if run.is_report() {
+        crate::reports::still_holds(tx, run, loaded)
+    } else {
+        Ok(true)
     }
 }
 

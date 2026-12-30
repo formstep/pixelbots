@@ -364,7 +364,7 @@ pub const COMMANDS: &[Command] = &[
         name: "settings",
         also: &[],
         args: Args::None,
-        about: "this Mac's settings, and the factory's",
+        about: "this Mac's display, models, secrets, servers",
         group: Group::Forge,
         offers: None,
         run: |app, _| Ok(app.go_to_place(&Place::Settings, Focus::Within)),
@@ -404,19 +404,22 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 10] = [
+const HELP: [&str; 12] = [
     "at the left is what waits on you, your projects, the bots, knowledge, the factory and \
      settings: ↑/↓ go through them, ←/→ through the views of one, ⏎ goes into the page and \
-     esc back out · ^o goes to what waits on you from anywhere",
+     esc back out · ^o goes to what waits on you from anywhere: one ask is open there, ↑/↓ open \
+     another",
     "a project has its board, its chat, its files and what it's about · the arrows move \
-     between its cards, and ⏎ opens one",
+     between its cards, and ⏎ opens one · `! tainted` on a card: a run that had read content \
+     from outside wrote its title or its text",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \
      pgup and pgdn scroll",
     "tab writes from anywhere: to the project, the bot or the card you're on, else to the \
      lead · alt+⏎ breaks a line, ↑ in an empty prompt brings back your last message · ⇧tab \
      hides the prompt on every screen, or shows it again",
     "/details shows or hides what bots did step by step, in every chat and on every open \
-     card · on a card v does it too",
+     card, and there the card's history too: who made, moved and changed it · on a card v \
+     does the same",
     "@bot asks a bot · a message without @ goes to the bot the empty prompt names · ! runs a \
      command in your shell",
     "/ lists the commands; keep typing to narrow them, ↑/↓ pick one, ⏎ runs it",
@@ -425,6 +428,11 @@ const HELP: [&str; 10] = [
      mouse back",
     "^c stops the run here · a message that's only `stop` stops every run in its chat, \
      `@bot stop` only that bot's",
+    "the factory's settings are in its files: forge.toml has the default model and budgets, a \
+     bot's bot.toml its model and permissions, routines/ the routines, mcp/servers.toml the \
+     connections · ask a bot to change them; a change to permissions waits for your yes",
+    "`forge project` makes and changes projects, `forge folder` says where their code is on \
+     this Mac",
     "^q leaves forge; the bots keep working",
 ];
 
@@ -569,6 +577,31 @@ mod tests {
         let places = "waits, projects, bots, knowledge, factory, settings";
         in_order(HELP[0], &places.split(", ").collect::<Vec<_>>());
         in_order(HELP[1], &["board", "chat", "files", "about"]);
+    }
+
+    /// Settings says only that everything else is in the factory's files,
+    /// and projects are in none.
+    #[test]
+    fn help_says_which_file_holds_what_and_what_changes_a_project() {
+        let all = HELP.join("\n");
+        for said in [
+            "forge.toml has the default model and budgets",
+            "bot.toml its model and permissions",
+            "routines/ the routines",
+            "mcp/servers.toml the connections",
+            "waits for your yes",
+            "`forge project` makes and changes projects",
+            "`forge folder` says where their code is on this Mac",
+        ] {
+            assert!(all.contains(said), "{said}");
+        }
+    }
+
+    #[test]
+    fn help_says_what_the_mark_on_a_card_means() {
+        let says = "`! tainted` on a card: a run that had read content from outside wrote its \
+                    title or its text";
+        assert!(HELP[1].ends_with(says), "{}", HELP[1]);
     }
 
     /// The keys no footer names.

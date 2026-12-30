@@ -5,7 +5,7 @@
 use super::{Item, Line, Lines};
 use crate::tui::app::{App, Part};
 use crate::tui::view::rows::Row;
-use crate::tui::view::text::tail_cut;
+use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::{Theme, routines as told};
 use forge::text::{clean, one_line};
 use forge_proto::{McpServerInfo, RoutineInfo, RoutineSwitch};
@@ -17,6 +17,9 @@ use ratatui::text::Span;
 pub(super) fn preview(app: &App, t: &Theme, part: Part, width: u16) -> Vec<Row> {
     let items = app.items_of(part);
     let mut lines = Lines::of(app, t, &items, width, 0);
+    if part == Part::Connections {
+        lines.list.rows = unread(&lines);
+    }
     if items.is_empty() {
         list(&mut lines, part);
     }
@@ -89,9 +92,22 @@ pub(super) fn routine_line(lines: &Lines<'_>, a: &RoutineInfo, said: Vec<Span<'s
     }
 }
 
+/// Why the connections can't be read, over those that were read before.
+pub(super) fn unread(lines: &Lines<'_>) -> Vec<Row> {
+    let Some(why) = &lines.app.secrets.unlisted else {
+        return Vec::new();
+    };
+    let says = wrap(&format!("× can't be read: {}", clean(why)), lines.inner());
+    let rows = says.into_iter();
+    rows.map(|l| Row::text(lines.margin, l, lines.t.bad))
+        .collect()
+}
+
 fn connections(lines: &mut Lines<'_>) {
     let app = lines.app;
-    if app.secrets.servers.is_empty() {
+    if app.secrets.unlisted.is_none() && app.secrets.list.is_none() {
+        lines.say("Loading the connections…");
+    } else if app.secrets.unlisted.is_none() && app.secrets.servers.is_empty() {
         lines.say("No connections yet. Each is a server in the factory's mcp/servers.toml.");
     }
     for server in &app.secrets.servers {

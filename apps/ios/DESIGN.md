@@ -37,7 +37,7 @@ and the tabs under it are ours, and are built as drawn.
 6. **One rhythm for every list:** the page's name, muted labels, and the same row.
 7. **Whose words they are is seen at a glance.** Yours are in a bubble at the trailing edge. A
    bot's are plain text at full width. Forge's are small and muted. In an ask, what isn't Forge's
-   is in the box.
+   is in the box. What a card asks for is no message: it's the card's own text, under its title.
 8. **A thing is said once.** No count stands over a list that shows it. No label names what the
    row or the page's name already says.
 9. **An ask is the most careful screen.** Whole, exact, in reading order, with the answers after
@@ -62,7 +62,7 @@ the contrast below.
 | `raised` | `#2E2E2E` | `#DFDFDF` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
 | `field` | `#101010` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
-| `edge` | `#707070` | `#7A7A7A` | An outline that must be seen: "Answer in words", the field for the pairing code |
+| `edge` | `#707070` | `#7A7A7A` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
 | `text` | `#EDEDED` | `#1A1A1A` | Names, titles, what a bot or you wrote, a button's label, "asks you", the chosen tab, an unread dot |
 | `muted` | `#9C9C9C` | `#5C5C5C` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#D9A55B` | `#B8791F` | Amber: the tray, the count on the Waiting tab, the send button when it's ready, a first-run button |
@@ -96,7 +96,7 @@ the contrast below.
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
   always stands beside a word. In a status only the mark has the color.
-- **A bot's hue belongs to its face and to its name over a message.** Never to its
+- **A bot's hue belongs to its face and to its name over a message or over a card's text.** Never to its
   words, a row's background or a button. No bot's hue is close to amber.
   On `stage` it has its dark value, in light too.
 - **The link and code colors belong to Markdown content, never to Forge's status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
@@ -176,8 +176,8 @@ confirmation.
 | Title 1 (`.title1`) | 28/34 | bold | The one line of the welcome screen |
 | Title 2 (`.title2`, `.page-name`) | 22/28 | bold | Serif. A page's name: Waiting, Projects, Bots. The one line of a screen that stands alone. A bot's name on its page |
 | Headline (`.headline`) | 17/22 | semibold | An ask's head (`.ask-head`). A bar's title. A card's title at the top of its chat. A button's label |
-| Body (`.body`) | 17/22 | regular | A row's first line. A section label, muted. The prompt. What you wrote, at 24 a line. What's in an ask's box |
-| Reading (`.reading`) | 17/24 | regular | Serif. A project's instructions in their sheet. What a bot wrote in a chat |
+| Body (`.body`) | 17/22 | regular | A row's first line. A section label, muted. The prompt. What you wrote, at 24 a line, on a card too. What's in an ask's box |
+| Reading (`.reading`) | 17/24 | regular | Serif. A project's instructions in their sheet. What a bot wrote in a chat or as a card's text |
 | Callout (`.callout`) | 16/21 | regular | A command in an ask, monospaced |
 | Subheadline (`.subheadline`) | 15/20 | regular | A row's second line. The line under an ask's head. Facts. A status. A fold. What sending starts. A text button (semibold) |
 | Footnote (`.footnote`) | 13/18 | regular | A day. Forge's line in a chat. Under the answers. A code block and a change, monospaced |
@@ -240,7 +240,8 @@ One scale. A distance is one of these or a sum of two.
   every row of a list with leads does. The dock and the top bar's buttons stand 4 further out, as
   their round ends look set in. An ask's panel on Waiting reaches 12 out and is padded by as much, so
   its words stand on the same edge.
-- **No line under a row and no line between groups.** The room does it.
+- **No line under a row and no line between groups.** The room does it. The app has one line of its own:
+  `.card-end`, under a [card's text](#a-cards-text-card-text).
 - **No shadow, and no glass of ours.** Depth is the system's: a sheet over a dimmed screen, glass
   under the top bar's buttons. The prompt is solid.
 - **No border around a group, no card around a row, no color stripe at a side.**
@@ -381,12 +382,12 @@ diamond doesn't say that something waits.
 | Failed, refused, not sent, a read that failed | `warning-circle` |
 | Taking a picture off a message | `x` |
 | Stopped, interrupted, paused, the Stop button | `stop-fill` |
-| A warning in an ask, a limit nearly used or reached, a card that can't start | `exclamation-mark` |
+| A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start | `exclamation-mark` |
 | A row that opens something | `caret-right` |
 | A menu's button | `caret-down` |
 | A fold, closed and open | `caret-right`, `caret-down` |
 | A project, before its row | `hash` |
-| A card without a bot | `circle-dashed` |
+| A card without a bot. A card's text when it isn't known who wrote it | `circle-dashed` |
 | Send | `arrow-up` |
 | To your previous message | arrow-up |
 | To the newest message | `arrow-down` |
@@ -444,7 +445,7 @@ doesn't grow with the text, except beside a name, where it's the nearest whole n
 
 | Where | One pixel | The face |
 |---|---|---|
-| Beside a name: over a message, in a card's head, in the line over the prompt, on a chip | 2 | 16 by 14 |
+| Beside a name: over a message, over a card's text, in a card's head, in the line over the prompt, on a chip | 2 | 16 by 14 |
 | The Bots tab. Beside a run's title | 3 | 24 by 21 |
 | A row's lead. An ask's head | 4 | 32 by 28 |
 | The list of bots | 5 | 40 by 35 |
@@ -460,7 +461,7 @@ doesn't grow with the text, except beside a name, where it's the nearest whole n
   do so in step. In a chat each run has one looking face.
 - **On a bot's own page it also looks while its rows load for the first time,** from 400 ms on, with the
   skeleton, which stays still. It stops when they're there or have failed, unless the bot works.
-- **Every other face is still:** in the tabs, over a finished message, in a card's head, in an ask, in the line
+- **Every other face is still:** in the tabs, over a finished message, over a card's text, in a card's head, in an ask, in the line
   over the prompt, on a chip, and of a bot that's queued, asks you or waits. So is every face with Reduce
   Motion and while the Mac isn't reached. The word beside it says what goes on, so a still face loses nothing.
 - **A bot the factory no longer has** has `circle-dashed` in `muted` in a face's place.
@@ -639,7 +640,8 @@ anchored at the bottom.
 | To the newest | `.to-newest` | A round glass button with `arrow-down`, centered, `space-m` over the prompt, only when you've scrolled up |
 
 - **Your bubble is `panel`, not amber.** Amber is what you're about to send, not what you sent.
-- **A bot's words are never in a bubble,** and yours never out of one.
+- **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
+  wrote stands without one, as it isn't said to anyone: [a card's text](#a-cards-text-card-text).
 
 **Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a clear lane below the bar, reach/failure and any pinned card head. A centered solid raised capsule, text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow or glass of ours. Its label for VoiceOver is To your previous message. The lane reserves its measured height during browsing; no content runs behind it. To newest has its own bottom slot (`.chat-bottom`), space-m over the prompt. The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
 
@@ -660,9 +662,38 @@ anchored at the bottom.
 
 Its title in Headline, whole, then one line in Subheadline, muted: its column, its bot with the face,
 what it waits for or what starts after it. It stays under the bar: the messages run on under it and
-fade, and it goes while you write, as the tabs do. A tap goes to the top of the chat, where what the
-card asks for is the first message. At the accessibility sizes it scrolls with the messages. A
+fade, and it goes while you write, as the tabs do. A tap goes to the top of the page, where the card's
+text begins. At the accessibility sizes it scrolls with the messages. A
 project's chat and the factory's have none: the bar says where you are.
+
+### A card's text (`.card-text`)
+
+What the card asks for, first on its page and under its title, on `margin` and as wide as the screen's
+text. It's the card's own text and no message: no bubble, no speaker, no time.
+
+- **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
+  language's colors, a wide table to the screen's edge. The bots you name are semibold, as in a bubble.
+  A card's number is a link, as in a bot's words.
+- **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
+  (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
+  A message's name is semibold and has a time; this has neither.
+- **After content from outside** a warning stands `space-xs` under that line, whoever wrote the text but you:
+  `exclamation-mark` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
+  Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
+- **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
+  "Written by someone", Reading. Never as yours.
+- **Forge's** has "Written by Forge" without a mark, and the text in Body.
+- **The line under it** (`.card-end`): `hair` high in `edge`, from one edge of the screen to the other,
+  `space-2xl` over and under it. The person gains a place where the card ends and the talk begins, and loses
+  nothing. A `---` in a text stops at the margins. The line under a wide table's head can come to both edges
+  once the table is scrolled, but it's in `muted` and has the head right over it. The card's line is there once
+  anything is under it (a day, a message, one that isn't sent, an ask's notice, a run's line), and not before.
+- **Without a text** there's no gap, no "Written by" and no line.
+- **A long one** is laid out in pieces with no seam: who wrote it and the warning are over the first alone,
+  "Show all 14,210 characters" is under the last, and the line after that. The page it opens has the same
+  line and warning over the whole text, and yours has no bubble there either.
+- **The page opens** at its newest line, or at the top of this text while no run has started.
+- **Previous message** still ends at this text when it's yours: it's the first thing you wrote there.
 
 ### A project's page
 
@@ -1046,7 +1077,9 @@ screen drops its mark and scrolls, with its buttons after the words and no longe
 command breaks inside a word when a word is longer than the line; nothing is cut but your own
 draft while the prompt rests.
 
-After Previous message finds and lays out its target, VoiceOver focuses that message's start, announces You and its time, and reads onward from its actual contents. No repeated top-of-chat reading and no focus stolen for every streamed delta. Looking, no earlier message, bounded-search result and failure are announced once when they change. Task markers are read as their completed/not-completed state, not as an interactive checkbox. Table headers stay associated with cells, and a horizontally scrollable table remains readable in logical row order. A link reads its complete destination and says that opening asks first.
+A card's text begins, on its first piece only, with who wrote it, as one element: "What the card asks for, written by you", "What the card asks for, written by lead. A run that read content from outside wrote on this card", "What the card asks for, written by someone". Then its paragraphs are read as they're written. That element is a heading of level 1, so the rotor goes from the card to its text. A heading in a text, a table's head too, is level 2, whatever it says. The line under the text is hidden.
+
+After Previous message finds and lays out its target, VoiceOver focuses that message's start, announces You and its time (on a card's text of yours: what the card asks for, written by you), and reads onward from its actual contents. No repeated top-of-chat reading and no focus stolen for every streamed delta. Looking, no earlier message, bounded-search result and failure are announced once when they change. Task markers are read as their completed/not-completed state, not as an interactive checkbox. Table headers stay associated with cells, and a horizontally scrollable table remains readable in logical row order. A link reads its complete destination and says that opening asks first.
 
 ## Do's and don'ts
 
@@ -1169,6 +1202,8 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `ask-on-mac` | The change | Shown as fully as a signed ask, with no answers |
 | `ask-unknown` | "Something new waits for you" | Never a guess at what it is, never an answer |
 | `card`, `card-waiting`, `card-loading`, `card-gone` | The newest words, or what the card asks for while no run has started | The title and its facts stay under the bar. A note that starts nobody says so |
+| `card-text-yours`, `card-text-outside`, `card-text-someone` | The title, then what the card asks for | It can't be taken for a comment, and a bot's never for yours. The warning is whole. The line is there only with something under it |
+| `card-text-long` | The newest words | The page opens at its newest line, however long the text is. Who wrote it is over its first piece alone |
 | `card-asks`, `card-finished` | The ask's notice | It opens the ask: no answer is given from the chat |
 | `card-not-done`, `card-failed`, `card-mac-away` | Your words, the failure, the reach line | Says what sending starts. A failure's words are the Mac's |
 | `bots`, `bots-new`, `bots-states` | The faces, then the amber trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |

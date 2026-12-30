@@ -303,14 +303,19 @@ pub(super) fn question() -> ApprovalInfo {
     other("designer", Ask::Question(asked))
 }
 
-/// The chat with each of those asked in it, by the page's name.
-pub(super) fn asked() -> Vec<(&'static str, App)> {
+/// Each of those by its page's name.
+pub(in crate::tui::view) fn every_kind() -> Vec<(&'static str, ApprovalInfo)> {
     let mut asks = [permissions(), about_a_card(), proposals(), forges()].concat();
     asks.push(("ask-question", question()));
+    asks
+}
+
+/// The chat with each of those asked in it, by the page's name.
+pub(super) fn asked() -> Vec<(&'static str, App)> {
     let shown = |(name, asked)| {
         let mut app = worked();
         show(&mut app, vec![asked]);
         (name, app)
     };
-    asks.into_iter().map(shown).collect()
+    every_kind().into_iter().map(shown).collect()
 }

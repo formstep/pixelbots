@@ -1,7 +1,7 @@
-//! What a project is about, over the whole width (spec §17.2): its folder, its
-//! bots, its routines and what its runs used first, so that long instructions
-//! never push them away, and under them the instructions its bots work by.
-//! It's read on row by row.
+//! What a project is about, over the whole width (spec §17.2): its folder,
+//! that it's the main one if it is, its bots, its routines and what its runs
+//! used first, so that long instructions never push them away, and under
+//! them the instructions its bots work by. It's read on row by row.
 
 use super::super::chat::MEASURE;
 use super::super::reading::{Reading, Whole};
@@ -56,6 +56,10 @@ fn whole(app: &App, t: &Theme, width: u16) -> Whole {
         return Whole::new(rows.collect(), Vec::new());
     };
     let mut rows = folder(project, t, width);
+    if project.main {
+        let says = "work that names no project comes here";
+        rows.extend(wrapped("main", says, t.text, t, width));
+    }
     rows.extend(bots(app, project, t, width));
     rows.extend(routines(app, t, width));
     rows.extend(used(app, t, width));
@@ -81,11 +85,14 @@ fn whole(app: &App, t: &Theme, width: u16) -> Whole {
     Whole::new(rows, Vec::new())
 }
 
-/// Where its bots work on this Mac.
+/// Where its bots work on this Mac, or how to say where that is.
 fn folder(project: &ProjectInfo, t: &Theme, width: u16) -> Vec<Row> {
     let (says, style) = match (&project.path, &project.folder) {
         (Some(path), _) => (tilde_home(path), t.text),
-        (None, Some(folder)) => (format!("{folder} isn't linked here"), t.accent),
+        (None, Some(folder)) => {
+            let link = format!("`forge folder link {folder} <path>` links it");
+            (format!("{folder} isn't linked here: {link}"), t.accent)
+        }
         (None, None) => ("none: its bots work without files".into(), t.muted),
     };
     wrapped("folder", &one_line(&says), style, t, width)

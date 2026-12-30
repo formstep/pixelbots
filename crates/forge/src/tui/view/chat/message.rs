@@ -114,7 +114,7 @@ impl Page<'_> {
         let links = self.app.links(text);
         let you = match by {
             Said::ByBot(_) => self.app.you_in(text),
-            Said::ByYou => Vec::new(),
+            Said::ByYou | Said::OnACard => Vec::new(),
         };
         let words = Words {
             text,

@@ -27,7 +27,7 @@ impl App {
         // On Waiting none stops that you don't see, or have only just seen.
         let lit = self.waiting_selected();
         let lit = lit.filter(|_| self.screen == Screen::Waiting);
-        if self.back_to_the_lit() || lit.is_some_and(|lit| !self.has_settled(lit)) {
+        if self.back_to_the_answers() || lit.is_some_and(|lit| !self.has_settled(lit)) {
             return Vec::new();
         }
         // On a card what goes on with it is in view.

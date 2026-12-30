@@ -31,8 +31,8 @@ use forge_proto::{
     CardSearchParams, CardWorkflowRun, ComingNow, FactoryParams, Set, Starts,
 };
 use forge_store::card_arrivals::{self, Arrival};
-use forge_store::cards::{self, By, Card, Edit, NewCard, Scope};
-use forge_store::projects::Project;
+use forge_store::cards::{self, By, Card, Edit, NewCard};
+use forge_store::projects::{Project, Scope};
 use forge_store::runs::Run;
 use forge_store::workflow_runs::{self, WorkflowRun};
 use forge_store::{Connection, StoreError, Tx, approvals, events, runs};
@@ -155,8 +155,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
             let Some(card) = info(c, &named, n)? else {
                 return Ok(None);
             };
-            let authors = cards::authors(c, n)?;
-            Ok(Some((card, authors, activity(c, n)?)))
+            Ok(Some((card, cards::authors(c, n)?, activity(c, n)?)))
         })
         .await?;
     let (mut card, authors, activity) = found.ok_or_else(|| missing(p.number))?;
@@ -167,6 +166,7 @@ pub async fn card(daemon: &Daemon, p: CardParams) -> Result<CardDetail, Failure>
         columns: columns.iter().map(columns::info).collect(),
         card,
         description_by: actor(&authors.description),
+        tainted: authors.tainted,
         activity: activity
             .into_iter()
             .map(|e| crate::rpc::event_record(&host, e))

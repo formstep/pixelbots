@@ -220,6 +220,10 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [card](card.html) | A card at work, and what was said on it |
 | [card-asks](card-asks.html) | Its bot asks you |
 | [card-waiting](card-waiting.html) | It waits for another card |
+| [card-text-yours](card-text-yours.html) | What a card of yours asks for, and a comment of yours under it |
+| [card-text-outside](card-text-outside.html) | A bot wrote it, after content from outside. Nothing said yet |
+| [card-text-someone](card-text-someone.html) | It isn't known who wrote it |
+| [card-text-long](card-text-long.html) | The end of a long text, and what was said under it |
 | [card-finished](card-finished.html) | It's finished and asks whether it's done |
 | [card-not-done](card-not-done.html) | Saying what's missing |
 | [card-failed](card-failed.html) | Its run failed, with a long title |

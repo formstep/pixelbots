@@ -420,6 +420,11 @@ fn markdown_surfaces_as_drawn() {
                 }
                 if name.starts_with("Your ") {
                     let row = rows.iter().find(|row| row.contains(expected)).unwrap();
+                    if name.starts_with("Your card") {
+                        let starts = beside(row).starts_with(&format!("   {expected}"));
+                        assert!(starts, "{name}, {size:?}: {row}");
+                        continue;
+                    }
                     let before = row.split_once(expected).unwrap().0.trim_end();
                     assert!(before.ends_with('▌'), "{name}, {size:?}: {row}");
                 }

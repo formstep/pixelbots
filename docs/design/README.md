@@ -62,7 +62,7 @@ they're about.
 | Ask: a bot wants to run a command | [AskCommand.html](read-only/AskCommand.html) |
 | Ask: a bot asks a question | [AskQuestion.html](read-only/AskQuestion.html) |
 | Board, with nothing to edit | [Board.html](read-only/Board.html) |
-| Settings: this Mac, the projects, secrets | [Settings.html](read-only/Settings.html) |
+| Settings, before its lists of projects, routines and files went (spec §17.2 says what it has now) | [Settings.html](read-only/Settings.html) |
 
 Every ask is one card, built the same way, with one blank row between its parts and inside the
 panel's and the box's top and bottom:

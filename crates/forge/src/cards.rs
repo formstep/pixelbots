@@ -9,8 +9,8 @@ use crate::arrivals::{CANT_START, your_folder};
 use crate::glyphs;
 use crate::text::{clean, one_line};
 use forge_proto::{
-    BoardColumn, CardColumn, CardInfo, ColumnInfo, ComingNow, EventRecord, RunStatus, Standing,
-    Starts,
+    Actor, BoardColumn, CardColumn, CardInfo, ColumnInfo, ComingNow, EventRecord, RunStatus,
+    Standing, Starts,
 };
 
 /// What shows under a card.
@@ -181,7 +181,36 @@ pub fn ended(status: RunStatus) -> bool {
 pub fn assignee(card: &CardInfo) -> String {
     card.assignee
         .as_ref()
-        .map_or_else(|| "unassigned".into(), |a| clean(a.name()))
+        .map_or_else(|| "unassigned".into(), |a| one_line(a.name()))
+}
+
+/// Whether anything is drawn of what a card asks for beside its title.
+pub fn has_text(card: &CardInfo) -> bool {
+    !clean(&card.description).trim().is_empty()
+}
+
+/// Where the mark of a tainted card goes, which is in one place alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// By the title, as the title's: such a run wrote that for certain.
+    Title,
+    /// By the title, as the card's: there's no text to set it over.
+    Card,
+    /// Over the text, which such a run may have written.
+    OverText,
+}
+
+/// Where it goes on `card`, whose text counts as written `by` this one, if
+/// that's known. A text a bot wrote any of stays that bot's, so no run wrote
+/// one of yours or Forge's.
+pub fn mark(card: &CardInfo, by: Option<&Actor>) -> Mark {
+    if !has_text(card) {
+        return Mark::Card;
+    }
+    match by {
+        Some(Actor::You | Actor::Forge) => Mark::Title,
+        Some(Actor::Bot(_)) | None => Mark::OverText,
+    }
 }
 
 /// A column as its board heads it: one of the five in small letters (`in
@@ -245,8 +274,8 @@ pub fn says_something(e: &EventRecord) -> bool {
     e.kind != "card.arrival"
 }
 
-/// One entry of a card's activity in words, e.g. `you moved it to ready`;
-/// `columns` are its board's.
+/// One entry of a card's activity in words on one line, e.g. `you moved it
+/// to ready`; `columns` are its board's.
 pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
     let by = e.data["by"]
         .as_str()
@@ -295,7 +324,7 @@ pub fn activity(e: &EventRecord, columns: &[ColumnInfo]) -> String {
             None => kind.to_string(),
         },
     };
-    clean(&text)
+    one_line(&text)
 }
 
 /// The branch an entry about a card's copy names.
@@ -320,7 +349,7 @@ pub fn replaced(e: &EventRecord) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{Actor, CardPriority, CardRun};
+    use forge_proto::{CardPriority, CardRun};
     use forge_text::card_spans;
     use serde_json::json;
 

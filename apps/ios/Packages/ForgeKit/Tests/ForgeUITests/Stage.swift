@@ -277,6 +277,8 @@ final class Stage {
         var label: String
         /// What's written, where something can be.
         var value: String?
+        /// A heading's, from 1. None where the app says none.
+        var level: Int?
         var isSelected: Bool
         /// Whether it takes a tap; VoiceOver says "dimmed" of one that doesn't.
         var isOn: Bool
@@ -288,6 +290,11 @@ final class Stage {
 
     /// What's on the screen, from the top down.
     func heard() async throws -> [Heard] {
+        try await heardInTurn().sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// What's on the screen, in the order of the tree VoiceOver is given.
+    func heardInTurn() async throws -> [Heard] {
         // SwiftUI says nothing until something listens, as VoiceOver does.
         NSApplication.shared.perform(
             NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true,
@@ -298,7 +305,7 @@ final class Stage {
             if heard.isEmpty { heard = self.heard(in: host) }
             return !heard.isEmpty
         }
-        return heard.sorted { $0.frame.minY < $1.frame.minY }
+        return heard
     }
 
     private func heard(in any: Any) -> [Heard] {
@@ -321,9 +328,13 @@ final class Stage {
             height: frame.height)
         let isSelected = element.isAccessibilitySelected()
         let value = element.accessibilityValue() as? String
+        // The protocol has no name for a heading's level.
+        let ask = NSSelectorFromString("accessibilityAttributeValue:")
+        let level = object.responds(to: ask)
+            ? object.perform(ask, with: "AXHeadingLevel")?.takeUnretainedValue() as? Int : nil
         return [
             Heard(
-                role: role, label: label, value: value, isSelected: isSelected,
+                role: role, label: label, value: value, level: level, isSelected: isSelected,
                 isOn: element.isAccessibilityEnabled(), frame: turned
             ) { _ = element.accessibilityPerformPress() }
         ] + below

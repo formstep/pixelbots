@@ -6,7 +6,7 @@ use super::sidebar::acme::{acme, board};
 use super::states::{day_of_runs, logged};
 use super::*;
 use crate::tui::board::tests::arrives;
-use crate::tui::keys::mode::tests::FIXTURES;
+use crate::tui::keys::mode::fixtures::FIXTURES;
 use crate::tui::knowledge::tests::knowledge;
 use crate::tui::places::View;
 use crate::tui::settings::lines::tests::on_factory;

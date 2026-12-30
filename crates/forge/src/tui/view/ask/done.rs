@@ -1,71 +1,144 @@
-//! `#80 is finished: done?` (spec §8.4, §10.1): the files the card's work
-//! changed, in the box, what's to know before its work comes in, then what
-//! each answer does, by the branch and by every bot and card. It never holds
-//! what the bot said: that stands once, as a message, on the card's page and
-//! in Waiting above the ask.
+//! `Is it done?` (spec §8.4, §10.1): the question, what's to know before you
+//! say yes, then what each answer does, by the branch and by every bot and
+//! card. What helps you decide stands under that. On the card's page it's the
+//! files the work changed, in the box: what its bot said stands above the
+//! ask. In Waiting it's [`report`]'s.
+
+mod report;
 
 use super::Card;
-use super::fit::Part;
 use crate::tui::details::Level;
 use crate::tui::view::chat::aside;
-use forge::arrivals::{COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
+use forge::arrivals::{Beside, COMMIT_OR_STASH, beside, in_the_way, missed_at, no_place, reason};
 use forge::asks::{
-    Act, ahead_words, both_words, changed_words, edited_words, finished, lines_words, since_words,
-    stays_words,
+    Act, ahead_words, both_words, changed_words, edited_words, lines_words, question, since_words,
+    stays_words, untested_words,
 };
-use forge::text::clean;
 use forge::when::clock;
-use forge_proto::{
-    ApprovalInfo, DidntComeIn, DoneAsk, DoneBranch, EditedFile, GrantScope, NotInWhy,
-};
+use forge_proto::{ApprovalInfo, DoneAsk, EditedFile, GrantScope, NotInWhy};
+pub(in crate::tui::view) use report::InWaiting;
 
 /// The most files it names; a line says how many more there are.
 const FILES: usize = 5;
 
-/// `level` and `rest` are how much shows of what a program printed, and what
-/// shows the rest.
-pub(super) fn done(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, printed: (Level, &str)) {
-    let t = card.t;
-    let missed = d.missed.as_ref();
-    // The row over it says of which card.
-    if card.whose.is_some() && missed.is_none() {
-        card.title("finished. Is it done?");
-    } else {
-        card.title(&finished(d));
-    }
-    let missed_at = missed.and_then(|missed| missed_at(missed, &clock(missed.at_ms)));
-    let from_outside = d.tainted.then(|| {
-        let bot = clean(&a.requested_by);
-        format!("{bot} had read content from outside")
-    });
-    let warns = missed_at.into_iter().chain(changed_words(d));
-    for warn in warns.chain(from_outside) {
-        card.warning(&format!("! {warn}"));
-    }
-    card.giving(Part::Files, |card| {
-        if let Some(since) = since_words(d, clock) {
-            card.text(&[(&since, t.muted)]);
-        }
-        card.gap();
-        files(card, a.id, d);
-    });
-    // What to know before you say yes stays: files are cut first.
-    card.stay();
-    if let Some(branch) = &d.branch {
-        before(card, branch, missed, printed);
-    }
+/// The ask in Waiting, up to its answers: what helps to give one comes with
+/// [`InWaiting`]. It's the only one that's open, so its question needs no
+/// sign of its own, and what a program printed is for its card to show.
+pub(super) fn in_waiting(card: &mut Card<'_>, d: &DoneAsk) {
+    card.text(&[(question(d), card.t.strong)]);
+    warn(card, warnings(d), None);
+    answers(card, d);
+}
+
+/// The whole ask on the card's page, where `level` is how much shows of what
+/// a program printed.
+pub(super) fn on_its_card(card: &mut Card<'_>, a: &ApprovalInfo, d: &DoneAsk, level: Level) {
+    card.title(question(d));
+    warn(card, warnings(d), Some(level));
+    answers(card, d);
     card.gap();
-    card.answers = Some(card.rows.len());
-    for answer in &std::mem::take(&mut card.takes) {
-        card.answer(answer, t.muted, &[(&answer.label, t.text)]);
-        if answer.act == Act::Answer(GrantScope::Once) {
-            card.giving(Part::Stays, |card| {
+    files(card, a.id, d);
+    card.stay();
+    let branch = d.branch.as_ref();
+    let tested = branch.and_then(|branch| ahead_words(branch).or_else(|| untested_words(branch)));
+    if let Some(tested) = tested {
+        card.gap();
+        card.text(&[(&tested, card.t.muted)]);
+    }
+}
+
+/// Puts `warnings` on the card. `level` is how much shows of what a program
+/// printed, if any of it does.
+fn warn(card: &mut Card<'_>, warnings: Vec<Warning>, level: Option<Level>) {
+    let t = card.t;
+    for Warning {
+        says,
+        printed,
+        to_do,
+    } in warnings
+    {
+        card.warning(&format!("! {says}"));
+        if let (Some(printed), Some(level)) = (printed, level) {
+            for row in aside(&printed, t, card.inner(), (level, " · v")) {
+                card.push(row);
+            }
+        }
+        if let Some(to_do) = to_do {
+            card.warned(|card| card.text(&[(&to_do, t.muted)]));
+        }
+    }
+}
+
+/// The answers with all they do.
+fn answers(card: &mut Card<'_>, d: &DoneAsk) {
+    let t = card.t;
+    card.gap();
+    card.answering(|card| {
+        for answer in &std::mem::take(&mut card.takes) {
+            card.answer(answer, t.accent, &[(&answer.label, t.text)]);
+            if answer.act == Act::Answer(GrantScope::Once) {
                 for stays in &d.stays {
                     card.beside(&[(&stays_words(stays), t.muted)]);
                 }
-            });
+            }
+        }
+    });
+}
+
+/// What to know before you say yes.
+struct Warning {
+    says: String,
+    /// What a program said of it, if nothing else on the card's page does.
+    printed: Option<Beside>,
+    /// What helps.
+    to_do: Option<String>,
+}
+
+impl From<String> for Warning {
+    fn from(says: String) -> Self {
+        Self {
+            says,
+            printed: None,
+            to_do: None,
         }
     }
+}
+
+/// That its work didn't come in, what's in its way now, what has changed
+/// since you were asked or said yes, and that a bot that worked on it had
+/// read content from outside.
+fn warnings(d: &DoneAsk) -> Vec<Warning> {
+    let missed = d.missed.as_ref();
+    let at = missed.map(|missed| missed_at(missed, &clock(missed.at_ms)));
+    let mut warns: Vec<Warning> = at.into_iter().map(Warning::from).collect();
+    let branch = d.branch.as_ref();
+    let way = branch.and_then(|branch| Some((branch.comes_in.as_ref()?, &branch.onto)));
+    if let Some(nowhere) = way.and_then(|(way, onto)| no_place(way, onto)) {
+        warns.push(nowhere.into());
+    } else {
+        let yours = way.and_then(|(way, _)| in_the_way(&way.in_the_way));
+        warns.extend(yours.map(|says| Warning {
+            to_do: Some(COMMIT_OR_STASH.into()),
+            ..says.into()
+        }));
+        let why = missed.and_then(|missed| Some((missed, reason(missed)?)));
+        warns.extend(why.map(|(missed, (says, to_do))| Warning {
+            says,
+            // Files in conflict and what a check printed stand on the card
+            // already.
+            printed: beside(missed).filter(|_| matches!(missed.why, NotInWhy::Other(_))),
+            to_do,
+        }));
+    }
+    let changed = since_words(d, clock).into_iter().chain(changed_words(d));
+    warns.extend(changed.map(Warning::from));
+    if d.tainted {
+        // Any bot that worked on it since you last answered, not only the
+        // one whose ask it is.
+        let says = "a bot on this card had read content from outside";
+        warns.push(says.to_string().into());
+    }
+    warns
 }
 
 /// The files its work changed: as Git has them if it's on a branch, those
@@ -131,41 +204,5 @@ fn named(
         let (left, of_more) = (more.len(), of_more(more));
         let rest = format!("⋯ {left} more file{s}{of_more}: `forge approval show {id}` shows them");
         card.text(&[(&rest, card.t.accent)]);
-    }
-}
-
-/// What's to know before its work comes in: that the branch moved on, what's
-/// in the way of it, or why it didn't come in the last time.
-fn before(
-    card: &mut Card<'_>,
-    branch: &DoneBranch,
-    missed: Option<&DidntComeIn>,
-    printed: (Level, &str),
-) {
-    let t = card.t;
-    if let Some(ahead) = ahead_words(branch) {
-        card.text(&[(&ahead, t.muted)]);
-    }
-    let way = branch.comes_in.as_ref();
-    if let Some(nowhere) = way.and_then(|way| no_place(way, &branch.onto)) {
-        return card.warning(&format!("! {nowhere}"));
-    }
-    if let Some(yours) = way.and_then(|way| in_the_way(&way.in_the_way)) {
-        card.warning(&format!("! {yours}"));
-        card.text(&[(COMMIT_OR_STASH, t.muted)]);
-    }
-    let Some((missed, (why, to_do))) = missed.and_then(|m| Some((m, reason(m)?))) else {
-        return;
-    };
-    card.warning(&format!("! {why}"));
-    // Files in conflict and what a check printed stand on the card already.
-    let unsaid = matches!(missed.why, NotInWhy::Other(_));
-    if let Some(said) = beside(missed).filter(|_| unsaid) {
-        for row in aside(&said, t, card.inner(), printed) {
-            card.push(row);
-        }
-    }
-    if let Some(to_do) = to_do {
-        card.text(&[(&to_do, t.muted)]);
     }
 }

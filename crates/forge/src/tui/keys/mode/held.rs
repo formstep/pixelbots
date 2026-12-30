@@ -1,7 +1,8 @@
 //! A key held with ctrl or alt is another key than the plain one: in a
 //! list, none acts as the letter, the space or the `⏎` it's held with.
 
-use super::tests::{FIXTURES, acts};
+use super::fixtures::FIXTURES;
+use super::tests::acts;
 use crate::tui::app::App;
 use crate::tui::keys::KeyMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

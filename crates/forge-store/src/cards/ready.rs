@@ -190,6 +190,9 @@ pub fn started(tx: &mut Tx<'_>, card: &Card, columns: &Columns, what: Started<'_
 pub struct Authors {
     pub title: Who,
     pub description: Who,
+    /// A run that had read untrusted content by then wrote either of them
+    /// ([`Card::tainted`]).
+    pub tainted: bool,
 }
 
 /// Who wrote a card's title and description: the trust of what a card asks
@@ -203,6 +206,7 @@ pub fn authors(conn: &Connection, number: i64) -> Result<Authors> {
     let mut authors = Authors {
         title: card.created_by.clone(),
         description: card.created_by,
+        tainted: card.tainted,
     };
     let mut stmt = conn.prepare(CHANGES)?;
     let rows = stmt.query_map([subject(number)], |r| r.get::<_, String>(0))?;
