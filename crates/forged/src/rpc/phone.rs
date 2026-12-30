@@ -31,7 +31,7 @@ pub async fn cancel(daemon: &Daemon, p: PhonePairParams) -> Result<(), Failure> 
 }
 
 pub async fn status(daemon: &Daemon) -> Result<PhoneStatus, Failure> {
-    Ok(daemon.phones.status().await?)
+    Ok(daemon.phones.listed().await?)
 }
 
 /// Also while forged drains: who's to be shut out doesn't wait for that.

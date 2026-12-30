@@ -8,13 +8,13 @@ use forge_proto::{PhoneConnection, PhoneStatus, PhoneUnfinished};
 use tokio::time::pause;
 
 impl Mac {
-    async fn status(&self) -> PhoneStatus {
-        self.daemon.phones.status().await.unwrap()
+    async fn listed(&self) -> PhoneStatus {
+        self.daemon.phones.listed().await.unwrap()
     }
 
     /// The status, once it's as `is_so` says.
     async fn stands(&self, is_so: impl Fn(&PhoneStatus) -> bool) -> PhoneStatus {
-        soon(async || Some(self.status().await).filter(|status| is_so(status))).await
+        soon(async || Some(self.listed().await).filter(|status| is_so(status))).await
     }
 
     fn file_of(&self, account: &str) -> std::path::PathBuf {
@@ -59,7 +59,7 @@ async fn a_removed_phone_is_cut_off_and_the_other_stays() {
     other.call(method::PING, json!({})).await.unwrap();
     assert_eq!(mac.numbers(), [(2, true)]);
     assert!(mac.has_keys(), "phone 2 knows them");
-    let left: Vec<u32> = mac.status().await.phones.iter().map(|p| p.number).collect();
+    let left: Vec<u32> = mac.listed().await.phones.iter().map(|p| p.number).collect();
     assert_eq!(left, [2]);
 }
 
@@ -75,7 +75,7 @@ async fn with_the_last_phone_go_the_keys_and_the_connection() {
     let removed = mac.daemon.phones.remove(1).await.unwrap();
     assert_eq!(removed.unfinished, []);
     assert!(!mac.has_keys(), "it's said once they're gone");
-    let status = mac.status().await;
+    let status = mac.listed().await;
     assert_eq!(status.connection, PhoneConnection::Off);
     assert_eq!(status.phones, []);
     // Its place isn't there any more, or has no Mac.
@@ -95,7 +95,7 @@ async fn a_phone_is_removed_while_the_relay_is_away() {
     let removed = mac.daemon.phones.remove(1).await.unwrap();
     let untold = [PhoneUnfinished::Relay { number: 1 }];
     assert_eq!(removed.unfinished, untold);
-    assert_eq!(mac.status().await.unfinished, untold);
+    assert_eq!(mac.listed().await.unfinished, untold);
     assert_eq!(mac.numbers(), [(2, true)]);
 }
 
@@ -127,7 +127,7 @@ async fn keys_that_cant_be_deleted_are_said_until_they_are() {
     std::fs::create_dir(&key).unwrap();
     let removed = mac.daemon.phones.remove(1).await.unwrap();
     assert_eq!(removed.unfinished, [PhoneUnfinished::Keys]);
-    assert_eq!(mac.status().await.unfinished, [PhoneUnfinished::Keys]);
+    assert_eq!(mac.listed().await.unfinished, [PhoneUnfinished::Keys]);
     assert_eq!(mac.numbers(), [], "the phone is out all the same");
     phone.connect().await.unwrap_err();
 
@@ -175,6 +175,6 @@ async fn a_phone_toml_that_doesnt_read_is_said() {
     };
     let mac = Mac::with(broken).await;
     let said = "phone.toml doesn't read at line 1";
-    assert_eq!(why(mac.daemon.phones.status().await), said);
+    assert_eq!(why(mac.daemon.phones.listed().await), said);
     assert_eq!(why(mac.daemon.phones.remove(1).await), said);
 }

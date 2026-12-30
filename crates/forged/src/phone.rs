@@ -145,7 +145,7 @@ impl Phones {
     }
 
     /// The paired phones, and how it stands with their relay.
-    pub async fn status(&self) -> Result<PhoneStatus, RpcError> {
+    pub async fn listed(&self) -> Result<PhoneStatus, RpcError> {
         let shared = self.shared()?;
         let here = shared.here.clone();
         let status = shared.with(move |state, now| state.status(&here, now));
