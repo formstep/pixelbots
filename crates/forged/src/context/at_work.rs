@@ -12,7 +12,7 @@ use super::telling::{Outside, Telling, ended, on, stands, waits_to_be_resumed};
 use crate::host::FactoryHost;
 use forge_core::Slug;
 use forge_core::approval::{Ask, MentionAsk, RunStartAsk};
-use forge_core::chat::LEAD_CHAT;
+use forge_core::chat::Place;
 use forge_core::config::Factory;
 use forge_core::redact::Redactor;
 use forge_store::approvals::{self, Approval};
@@ -28,9 +28,10 @@ const MAX_GOING: usize = 5;
 const LAST_ENDED: u32 = 3;
 
 /// What's told of a bot with nothing in the project it's asked in. It may
-/// have work elsewhere, which isn't said either way.
+/// have work elsewhere: that this isn't told is said above it, as above any
+/// project's list ([`super::roll_call`]).
 const NOTHING_HERE: &str = "Nothing in this project: no card that isn't done, no run, and nothing \
-    that waits for the person. Whether there's work in other projects isn't told here.";
+    that waits for the person.";
 
 /// What Forge knows of a bot's work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,10 +77,12 @@ pub async fn at_work(
 /// The projects a bot's work is told of in the chat `place`: every one in the
 /// factory's, and else the chat's own.
 fn told_in(place: &str) -> Scope<'_> {
-    if place == LEAD_CHAT {
-        Scope::Every
-    } else {
-        Scope::Project(place)
+    match Place::read(place) {
+        Some(Place::Lead) => Scope::Every,
+        Some(Place::Project(name)) => Scope::Project(name),
+        // No roll call is held there, and no project has such a name: it
+        // would be told of nothing.
+        Some(Place::Card(_) | Place::Bot(_)) | None => Scope::Project(place),
     }
 }
 

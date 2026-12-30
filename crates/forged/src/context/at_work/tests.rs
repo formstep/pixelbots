@@ -2,6 +2,7 @@ use super::*;
 use crate::testing::{FACTORY, forged_with_factory, new_run};
 use forge_core::approval::QuestionAsk;
 use forge_core::board::{Column, Priority, Who};
+use forge_core::chat::LEAD_CHAT;
 use forge_core::run::RunStatus;
 use forge_store::approvals::NewApproval;
 use forge_store::cards::NewCard;
@@ -37,11 +38,15 @@ async fn after(happened: impl FnOnce(&mut Tx<'_>) -> Stored<()> + Send + 'static
 impl Scene {
     /// What `bot` is told in a roll call in `place`.
     async fn told(&self, bot: &str, place: &str) -> String {
+        self.at_work(bot, place).await.text
+    }
+
+    async fn at_work(&self, bot: &str, place: &str) -> AtWork {
         let loaded = self.host.loaded().expect("it loads");
         let bot = Slug::new(bot).expect("an id");
         let secrets = Redactor::new([]);
         let known = at_work(&self.host, &loaded.factory, &bot, place, NOW, &secrets);
-        known.await.expect("told").text
+        known.await.expect("told")
     }
 }
 
@@ -212,6 +217,30 @@ async fn a_bot_with_anything_here_isnt_told_there_is_nothing() {
             told.contains("\n- ") && !told.contains(NOTHING_HERE),
             "{n}: {told}"
         );
+    }
+}
+
+/// What isn't told of taints nobody: a card from outside content taints the
+/// roll calls that name it, and not that of a project it isn't in.
+#[tokio::test]
+async fn a_tainted_card_elsewhere_taints_the_factorys_roll_call_and_not_this_projects() {
+    let scene = after(|tx| {
+        card(tx, "developer", FACTORY, "From outside")?;
+        card(tx, "developer", SHOP, "Export orders")?;
+        tx.conn()
+            .execute("UPDATE cards SET tainted = 1 WHERE number = 1", [])?;
+        Ok(())
+    })
+    .await;
+    let tainted = "card #1, written after reading untrusted content";
+    for (place, cards, sources) in [
+        (SHOP, &[2][..], &[][..]),
+        (FACTORY, &[1], &[tainted]),
+        (LEAD_CHAT, &[2, 1], &[tainted]),
+    ] {
+        let known = scene.at_work("developer", place).await;
+        assert_eq!(listed(&known.text, "card"), cards, "{place}: {known:?}");
+        assert_eq!(known.sources, sources, "{place}: {known:?}");
     }
 }
 

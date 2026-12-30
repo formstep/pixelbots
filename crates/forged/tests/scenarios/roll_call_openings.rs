@@ -287,8 +287,8 @@ async fn a_projects_roll_call_is_told_of_that_project_alone() {
         assert_eq!(posted.runs.len(), 2);
         all_end(&mut notes, &posted).await;
         let of = format!(
-            "What Forge knows of your work in the project `{project}`, and in no other project, \
-             now:\n"
+            "What Forge knows of your work in the project `{project}` now. Whether there's work \
+             in other projects isn't told here:\n"
         );
         let told = asked_with(&d, &of);
         assert_eq!(told.len(), 2, "{told:?}");
