@@ -42,15 +42,22 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until, timeout};
+use tokio_util::task::TaskTracker;
 
 /// How long a removal's answer waits for the keys to go with the last phone:
 /// a Keychain may ask you something first.
 const KEYS_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long forged waits for the relay to be left as it stops: 2 seconds for
+/// the phones, 2 for the socket, and a little.
+const LEFT_WITHIN: Duration = Duration::from_secs(5);
+
 /// The Mac's phones.
 pub struct Phones {
     /// Or why `phone.toml` can't be used: then no phone is served.
     shared: Result<Arc<Shared>, String>,
+    /// What serves them, for whoever waits until it has ended.
+    serving: TaskTracker,
 }
 
 impl std::fmt::Debug for Phones {
@@ -73,6 +80,20 @@ impl Phones {
                 tracing::error!("no phone is served: {why}");
                 why.to_string()
             }),
+            serving: TaskTracker::new(),
+        }
+    }
+
+    /// forged stops: end each phone's connection as TLS does, so that the
+    /// phone knows it wasn't cut, and leave the relay before the next forged
+    /// comes. A relay that takes too long is left as it is.
+    pub async fn leave(&self) {
+        if let Ok(shared) = &self.shared {
+            shared.leaving.cancel();
+            self.serving.close();
+            if timeout(LEFT_WITHIN, self.serving.wait()).await.is_err() {
+                tracing::warn!("the relay wasn't left in time");
+            }
         }
     }
 
@@ -207,10 +228,17 @@ pub async fn keep_connected(daemon: Arc<Daemon>) {
 }
 
 /// Neither waits for the other: a secret store that hangs doesn't hold up
-/// the connection.
+/// the connection, nor forged as it stops.
 async fn serve(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let errands = errands::run(Arc::clone(&shared));
-    tokio::join!(errands, link::keep(daemon, shared, service));
+    let keeps = link::keep(Arc::clone(&daemon), shared, service);
+    let serves = async {
+        tokio::select! {
+            () = errands => {}
+            () = keeps => {}
+        }
+    };
+    daemon.phones.serving.track_future(serves).await;
 }
 
 /// Wait until then; without a time, for ever.

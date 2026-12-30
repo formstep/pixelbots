@@ -407,6 +407,8 @@ impl Daemon {
         while !checked() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // They could read until now, as your clients on the Mac.
+        self.phones.leave().await;
         // What forged was doing on its own may start a server: it's given
         // up first.
         let mut background = std::mem::take(

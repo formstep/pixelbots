@@ -31,13 +31,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 mod away;
+mod leaving;
 mod removed;
 mod side_by_side;
 mod slept;
@@ -546,6 +547,16 @@ async fn a_pass_the_relay_refuses_is_said_and_not_kept() {
         Some(json!({ "needs_pass_for": named }))
     );
     mac.start().await.unwrap();
+}
+
+/// A Mac with a phone, while it connects to a relay that says nothing as long
+/// as the socket is kept.
+async fn by_a_silent_relay() -> (Mac, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap().to_string();
+    let mac = Mac::with(|home| with_phones(home, &at, 1)).await;
+    let (silent, _) = timeout(SOON, listener.accept()).await.unwrap().unwrap();
+    (mac, silent)
 }
 
 /// Whoever listens at a mistyped address isn't told the pass.

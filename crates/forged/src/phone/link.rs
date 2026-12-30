@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout};
 
 /// What forged calls itself to a relay.
 const END: &str = concat!("forged/", env!("CARGO_PKG_VERSION"));
@@ -31,6 +31,9 @@ const HEALTH_MOST: usize = 1024;
 /// While something is waited for by the wall clock, it's looked at this
 /// often: a timer stands still while the Mac sleeps.
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
+/// How long the phones' channels may take to end once forged stops. What
+/// isn't sent by then is cut off.
+const GOODBYE_WITHIN: Duration = Duration::from_secs(2);
 /// With nothing to wait for. Something else rings first.
 const NEVER: Duration = Duration::from_secs(3600);
 
@@ -64,7 +67,7 @@ pub(super) async fn is_a_relay(relay: &RelayAddress) -> Result<(), WontStart> {
 }
 
 /// Keep the connection as long as it's needed, and start the pairings that
-/// are asked for. It never ends by itself.
+/// are asked for, until forged stops: then it leaves the relay properly.
 pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Service) {
     let mut again = Again::default();
     let mut starting: Option<(Start, Way)> = None;
@@ -85,6 +88,7 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
             }
             let may_connect = !look.doors.is_empty() && !look.is_looked_up;
             tokio::select! {
+                () = shared.leaving.cancelled() => return,
                 () = shared.changed.notified() => None,
                 () = sleep_until(look_again(&shared, look.until)) => None,
                 () = sleep_until(awake.next()), if may_connect => None,
@@ -103,7 +107,10 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
             }
         };
         let Some((start, way)) = way else { continue };
-        let connected = MacLink::connect(&way.relay, END, &way.pass, &way.keys.place).await;
+        let connected = tokio::select! {
+            () = shared.leaving.cancelled() => return,
+            connected = MacLink::connect(&way.relay, END, &way.pass, &way.keys.place) => connected,
+        };
         let (link, outbox) = match connected {
             Ok(connected) => connected,
             Err(why) => {
@@ -149,6 +156,10 @@ pub(super) async fn keep(daemon: Arc<Daemon>, shared: Arc<Shared>, service: Serv
                 again.woke(slept);
             }
             Ended::Starts(start, way) => starting = Some((start, *way)),
+            Ended::Leaving => {
+                tracing::info!(%relay, "left the relay: forged is stopping");
+                return;
+            }
         }
     }
 }
@@ -266,6 +277,8 @@ enum Ended {
     Slept(Duration),
     /// A pairing is to start by another way. Boxed, as it's much the largest.
     Starts(Start, Box<Way>),
+    /// forged stops.
+    Leaving,
 }
 
 /// A connection to the relay, with the phones that came in by it.
@@ -325,11 +338,16 @@ impl Connection {
     /// Serve the phones until it's over. No channel's task goes on then.
     async fn run(mut self) -> Ended {
         let ended = self.go_on().await;
+        if matches!(ended, Ended::Leaving) {
+            // Whoever isn't done by then is cut off below, as is everybody
+            // if the relay goes meanwhile.
+            let _ = timeout(GOODBYE_WITHIN, self.goodbye()).await;
+        }
         self.channels.end_all().await;
         match ended {
             // Nobody may be there to say goodbye to.
             Ended::Lost(_) | Ended::Slept(_) => {}
-            Ended::Unwanted | Ended::Starts(..) => self.link.close().await,
+            Ended::Unwanted | Ended::Starts(..) | Ended::Leaving => self.link.close().await,
         }
         ended
     }
@@ -364,6 +382,7 @@ impl Connection {
                 return Ended::Unwanted;
             }
             let heard = tokio::select! {
+                () = self.shared.leaving.cancelled() => return Ended::Leaving,
                 Some(out) = self.queue.recv(), if self.sending.is_none() => {
                     self.sending = Some(out);
                     continue;
@@ -394,6 +413,34 @@ impl Connection {
                 Ok(FromRelay::Piece(ch, bytes)) => self.piece(ch, bytes).await,
                 Ok(FromRelay::Heard(said)) => self.heard(said).await,
                 Err(why) => return Ended::Lost(why),
+            }
+        }
+    }
+
+    /// Send what the channels' tasks still have, until each has ended. They
+    /// know that forged stops. Nobody new is let in, and nothing that comes
+    /// is read.
+    async fn goodbye(&mut self) -> Result<(), LinkError> {
+        loop {
+            if self.sending.is_none() {
+                self.sending = self.out.pop_front().map(Out::Say);
+            }
+            if self.sending.is_none() && self.channels.is_empty() {
+                match self.queue.try_recv() {
+                    Ok(last) => self.sending = Some(last),
+                    Err(_) => return Ok(()),
+                }
+            }
+            tokio::select! {
+                Some(out) = self.queue.recv(), if self.sending.is_none() => {
+                    self.sending = Some(out);
+                }
+                sent = send(&self.outbox, self.sending.as_ref()) => {
+                    sent?;
+                    self.sending = None;
+                }
+                over = self.channels.ended() => self.over(&over).await,
+                heard = self.link.next() => drop(heard?),
             }
         }
     }

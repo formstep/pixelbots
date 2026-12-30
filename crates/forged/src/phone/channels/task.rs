@@ -33,6 +33,8 @@ enum Ended {
     NotLetIn,
     #[error("the connection to the relay is gone")]
     NoRelay,
+    #[error("forged is stopping")]
+    Leaving,
     #[error("its events can't be read: {0}")]
     NoEvents(#[from] StoreError),
     #[error(transparent)]
@@ -78,6 +80,10 @@ impl Task {
         // Nothing more is made for it, and what waits isn't said.
         self.owed = Owed::default();
         self.follows = Follows::none();
+        if matches!(why, Ended::Leaving) {
+            // The phone can tell it from a connection that was cut.
+            self.served.close();
+        }
         if matches!(why, Ended::NotLetIn) {
             // Not even the rest of what was going out. Its place in the
             // queue goes too, or it would be kept before the end's.
@@ -101,6 +107,11 @@ impl Task {
                 biased;
                 () = until(self.served.until()) => self.time_is_up()?,
                 answer = last(&mut self.answer) => self.served.last_answer(&answer)?,
+                () = self.shared.leaving.cancelled() => {
+                    // Nobody else ends a removed phone's channel now.
+                    may_go_on(&self.shared, self.served.number()).await?;
+                    return Err(Ended::Leaving);
+                }
                 sent = sent(&mut self.sending) => sent?,
                 (id, answer) = self.owed.done() => self.answered(id, answer)?,
                 piece = self.pieces.recv(), if self.has_room() => {

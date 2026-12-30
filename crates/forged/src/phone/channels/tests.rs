@@ -13,9 +13,9 @@ use crate::phone::state::State;
 use crate::platform::secrets::Store;
 use crate::testing::forged_with_factory;
 use forge_core::Clock;
-use forge_phone::Channel;
 use forge_phone::keys::{MacKey, Signs as _};
 use forge_phone::relay::Hex;
+use forge_phone::{Channel, Error};
 use forge_proto::Request;
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -352,6 +352,39 @@ async fn a_removed_phone_gets_no_more_of_a_long_answer() {
     // The one in the queue. The answer has more than 60.
     assert_eq!(pieces, 1);
     assert_eq!(mac.phone(1).next_line().unwrap(), None);
+}
+
+/// What's in its channel already comes whole, then TLS's end, then the
+/// socket's. What waits behind it doesn't.
+#[tokio::test(start_paused = true)]
+async fn once_forged_stops_a_phone_gets_the_rest_and_a_clean_end() {
+    let mut mac = Mac::new().await;
+    mac.channels.end(2).await;
+    mac.asks(1, 2, "card.show", &json!({}));
+    assert_eq!(mac.takes().await, 1, "it's on its way");
+    mac.asks(1, 3, "bot.list", &json!({}));
+    mac.settled().await;
+    mac.shared.leaving.cancel();
+    assert_eq!(mac.hears(1).await["id"], 2);
+    while mac.phone(1).next_line() == Ok(None) {
+        assert_eq!(mac.takes().await, 1);
+    }
+    assert_eq!(mac.phone(1).next_line(), Err(Error::Closed));
+    assert_eq!(mac.queue.recv().await, Some(CLOSE));
+}
+
+#[tokio::test(start_paused = true)]
+async fn once_forged_stops_a_removed_phone_still_gets_nothing_more() {
+    let mut mac = Mac::new().await;
+    mac.channels.end(2).await;
+    mac.asks(1, 2, "card.show", &json!({}));
+    assert_eq!(mac.takes().await, 1, "it's on its way");
+    mac.removed(1).await;
+    mac.shared.leaving.cancel();
+    // The one in the queue.
+    assert_eq!(mac.takes().await, 1);
+    assert_eq!(mac.queue.recv().await, Some(CLOSE));
+    assert_eq!(mac.phone(1).next_line(), Ok(None));
 }
 
 /// A factory whose events phones may follow, as long as this is held.

@@ -32,6 +32,7 @@ pub(super) use removal::NotRemoved;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, watch};
+use tokio_util::sync::CancellationToken;
 
 /// How soon removing a phone that didn't come back is tried again.
 const TRIED_AGAIN: SignedDuration = SignedDuration::from_secs(1);
@@ -48,6 +49,8 @@ pub(super) struct Shared {
     errands: Notify,
     channels: AtomicU32,
     pub(super) here: Here,
+    /// forged stops: each channel is ended as TLS does, and then the link.
+    pub(super) leaving: CancellationToken,
 }
 
 impl Shared {
@@ -60,6 +63,7 @@ impl Shared {
             errands: Notify::new(),
             channels: AtomicU32::new(0),
             here: Here::default(),
+            leaving: CancellationToken::new(),
         }
     }
 

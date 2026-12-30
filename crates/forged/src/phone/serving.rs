@@ -140,8 +140,13 @@ impl Served {
     /// Answer a pairing's channel, and end it.
     pub(super) fn last_answer(&mut self, answer: &Response) -> Result<(), Error> {
         self.say(&encode(answer))?;
-        self.channel.close();
+        self.close();
         Ok(())
+    }
+
+    /// End it as TLS does, behind what's in it.
+    pub(super) fn close(&mut self) {
+        self.channel.close();
     }
 
     /// `line` came on a paired phone's channel.

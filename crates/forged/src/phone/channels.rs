@@ -156,6 +156,10 @@ impl Channels {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+
     /// End them all.
     pub(super) async fn end_all(&mut self) {
         let open = std::mem::take(&mut self.open);
