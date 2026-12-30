@@ -197,6 +197,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
     use crate::tui::keys::tests::hint_line;
     let read_past = || {
         let mut app = fresh();
+        app.update(Msg::MacSettings(Err(long(60))));
         app.update(Msg::Resized {
             width: 80,
             height: 24,
@@ -206,7 +207,7 @@ fn nothing_acts_on_a_line_read_past_and_the_footer_says_only_how_to_move() {
         app
     };
     let mut app = read_past();
-    assert!(app.settings.read.is_some(), "read on past the last line");
+    assert!(app.settings.read.is_some(), "read on past its first row");
     assert!(!crate::tui::view::settings_picked_shown(&app));
     assert_eq!(hint_line(&app), "↑/↓ setting · tab ask · esc back");
     for key in [
@@ -386,23 +387,19 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
         "the factory page says it: {text}"
     );
     let text = drawn_on(&mut app, &Line::Models);
-    let words = flat(&text);
-    assert!(has_row(&text, "  In the factory's files"), "{text}");
-    assert!(
-        words.contains(
-            "The rest of the factory's settings, and the file that holds each. Edit them in \
-             the factory's folder; a change to permissions waits for your yes."
-        ),
-        "where they're changed: {text}"
-    );
-    for (name, file) in [
-        ("the factory", "forge.toml · default model, budgets"),
-        ("lead", "bots/lead/bot.toml · model, permissions"),
-        ("developer", "bots/developer/bot.toml · model, permissions"),
-    ] {
-        assert!(has_row(&text, &row(" ", name, file)), "{name}: {text}");
-    }
-    assert!(!text.contains("[permissions]"), "{text}");
+    assert!(has_row(&text, FILES), "where the rest is: {text}");
+}
+
+/// The page's last row.
+const FILES: &str = "  Everything else is in the factory's files. Ask a bot to change it.";
+
+#[test]
+fn without_a_factory_no_file_of_one_is_named() {
+    let mut app = on_settings();
+    app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+    app.show(Screen::Settings, Focus::Within);
+    let (page, _) = page_text(&app);
+    assert!(!page.join("\n").contains("factory's files"), "{page:?}");
 }
 
 #[test]

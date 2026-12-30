@@ -330,16 +330,6 @@ const WALKED: &[Fixture] = &[
     ("settings, nothing listed yet", on_settings),
     ("settings, a few of each part", on_factory),
     ("settings with 12 of each part", full_settings),
-    ("settings, 12 bots", || {
-        let mut app = on_settings();
-        let first = app.bots[0].clone();
-        let named = |n| forge_proto::BotInfo {
-            id: format!("bot-{n}"),
-            ..first.clone()
-        };
-        app.bots = (1..=12).map(named).collect();
-        app
-    }),
     ("40 documents", many_documents),
     ("40 files of a project", many_project_files),
     ("40 documents, every one pinned", || {

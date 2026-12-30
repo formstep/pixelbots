@@ -2,14 +2,13 @@
 //! a part's heading, a plain sentence saying what it is and, when it isn't
 //! changed here, where it is; then its rows, each a name at the text edge
 //! and a value in the one column the whole page shares; then what's said
-//! of the selected line. This Mac's display is drawn here; the factory's
-//! parts in `factory`, and the secrets and servers in `view::secrets`. A
+//! of the selected line. This Mac's display is drawn here, the models in
+//! `models`, and the secrets and servers in `view::secrets`. A
 //! row the keys can't stop on is drawn the same, without the mark. The
 //! screen scrolls to keep the selected line and what's said of it in view,
 //! so that moving through the lines shows the text between them too, and
 //! on the last line to the page's end.
 
-mod factory;
 pub(super) mod models;
 #[cfg(test)]
 pub(super) mod tests;
@@ -19,7 +18,7 @@ use super::rows::{Row, paint_targets};
 use super::text::wrap;
 use super::{Theme, over_page};
 use crate::tui::after_limit::Switch;
-use crate::tui::app::App;
+use crate::tui::app::{App, Connection};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::spots::Listed;
@@ -186,7 +185,14 @@ fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
     models::rows(&mut page, app, t, line);
-    factory::files(&mut page, app, t);
+    // Without a factory there are no files, and nobody to ask.
+    if app.connection != Connection::NoFactory {
+        page.rows.push(Row::blank());
+        page.say(
+            "Everything else is in the factory's files. Ask a bot to change it.",
+            t.muted,
+        );
+    }
     page
 }
 
