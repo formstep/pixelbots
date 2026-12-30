@@ -16,10 +16,11 @@ public struct HelloParams: Codable, Hashable, Sendable {
         public var secret: Secret
         /// What the Mac calls the phone.
         public var name: String
-        /// The public half of the key that signs its answers.
-        public var answerKey: String
+        /// The public half of the key that signs its answers. A phone without
+        /// Face ID or Touch ID has none.
+        public var answerKey: String?
 
-        public init(secret: Secret, name: String, answerKey: String) {
+        public init(secret: Secret, name: String, answerKey: String?) {
             (self.secret, self.name, self.answerKey) = (secret, name, answerKey)
         }
     }
