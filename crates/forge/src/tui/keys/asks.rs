@@ -88,6 +88,9 @@ impl App {
         }
         self.forget_mention();
         self.asks.answer(id);
+        if let Ask::Plan(plan) = ask {
+            self.asks.makes(id, plan.project.clone());
+        }
         vec![Effect::Request(Request::Resolve {
             id,
             answer: scope,

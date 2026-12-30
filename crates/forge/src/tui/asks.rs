@@ -48,6 +48,18 @@ pub struct Asks {
     /// The ask you said no to last, until your next key or click: refused
     /// before that, the no is yours to write on.
     said_last: Option<u64>,
+    /// The project you said yes to last, until your next key or click.
+    making: Option<Making>,
+}
+
+/// A project a yes of yours makes.
+#[derive(Debug)]
+struct Making {
+    /// The plan's ask.
+    ask: u64,
+    project: String,
+    /// Whether forged said it's made.
+    made: bool,
 }
 
 impl Asks {
@@ -126,6 +138,29 @@ impl Asks {
     /// You pressed a key or clicked.
     pub fn went_on(&mut self) {
         self.said_last = None;
+        self.making = None;
+    }
+
+    /// You said yes to the plan of ask `ask`, for `project`.
+    pub fn makes(&mut self, ask: u64, project: String) {
+        self.making = Some(Making {
+            ask,
+            project,
+            made: false,
+        });
+    }
+
+    /// forged took your answer to ask `id`.
+    pub fn taken(&mut self, id: u64) {
+        if let Some(making) = self.making.as_mut().filter(|making| making.ask == id) {
+            making.made = true;
+        }
+    }
+
+    /// The project you just had made, if nothing was pressed since.
+    pub fn just_made(&self) -> Option<&str> {
+        let made = self.making.as_ref().filter(|making| making.made);
+        made.map(|making| making.project.as_str())
     }
 
     /// Keep the words of a no that wasn't sent, under any that are there.

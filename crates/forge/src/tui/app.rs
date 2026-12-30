@@ -438,20 +438,23 @@ impl App {
     }
 
     /// forged's reply to your answer to ask `id`: taken (it posts what you
-    /// answered; nothing to add), or refused, and the ask is yours again.
+    /// answered; a project it made is gone to), or refused, and the ask is
+    /// yours again.
     fn answer_replied(&mut self, id: u64, reply: Result<(), String>) -> Vec<Effect> {
-        if let Err(why) = reply {
-            self.asks.refused(id);
-            // Whether a card is done is asked anew if something changed, and
-            // this ask is gone, also if forged hasn't said so yet.
-            let asked = self.asks.get(id);
-            let open = asked.is_some_and(|a| !matches!(a.ask, Ask::Done(_)));
-            self.note(&if open {
-                format!("ask {id} is still open: {why}")
-            } else {
-                why
-            });
-        }
+        let Err(why) = reply else {
+            self.asks.taken(id);
+            return self.go_to_the_made();
+        };
+        self.asks.refused(id);
+        // Whether a card is done is asked anew if something changed, and
+        // this ask is gone, also if forged hasn't said so yet.
+        let asked = self.asks.get(id);
+        let open = asked.is_some_and(|a| !matches!(a.ask, Ask::Done(_)));
+        self.note(&if open {
+            format!("ask {id} is still open: {why}")
+        } else {
+            why
+        });
         Vec::new()
     }
 

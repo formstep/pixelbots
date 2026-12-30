@@ -30,6 +30,7 @@
 //! cargo test -p forge --locked --bin forge the_limit_switch_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_question_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_plan_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_usage_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
 //! ```
@@ -74,6 +75,7 @@ mod markdown_files;
 mod mentions;
 mod one_cursor;
 mod pages;
+mod plan;
 mod pointer;
 mod previous;
 mod project;

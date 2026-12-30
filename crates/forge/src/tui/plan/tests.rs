@@ -1,6 +1,7 @@
-use crate::tui::app::{App, Effect, Msg, Request};
+use crate::tui::app::{App, Effect, Msg, Request, Screen};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{hint_line, in_shop, press, with_bots};
+use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::view::tests::screen;
 use crate::tui::wheel::Turn;
 use forge_proto::{
@@ -103,7 +104,7 @@ pub(crate) fn in_waiting(asked: ApprovalInfo, size: (u16, u16)) -> App {
     app
 }
 
-fn in_chat(asked: ApprovalInfo, size: (u16, u16)) -> App {
+pub(crate) fn in_chat(asked: ApprovalInfo, size: (u16, u16)) -> App {
     let channel = Some("shop".into());
     sized(in_shop(), ApprovalInfo { channel, ..asked }, size)
 }
@@ -133,7 +134,7 @@ fn a_plan_taller_than_its_room_is_made_only_once_its_end_was_in_view() {
         assert_eq!(press(&mut app, KeyCode::Char('y')), []);
         // Picked, `⏎` doesn't give it either.
         press(&mut app, KeyCode::Down);
-        if app.screen == crate::tui::app::Screen::Chat {
+        if app.screen == Screen::Chat {
             assert_eq!(press(&mut app, KeyCode::Enter), []);
         }
 
@@ -172,6 +173,49 @@ fn a_plan_that_all_fits_has_nothing_to_read_first() {
     assert!(!shown.contains("read to its end first"), "{shown}");
     assert!(!hint_line(&app).contains("pgup/pgdn"));
     assert_eq!(press(&mut app, KeyCode::Char('y')), made(7));
+}
+
+/// forged says it's made and lists it in either order.
+#[test]
+fn your_yes_shows_the_new_projects_board_unless_you_went_on() {
+    let taken = || Msg::Answered {
+        id: 7,
+        reply: Ok(()),
+    };
+    let both = || listed(vec![shop(&["developer"]), project("csv-export", &[])]);
+    let yes = || {
+        let mut app = in_waiting(plan_ask(7, plan()), (120, 40));
+        assert_eq!(press(&mut app, KeyCode::Char('y')), made(7));
+        app
+    };
+    for msgs in [[taken(), both()], [both(), taken()]] {
+        let mut app = yes();
+        for msg in msgs {
+            assert_eq!(app.screen, Screen::Waiting);
+            app.update(msg);
+        }
+        assert_eq!(app.in_project(), Some("csv-export"));
+        assert_eq!(app.screen, Screen::Project);
+        // It's gone to once.
+        app.open_waiting();
+        app.update(both());
+        assert_eq!(app.screen, Screen::Waiting);
+    }
+
+    let mut app = yes();
+    press(&mut app, KeyCode::Up);
+    app.update(both());
+    app.update(taken());
+    assert_eq!(app.in_project(), None, "you went on");
+
+    // Refused, or a no: there's none.
+    let mut app = yes();
+    app.update(Msg::Answered {
+        id: 7,
+        reply: Err("a bot has left; nothing was made".into()),
+    });
+    app.update(both());
+    assert_eq!(app.in_project(), None);
 }
 
 /// Another plan's end says nothing of this one's.
@@ -278,14 +322,14 @@ fn no_word_of_a_plan_starts_a_row_as_forges_do() {
     assert_eq!(theirs, [own + 9, own + 11], "{shown}");
 }
 
-#[test]
-fn a_change_to_a_project_is_read_to_its_end_too() {
+/// The lead's change to `shop`: `lines` of what its bots are told, and qa.
+pub(crate) fn change(lines: u32) -> ApprovalInfo {
     let line = |n: u32| DiffLine {
         kind: DiffKind::Added,
         line: n,
         text: format!("Rule {n}."),
     };
-    let change = |lines| ApprovalInfo {
+    ApprovalInfo {
         ask: Ask::ProjectChange(Box::new(ProjectChangeAsk {
             by: "lead".into(),
             project: "shop".into(),
@@ -298,7 +342,11 @@ fn a_change_to_a_project_is_read_to_its_end_too() {
             stale: None,
         })),
         ..plan_ask(7, plan())
-    };
+    }
+}
+
+#[test]
+fn a_change_to_a_project_is_read_to_its_end_too() {
     let mut app = in_waiting(change(40), (80, 24));
     let shown = screen(&app, 80, 24);
     assert!(

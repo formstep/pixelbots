@@ -3,7 +3,7 @@
 //! than its room, and a yes is taken only once its end was in view, so that
 //! none is given to what you couldn't have seen.
 
-use super::app::App;
+use super::app::{App, Effect};
 use super::view::{self, Reading, Shows};
 use forge::asks::Act;
 use forge_proto::{Ask, GrantScope};
@@ -46,6 +46,19 @@ impl App {
             self.asks.now_read(id);
         }
         true
+    }
+
+    /// Show the board of the project you just had made, with the cards your
+    /// yes made, once forged said it's made and lists it, whichever comes
+    /// first. A key or a click since keeps you where it took you.
+    pub(super) fn go_to_the_made(&mut self) -> Vec<Effect> {
+        let made = self.asks.just_made();
+        let listed = made.filter(|made| self.projects.named(made).is_some());
+        let Some(project) = listed.map(String::from) else {
+            return Vec::new();
+        };
+        self.asks.went_on();
+        self.go_to_project(&project)
     }
 }
 
