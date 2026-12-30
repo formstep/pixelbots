@@ -445,6 +445,32 @@ private func drawn(_ lead: Lead) -> String {
         #expect(told.opens == .run(141))
     }
 
+    /// Its routine stands on the second line only where the first doesn't
+    /// name it.
+    @Test func aRunNamesItsRoutineOnce() async throws {
+        let demo = try await Demo()
+        var run = try #require(
+            demo.store.runs.value?.first { $0.routine == "board-summary" && $0.hasEnded })
+        let lines = {
+            let told = demo.seen().told(.ended(run))
+            return [told.name, drawn(told.second) ?? ""]
+        }
+        #expect(
+            lines() == [
+                "The board has 4 cards in progress and nothing blocked.",
+                "lead · board-summary · yesterday 17:45",
+            ])
+        for said in [nil, "```sh\ncargo test\n```", "| a | b |\n|---|---|\n| 1 | 2 |"] {
+            run.said = said
+            #expect(lines() == ["board-summary", "lead · yesterday 17:45"])
+        }
+        (run.card, run.cardTitle) = (83, "Export")
+        #expect(lines() == ["#83 Export", "lead · board-summary · yesterday 17:45"])
+        (run.card, run.cardTitle) = (nil, nil)
+        (run.status, run.standing) = (.known(.cancelled), .known(.stopped))
+        #expect(lines() == ["board-summary", "lead · stop-fill stopped · yesterday 17:45"])
+    }
+
     @Test func aBotThatsGoneIsARingInMuted() async throws {
         let demo = try await Demo()
         var run = try #require(demo.store.runs.value?.first)

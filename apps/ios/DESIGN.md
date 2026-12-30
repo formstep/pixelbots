@@ -500,7 +500,8 @@ or a `Button` in a `LazyVStack`.
   is "asks you" there instead. With nothing said yet a project's row is "Chat" alone, and the factory's
   says "Ask for a project, or anything else". The unread dot stands at its end.
 - **A bot's words in a row have no Markdown marks.** A Chat row and Done lately show the first sentence, by
-  the Mac's rule; a bot's page goes on from it for two lines.
+  the Mac's rule; a bot's page goes on from it for two lines. A message that's only code or a table begins
+  with the first line inside it, on a Chat row and on a bot's page. Done lately says what the run was for.
 - **A bot in the list of bots** (`.row-sub.stands`) has its card and how that stands on the second
   line: "#83 Semicolons, not commas · working". The title gives way with "…", the state never does and
   stands right after it. Without work it's what the bot is for. At work outside a card it's where: "The

@@ -151,15 +151,18 @@ struct Seen {
     }
 
     /// What came of a run; one that ended otherwise than by finishing says
-    /// so, as its first line can't.
+    /// so, as its first line can't. Without an outcome or a card the first
+    /// line is its routine, which the second then leaves out.
     private func ended(_ run: RunSummary) -> Told {
         let isDone = run.status == .known(.completed)
+        let outcome = run.outcome
+        let routine = outcome == nil && run.card == nil ? nil : run.routine
         var told = told(
             run,
             SecondLine(
-                .words(inALine(run.bot)), run.routine.map { .words(inALine($0)) },
+                .words(inALine(run.bot)), routine.map { .words(inALine($0)) },
                 isDone ? nil : .status(run.state), .words(moment.when(run.updatedAtMs))))
-        if let outcome = run.outcome {
+        if let outcome {
             (told.number, told.title) = (nil, outcome)
         }
         return told

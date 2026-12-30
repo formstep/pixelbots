@@ -656,7 +656,7 @@ Activity: "2 need a look".
 | A run that failed | "qa failed: playwright exited 1" (`bot`, `error`) | what it was for, and when | the run |
 | A routine that's off after failing | "heal-incident is off after failing" | | the routine ([§5.11](#511-routines)) |
 | A routine that's due | its name | the bot or workflow it starts (`action`), and when (`next_ms`) | the routine |
-| A run that's done | the first sentence of the last thing its bot wrote (`said`); without one, what it was for | the bot, the routine if one started it, and when | the run |
+| A run that's done | the first sentence of the last thing its bot wrote (`said`); without one, what it was for | the bot, the routine if one started it and the first line doesn't name it, and when | the run |
 
 A card's title comes with its run (`card_title`), and no board is read for it. Without one the line shows
 `#62` alone.
