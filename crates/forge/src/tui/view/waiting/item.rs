@@ -5,7 +5,7 @@
 
 use super::go_on;
 use super::quoted::with_its_message;
-use super::wants::wants;
+use super::wants::{ANSWERING, unsaid, wants};
 use super::{PAD, SET_IN};
 use crate::tui::app::App;
 use crate::tui::spots::Listed;
@@ -184,9 +184,11 @@ impl<'a> Drawn<'a> {
         on_board.or_else(of_run).map(one_line)
     }
 
-    /// Its first row while it's open: what it asks stands under it.
+    /// Its first row while it's open: what it asks stands under it, and only
+    /// a warning that doesn't is at the right.
     pub fn head(&self) -> Row {
-        self.first(Vec::new())
+        let warns = unsaid(self.app, self.t, self.item);
+        self.first(warns.into_iter().collect())
     }
 
     /// What stands under its first row, in at most `most` rows if it can
@@ -218,7 +220,7 @@ impl<'a> Drawn<'a> {
         let width = self.width.saturating_sub(SET_IN);
         match self.item {
             Item::Ask(id) if app.asks.answering(id) => {
-                vec![Row::text(PAD, "answering…", self.t.muted)]
+                vec![Row::text(PAD, ANSWERING, self.t.muted)]
             }
             Item::Ask(id) => app.asks.get(id).map_or_else(Vec::new, |ask| {
                 with_its_message(app, &self.own, ask, width, most)

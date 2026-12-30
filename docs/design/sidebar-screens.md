@@ -626,6 +626,8 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   the right of one that isn't open stands what it asks, in a word or two: `done?`, `run a command?`, `write a file?`,
   `start reviewer?`, `go on?`, `asks you`, `try again?`. Before that `!` says its run had read content from outside,
   and `×` that it failed before. The title gives way first, then the bot's name, never the number or what it asks.
+  Open, it keeps the `!` there only if nothing under it says so in words. Once you've answered it, `answering…`
+  stands there until Forge replies.
 - **The open ask** has its rows 4 cells further in than its first one, the answers 2 more, and under 80 columns the
   answers don't. It has `›` in the page's margin, its first row lit as any list's is, the `panel` background from
   there to its last row and at most 102 cells wide, and its answers' keys in the accent.
@@ -635,8 +637,9 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
   more lines · forge approval show 7`.
 - **A finished card** asks `Is it done?`, without a `◆`: then what to know first, the answers with all that `y` does,
   the first paragraph of its bot's last message in at most 3 rows, how many files changed, and `not tested`. Where
-  the page is too small the message goes first, then the files; the rest is read on in with `pgdn` or the wheel. A
-  key whose answer is out of view only brings the answers back.
+  the page is too small the message goes first, then the files, and `⋯ 3 more lines · forge approval show 31` counts
+  them; the rest is read on in with `pgdn` or the wheel. A key whose answer is out of view only brings the answers
+  back.
 - **The wheel** opens no other ask. It reads on in the open one if that's taller than the page.
 - **A bot's words** have `│` before them here too, its question and its last message.
 - **Keys:** the page's keys act only once you're in it (`⏎` from the sidebar, or `^o` from anywhere). In the

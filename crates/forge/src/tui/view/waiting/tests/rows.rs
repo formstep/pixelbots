@@ -2,6 +2,7 @@
 //! what it asks, whatever kind it is and however little room there is.
 
 use super::*;
+use crate::tui::keys::asks::tests::budget_ask;
 use crate::tui::not_done::tests::{but, done_ask};
 use crate::tui::theme::Theme;
 use crate::tui::view::drawn::{asks::every_kind, file_ask};
@@ -176,6 +177,41 @@ fn a_row_warns_of_a_run_that_read_from_outside() {
     let cells = &drawn.content()[row * 80..(row + 1) * 80];
     let sign = cells.iter().find(|cell| cell.symbol() == "!");
     assert_eq!(sign.map(|cell| cell.fg), t.bad.fg);
+}
+
+/// Opened, an ask still warns of its run: in words on its card if that has
+/// them, else with the sign its row had.
+#[test]
+fn an_open_ask_keeps_the_warning_its_row_had() {
+    let mut says_so = done_ask(1);
+    says_so = but(says_so, |done| done.tainted = true);
+    says_so.run = Some(1);
+    for (asked, signs) in [(budget_ask(1, "shop"), true), (says_so, false)] {
+        let mut app = waiting(vec![asked], &[]);
+        let head = |app: &mut App| {
+            let shown = rows(app, (80, 24), &Theme::plain());
+            let head = shown.into_iter().find(|row| row.contains(" › "));
+            head.expect("the open one")
+        };
+        assert!(!head(&mut app).ends_with('!'));
+        let mut tainted = run(1, "shop", RunStatus::Waiting);
+        tainted.tainted = true;
+        app.update(Msg::Runs(vec![tainted]));
+        let head = head(&mut app);
+        assert_eq!(head.ends_with("  !"), signs, "{head:?}");
+    }
+}
+
+/// Until forged replies, the row of an ask you've answered asks nothing.
+#[test]
+fn an_answered_ask_doesnt_ask_again_in_its_row() {
+    let mut app = waiting(tests_to_run(2), &[]);
+    let once = Some((1, GrantScope::Once));
+    assert_eq!(answered(&mut app, KeyCode::Char('1')), once);
+    press(&mut app, KeyCode::Down);
+    let shown = rows(&mut app, (80, 24), &Theme::color());
+    let ends = |says: &str| shown.iter().filter(|row| row.ends_with(says)).count();
+    assert_eq!((ends("  answering…"), ends("?")), (1, 0), "{shown:#?}");
 }
 
 /// An older ask comes in above the one you're answering, and goes again.

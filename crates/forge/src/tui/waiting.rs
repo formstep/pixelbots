@@ -167,14 +167,16 @@ impl App {
         Vec::new()
     }
 
-    /// Select `item`, if it still waits.
+    /// Select `item`, if it still waits. The one that's open stays where
+    /// you've read on to.
     pub(super) fn pick_item(&mut self, item: Item) {
         let place = self.waiting_items().iter().position(|waits| *waits == item);
         if let Some(place) = place {
+            let open = self.waiting_selected() == Some(item);
             self.waiting_at = Selection {
                 picked: Some(item),
                 place,
-                from: 0,
+                from: if open { self.waiting_at.from } else { 0 },
             };
         }
     }
