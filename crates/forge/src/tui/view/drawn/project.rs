@@ -372,6 +372,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   shop    board    chat  › about
 ────────────────────────────────────────────────────────────────────────────────
    folder   /code/shop
+   main     work that names no project comes here
    bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer
             ▙█▟ ios-developer
    used     84k tokens today · 410k this week

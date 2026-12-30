@@ -630,7 +630,7 @@ async fn messages(
     Ok(Page::new(found))
 }
 
-/// The factory's projects; Settings says why forged couldn't list them.
+/// The factory's projects; the chat says why forged couldn't list them.
 async fn projects(client: &Client, factory: Option<String>) -> Msg {
     let listed = client
         .call(method::PROJECT_LIST, FactoryParams { factory })

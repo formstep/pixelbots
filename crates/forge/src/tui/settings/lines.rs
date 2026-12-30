@@ -1,8 +1,8 @@
 //! The Settings screen's list (spec §17.2): the lines the keys can be on,
 //! in the order they stand, This Mac's display first and then the
 //! factory's settings that can be changed here. A row Settings can't
-//! change is drawn but isn't a line: the projects, the factory's
-//! files, a server that needs nothing and colors while `NO_COLOR` is set.
+//! change is drawn but isn't a line: the factory's files, a server that
+//! needs nothing and colors while `NO_COLOR` is set.
 //! Moving in it,
 //! what it loads and listens for, and `/secrets` landing on its secrets
 //! are here. What a line's own keys do is its part's module's (`settings`
@@ -124,7 +124,6 @@ impl App {
         vec![
             self.load_models(),
             Effect::Request(Request::LoadMacSettings),
-            Effect::Request(Request::LoadProjects),
             Self::load_routines(),
             Effect::Request(Request::Secrets(SecretCall::Load)),
         ]
@@ -132,7 +131,7 @@ impl App {
 
     /// What the Settings screen loads again for an event of `kind`: a
     /// factory load may change the routines, the secrets bots are
-    /// granted and the servers. The projects come whatever screen shows.
+    /// granted and the servers.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
         match kind {
             "factory.loaded" => vec![
@@ -170,8 +169,8 @@ pub(crate) mod tests {
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{secret, server};
     use forge_proto::{
-        EventRecord, McpConnect, ProjectInfo, RoutineAction, RoutineInfo, RoutineList,
-        RoutineSwitch, TriggerKind,
+        EventRecord, McpConnect, RoutineAction, RoutineInfo, RoutineList, RoutineSwitch,
+        TriggerKind,
     };
     use ratatui::crossterm::event::KeyCode;
 
@@ -192,21 +191,9 @@ pub(crate) mod tests {
         }
     }
 
-    /// A project that works in a folder of its name.
-    pub(crate) fn project(name: &str, main: bool) -> ProjectInfo {
-        ProjectInfo {
-            main,
-            ..crate::tui::projects::tests::project(name, &[])
-        }
-    }
-
-    pub(crate) fn projects() -> Vec<ProjectInfo> {
-        vec![project("docs", false), project("shop", true)]
-    }
-
-    /// The Settings screen with every part of the factory's listed: two
-    /// projects, a routine on and one switched off after failing, a
-    /// secret, a server that failed and one that needs nothing.
+    /// The Settings screen with every part of the factory's listed: a
+    /// routine on and one switched off after failing, a secret, a server
+    /// that failed and one that needs nothing.
     pub(crate) fn on_factory() -> App {
         let mut app = with_bots();
         type_text(&mut app, "/settings");
@@ -214,7 +201,6 @@ pub(crate) mod tests {
         app.update(crate::tui::after_limit::tests::goes_on());
         app.settings.models.status =
             super::super::models::Status::Ready(super::super::models::Choice::Defaults);
-        app.update(Msg::Projects(Ok(projects())));
         app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
             host: Some("erik-mbp".into()),
             here: true,
@@ -290,7 +276,6 @@ pub(crate) mod tests {
                     action: super::super::models::Action::Read,
                 })),
                 Effect::Request(Request::LoadMacSettings),
-                Effect::Request(Request::LoadProjects),
                 App::load_routines(),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ]
@@ -363,19 +348,6 @@ pub(crate) mod tests {
         );
         let effects = heard(&mut app, "routine.disabled");
         assert!(effects.contains(&App::load_routines()), "{effects:?}");
-        for kind in [
-            "project.made",
-            "project.changed",
-            "folder.linked",
-            "folder.unlinked",
-            "folder.changed",
-        ] {
-            let effects = heard(&mut app, kind);
-            // The list here, and the folder `!` runs in.
-            for load in [Request::LoadProjects, Request::LoadShellFolder] {
-                assert!(effects.contains(&Effect::Request(load)), "{effects:?}");
-            }
-        }
         app.show(Screen::Knowledge, Focus::Navigating);
         let effects = heard(&mut app, "routine.disabled");
         assert!(!effects.contains(&App::load_routines()), "{effects:?}");

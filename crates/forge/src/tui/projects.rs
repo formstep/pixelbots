@@ -1,7 +1,7 @@
 //! The factory's projects as the TUI knows them (spec §6.1): which there
 //! are, what each is about and which bots are in it. The sidebar lists
-//! them, and Settings says where their folders are. forged makes and changes
-//! them; the TUI only asks for the list again when one is.
+//! them, and each one's `about` says where its folder is. forged makes and
+//! changes them; the TUI only asks for the list again when one is.
 
 use super::app::{App, Effect, board};
 use forge_proto::ProjectInfo;
@@ -44,7 +44,8 @@ impl App {
     ) -> Vec<Effect> {
         let wrote_for = self.written_for().map(String::from);
         let places = self.places();
-        self.keep_line_shown(|app| app.projects.take(listed));
+        self.note_unlisted(&listed);
+        self.projects.take(listed);
         let mut effects = self.leave_place_gone(&places);
         // The lead's chat names the files of the main one.
         if self.written_for() != wrote_for.as_deref() {
@@ -55,6 +56,17 @@ impl App {
         effects.extend(self.lead_known());
         effects.extend(self.offer_launch());
         effects
+    }
+
+    /// Say in the chat why the projects can't be listed, once for each
+    /// reason: they're asked for again with every change of a card.
+    fn note_unlisted(&mut self, listed: &Result<Vec<ProjectInfo>, String>) {
+        let Err(why) = listed else { return };
+        let said = matches!(&self.projects.asked, Some(Err(before)) if before == why);
+        // That Forge is off, the footer says.
+        if !said && self.is_connected() {
+            self.note(&format!("the projects can't be read: {why}"));
+        }
     }
 }
 
@@ -114,6 +126,27 @@ pub(crate) mod tests {
         app.update(Msg::Projects(Err("no factory `acme`".into())));
         assert!(app.projects.named("shop").is_some());
         assert!(matches!(&app.projects.asked, Some(Err(why)) if why.contains("acme")));
+    }
+
+    #[test]
+    fn the_chat_says_once_why_the_projects_cant_be_listed() {
+        let mut app = with_bots();
+        app.update(Msg::Connected {
+            daemon: "0.1.0".into(),
+            factory: "acme".into(),
+        });
+        let said = |app: &App| {
+            let entries = app.entries().iter();
+            let why = "the projects can't be read: the database is busy";
+            entries.filter(|entry| entry.text == why).count()
+        };
+        let busy = || Msg::Projects(Err("the database is busy".into()));
+        app.update(busy());
+        app.update(busy());
+        assert_eq!(said(&app), 1, "with every change they're asked for again");
+        app.update(listed(vec![shop(&[])]));
+        app.update(busy());
+        assert_eq!(said(&app), 2, "it went wrong anew");
     }
 
     fn asked_for(effects: &[Effect]) -> usize {

@@ -14,7 +14,7 @@ use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::knowledge::tests::{knowledge, of_the_project};
 use crate::tui::places::View;
 use crate::tui::project::tests::forty;
-use crate::tui::settings::lines::tests::{on_factory, project};
+use crate::tui::settings::lines::tests::on_factory;
 use crate::tui::settings::tests::on_settings;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{buffer, composer_area, first_row};
@@ -342,10 +342,8 @@ const WALKED: &[Fixture] = &[
         list.routines = (1..=30).map(named).collect();
         app
     }),
-    // The project has text to bring into view above it and below it.
-    ("settings, one project listed and 12 bots", || {
+    ("settings, 12 bots", || {
         let mut app = on_settings();
-        app.update(Msg::Projects(Ok(vec![project("shop", true)])));
         let first = app.bots[0].clone();
         let named = |n| forge_proto::BotInfo {
             id: format!("bot-{n}"),
@@ -689,7 +687,7 @@ fn many_memories() -> App {
     app
 }
 
-/// Settings with 12 projects, routines, secrets and servers each.
+/// Settings with 12 routines, secrets and servers each.
 fn full_settings() -> App {
     use crate::tui::routines::RoutinesMsg;
     use crate::tui::secrets::SecretsMsg;
@@ -697,8 +695,6 @@ fn full_settings() -> App {
     use crate::tui::settings::lines::tests::routine;
     use forge_proto::{McpConnect, RoutineList, RoutineSwitch};
     let mut app = on_factory();
-    let projects = (1..=12).map(|n| project(&format!("project-{n}"), n == 1));
-    app.update(Msg::Projects(Ok(projects.collect())));
     let routines = (1..=12).map(|n| routine(&format!("review-{n}"), RoutineSwitch::On));
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),

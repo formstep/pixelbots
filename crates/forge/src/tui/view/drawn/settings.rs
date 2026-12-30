@@ -1,9 +1,7 @@
 //! The Settings screen as drawn (card #71, designer's sketch for card #73):
 //! each frame of the sketch at its size, in color and with `NO_COLOR`, and
 //! the rows the sketch leaves to words: a long secret's name, a server that
-//! needs nothing and failed, the parts while they load or can't be listed;
-//! the projects, with what's
-//! said of each one's folder (card #117); and what came of `⏎` on the last
+//! needs nothing and failed; and what came of `⏎` on the last
 //! line of a long list (card #82, designer's sketch for #87).
 
 use super::*;
@@ -11,12 +9,10 @@ use crate::tui::secrets::SecretsMsg;
 use crate::tui::secrets::tests::secret;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, project, select};
-use crate::tui::settings::tests::on_settings;
+use crate::tui::settings::lines::tests::{on_factory, select};
 use crate::tui::view::settings::tests::results::{
     UNREACHED, answer, ask, fifteen_of_each, routine_line,
 };
-use forge_proto::ProjectInfo;
 
 /// The factory the sketch shows: as `on_factory`, its secret not set here.
 fn sketched() -> App {
@@ -60,9 +56,7 @@ const TOP: &str = "   This Mac
    Off, the screen has no color at all; a status still has its glyph and its
    word.";
 
-const ROUTINE: &str = "   docs                        /code/docs
-
-   Routines on this Mac
+const ROUTINE: &str = "   Routines on this Mac
    Work that starts on its own when something happens, such as a commit to
    main. Each is a file in the factory's routines/; switching one here
    changes this Mac only.
@@ -73,14 +67,6 @@ const ROUTINE: &str = "   docs                        /code/docs
    On a commit to main, it starts reviewer.
    routines/heal-incident.toml
    The factory page shows what it did.";
-
-const PROJECTS: &str = "   Projects
-   What the bots work on: each project has its board, and a folder on this
-   Mac or none. When a message or a card names no project, it goes to the
-   main one.
-   In a terminal, `forge project` makes and changes them, and `forge folder`
-   says where their folders are on this Mac.
-";
 
 const LAST: &str = "   Models
    Use :model @bot to check individual model overrides.
@@ -227,57 +213,8 @@ mod the_settings_screens_as_drawn {
         }
     }
 
-    /// The projects as designer had them for card #117, read only: the main
-    /// one first and the others by name, each with its folder, or that it
-    /// has none or that it isn't on this Mac.
     #[test]
-    fn the_projects_and_their_folders() {
-        let elsewhere = |main| ProjectInfo {
-            path: None,
-            ..project("shop", main)
-        };
-        let faq = ProjectInfo {
-            name: "faq".into(),
-            folder: None,
-            path: None,
-            ..project("faq", false)
-        };
-        let listed = [project("web", false), faq, project("shop", true)];
-        let mut app = sketched();
-        app.update(Msg::Projects(Ok(listed.to_vec())));
-        let whole = "   shop                        main · /code/shop
-   faq                         no folder
-   web                         /code/web";
-        let missing = "   shop                        main · folder shop isn't linked here
-   faq                         no folder
-   web                         /code/web";
-        for size in [(80, 40), (130, 50)] {
-            select(&mut app, &Line::Routine("review-on-commit".into()));
-            for drawn in print("the projects", &mut app, size) {
-                if size.0 == 80 {
-                    assert_holds(&drawn, &format!("{PROJECTS}\n{whole}"), "80 columns");
-                }
-                assert_holds(&drawn, whole, "the projects");
-            }
-        }
-
-        let mut app = sketched();
-        let mut listed = listed;
-        listed[2] = elsewhere(true);
-        app.update(Msg::Projects(Ok(listed.to_vec())));
-        select(&mut app, &Line::Routine("review-on-commit".into()));
-        for drawn in print("a folder not on this Mac", &mut app, (80, 24)) {
-            assert_holds(&drawn, missing, "a folder not on this Mac");
-        }
-        for drawn in print("a folder not on this Mac", &mut app, (60, 24)) {
-            let wrapped = "   shop                        main · folder shop isn't
-                               linked here";
-            assert_holds(&drawn, wrapped, "60 columns");
-        }
-    }
-
-    #[test]
-    fn a_routine_picked_scrolls_past_the_projects() {
+    fn a_routine_picked_scrolls_to_what_is_said_of_it() {
         let mut app = sketched();
         select(&mut app, &Line::Routine("heal-incident".into()));
         for drawn in print("a routine picked", &mut app, (80, 24)) {
@@ -372,22 +309,6 @@ mod the_settings_screens_as_drawn {
             }
             let missed: Vec<&String> = page.iter().filter(|r| !seen.contains(*r)).collect();
             assert!(missed.is_empty(), "{name}: never shown: {missed:?}");
-        }
-    }
-
-    #[test]
-    fn loading_and_cant_list() {
-        let mut app = on_settings();
-        app.projects = crate::tui::projects::Projects::default();
-        select(&mut app, &Line::Mac(Setting::AfterLimit));
-        press(&mut app, KeyCode::Down);
-        for drawn in print("loading", &mut app, (80, 24)) {
-            assert!(has(&drawn, "   Loading the projects…"), "{drawn:?}");
-        }
-        app.update(Msg::Projects(Err("no factory `acme`".into())));
-        for drawn in print("can't list", &mut app, (80, 24)) {
-            let row = "   × can't list them: no factory `acme`";
-            assert!(has(&drawn, row), "{drawn:?}");
         }
     }
 }

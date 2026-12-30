@@ -7,7 +7,7 @@ use crate::tui::app::{App, Focus, Msg, Screen};
 use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{project, routine};
+use crate::tui::settings::lines::tests::routine;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use forge_proto::{RoutineList, RoutineSwitch};
@@ -22,11 +22,9 @@ pub(in crate::tui::view) const UNREACHED: &str =
 /// The column values start in.
 const VALUE: u16 = 31;
 
-/// The factory with 15 projects and 15 routines, all on.
+/// The factory with 15 routines, all on.
 pub(in crate::tui::view) fn fifteen_of_each() -> App {
     let mut app = on_factory();
-    let projects = (1..=15).map(|n| project(&format!("project-{n}"), n == 1));
-    app.update(Msg::Projects(Ok(projects.collect())));
     let on = |n| routine(&format!("routine-{n}"), RoutineSwitch::On);
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),

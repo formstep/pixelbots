@@ -1,7 +1,6 @@
 //! The factory's settings that forged reports, as the Settings screen
 //! draws them (spec §17.2), each part with what it is and where it's
-//! changed: the projects, and the routines as they're switched on this
-//! Mac, which Settings can change;
+//! changed: the routines as they're switched on this Mac;
 //! and what it doesn't show (the default model, budgets, each bot's model
 //! and permissions) with the file that holds it. What came of `⏎` on a
 //! routine stands last in its row's value, so scrolling to the row shows
@@ -14,39 +13,7 @@ use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
 use crate::tui::view::routines::{came_of_it, switch_style};
 use forge::routines::{RESUME, none_start, starts, switch};
-use forge::text::{clean, tilde_home};
-
-/// The projects: what one is, which is the main one, and each one's folder
-/// on this Mac. One that isn't here stands out: no bot can work there.
-pub(super) fn projects(page: &mut Page, app: &App, t: &Theme) {
-    page.heading(
-        t,
-        "Projects",
-        &[
-            "What the bots work on: each project has its board, and a folder on this Mac or \
-             none. When a message or a card names no project, it goes to the main one.",
-            "In a terminal, `forge project` makes and changes them, and `forge folder` says \
-             where their folders are on this Mac.",
-        ],
-    );
-    match &app.projects.asked {
-        None => return page.say("Loading the projects…", t.muted),
-        Some(Err(why)) => return page.say(&format!("× can't list them: {}", clean(why)), t.bad),
-        Some(Ok(())) => {}
-    }
-    // The main one, then by name, as the board has them.
-    let mut list: Vec<_> = app.projects.list.iter().collect();
-    list.sort_by_key(|project| (!project.main, &project.name));
-    for p in list {
-        let (folder, style) = match (&p.folder, &p.path) {
-            (Some(folder), None) => (format!("folder {folder} isn't linked here"), t.accent),
-            (_, Some(path)) => (tilde_home(path), t.muted),
-            (None, None) => ("no folder".into(), t.muted),
-        };
-        let main = if p.main { "main · " } else { "" };
-        page.fixed(t, &p.name, &[(format!("{main}{folder}"), style)]);
-    }
-}
+use forge::text::clean;
 
 /// What came of `⏎` in a part, if the row named `name` is the one that
 /// shows it: the last of that row's value.

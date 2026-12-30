@@ -5,7 +5,7 @@ use crate::tui::keys::tests::press;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::{on_factory, project, select as select_line};
+use crate::tui::settings::lines::tests::{on_factory, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
 use crate::tui::settings::{Display, Setting};
 use crate::tui::theme::Theme;
@@ -33,11 +33,10 @@ fn has_row(drawn: &str, wanted: &str) -> bool {
     drawn.lines().any(|r| r.strip_prefix(" ") == Some(wanted))
 }
 
-/// A factory with a project and nothing Settings can change: This Mac's
-/// lines are all there are.
+/// A factory with nothing Settings can change: This Mac's lines are all
+/// there are.
 pub(in crate::tui::view) fn fresh() -> App {
     let mut app = on_settings();
-    app.update(Msg::Projects(Ok(vec![project("shop", true)])));
     app.update(Msg::Routines(RoutinesMsg::Listed(RoutineList {
         host: Some("erik-mbp".into()),
         here: true,
@@ -46,14 +45,6 @@ pub(in crate::tui::view) fn fresh() -> App {
         routines: Vec::new(),
     })));
     app.update(Msg::Secrets(SecretsMsg::Listed(Vec::new(), Vec::new())));
-    app
-}
-
-/// The factory with 12 projects: rows no line stands on.
-fn twelve_projects() -> App {
-    let mut app = on_factory();
-    let projects = (1..=12).map(|n| project(&format!("project-{n}"), n == 1));
-    app.update(Msg::Projects(Ok(projects.collect())));
     app
 }
 
@@ -99,7 +90,6 @@ fn walking_down_and_back_up_shows_every_row_at_any_height() {
         ("loading", on_settings as fn() -> App),
         ("a few of each", on_factory),
         ("nothing to change but This Mac's", fresh),
-        ("12 projects", twelve_projects),
         ("40 idle servers", idle_servers),
         ("results taller than the screen", results::tall),
     ] {
@@ -336,18 +326,6 @@ fn drawn_on(app: &mut App, on: &Line) -> String {
 #[test]
 fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
     let mut app = on_factory();
-    select_line(&mut app, &Line::Routine("review-on-commit".into()));
-    let text = sized(&mut app, 80, 40);
-    let words = flat(&text);
-    assert!(has_row(&text, "  Projects"), "{text}");
-    assert!(
-        words.contains("When a message or a card names no project, it goes to the main one."),
-        "{text}"
-    );
-    for (name, folder) in [("shop", "main · /code/shop"), ("docs", "/code/docs")] {
-        assert!(has_row(&text, &row(" ", name, folder)), "{text}");
-    }
-
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     let words = flat(&text);
     assert!(has_row(&text, "  Routines on this Mac"), "{text}");
@@ -462,7 +440,6 @@ fn a_long_name_takes_its_own_row_and_its_value_the_next() {
 #[test]
 fn a_part_that_cant_be_listed_says_why() {
     let mut app = on_factory();
-    app.update(Msg::Projects(Err("no factory `acme`".into())));
     app.update(Msg::Routines(RoutinesMsg::Failed(
         RoutineCall::Load,
         "forge: refused".into(),
@@ -470,10 +447,6 @@ fn a_part_that_cant_be_listed_says_why() {
     app.routines.list = None;
     let text = drawn_on(&mut app, &Line::Secret("STRIPE_TEST_KEY".into()));
     let words = flat(&text);
-    assert!(
-        words.contains("× can't list them: no factory `acme`"),
-        "{text}"
-    );
     assert!(
         words.contains("× can't list them: forge: refused"),
         "{text}"
