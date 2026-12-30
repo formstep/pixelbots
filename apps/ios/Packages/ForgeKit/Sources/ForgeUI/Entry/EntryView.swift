@@ -45,14 +45,18 @@ struct EntryScreen: View {
         case factory(Session)
 
         static func == (one: Shown, other: Shown) -> Bool {
-            switch (one, other) {
-            case (.pairing, .pairing), (.wrongMac, .wrongMac), (.reading, .reading),
-                (.closed, .closed), (.unreadable, .unreadable), (.welcome, .welcome),
-                (.stop, .stop), (.factory, .factory):
-                true
-            case (.update(let side, let words), .update(let otherSide, let otherWords)):
-                side == otherSide && words == otherWords
-            default: false
+            // On `one` alone, so that a new screen has to be handled here.
+            switch one {
+            case .pairing: if case .pairing = other { true } else { false }
+            case .wrongMac: if case .wrongMac = other { true } else { false }
+            case .update(let side, let words):
+                if case .update(side, words) = other { true } else { false }
+            case .reading: if case .reading = other { true } else { false }
+            case .closed: if case .closed = other { true } else { false }
+            case .unreadable: if case .unreadable = other { true } else { false }
+            case .welcome: if case .welcome = other { true } else { false }
+            case .stop: if case .stop = other { true } else { false }
+            case .factory: if case .factory = other { true } else { false }
             }
         }
     }

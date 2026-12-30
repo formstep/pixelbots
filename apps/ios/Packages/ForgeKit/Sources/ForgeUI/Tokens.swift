@@ -295,9 +295,9 @@ struct Measures: Equatable {
     func mono(_ face: Typeface, share: CGFloat = 1) -> Font {
         let font =
             isPhone
-            ? Font.system(face.style, design: .monospaced)
-            : .system(size: scale(face).size, design: .monospaced)
-        return font.weight(face.weight).scaled(by: share)
+            ? Font.system(face.style, design: .monospaced).weight(face.weight)
+            : monoField(face)
+        return font.scaled(by: share)
     }
 
     /// The same for a field that wraps. In one, iOS hyphenates a word longer
