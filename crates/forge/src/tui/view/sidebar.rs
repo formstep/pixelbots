@@ -3,10 +3,12 @@
 //! page; in a terminal too narrow for that (`Panes::has_sidebar`) the same
 //! rows have the whole screen once you ask for them.
 
+use super::cursor::Cursor;
 use super::rows::{Row, paint_targets};
 use super::text::tail_cut;
-use super::{MARGIN, PICKED, Theme, avatar};
+use super::{MARGIN, Theme, avatar};
 use crate::tui::app::{App, Connection};
+use crate::tui::focus::KeysOn;
 use crate::tui::places::Place;
 use crate::tui::spots::{List, Pane, Target};
 use forge::columns::wide;
@@ -39,25 +41,42 @@ struct Line {
     place: Option<Place>,
 }
 
-/// The rows for a sidebar `height` rows tall. The blank rows between the
-/// groups go first where they don't all fit; then the projects and the bots
-/// scroll as one list between what waits and the last three.
+impl Line {
+    fn is_bot(&self) -> bool {
+        matches!(self.place, Some(Place::Bot(_)))
+    }
+}
+
+/// The rows for a sidebar `height` rows tall. Where they don't all fit, the
+/// blank rows between the bots go first, then the ones between the groups;
+/// then the projects and the bots scroll as one list between what waits and
+/// the last three.
 fn rows(app: &App, t: &Theme, height: u16) -> Vec<Row> {
     let height = usize::from(height);
     let groups = groups(app, t);
     let lines: usize = groups.iter().map(Vec::len).sum();
-    let apart = groups.len().saturating_sub(1);
-    let bare = |group: Vec<Line>| group.into_iter().map(|line| line.row);
-    if lines + apart <= height {
-        let mut rows: Vec<Row> = Vec::with_capacity(lines + apart);
+    let grouped = lines + groups.len().saturating_sub(1);
+    let bots = groups.iter().flatten().filter(|line| line.is_bot()).count();
+    let bots_apart = grouped + bots.saturating_sub(1) <= height;
+    if grouped <= height {
+        let mut rows: Vec<Row> = Vec::with_capacity(height);
         for group in groups {
             if !rows.is_empty() {
                 rows.push(Row::blank());
             }
-            rows.extend(bare(group));
+            let mut under_bot = false;
+            for line in group {
+                // Faces fill their rows, so two under each other would touch.
+                if bots_apart && under_bot {
+                    rows.push(Row::blank());
+                }
+                under_bot = line.is_bot();
+                rows.push(line.row);
+            }
         }
         return rows;
     }
+    let bare = |lines: Vec<Line>| lines.into_iter().map(|line| line.row);
     let mut lines: Vec<Line> = groups.into_iter().flatten().collect();
     if lines.len() <= height {
         return bare(lines).collect();
@@ -141,7 +160,7 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
     all.filter(|group| !group.is_empty()).collect()
 }
 
-/// The row of `place`, lit if you're in it.
+/// The row of `place`; the one you're in is what the places are on.
 fn line(app: &App, t: &Theme, place: Place) -> Line {
     let lit = app.place_lit() == place;
     let name = if lit { t.strong } else { t.text };
@@ -171,15 +190,7 @@ fn line(app: &App, t: &Theme, place: Place) -> Line {
     };
     let mut row = Row::new(MARGIN, spans).on(Target::Place(place.clone()));
     if lit {
-        row = row.marked(PICKED, t.accent);
-        // Without color the mark and the bold name light it; reversed, it
-        // says that the keys are here.
-        let style = if app.settings.colored() || !app.out_of_the_page() {
-            t.panel
-        } else {
-            t.picked
-        };
-        row = row.fill(0, WIDTH, style);
+        row = Cursor::of(app, KeysOn::Places).row(t, row, WIDTH);
     }
     Line {
         row,

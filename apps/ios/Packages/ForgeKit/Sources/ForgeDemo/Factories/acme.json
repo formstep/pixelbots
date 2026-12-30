@@ -2,27 +2,27 @@
   "bot.list": [
     {
       "id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
-      "face": { "shape": 9, "hue": 0 }, "status": "idle", "run": null, "notes": 0
+      "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0
     },
     {
       "id": "developer", "name": "developer", "description": "Writes the code and its tests",
-      "face": { "shape": 3, "hue": 4 }, "status": "running", "run": 151, "notes": 0
+      "face": { "shape": 3, "hue": 4 }, "status": "running", "standing": "working", "run": 151, "notes": 0
     },
     {
       "id": "mobile", "name": "mobile", "description": "Builds the app for the till",
-      "face": { "shape": 10, "hue": 2 }, "status": "running", "run": 152, "notes": 0
+      "face": { "shape": 10, "hue": 2 }, "status": "running", "standing": "working", "run": 152, "notes": 0
     },
     {
       "id": "qa", "name": "qa", "description": "Tests what the others built",
-      "face": { "shape": 5, "hue": 3 }, "status": "waiting", "run": 149, "notes": 0
+      "face": { "shape": 5, "hue": 3 }, "status": "waiting", "standing": "asks_you", "run": 149, "notes": 0
     },
     {
       "id": "reviewer", "name": "reviewer", "description": "Reads every change before it's done",
-      "face": { "shape": 2, "hue": 5 }, "status": "idle", "run": null, "notes": 0
+      "face": { "shape": 2, "hue": 5 }, "status": "idle", "standing": null, "run": null, "notes": 0
     },
     {
       "id": "designer", "name": "designer", "description": "Draws the screens",
-      "face": { "shape": 4, "hue": 1 }, "status": "waiting", "run": 150, "notes": 0
+      "face": { "shape": 4, "hue": 1 }, "status": "waiting", "standing": "asks_you", "run": 150, "notes": 0
     }
   ],
   "project.list": [
@@ -156,12 +156,6 @@
     ],
     "#80": [
       {
-        "seq": 652, "id": "01JFW6ZK3T0000000000000652", "channel": "#80", "author": "you",
-        "author_kind": "you", "text": "A refund is never more than what was paid.",
-        "ts_ms": 1798106700000, "run_id": null, "reply": null, "visibility": "all",
-        "approval": null, "news": null
-      },
-      {
         "seq": 656, "id": "01JFW6ZK3T0000000000000656", "channel": "#80", "author": "reviewer",
         "author_kind": "bot",
         "text": "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
@@ -207,7 +201,18 @@
         "author_kind": "you", "text": "Switzerland changes too.", "ts_ms": 1798106400000,
         "run_id": null, "reply": null, "visibility": "all", "approval": null, "news": null
       }
+    ],
+    "#99": [
+      {
+        "seq": 680, "id": "01JFW6ZK3T0000000000000680", "channel": "#99", "author": "you",
+        "author_kind": "you", "text": "Do the setting last.", "ts_ms": 1798106520000,
+        "run_id": null, "reply": null, "visibility": "all", "approval": null, "news": null
+      }
     ]
+  },
+  "card.show": {
+    "91": { "tainted": true },
+    "97": { "description_by": { "person": "kim" } }
   },
   "run.get": {
     "152": [
@@ -461,7 +466,7 @@
   "run.list": [
     {
       "number": 152, "id": "01JFW6ZK3T0000000000000152", "bot": "mobile", "channel": "#86",
-      "status": "running", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "running", "wait_reason": null, "standing": "working", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108920000, "updated_at_ms": 1798108935000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 86,
       "card_title": "Pair on the same network", "tainted": false, "taint_sources": [],
@@ -469,7 +474,7 @@
     },
     {
       "number": 151, "id": "01JFW6ZK3T0000000000000151", "bot": "developer", "channel": "#83",
-      "status": "running", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "running", "wait_reason": null, "standing": "working", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108740000, "updated_at_ms": 1798108860000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 83,
       "card_title": "Semicolons, not commas", "tainted": false, "taint_sources": [],
@@ -478,7 +483,7 @@
     },
     {
       "number": 150, "id": "01JFW6ZK3T0000000000000150", "bot": "designer", "channel": "#40",
-      "status": "waiting", "wait_reason": "you", "authorization": "you_confirmed",
+      "status": "waiting", "wait_reason": "you", "standing": "asks_you", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108680000, "updated_at_ms": 1798108720000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "checkout", "card": 40,
       "card_title": "Apple Pay on the web", "tainted": false, "taint_sources": [], "routine": null,
@@ -486,8 +491,8 @@
     },
     {
       "number": 149, "id": "01JFW6ZK3T0000000000000149", "bot": "qa", "channel": "#85",
-      "status": "waiting", "wait_reason": "permission", "authorization": "you_confirmed",
-      "mode": "autonomous", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
+      "status": "waiting", "wait_reason": "permission", "standing": "asks_you",
+      "authorization": "you_confirmed", "mode": "autonomous", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 85,
       "card_title": "Check the file in Excel", "tainted": false, "taint_sources": [],
       "routine": null, "asked": null,
@@ -495,7 +500,7 @@
     },
     {
       "number": 148, "id": "01JFW6ZK3T0000000000000148", "bot": "reviewer", "channel": "#80",
-      "status": "completed", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798108290000, "updated_at_ms": 1798108560000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 80,
       "card_title": "Refund a part of an order", "tainted": false, "taint_sources": [],
@@ -504,7 +509,7 @@
     },
     {
       "number": 147, "id": "01JFW6ZK3T0000000000000147", "bot": "lead", "channel": "all",
-      "status": "completed", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "you_confirmed",
       "mode": "interactive", "created_at_ms": 1798108320000, "updated_at_ms": 1798108380000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": null,
       "card_title": null, "tainted": false, "taint_sources": [], "routine": null,
@@ -513,7 +518,7 @@
     },
     {
       "number": 145, "id": "01JFW6ZK3T0000000000000145", "bot": "developer", "channel": "#84",
-      "status": "failed", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "failed", "wait_reason": null, "standing": "failed", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798105800000, "updated_at_ms": 1798106280000,
       "error": "the payment sandbox answered 503", "tokens_in": 52000, "tokens_out": 4000,
       "project": "shop", "card": 84, "card_title": "Retry a failed payment", "tainted": false,
@@ -522,15 +527,15 @@
     },
     {
       "number": 142, "id": "01JFW6ZK3T0000000000000142", "bot": "lead", "channel": "all",
-      "status": "completed", "wait_reason": null, "authorization": "routine", "mode": "autonomous",
-      "created_at_ms": 1798047840000, "updated_at_ms": 1798047900000, "error": null,
+      "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "routine",
+      "mode": "autonomous", "created_at_ms": 1798047840000, "updated_at_ms": 1798047900000, "error": null,
       "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": null, "card_title": null,
       "tainted": false, "taint_sources": [], "routine": "board-summary", "asked": null,
       "said": "The board has 4 cards in progress and nothing blocked."
     },
     {
       "number": 141, "id": "01JFW6ZK3T0000000000000141", "bot": "developer", "channel": "#79",
-      "status": "completed", "wait_reason": null, "authorization": "you_confirmed",
+      "status": "completed", "wait_reason": null, "standing": "finished", "authorization": "you_confirmed",
       "mode": "autonomous", "created_at_ms": 1798037400000, "updated_at_ms": 1798039200000,
       "error": null, "tokens_in": 52000, "tokens_out": 4000, "project": "shop", "card": 79,
       "card_title": "Paginate GET /orders", "tainted": false, "taint_sources": [], "routine": null,
@@ -737,6 +742,7 @@
         "blocked_by": [83], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1798103160000, "updated_at_ms": 1798106400000, "run": null,
         "waits_for": [83], "workflow": null, "workflow_run": null, "coming": null,
+        "standing": "waits_for_cards",
         "on_no_branch": null
       },
       {
@@ -745,15 +751,17 @@
         "assignee": { "bot": "mobile" }, "due": null, "blocked_by": [86], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103280000,
         "updated_at_ms": 1798103280000, "run": null, "waits_for": [86], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
       },
       {
         "number": 91, "project": "shop", "column": "ready", "place": null,
-        "title": "Faster search", "description": "", "priority": "normal", "labels": [],
+        "title": "Faster search",
+        "description": "A search by name takes 3 seconds in a shop with 40,000 customers. The database can keep an index that makes it immediate.\n\n- Names, mail addresses and order numbers\n- The ten best matches come first",
+        "priority": "normal", "labels": [],
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [83], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103340000,
         "updated_at_ms": 1798103340000, "run": null, "waits_for": [83], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
       },
       {
         "number": 83, "project": "shop", "column": "in_progress", "place": null,
@@ -762,9 +770,12 @@
         "priority": "normal", "labels": [], "assignee": { "bot": "developer" }, "due": null,
         "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1798103520000, "updated_at_ms": 1798108740000,
-        "run": { "number": 151, "bot": "developer", "status": "running", "wait_reason": null },
+        "run": {
+          "number": 151, "bot": "developer", "status": "running", "wait_reason": null,
+          "standing": "working"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "working", "on_no_branch": null
       },
       {
         "number": 84, "project": "shop", "column": "in_progress", "place": null,
@@ -772,9 +783,12 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798106280000,
-        "run": { "number": 145, "bot": "developer", "status": "failed", "wait_reason": null },
+        "run": {
+          "number": 145, "bot": "developer", "status": "failed", "wait_reason": null,
+          "standing": "failed"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "failed", "on_no_branch": null
       },
       {
         "number": 85, "project": "shop", "column": "in_progress", "place": null,
@@ -782,9 +796,12 @@
         "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103580000,
         "updated_at_ms": 1798108260000,
-        "run": { "number": 149, "bot": "qa", "status": "waiting", "wait_reason": "permission" },
+        "run": {
+          "number": 149, "bot": "qa", "status": "waiting", "wait_reason": "permission",
+          "standing": "asks_you"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "asks_you", "on_no_branch": null
       },
       {
         "number": 86, "project": "shop", "column": "in_progress", "place": null,
@@ -793,26 +810,34 @@
         "priority": "normal", "labels": [], "assignee": { "bot": "mobile" }, "due": null,
         "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1797930000000, "updated_at_ms": 1798108920000,
-        "run": { "number": 152, "bot": "mobile", "status": "running", "wait_reason": null },
+        "run": {
+          "number": 152, "bot": "mobile", "status": "running", "wait_reason": null,
+          "standing": "working"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "working", "on_no_branch": null
       },
       {
         "number": 80, "project": "shop", "column": "review", "place": null,
-        "title": "Refund a part of an order", "description": "", "priority": "normal",
+        "title": "Refund a part of an order",
+        "description": "A refund is never more than what was paid.", "priority": "normal",
         "labels": [], "assignee": { "bot": "reviewer" }, "due": null, "blocked_by": [],
         "version": 2, "created_by": "you", "created_at_ms": 1797930000000,
         "updated_at_ms": 1798108560000,
-        "run": { "number": 148, "bot": "reviewer", "status": "completed", "wait_reason": null },
+        "run": {
+          "number": 148, "bot": "reviewer", "status": "completed", "wait_reason": null,
+          "standing": "finished"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "finished", "on_no_branch": null
       },
       {
         "number": 97, "project": "shop", "column": "backlog", "place": null, "title": "Gift cards",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "designer" },
+        "description": "A gift card is paid for like an order and spent like money. What is left on it stays on it.",
+        "priority": "normal", "labels": [], "assignee": { "bot": "designer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -820,15 +845,17 @@
         "title": "Dark mode for the till", "description": "", "priority": "normal", "labels": [],
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": "you", "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000,
-        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
         "number": 99, "project": "shop", "column": "backlog", "place": null,
-        "title": "Print a receipt twice", "description": "", "priority": "normal", "labels": [],
+        "title": "Print a receipt twice",
+        "description": "One for the customer, one for the shop. The second says `COPY` at its top.\n\n- Only at the till, not on the web\n- A setting turns it off, and it is on at first\n\nNothing changes for a receipt by mail.",
+        "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -836,7 +863,7 @@
         "title": "Sort customers by name", "description": "", "priority": "normal", "labels": [],
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": "you", "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000,
-        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -844,7 +871,7 @@
         "title": "Export to PDF", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -852,7 +879,7 @@
         "title": "A note on an order", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -860,7 +887,7 @@
         "title": "Orders by phone", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -868,7 +895,7 @@
         "title": "Opening hours on the receipt", "description": "", "priority": "normal",
         "labels": [], "assignee": null, "due": null, "blocked_by": [], "version": 2,
         "created_by": "you", "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000,
-        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "run": null, "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -876,7 +903,7 @@
         "title": "A discount for staff", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -884,7 +911,7 @@
         "title": "Count what's in stock", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -892,7 +919,7 @@
         "title": "Two tills at once", "description": "", "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -901,8 +928,11 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1798039200000,
-        "run": { "number": 141, "bot": "developer", "status": "completed", "wait_reason": null },
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "run": {
+          "number": 141, "bot": "developer", "status": "completed", "wait_reason": null,
+          "standing": "finished"
+        },
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -911,7 +941,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1798023720000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 77, "project": "shop", "column": "done", "place": null,
@@ -919,7 +949,7 @@
         "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797959100000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 75, "project": "shop", "column": "done", "place": null,
@@ -927,7 +957,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797957600000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 74, "project": "shop", "column": "done", "place": null,
@@ -935,7 +965,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797938100000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 73, "project": "shop", "column": "done", "place": null,
@@ -943,7 +973,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797868800000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 72, "project": "shop", "column": "done", "place": null,
@@ -951,14 +981,14 @@
         "assignee": { "bot": "mobile" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797782400000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 71, "project": "shop", "column": "done", "place": null, "title": "Close the day",
         "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797696000000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -967,7 +997,7 @@
         "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797609600000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 68, "project": "shop", "column": "done", "place": null,
@@ -975,7 +1005,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797523200000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 67, "project": "shop", "column": "done", "place": null,
@@ -983,14 +1013,14 @@
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797436800000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 66, "project": "shop", "column": "done", "place": null, "title": "Pay by card",
         "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797350400000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -999,14 +1029,14 @@
         "assignee": { "bot": "reviewer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797264000000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 63, "project": "shop", "column": "done", "place": null, "title": "Orders table",
         "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1797177600000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -1015,7 +1045,7 @@
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797091200000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 60, "project": "shop", "column": "done", "place": null,
@@ -1023,14 +1053,14 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1797004800000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 58, "project": "shop", "column": "done", "place": null, "title": "Pair the till",
         "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "mobile" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1796918400000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -1039,7 +1069,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1796832000000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 55, "project": "shop", "column": "done", "place": null,
@@ -1047,14 +1077,14 @@
         "assignee": { "bot": "qa" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1796745600000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 53, "project": "shop", "column": "done", "place": null, "title": "Log in",
         "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "developer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": { "bot": "lead" },
         "created_at_ms": 1795510800000, "updated_at_ms": 1796659200000, "run": null,
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
         "on_no_branch": null
       },
       {
@@ -1063,7 +1093,7 @@
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1795510800000,
         "updated_at_ms": 1796572800000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       },
       {
         "number": 40, "project": "checkout", "column": "in_progress", "place": null,
@@ -1071,9 +1101,12 @@
         "assignee": { "bot": "designer" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798108680000,
-        "run": { "number": 150, "bot": "designer", "status": "waiting", "wait_reason": "you" },
+        "run": {
+          "number": 150, "bot": "designer", "status": "waiting", "wait_reason": "you",
+          "standing": "asks_you"
+        },
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
-        "on_no_branch": null
+        "standing": "asks_you", "on_no_branch": null
       },
       {
         "number": 41, "project": "checkout", "column": "ready", "place": null,
@@ -1081,7 +1114,7 @@
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [40], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798102800000, "run": null, "waits_for": [40], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
       },
       {
         "number": 44, "project": "mobile till", "column": "ready", "place": null,
@@ -1089,7 +1122,7 @@
         "assignee": { "bot": "mobile" }, "due": null, "blocked_by": [45], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798041600000, "run": null, "waits_for": [45], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": "waits_for_cards", "on_no_branch": null
       },
       {
         "number": 45, "project": "mobile till", "column": "ready", "place": null,
@@ -1097,7 +1130,7 @@
         "labels": [], "assignee": { "bot": "mobile" }, "due": null, "blocked_by": [], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798041900000, "run": null, "waits_for": [], "workflow": null,
-        "workflow_run": null, "coming": null, "on_no_branch": null
+        "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
       }
     ]
   },

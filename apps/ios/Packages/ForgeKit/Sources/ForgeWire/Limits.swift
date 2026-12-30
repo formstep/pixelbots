@@ -1,8 +1,7 @@
-// `usage.limits`: how much of your subscriptions' limits is used. They're the
-// whole Mac's, not a factory's. A phone may not ask for them yet
-// (docs/spec-relay.md §5.4), so there's no `Method` for it.
+// How much of your subscriptions' limits is used, and what Forge does once
+// one resets. Both are the whole Mac's, not a factory's.
 
-/// What the Mac last read. Asking is what makes it read again.
+/// What the Mac last read, of `usage.limits`. Asking is what makes it read again.
 public struct UsageLimits: Decodable, Hashable, Sendable {
     /// Whoever's models bots run on: Claude alone for now.
     public var providers: [ProviderLimits]
@@ -34,7 +33,7 @@ public struct UsageLimit: Decodable, Hashable, Sendable {
     public var resetsAtMs: Int?
 }
 
-/// Of the Mac's own settings the one that says what becomes of a run that
+/// Of the Mac's own settings, which `settings.get` gives a phone, the one that says what becomes of a run that
 /// waits for a limit: it goes on by itself, or Forge asks you.
 public struct MacSettings: Decodable, Hashable, Sendable {
     public var goOnAfterLimit: Bool

@@ -8,6 +8,7 @@ use crate::tui::board::tests::{card, five, running, shop_board as cards};
 use crate::tui::board::{BoardMsg, Notice};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::press;
+use crate::tui::stands;
 use forge::faces::{Characters, Eyes, Shape};
 use forge_proto::{
     Actor, BoardColumn, BoardInfo, CardColumn, CardInfo, CardWorkflowRun, ColumnInfo, RunStatus,
@@ -15,13 +16,14 @@ use forge_proto::{
 };
 use ratatui::crossterm::event::KeyCode;
 
-/// [`on_board`], where developer is at work on #61's run 152, and its status
-/// is that of a newer run, queued behind it.
+/// [`on_board`], where developer is at work on #61's run 152, and stands as
+/// a newer run does, queued behind it.
 fn at_work() -> App {
     let mut app = on_board();
     for bot in &mut app.bots {
         if bot.id == "developer" {
             bot.status = forge_proto::BotStatus::Queued;
+            bot.standing = stands::bot(bot.status);
             bot.run = Some(153);
         }
     }
@@ -39,7 +41,7 @@ fn cards_are(app: &mut App, cards: Vec<forge_proto::CardInfo>) {
     app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
         project: "shop".into(),
         columns: five(),
-        cards,
+        cards: stands::cards(cards),
     })));
 }
 
@@ -152,7 +154,7 @@ fn a_column_without_cards_isnt_shown() {
 
 /// A bot's face looks around on the card it's at work on, and only there.
 #[test]
-fn a_card_says_its_state_in_words_and_with_details_its_run() {
+fn a_card_says_its_state_in_words() {
     let cat = |eyes| Shape::numbered(3).small(Characters::Sextants, eyes);
     let (open, looks) = (cat(Eyes::Open), cat(Eyes::LeftClosed));
     let mut app = at_work();
@@ -170,9 +172,6 @@ fn a_card_says_its_state_in_words_and_with_details_its_run() {
     let later = screen(&app, 164, 44);
     assert!(later.contains(&format!("{looks} ● working")), "{later}");
     assert!(later.contains(&format!("{open} waits for #61")), "{later}");
-    app.switch_details();
-    let shown = screen(&app, 164, 44);
-    assert!(shown.contains(&format!("{looks} ● run #152")), "{shown}");
 }
 
 /// By its words and its colour.
@@ -193,6 +192,7 @@ fn what_goes_on_with_a_card_stands_under_its_title() {
         workflow: "feature".into(),
         status: WorkflowStatus::Paused,
         you_paused: true,
+        standing: forge_proto::Standing::Paused,
     });
     let yours = CardInfo {
         assignee: Some(Actor::You),
@@ -242,23 +242,17 @@ fn a_card_that_waits_for_claude_still_says_that_an_older_run_asks_you() {
         card.run.as_mut().expect("a run").wait_reason = Some(forge_proto::WaitReason::Provider);
         card
     };
-    cards_are(&mut app, vec![limited(1), limited(2)]);
-    let older = |number, card, why| forge_proto::RunSummary {
-        card: Some(card),
-        wait_reason: why,
-        ..crate::tui::keys::tests::run(number, "all", RunStatus::Waiting)
-    };
-    app.update(Msg::Runs(vec![
-        older(8, 2, Some(forge_proto::WaitReason::GoOn)),
-        older(7, 1, None),
-    ]));
+    // Which of them forged says asks you, by the older run.
+    let mut cards = stands::cards(vec![limited(1), limited(2)]);
+    cards[0].standing = Some(forge_proto::Standing::AsksYou);
+    app.update(Msg::Board(BoardMsg::Loaded(BoardInfo {
+        project: "shop".into(),
+        columns: five(),
+        cards,
+    })));
     let shown = screen(&app, 164, 44);
     assert_eq!(shown.matches("◆ asks you").count(), 1, "{shown}");
     assert_eq!(shown.matches("waits for Claude").count(), 1, "{shown}");
-    app.switch_details();
-    let shown = screen(&app, 164, 44);
-    assert!(shown.contains("◆ run #7 asks you"), "{shown}");
-    assert!(shown.contains("run #9 waits for Claude"), "{shown}");
 }
 
 /// A card whose run ended waits for your word; one that's done needs none,
@@ -282,6 +276,7 @@ fn a_card_whose_run_ended_is_finished_until_its_done() {
         files: forge_proto::YourFiles::Along,
         now: forge_proto::ComingNow::Merging { again: false },
     });
+    board.cards = stands::cards(board.cards);
     app.update(Msg::Board(BoardMsg::Loaded(board)));
     let shown = screen(&app, 164, 44);
     assert!(shown.contains("● comes in…"), "{shown}");

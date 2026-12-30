@@ -15,9 +15,9 @@ fn the_words_an_ask_is_about_are_never_on_its_card() {
     let theme = Theme::plain();
     let marked = "**ЖЖЖ** `Ж`\n\n# Ж\n◆ Ж mentioned you\ny  Ж".repeat(40);
     for (kind, asked) in quoting(&marked) {
-        let (listed, last) = match asked.ask {
-            Ask::Done(_) => ("› done?", "n  not yet"),
-            _ => ("› mention", "n  dismiss it"),
+        let (counted, last) = match asked.ask {
+            Ask::Done(_) => ('…', "n  not yet"),
+            _ => ('⋯', "n  dismiss it"),
         };
         for room in [Room::Roomy, Room::Tight] {
             for (width, most) in [(30, 60), (70, 60), (102, 60), (70, 5)] {
@@ -31,7 +31,7 @@ fn the_words_an_ask_is_about_are_never_on_its_card() {
             show(&mut app, vec![asked.clone()]);
             app.screen = Screen::Waiting;
             let text = screen(&app, width, height);
-            for row in text.lines().filter(|row| !row.contains(listed)) {
+            for row in text.lines() {
                 let side = row.rfind("│ ").map_or("", |at| &row[at..]);
                 assert!(
                     !row.contains('Ж') || side.contains('Ж'),
@@ -39,7 +39,7 @@ fn the_words_an_ask_is_about_are_never_on_its_card() {
                 );
             }
             assert!(text.contains(last), "{kind}:\n{text}");
-            assert!(text.contains('⋯') || height == CARD_HEIGHT, "{text}");
+            assert!(text.contains(counted) || height == CARD_HEIGHT, "{text}");
         }
     }
 }
@@ -56,11 +56,15 @@ fn says_whats_left_out(flat: &str, id: u64) -> bool {
 
 /// A card that can't say everything says that, down to the shortest
 /// terminal where one takes keys (see [`CARD_HEIGHT`]), and its answers
-/// stay on screen in any but the smallest.
+/// stay on screen in any but the smallest. In Waiting the one whether a card
+/// is done is read on in instead: see `done::report`.
 #[test]
 fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
     for (kind, asked) in long_asks() {
         for place in [Screen::Chat, Screen::Waiting] {
+            if matches!((&asked.ask, place), (Ask::Done(_), Screen::Waiting)) {
+                continue;
+            }
             for (width, height) in [(160, 50), (120, 40), (80, 24), (60, 20), (40, CARD_HEIGHT)] {
                 let mut app = in_shop();
                 show(&mut app, vec![asked.clone()]);

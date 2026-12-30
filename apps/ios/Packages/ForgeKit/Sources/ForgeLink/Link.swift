@@ -1,4 +1,5 @@
 import ForgeWire
+import struct Foundation.Data
 
 /// The way to a Mac (docs/spec-ios.md §8.3). The relay's comes with
 /// milestone I6; until then the made-up factory is behind it.
@@ -6,12 +7,24 @@ public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }
     var notes: AsyncStream<Note> { get }
-    /// Throws a `LinkError`.
-    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
-        _ method: Method, _ params: P
-    ) async throws -> R
+    /// Gives the result, as it is on the wire. Throws a `LinkError`.
+    func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
+}
+
+extension Link {
+    /// Throws a `LinkError`.
+    public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: Method, _ params: P
+    ) async throws -> R {
+        let result: Data = try await call(method, Wire.encode(params))
+        do {
+            return try Wire.decode(R.self, from: result)
+        } catch {
+            throw LinkError.unreadable
+        }
+    }
 }
 
 public enum LinkState: Hashable, Sendable {

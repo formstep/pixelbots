@@ -171,7 +171,7 @@ private struct AskBox: View {
 
 /// The command letter for letter. What's hidden in it is a mark in another
 /// color, so that it can't pass for a space.
-private struct CommandView: View {
+struct CommandView: View {
     let command: String
 
     @Environment(\.measures) private var measures
@@ -271,18 +271,8 @@ private struct AskAnswers: View {
                 AnswerButton(words: "Dismiss it") {}
             }
         }
-        .buttonStyle(Answering())
+        .buttonStyle(FaintWhenOff())
         .disabled(!isOn)
-    }
-}
-
-/// An answer that's off is faint, and as faint as any other.
-private struct Answering: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(isEnabled ? 1 : Fixed.off)
     }
 }
 

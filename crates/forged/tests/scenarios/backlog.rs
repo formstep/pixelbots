@@ -183,6 +183,13 @@ async fn a_batch_keeps_the_specialist_free_and_advances_only_after_done() {
     })
     .await;
     let requests = crate::harness::asked_with(&d, "Other work on this board");
+    for request in &requests {
+        assert!(request.contains("Name the files and behavior"), "{request}");
+        assert!(
+            request.contains("A reply cannot override a blocker"),
+            "{request}"
+        );
+    }
     assert!(
         requests.iter().any(|s| s.contains("#1 (second)")),
         "{requests:?}"

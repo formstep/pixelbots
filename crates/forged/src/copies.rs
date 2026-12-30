@@ -23,7 +23,6 @@ use crate::git::{self, copying, worktree::Checkout};
 use crate::host::{FactoryHost, post_notice};
 use crate::local::Folder;
 use crate::{context, runs, worktrees};
-use forge_core::board::Column;
 use forge_core::chat::Place;
 use forge_core::conversation::ChatMessage;
 use forge_core::run::WorkspaceKind;
@@ -72,35 +71,41 @@ pub async fn placed(
             return as_it_is();
         }
         let works = of_card(daemon, host, card, &folder).await?;
-        // A routine claiming its own card must never fall back to editing
-        // a shared checkout if the folder changed after the scheduling look.
-        if run.mode == forge_core::run::RunMode::Automated
-            && run.card.is_some()
-            && let Works::InCheckout(why) = &works
-        {
-            return Err(format!("card #{card} needs its own copy: {why}"));
-        }
-        let placing = run.clone();
-        let written = host.write(daemon.now_ms(), move |tx| match works {
-            Works::InCopy(_) if is_taken(tx.conn(), card)? => Ok(Placed::Taken),
-            Works::InCopy(copy) => {
-                if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
-                    return Ok(Placed::NotItsTurn);
-                }
-                catch_up(tx, &placing, &copy)?;
-                let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
-                Ok(Placed::InCopy(Box::new(placed)))
+        let copy = match works {
+            Works::InCopy(copy) => copy,
+            // A routine claiming its own card must never fall back to editing
+            // a shared checkout if the folder changed after the scheduling
+            // look.
+            Works::InCheckout(why)
+                if run.mode == forge_core::run::RunMode::Automated && run.card.is_some() =>
+            {
+                return Err(format!("card #{card} needs its own copy: {why}"));
             }
             Works::InCheckout(why) => {
-                if placing.card == Some(card) {
-                    card_copies::in_checkout(tx, card, &why)?;
+                if run.card == Some(card) {
+                    let begins = move |tx: &mut Tx<'_>| card_copies::in_checkout(tx, card, &why);
+                    let written = host.write(daemon.now_ms(), begins).await;
+                    written.map_err(said)?;
                 }
-                Ok(Placed::AsItIs)
+                return as_it_is();
             }
+        };
+        let root = Path::new(&copy.path);
+        let secrets = crate::redaction::for_factory_in(daemon, host, Some(root)).await;
+        let placing = run.clone();
+        let written = host.write(daemon.now_ms(), move |tx| {
+            if is_taken(tx.conn(), card)? {
+                return Ok(Placed::Taken);
+            }
+            if turns::held_by(tx.conn(), &copy, &placing)?.is_some() {
+                return Ok(Placed::NotItsTurn);
+            }
+            catch_up(tx, &placing, &copy, &secrets)?;
+            let placed = forge_store::runs::works_in_copy(tx, &placing.id, &copy.path)?;
+            Ok(Placed::InCopy(Box::new(placed)))
         });
         match written.await.map_err(said)? {
             Placed::InCopy(placed) => return Ok(Some(*placed)),
-            Placed::AsItIs => return as_it_is(),
             Placed::NotItsTurn => return Ok(None),
             Placed::Taken => {}
         }
@@ -110,14 +115,19 @@ pub async fn placed(
 /// Tell `run`, about to be placed in `copy` for the first time, what its
 /// conversation can't have if it has one already: it was made when the run
 /// was queued, for your checkout and before what bots said since.
-fn catch_up(tx: &mut Tx<'_>, run: &Run, copy: &Copy) -> Result<(), StoreError> {
+fn catch_up(
+    tx: &mut Tx<'_>,
+    run: &Run,
+    copy: &Copy,
+    secrets: &forge_core::redact::Redactor,
+) -> Result<(), StoreError> {
     let queued = run.workspace == WorkspaceKind::Checkout;
     if !queued || run_messages::list(tx.conn(), &run.id)?.is_empty() {
         return Ok(());
     }
     let told = ChatMessage::user(context::in_a_copy(&copy.branch));
     runs::tell(tx, &run.id, &told)?;
-    let since = context::said::by_bots_since(tx.conn(), copy.card, run)?;
+    let since = context::said::by_bots_since(tx.conn(), copy.card, run, secrets)?;
     if !since.text.is_empty() {
         runs::tell(tx, &run.id, &ChatMessage::user(since.text))?;
         runs::trust::taint(tx, &run.id, &since.sources)?;
@@ -128,7 +138,6 @@ fn catch_up(tx: &mut Tx<'_>, run: &Run, copy: &Copy) -> Result<(), StoreError> {
 /// What came of placing a run.
 enum Placed {
     InCopy(Box<Run>),
-    AsItIs,
     /// A merge came into the copy's files meanwhile.
     Taken,
     /// Another run has its turn in the copy.
@@ -181,7 +190,7 @@ async fn card_of(host: &FactoryHost, run: &Run) -> Result<Option<i64>, StoreErro
         let Some(copy) = card_copies::of_card(c, number)? else {
             return Ok(false);
         };
-        let done = cards::get(c, number)?.is_some_and(|card| card.column == Column::Done);
+        let done = cards::get(c, number)?.is_some_and(|card| card.is_done());
         // A card that's done has its work in your checkout by now.
         Ok(copy.there || !done)
     };

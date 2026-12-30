@@ -66,8 +66,8 @@ impl App {
         self.page_on_screen() && self.dialog.is_none() && self.panes.height >= CARD_HEIGHT
     }
 
-    /// What asks you and is in view: the lit item on Waiting, while it's
-    /// whole, or the ask on the page, also while you write under it, or else
+    /// What asks you and is in view: the lit item on Waiting, while its
+    /// answers are, or the ask on the page, also while you write under it, or else
     /// whether an open card's run may go on.
     fn asks_in_view(&self) -> Option<Item> {
         if !self.in_view() {
@@ -77,7 +77,7 @@ impl App {
         if self.screen != Screen::Waiting {
             return ask.or_else(|| self.may_go_on_here().map(|_| Item::GoOn));
         }
-        let lit = self.waiting_selected().filter(|_| self.lit_is_whole());
+        let lit = self.waiting_selected().filter(|_| self.answers_in_view());
         // One you've answered asks nothing more.
         lit.filter(|lit| !matches!(lit, Item::Ask(_)) || ask == Some(*lit))
     }

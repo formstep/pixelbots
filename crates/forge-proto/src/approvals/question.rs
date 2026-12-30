@@ -73,8 +73,8 @@ pub struct Answered {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{on_the_wire, refused, what_a_phone_may_call};
-    use crate::{Ask, method};
+    use crate::testing::{on_the_wire, refused};
+    use crate::{Ask, method, phone};
     use serde_json::json;
 
     #[test]
@@ -114,10 +114,10 @@ mod tests {
         }
     }
 
-    /// Your answer is words to a bot, as a message is (the relay's spec,
-    /// §5.4).
+    /// It reads one with `approval.list`. Answering joins what a phone may
+    /// call with the step that builds it there (the relay's spec, §5.4).
     #[test]
-    fn a_paired_phone_may_answer_a_question() {
-        assert!(what_a_phone_may_call().contains(&method::QUESTION_ANSWER));
+    fn a_paired_phone_may_not_answer_a_question_yet() {
+        assert_eq!(phone::access(method::QUESTION_ANSWER), None);
     }
 }

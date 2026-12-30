@@ -29,7 +29,6 @@ mod keys;
 mod knowledge;
 mod log;
 mod looking;
-mod markup;
 mod memory;
 mod mentions;
 mod messages;
@@ -37,6 +36,7 @@ mod mouse;
 mod new_factory;
 mod not_done;
 mod notices;
+mod opening;
 mod out_of_date;
 mod page_prompt;
 mod panes;
@@ -55,6 +55,9 @@ mod settings;
 mod settling;
 mod shell;
 mod spots;
+#[cfg(test)]
+pub(crate) mod stands;
+mod syntax;
 mod team;
 mod theme;
 mod to_card;
@@ -83,7 +86,7 @@ use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enabl
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use wheel::Turn;
@@ -178,6 +181,8 @@ impl Session {
 /// a daemon that can't start is reported plainly.
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
+    let (data, now) = (forge_proto::paths::data_dir(), SystemTime::now());
+    tokio::task::block_in_place(|| opening::copies::remove_old(&data, now));
     let mut terminal = ratatui::init();
     take_pastes();
     release_mouse_on_panic();
@@ -327,6 +332,10 @@ async fn event_loop(
                     Effect::CaptureMouse => capture_mouse(),
                     Effect::ReleaseMouse => release_mouse(),
                     Effect::OpenPage(page) => forge::web::open(&page),
+                    Effect::Open(what) => {
+                        let session = Arc::clone(&session);
+                        calls.spawn(calls::opening::perform(what, session, tx.clone()));
+                    }
                     Effect::Complete { line, folder } => {
                         calls.spawn(complete(line, folder, Arc::clone(&sources), tx.clone()));
                     }
@@ -366,7 +375,7 @@ fn every(period: Duration) -> tokio::time::Interval {
 /// display takes it.
 fn opened(terminal: &DefaultTerminal) -> anyhow::Result<(App, settings::Kept)> {
     let (kept, display) = settings::Kept::read(forge_proto::paths::data_dir().join(settings::FILE));
-    let mut app = App::with_display(display, settings::no_color_set(), kept.path().to_path_buf());
+    let mut app = App::with_display(display, settings::no_color_set());
     app.settings.characters = settings::characters_here();
     let size = terminal.size()?;
     app.update(Msg::Resized {

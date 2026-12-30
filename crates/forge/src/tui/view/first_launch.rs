@@ -7,6 +7,7 @@
 
 use super::Theme;
 use super::ask::{PICKED, Room, UNPICKED};
+use super::cursor::Cursor;
 use super::field::{At, Keys, Shown, field};
 use super::rows::Row;
 use super::text::wrap;
@@ -26,16 +27,19 @@ struct Page {
     width: usize,
     /// Whether a blank row goes between its parts.
     room: Room,
+    /// How it shows the answer or the bot that's picked.
+    picked: Cursor,
     /// Where the cursor is, while you write in it.
     cursor: Option<At>,
 }
 
 impl Page {
-    fn new(width: usize, room: Room) -> Self {
+    fn new(width: usize, room: Room, picked: Cursor) -> Self {
         Self {
             rows: Vec::new(),
             width,
             room,
+            picked,
             cursor: None,
         }
     }
@@ -59,14 +63,17 @@ impl Page {
     fn reply(&mut self, key: char, what: &'static str, picked: bool, t: &Theme) {
         let mark = if picked { PICKED } else { UNPICKED };
         let spans = vec![
-            Span::styled(mark, t.accent),
+            Span::styled(mark, self.picked.mark(t)),
             Span::styled(key.to_string(), t.accent),
             Span::raw("  "),
             Span::styled(what, t.text),
         ];
         let row = vec![Row::new(0, spans)];
-        self.rows
-            .extend(if picked { lit(row, self.width, t) } else { row });
+        self.rows.extend(if picked {
+            lit(row, self.width, self.picked, t)
+        } else {
+            row
+        });
     }
 
     /// A line of Forge's: a row it wraps onto hangs a column in.
@@ -90,8 +97,8 @@ struct Laid {
     cursor: Option<At>,
 }
 
-fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
-    let mut out = Page::new(width, room);
+fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room, picked: Cursor) -> Laid {
+    let mut out = Page::new(width, room, picked);
     asked(form, &mut out, t);
     if !matches!(form.step, Step::Picking | Step::Adding) {
         return Laid {
@@ -103,7 +110,7 @@ fn lay_out(form: &LaunchForm, width: usize, t: &Theme, room: Room) -> Laid {
     }
     out.gap();
     let selected = listed(form, &mut out, t);
-    let mut pinned = Page::new(width, room);
+    let mut pinned = Page::new(width, room, picked);
     if form.refused.is_some() || form.held().is_some() || form.step == Step::Adding {
         pinned.gap();
     }
@@ -227,14 +234,15 @@ fn listed(form: &LaunchForm, out: &mut Page, t: &Theme) -> Option<usize> {
         if i == form.at {
             selected = Some(out.rows.len());
         }
-        out.rows.extend(pick_rows(pick, i == form.at, out.width, t));
+        let selected = (i == form.at).then_some(out.picked);
+        out.rows.extend(pick_rows(pick, selected, out.width, t));
     }
     selected
 }
 
 /// A bot in the list: ticked or not, its job and what it may do, or why it
 /// starts unticked; what forged said of your narrowing under it.
-fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
+fn pick_rows(pick: &Pick, selected: Option<Cursor>, width: usize, t: &Theme) -> Vec<Row> {
     let tick = if pick.ticked { "[x]" } else { "[ ]" };
     let what = match (&pick.bot.why, pick.ticked) {
         (Some(why), false) => said(why),
@@ -251,8 +259,11 @@ fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
     let mut pieces = wrap(&text, width.saturating_sub(2).max(1)).into_iter();
     let first = pieces.next().unwrap_or_default();
     let rest = pieces.collect::<Vec<_>>().join(" ");
-    let mark = if selected { PICKED } else { UNPICKED };
-    let spans = vec![Span::styled(mark, t.accent), Span::styled(first, t.text)];
+    let mark = match selected {
+        Some(picked) => Span::styled(PICKED, picked.mark(t)),
+        None => Span::raw(UNPICKED),
+    };
+    let spans = vec![mark, Span::styled(first, t.text)];
     let mut rows = vec![Row::new(0, spans)];
     for piece in wrap(&rest, width.saturating_sub(hang).max(1)) {
         if !piece.is_empty() {
@@ -268,22 +279,33 @@ fn pick_rows(pick: &Pick, selected: bool, width: usize, t: &Theme) -> Vec<Row> {
             }
         }
     }
-    if selected { lit(rows, width, t) } else { rows }
+    match selected {
+        Some(picked) => lit(rows, width, picked, t),
+        None => rows,
+    }
 }
 
-/// What the arrows are on, lit across the form.
-fn lit(rows: Vec<Row>, width: usize, t: &Theme) -> Vec<Row> {
+/// What's picked, on its ground across the form.
+fn lit(rows: Vec<Row>, width: usize, picked: Cursor, t: &Theme) -> Vec<Row> {
     let across = u16::try_from(width).unwrap_or(u16::MAX);
     let rows = rows.into_iter();
-    rows.map(|row| row.fill(0, across, t.picked)).collect()
+    rows.map(|row| row.fill(0, across, picked.ground(t)))
+        .collect()
 }
 
 /// The rows the chat shows of the form at `width` columns, in `room` rows:
 /// its end, or the window around the bot selected with a row saying how
-/// many more are above and below; what's pinned is always at its foot.
-pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> Shown {
+/// many more are above and below; what's pinned is always at its foot. What's
+/// `picked` in it shows whether the keys are in the form.
+pub(super) fn window(
+    form: &LaunchForm,
+    width: u16,
+    room: usize,
+    t: &Theme,
+    picked: Cursor,
+) -> Shown {
     // Blank rows go before words do.
-    let roomy = lay_out(form, usize::from(width), t, Room::Roomy);
+    let roomy = lay_out(form, usize::from(width), t, Room::Roomy, picked);
     let Laid {
         rows,
         selected,
@@ -292,7 +314,7 @@ pub(super) fn window(form: &LaunchForm, width: u16, room: usize, t: &Theme) -> S
     } = if roomy.rows.len() + roomy.pinned.len() <= room {
         roomy
     } else {
-        lay_out(form, usize::from(width), t, Room::Tight)
+        lay_out(form, usize::from(width), t, Room::Tight, picked)
     };
     if pinned.len() >= room {
         return Shown {

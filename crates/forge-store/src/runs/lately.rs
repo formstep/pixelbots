@@ -3,7 +3,7 @@
 //! worked.
 
 use super::of_bot::{ended, only_answering};
-use super::{COLUMNS, Run, from_row};
+use super::{COLUMNS, Run, from_row, unasked};
 use crate::Result;
 use forge_core::run::{RunMode, RunStatus};
 use rusqlite::{Connection, params};
@@ -25,14 +25,17 @@ pub fn ended_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
 /// taken up again, the one that failed last first.
 ///
 /// The same work is a card's, a routine's, or what's asked for in one
-/// chat (ADR 41). The TUI's factory page has the same rule: both are
-/// tested against `forge_testkit::overview::TRIES`.
+/// chat (ADR 41). The lead's unasked runs are nobody's work: none is told
+/// of here, nor is one another try. The TUI's factory page has the same
+/// rule: both are tested against `forge_testkit::overview::TRIES`.
 pub fn failed_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
+    let (failed_unasked, newer_unasked) = (unasked("failed"), unasked("newer"));
     let mut st = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM runs AS failed
-         WHERE status = ?1 AND updated_at > ?2 AND NOT EXISTS (
+         WHERE status = ?1 AND updated_at > ?2 AND NOT {failed_unasked} AND NOT EXISTS (
              SELECT 1 FROM runs AS newer
              WHERE newer.number > failed.number AND newer.bot = failed.bot
+                 AND NOT {newer_unasked}
                  AND CASE
                      WHEN failed.card IS NOT NULL THEN newer.card IS failed.card
                      WHEN failed.routine IS NOT NULL
@@ -47,13 +50,15 @@ pub fn failed_since(conn: &Connection, since_ms: i64) -> Result<Vec<Run>> {
 }
 
 /// When the last run of `bot` that did any work ended, but for its answers to
-/// other bots' questions; `None` if none did.
+/// other bots' questions and the lead's unasked runs, neither of which opens
+/// with how the factory is; `None` if none did.
 pub fn last_end_of(conn: &Connection, bot: &str) -> Result<Option<i64>> {
-    let mut st = conn.prepare_cached(
+    let unasked = unasked("runs");
+    let mut st = conn.prepare_cached(&format!(
         "SELECT MAX(finished_at) FROM runs
-         WHERE bot = ?1 AND mode <> ?2
-             AND EXISTS (SELECT 1 FROM run_steps WHERE run_id = runs.id)",
-    )?;
+         WHERE bot = ?1 AND mode <> ?2 AND NOT {unasked}
+             AND EXISTS (SELECT 1 FROM run_steps WHERE run_id = runs.id)"
+    ))?;
     let question = RunMode::Question.as_str();
     Ok(st.query_row(params![bot, question], |r| r.get(0))?)
 }
@@ -65,7 +70,7 @@ mod tests {
     use super::*;
     use crate::testing::store;
     use crate::{Store, Tx, steps};
-    use forge_testkit::overview::{TRIES, Try};
+    use forge_testkit::overview::{Kind, TRIES, Try};
 
     fn ids(runs: Vec<Run>) -> Vec<String> {
         runs.into_iter().map(|run| run.id).collect()
@@ -131,36 +136,56 @@ mod tests {
         assert_eq!(last, None);
     }
 
+    /// The run `id` that `of` tells of.
+    fn tried(tx: &mut Tx<'_>, id: &str, of: &Try) -> Result<()> {
+        let work = match (of.card, of.routine) {
+            (Some(number), _) => StartedBy::Card {
+                number,
+                message: None,
+                by: None,
+            },
+            (None, Some(name)) => StartedBy::Routine {
+                name,
+                commit: None,
+                by: None,
+            },
+            (None, None) => StartedBy::Message("asked"),
+        };
+        // One that passes findings on has its routine from the run they're of.
+        let source_id = format!("source of {id}");
+        let source = NewRun {
+            bot: "source",
+            started_by: work,
+            ..new_run(&source_id)
+        };
+        let source = insert(tx, source)?;
+        let (mode, started_by) = match of.kind {
+            Kind::Work => (RunMode::Interactive, work),
+            Kind::YourRollCall => (RunMode::RollCall, work),
+            Kind::Report => (RunMode::RollCall, StartedBy::Report),
+            Kind::PassesOn => (RunMode::RollCall, StartedBy::Findings(&source)),
+        };
+        let new = NewRun {
+            bot: of.bot,
+            channel: of.channel,
+            mode,
+            started_by,
+            ..new_run(id)
+        };
+        insert(tx, new).map(drop)
+    }
+
     #[tokio::test]
     async fn a_failed_run_is_one_until_its_bot_takes_the_same_work_up_again() {
         for (failed, newer, looked_at) in TRIES {
             let (_dir, store) = store().await;
-            let run = |id, of: &Try| NewRun {
-                bot: of.bot,
-                started_by: match (of.card, of.routine) {
-                    (Some(number), _) => StartedBy::Card {
-                        number,
-                        message: None,
-                        by: None,
-                    },
-                    (None, Some(name)) => StartedBy::Routine {
-                        name,
-                        commit: None,
-                        by: None,
-                    },
-                    (None, None) => StartedBy::Message("asked"),
-                },
-                channel: of.channel,
-                ..new_run(id)
-            };
-            let (failed_run, newer_run) = (run("failed", failed), run("newer", newer));
             store
                 .write(1, move |tx| {
-                    for channel in [failed_run.channel, newer_run.channel] {
-                        crate::channels::ensure(tx, channel, "bot")?;
+                    for (id, of) in [("failed", failed), ("newer", newer)] {
+                        crate::channels::ensure(tx, of.channel, "bot")?;
+                        tried(tx, id, of)?;
                     }
-                    insert(tx, failed_run)?;
-                    insert(tx, newer_run).map(drop)
+                    Ok(())
                 })
                 .await
                 .unwrap();

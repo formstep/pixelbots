@@ -19,7 +19,8 @@ public struct BotInfo: Decodable, Hashable, Sendable {
     public var name: String
     public var description: String
     public var face: Face
-    public var status: Word<BotStatus>
+    /// None when it's idle.
+    public var standing: Word<Stands>?
     /// The number of its newest open run.
     public var run: Int?
 }
@@ -60,6 +61,22 @@ public struct RoutineInfo: Decodable, Hashable, Sendable {
     public var action: RoutineAction
     public var `switch`: Word<RoutineSwitch>
     public var nextMs: Int?
+}
+
+/// Something that happened to a routine, of `routine.history`.
+public struct RoutineFire: Decodable, Hashable, Sendable {
+    public enum Outcome: String, Sendable, CaseIterable {
+        case started, refused
+        case overBudget = "over_budget"
+        case tooDeep = "too_deep"
+        case factoryOverBudget = "factory_over_budget"
+        case noProject = "no_project"
+    }
+
+    /// `run #151 failed`
+    public var event: String
+    public var outcome: Word<Outcome>
+    public var firedAtMs: Int
 }
 
 public enum RoutineAction: Hashable, Sendable {

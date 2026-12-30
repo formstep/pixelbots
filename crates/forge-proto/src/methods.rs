@@ -3,212 +3,227 @@
 use crate::arrivals::CardNews;
 use crate::notices::ApprovalNotice;
 use crate::status::{
-    BotStatus, CheckStatus, FactoryState, RunStatus, StepKind, StepStatus, Visibility, WaitReason,
+    BotStatus, CheckStatus, FactoryState, RunStatus, Standing, StepKind, StepStatus, Visibility,
+    WaitReason,
 };
 use serde::{Deserialize, Serialize};
 
+/// The constants it's given, and `ALL` of them, so that no method is added
+/// without being in what walks the list ([`crate::phone`]).
+macro_rules! named {
+    ($($(#[$meta:meta])* pub const $name:ident: &str = $text:literal;)+) => {
+        $($(#[$meta])* pub const $name: &str = $text;)+
+
+        /// Every method there is.
+        pub const ALL: &[&str] = &[$($name),+];
+    };
+}
+
 /// Method names, `group.verb` (spec §14.2).
 pub mod method {
-    pub const HELLO: &str = "session.hello";
-    pub const PING: &str = "session.ping";
-    pub const SUBSCRIBE: &str = "session.subscribe";
-    pub const UNSUBSCRIBE: &str = "session.unsubscribe";
+    named! {
+        pub const HELLO: &str = "session.hello";
+        pub const PING: &str = "session.ping";
+        pub const SUBSCRIBE: &str = "session.subscribe";
 
-    pub const DAEMON_STATUS: &str = "daemon.status";
-    pub const DAEMON_RESTART: &str = "daemon.restart";
-    pub const DAEMON_DOCTOR: &str = "daemon.doctor";
+        pub const DAEMON_STATUS: &str = "daemon.status";
+        pub const DAEMON_RESTART: &str = "daemon.restart";
+        pub const DAEMON_DOCTOR: &str = "daemon.doctor";
 
-    pub const FACTORY_LIST: &str = "factory.list";
-    pub const FACTORY_REGISTER: &str = "factory.register";
-    pub const FACTORY_VALIDATE: &str = "factory.validate";
-    pub const FACTORY_RELOAD: &str = "factory.reload";
-    pub const FACTORY_INIT: &str = "factory.init";
+        pub const FACTORY_LIST: &str = "factory.list";
+        pub const FACTORY_REGISTER: &str = "factory.register";
+        pub const FACTORY_VALIDATE: &str = "factory.validate";
+        pub const FACTORY_RELOAD: &str = "factory.reload";
+        pub const FACTORY_INIT: &str = "factory.init";
 
-    /// What's written in a place, by the name `channel` gives it.
-    ///
-    /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project or a
-    /// card; and for the history alone, the chat a bot had of its own, which
-    /// takes nothing any more. This and the two under it kept their names
-    /// from when a project's chat was a channel.
-    pub const CHANNEL_HISTORY: &str = "channel.history";
-    pub const CHANNEL_POST: &str = "channel.post";
-    pub const CHANNEL_PREVIEW: &str = "channel.preview";
+        /// What's written in a place, by the name `channel` gives it.
+        ///
+        /// The place is the lead's chat ([`crate::LEAD_CHAT`]), a project or a
+        /// card; and for the history alone, the chat a bot had of its own,
+        /// which takes nothing any more. This and the two under it kept their
+        /// names from when a project's chat was a channel.
+        pub const CHANNEL_HISTORY: &str = "channel.history";
+        pub const CHANNEL_POST: &str = "channel.post";
+        pub const CHANNEL_PREVIEW: &str = "channel.preview";
 
-    pub const BOT_LIST: &str = "bot.list";
+        pub const BOT_LIST: &str = "bot.list";
 
-    pub const SHELL_RECORD: &str = "shell.record";
-    pub const MESSAGE_SHARE: &str = "message.share";
+        pub const SHELL_RECORD: &str = "shell.record";
+        pub const MESSAGE_SHARE: &str = "message.share";
 
-    /// The factory's projects (spec §4.4), and how each stands. Yours alone;
-    /// a bot's session can't call them, nor `folder.*`.
-    ///
-    /// One event says that the list isn't as it was: `project.*` for what a
-    /// project is, `card.*` for how many are open, `approval.*` for whether
-    /// it waits, and `message.posted` for when it was last written in.
-    pub const PROJECT_LIST: &str = "project.list";
-    pub const PROJECT_NEW: &str = "project.new";
-    pub const PROJECT_CHANGE: &str = "project.change";
+        /// The factory's projects (spec §4.4), and how each stands. Yours alone;
+        /// a bot's session can't call them, nor `folder.*`.
+        ///
+        /// One event says that the list isn't as it was: `project.*` for what a
+        /// project is, `card.*` for how many are open, `approval.*` for whether
+        /// it waits, and `message.posted` for when it was last written in.
+        pub const PROJECT_LIST: &str = "project.list";
+        pub const PROJECT_NEW: &str = "project.new";
+        pub const PROJECT_CHANGE: &str = "project.change";
 
-    /// The folders on this Mac that projects may work in (spec §14.4).
-    pub const FOLDER_LIST: &str = "folder.list";
-    pub const FOLDER_LINK: &str = "folder.link";
-    /// Forget where a folder is on this Mac; what's in it stays.
-    pub const FOLDER_UNLINK: &str = "folder.unlink";
-    /// Say how the copies its cards work in are made.
-    pub const FOLDER_CHANGE: &str = "folder.change";
+        /// The folders on this Mac that projects may work in (spec §14.4).
+        pub const FOLDER_LIST: &str = "folder.list";
+        pub const FOLDER_LINK: &str = "folder.link";
+        /// Forget where a folder is on this Mac; what's in it stays.
+        pub const FOLDER_UNLINK: &str = "folder.unlink";
+        /// Say how the copies its cards work in are made.
+        pub const FOLDER_CHANGE: &str = "folder.change";
 
-    /// The Chrome extension's one request (ADR 37): what the last page
-    /// said, and which is next.
-    pub const READER_NEXT: &str = "reader.next";
-    /// Read one page in the Chrome the extension is in.
-    pub const READER_READ: &str = "reader.read";
-    /// Take a step in a tab that stays open there (ADR 43).
-    pub const READER_STEP: &str = "reader.step";
-    pub const READER_STATUS: &str = "reader.status";
+        /// The Chrome extension's one request (ADR 37): what the last page
+        /// said, and which is next.
+        pub const READER_NEXT: &str = "reader.next";
+        /// Read one page in the Chrome the extension is in.
+        pub const READER_READ: &str = "reader.read";
+        /// Take a step in a tab that stays open there (ADR 43).
+        pub const READER_STEP: &str = "reader.step";
+        pub const READER_STATUS: &str = "reader.status";
 
-    pub const RUN_LIST: &str = "run.list";
-    pub const RUN_GET: &str = "run.get";
-    pub const RUN_CANCEL: &str = "run.cancel";
-    pub const RUN_RESUME: &str = "run.resume";
-    pub const RUN_DISCARD: &str = "run.discard";
+        pub const RUN_LIST: &str = "run.list";
+        pub const RUN_GET: &str = "run.get";
+        pub const RUN_CANCEL: &str = "run.cancel";
+        pub const RUN_RESUME: &str = "run.resume";
+        pub const RUN_DISCARD: &str = "run.discard";
 
-    pub const EVENT_QUERY: &str = "event.query";
+        pub const EVENT_QUERY: &str = "event.query";
 
-    pub const APPROVAL_LIST: &str = "approval.list";
-    pub const APPROVAL_GET: &str = "approval.get";
-    pub const APPROVAL_RESOLVE: &str = "approval.resolve";
-    /// Answer a bot's question to you, with one of its choices or your own
-    /// words. Yours alone; a bot's session can't call it.
-    pub const QUESTION_ANSWER: &str = "question.answer";
-    /// The text a skill change would write, to edit it, or the one of a
-    /// file a bot asks to write, to read it whole.
-    pub const PROPOSAL_GET: &str = "proposal.get";
-    /// Change the text a skill change would write, before you answer it.
-    pub const PROPOSAL_EDIT: &str = "proposal.edit";
+        pub const APPROVAL_LIST: &str = "approval.list";
+        pub const APPROVAL_GET: &str = "approval.get";
+        pub const APPROVAL_RESOLVE: &str = "approval.resolve";
+        /// Answer a bot's question to you, with one of its choices or your own
+        /// words. Yours alone; a bot's session can't call it, nor a paired
+        /// phone.
+        pub const QUESTION_ANSWER: &str = "question.answer";
+        /// The text a skill change would write, to edit it, or the one of a
+        /// file a bot asks to write, to read it whole.
+        pub const PROPOSAL_GET: &str = "proposal.get";
+        /// Change the text a skill change would write, before you answer it.
+        pub const PROPOSAL_EDIT: &str = "proposal.edit";
 
-    pub const BOARD_SHOW: &str = "board.show";
-    pub const BOARD_LIST: &str = "board.list";
-    pub const CARD_SHOW: &str = "card.show";
-    pub const CARD_CREATE: &str = "card.create";
-    pub const CARD_EDIT: &str = "card.edit";
-    pub const CARD_MOVE: &str = "card.move";
-    pub const CARD_SEARCH: &str = "card.search";
-    /// Take back your yes to a card whose work comes in, until it's in: you're
-    /// asked again. It takes the card's number.
-    pub const CARD_TAKE_BACK: &str = "card.take_back";
+        pub const BOARD_SHOW: &str = "board.show";
+        pub const BOARD_LIST: &str = "board.list";
+        pub const CARD_SHOW: &str = "card.show";
+        pub const CARD_CREATE: &str = "card.create";
+        pub const CARD_EDIT: &str = "card.edit";
+        pub const CARD_MOVE: &str = "card.move";
+        pub const CARD_SEARCH: &str = "card.search";
+        /// Take back your yes to a card whose work comes in, until it's in: you're
+        /// asked again. It takes the card's number.
+        pub const CARD_TAKE_BACK: &str = "card.take_back";
 
-    pub const MEMORY_LIST: &str = "memory.list";
-    pub const MEMORY_SEARCH: &str = "memory.search";
-    pub const MEMORY_CREATE: &str = "memory.create";
-    pub const MEMORY_UPDATE: &str = "memory.update";
-    pub const MEMORY_DELETE: &str = "memory.delete";
+        pub const MEMORY_LIST: &str = "memory.list";
+        pub const MEMORY_SEARCH: &str = "memory.search";
+        pub const MEMORY_CREATE: &str = "memory.create";
+        pub const MEMORY_UPDATE: &str = "memory.update";
+        pub const MEMORY_DELETE: &str = "memory.delete";
 
-    pub const ARTIFACT_LIST: &str = "artifact.list";
-    pub const ARTIFACT_GET: &str = "artifact.get";
-    pub const ARTIFACT_PIN: &str = "artifact.pin";
+        pub const ARTIFACT_LIST: &str = "artifact.list";
+        pub const ARTIFACT_GET: &str = "artifact.get";
+        pub const ARTIFACT_PIN: &str = "artifact.pin";
 
-    /// A project's files (ADR 55), to read. Yours alone; a bot's session
-    /// can't call them.
-    pub const FILE_LIST: &str = "file.list";
-    pub const FILE_GET: &str = "file.get";
+        /// A project's files (ADR 55), to read. Yours alone; a bot's session
+        /// can't call them.
+        pub const FILE_LIST: &str = "file.list";
+        pub const FILE_GET: &str = "file.get";
 
-    /// Only for a bot's session, on a connection that said hello with its
-    /// token.
-    pub const TOOL_LIST: &str = "tool.list";
-    pub const TOOL_CALL: &str = "tool.call";
+        /// Only for a bot's session, on a connection that said hello with its
+        /// token.
+        pub const TOOL_LIST: &str = "tool.list";
+        pub const TOOL_CALL: &str = "tool.call";
 
-    pub const GIT_SNAPSHOTS: &str = "git.snapshots";
-    pub const GIT_RESTORE: &str = "git.restore";
+        pub const GIT_SNAPSHOTS: &str = "git.snapshots";
+        pub const GIT_RESTORE: &str = "git.restore";
 
-    pub const SECRET_SET: &str = "secret.set";
-    pub const SECRET_LIST: &str = "secret.list";
-    pub const SECRET_DELETE: &str = "secret.delete";
+        pub const SECRET_SET: &str = "secret.set";
+        pub const SECRET_LIST: &str = "secret.list";
+        pub const SECRET_DELETE: &str = "secret.delete";
 
-    /// The factory's MCP servers, and how each is now.
-    pub const MCP_SERVERS: &str = "mcp.servers";
-    /// A server's tools, as it lists them now (starting it if it isn't).
-    pub const MCP_TOOLS: &str = "mcp.tools";
-    /// Start a server and list its tools, to see that it works.
-    pub const MCP_TEST: &str = "mcp.test";
-    /// Give a server what it needs to let forged in (`/connect`), kept on
-    /// this Mac; for a sign-in, the page to sign in on.
-    pub const MCP_CONNECT: &str = "mcp.connect";
-    /// Wait for a sign-in `mcp.connect` started to finish.
-    pub const MCP_CONNECT_WAIT: &str = "mcp.connect_wait";
-    /// Remove what this Mac keeps for a server, and stop it.
-    pub const MCP_DISCONNECT: &str = "mcp.disconnect";
+        /// The factory's MCP servers, and how each is now.
+        pub const MCP_SERVERS: &str = "mcp.servers";
+        /// A server's tools, as it lists them now (starting it if it isn't).
+        pub const MCP_TOOLS: &str = "mcp.tools";
+        /// Start a server and list its tools, to see that it works.
+        pub const MCP_TEST: &str = "mcp.test";
+        /// Give a server what it needs to let forged in (`/connect`), kept on
+        /// this Mac; for a sign-in, the page to sign in on.
+        pub const MCP_CONNECT: &str = "mcp.connect";
+        /// Wait for a sign-in `mcp.connect` started to finish.
+        pub const MCP_CONNECT_WAIT: &str = "mcp.connect_wait";
+        /// Remove what this Mac keeps for a server, and stop it.
+        pub const MCP_DISCONNECT: &str = "mcp.disconnect";
 
-    /// What starts bots without you typing (spec §9.1), and how each is on
-    /// this Mac. Yours alone; a bot's session can't call them.
-    pub const ROUTINE_LIST: &str = "routine.list";
-    pub const ROUTINE_GET: &str = "routine.get";
-    /// What last happened to one.
-    pub const ROUTINE_HISTORY: &str = "routine.history";
-    /// Switch one on or off on this Mac.
-    pub const ROUTINE_ENABLE: &str = "routine.enable";
-    pub const ROUTINE_DISABLE: &str = "routine.disable";
-    /// Start one's bot now, whatever it waits for.
-    pub const ROUTINE_RUN_NOW: &str = "routine.run_now";
-    /// Pause them all (the kill switch), and let them start again.
-    pub const ROUTINE_PAUSE_ALL: &str = "routine.pause_all";
-    pub const ROUTINE_RESUME_ALL: &str = "routine.resume_all";
+        /// What starts bots without you typing (spec §9.1), and how each is on
+        /// this Mac. Yours alone; a bot's session can't call them.
+        pub const ROUTINE_LIST: &str = "routine.list";
+        pub const ROUTINE_GET: &str = "routine.get";
+        /// What last happened to one.
+        pub const ROUTINE_HISTORY: &str = "routine.history";
+        /// Switch one on or off on this Mac.
+        pub const ROUTINE_ENABLE: &str = "routine.enable";
+        pub const ROUTINE_DISABLE: &str = "routine.disable";
+        /// Start one's bot now, whatever it waits for.
+        pub const ROUTINE_RUN_NOW: &str = "routine.run_now";
+        /// Pause them all (the kill switch), and let them start again.
+        pub const ROUTINE_PAUSE_ALL: &str = "routine.pause_all";
+        pub const ROUTINE_RESUME_ALL: &str = "routine.resume_all";
 
-    /// What the factory's runs used, and how much of your subscriptions'
-    /// limits is used on the whole Mac (ADR 56). Yours alone; a bot's
-    /// session can't call them.
-    pub const USAGE_SUMMARY: &str = "usage.summary";
-    pub const USAGE_LIMITS: &str = "usage.limits";
+        /// What the factory's runs used, and how much of your subscriptions'
+        /// limits is used on the whole Mac (ADR 56). Yours alone; a bot's
+        /// session can't call them.
+        pub const USAGE_SUMMARY: &str = "usage.summary";
+        pub const USAGE_LIMITS: &str = "usage.limits";
 
-    /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
-    /// them. Start one of the factory's workflows.
-    pub const WORKFLOW_START: &str = "workflow.start";
-    /// One workflow run, with each attempt at its steps.
-    pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
-    /// The factory's workflows, as its files say.
-    pub const WORKFLOW_LIST: &str = "workflow.list";
-    /// The newest workflow runs, newest first.
-    pub const WORKFLOW_RUNS: &str = "workflow.runs";
-    /// A running workflow run starts no step more until you resume it.
-    pub const WORKFLOW_PAUSE: &str = "workflow.pause";
-    /// A paused workflow run goes on, its steps' attempts counted afresh.
-    pub const WORKFLOW_RESUME: &str = "workflow.resume";
-    /// A workflow run ends, and its step's run is stopped.
-    pub const WORKFLOW_CANCEL: &str = "workflow.cancel";
+        /// Workflow runs (spec §9.2). Yours alone; a bot's session can't call
+        /// them. Start one of the factory's workflows.
+        pub const WORKFLOW_START: &str = "workflow.start";
+        /// One workflow run, with each attempt at its steps.
+        pub const WORKFLOW_GET_RUN: &str = "workflow.get_run";
+        /// The factory's workflows, as its files say.
+        pub const WORKFLOW_LIST: &str = "workflow.list";
+        /// The newest workflow runs, newest first.
+        pub const WORKFLOW_RUNS: &str = "workflow.runs";
+        /// A running workflow run starts no step more until you resume it.
+        pub const WORKFLOW_PAUSE: &str = "workflow.pause";
+        /// A paused workflow run goes on, its steps' attempts counted afresh.
+        pub const WORKFLOW_RESUME: &str = "workflow.resume";
+        /// A workflow run ends, and its step's run is stopped.
+        pub const WORKFLOW_CANCEL: &str = "workflow.cancel";
 
-    /// Templates (spec §13.2, ADR 21). Yours alone; a bot's session can't
-    /// call them. Read a template's commit and show all installing it
-    /// would write; nothing is written.
-    pub const TEMPLATE_PREVIEW: &str = "template.preview";
-    /// Install the commit you previewed, if its files are the ones you saw.
-    pub const TEMPLATE_INSTALL: &str = "template.install";
-    /// The templates installed, as `forge.lock` pins them.
-    pub const TEMPLATE_LIST: &str = "template.list";
-    /// An installed template brought to a newer commit (ADR 26): shown,
-    /// nothing written; or, given the commit and digest it showed, applied.
-    pub const TEMPLATE_UPDATE: &str = "template.update";
-    /// First launch (spec §13.1, ADR 22), yours alone like templates: the
-    /// built-in `starter` template's bots, ticked or not by what Forge
-    /// reads in your project's folder, with your OK, and what you said.
-    pub const STARTER_SUGGEST: &str = "starter.suggest";
-    /// Write bots of the built-in `starter` template into the factory as
-    /// its own.
-    pub const STARTER_ADD: &str = "starter.add";
+        /// Templates (spec §13.2, ADR 21). Yours alone; a bot's session can't
+        /// call them. Read a template's commit and show all installing it
+        /// would write; nothing is written.
+        pub const TEMPLATE_PREVIEW: &str = "template.preview";
+        /// Install the commit you previewed, if its files are the ones you saw.
+        pub const TEMPLATE_INSTALL: &str = "template.install";
+        /// The templates installed, as `forge.lock` pins them.
+        pub const TEMPLATE_LIST: &str = "template.list";
+        /// An installed template brought to a newer commit (ADR 26): shown,
+        /// nothing written; or, given the commit and digest it showed, applied.
+        pub const TEMPLATE_UPDATE: &str = "template.update";
+        /// First launch (spec §13.1, ADR 22), yours alone like templates: the
+        /// built-in `starter` template's bots, ticked or not by what Forge
+        /// reads in your project's folder, with your OK, and what you said.
+        pub const STARTER_SUGGEST: &str = "starter.suggest";
+        /// Write bots of the built-in `starter` template into the factory as
+        /// its own.
+        pub const STARTER_ADD: &str = "starter.add";
 
-    /// Connect a folder to its repository on GitHub with your token, kept
-    /// on this Mac, and forget it again. Yours alone; a bot's session can't
-    /// call them.
-    pub const GITHUB_CONNECT: &str = "github.connect";
-    pub const GITHUB_DISCONNECT: &str = "github.disconnect";
+        /// Connect a folder to its repository on GitHub with your token, kept
+        /// on this Mac, and forget it again. Yours alone; a bot's session can't
+        /// call them.
+        pub const GITHUB_CONNECT: &str = "github.connect";
+        pub const GITHUB_DISCONNECT: &str = "github.disconnect";
 
-    /// Your handle on this Mac (spec §6.2): read it, or set it. Yours
-    /// alone; a bot's session can't call them.
-    pub const ME_GET: &str = "me.get";
-    pub const ME_SET: &str = "me.set";
+        /// Your handle on this Mac (spec §6.2): read it, or set it. Yours
+        /// alone; a bot's session can't call them.
+        pub const ME_GET: &str = "me.get";
+        pub const ME_SET: &str = "me.set";
 
-    /// What you switched on this Mac that forged goes by. Yours alone; a
-    /// bot's session can't call them, nor a paired phone.
-    pub const SETTINGS_GET: &str = "settings.get";
-    pub const SETTINGS_SET: &str = "settings.set";
+        /// What you switched on this Mac that forged goes by. Yours alone; a
+        /// bot's session can't call them. A paired phone reads them and sets
+        /// none.
+        pub const SETTINGS_GET: &str = "settings.get";
+        pub const SETTINGS_SET: &str = "settings.set";
+    }
 }
 
 /// Notification names.
@@ -392,7 +407,12 @@ pub struct BotInfo {
     pub name: String,
     pub description: String,
     pub face: Face,
+    /// For a client at protocol 33, which knows no `standing`; nothing else
+    /// reads it.
     pub status: BotStatus,
+    /// How its newest open run stands; `None` for a bot with none.
+    #[serde(default)]
+    pub standing: Option<Standing>,
     #[serde(default)]
     pub run: Option<u64>,
     /// The card that run works on, if it's one's.
@@ -566,6 +586,8 @@ pub struct RunSummary {
     pub status: RunStatus,
     #[serde(default)]
     pub wait_reason: Option<WaitReason>,
+    /// How it stands, of both.
+    pub standing: Standing,
     pub authorization: String,
     pub mode: String,
     pub created_at_ms: i64,

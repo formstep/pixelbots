@@ -1,11 +1,13 @@
 # The screens for a card's own copy
 
 Status: designer's sketch for card #122 (2026-12-25). Parts 1 to 4 and 6 are built (card #124), but for the
-lines in a project's chat, which has none of Forge's lines yet, the size with `v`, and a pull request's number,
-as Forge opens none yet. Part 5 isn't. What was silent, and agreed with designer as it was built, is in
+lines in a project's chat, which has none of Forge's lines yet, and a pull request's number, as Forge
+opens none yet. Part 5 isn't. What was silent, and agreed with designer as it was built, is in
 [the last part](#agreed-as-it-was-built). It draws what [card-copies.md](card-copies.md) decides and adds to
 parts 1, 2, 3, 5 and 6 of [project-screens.md](project-screens.md). What isn't named here stays as drawn there.
 The sentences for the spec and DESIGN.md of the built parts are in them, and wait for Onur's word.
+Since card #239 a card's line no longer says `without what Git ignores`, and names what was brought along
+as `with .env`; what a card asks for is drawn as `DESIGN.md` says under "A card's page".
 
 The drawings are made by hand. Where 120×40 isn't drawn, it has the same rows with the blank ones DESIGN.md
 gives a tall terminal, and what wraps at 80 stands in one row.
@@ -188,8 +190,8 @@ The line is the same from its start to its end, and goes once the card is done:
 - **How much** counts from where the branch left main, uncommitted files too. It's read when the page opens,
   every few seconds while a bot works and the page is open, and when a run ends. `nothing changed yet`
   stands for none. Until it's known it's left out. If it can't be read: `what changed can't be read`.
-- **With details (`v`)** a row under it has the whole path and its size:
-  `~/Library/Application Support/forge/factories/acme/worktrees/card-80 · 11 GB`. It wraps at 80.
+- **The copy's folder** has no row on the card. `forge card show 80` says it, and `forge card folder 80`
+  prints it alone.
 - **To see the changes** there's no key: `!git diff main...forge/card-80` shows them, from any screen.
 - **A project without a folder** has no such line.
 - **60×20:** the same line on two rows, or on three while it asks.
@@ -893,14 +895,12 @@ test that prints `✓ done` can't pass for Forge.
 - **Whether the checks are sandboxed,** in the ask. They run as the card's own commands did, and the command
   itself is there whole.
 - **"Not pushed".** Forge never pushes your branch, so it would stand on every card.
-- **The disk a copy takes,** but for `v`. It helps when the disk is full, not when you read a card.
+- **The disk a copy takes.** It helps when the disk is full, not when you read a card.
 - **A time or a bar for the checks.** Forge doesn't know how long they take.
 
 ## Agreed as it was built
 
 With designer, for card #124.
-
-**With `v`** the row has the copy's path alone. Its size takes a while to count, and is a card of its own.
 
 **A workflow that ends as a pull request.** Forge opens none yet, so the card's line is `forge/card-80 ·
 3 files +156 -5 · comes in as a pull request`, and while it asks the usual one with `cd`. The ask:

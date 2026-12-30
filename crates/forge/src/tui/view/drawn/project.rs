@@ -272,11 +272,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, the keys out of the page",
         80,
-        "   shop   board  chat  about
-──────────━━━━━─────────────────────────────────────────────────────────────────
+        "   shop  › board    chat    about
+────────────────────────────────────────────────────────────────────────────────
    ‹ backlog 11                                                     done 21 ›
    ready 3                    in progress 4              review 1
-   #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of
+   #88 Tax rates for 2026   › #83 Semicolons, not        #80 Refund a part of
    ▚▄▞ waits for #83              commas                     an order
    #90 Unpair a lost phone    ▚▄▞ ● working              ▚▀▞ ◆ finished
    ▙█▟ waits for #86          #84 Retry a failed
@@ -300,8 +300,8 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "Forty cards, a card lit",
         60,
-        "   shop   board  chat  about               ◆ 1 waiting ^o
-──────────━━━━━─────────────────────────────────────────────
+        "   shop  › board    chat    about          ◆ 1 waiting ^o
+────────────────────────────────────────────────────────────
    ‹ backlog 11 · ready 3                       done 21 ›
    in progress 4                 review 1
    #83 Semicolons, not commas    #80 Refund a part of an
@@ -329,17 +329,17 @@ const SKETCHES: &[(&str, u16, &str)] = &[
                              │   #97 Gift cards             #88 Tax rates for 2026     #83 Semicolons, not        #80 Refund a part of an    #79 Paginate GET
    bots                      │   ▜█▛ designer               ▚▄▞ waits for #83              commas                     order                      /orders
    ▟█▙ lead                  │                                                         ▚▄▞ ● working              ▚▀▞ ◆ finished             ▚▄▞ developer
-   ▚▄▞ developer             │   #98 Dark mode for the      #90 Unpair a lost phone
-   ▞▀▚ qa                    │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
-   ▚▀▞ reviewer              │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
-   ▜█▛ designer              │                              #91 Faster search          ▚▄▞ × failed
-   ▙█▟ ios-developer         │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
-                             │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
+                             │   #98 Dark mode for the      #90 Unpair a lost phone
+   ▚▄▞ developer             │       till                   ▙█▟ waits for #86          #84 Retry a failed                                    #78 Export endpoint
+                             │   ▜█▛ designer                                              payment                                           ▚▄▞ developer
+   ▞▀▚ qa                    │                              #91 Faster search          ▚▄▞ × failed
+                             │   #99 Print a receipt        ▚▄▞ waits for #83                                                                #77 Search by customer
+   ▚▀▞ reviewer              │       twice                                           › #85 Check the file in                                 ▞▀▚ qa",
     ),
     (
         "Forty cards, a card lit",
         164,
-        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc projects and bots   v details                                                                     ● Forge is on",
+        "   ↑/↓ card   ←/→ column   ⏎ open   tab ask   esc projects and bots                                                                                 ● Forge is on",
     ),
     (
         "A card that asks, opened",
@@ -369,9 +369,10 @@ const SKETCHES: &[(&str, u16, &str)] = &[
     (
         "What it's about",
         80,
-        "   shop   board  chat  about
-───────────────────────━━━━━────────────────────────────────────────────────────
+        "   shop    board    chat  › about
+────────────────────────────────────────────────────────────────────────────────
    folder   /code/shop
+   main     work that names no project comes here
    bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer
             ▙█▟ ios-developer
    used     84k tokens today · 410k this week
@@ -424,9 +425,10 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "   #83 Semicolons, not commas
    in progress · ▚▄▞ developer · then #88, #91 start
 
-     ▌ you
-     ▌ Excel in German and Norwegian opens a CSV with commas as one column.
-     ▌ Shops there need semicolons; the others keep their commas.
+   Excel in German and Norwegian opens a CSV with commas as one column. Shops
+   there need semicolons; the others keep their commas.
+
+   ──────────────────────────────────────────────────────────────────────────
 
    ▚▄▞ developer
      │ I'll start with the writer.

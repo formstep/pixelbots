@@ -7,6 +7,10 @@ built)
 Since 2026-12-26 (card #179) one switch holds for every page, in place of one per page:
 [terminal-after-review-screens.md](../../../docs/design/terminal-after-review-screens.md#one-switch-for-details).
 
+Changed on 2026-12-30 by [ADR 63](0063-only-a-runs-steps-fold.md): only what a run did step by step folds, in a
+chat and on an open card. Every other page has one level, so the table below no longer holds. What never folds
+stays as it is here.
+
 ## Context
 
 Onur, 2026-12-19: Forge shouldn't feel complicated. A person should get an overview of what

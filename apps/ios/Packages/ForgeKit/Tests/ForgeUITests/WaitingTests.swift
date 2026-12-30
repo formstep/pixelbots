@@ -327,17 +327,17 @@ import Testing
     @Test func itsWordsGoOnTheCard() async throws {
         let store = try await Demo().store
         let asks = store.waitingAsks
-        let qa = Writer(store, to: store.asker(of: asks[0]))
+        let qa = Writer(store, .ask(try #require(store.asker(of: asks[0]))))
         #expect(qa.talk == .card(85) && qa.about == 85 && qa.at == "on #85" && qa.isPage)
         #expect(qa.whole("Go on") == "Go on", "the card is that bot's own")
-        let done = Writer(store, to: store.asker(of: asks[1]))
+        let done = Writer(store, .ask(try #require(store.asker(of: asks[1]))))
         #expect(done.talk == .card(80) && done.place == .card(.finished, bot: "reviewer"))
         // Somebody else's card: it's named, or the card's own bot would get it.
-        let other = Writer(store, to: Asker(bot: "qa", card: 83))
-        #expect(other.whole("Go on") == "@qa Go on")
-        let chat = Writer(store, to: Asker(bot: "qa"))
-        #expect(chat.talk == .lead && chat.whole("Go on") == "@qa Go on")
-        #expect(Writer(store, to: nil).bot == nil)
+        let other = Writer(store, .ask(Asker(bot: "qa", card: 83)))
+        #expect(other.whole("Go on") == "@qa Go on" && other.whole("/stop") == "/stop")
+        let chat = Writer(store, .ask(Asker(bot: "qa")))
+        #expect(chat.talk == .lead && chat.place == .page && chat.at == "in the factory's chat")
+        #expect(chat.bot == "qa" && chat.about == nil && chat.whole("Go on") == "@qa Go on")
         // Forge's own ask is nobody's to answer in words.
         var forges = asks[0]
         forges.requestedBy = "forge"

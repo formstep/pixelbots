@@ -1,0 +1,66 @@
+{
+  "card": {
+    "number": 80,
+    "project": "shop",
+    "column": "in_progress",
+    "place": null,
+    "title": "Export CSV",
+    "description": "One row per order.",
+    "priority": "high",
+    "labels": ["api", "export"],
+    "assignee": { "bot": "developer" },
+    "due": "2026-12-31",
+    "blocked_by": [79],
+    "version": 5,
+    "created_by": "you",
+    "created_at_ms": 1798360000000,
+    "updated_at_ms": 1798376400000,
+    "standing": "working",
+    "run": {
+      "number": 152,
+      "bot": "developer",
+      "status": "running",
+      "wait_reason": null,
+      "standing": "working"
+    },
+    "waits_for": [],
+    "workflow": null,
+    "workflow_run": null,
+    "coming": null,
+    "on_no_branch": null
+  },
+  "description_by": { "bot": "lead" },
+  "columns": ["backlog", "ready", "in_progress", "review", "done"],
+  "activity": [
+    {
+      "seq": 4001,
+      "factory": "acme",
+      "ts_ms": 1798360000000,
+      "kind": "card.created",
+      "subject": "card:80",
+      "data": {
+        "number": 80,
+        "title": "Export CSV",
+        "assignee": "bot:developer",
+        "by": "you",
+        "run": null,
+        "column": "backlog"
+      }
+    }
+  ],
+  "works": {
+    "copy": {
+      "branch": "forge/card-80",
+      "onto": "main",
+      "folder": "/Users/ada/forge/worktrees/card-80",
+      "changed": { "files": 3, "added": 156, "removed": 5 },
+      "left_out": 1,
+      "left_out_names": ["notes.txt"],
+      "not_committed": "a hook refused the commit",
+      "brings": [".env"],
+      "is_in": true,
+      "merged": "3f6f845c1e7a2b9d0c4e5f60718293a4b5c6d7e8",
+      "by_pull_request": false
+    }
+  }
+}

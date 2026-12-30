@@ -1,0 +1,15 @@
+{
+  "seq": 4190,
+  "factory": "acme",
+  "ts_ms": 1798376480000,
+  "kind": "approval.resolved",
+  "subject": "approval:812",
+  "data": {
+    "id": 812,
+    "kind": "permission",
+    "status": "approved",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "requested_by": "developer",
+    "channel": "#80"
+  }
+}

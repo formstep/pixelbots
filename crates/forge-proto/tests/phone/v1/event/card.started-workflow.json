@@ -1,0 +1,8 @@
+{
+  "seq": 4199,
+  "factory": "acme",
+  "ts_ms": 1798376570000,
+  "kind": "card.started",
+  "subject": "card:81",
+  "data": { "number": 81, "workflow_run": 12, "workflow": "feature", "by": "forge" }
+}

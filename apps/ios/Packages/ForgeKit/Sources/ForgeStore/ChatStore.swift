@@ -106,7 +106,9 @@ public final class ChatStore {
     public private(set) var notes: [String: String] = [:]
     /// When you stopped a run from here, by its id.
     public internal(set) var stopped: [String: Int] = [:]
-    public internal(set) var isReadingOlder = false
+    /// The page before the first message, while it's read.
+    var readingOlder: Task<OlderPage, Never>?
+    public var isReadingOlder: Bool { readingOlder != nil }
 
     /// Runs that ended, whose replies go once the chat is read again.
     @ObservationIgnored var ending: Set<String> = []

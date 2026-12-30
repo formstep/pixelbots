@@ -61,12 +61,15 @@ fn a_card_whose_details_dont_load_shows_what_was_said_and_why() {
         // With the text in view, the row between them is blank.
         let shown = rows(&app, size);
         let reason = reason_at(&app, size);
-        assert_eq!(shown[reason + 1..reason + 3], ["", "    ·  someone"]);
+        assert_eq!(
+            shown[reason + 1..reason + 3],
+            ["", "    ·  written by someone"]
+        );
         assert_shows(&app, size, "Excel in German and Norwegian");
 
         let card = app.board.current().expect("the card").clone();
         detailed(&mut app, &card, Vec::new());
-        assert_shows(&app, size, "▟█▙ lead");
+        assert_shows(&app, size, "▟█▙ written by lead");
         assert_eq!(row_of(&app, size, "didn't load"), None);
         assert_eq!(row_of(&app, size, "someone"), None);
         assert_eq!(app.board.unopened, None);
@@ -83,7 +86,10 @@ fn a_long_reason_covers_nothing_of_the_text() {
     let shown = rows(&app, SMALLEST);
     let first = reason_at(&app, SMALLEST);
     assert!(shown[first + 2].ends_with('…'), "{shown:#?}");
-    assert_eq!(shown[first + 3..first + 5], ["", "    ·  someone"]);
+    assert_eq!(
+        shown[first + 3..first + 5],
+        ["", "    ·  written by someone"]
+    );
 }
 
 /// The reason is about a text that's out of view, so the page says where.
@@ -94,7 +100,7 @@ fn under_the_reason_a_click_goes_to_the_text_above() {
         let under = reason_at(&app, SMALLEST) + tall;
         assert_eq!(rows(&app, SMALLEST)[under], above());
         click_on(&mut app, ABOVE);
-        assert_shows(&app, SMALLEST, "·  someone");
+        assert_shows(&app, SMALLEST, "·  written by someone");
         assert_eq!(rows(&app, SMALLEST)[under], "");
     }
 }
@@ -167,20 +173,70 @@ fn it_isnt_said_where_no_author_is_missing() {
     resize(&mut known, WIDE);
     change(&mut known, |_| ());
     fails(&mut known, 83, WHY);
-    assert_shows(&known, WIDE, "▟█▙ lead");
+    press(&mut known, KeyCode::Home);
+    assert_shows(&known, WIDE, "▟█▙ written by lead");
     assert_eq!(row_of(&known, WIDE, "didn't load"), None, "its author");
 
-    let mut empty = in_backlog();
-    asks_for(&mut empty, "");
-    let empty = without_details(empty, WHY);
-    assert_shows(&empty, SMALL, "Not on the phone's layout yet");
-    assert_eq!(row_of(&empty, SMALL, "didn't load"), None, "no text");
+    // As it was made, only yours says it all by itself.
+    for (by, says) in [(Actor::You, false), (Actor::Bot("lead".into()), true)] {
+        let mut made = in_backlog();
+        change(&mut made, |card| (card.created_by, card.version) = (by, 0));
+        assert_eq!(made.board.current().map(|card| card.version), Some(1));
+        open_again(&mut made);
+        fails(&mut made, 84, WHY);
+        assert_eq!(row_of(&made, SMALL, "didn't load").is_some(), says);
+        assert_eq!(row_of(&made, SMALL, "written by someone").is_some(), says);
+    }
+
+    // Without a text it's who wrote the title.
+    let mut yours = in_backlog();
+    change(&mut yours, |card| {
+        (card.created_by, card.version) = (Actor::You, 0);
+        card.description.clear();
+    });
+    open_again(&mut yours);
+    fails(&mut yours, 84, WHY);
+    assert_eq!(row_of(&yours, SMALL, "didn't load"), None, "as you made it");
+    assert_eq!(row_of(&yours, SMALL, "someone"), None, "as you made it");
 
     let mut other = unopened();
     other.open_card(84);
     fails(&mut other, 83, WHY);
     assert_eq!(row_of(&other, SMALL, "didn't load"), None, "another card");
     assert_eq!(other.board.unopened, None);
+}
+
+/// #84 without a text, changed since, whose details didn't load.
+pub(crate) fn unopened_without_a_text() -> App {
+    let mut empty = in_backlog();
+    asks_for(&mut empty, "");
+    without_details(empty, WHY)
+}
+
+/// Nothing says that the title is clean: that it isn't known who wrote it
+/// is the first fact, and why stands under them.
+#[test]
+fn without_a_text_its_the_titles_author_that_is_missing() {
+    for size in [SMALLEST, SMALL, BIG] {
+        let mut app = unopened_without_a_text();
+        resize(&mut app, size);
+        assert_shows(&app, size, "Not on the phone's layout yet");
+        let facts = row_of(&app, size, "   title by someone · backlog · ");
+        let why = "   × who wrote its title didn't load: can't reach forged";
+        let why = row_of(&app, size, why).expect("the reason");
+        assert!(facts.is_some_and(|facts| facts < why), "{size:?}");
+        assert_eq!(row_of(&app, size, "who wrote its text"), None);
+
+        let card = app.board.current().expect("the card").clone();
+        detailed(&mut app, &card, Vec::new());
+        assert_eq!(row_of(&app, size, "someone"), None);
+        assert_eq!(row_of(&app, size, "didn't load"), None);
+    }
+    // While they load the page says that alone.
+    let mut app = unopened_without_a_text();
+    open_again(&mut app);
+    assert_shows(&app, SMALL, "loading…");
+    assert_eq!(row_of(&app, SMALL, "someone"), None);
 }
 
 #[test]

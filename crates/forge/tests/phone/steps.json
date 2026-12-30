@@ -60,6 +60,12 @@
     "verb": "comment"
   },
   {
+    "on": "comments on docs/A.md: a b",
+    "summary": "read_card_comments docs/A.md: a b ",
+    "tool": "read_card_comments",
+    "verb": "read"
+  },
+  {
     "on": "card docs/A.md: a b",
     "summary": "move_card docs/A.md: a b ",
     "tool": "move_card",
@@ -114,9 +120,39 @@
     "verb": "leave"
   },
   {
+    "on": "the project's files",
+    "summary": "list_kept_files docs/A.md: a b ",
+    "tool": "list_kept_files",
+    "verb": "list"
+  },
+  {
+    "on": "project file docs/A.md: a b",
+    "summary": "read_kept_file docs/A.md: a b ",
+    "tool": "read_kept_file",
+    "verb": "read"
+  },
+  {
+    "on": "project file docs/A.md: a b",
+    "summary": "write_kept_file docs/A.md: a b ",
+    "tool": "write_kept_file",
+    "verb": "write"
+  },
+  {
+    "on": "project file docs/A.md: a b",
+    "summary": "remove_kept_file docs/A.md: a b ",
+    "tool": "remove_kept_file",
+    "verb": "remove"
+  },
+  {
     "on": "docs/A.md: a b",
     "summary": "ask_bot docs/A.md: a b ",
     "tool": "ask_bot",
+    "verb": "ask"
+  },
+  {
+    "on": "you docs/A.md: a b",
+    "summary": "ask_you docs/A.md: a b ",
+    "tool": "ask_you",
     "verb": "ask"
   },
   {
@@ -148,6 +184,18 @@
     "summary": "read_file src/lib.rs",
     "tool": "",
     "verb": ""
+  },
+  {
+    "on": "comments on #185 part 2",
+    "summary": "read_card_comments #185 part 2",
+    "tool": "read_card_comments",
+    "verb": "read"
+  },
+  {
+    "on": "the project's files",
+    "summary": "list_kept_files",
+    "tool": "list_kept_files",
+    "verb": "list"
   },
   {
     "on": "how the factory is",

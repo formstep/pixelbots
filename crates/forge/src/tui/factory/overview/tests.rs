@@ -3,10 +3,10 @@ use crate::tui::app::{App, Msg};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{run, with_bots};
 use crate::tui::routines::RoutinesMsg;
-use crate::tui::settings::lines::tests::routine;
+use crate::tui::routines::tests::routine;
 use crate::tui::view::factory::tests::{acme, noon, usage};
 use forge_proto::{RoutineInfo, RoutineList, RoutineSwitch, RunStatus, RunSummary};
-use forge_testkit::overview::{LATELY_MS, LOOKED_AT_MS, TRIES, Try};
+use forge_testkit::overview::{Kind, LATELY_MS, LOOKED_AT_MS, TRIES, Try};
 
 fn at_noon() -> App {
     let mut app = with_bots();
@@ -82,12 +82,21 @@ fn no_line_is_listed_twice() {
 /// the same to the factory's lead.
 #[test]
 fn a_failed_run_is_looked_at_until_the_same_work_is_tried_again() {
-    let of = |tried: &Try, run: RunSummary| RunSummary {
-        bot: tried.bot.into(),
-        card: tried.card.and_then(|card| card.try_into().ok()),
-        routine: tried.routine.map(Into::into),
-        channel: tried.channel.into(),
-        ..run
+    let of = |tried: &Try, run: RunSummary| {
+        let (mode, authorization) = match tried.kind {
+            Kind::Work => (run.mode.as_str(), run.authorization.as_str()),
+            Kind::YourRollCall => ("roll_call", "you_confirmed"),
+            Kind::Report | Kind::PassesOn => ("roll_call", "system"),
+        };
+        RunSummary {
+            bot: tried.bot.into(),
+            card: tried.card.and_then(|card| card.try_into().ok()),
+            routine: tried.routine.map(Into::into),
+            channel: tried.channel.into(),
+            mode: mode.into(),
+            authorization: authorization.into(),
+            ..run
+        }
     };
     for (failed, newer, looked_at) in TRIES {
         for status in [RunStatus::Running, RunStatus::Completed] {

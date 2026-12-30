@@ -15,6 +15,7 @@ use super::text::{tail_cut, whole_parts};
 use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
 use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
+use crate::tui::opening::Copied;
 use crate::tui::page_prompt::{About, Said, Written};
 use crate::tui::spots::Pane;
 use crate::tui::to_card::Does;
@@ -51,7 +52,7 @@ impl Parts {
         // Blank rows only where the page has its own beside them. What you
         // write doesn't decide it, so your text stays where it is as you
         // write on.
-        let pad = u16::from(body.height >= super::ROOMY + PADDED);
+        let pad = u16::from(super::counted(app, body) >= super::ROOMY + PADDED);
         let tall = compose::rows(app, inside(body).width, body.height) + 2 * pad;
         let [page, rule, composer] = Layout::vertical([
             Constraint::Min(0),
@@ -190,6 +191,22 @@ fn came_of_it(app: &App, t: &Theme, said: &Said, width: usize) -> Line<'static> 
         Said::FileRemoved => {
             let says = "that file was removed · its versions stay 30 days";
             return Line::styled(whole_parts(says, width), t.muted);
+        }
+        Said::Opened(_, Ok(why)) => {
+            let says = match why {
+                Copied::ProjectFile => "opened a copy to read · a bot changes the file",
+                Copied::NotMarkdown => "opened a copy to read · the file isn't plain Markdown",
+            };
+            return Line::styled(whole_parts(says, width), t.muted);
+        }
+        Said::Opened(_, Err(why)) => {
+            let (says, style) = failure(&format!("not opened: {why}"), t);
+            return Line::styled(tail_cut(&says, width), style);
+        }
+        Said::SecretsLoad => return Line::styled("loading the secrets…", t.muted),
+        Said::NoSecrets => {
+            let says = "No bot is granted a secret: a bot.toml grants one, under [permissions]";
+            return Line::styled(tail_cut(says, width), t.muted);
         }
         Said::PlaceGone(name) => return Line::styled(tail_cut(&gone(name), width), t.muted),
         Said::DraftKept(place) => {

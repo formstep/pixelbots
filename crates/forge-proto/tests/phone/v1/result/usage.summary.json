@@ -1,0 +1,11 @@
+{
+  "daily_tokens": 2000000,
+  "today": { "tokens": 53401, "runs": 3 },
+  "week": [
+    { "from_ms": 1798239600000, "tokens": 410000, "runs": 9 },
+    { "from_ms": 1798326000000, "tokens": 53401, "runs": 3 }
+  ],
+  "failed": 1,
+  "asks": 4,
+  "answered_in_ms": 240000
+}

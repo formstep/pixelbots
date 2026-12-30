@@ -41,6 +41,41 @@ pub struct WorkflowRun {
     pub routine: Option<String>,
 }
 
+/// Why a workflow run you paused is paused, as its `error` says: it tells
+/// a run you paused from one whose step asks you.
+pub const YOU_PAUSED: &str = "you paused it";
+
+impl WorkflowRun {
+    /// Whether it's paused because you paused it, not because a step asks
+    /// you.
+    pub fn you_paused(&self) -> bool {
+        self.status == WorkflowStatus::Paused && self.error.as_deref() == Some(YOU_PAUSED)
+    }
+}
+
+/// Whether something failed `run`, or holds it up until you look. What you
+/// did yourself is no failure: your pause, or your stop of its step, by its
+/// run or at its gate, on which it paused in this round.
+pub fn failed(conn: &Connection, run: &WorkflowRun) -> Result<bool> {
+    match run.status {
+        WorkflowStatus::Failed => Ok(true),
+        WorkflowStatus::Paused if run.error.is_some() && !run.you_paused() => {
+            let stopped = |a: &Attempt| a.status == AttemptStatus::Stopped && a.round == run.round;
+            Ok(!attempts(conn, &run.id)?.last().is_some_and(stopped))
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The bot's run whose words say how `run` stands: its newest step's that
+/// was tried in this round, or that passed in any. What failed or was
+/// stopped before you resumed it is over.
+pub fn last_word(conn: &Connection, run: &WorkflowRun) -> Result<Option<String>> {
+    let stands = |a: &Attempt| a.round == run.round || a.status == AttemptStatus::Passed;
+    let tried = attempts(conn, &run.id)?.into_iter().rev();
+    Ok(tried.filter(stands).find_map(|a| a.run_id))
+}
+
 /// A workflow run to start.
 #[derive(Debug, Clone, Copy)]
 pub struct NewWorkflowRun<'a> {
@@ -107,7 +142,7 @@ impl Attempt {
 pub enum Ended<'a> {
     Passed(&'a Value),
     Failed(&'a str),
-    /// You stopped its run.
+    /// You stopped its run, or said no at its gate.
     Stopped(&'a str),
 }
 
@@ -182,6 +217,9 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
             new.routine,
         ],
     )?;
+    if let Some(card) = new.card {
+        crate::reports::work_started(tx, card)?;
+    }
     let subject = format!("workflow:{number}");
     let data = json!({ "workflow": new.workflow, "run": number, "card": new.card });
     tx.event("workflow.started", &subject, data)?;
@@ -280,6 +318,9 @@ pub fn set_status(
     let ended = status.is_over().then_some(now);
     let resumed = run.status == WorkflowStatus::Paused && status == WorkflowStatus::Running;
     let round = run.round + u32::from(resumed);
+    if resumed && let Some(card) = run.card {
+        crate::reports::work_started(tx, card)?;
+    }
     tx.conn().execute(
         "UPDATE workflow_runs SET status = ?2, error = ?3, updated_at = ?4, ended_at = ?5, \
          round = ?6 WHERE id = ?1",
@@ -288,7 +329,16 @@ pub fn set_status(
     let subject = format!("workflow:{}", run.number);
     let data = json!({ "workflow": run.workflow, "run": run.number, "error": error });
     tx.event(&format!("workflow.{status}"), &subject, data)?;
-    get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))
+    let after = get(tx.conn(), id)?.ok_or_else(|| StoreError::NotFound(id.into()))?;
+    if run.status != after.status {
+        crate::reports::changes::workflow(tx, &after)?;
+    }
+    if status == WorkflowStatus::Completed
+        && let Some(card) = after.card
+    {
+        crate::cards::finished::ended(tx, card, Some(&after.workflow))?;
+    }
+    Ok(after)
 }
 
 const ATTEMPT_COLUMNS: &str =

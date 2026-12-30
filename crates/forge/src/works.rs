@@ -1,9 +1,9 @@
 //! Where a card's work is, in words (spec §7.1), the same in the TUI and
 //! the CLI.
 //!
-//! First what its copy won't have, then its branch and how much that
-//! changed, then the commit it came in as; or why it's done in your
-//! checkout.
+//! First how its copy will differ from any other, then its branch and how
+//! much that changed, then the commit it came in as; or why it's done in
+//! your checkout.
 
 use crate::cards::ended;
 use crate::text::{one_line, tilde_home};
@@ -28,25 +28,24 @@ pub fn facts(card: &CardInfo, works: &CardWorks) -> Vec<String> {
 }
 
 /// The facts on `card` while you're asked whether it's done: how to try
-/// what's in its copy, and what you'll miss there.
+/// what's in its copy, and what was brought along for that.
 pub fn to_try(card: &CardInfo, works: &CardWorks) -> Vec<String> {
     match works {
-        CardWorks::Copy(copy) if copy.folder.is_some() && !copy.is_in => vec![
-            one_line(&copy.branch),
-            format!("`cd \"$(forge card folder {})\"`", card.number),
-            format!("without {}", ignored(&copy.brings)),
-        ],
+        CardWorks::Copy(copy) if copy.folder.is_some() && !copy.is_in => {
+            let there = vec![
+                one_line(&copy.branch),
+                format!("`cd \"$(forge card folder {})\"`", card.number),
+            ];
+            there.into_iter().chain(with(&copy.brings)).collect()
+        }
         _ => facts(card, works),
     }
 }
 
 fn to_come(copy: &CopyToCome) -> Vec<String> {
-    let ignored = ignored(&copy.brings);
-    let lacks = match without(copy.left_out) {
-        Some(yours) => format!("{yours}, and {ignored}"),
-        None => format!("without {ignored}"),
-    };
-    vec![format!("gets a copy of {}", one_line(&copy.onto)), lacks]
+    let gets = [format!("gets a copy of {}", one_line(&copy.onto))].into_iter();
+    let gets = gets.chain(without(copy.left_out));
+    gets.chain(with(&copy.brings)).collect()
 }
 
 fn in_copy(card: &CardInfo, copy: &CardCopy) -> Vec<String> {
@@ -81,26 +80,16 @@ fn in_copy(card: &CardInfo, copy: &CardCopy) -> Vec<String> {
     facts
 }
 
-/// The folder of a card's copy, whole, for whoever asks for details.
-pub fn copy_folder(works: &CardWorks) -> Option<String> {
-    match works {
-        CardWorks::Copy(copy) => copy.folder.as_deref().map(|at| one_line(&tilde_home(at))),
-        CardWorks::GetsCopy(_) | CardWorks::Checkout { .. } => None,
-    }
-}
-
 /// A commit as Git shows one.
 pub fn short(commit: &str) -> String {
     one_line(commit).chars().take(7).collect()
 }
 
-/// What Git ignores, but for the names a copy `brings` along.
-fn ignored(brings: &[String]) -> String {
+/// What a copy `brings` along of what Git ignores, if anything. That the rest
+/// isn't there is so for every card, and isn't said.
+fn with(brings: &[String]) -> Option<String> {
     let names: Vec<String> = brings.iter().map(|name| one_line(name)).collect();
-    match names.as_slice() {
-        [] => "what Git ignores".into(),
-        names => format!("what Git ignores but {}", names.join(", ")),
-    }
+    (!names.is_empty()).then(|| format!("with {}", names.join(", ")))
 }
 
 /// `3 files +156 -5`, or that nothing changed.
@@ -167,13 +156,16 @@ pub fn is_over(status: WorkflowStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_proto::{CardComing, CardPriority, CardRun, ComingNow, RunStatus, YourFiles};
+    use forge_proto::{
+        CardComing, CardPriority, CardRun, ComingNow, RunStatus, Standing, YourFiles,
+    };
 
     fn card(column: CardColumn, run: Option<RunStatus>) -> CardInfo {
         CardInfo {
             number: 80,
             project: "shop".into(),
             column,
+            standing: None,
             place: None,
             title: "Export".into(),
             description: String::new(),
@@ -191,6 +183,7 @@ mod tests {
                 bot: "developer".into(),
                 status,
                 wait_reason: None,
+                standing: Standing::Working,
             }),
             waits_for: Vec::new(),
             workflow: None,
@@ -323,21 +316,26 @@ mod tests {
     }
 
     /// Before it starts, and while you're asked whether it's done, a card
-    /// says what you won't find in its copy.
+    /// says what's different about its copy, not what's so for all.
     #[test]
-    fn a_card_says_what_its_copy_wont_have() {
+    fn a_card_says_what_its_copy_lacks_of_yours_and_what_was_brought_along() {
         let ready = card(CardColumn::Ready, None);
         for (left_out, brings, expected) in [
             (
                 2,
                 vec![],
-                "gets a copy of main · without 2 files you changed, and what Git ignores",
+                "gets a copy of main · without 2 files you changed",
             ),
-            (0, vec![], "gets a copy of main · without what Git ignores"),
+            (0, vec![], "gets a copy of main"),
             (
                 0,
                 vec![".env".into(), "certs".into()],
-                "gets a copy of main · without what Git ignores but .env, certs",
+                "gets a copy of main · with .env, certs",
+            ),
+            (
+                1,
+                vec![".env".into()],
+                "gets a copy of main · without 1 file you changed · with .env",
             ),
         ] {
             let works = CardWorks::GetsCopy(CopyToCome {
@@ -350,7 +348,15 @@ mod tests {
         let ended = card(CardColumn::InProgress, Some(RunStatus::Completed));
         assert_eq!(
             to_try(&ended, &CardWorks::Copy(copy())).join(" · "),
-            "forge/card-80 · `cd \"$(forge card folder 80)\"` · without what Git ignores"
+            "forge/card-80 · `cd \"$(forge card folder 80)\"`"
+        );
+        let brought = CardWorks::Copy(CardCopy {
+            brings: vec![".env".into()],
+            ..copy()
+        });
+        assert_eq!(
+            to_try(&ended, &brought).join(" · "),
+            "forge/card-80 · `cd \"$(forge card folder 80)\"` · with .env"
         );
         let gone = CardWorks::Copy(CardCopy {
             folder: None,

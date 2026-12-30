@@ -1,7 +1,7 @@
 //! What came last of the review (card #179,
-//! docs/design/terminal-after-review-screens.md): one switch for the
-//! details, a project's name alone in the prompt, what
-//! waits for Claude, and the footer at a reached limit. To print it:
+//! docs/design/terminal-after-review-screens.md): a project's name alone in
+//! the prompt, what waits for Claude, and the footer at a reached limit. To
+//! print it:
 //!
 //! ```sh
 //! cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1
@@ -14,14 +14,13 @@ use crate::tui::keys::tests::{press, run, type_text, with_bots};
 use crate::tui::messages::tests::none_said;
 use crate::tui::project::tests::{cards_of, forty, forty_cards};
 use crate::tui::projects::tests::{listed, project, shop};
-use crate::tui::settings::Setting;
-use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::factory::tests::{noon, on};
 use crate::tui::view::tests::flat;
 use forge_proto::{
-    BotStatus, CardWorkflowRun, RunDetail, RunStatus, RunSummary, StepInfo, StepKind, StepStatus,
-    WaitReason, WorkflowStatus,
+    BotStatus, CardWorkflowRun, RunDetail, RunStatus, RunSummary, Standing, StepInfo, StepKind,
+    StepStatus, WaitReason, WorkflowStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -78,6 +77,7 @@ fn stopped(why: WaitReason) -> App {
             workflow: "build-feature".into(),
             status: WorkflowStatus::Running,
             you_paused: false,
+            standing: Standing::Working,
         });
     }
     cards_of(&mut app, "shop", cards);
@@ -91,6 +91,7 @@ fn at_the_limit(resets_in: Option<i64>) -> App {
     app.now_ms = noon();
     let limited = RunSummary {
         wait_reason: Some(WaitReason::Provider),
+        standing: Standing::WaitsForClaude,
         limit_resets_at_ms: resets_in.map(|minutes| noon() + minutes * 60_000),
         ..run(83, "#83", RunStatus::Waiting)
     };
@@ -105,6 +106,7 @@ fn at_the_limit(resets_in: Option<i64>) -> App {
             "qa" => BotStatus::Running,
             _ => BotStatus::Idle,
         };
+        bot.standing = stands::bot(bot.status);
     }
     app.update(Msg::Bots(bots));
     app
@@ -116,7 +118,7 @@ fn factory() -> App {
     let mut app = on(&crate::tui::factory::Item::Usage, SIZES[2]);
     let mut runs = app.runs.clone();
     for run in runs.iter_mut().filter(|r| [151, 152].contains(&r.number)) {
-        (run.status, run.wait_reason) = (RunStatus::Waiting, Some(WaitReason::Provider));
+        stands::now(run, RunStatus::Waiting, Some(WaitReason::Provider));
     }
     runs.push(RunSummary {
         bot: "designer".into(),
@@ -128,7 +130,8 @@ fn factory() -> App {
     let mut bots = app.bots.clone();
     for bot in &mut bots {
         if bot.id == "developer" {
-            bot.status = forge_proto::BotStatus::Waiting;
+            bot.status = BotStatus::Waiting;
+            bot.standing = Some(Standing::WaitsForClaude);
         }
     }
     app.update(Msg::Bots(bots));
@@ -147,30 +150,16 @@ mod after_the_review_as_drawn {
             let name = format!("#csv-export alone, in {open}");
             for ((width, _), drawn) in drawn(&name, &mut app) {
                 let footer = drawn.last().expect("a footer");
-                let keys = "   ↑/↓ select   tab fill in   ⏎ open the project";
+                let keys = "   ↑/↓ pick   tab fill in   ⏎ open the project";
                 let says = match width {
-                    60 => format!("{keys}     ● on"),
-                    80 => format!("{keys}   esc close    ● Forge is on"),
+                    60 => format!("{keys}       ● on"),
+                    80 => format!("{keys}   esc close      ● Forge is on"),
                     _ => format!("{keys}   esc close"),
                 };
                 assert!(footer.starts_with(&says), "{width}: {footer}");
                 let full = footer.ends_with("● Forge is on");
                 assert_eq!(full, width != 60, "{footer}");
             }
-        }
-    }
-
-    #[test]
-    fn one_switch_for_details() {
-        for value in ["off", "on"] {
-            let mut app = on_settings();
-            select(&mut app, Setting::Details);
-            if value == "on" {
-                app.switch_details();
-            }
-            let line = format!("› details {value}");
-            let help = "The factory page always shows them.";
-            says(&format!("details {value}"), &mut app, &[&line, help]);
         }
     }
 
@@ -205,6 +194,7 @@ mod after_the_review_as_drawn {
                 let footer = drawn.last().expect("a footer");
                 let says = match width {
                     164 => format!("  {whole}"),
+                    80 if resets_in.is_none() => "  ! at Claude's limit".into(),
                     _ => "  ! at a limit".into(),
                 };
                 assert!(footer.ends_with(&says), "{width}: {footer}");
@@ -254,9 +244,8 @@ mod after_the_review_as_drawn {
         ] {
             let mut app = factory();
             let mut runs = app.runs.clone();
-            for run in runs.iter_mut().filter(|r| r.number == 152) {
-                run.wait_reason = Some(why);
-            }
+            let run = runs.iter_mut().find(|r| r.number == 152);
+            stands::now(run.expect("listed"), RunStatus::Waiting, Some(why));
             app.update(Msg::Runs(runs));
             app.open_part(Part::Runs);
             app.pick_run(152);
@@ -283,6 +272,18 @@ mod after_the_review_as_drawn {
                 assert!(footer.contains(does), "{width}: {footer}");
             }
         }
+    }
+
+    /// Held, a run says so as a workflow run does.
+    #[test]
+    fn a_paused_run() {
+        let mut app = factory();
+        let mut runs = app.runs.clone();
+        let run = runs.iter_mut().find(|run| run.number == 152);
+        stands::now(run.expect("listed"), RunStatus::Suspended, None);
+        app.update(Msg::Runs(runs));
+        app.open_part(Part::Overview);
+        says("a paused run", &mut app, &[" · paused"]);
     }
 
     #[test]

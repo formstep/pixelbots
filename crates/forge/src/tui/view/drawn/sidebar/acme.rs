@@ -13,11 +13,12 @@ use crate::tui::keys::tests::run;
 use crate::tui::not_done::tests::{but, done_ask};
 use crate::tui::project_files::tests::{four, listed as files};
 use crate::tui::projects::tests::{listed, project};
+use crate::tui::stands;
 use crate::tui::view::tests::bot;
 use forge_proto::{
     ALL, Actor, ApprovalInfo, Ask, AskTarget, BoardInfo, BotStatus, BranchFile, CardColumn,
     CardInfo, ComesIn, DoneBranch, EditedFile, LEAD_CHAT, LineCount, ProjectInfo, RunStatus,
-    RunSummary, StepStatus, YourFiles,
+    RunSummary, Standing, StepStatus, YourFiles,
 };
 
 const TEAM: [&str; 6] = ["lead", "developer", "mobile", "qa", "reviewer", "designer"];
@@ -34,7 +35,7 @@ pub fn acme() -> App {
     let mut bots = TEAM.map(|id| bot(id, BotStatus::Idle, None));
     for bot in &mut bots {
         if ["developer", "mobile"].contains(&bot.id.as_str()) {
-            bot.status = BotStatus::Running;
+            bot.standing = Some(Standing::Working);
         }
     }
     app.update(Msg::Bots(bots.to_vec()));
@@ -68,7 +69,7 @@ pub fn board(of: &str) -> BoardInfo {
     BoardInfo {
         project: of.into(),
         columns: five(),
-        cards,
+        cards: stands::cards(cards),
     }
 }
 

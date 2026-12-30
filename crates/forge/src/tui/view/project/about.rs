@@ -1,7 +1,7 @@
-//! What a project is about, over the whole width (spec §17.2): its folder, its
-//! bots, its routines and what its runs used first, so that long instructions
-//! never push them away, and under them the instructions its bots work by.
-//! It's read on row by row.
+//! What a project is about, over the whole width (spec §17.2): its folder,
+//! that it's the main one if it is, its bots, its routines and what its runs
+//! used first, so that long instructions never push them away, and under
+//! them the instructions its bots work by. It's read on row by row.
 
 use super::super::chat::MEASURE;
 use super::super::reading::{Reading, Whole};
@@ -10,10 +10,9 @@ use super::super::text::{short_count, wrap, wrap_styled};
 use super::super::words::Words;
 use super::super::{Theme, airy, avatar, inside};
 use crate::tui::app::App;
-use crate::tui::details::Level;
 use crate::tui::spots::Pane;
 use forge::columns::wide;
-use forge::routines::{RESUME, none_start, none_start_briefly, starts};
+use forge::routines::{RESUME, none_start, starts};
 use forge::text::{clean, one_line, tilde_home};
 use forge::when::near;
 use forge_proto::{ProjectInfo, RoutineAction, RoutineInfo, RoutineSwitch, UsageSummary};
@@ -57,6 +56,10 @@ fn whole(app: &App, t: &Theme, width: u16) -> Whole {
         return Whole::new(rows.collect(), Vec::new());
     };
     let mut rows = folder(project, t, width);
+    if project.main {
+        let says = "work that names no project comes here";
+        rows.extend(wrapped("main", says, t.text, t, width));
+    }
     rows.extend(bots(app, project, t, width));
     rows.extend(routines(app, t, width));
     rows.extend(used(app, t, width));
@@ -72,16 +75,24 @@ fn whole(app: &App, t: &Theme, width: u16) -> Whole {
             t,
             width: usize::from(width.min(MEASURE)),
         };
-        rows.extend(words.page());
+        rows.extend(words.page().into_iter().map(|mut row| {
+            for span in &mut row.line.spans {
+                span.style.fg = t.muted.fg;
+            }
+            row
+        }));
     }
     Whole::new(rows, Vec::new())
 }
 
-/// Where its bots work on this Mac.
+/// Where its bots work on this Mac, or how to say where that is.
 fn folder(project: &ProjectInfo, t: &Theme, width: u16) -> Vec<Row> {
     let (says, style) = match (&project.path, &project.folder) {
         (Some(path), _) => (tilde_home(path), t.text),
-        (None, Some(folder)) => (format!("{folder} isn't linked here"), t.accent),
+        (None, Some(folder)) => {
+            let link = format!("`forge folder link {folder} <path>` links it");
+            (format!("{folder} isn't linked here: {link}"), t.accent)
+        }
         (None, None) => ("none: its bots work without files".into(), t.muted),
     };
     wrapped("folder", &one_line(&says), style, t, width)
@@ -133,13 +144,9 @@ fn routines(app: &App, t: &Theme, width: u16) -> Vec<Row> {
     if its.is_empty() {
         return Vec::new();
     }
-    let none_start = match app.details {
-        Level::Details => none_start(list, RESUME),
-        Level::Overview => none_start_briefly(list),
-    };
     let room = usize::from(width.saturating_sub(NAME)).max(1);
     let mut lines = Vec::new();
-    if let Some(why) = none_start {
+    if let Some(why) = none_start(list, RESUME) {
         let says = format!("None starts anything here: {}.", clean(&why));
         let says = wrap(&says, room).into_iter();
         lines.extend(says.map(|line| vec![Span::styled(line, t.accent)]));
@@ -253,4 +260,55 @@ fn named(name: &str, lines: Vec<Vec<Span<'static>>>, t: &Theme) -> Vec<Row> {
         Row::new(0, all)
     });
     lines.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::style::Modifier;
+
+    #[test]
+    fn the_whole_about_keeps_layout_and_weight_but_no_markup_colors() {
+        let mut app = crate::tui::keys::project::tests::on_board();
+        let source = "# **Why**\n*Two words* and [a guide](https://example.com).\n- [ ] item\n\n```rs\nlet n = 2;\n```";
+        for project in &mut app.projects.list {
+            project.about = source.into();
+        }
+        for t in [Theme::color(), Theme::plain()] {
+            let rows = whole(&app, &t, 80).rows(0, (80, 100), &t);
+            let from = rows
+                .iter()
+                .position(|row| row.line.to_string() == "Why")
+                .unwrap();
+            let words = &rows[from..];
+            let shown = words
+                .iter()
+                .map(|row| row.line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                shown.contains("───") && shown.contains("• [ ] item"),
+                "{shown}"
+            );
+            assert!(
+                shown.contains("let n = 2;") && !shown.contains("```"),
+                "{shown}"
+            );
+            let spans: Vec<_> = words
+                .iter()
+                .flat_map(|row| &row.line.spans)
+                .filter(|s| !s.content.trim().is_empty())
+                .collect();
+            assert!(spans.iter().all(|s| s.style.fg == t.muted.fg), "{spans:?}");
+            assert!(
+                spans
+                    .iter()
+                    .any(|s| s.content == "Why" && s.style.add_modifier.contains(Modifier::BOLD))
+            );
+            assert!(spans.iter().any(
+                |s| s.content == "Two words" && s.style.add_modifier.contains(Modifier::ITALIC)
+            ));
+        }
+        assert!(app.projects.list.iter().all(|p| p.about == source));
+    }
 }

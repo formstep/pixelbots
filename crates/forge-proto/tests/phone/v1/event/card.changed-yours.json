@@ -1,0 +1,13 @@
+{
+  "seq": 4238,
+  "factory": "acme",
+  "ts_ms": 1798376950000,
+  "kind": "card.changed",
+  "subject": "card:83",
+  "data": {
+    "number": 83,
+    "changed": ["assignee"],
+    "assignee": "bot:developer",
+    "by": "you"
+  }
+}

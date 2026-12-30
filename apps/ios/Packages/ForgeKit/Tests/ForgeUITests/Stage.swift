@@ -217,17 +217,20 @@ final class Stage {
     }
 
     /// Drags the list up by so many points, as a finger does: the list is
-    /// told that somebody moves it.
-    func scrollUp(by points: CGFloat) async throws {
+    /// told that somebody moves it. Without a finger it's told nothing, as
+    /// when VoiceOver moves it.
+    func scrollUp(by points: CGFloat, byFinger: Bool = true) async throws {
         let list = try #require(views(NSScrollView.self).first)
         let clip = list.contentView
         let center = NotificationCenter.default
-        center.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+        if byFinger { center.post(name: NSScrollView.willStartLiveScrollNotification, object: list) }
         let last = max(-list.contentInsets.top, clip.bounds.minY - points)
         clip.scroll(to: CGPoint(x: 0, y: last))
         list.reflectScrolledClipView(clip)
-        center.post(name: NSScrollView.didLiveScrollNotification, object: list)
-        center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        if byFinger {
+            center.post(name: NSScrollView.didLiveScrollNotification, object: list)
+            center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+        }
         try await settle()
     }
 
@@ -242,6 +245,10 @@ final class Stage {
     func draftField() throws -> NSTextField {
         try #require(views(NSTextField.self).first { $0.isEditable })
     }
+
+    /// The editor in this offscreen window, which need not be the Mac's
+    /// global key window. Tests can check its actual insertion point.
+    var draftEditor: NSTextView? { window.firstResponder as? NSTextView }
 
     /// Closes the keyboard.
     func putAway() throws {
@@ -274,6 +281,8 @@ final class Stage {
         var label: String
         /// What's written, where something can be.
         var value: String?
+        /// A heading's, from 1. None where the app says none.
+        var level: Int?
         var isSelected: Bool
         /// Whether it takes a tap; VoiceOver says "dimmed" of one that doesn't.
         var isOn: Bool
@@ -285,6 +294,11 @@ final class Stage {
 
     /// What's on the screen, from the top down.
     func heard() async throws -> [Heard] {
+        try await heardInTurn().sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// What's on the screen, in the order of the tree VoiceOver is given.
+    func heardInTurn() async throws -> [Heard] {
         // SwiftUI says nothing until something listens, as VoiceOver does.
         NSApplication.shared.perform(
             NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true,
@@ -295,7 +309,7 @@ final class Stage {
             if heard.isEmpty { heard = self.heard(in: host) }
             return !heard.isEmpty
         }
-        return heard.sorted { $0.frame.minY < $1.frame.minY }
+        return heard
     }
 
     private func heard(in any: Any) -> [Heard] {
@@ -318,9 +332,13 @@ final class Stage {
             height: frame.height)
         let isSelected = element.isAccessibilitySelected()
         let value = element.accessibilityValue() as? String
+        // The protocol has no name for a heading's level.
+        let ask = NSSelectorFromString("accessibilityAttributeValue:")
+        let level = object.responds(to: ask)
+            ? object.perform(ask, with: "AXHeadingLevel")?.takeUnretainedValue() as? Int : nil
         return [
             Heard(
-                role: role, label: label, value: value, isSelected: isSelected,
+                role: role, label: label, value: value, level: level, isSelected: isSelected,
                 isOn: element.isAccessibilityEnabled(), frame: turned
             ) { _ = element.accessibilityPerformPress() }
         ] + below

@@ -22,6 +22,7 @@ final class FakeLink: Link {
         var requests: [String] = []
         var connects = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
+        var answers: [ForgeWire.Method: String] = [:]
         var newest: Int?
         var held: ForgeWire.Method?
         var waiting: [CheckedContinuation<Void, Never>] = []
@@ -42,10 +43,8 @@ final class FakeLink: Link {
         state.yield(.closed(.left))
     }
 
-    func call<P: Encodable & Sendable, R: Decodable & Sendable>(
-        _ method: ForgeWire.Method, _ params: P
-    ) async throws -> R {
-        let json = try JSONSerialization.jsonObject(with: Wire.encode(params)) as? [String: Any]
+    func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        let json = try JSONSerialization.jsonObject(with: params) as? [String: Any]
         let line = Self.line(method, json)
         let request = json?["request_id"] as? String
         let error = hand.withLock { hand in
@@ -62,9 +61,11 @@ final class FakeLink: Link {
             if !isHeld { continuation.resume() }
         }
         if let error { throw error }
+        // Nobody waits for it any more.
+        if Task.isCancelled { throw LinkError.noAnswer }
+        if let answer = hand.withLock({ $0.answers[method] }) { return Data(answer.utf8) }
         if method == .subscribe, let newest = hand.withLock(\.newest) {
-            let result = SubscribeResult(factory: "acme", lastSeq: newest)
-            return try Wire.decode(R.self, from: Wire.encode(result))
+            return try Wire.encode(SubscribeResult(factory: "acme", lastSeq: newest))
         }
         return try await demo.call(method, params)
     }
@@ -102,6 +103,11 @@ final class FakeLink: Link {
 
     func fail(_ method: ForgeWire.Method, _ error: LinkError?) {
         hand.withLock { $0.errors[method] = error }
+    }
+
+    /// It answers with this JSON from now on.
+    func answer(_ method: ForgeWire.Method, _ json: String) {
+        hand.withLock { $0.answers[method] = json }
     }
 
     /// The newest event there is when it's subscribed next.

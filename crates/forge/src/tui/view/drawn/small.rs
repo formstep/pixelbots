@@ -61,7 +61,7 @@ mod a_run_that_waits_in_a_short_terminal_as_drawn {
     use crate::tui::app::Msg;
     use crate::tui::keys::tests::{run, with_bots};
     use crate::tui::waiting::Item;
-    use forge_proto::{RunStatus, RunSummary, WaitReason};
+    use forge_proto::{RunStatus, RunSummary, Standing};
 
     fn as_drawn(name: &str, waits: &RunSummary, item: Item, sketch: &str) {
         let interrupted = |n| run(n, "all", RunStatus::Interrupted);
@@ -100,7 +100,7 @@ mod a_run_that_waits_in_a_short_terminal_as_drawn {
     #[test]
     fn not_started() {
         let mut waits = run(5, "all", RunStatus::Waiting);
-        waits.wait_reason = Some(WaitReason::Start);
+        waits.standing = Standing::NotStarting;
         as_drawn(
             "a run that isn't started yet",
             &waits,

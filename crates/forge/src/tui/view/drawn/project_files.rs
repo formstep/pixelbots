@@ -8,8 +8,9 @@
 
 use super::project::said;
 use super::{assert_holds, buffer, rows};
-use crate::tui::app::{App, Msg};
+use crate::tui::app::{App, Effect, Msg};
 use crate::tui::keys::tests::{press, type_text};
+use crate::tui::opening::{Copied, Opened};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::tests::{NOW, four, listed, open, sends, unlisted, unread};
 use crate::tui::theme::Theme;
@@ -21,14 +22,11 @@ type State = (&'static str, fn() -> App);
 /// `pgdn` is pressed once the terminal has its size, as that's how far a page
 /// goes.
 const READ_ON: &str = "The list, read on";
+const COPY: &str = "A copy opened in your editor";
+const NOT_OPENED: &str = "A copy that didn't open";
 
 const STATES: &[State] = &[
     ("The list", websites),
-    ("The list, with details", || {
-        let mut app = websites();
-        press(&mut app, KeyCode::Char('v'));
-        app
-    }),
     (READ_ON, websites),
     ("The list, writing under it", || {
         let mut app = websites();
@@ -57,12 +55,6 @@ const STATES: &[State] = &[
     ("Long names", || {
         let mut app = opened(long_names());
         sends(&mut app, "Nothing yet.");
-        app
-    }),
-    ("Long names, with details", || {
-        let mut app = opened(long_names());
-        sends(&mut app, "Nothing yet.");
-        press(&mut app, KeyCode::Char('v'));
         app
     }),
     ("Forty files", || {
@@ -116,6 +108,12 @@ const STATES: &[State] = &[
         open(&mut app);
         app
     }),
+    (COPY, || {
+        came_of_opening(Ok(Opened::Copy(Copied::ProjectFile)))
+    }),
+    (NOT_OPENED, || {
+        came_of_opening(Err("No space left on device (os error 28)".into()))
+    }),
     ("The list, Forge off", || {
         let mut app = websites();
         app.update(Msg::Disconnected);
@@ -140,6 +138,18 @@ fn opened(files: Vec<FileInfo>) -> App {
 fn websites() -> App {
     let mut app = opened(four());
     sends(&mut app, WEBSITES);
+    app
+}
+
+/// After `⏎` on the first file.
+fn came_of_opening(answer: Result<Opened, String>) -> App {
+    let mut app = websites();
+    let opened = press(&mut app, KeyCode::Enter);
+    let [Effect::Open(opening)] = opened.as_slice() else {
+        panic!("{opened:?}");
+    };
+    let lit = opening.lit.clone();
+    app.update(Msg::Opened { lit, answer });
     app
 }
 
@@ -241,6 +251,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
    contacted.csv                                           writer · yesterday
    mail-texts.md                                              writer · dec 22
 ────────────────────────────────────────────────────────────────────────────────
+   card #83
    ! Written after its run read untrusted content
 
    Websites that could link to us
@@ -263,6 +274,16 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         80,
         " ❯ Write to shop about this file · @ a bot
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ file   pgup/pgdn read   tab ask   esc back   v details   ● Forge is on",
+   ↑/↓ file   ⏎ open   pgup/pgdn read   tab ask   esc back      ● Forge is on",
+    ),
+    (
+        COPY,
+        60,
+        "── opened a copy to read · a bot changes the file ──────────",
+    ),
+    (
+        NOT_OPENED,
+        60,
+        "── × not opened: No space left on device (os error 28) ─────",
     ),
 ];

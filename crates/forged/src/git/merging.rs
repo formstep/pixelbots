@@ -12,7 +12,7 @@ use super::{copying, git, git_input, git_most, git_raw, output, step};
 use forge_core::arrival::Clash;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::ffi::OsStringExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What merging one commit into another comes to.
@@ -157,6 +157,47 @@ pub async fn quit(top: &Path, env: &[(String, String)]) -> Result<(), String> {
     git(top, env, &["merge", "--quit"]).await.map(drop)
 }
 
+/// A retry restores the whole copy, including its index, and removes new
+/// files. Conflict marks alone can't tell whether any of that work changed.
+pub async fn untouched(
+    top: &Path,
+    env: &[(String, String)],
+    open: &[Unsolved],
+) -> Result<bool, String> {
+    // A diff normalizes line endings. Compare marked files byte for byte
+    // too. For an undecided file, unsolved already made that comparison.
+    for file in open {
+        match file.why {
+            Unsure::Marked if is_as_left(top, env, &file.path).await? => {}
+            Unsure::Undecided(_) => {}
+            _ => return Ok(false),
+        }
+    }
+    // AUTO_MERGE holds the tree Git wrote, including the original marks.
+    // In the index only, unmerged entries (U) are expected to differ.
+    for cached in [false, true] {
+        let mut args = vec![
+            "diff",
+            "--quiet",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+        ];
+        if cached {
+            args.extend(["--cached", "--diff-filter=u"]);
+        }
+        args.extend(["--end-of-options", "AUTO_MERGE", "--"]);
+        let out = output(top, env, &args).await?;
+        match out.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(false),
+            _ => return Err(super::failed(&args, &out)),
+        }
+    }
+    let others = ["ls-files", "--others", "--exclude-standard", "-z"];
+    Ok(git_most(top, env, &others, 0).await?.is_some())
+}
+
 /// The most of a file that's looked through for marks, in MiB.
 pub const MOST_READ_MIB: u64 = 16;
 const MOST_READ: u64 = MOST_READ_MIB << 20;
@@ -223,6 +264,7 @@ pub async fn unsolved(top: &Path, env: &[(String, String)]) -> Result<Vec<Unsolv
 /// One that's gone isn't.
 async fn is_as_left(top: &Path, env: &[(String, String)], path: &str) -> Result<bool, String> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
+    use tokio::io::AsyncReadExt;
     let at = top.join(path);
     let read = async {
         let kind = tokio::fs::symlink_metadata(&at).await?.file_type();
@@ -233,7 +275,10 @@ async fn is_as_left(top: &Path, env: &[(String, String)], path: &str) -> Result<
         if !kind.is_file() {
             return Ok(None);
         }
-        tokio::fs::read(&at).await.map(Some)
+        let file = tokio::fs::File::open(&at).await?;
+        let mut text = Vec::new();
+        file.take(MOST_READ + 1).read_to_end(&mut text).await?;
+        Ok::<_, std::io::Error>(Some(text))
     };
     let now = match read.await {
         Ok(Some(now)) => now,
@@ -241,6 +286,9 @@ async fn is_as_left(top: &Path, env: &[(String, String)], path: &str) -> Result<
         Err(e) if matches!(e.kind(), NotFound | NotADirectory) => return Ok(false),
         Err(e) => return Err(format!("{path} can't be read: {e}")),
     };
+    if now.len() as u64 > MOST_READ {
+        return Err(format!("{path} is longer than {MOST_READ_MIB} MiB"));
+    }
     // Git keeps the tree of what it wrote, and `--filters` gives a file's
     // text as it wrote it, line ends too.
     let left = format!("AUTO_MERGE:{path}");
@@ -359,7 +407,7 @@ pub struct Move<'a> {
 }
 
 /// Why a branch didn't move. Nothing has changed then, but for
-/// [`NotIn::Stays`].
+/// [`NotIn::Stays`], and [`NotIn::Unread`] can't tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotIn {
     /// It isn't where it was merged at any more.
@@ -370,9 +418,23 @@ pub enum NotIn {
     InTheWay(Vec<String>),
     /// Git wouldn't, and why.
     Refused(String),
-    /// Git wouldn't change your files, and why, nor move the branch back:
-    /// it's at the merge.
-    Stays(String),
+    /// Git wouldn't change the files of the checkout `on_it`, and why, nor
+    /// move the branch back: it has the merge.
+    Stays { on_it: PathBuf, why: String },
+    /// Git wouldn't move it, or move it back, nor say where it is now, and
+    /// why.
+    Unread(String),
+}
+
+impl NotIn {
+    /// Of a branch that was `found` where it has nothing of the work.
+    fn elsewhere(found: Result<Option<copying::Branch>, String>) -> Self {
+        match found {
+            Ok(Some(_)) => Self::Moved,
+            Ok(None) => Self::Gone,
+            Err(why) => Self::Unread(why),
+        }
+    }
 }
 
 /// Move the branch as `step` says, if it's still at `step.from`, and with it
@@ -422,8 +484,7 @@ pub async fn bring_in(
         let now = copying::branch(dir, env, step.branch).await;
         return Err(match now {
             Ok(Some(now)) if now.tip == step.from => refused(why),
-            Ok(None) => NotIn::Gone,
-            _ => NotIn::Moved,
+            now => NotIn::elsewhere(now),
         });
     }
     if let Some(files) = on_it
@@ -432,10 +493,20 @@ pub async fn bring_in(
         // You changed one in that moment.
         let message = "forge: a card's work didn't come in";
         let back = ["update-ref", "-m", message, &full, step.from, step.to];
-        return Err(match git(dir, env, &back).await {
-            Ok(_) => NotIn::Refused(why),
-            Err(e) => NotIn::Stays(format!("{why}\n{e}")),
-        });
+        let Err(e) = git(dir, env, &back).await else {
+            return Err(NotIn::Refused(why));
+        };
+        // Git also refuses because you moved or deleted it in that moment.
+        return Err(
+            match copying::contains(dir, env, step.branch, step.to).await {
+                Ok(true) => NotIn::Stays {
+                    on_it: files.to_path_buf(),
+                    why: format!("{why}\n{e}"),
+                },
+                Ok(false) => NotIn::elsewhere(copying::branch(dir, env, step.branch).await),
+                Err(why) => NotIn::Unread(why),
+            },
+        );
     }
     Ok(())
 }

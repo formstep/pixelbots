@@ -14,6 +14,7 @@ use crate::tui::mouse::tests::click;
 use crate::tui::places::{Place, View};
 use crate::tui::project::tests::resize;
 use crate::tui::projects::tests::{listed, shop};
+use crate::tui::stands;
 use crate::tui::view::tests::composer_area;
 use crate::tui::waiting::Item;
 use forge_proto::{BoardInfo, RunStatus, WaitReason};
@@ -127,7 +128,7 @@ fn ctrl_c_stops_no_run_the_places_cover() {
     let on_waiting = || {
         let mut app = small();
         let mut held = run(4, "all", RunStatus::Waiting);
-        held.wait_reason = Some(WaitReason::Start);
+        stands::now(&mut held, RunStatus::Waiting, Some(WaitReason::Start));
         app.update(Msg::Runs(vec![held]));
         app.open_waiting();
         app

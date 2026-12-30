@@ -9,25 +9,40 @@ use super::project::said;
 use super::{assert_holds, buffer, rows};
 use crate::tui::about::tests::{listed, open, routines, told, used};
 use crate::tui::app::{App, Msg};
-use crate::tui::keys::tests::press;
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST, resize};
 use crate::tui::project_files::tests::NOW;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::theme::Theme;
 use forge_proto::RoutineList;
-use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
 const WEEK: &[u64] = &[126_000, 200_000, 84_000];
 
 const STATES: &[State] = &[
+    ("Its folder isn't linked", || {
+        let mut app = with(routines());
+        for project in &mut app.projects.list {
+            project.path = None;
+        }
+        app
+    }),
+    ("Not the main one, and no folder", || {
+        let mut app = with(routines());
+        for project in &mut app.projects.list {
+            (project.main, project.folder, project.path) = (false, None, None);
+        }
+        app
+    }),
     ("Routines and use", || with(routines())),
     ("All paused", || with(paused())),
-    ("All paused, with details", || {
-        let mut app = with(paused());
-        press(&mut app, KeyCode::Char('v'));
-        app
+    ("No Mac runs them", || {
+        let mut list = routines();
+        (list.here, list.host) = (false, None);
+        for routine in &mut list.routines {
+            routine.next_ms = None;
+        }
+        with(list)
     }),
     ("They run on another Mac", || {
         let mut list = routines();
@@ -182,6 +197,25 @@ fn what_stands_out_is_what_keeps_a_routine_from_starting() {
 /// The agreed rows of a state, in a terminal this wide.
 const SKETCHES: &[(&str, u16, &str)] = &[
     (
+        "Its folder isn't linked",
+        80,
+        "   folder   shop isn't linked here: `forge folder link shop <path>` links it
+   main     work that names no project comes here",
+    ),
+    (
+        "Its folder isn't linked",
+        60,
+        "   folder   shop isn't linked here: `forge folder link
+            shop <path>` links it
+   main     work that names no project comes here",
+    ),
+    (
+        "Not the main one, and no folder",
+        80,
+        "   folder   none: its bots work without files
+   bots     ▟█▙ lead   ▚▄▞ developer   ▜█▛ designer   ▞▀▚ qa   ▚▀▞ reviewer",
+    ),
+    (
         "Routines and use",
         80,
         "            ▙█▟ ios-developer
@@ -197,7 +231,7 @@ const SKETCHES: &[(&str, u16, &str)] = &[
         "All paused",
         80,
         "   routines None starts anything here: paused, all of them, until you let
-            them start again.
+            them start again (`/routines resume-all`).
             review · paused · starts reviewer
             heal · paused · starts workflow heal
             nightly-e2e · paused · starts qa
@@ -205,10 +239,11 @@ const SKETCHES: &[(&str, u16, &str)] = &[
             links · off after failing",
     ),
     (
-        "All paused, with details",
+        "No Mac runs them",
         80,
-        "   routines None starts anything here: paused, all of them, until you let
-            them start again (`/routines resume-all`).",
+        "   routines None starts anything here: no Mac runs them yet: name one in
+            forge.toml, with `[routines]` and `host = \"erik-mbp\"` for this
+            one.",
     ),
     (
         "They run on another Mac",

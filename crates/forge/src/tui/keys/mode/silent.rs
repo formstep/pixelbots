@@ -2,7 +2,8 @@
 //! key that does something is named in the footer, or stands in [`SILENT`]
 //! with why it isn't. So a new key gets its hint, or a reason.
 
-use super::tests::{FIXTURES, keys};
+use super::fixtures::FIXTURES;
+use super::tests::keys;
 use crate::tui::app::{App, Focus, Part, Screen};
 use crate::tui::keys::{KeyMode, hints};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -145,11 +146,6 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "Settings has the switch too, and says so",
-        keys: "v",
-        at: |app| matches!(mode(app), KeyMode::Within(_) | KeyMode::Navigating(_)),
-    },
-    Silent {
         why: "the ask's card names its digits, and an answer it can't take says why",
         keys: "1 2 3 4 y",
         at: |app| {
@@ -196,6 +192,11 @@ const SILENT: &[Silent] = &[
         why: "⏎ does the same",
         keys: "space s",
         at: |app| mode(app) == KeyMode::Within(Screen::Settings),
+    },
+    Silent {
+        why: "esc does the same, and as the end of the value you typed it does nothing else",
+        keys: "⏎",
+        at: |app| app.secrets.cut_short,
     },
     Silent {
         why: "on a run that isn't interrupted, forged says why not, or a warning asks first",

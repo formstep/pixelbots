@@ -29,7 +29,7 @@ Before merging, review the diff with
   | Crate | May depend on |
   |---|---|
   | `forge-proto` | serde, serde_json |
-  | `forge-text` | nothing: shared reading of names, card numbers and code; no I/O |
+  | `forge-text` | nothing: shared reading of names, card numbers, code and Markdown, and a reply's first sentence; no colors, layout or I/O |
   | `forge-core` | `forge-text`, serde, thiserror, toml, uuid. No tokio, SQL, network or clock reads |
   | `forge-store` | `forge-core`, rusqlite, tokio (`sync` only) |
   | `forge-llm` | reqwest, tokio |

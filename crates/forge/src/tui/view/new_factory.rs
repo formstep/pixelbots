@@ -117,7 +117,7 @@ pub(super) fn new_factory(
     t: &Theme,
     area: Rect,
 ) {
-    let top = u16::from(area.height >= super::ROOMY);
+    let top = super::over_page(app, area);
     let inner = Rect {
         x: area.x + MARGIN.min(area.width),
         y: area.y + top,

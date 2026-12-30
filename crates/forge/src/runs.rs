@@ -5,7 +5,7 @@
 
 use crate::cards::CAN_GO_ON;
 use crate::text::{at_place, clean, place, short};
-use forge_proto::{RunDetail, RunStatus, RunSummary, StepStatus, WaitReason};
+use forge_proto::{RunDetail, RunStatus, RunSummary, Standing, StepStatus, WaitReason};
 
 /// One run on one line: number, status, bot, place, tokens.
 pub fn line(r: &RunSummary) -> String {
@@ -34,34 +34,19 @@ pub fn is_now(r: &RunSummary) -> String {
 /// The interrupted runs, which wait on you to resume or discard them, in
 /// the order Waiting lists them: by number.
 pub fn interrupted(runs: &[RunSummary]) -> Vec<&RunSummary> {
-    by_number(runs, |r| r.status == RunStatus::Interrupted)
+    by_number(runs, |r| r.standing == Standing::Interrupted)
 }
 
 /// The runs whose Claude Code was started and says nothing, in the order
 /// Waiting lists them: by number. They wait on you to look why.
 pub fn not_starting(runs: &[RunSummary]) -> Vec<&RunSummary> {
-    by_number(runs, doesnt_start)
-}
-
-/// Whether the run waits for its Claude Code to start.
-pub fn doesnt_start(run: &RunSummary) -> bool {
-    run.status == RunStatus::Waiting && run.wait_reason == Some(WaitReason::Start)
+    by_number(runs, |r| r.standing == Standing::NotStarting)
 }
 
 /// The runs that ask whether they may go on, by number: your Claude limit
 /// stopped them and has reset, and the switch in Settings has them ask.
 pub fn may_go_on(runs: &[RunSummary]) -> Vec<&RunSummary> {
-    by_number(runs, |r| asks_to_go_on(r.status, r.wait_reason))
-}
-
-/// Whether a run that stands so waits for your word that it may go on.
-pub fn asks_to_go_on(status: RunStatus, wait: Option<WaitReason>) -> bool {
-    status == RunStatus::Waiting && wait == Some(WaitReason::GoOn)
-}
-
-/// Whether a run that stands so waits for your Claude limit to reset.
-pub fn waits_for_claude(status: RunStatus, wait: Option<WaitReason>) -> bool {
-    status == RunStatus::Waiting && wait == Some(WaitReason::Provider)
+    by_number(runs, |r| r.standing == Standing::CanGoOn)
 }
 
 /// Your Claude limit, reached.
@@ -75,19 +60,12 @@ pub struct AtLimit {
 /// for as long as one waits for the reset, also while others work on, and
 /// until the latest reset that any of them waits for.
 pub fn at_limit(runs: &[RunSummary], now_ms: i64) -> Option<AtLimit> {
-    let waits = |run: &&RunSummary| waits_for_claude(run.status, run.wait_reason);
+    let waits = |run: &&RunSummary| run.standing == Standing::WaitsForClaude;
     let mut waiting = runs.iter().filter(waits).peekable();
     waiting.peek()?;
     let resets = waiting.filter_map(|run| run.limit_resets_at_ms);
     let until_ms = resets.filter(|at| *at > now_ms).max();
     Some(AtLimit { until_ms })
-}
-
-/// Whether a run that stands so waits for you, and not for another bot's
-/// answer or for your Claude limit.
-pub fn waits_for_you(status: RunStatus, wait: Option<WaitReason>) -> bool {
-    let others = matches!(wait, Some(WaitReason::Question | WaitReason::Provider));
-    status == RunStatus::Waiting && !others
 }
 
 /// What a run waits for, where its details are said: `waits: budget`.
@@ -119,13 +97,13 @@ pub fn waiting_line(r: &RunSummary) -> String {
     let n = r.number;
     let place = at_place(&r.channel);
     let who = format!("{} (run #{n}) {place}", clean(&r.bot));
-    if doesnt_start(r) {
+    if r.standing == Standing::NotStarting {
         return format!(
             "      not started  {who}: Claude Code says nothing; is macOS asking you about it? \
              · forge run cancel {n}"
         );
     }
-    if asks_to_go_on(r.status, r.wait_reason) {
+    if r.standing == Standing::CanGoOn {
         return format!(
             "      limit        {who}: {MAY_GO_ON} forge run resume {n} · forge run cancel {n}"
         );
@@ -138,7 +116,7 @@ pub fn waiting_line(r: &RunSummary) -> String {
 
 fn status(r: &RunSummary) -> String {
     // A glyph and a word, never color alone (spec §17.1).
-    format!("{} {}", crate::glyphs::run(r.status).glyph, r.status)
+    format!("{} {}", crate::glyphs::standing(r.standing).glyph, r.status)
 }
 
 /// A run, its steps, and what to know before going on with it: every step
@@ -198,6 +176,7 @@ mod tests {
             channel: "all".into(),
             status: RunStatus::Failed,
             wait_reason: None,
+            standing: Standing::Failed,
             authorization: "you_confirmed".into(),
             mode: "interactive".into(),
             created_at_ms: 0,
@@ -323,15 +302,14 @@ mod tests {
     #[test]
     fn a_run_whose_claude_code_says_nothing_says_where_to_look() {
         let r = RunSummary {
-            status: RunStatus::Waiting,
-            wait_reason: Some(WaitReason::Start),
+            standing: Standing::NotStarting,
             ..summary()
         };
         let line = waiting_line(&r);
         assert!(line.contains("is macOS asking you about it?"), "{line}");
         assert!(line.ends_with("forge run cancel 4"), "{line}");
         let limited = RunSummary {
-            wait_reason: Some(WaitReason::Provider),
+            standing: Standing::WaitsForClaude,
             ..r.clone()
         };
         let second = RunSummary {
@@ -346,8 +324,7 @@ mod tests {
     #[test]
     fn a_run_that_may_go_on_says_how_to_let_it() {
         let asks = RunSummary {
-            status: RunStatus::Waiting,
-            wait_reason: Some(WaitReason::GoOn),
+            standing: Standing::CanGoOn,
             ..summary()
         };
         assert_eq!(
@@ -356,11 +333,11 @@ mod tests {
              may it go on? forge run resume 4 · forge run cancel 4"
         );
         let still = RunSummary {
-            wait_reason: Some(WaitReason::Provider),
+            standing: Standing::WaitsForClaude,
             ..asks.clone()
         };
         let went_on = RunSummary {
-            status: RunStatus::Running,
+            standing: Standing::Working,
             ..asks.clone()
         };
         let second = RunSummary {
@@ -378,24 +355,16 @@ mod tests {
     fn youre_at_the_limit_while_a_run_waits_for_the_reset() {
         let waits = |number, resets| RunSummary {
             number,
-            status: RunStatus::Waiting,
-            wait_reason: Some(WaitReason::Provider),
+            standing: Standing::WaitsForClaude,
             limit_resets_at_ms: resets,
             ..summary()
         };
-        let is = |status, run: RunSummary| RunSummary {
-            status,
-            wait_reason: None,
-            ..run
-        };
+        let is = |standing, run: RunSummary| RunSummary { standing, ..run };
         let until = |until_ms| Some(AtLimit { until_ms });
         let (first, last) = (waits(1, Some(100)), waits(2, Some(200)));
-        let works = is(RunStatus::Running, summary());
-        let asks = RunSummary {
-            wait_reason: Some(WaitReason::GoOn),
-            ..waits(3, None)
-        };
-        let cancelled = is(RunStatus::Cancelled, last.clone());
+        let works = is(Standing::Working, summary());
+        let asks = is(Standing::CanGoOn, waits(3, None));
+        let cancelled = is(Standing::Stopped, last.clone());
         for (what, runs, now, at) in [
             (
                 "two",

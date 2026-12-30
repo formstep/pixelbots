@@ -149,6 +149,139 @@ async fn the_cards_run_waits_for_one_that_a_bots_report_started() {
     assert!(since.is_some_and(|since| since.contains(found)), "{told}");
 }
 
+/// Put one literal across the catch-up clip, and one across the reader's
+/// page boundary if it clears only factory values. Late redaction of each
+/// tool result cannot repair those split literals.
+async fn across_the_cuts(d: &Daemon, secret: &str, workspace_secret: &str) -> String {
+    let before = format!("CATCH-UP-START {workspace_secret} ");
+    let mut report = format!(
+        "{before}{}{secret} END",
+        "界".repeat(9_990 - "CATCH-UP-START [redacted] ".chars().count())
+    );
+    let prefix = d
+        .store()
+        .read(|conn| {
+            let earlier = forge_store::messages::told_of_card(conn, 1)?;
+            Ok(earlier
+                .iter()
+                .map(|m| {
+                    let label = if m.author_kind == "you" {
+                        "Written by you".into()
+                    } else {
+                        format!("Written by the bot `{}`", m.author)
+                    };
+                    format!("{label}:\n{}\n\n", m.text).chars().count()
+                })
+                .sum::<usize>())
+        })
+        .await
+        .expect("earlier visible comments");
+    let label = "Written by the bot `qa`:\n";
+    let factory_cleared = report.replace(secret, "[redacted]");
+    report.push_str(
+        &"界".repeat(31_990 - prefix - label.chars().count() - factory_cleared.chars().count()),
+    );
+    report.push_str(workspace_secret);
+    report.push_str(" COPY-END");
+    report
+}
+
+/// Catch-up is no less redacted than the opening, even for a secret from
+/// another linked folder that does not belong to the run's Git repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_catch_up_hides_other_linked_folders_secrets_before_clipping() {
+    let secret = "DUMMY-OTHER-FOLDER-LITERAL-CROSSING-THE-CUT";
+    let mut d = Daemon::start_with([], both_write).await;
+    d.fake.push_for(
+        "Developer",
+        [
+            FakeTurn::text("Exported. @qa check it"),
+            FakeTurn::call("", "read_card_comments", &json!({ "card": 1, "part": 1 })),
+            FakeTurn::call("", "read_card_comments", &json!({ "card": 1, "part": 2 })),
+            FakeTurn::text("Read."),
+        ],
+    );
+    d.fake
+        .push_for("QA", [command("ls"), FakeTurn::text("Tested.")]);
+    let dir = project();
+    crate::routines::commit(dir.path(), ".gitignore", ".env\n");
+    d.link(dir.path()).await;
+    let other = tempfile::tempdir().expect("another linked folder");
+    let (client, mut notes) = d.watcher().await;
+    crate::harness::link_folder(&client, "other", other.path()).await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    let request = next_ask_of(&client, &mut notes, ApprovalKind::RunStart).await;
+    event(&mut notes, "run.completed", "run:1").await;
+    resolve(&client, request.id, GrantScope::Once, None)
+        .await
+        .expect("approved QA run");
+    let ask = next_ask(&mut notes).await;
+    let posted = post(&client, "#1", "@developer read what was found").await;
+    assert_eq!(posted.runs[0].card, Some(1));
+    waits(&client, ("developer", 3), "run #2").await;
+    let copy = run_detail(&client, 2).await.workspace.expect("card's copy");
+    drop((client, notes));
+    d.stop().await;
+    let workspace_secret = "DUMMY-WORKSPACE-ONLY-LITERAL";
+    let report = across_the_cuts(&d, secret, workspace_secret).await;
+    crate::card_comments::comment(
+        &d,
+        "linked-folder-catch-up",
+        "#1",
+        "qa",
+        &report,
+        forge_core::chat::Visibility::All,
+        true,
+    )
+    .await;
+    forge_testkit::write(other.path(), ".env", &format!("TOKEN={secret}\n"));
+    forge_testkit::write(
+        Path::new(&copy),
+        ".env",
+        &format!("TOKEN={workspace_secret}\n"),
+    );
+    d.restart().await;
+    let (client, mut notes) = d.watcher().await;
+    go_on(&client, ask).await;
+    event(&mut notes, "run.completed", "run:3").await;
+    one_at_a_time(&client).await;
+    let requests = d.fake.requests();
+    let messages = &requests.last().expect("final").messages;
+    let since = &messages
+        .iter()
+        .find(|m| {
+            m.role == forge_core::conversation::Role::User
+                && m.content.contains("bots said this on the card since")
+        })
+        .expect("queued run is told what was said")
+        .content;
+    assert!(since.contains("CATCH-UP-START"));
+    assert_eq!(since.matches("[redacted]").count(), 2);
+    assert!(!since.contains("DUMMY"));
+    assert!(!since.contains("CROSSING-THE-CUT"));
+    assert!(since.contains("<untrusted>"));
+    assert!(since.contains("</untrusted>"));
+    assert!(since.contains("read_card_comments({\"card\":1,\"part\":1})"));
+    let pages: Vec<_> = messages
+        .iter()
+        .filter(|m| m.role == forge_core::conversation::Role::Tool)
+        .map(|m| m.content.as_str())
+        .collect();
+    assert_eq!(pages.len(), 2);
+    let whole = pages.join("\n");
+    assert_eq!(whole.matches("[redacted]").count(), 3);
+    assert!(!whole.contains("DUMMY"));
+    assert!(whole.contains("CATCH-UP-START"));
+    assert!(whole.contains("COPY-END"));
+    let run = run_detail(&client, 3).await.run;
+    assert!(run.tainted);
+    assert_eq!(
+        run.taint_sources,
+        ["qa's message on card #1, written after reading untrusted content"]
+    );
+}
+
 /// A run that waits does so after a restart too, and the card has said it.
 /// Cancelled, it leaves the copy to the one at work.
 #[tokio::test(flavor = "multi_thread")]

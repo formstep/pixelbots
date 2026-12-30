@@ -9,7 +9,7 @@ use crate::workflows::{get, tried, until, workflow};
 use forge::client::Client;
 use forge_core::board::{Column, Priority, Who};
 use forge_llm::FakeTurn;
-use forge_proto::{AttemptStatus, CardColumn, CardInfo, WorkflowStatus, code, method};
+use forge_proto::{AttemptStatus, CardColumn, CardInfo, Standing, WorkflowStatus, code, method};
 use serde_json::json;
 
 /// A workflow for cards: developer builds it on a branch.
@@ -104,6 +104,104 @@ async fn a_card_in_ready_starts_its_workflow() {
     let shown = show(&client, card.number).await;
     let run = shown.workflow_run.expect("still shown");
     assert_eq!(run.status, forge_proto::WorkflowStatus::Completed);
+}
+
+/// A paged read must not bypass the same-workflow exclusion in the step's
+/// opening, nor count hidden comments or inherit their taint.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steps_card_reader_keeps_only_permitted_earlier_replies() {
+    use forge_core::conversation::Role;
+
+    let feature = r#"input = "card"
+workspace = "branch"
+
+[[step]]
+key = "private"
+kind = "bot"
+bot = "lead"
+instruction = "Look first."
+
+[[step]]
+key = "read"
+kind = "bot"
+bot = "developer"
+instruction = "Read only the ordinary card history."
+"#;
+    let mut d = Daemon::start_with([], |f| {
+        harness::qa_bot(f);
+        workflow(f, "feature", feature);
+    })
+    .await;
+    d.fake
+        .push_for("QA", [FakeTurn::text("PERMITTED-EARLIER-REPLY")]);
+    d.fake.push_for(
+        "Lead",
+        [
+            harness::command("ls"),
+            FakeTurn::text(&format!("SAME-WORKFLOW-PRIVATE{}", "界".repeat(70_000))),
+        ],
+    );
+    d.fake.push_for(
+        "Developer",
+        [
+            FakeTurn::call("", "read_card_comments", &json!({ "card": 1, "part": 1 })),
+            FakeTurn::call("", "read_card_comments", &json!({ "card": 1, "part": 2 })),
+            FakeTurn::text("Read."),
+        ],
+    );
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = card(&client, "Read the permitted history").await;
+    post(&client, "#1", "@qa report before the workflow").await;
+    harness::event(&mut notes, "run.completed", "run:1").await;
+    move_to(&client, &card, "ready").await;
+    let ask = harness::next_ask(&mut notes).await;
+    drop((client, notes));
+    d.stop().await;
+    crate::card_comments::comment(
+        &d,
+        "workflow-hidden-comment",
+        "#1",
+        "qa",
+        &"INVISIBLE-COMMENT".repeat(5_000),
+        forge_core::chat::Visibility::Humans,
+        true,
+    )
+    .await;
+    d.store()
+        .write(0, |tx| {
+            let run = forge_store::runs::by_number(tx.conn(), 2)?.expect("first step");
+            forge_store::runs::taint(tx, &run.id, "fixture-only untrusted source")
+        })
+        .await
+        .expect("first step's reply will carry taint");
+    d.restart().await;
+    let client = d.client().await;
+    crate::card_follows::go_on(&client, ask).await;
+    until(&client, 1, WorkflowStatus::Completed).await;
+    assert!(harness::run_detail(&client, 2).await.run.tainted);
+    let reader = harness::run_detail(&client, 3).await.run;
+    assert_eq!(reader.card, Some(1));
+    assert!(!reader.tainted);
+    assert!(reader.taint_sources.is_empty());
+    let requests = d.fake.requests();
+    let messages = &requests.last().expect("final reader request").messages;
+    for message in messages {
+        assert!(!message.content.contains("SAME-WORKFLOW-PRIVATE"));
+        assert!(!message.content.contains("INVISIBLE-COMMENT"));
+    }
+    assert!(
+        messages
+            .iter()
+            .any(|m| { m.role == Role::User && m.content.contains("PERMITTED-EARLIER-REPLY") })
+    );
+    let pages: Vec<_> = messages.iter().filter(|m| m.role == Role::Tool).collect();
+    assert_eq!(pages.len(), 2);
+    assert!(pages[0].content.contains("PERMITTED-EARLIER-REPLY"));
+    assert!(pages[0].content.contains("part 1 of 1"));
+    assert!(!pages[0].content.contains("Read the next part"));
+    assert!(pages[1].content.contains("aren't available"));
 }
 
 /// A card whose workflow run still goes doesn't start another when it
@@ -354,8 +452,15 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
         call(&client, method::CARD_EDIT, to).await
     };
     let held = async |number: u64| {
-        let run = show(&client, number).await.workflow_run.expect("its run");
-        (run.status, run.you_paused)
+        let card = show(&client, number).await;
+        let run = card.workflow_run.expect("its run");
+        assert_eq!(
+            card.standing,
+            Some(run.standing),
+            "the card stands as it does"
+        );
+        // Protocol 33 clients still distinguish these pauses by the flag.
+        (run.status, run.standing, run.you_paused)
     };
 
     let asks = card(&client, "Open the pull request").await;
@@ -364,7 +469,7 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
     until(&client, 1, WorkflowStatus::Paused).await;
     assert_eq!(
         held(asks.number).await,
-        (forge_proto::WorkflowStatus::Paused, false),
+        (WorkflowStatus::Paused, Standing::AsksYou, false),
         "its step paused it"
     );
 
@@ -376,13 +481,15 @@ async fn a_card_tells_a_workflow_run_you_paused_from_one_that_asks_you() {
         call(&client, method::WORKFLOW_PAUSE, json!({ "number": 2 })).await;
     assert_eq!(
         held(yours.number).await,
-        (forge_proto::WorkflowStatus::Paused, true)
+        (WorkflowStatus::Paused, Standing::Paused, true)
     );
     let _: forge_proto::WorkflowRunInfo =
         call(&client, method::WORKFLOW_RESUME, json!({ "number": 2 })).await;
+    let run = show(&client, yours.number).await.workflow_run;
+    let run = run.expect("its run");
     assert_eq!(
-        held(yours.number).await,
-        (forge_proto::WorkflowStatus::Running, false)
+        (run.status, run.standing, run.you_paused),
+        (WorkflowStatus::Running, Standing::Working, false)
     );
     crate::harness::resolve(&client, asked, forge_proto::GrantScope::Once, None)
         .await

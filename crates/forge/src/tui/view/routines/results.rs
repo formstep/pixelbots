@@ -7,9 +7,8 @@ use crate::tui::app::{App, Effect, Focus, Msg, Part, Screen};
 use crate::tui::factory::Item;
 use crate::tui::keys::tests::{press, run};
 use crate::tui::mouse::tests::click_on;
+use crate::tui::routines::tests::routine;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
-use crate::tui::settings::lines::Line;
-use crate::tui::settings::lines::tests::routine;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::{app, buffer};
 use forge_proto::{
@@ -139,7 +138,7 @@ fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
         cells.collect::<String>().trim_end().to_string()
     };
     let tall = u16::from(app.panes.height >= 34);
-    let head = 2 + tall;
+    let head = 2 + 2 * tall;
     let way_back = row(head).starts_with("   activity · ");
     let first = head + if way_back { 1 + tall } else { 0 };
     let body = (first..app.panes.height - 2).map(row);
@@ -218,6 +217,46 @@ fn the_picked_line_and_its_whole_result_are_on_screen_lit_at_every_size() {
                     let x = across(&drawn).start + FROM;
                     assert_eq!(drawn[(x, y)].fg, fg, "{at}: its color");
                 }
+            }
+        }
+    }
+}
+
+/// A name too long for its column is cut there, and what came of the key
+/// still starts in the column after it, whole and without the name.
+#[test]
+fn a_result_under_a_long_name_is_whole_in_its_column() {
+    let long_name = "look-through-every-open-pull-request-of-the-shop-each-morning";
+    for size in SIZES {
+        for (came, said) in [
+            (Ok("is off on this Mac"), "is off on this Mac".to_string()),
+            (Err(UNREACHED), format!("× {UNREACHED}")),
+        ] {
+            let mut app = fifteen(size, 8);
+            list(&mut app, |l| l.routines[7].name = long_name.into());
+            app.pick_item_of_factory(Item::Routine(long_name.into()));
+            let call = RoutineCall::SwitchOff(long_name.into());
+            match came {
+                Ok(note) => did(&mut app, call, &format!("{long_name} {note}")),
+                Err(why) => failed(&mut app, call, why),
+            }
+            let theme = Theme::color();
+            let (drawn, first, pane) = rows(&app, &theme);
+            let at = pane.iter().position(|row| row.contains("look-through"));
+            let at = at.unwrap_or_else(|| panic!("{size:?}: {pane:?}"));
+            assert!(pane[at].contains('…'), "{size:?}: {pane:?}");
+            // The widest the names' column gets, after the mark.
+            let column = 3 + 4 + 24;
+            let under = |row: &&String| {
+                let row: Vec<char> = row.chars().collect();
+                row.len() > column && row[..column].iter().all(|c| *c == ' ')
+            };
+            let its: Vec<&String> = pane[at + 1..].iter().take_while(under).collect();
+            let words: Vec<&str> = its.iter().map(|row| row.trim()).collect();
+            assert_eq!(words.join(" "), said, "{size:?}: {pane:?}");
+            for row in at..=at + its.len() {
+                let y = first + u16::try_from(row).expect("a row");
+                assert!(lit(&drawn, &theme, y), "{size:?}: row {row}");
             }
         }
     }
@@ -440,16 +479,6 @@ fn a_result_goes_when_the_page_opens_and_what_is_about_all_does_not() {
         press(&mut app, KeyCode::Down);
         assert!(!words(&app).contains("They start again."), "{how}");
     }
-}
-
-#[test]
-fn a_switch_in_settings_ends_a_result_here() {
-    let mut app = on_eight();
-    app.show(Screen::Settings, Focus::Within);
-    app.settings.selected = Line::Routine(name(3));
-    assert_eq!(press(&mut app, KeyCode::Enter).len(), 1, "it asks");
-    app.open_routines();
-    assert_eq!(result(&app, 8).as_deref(), Some(""));
 }
 
 #[test]

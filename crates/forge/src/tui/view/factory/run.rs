@@ -7,7 +7,6 @@ use super::overview::came_of;
 use super::picked::{LABEL, labelled, said};
 use super::{asked_of, card};
 use crate::tui::app::App;
-use crate::tui::markup::{Reply, gist};
 use crate::tui::spots::Target;
 use crate::tui::view::Theme;
 use crate::tui::view::panes::Shown;
@@ -18,6 +17,7 @@ use crate::tui::view::text::{tail_cut, wrap};
 use crate::tui::view::words::{HANG, Words};
 use forge::text::{clean, flowing};
 use forge_proto::{Ask, RunStatus, RunSummary};
+use forge_text::markup::{Reply, brief, gist};
 
 /// Run `run`, but for what its line in the list has `shown`.
 pub(super) fn whole(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) -> Whole {
@@ -73,7 +73,7 @@ fn facts(app: &App, run: &RunSummary, t: &Theme, width: usize, shown: &Shown) ->
     if let Some(asked) = asked_of(run) {
         say(
             "asked",
-            &begins(&flowing(&asked), width.saturating_sub(LABEL)),
+            &begins(&brief(&asked), width.saturating_sub(LABEL)),
         );
     }
     if let Some(took) = took(run) {

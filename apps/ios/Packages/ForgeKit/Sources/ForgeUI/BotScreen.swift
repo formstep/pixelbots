@@ -24,7 +24,7 @@ struct BotScreen: View {
         Page(
             session, store, tab,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks]),
-            writer: isGone ? nil : Writer(store, onBot: bot), problems: problems, isRead: isRead,
+            writer: isGone ? nil : Writer(store, .bot(bot)), problems: problems, isRead: isRead,
             hasLead: false
         ) { seen in
             if let known {
@@ -93,9 +93,7 @@ private struct BotHead: View {
                     .type(.title2)
                     .foregroundStyle(Paint.text)
                     .accessibilityAddTraits(.isHeader)
-                Text(verbatim: flowing(bot.description))
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.muted)
+                MarkdownView(text: bot.description, style: .muted).equatable()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -120,26 +118,18 @@ struct BotsWork: Hashable, Identifiable {
     fileprivate init(_ project: String, _ all: [CardInfo]) {
         let done = all.filter(\.isDone)
             .sorted { ($0.updatedAtMs, $0.number) > ($1.updatedAtMs, $1.number) }
-        let left = all.filter { !$0.isDone }.sorted { ($0.turn, $0.number) < ($1.turn, $1.number) }
+        let left = all.filter { !$0.isDone }
+            .sorted { ($0.turnOnBotsPage, $0.number) < ($1.turnOnBotsPage, $1.number) }
         id = project
         cards = left + done
         folded = left + done.prefix(Self.mostDone)
         self.done = done.count
-        isGoing = left.first?.turn == 0
+        isGoing = left.first?.turnOnBotsPage == 0
     }
 }
 
 extension CardInfo {
     fileprivate var isDone: Bool { column == .known(.done) }
-
-    /// Where it comes among a bot's cards that aren't done.
-    fileprivate var turn: Int {
-        switch standing {
-        case .working, .asksYou, .queued, .waitsForClaude: 0
-        case .some: 1
-        case nil: column == .known(.backlog) ? 3 : 2
-        }
-    }
 }
 
 extension FactoryStore {
@@ -165,13 +155,16 @@ extension Seen {
         var words: String?
         if card.isDone {
             line = SecondLine(.status(.done), .words(moment.when(card.updatedAtMs)))
-        } else if let standing = standing(of: card) {
-            let since = run.flatMap { run in
+        } else if let state = card.state {
+            // The time there is one of is the last run's: a card that comes
+            // in or can't start is past that.
+            let isRuns = ![.known(.comingIn), .known(.onNoBranch)].contains(card.standing)
+            let since = (isRuns ? run : nil).flatMap { run in
                 run.isActive ? lasted(since: run.createdAtMs) : moment.when(run.updatedAtMs)
             }
-            line = SecondLine(.status(standing), since.map(SecondLine.Part.words))
-            if [.working, .failed].contains(standing) {
-                words = run?.said.map(flowing)
+            line = SecondLine(.status(state), since.map(SecondLine.Part.words))
+            if [.known(.working), .known(.failed)].contains(card.standing) {
+                words = run?.said.flatMap(fromFirstSentence)
             }
         } else {
             line = SecondLine()

@@ -97,9 +97,14 @@ Closed after nine thermo-nuclear reviews; what they suggested is under "Follow-u
 - [x] The files tab is `knowledge` (ADR 55, point 1; card #170; protocol 31): the glossary, the main
   project's `PRODUCT.md` and `DESIGN.md`, the decisions and the specs. "Made by runs" and "Brought in" went
   with their code (`scenarios/knowledge.rs`, the TUI's `the_knowledge_tab_as_drawn`)
+- [x] Settings has only what you set there (card #245; spec §17.2): the lists of projects, routines and files
+  went, and the paragraphs over each part (the TUI's `the_settings_screens_as_drawn`)
 - [ ] A project's files, the rest: what you send
 - [x] A bot keeps its face (card #204; protocol 32, database 49): forged picks a shape and a hue when it first
   sees a bot, and `bot.list` sends them (`scenarios/faces.rs`). Card #214 draws them on the iPhone.
+- [x] Findings go through the lead, and a memory says which project it's from (ADR 52; card #135; database 54;
+  spec §5.3, §5.5, §6.1): what a card's run leaves the lead is passed on in one short run once that run has
+  ended (`scenarios/findings.rs`, `survives_kill/findings.rs`, `scenarios/memories.rs`)
 - [x] Faces in the terminal, where sparks were (card #199; spec §17.4): twelve shapes and twelve hues, looking
   left and right while their bot works or its own page loads (the TUI's `drawn::faces`)
 - [x] Proposals: diff, accept, reject, edit; skill changes apply only when accepted
@@ -1193,6 +1198,19 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **A name or a card's number in code asks nobody** (card #136, ADR 33; no change to the protocol or the
     database). It decides who gets a message: `@qa`, `@all`, `#62` and a stop in code are text, in yours and
     in bots', and bold, italic or struck marks no longer hide a name. Its words are in the spec's §6.2.
+  - **A bot you tag reads the chat, in the project or not** (card #236, ADR 64; no change to the protocol or the
+    database). It changes what bots may read: your own message that names a bot in a project's chat has it start
+    from the newest 30 messages there, for that run. Another bot's request you approved, `ask_bot`, a routine and
+    a workflow's step read what they read before (`runs/conversation.rs`, `scenarios/asked_from_outside.rs`). Its
+    words are in the spec's §6.1 and §6.2, the glossary and the guide.
+  - **A finished card asks "done?" once nobody works on it** (card #243, ADR 65; protocol as it was, with
+    one new field that may be missing, `to_do` of work that didn't come in; database 55). It changes when
+    you're asked and what about: every run on the card since your last no, with the last words of the newest
+    that completed (`forge_store::cards::finished`, `board/done.rs`, `scenarios/quiet_cards.rs`,
+    `scenarios/asked_again.rs`). A move to Done answers for them only if the card's branch has nothing left to
+    bring in. The upgrade ends the open asks, and each comes back once its card is quiet. A card in Done whose
+    work didn't come in, or did without your files, is told of with a notification. Its words are in the
+    spec's §8.4 and §10.1, the glossary and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

@@ -69,6 +69,10 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public var assignee: Actor?
     public var createdAtMs: Int?
     public var updatedAtMs: Int
+    /// None when its column says it all.
+    public var standing: Word<Stands>?
+    /// Set while its work comes in.
+    public var coming: Coming?
     /// The newest run it started.
     public var run: CardRun?
     /// The cards it waits for that aren't done.
@@ -79,18 +83,44 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     }
 }
 
+/// Of a card's work that comes in, what a row says beside its standing.
+public struct Coming: Hashable, Sendable {
+    /// The card that comes in there before it, while it waits for that.
+    public var after: Int?
+
+    public init(after: Int? = nil) {
+        self.after = after
+    }
+}
+
+extension Coming: Decodable {
+    private enum Keys: String, CodingKey {
+        case now, after
+    }
+
+    /// `now` is `{ "after": 81 }`, or something else that's under way: the
+    /// row says no more of that one, and nothing in it is an error.
+    public init(from decoder: any Decoder) throws {
+        let now = try? decoder.container(keyedBy: Keys.self)
+            .nestedContainer(keyedBy: Keys.self, forKey: .now)
+        after = try? now?.decodeIfPresent(Int.self, forKey: .after)
+    }
+}
+
 /// What `card.show` says of a card.
 public struct CardDetail: Decodable, Hashable, Sendable {
     public var card: CardInfo
     /// Who wrote what it asks for: the bot, if any of it may be a bot's.
     public var descriptionBy: Actor
+    /// Whether a run that had read content from outside wrote its title or
+    /// what it asks for. A Mac from before protocol 35 doesn't say.
+    public var tainted: Bool?
 }
 
 public struct CardRun: Decodable, Hashable, Sendable {
     public var number: Int
     public var bot: String
     public var status: Word<RunStatus>
-    public var waitReason: Word<WaitReason>?
 }
 
 /// Who a card is for: `"you"`, `"forge"` or `{ "bot": "qa" }` on the wire.

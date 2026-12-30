@@ -11,6 +11,9 @@ prints them in a test.
 
 What isn't named here stays as in `project-page-screens.md`.
 
+Changed on 2026-12-30 by [ADR 63](../../forge/knowledge/adr/0063-only-a-runs-steps-fold.md): `v` does nothing on
+these pages. A file shows its card and the short warning, always, and a document its path and `not committed`.
+
 ## 1. A project with files, one lit
 
 80×24. The file is from outside:

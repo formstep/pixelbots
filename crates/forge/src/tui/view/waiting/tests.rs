@@ -1,5 +1,7 @@
-//! What waits on you as drawn: the lit item whole, the others whole where
-//! they fit, and what's out of view counted.
+//! What waits on you as drawn: the lit item whole, and what's out of view
+//! counted. The others' rows are `rows`'s.
+
+mod rows;
 
 use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
 use crate::tui::keys::asks::tests::{ask, mention_ask, settle, show, skill_change_ask};
@@ -9,8 +11,8 @@ use crate::tui::settling::CARD_HEIGHT;
 use crate::tui::view::tests::{flat, screen};
 use crate::tui::waiting::Item;
 use forge_proto::{
-    ApprovalInfo, ApprovalStatus, Ask, AskedFolder, GrantScope, RunStartAsk, RunStatus, Trust,
-    WaitReason,
+    ApprovalInfo, ApprovalStatus, Ask, AskedFolder, GrantScope, RunStartAsk, RunStatus, Standing,
+    Trust,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -89,12 +91,7 @@ fn every_kind_of_what_waits_stands_there_the_lit_one_whole() {
         assert_eq!(shown.contains("◆ 3 waiting"), width < 110, "{shown}");
     }
     let shown = drawn(&mut app, 120, 60);
-    for says in [
-        "$ cargo test",
-        "n  deny",
-        "asks lead for work",
-        "Run #5 stopped",
-    ] {
+    for says in ["$ cargo test", "n  deny", "start lead?", "resume it?"] {
         assert!(shown.contains(says), "{says}:\n{shown}");
     }
 }
@@ -255,17 +252,16 @@ fn what_you_write_on_waiting_answers_nothing_and_isnt_lost() {
     assert!(there.ends_with(text), "{there:?}");
 }
 
-/// An ask that doesn't fit under the lit one is its first row alone.
+/// Also where another one would fit whole, it's a row.
 #[test]
-fn every_ask_is_whole_or_its_first_row() {
+fn only_the_lit_ask_is_open_however_much_room_there_is() {
     let mut app = waiting(tests_to_run(3), &[]);
     for height in 20..70 {
         let shown = drawn(&mut app, 80, height);
         let heads = shown.matches("developer · shop").count();
-        let whole = shown.matches("edit the command first").count();
         let commands = shown.matches("$ cargo test").count();
-        assert_eq!(whole, commands, "{height}:\n{shown}");
-        assert!(heads >= whole && whole >= 1, "{height}:\n{shown}");
+        assert_eq!(commands, 1, "{height}:\n{shown}");
+        assert_eq!(shown.matches("run a command?").count(), heads - 1);
         let counted = (1..3).find(|n| shown.contains(&format!("↓ {n} more")));
         assert_eq!(heads + counted.unwrap_or(0), 3, "{height}:\n{shown}");
     }
@@ -277,7 +273,7 @@ fn every_ask_is_whole_or_its_first_row() {
 fn forges_own_words_give_way_and_the_keys_never_do() {
     let interrupted = |n| run(n, "all", RunStatus::Interrupted);
     let mut not_started = run(5, "all", RunStatus::Waiting);
-    not_started.wait_reason = Some(WaitReason::Start);
+    not_started.standing = Standing::NotStarting;
     let kinds: [(_, _, _, &[&str], _); 2] = [
         (
             interrupted(5),
@@ -355,7 +351,7 @@ fn a_click_on_the_count_goes_on() {
 fn a_run_whose_claude_code_doesnt_start_says_where_to_look() {
     let mut app = waiting(Vec::new(), &[]);
     let mut held = run(113, "all", RunStatus::Waiting);
-    held.wait_reason = Some(WaitReason::Start);
+    held.standing = Standing::NotStarting;
     app.update(Msg::Runs(vec![held]));
     for (width, height) in [(120, 40), (80, 24), (60, 20)] {
         let shown = words(&mut app, width, height);

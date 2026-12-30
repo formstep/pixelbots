@@ -1,0 +1,24 @@
+{
+  "seq": 4208,
+  "factory": "acme",
+  "ts_ms": 1798376650000,
+  "kind": "message.posted",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2212,
+    "id": "0193e0c2-0012-7a10-9c3e-5b1f0a6d2e12",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "trust": "factory",
+    "text": "developer asks to run `npx playwright test`",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "ts_ms": 1798376650000,
+    "visibility": "all",
+    "approval": { "asks": { "id": 812, "what": "developer asks to run `npx playwright test`" } },
+    "tainted": true,
+    "news": null,
+    "limit_resets_at_ms": null
+  }
+}

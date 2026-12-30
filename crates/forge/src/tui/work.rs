@@ -7,9 +7,9 @@ use super::app::{App, Effect, Focus};
 use super::memory::MemoryTab;
 use super::places::{Place, View};
 use super::roll_call;
-use forge::cards::{State, ended, shown, state};
+use forge::cards::{State, ended, state};
 use forge::text::card_of;
-use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
+use forge_proto::{Actor, CardColumn, CardInfo, RunSummary, Standing};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::HashSet;
 
@@ -38,9 +38,9 @@ pub enum Item {
     Done(String),
 }
 
-/// How a card stands, in the order they're listed.
+/// The parts of the list, in their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Standing {
+pub enum Part {
     AtWork,
     /// It failed, asks you or is finished.
     Stopped,
@@ -73,23 +73,22 @@ impl Task<'_> {
         }
     }
 
-    pub fn standing(&self) -> Standing {
+    pub fn part(&self) -> Part {
         let state = match self {
-            Self::Card(card) if card.column == CardColumn::Done => return Standing::Done,
+            Self::Card(card) if card.column == CardColumn::Done => return Part::Done,
             Self::Card(card) => state(card),
             Self::Answer { run, .. } | Self::Run(run) => Some(of_run(run)),
         };
         match (state, self) {
-            (Some(State::Run { status, .. } | State::Workflow { status, .. }), _) => match status {
-                RunStatus::Running | RunStatus::Queued => Standing::AtWork,
-                _ => Standing::Stopped,
-            },
-            (Some(State::WaitsForClaude(_)), _) => Standing::AtWork,
-            (Some(State::CanGoOn(_) | State::DidntComeIn | State::ComesIn { .. }), _) => {
-                Standing::Stopped
+            (Some(State::Run { standing, .. } | State::Workflow { standing, .. }), _) => {
+                match standing {
+                    Standing::Queued | Standing::Working | Standing::WaitsForClaude => Part::AtWork,
+                    _ => Part::Stopped,
+                }
             }
-            (_, Self::Card(card)) if card.column == CardColumn::Backlog => Standing::Backlog,
-            _ => Standing::Ready,
+            (Some(State::DidntComeIn | State::ComesIn { .. }), _) => Part::Stopped,
+            (_, Self::Card(card)) if card.column == CardColumn::Backlog => Part::Backlog,
+            _ => Part::Ready,
         }
     }
 }
@@ -97,8 +96,8 @@ impl Task<'_> {
 /// How a run stands that works on no card, as a card says it of its own.
 pub fn of_run(run: &RunSummary) -> State {
     State::Run {
-        number: run.number,
-        status: shown(run.status, run.wait_reason),
+        number: Some(run.number),
+        standing: run.standing,
     }
 }
 
@@ -143,12 +142,12 @@ impl App {
     }
 
     /// Whether `bot` has a run at work now, but for one that only reads for
-    /// your `@all`. The bot's own status won't do: it's that of its newest
-    /// run, which may be queued behind the one at work.
+    /// your `@all`. How the bot itself stands won't do: it's as its newest
+    /// run does, which may be queued behind the one at work.
     pub fn works(&self, bot: &str) -> bool {
         let its = self.runs.iter().filter(|run| run.bot == bot);
         its.filter(|run| !roll_call::is_of_one(run))
-            .any(|run| shown(run.status, run.wait_reason) == RunStatus::Running)
+            .any(|run| run.standing == Standing::Working)
     }
 
     /// Show `view` of `bot`'s page, the keys in it.
@@ -168,7 +167,7 @@ impl App {
             .collect();
         let works = |place: &InPlace<'_>| {
             let mut tasks = place.tasks.iter();
-            tasks.any(|task| task.standing() == Standing::AtWork)
+            tasks.any(|task| task.part() == Part::AtWork)
         };
         places.sort_by_key(|place| !works(place));
         places
@@ -213,9 +212,9 @@ impl App {
         };
         tasks.extend(self.without_a_card().filter_map(alone));
         // The cards done last come last on the board.
-        let done = tasks.iter().filter(|t| t.standing() == Standing::Done);
+        let done = tasks.iter().filter(|t| t.part() == Part::Done);
         let done = done.count();
-        tasks.sort_by_key(Task::standing);
+        tasks.sort_by_key(Task::part);
         let first_done = tasks.len() - done;
         tasks[first_done..].reverse();
         let all = self.work.all_done.contains(project.unwrap_or_default());
@@ -268,14 +267,9 @@ impl App {
         !self.work_items().is_empty()
     }
 
-    /// What the keys are on, while they're in the page.
-    pub fn work_at(&self) -> Option<Item> {
-        let within = self.focus() == Focus::Within;
-        within.then(|| self.work_lit()).flatten()
-    }
-
-    /// What they'd be on: what they were on last if it's there, else the top.
-    fn work_lit(&self) -> Option<Item> {
+    /// What the keys are on in the page, or come back to: what they were on
+    /// last if it's there, else the top.
+    pub fn work_lit(&self) -> Option<Item> {
         let mut items = self.work_items();
         let was = self.work.selected.as_ref();
         let at = was.and_then(|was| items.iter().position(|item| item == was));

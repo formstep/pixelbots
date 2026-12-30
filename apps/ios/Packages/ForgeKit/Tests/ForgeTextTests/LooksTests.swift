@@ -62,9 +62,7 @@ private func written(_ pixels: Pixels) -> [String] {
 
 @Test func aBotHasTheFaceTheMacSends() {
     let bot = { (id: String, shape: UInt, hue: UInt) in
-        BotInfo(
-            id: id, name: id, description: "", face: Face(shape: shape, hue: hue),
-            status: .known(.idle))
+        BotInfo(id: id, name: id, description: "", face: Face(shape: shape, hue: hue))
     }
     let looks = Looks([bot("lead", 9, 8), bot("qa", 9, 8)])
     #expect(looks["lead"] == Look(shape: .dome, hue: .straw))

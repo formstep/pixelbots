@@ -20,8 +20,8 @@ pub enum Screen {
     /// What goes on in the factory, and what the day's work used (spec
     /// §17.2).
     Factory,
-    /// This Mac's display, which the TUI keeps, and the factory's settings
-    /// that forged reports, the secrets among them (spec §17.2).
+    /// What you set on this Mac: its display, the models, the secrets and
+    /// the servers' connections (spec §17.2).
     Settings,
     /// Everything waiting on you.
     Waiting,

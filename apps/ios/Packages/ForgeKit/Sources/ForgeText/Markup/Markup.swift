@@ -1,9 +1,9 @@
-// A port of the Mac's reader (crates/forge/src/tui/markup.rs), so that a
+// A port of the Mac's reader (crates/forge-text/src/markup.rs), so that a
 // message reads the same on both (docs/spec-ios.md §8.6). Its fixture,
 // crates/forge/tests/phone/markup.json, keeps the two the same: change
 // neither alone.
 
-/// What a bot marks up in its message: headings, quotes, rules, lists,
+/// What a message marks up, whoever wrote it: headings, quotes, rules, lists,
 /// tables, code blocks, and bold, code, links and the like in their words.
 /// Anything else, and any mark that doesn't close, is text as written. Each
 /// line stays a line. An ask is never read this way.
@@ -25,12 +25,17 @@ public struct Markup: Hashable, Sendable {
         case code, ticks
         /// A list item's marker.
         case marker
-        /// A task's box, or the `~~` around struck words.
+        /// A task's box, a footnote's `[^1]`, or the `~~` around struck
+        /// words.
         case mark
         /// Where a link points, its parentheses too.
         case address
         /// One blank column, whatever the message has there.
         case blank
+        /// The `![` a picture starts with. It's said, never loaded.
+        case picture
+        /// A `<br>` in a table's cell.
+        case lineBreak = "break"
     }
 
     public struct Look: Hashable, Sendable {
@@ -54,16 +59,13 @@ public struct Markup: Hashable, Sendable {
         /// The columns before the words it wraps to the rows below.
         public internal(set) var hang = 0
         public internal(set) var pieces: [Piece] = []
+        public internal(set) var isHeading = false
         public internal(set) var rule: Rule?
 
-        /// Whether the bot left this line empty.
-        public var isBlank: Bool {
-            quote == nil && pieces.isEmpty && rule == nil
-        }
+        /// Whether its writer left this line empty. One in a quote is too.
+        public var isBlank: Bool { pieces.isEmpty && rule == nil }
 
-        public var isHeading: Bool {
-            rule == .under || pieces.contains { $0.look.voice == .heading }
-        }
+        public var isItem: Bool { pieces.first?.look.voice == .marker }
     }
 
     /// A line that's drawn, not written.
@@ -74,7 +76,7 @@ public struct Markup: Hashable, Sendable {
         case across
     }
 
-    /// The quote a line is in.
+    /// The quote a block is in.
     public struct Quote: Hashable, Sendable {
         /// The columns before its first `>`.
         public let indent: Int
@@ -82,6 +84,12 @@ public struct Markup: Hashable, Sendable {
     }
 
     public struct Fence: Hashable, Sendable {
+        public internal(set) var quote: Quote?
+        /// The columns before the words it's under, in its quote.
+        public internal(set) var indent = 0
+        /// The list markers its opening line starts with, which stand beside
+        /// its first row.
+        public internal(set) var prefix: Line?
         /// The language it names; empty if it names none.
         public let language: Range<Int>
         /// Each line of code, without the spaces the opening line has too.
@@ -97,6 +105,7 @@ public struct Markup: Hashable, Sendable {
     public typealias Cell = [Piece]
 
     public struct Table: Hashable, Sendable {
+        public internal(set) var quote: Quote?
         public let indent: Int
         /// As many as its longest row has cells.
         public let columns: [Align]
@@ -109,6 +118,29 @@ public struct Markup: Hashable, Sendable {
         case line(Line)
         case fence(Fence)
         case table(Table)
+
+        public internal(set) var quote: Quote? {
+            get {
+                switch self {
+                case .line(let line): line.quote
+                case .fence(let fence): fence.quote
+                case .table(let table): table.quote
+                }
+            }
+            set {
+                switch self {
+                case .line(var line):
+                    line.quote = newValue
+                    self = .line(line)
+                case .fence(var fence):
+                    fence.quote = newValue
+                    self = .fence(fence)
+                case .table(var table):
+                    table.quote = newValue
+                    self = .table(table)
+                }
+            }
+        }
     }
 
     let source: Source
@@ -124,6 +156,11 @@ public struct Markup: Hashable, Sendable {
 
     public func text(_ at: Range<Int>) -> String {
         source.text(at)
+    }
+
+    /// The columns the blanks at `at` take.
+    public func columns(_ at: Range<Int>) -> Int {
+        source.indentation(at).columns
     }
 }
 
@@ -156,16 +193,18 @@ private struct Items {
     }
 }
 
-/// The quote the line above was in, for what goes on in the next.
-private struct Quoted {
-    var levels: Int
-    var items = Items()
-    /// The marks of a code block that's open in it.
-    var fence: FenceMarks?
-}
+/// Reads a message's lines, each after the ones above it. What a message
+/// asks a bot to do is read with it too, a block at a time, so that no name
+/// in code counts as one.
+struct Reader {
+    /// A block of a quote, which is read whole at its first line.
+    private struct Read {
+        let block: Markup.Block
+        /// How many lines it is.
+        let taken: Int
+        let isLiteral: Bool
+    }
 
-/// Reads a message's lines, each after the ones above it.
-private struct Reader {
     let source: Source
     /// Where the message's last `-->` ends; 0 if it has none.
     private let comments: Int
@@ -176,11 +215,21 @@ private struct Reader {
     /// that's kept as written.
     private var writtenTo = 0
     private var items = Items()
-    private var quoted: Quoted?
+    /// What's left of the quote being read.
+    private var quoted: ArraySlice<Read> = []
+    /// Whether the last block is code in a quote.
+    private(set) var isQuotedCode = false
+    /// Whether the last block is a table's row as written, or says where an
+    /// `[a]` points. With a word before it, it would be neither.
+    private(set) var isLiteral = false
 
     init(source: Source) {
+        self.init(source: source, comments: source.lastEnd(of: "-->", in: source.all))
+    }
+
+    private init(source: Source, comments: Int) {
         self.source = source
-        comments = source.lastEnd(of: "-->", in: source.all)
+        self.comments = comments
     }
 
     mutating func read(_ reply: Markup.Reply) -> [Markup.Block] {
@@ -195,22 +244,104 @@ private struct Reader {
     }
 
     /// The block the first of `lines` starts, and how many of them it is.
-    private mutating func block(
+    /// The next call goes on after those.
+    mutating func block(
+        _ lines: ArraySlice<Range<Int>>, _ reply: Markup.Reply
+    ) -> (Markup.Block, Int) {
+        if quoted.isEmpty { quoted = quote(lines, reply)[...] }
+        guard let next = quoted.popFirst() else {
+            isQuotedCode = false
+            return unquoted(lines, reply)
+        }
+        if case .fence = next.block { isQuotedCode = true } else { isQuotedCode = false }
+        isLiteral = next.isLiteral
+        return (next.block, next.taken)
+    }
+
+    /// The blocks of the quote the first of `lines` starts, if it does. Its
+    /// words are read as a message's of their own, with their own lists.
+    private mutating func quote(
+        _ lines: ArraySlice<Range<Int>>, _ reply: Markup.Reply
+    ) -> [Read] {
+        guard let first = lines.first, first.lowerBound >= writtenTo,
+            let (quote, _) = quote(first)
+        else { return [] }
+        var inner: [Range<Int>] = []
+        for line in lines {
+            guard let next = self.quote(line), next.quote == quote else { break }
+            inner.append(next.words)
+        }
+        let isAll = inner.count == lines.count
+        var reader = Reader(source: source, comments: comments)
+        var blocks: [Read] = []
+        var rest = inner[...]
+        while !rest.isEmpty {
+            var (block, taken) = reader.unquoted(rest, isAll ? reply : .whole)
+            block.quote = quote
+            blocks.append(Read(block: block, taken: taken, isLiteral: reader.isLiteral))
+            rest = rest.dropFirst(taken)
+        }
+        writtenTo = max(writtenTo, reader.writtenTo)
+        return blocks
+    }
+
+    /// The quote `line` is in, and its words there.
+    private mutating func quote(
+        _ line: Range<Int>
+    ) -> (quote: Markup.Quote, words: Range<Int>)? {
+        let (blanks, columns) = source.indentation(line)
+        let words = line.lowerBound + blanks..<line.upperBound
+        // Only a quote is placed here: a blank line leaves its list open.
+        guard let (levels, marks) = source.quotes(words) else { return nil }
+        let place = items.place(columns)
+        guard !place.isSetIn else { return nil }
+        let quote = Markup.Quote(indent: place.indent, levels: levels)
+        return (quote, words.lowerBound + marks..<words.upperBound)
+    }
+
+    /// The same of lines that no quote's marks are read in.
+    private mutating func unquoted(
         _ lines: ArraySlice<Range<Int>>, _ reply: Markup.Reply
     ) -> (Markup.Block, Int) {
         let at = lines[lines.startIndex]
-        let above = quoted
-        quoted = nil
+        isLiteral = false
         if at.lowerBound >= writtenTo {
-            if let (fence, taken) = source.fence(lines, opening: afterLists(at)) {
+            let opening = afterLists(at)
+            if let (read, taken) = source.fence(lines, opening: opening) {
+                var fence = read
+                place(&fence, at, opening: opening.lowerBound)
                 return (.fence(fence), taken)
             }
             if let (table, taken) = table(lines, reply) { return (.table(table), taken) }
         }
         if at.lowerBound >= paragraph.end { paragraph = readParagraph(lines) }
         let end = reply == .writing && lines.count == 1 ? End.open : .ended
-        let line = at.lowerBound < writtenTo ? writtenThenRead(at, end) : line(at, above, end)
-        return (.line(line), 1)
+        return (.line(at.lowerBound < writtenTo ? writtenThenRead(at, end) : words(at, end)), 1)
+    }
+
+    /// Puts code under its item's words. Markers on its opening line open
+    /// their items, and stay to be drawn beside it.
+    private mutating func place(_ fence: inout Markup.Fence, _ at: Range<Int>, opening: Int) {
+        let (blanks, columns) = source.indentation(at)
+        let place = items.place(columns)
+        var prefix = Markup.Line(indent: place.indent)
+        var from = at.lowerBound + blanks
+        var column = place.indent
+        while from < opening, let marker = marker(from..<at.upperBound) {
+            let (spaces, wide) = source.indentation(from + marker..<opening)
+            let end = from + marker + spaces
+            prefix.pieces.append(
+                Markup.Piece(at: from..<from + marker, look: Markup.Look(voice: .marker)))
+            prefix.pieces.append(Markup.Piece(at: from + marker..<end, look: Markup.Look()))
+            let hang = column + marker + wide
+            items.open(indent: column, hang: hang)
+            (from, column) = (end, hang)
+        }
+        fence.indent = column
+        if !prefix.pieces.isEmpty {
+            prefix.hang = column
+            fence.prefix = prefix
+        }
     }
 
     private mutating func table(
@@ -224,6 +355,7 @@ private struct Reader {
         let ended = reply == .whole ? lines : lines.dropLast()
         guard let (rows, taken) = source.table(ended, indent: place.indent) else { return nil }
         guard let rows else {
+            isLiteral = true
             writtenTo = lines[lines.startIndex + taken - 1].upperBound
             return nil
         }
@@ -234,7 +366,8 @@ private struct Reader {
     /// starts a block of its own.
     private func readParagraph(_ lines: ArraySlice<Range<Int>>) -> (end: Int, comments: Int) {
         let first = lines[lines.startIndex]
-        let isAlone = heading(source.trimmedStart(first)) != nil
+        let words = source.trimmedStart(first)
+        let isAlone = heading(words) != nil || source.footnote(words) != nil
         let more = isAlone ? [] : lines.dropFirst().prefix { !startsBlock($0) }
         let last = more.last ?? first
         return (
@@ -246,9 +379,9 @@ private struct Reader {
     /// Whether a line can't go on from the line above it.
     private func startsBlock(_ line: Range<Int>) -> Bool {
         let words = source.trimmed(line)
-        return words.isEmpty || source.fenceMarks(words) != nil || quotes(words) != nil
-            || heading(words) != nil || marker(words) != nil || isRule(words)
-            || source.isRow(words)
+        return words.isEmpty || source.fenceMarks(words) != nil || source.quotes(words) != nil
+            || heading(words) != nil || source.footnote(words) != nil || marker(words) != nil
+            || isRule(words) || source.isRow(words)
     }
 
     /// A line that starts where nothing is read: what's left of it after
@@ -265,46 +398,8 @@ private struct Reader {
         return line
     }
 
-    /// Reads the line at `at`, after a line in the quote `above`.
-    private mutating func line(_ at: Range<Int>, _ above: Quoted?, _ end: End) -> Markup.Line {
-        let (blanks, columns) = source.indentation(at)
-        let words = at.lowerBound + blanks..<at.upperBound
-        guard !words.isEmpty else { return Markup.Line() }
-        let place = items.place(columns)
-        guard !place.isSetIn, let (levels, marks) = quotes(words) else {
-            var items = items
-            defer { self.items = items }
-            return self.words(at, &items, end)
-        }
-        var quoted = above.flatMap { $0.levels == levels ? $0 : nil } ?? Quoted(levels: levels)
-        var line = inQuote(words.lowerBound + marks..<words.upperBound, &quoted, end)
-        self.quoted = quoted
-        line.quote = Markup.Quote(indent: place.indent, levels: levels)
-        return line
-    }
-
-    /// The line at `at`, right of its quote's marks. A code block stays as
-    /// written there.
-    private mutating func inQuote(
-        _ at: Range<Int>, _ quoted: inout Quoted, _ end: End
-    ) -> Markup.Line {
-        let (blanks, columns) = source.indentation(at)
-        let words = at.lowerBound + blanks..<at.upperBound
-        if let marks = quoted.fence {
-            if source.closes(at, marks) { quoted.fence = nil }
-        } else if let opening = source.fenceMarks(afterLists(words)) {
-            quoted.fence = opening
-        } else {
-            return self.words(at, &quoted.items, end)
-        }
-        return written(words, columns)
-    }
-
-    /// The line at `at`, after the open list `items`: a rule, a heading, a
-    /// list item or plain words.
-    private mutating func words(
-        _ at: Range<Int>, _ items: inout Items, _ end: End
-    ) -> Markup.Line {
+    /// The line at `at`: a rule, a heading, a list item or plain words.
+    private mutating func words(_ at: Range<Int>, _ end: End) -> Markup.Line {
         let (blanks, columns) = source.indentation(at)
         let at = at.lowerBound + blanks..<at.upperBound
         guard !at.isEmpty else { return Markup.Line() }
@@ -317,6 +412,7 @@ private struct Reader {
         if !place.isSetIn, let level = heading(at) {
             let title = source.trimmed(at.lowerBound + level..<at.upperBound)
             let look = Markup.Look(voice: .heading, bold: true, italic: level > 2)
+            line.isHeading = true
             line.rule = level == 1 && end == .ended ? .under : nil
             inline(title, look, end, &line.pieces)
             return line
@@ -327,7 +423,11 @@ private struct Reader {
             return line
         }
         // A table's columns line up only as it's written.
-        if source.starts(at, with: "|") || source.defines(at) { return written(at, place.indent) }
+        if source.starts(at, with: "|") {
+            isLiteral = true
+            return written(at, place.indent)
+        }
+        isLiteral = source.definition(at) != nil
         inline(at, Markup.Look(), end, &line.pieces)
         return line
     }
@@ -363,7 +463,8 @@ private struct Reader {
         // ends in its paragraph, or a `<!--` would pair with any arrow.
         let startsLine = source.isBlank(line..<at.lowerBound)
         let words = Words(
-            source: source, at: at, look: look, end: end, comments: paragraph.comments,
+            source: source, at: at, look: look, end: end, scope: .line,
+            comments: paragraph.comments,
             firstComment: startsLine ? comments : paragraph.comments)
         writtenTo = max(writtenTo, words.read(&pieces))
     }
@@ -377,25 +478,6 @@ private struct Reader {
 
     // MARK: What a line starts with
 
-    /// The quote `words` start with: its levels, and the bytes of its `>`s
-    /// and the spaces after them.
-    private func quotes(_ words: Range<Int>) -> (levels: Int, marks: Int)? {
-        var (levels, at) = (0, words.lowerBound)
-        while true {
-            let (blanks, columns) = source.indentation(at..<words.upperBound)
-            let mark = at + blanks
-            guard source.byte(mark, before: words.upperBound) == UInt8(ascii: ">") else { break }
-            let next = source.byte(mark + 1, before: words.upperBound)
-            let hasSpace = next == Ascii.space
-            guard columns < setIn, hasSpace || next == nil || next == UInt8(ascii: ">") else {
-                break
-            }
-            levels += 1
-            at = mark + (hasSpace ? 2 : 1)
-        }
-        return levels > 0 ? (levels, at - words.lowerBound) : nil
-    }
-
     /// Whether `words` are a rule and nothing else.
     private func isRule(_ words: Range<Int>) -> Bool {
         let words = source.trimmedEnd(words)
@@ -406,13 +488,11 @@ private struct Reader {
     /// How many `#`s `words` start with, if they make a heading of the words
     /// after them.
     private func heading(_ words: Range<Int>) -> Int? {
-        let level = source.count(words) { $0 == UInt8(ascii: "#") }
-        let title = words.lowerBound + level..<words.upperBound
-        let isNamed = source.starts(title, with: " ") && !source.isBlank(title)
-        return (1...6).contains(level) && isNamed ? level : nil
+        guard let level = source.headingMarks(words) else { return nil }
+        return source.isBlank(words.lowerBound + level..<words.upperBound) ? nil : level
     }
 
-    /// A fence can follow one or more list markers on its opening line.
+    /// What follows the list markers a line starts with: code may open there.
     private func afterLists(_ line: Range<Int>) -> Range<Int> {
         var words = line
         while true {
@@ -442,5 +522,34 @@ private struct Reader {
             !source.isBlank(start + 3..<item.upperBound)
         else { return nil }
         return start..<start + 3
+    }
+}
+
+extension Source {
+    /// The quote `words` start with: its levels, and the bytes of its `>`s
+    /// and the spaces after them.
+    func quotes(_ words: Range<Int>) -> (levels: Int, marks: Int)? {
+        var (levels, at) = (0, words.lowerBound)
+        while true {
+            let (blanks, columns) = indentation(at..<words.upperBound)
+            let mark = at + blanks
+            guard byte(mark, before: words.upperBound) == UInt8(ascii: ">") else { break }
+            let next = byte(mark + 1, before: words.upperBound)
+            let hasSpace = next == Ascii.space
+            guard columns < setIn, hasSpace || next == nil || next == UInt8(ascii: ">") else {
+                break
+            }
+            levels += 1
+            at = mark + (hasSpace ? 2 : 1)
+        }
+        return levels > 0 ? (levels, at - words.lowerBound) : nil
+    }
+
+    /// How many `#`s `words` start with before a space. They make a heading
+    /// once a title follows them.
+    func headingMarks(_ words: Range<Int>) -> Int? {
+        let level = count(words) { $0 == UInt8(ascii: "#") }
+        let rest = words.lowerBound + level..<words.upperBound
+        return (1...6).contains(level) && starts(rest, with: " ") ? level : nil
     }
 }

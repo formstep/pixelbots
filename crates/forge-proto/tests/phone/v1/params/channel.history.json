@@ -1,0 +1,6 @@
+{
+  "factory": "acme",
+  "channel": "#80",
+  "before": 2210,
+  "limit": 50
+}

@@ -32,7 +32,7 @@ is never auto-merged. So do the iPhone app's ask screens and
 ```text
 crates/
   forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
-  forge-text/     reading names, card numbers and code in messages (no dependencies or I/O)
+  forge-text/     reading names, card numbers, code and Markdown in messages (no dependencies or I/O)
   forge-core/     domain: ids, config files, command parser, permissions, run states
   forge-store/    SQLite: one writer thread, migrations, event log
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
@@ -79,6 +79,11 @@ cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots, `
 cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```
+
+The Forge whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
+§22.1, ADR 66): `forge dogfood` opens it, `forge dogfood install` builds what its bots brought in,
+and `forge dogfood <command>` runs any other command there. It runs bots in the real Claude Code, so
+only with Onur's OK. Never run `git clean -x` in the clone: it would delete that Forge's data.
 
 `FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
 `FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item;

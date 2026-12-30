@@ -1,0 +1,18 @@
+[
+  {
+    "id": "acme",
+    "name": "Acme",
+    "path": "/Users/ada/factories/acme",
+    "state": "ok",
+    "problem": null,
+    "bots": 4
+  },
+  {
+    "id": "blog",
+    "name": "Blog",
+    "path": "/Users/ada/factories/blog",
+    "state": "degraded",
+    "problem": "bots/writer/bot.toml: unknown field `modle`",
+    "bots": 0
+  }
+]

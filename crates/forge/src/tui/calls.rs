@@ -6,6 +6,7 @@ mod board;
 mod each;
 mod models;
 mod no;
+pub(super) mod opening;
 mod posts;
 mod project_files;
 mod projects;
@@ -21,6 +22,7 @@ use super::memory::{MemoryCall, MemoryEdit};
 use super::messages::Page;
 use super::routines::{RoutineCall, RoutinesMsg};
 use super::secrets::{SecretCall, SecretsMsg};
+use super::settings::lines::Line;
 use super::{Input, Session, shell_folder_from};
 use crate::cmd::{admin, mcp};
 use crate::launch;
@@ -33,8 +35,9 @@ use forge_proto::{
     MemoryInfo, MemoryListParams, MemoryParams, MemoryUpdateParams, MessageInfo,
     MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams, RoutineInfo,
     RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams, RunSummary,
-    SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams, StarterSuggestParams,
-    TemplateInstallParams, TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
+    SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams,
+    StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, UsageSummary,
+    UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -121,6 +124,7 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::LoadLimits => Msg::Limits(Err(why)),
         Request::LoadMacSettings | Request::SetMacSettings(_) => Msg::MacSettings(Err(why)),
         Request::Models(call) => models::failed(call.clone(), why),
+        Request::Secrets(call) => Msg::Secrets(SecretsMsg::refused(call.line(), why)),
         Request::LoadRun(run) => Msg::RunUnread { run: *run, why },
         Request::LoadHistory(channel) => Msg::HistoryUnread {
             channel: channel.clone(),
@@ -235,7 +239,11 @@ async fn call(
         }
         Request::EditProposal { id, content } => edit_text(client, factory, id, content).await?,
         Request::Memory(call) => memory(client, factory, call).await?,
-        Request::Secrets(call) => secrets(client, factory, call).await?,
+        Request::Secrets(call) => {
+            let line = call.line();
+            let made = secrets(client, factory, call).await;
+            Msg::Secrets(made.unwrap_or_else(|e| SecretsMsg::refused(line, e.to_string())))
+        }
         Request::Knowledge(call) => Msg::Knowledge(knowledge(client, factory, call).await?),
         Request::ProjectFiles(call) => project_files::make(client, factory, call).await,
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
@@ -295,27 +303,32 @@ async fn memory(
     Ok(Msg::Note(format!("{did} memory {} of {}", m.id, m.bot)))
 }
 
+/// The factory's secrets, and its MCP servers.
+async fn listed(
+    client: &Client,
+    factory: Option<String>,
+) -> Result<(Vec<SecretInfo>, Vec<McpServerInfo>), forge::ClientError> {
+    let of = |factory| FactoryParams { factory };
+    let secrets = client
+        .call(method::SECRET_LIST, of(factory.clone()))
+        .await?;
+    let servers = client.call(method::MCP_SERVERS, of(factory)).await?;
+    Ok((secrets, servers))
+}
+
 /// A call for the secrets and servers. A value goes to forged and nowhere
 /// else.
 async fn secrets(
     client: &Client,
     factory: Option<String>,
     call: SecretCall,
-) -> Result<Msg, forge::ClientError> {
+) -> Result<SecretsMsg, forge::ClientError> {
+    let changed = |line, note| SecretsMsg::Changed { line, note };
+    let connected = |server: String| changed(Line::Server(server.clone()), mcp::connected(&server));
     Ok(match call {
         SecretCall::Load => {
-            let secrets = client
-                .call(
-                    method::SECRET_LIST,
-                    FactoryParams {
-                        factory: factory.clone(),
-                    },
-                )
-                .await?;
-            let servers: Vec<McpServerInfo> = client
-                .call(method::MCP_SERVERS, FactoryParams { factory })
-                .await?;
-            Msg::Secrets(SecretsMsg::Listed(secrets, servers))
+            let (secrets, servers) = listed(client, factory).await?;
+            SecretsMsg::Listed(secrets, servers)
         }
         SecretCall::Set { name, value } => {
             let params = SecretSetParams {
@@ -324,7 +337,8 @@ async fn secrets(
                 value: value.reveal(),
             };
             let () = client.call(method::SECRET_SET, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(admin::secret_set(&name)))
+            let note = admin::secret_set(&name);
+            changed(Line::Secret(name), note)
         }
         SecretCall::Delete(name) => {
             let params = SecretNameParams {
@@ -332,7 +346,8 @@ async fn secrets(
                 name: name.clone(),
             };
             let () = client.call(method::SECRET_DELETE, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(admin::secret_deleted(&name)))
+            let note = admin::secret_deleted(&name);
+            changed(Line::Secret(name), note)
         }
         SecretCall::Connect { server, values } => {
             let params = McpConnectParams {
@@ -341,7 +356,7 @@ async fn secrets(
                 values: values.into_iter().map(|(k, v)| (k, v.reveal())).collect(),
             };
             let _: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server)))
+            connected(server)
         }
         SecretCall::SignIn(server) => {
             let params = McpConnectParams {
@@ -351,8 +366,8 @@ async fn secrets(
             };
             let reply: McpConnectReply = client.call(method::MCP_CONNECT, params).await?;
             match reply.sign_in {
-                Some(page) => Msg::Secrets(SecretsMsg::SignIn { server, page }),
-                None => Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server))),
+                Some(page) => SecretsMsg::SignIn { server, page },
+                None => connected(server),
             }
         }
         SecretCall::SignedIn(server) => {
@@ -361,7 +376,7 @@ async fn secrets(
                 server: server.clone(),
             };
             let () = client.call(method::MCP_CONNECT_WAIT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(mcp::connected(&server)))
+            connected(server)
         }
         SecretCall::Disconnect(server) => {
             let params = McpServerParams {
@@ -369,7 +384,8 @@ async fn secrets(
                 server: server.clone(),
             };
             let () = client.call(method::MCP_DISCONNECT, params).await?;
-            Msg::Secrets(SecretsMsg::Changed(mcp::disconnected(&server)))
+            let note = mcp::disconnected(&server);
+            changed(Line::Server(server), note)
         }
     })
 }
@@ -630,7 +646,7 @@ async fn messages(
     Ok(Page::new(found))
 }
 
-/// The factory's projects; Settings says why forged couldn't list them.
+/// The factory's projects; the chat says why forged couldn't list them.
 async fn projects(client: &Client, factory: Option<String>) -> Msg {
     let listed = client
         .call(method::PROJECT_LIST, FactoryParams { factory })
@@ -824,6 +840,35 @@ mod tests {
         assert!(matches!(
             unsent(&Request::LoadAsks, String::new()),
             Msg::Note(_)
+        ));
+    }
+
+    #[test]
+    fn a_secret_or_server_that_never_left_says_so_on_its_line() {
+        let load = Request::Secrets(SecretCall::Load);
+        assert!(matches!(
+            unsent(&load, String::new()),
+            Msg::Secrets(SecretsMsg::Unlisted(_))
+        ));
+        let github = || "github".to_string();
+        for call in [
+            SecretCall::SignIn(github()),
+            SecretCall::SignedIn(github()),
+            SecretCall::Disconnect(github()),
+            SecretCall::Connect {
+                server: github(),
+                values: Vec::new(),
+            },
+        ] {
+            assert!(matches!(
+                unsent(&Request::Secrets(call), String::new()),
+                Msg::Secrets(SecretsMsg::Failed { line: Line::Server(id), .. }) if id == "github"
+            ));
+        }
+        let delete = Request::Secrets(SecretCall::Delete("KEY".into()));
+        assert!(matches!(
+            unsent(&delete, String::new()),
+            Msg::Secrets(SecretsMsg::Failed { line: Line::Secret(name), .. }) if name == "KEY"
         ));
     }
 }

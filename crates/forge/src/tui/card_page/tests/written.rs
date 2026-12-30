@@ -67,6 +67,7 @@ fn the_prompt_says_what_a_message_does_before_and_while_you_write_it() {
                 bot: "developer".into(),
                 status,
                 wait_reason: None,
+                standing: stands::run(status, None),
             });
         });
         assert_shows(&app, SMALL, &format!("\n ❯ {says}\n"));
@@ -184,6 +185,7 @@ fn at_status(card: &mut CardInfo, status: WorkflowStatus) {
         workflow: "feature".into(),
         status,
         you_paused: false,
+        standing: stands::workflow(status, false),
     });
 }
 
@@ -194,6 +196,7 @@ fn newest(card: &mut CardInfo, bot: &str, status: RunStatus) {
         bot: bot.into(),
         status,
         wait_reason: None,
+        standing: stands::run(status, None),
     });
 }
 
@@ -449,7 +452,7 @@ pub(crate) fn confirming(note: Option<&str>) -> App {
 #[test]
 fn naming_its_bot_starts_the_cards_workflow_where_it_has_one() {
     let keys = " · ⏎ start · esc edit ──";
-    let mut app = confirming(Some("workflow `feature` works on #80"));
+    let app = confirming(Some("workflow `feature` works on #80"));
     for size in [(60, 20), SMALL] {
         assert_shows(
             &app,
@@ -457,12 +460,6 @@ fn naming_its_bot_starts_the_cards_workflow_where_it_has_one() {
             &format!("── starts the card's workflow, qa{keys}"),
         );
     }
-    app.switch_details();
-    assert_shows(
-        &app,
-        SMALL,
-        &format!("── starts the card's workflow, qa (sonnet){keys}"),
-    );
     assert_shows(
         &confirming(None),
         SMALL,

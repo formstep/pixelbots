@@ -5,8 +5,9 @@ pub mod approvals;
 pub mod cards;
 pub mod chat;
 pub mod chrome_extension;
+pub mod dogfood;
 #[cfg(test)]
-mod fake_forged;
+pub(crate) mod fake_forged;
 pub mod folders;
 pub mod git;
 pub mod github;
@@ -22,6 +23,20 @@ pub mod workflows;
 /// `--factory`, as the protocol's params expect it.
 fn factory_params(factory: Option<String>) -> forge_proto::FactoryParams {
     forge_proto::FactoryParams { factory }
+}
+
+/// How far in what goes on from a line that begins with a name (`trust:`)
+/// starts: the column after that name.
+const SET_IN: usize = 11;
+
+/// How wide the terminal is that prints what's said; none where that goes
+/// to a file or a pipe.
+fn terminal_columns() -> Option<usize> {
+    use ratatui::crossterm::terminal::size;
+    match forge::text::Out::stdout() {
+        forge::text::Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
+        forge::text::Out::File => None,
+    }
 }
 
 /// Whether to go on with something that can't be undone: `--yes` says so;

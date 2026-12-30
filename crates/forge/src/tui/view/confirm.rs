@@ -1,7 +1,6 @@
 //! The line that confirms the runs a message with @mentions would start
-//! (spec §6.2): `starts developer · ⏎ start · esc edit`. With the chat's
-//! details on (spec §17.1) it also gives each bot's model and marks a bot
-//! that isn't in the open project. The bots that `@all` alone asks are
+//! (spec §6.2): `starts developer · ⏎ start · esc edit`. The bots that
+//! `@all` alone asks are
 //! counted, not listed, as none of them does any work. A message that goes
 //! to a card says that first: `goes to #80, and starts developer`. It
 //! doesn't decide which runs start, nor where a message goes: forged's
@@ -18,20 +17,12 @@ use forge::text::clean;
 use forge_proto::PlannedRun;
 use ratatui::text::{Line, Span};
 
-/// How much a confirm line says of each bot it names, from the most to the
-/// least.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Detail {
-    /// Its model, and a bot outside the project marked with why that
-    /// matters: it reads only your message.
-    Full,
-    /// The same without the why.
-    NoWhy,
-    /// The outsiders' marks.
-    Marked,
+/// What a confirm line says of each bot it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Names {
     /// Its id, and the project its run would work in where that isn't the
     /// main one: it reads and changes the files there.
-    Project,
+    WithProject,
     /// Its id alone.
     Id,
 }
@@ -50,47 +41,47 @@ enum Asks {
 /// One way to write the line.
 #[derive(Clone, Copy)]
 struct Rung {
-    detail: Detail,
+    names: Names,
     asks: Asks,
     /// Shows the keys that act on the line.
     keys: bool,
 }
 
-const fn rung(detail: Detail, asks: Asks, keys: bool) -> Rung {
-    Rung { detail, asks, keys }
+const fn rung(names: Names, asks: Asks, keys: bool) -> Rung {
+    Rung { names, asks, keys }
 }
 
-/// With details on, from the most to the least: what gives way as the room
-/// shrinks, in order, is why the mark matters, then each bot's model, then
-/// the keys. The first that fits is shown.
-const SHOWN: [Rung; 4] = [
-    rung(Detail::Full, Asks::Whole, true),
-    rung(Detail::NoWhy, Asks::Whole, true),
-    rung(Detail::Marked, Asks::Whole, true),
-    rung(Detail::Marked, Asks::Whole, false),
+/// In a chat, from the most to the least: each bot's id, its project if it's
+/// another than the main one and the keys, then the ids alone. The first
+/// that fits is shown.
+const IN_A_CHAT: [Rung; 2] = [
+    rung(Names::WithProject, Asks::Whole, true),
+    rung(Names::Id, Asks::Whole, false),
 ];
 
-/// With details off: each bot's id, its project if it's another than the
-/// main one and the keys, then the ids alone.
-const FOLDED: [Rung; 2] = [
-    rung(Detail::Project, Asks::Whole, true),
-    rung(Detail::Id, Asks::Whole, false),
-];
-
-/// Under a page with details off. The keys go before the project does: the
-/// footer has them too.
+/// Under a page. The keys go before the project does: the footer has them
+/// too.
 const UNDER_A_PAGE: [Rung; 3] = [
-    rung(Detail::Project, Asks::Whole, true),
-    rung(Detail::Project, Asks::Whole, false),
-    rung(Detail::Id, Asks::Whole, false),
+    rung(Names::WithProject, Asks::Whole, true),
+    rung(Names::WithProject, Asks::Whole, false),
+    rung(Names::Id, Asks::Whole, false),
+];
+
+/// With bots that `@all` alone asks. That they only read outlasts the keys,
+/// which the footer has too, and how many there are is never cut.
+const WITH_A_ROLL_CALL: [Rung; 6] = [
+    rung(Names::WithProject, Asks::Whole, true),
+    rung(Names::WithProject, Asks::Whole, false),
+    rung(Names::WithProject, Asks::Short, true),
+    rung(Names::WithProject, Asks::Short, false),
+    rung(Names::WithProject, Asks::Count, false),
+    rung(Names::Id, Asks::Count, false),
 ];
 
 /// How much the line says of a message that goes to a card, from the most
 /// to the least. The card's number is never cut.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Told {
-    /// Its bot's model too.
-    Model,
     /// The keys that act on the line.
     Keys,
     /// The project it works in, or until when it waits.
@@ -99,24 +90,6 @@ enum Told {
     Short,
     /// Where it goes alone.
     Card,
-}
-
-/// With bots that `@all` alone asks, where the line says `most` of those
-/// you named. That the others only read outlasts the keys, which the footer
-/// has too, and how many there are is never cut.
-fn with_a_roll_call(most: Detail) -> Vec<Rung> {
-    let mut rungs = vec![
-        rung(most, Asks::Whole, true),
-        rung(most, Asks::Whole, false),
-        rung(most, Asks::Short, true),
-        rung(most, Asks::Short, false),
-    ];
-    let less = [Detail::NoWhy, Detail::Marked];
-    let less = less.into_iter().filter(|detail| *detail > most);
-    rungs.extend(less.map(|detail| rung(detail, Asks::Short, false)));
-    rungs.push(rung(most.max(Detail::Marked), Asks::Count, false));
-    rungs.push(rung(Detail::Id, Asks::Count, false));
-    rungs
 }
 
 /// The bots that `@all` alone asks, counted and not listed: `asks 12 more:
@@ -169,16 +142,10 @@ fn there(app: &App, plan: &Plan, told: Told, t: &Theme) -> Vec<Span<'static>> {
     let project = project.filter(|_| told <= Told::Whole);
     let project = project.map(|project| muted(format!(" in {}", clean(project))));
     let mut spans = match plan.does() {
-        Does::Starts(bot) => {
-            let model = run.and_then(|run| run.model.as_deref());
-            let model = model.filter(|_| told == Told::Model);
-            let mut spans = vec![
-                muted(", and starts ".into()),
-                Span::styled(clean(&bot), t.accent),
-            ];
-            spans.extend(model.map(|model| muted(format!(" ({})", clean(model)))));
-            spans
-        }
+        Does::Starts(bot) => vec![
+            muted(", and starts ".into()),
+            Span::styled(clean(&bot), t.accent),
+        ],
         Does::Workflow(_) => vec![muted(", and starts its workflow".into())],
         Does::Waits(_) if told <= Told::Whole => {
             vec![muted(", and waits there until its work ends".into())]
@@ -208,9 +175,7 @@ fn goes_to(app: &App, t: &Theme, card: u64, width: usize) -> Option<Line<'static
         }
         Line::from(spans)
     };
-    let model = app.details.shown().then_some(Told::Model);
-    let less = [Told::Keys, Told::Whole, Told::Short];
-    let mut ways = model.into_iter().chain(less).map(line);
+    let mut ways = [Told::Keys, Told::Whole, Told::Short].into_iter().map(line);
     let fits = ways.find(|line| line.width() <= width);
     Some(fits.unwrap_or_else(|| line(Told::Card)))
 }
@@ -223,9 +188,10 @@ fn starts_the_workflow(message: &Outgoing, plan: &Plan, run: &PlannedRun) -> boo
 }
 
 /// What a message would do, to confirm: the runs one with @mentions would
-/// start, dropping detail to fit `width` columns (see [`SHOWN`], [`FOLDED`]
-/// and [`with_a_roll_call`]), or where it goes if that's a card. Only when
-/// even the least doesn't fit are the names cut, ending with `…`.
+/// start, dropping words to fit `width` columns (see [`IN_A_CHAT`],
+/// [`UNDER_A_PAGE`] and [`WITH_A_ROLL_CALL`]), or where it goes if that's a
+/// card. Only when even the least doesn't fit are the names cut, ending with
+/// `…`.
 pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> {
     let message = app.composer.confirming()?;
     let plan = app.composer.plan()?;
@@ -236,33 +202,15 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         .runs
         .iter()
         .partition(|run| message.only_calls_the_roll_of(&run.bot, |name| app.called(name)));
-    let here = app.members_here();
-    let outside = |bot: &str| here.as_ref().is_some_and(|m| !m.iter().any(|b| b == bot));
-    let project = clean(&app.current);
-    let from_page = app.has_page_prompt();
-    let who = |d: Detail| -> String {
+    let who = |names: Names| -> String {
         let named: Vec<String> = runs
             .iter()
             .map(|r| {
                 if starts_the_workflow(message, plan, r) {
                     return "the card's workflow".to_string();
                 }
-                let mut notes: Vec<String> = Vec::new();
-                if d <= Detail::NoWhy {
-                    notes.extend(r.model.iter().cloned());
-                }
-                if d <= Detail::Marked && outside(&r.bot) {
-                    notes.push(if d == Detail::Full {
-                        format!("not in {project}: reads only your message")
-                    } else {
-                        format!("not in {project}")
-                    });
-                }
-                let mut who = clean(&r.bot);
-                if !notes.is_empty() {
-                    who = format!("{who} ({})", notes.join("; "));
-                }
-                match elsewhere(app, r).filter(|_| d <= Detail::Project) {
+                let who = clean(&r.bot);
+                match elsewhere(app, r).filter(|_| names == Names::WithProject) {
                     Some(project) => format!("{who} in {}", clean(project)),
                     None => who,
                 }
@@ -272,19 +220,12 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
     };
     let alone = runs.is_empty();
     let starts = (!alone).then(|| Span::styled("starts ", t.muted));
-    let ladder: &[Rung] = if app.details.shown() {
-        &SHOWN
-    } else if from_page {
+    let ladder: &[Rung] = if !asked.is_empty() {
+        &WITH_A_ROLL_CALL
+    } else if app.has_page_prompt() {
         &UNDER_A_PAGE
     } else {
-        &FOLDED
-    };
-    let called;
-    let ladder = if asked.is_empty() {
-        ladder
-    } else {
-        called = with_a_roll_call(ladder[0].detail);
-        &called
+        &IN_A_CHAT
     };
     // What stands after the names, which have the rest of the room.
     let after = |rung: &Rung| {
@@ -298,7 +239,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         width.checked_sub(taken)
     };
     let fits = ladder.iter().find_map(|rung| {
-        let (names, after) = (who(rung.detail), after(rung));
+        let (names, after) = (who(rung.names), after(rung));
         let fits = room(&after).is_some_and(|room| wide(&names) <= room);
         fits.then_some((names, after))
     });
@@ -306,7 +247,7 @@ pub(super) fn line(app: &App, t: &Theme, width: usize) -> Option<Line<'static>> 
         let least = ladder.last().expect("a ladder has a rung");
         let after = after(least);
         let room = room(&after).unwrap_or(0);
-        (tail_cut(&who(least.detail), room), after)
+        (tail_cut(&who(least.names), room), after)
     });
     let mut spans = Vec::from_iter(starts);
     if !alone {
@@ -336,52 +277,6 @@ mod tests {
             .unwrap_or_else(|| panic!("no confirm line in\n{text}"));
         // It's on the rule over the prompt, which goes on after it.
         line.trim_end_matches('─').trim_end().to_string()
-    }
-
-    #[test]
-    fn the_confirm_line_marks_a_bot_that_isnt_in_the_project() {
-        let mut app = app();
-        app.update(listed(vec![project("reviews", &["qa"])]));
-        app.open("reviews");
-        app.switch_details();
-        app.composer = "@developer look".into();
-        confirm(&mut app, &["developer"]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains(
-                "starts developer (sonnet; not in reviews: reads only your message) \
-                 · ⏎ start · esc edit"
-            ),
-            "{text}"
-        );
-
-        app.composer = "@developer @qa look".into();
-        confirm(&mut app, &["developer", "qa"]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains(
-                "starts developer (sonnet; not in reviews: reads only your message), \
-                 qa (sonnet) · ⏎ start · esc edit"
-            ),
-            "{text}"
-        );
-        let text = screen(&app, 100, 24);
-        assert!(
-            text.contains(
-                "starts developer (sonnet; not in reviews), qa (sonnet) · ⏎ start · esc edit"
-            ),
-            "the why gives way first: {text}"
-        );
-
-        app.open("all");
-        app.composer = "@developer look".into();
-        confirm(&mut app, &["developer"]);
-        let text = screen(&app, 140, 24);
-        assert!(
-            text.contains("starts developer (sonnet) · ⏎ start"),
-            "{text}"
-        );
-        assert!(!text.contains("not in"), "every bot is in it: {text}");
     }
 
     /// The line for `text` that would start runs of `bots`, `width` columns
@@ -416,19 +311,16 @@ mod tests {
         let keys = "⏎ start · esc edit";
         let only = "asks all 13: they only read";
         let whole = format!("{only}, and answer if they have something to say");
-        for details in ["off", "on"] {
-            for (width, says) in [
-                (120, format!("{whole} · {keys}")),
-                (95, format!("{whole} · {keys}")),
-                (74, whole.clone()),
-                (55, format!("{only} · {keys}")),
-                (40, only.into()),
-                (20, "asks all 13".into()),
-            ] {
-                let line = line_for(&mut app, "@all how is it going?", &TEAM, width);
-                assert_eq!(line, says, "{width}, details {details}");
-            }
-            app.switch_details();
+        for (width, says) in [
+            (120, format!("{whole} · {keys}")),
+            (95, format!("{whole} · {keys}")),
+            (74, whole.clone()),
+            (55, format!("{only} · {keys}")),
+            (40, only.into()),
+            (20, "asks all 13".into()),
+        ] {
+            let line = line_for(&mut app, "@all how is it going?", &TEAM, width);
+            assert_eq!(line, says, "{width}");
         }
     }
 
@@ -463,25 +355,25 @@ mod tests {
         assert!(line.starts_with("asks all 2"), "{line}");
     }
 
-    /// The model and the mark are the named bot's alone, and the count
-    /// outlasts both.
     #[test]
-    fn beside_all_the_named_bots_details_give_way_and_the_count_doesnt() {
+    fn beside_all_the_named_bots_project_gives_way_and_the_count_doesnt() {
         let mut app = app();
-        app.update(listed(vec![project("reviews", &["qa", "lead"])]));
-        app.open("reviews");
-        app.switch_details();
-        let asked = ["developer", "qa", "lead"];
-        let mut line = |width| line_for(&mut app, "@all @developer look", &asked, width);
-        let why = "starts developer (sonnet; not in reviews: reads only your message)";
-        let rest = "asks 2 more: they only read";
-        assert_eq!(line(100), format!("{why} · {rest}"));
-        let marked = format!("starts developer (sonnet; not in reviews) · {rest}");
-        assert_eq!(line(80), marked);
-        let marked = "starts developer (not in reviews)";
-        assert_eq!(line(64), format!("{marked} · {rest}"));
-        assert_eq!(line(50), format!("{marked} · asks 2 more"));
-        assert_eq!(line(40), "starts developer · asks 2 more");
+        let message = Outgoing::in_chat("all", "@all @developer look");
+        let runs = [Some("shop"), None, None];
+        let runs = runs.iter().zip(["developer", "qa", "lead"]);
+        let runs = runs.map(|(project, bot)| PlannedRun {
+            project: project.map(Into::into),
+            ..planned(bot)
+        });
+        app.composer.confirm(message, starts(runs.collect()));
+        let line = |width| {
+            let line = super::line(&app, &Theme::color(), width);
+            line.expect("a confirm line").to_string()
+        };
+        let named = "starts developer in shop · asks 2 more";
+        assert_eq!(line(60), format!("{named}: they only read"));
+        assert_eq!(line(40), named);
+        assert_eq!(line(35), "starts developer · asks 2 more");
     }
 
     #[test]
@@ -542,13 +434,7 @@ mod tests {
             line_of(&app, 80),
             "starts developer in shop · ⏎ start · esc edit"
         );
-        app.switch_details();
-        assert_eq!(
-            line_of(&app, 80),
-            "starts developer (sonnet) in shop · ⏎ start · esc edit"
-        );
         // In that project's own chat it goes without saying.
-        app.switch_details();
         app.current = "shop".into();
         assert_eq!(line_of(&app, 80), "starts developer · ⏎ start · esc edit");
         app.current = "docs".into();
@@ -556,55 +442,29 @@ mod tests {
     }
 
     #[test]
-    fn at_80_by_24_the_confirm_line_names_every_bot_and_marks_the_outsider() {
-        let mut app = app();
-        app.update(listed(vec![project("reviews", &["qa"])]));
-        app.open("reviews");
-        app.switch_details();
-        app.composer = "@developer @qa look".into();
-        confirm(&mut app, &["developer", "qa"]);
-        let line = line_of(&app, 80);
-        assert!(
-            line.contains("starts developer (not in reviews), qa"),
-            "both ids and developer's mark show: {line}"
-        );
-        assert!(
-            !line.contains("sonnet"),
-            "the models give way before the ids: {line}"
-        );
-        assert!(!line.contains('…'), "nothing is cut: {line}");
-    }
-
-    #[test]
-    fn with_details_off_the_confirm_line_names_the_bots_and_the_keys_alone() {
+    fn the_confirm_line_names_the_bots_and_the_keys_alone() {
         let mut app = app();
         app.update(listed(vec![project("reviews", &["qa"])]));
         app.open("reviews");
         app.composer = "@developer @qa look".into();
         confirm(&mut app, &["developer", "qa"]);
-        for width in [80, 140] {
-            assert_eq!(
-                line_of(&app, width),
-                "starts developer, qa · ⏎ start · esc edit",
-                "no model, no note of the project at {width}"
-            );
+        for details in ["off", "on"] {
+            for width in [80, 140] {
+                assert_eq!(
+                    line_of(&app, width),
+                    "starts developer, qa · ⏎ start · esc edit",
+                    "no model, no note of the project at {width}, details {details}"
+                );
+            }
+            app.switch_details();
         }
-        app.switch_details();
-        assert_eq!(
-            line_of(&app, 100),
-            "starts developer (sonnet; not in reviews), qa (sonnet) · ⏎ start · esc edit",
-            "/details shows them"
-        );
     }
 
     /// The number's never cut: the keys go first, then what more is known.
     #[test]
     fn a_narrow_rule_gives_up_everything_before_the_number() {
-        let confirming = |comes, details: bool| {
+        let confirming = |comes| {
             let mut app = in_chat("all", "@developer take #61");
-            if details {
-                app.switch_details();
-            }
             let mut goes = preview(comes, 61);
             if let Some(run) = goes.runs.first_mut() {
                 run.project = Some("shop".into());
@@ -618,10 +478,7 @@ mod tests {
             line.expect("a confirm line").to_string()
         };
         let starts = "goes to #61, and starts developer";
-        let run = confirming(Comes::Run, true);
-        let whole = format!("{starts} (sonnet) in shop{}", keys("start"));
-        assert_eq!(line(&run, 90), whole);
-        let run = confirming(Comes::Run, false);
+        let run = confirming(Comes::Run);
         let whole = format!("{starts} in shop");
         assert_eq!(line(&run, 90), format!("{whole}{}", keys("start")));
         assert_eq!(line(&run, 45), whole);
@@ -629,12 +486,12 @@ mod tests {
         for width in [20, 11, 4] {
             assert_eq!(line(&run, width), "goes to #61");
         }
-        let waits = confirming(Comes::Waits, false);
+        let waits = confirming(Comes::Waits);
         let whole = "goes to #61, and waits there until its work ends";
         assert_eq!(line(&waits, 80), format!("{whole}{}", keys("send")));
         assert_eq!(line(&waits, 50), whole);
         assert_eq!(line(&waits, 35), "goes to #61, and waits there");
-        let workflow = confirming(Comes::Workflow, false);
+        let workflow = confirming(Comes::Workflow);
         let whole = "goes to #61, and starts its workflow in shop";
         assert_eq!(line(&workflow, 50), whole);
     }

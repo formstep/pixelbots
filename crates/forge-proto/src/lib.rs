@@ -17,6 +17,7 @@ mod memory;
 mod methods;
 mod notices;
 pub mod paths;
+pub mod phone;
 mod program;
 mod project_files;
 mod projects;
@@ -94,8 +95,8 @@ pub use settings::MacSettings;
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
     CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,
-    RunStatus, SnapshotKind, StepKind, StepStatus, TriggerKind, Trust, TrustChange, Visibility,
-    WaitReason, WorkflowStatus,
+    RunStatus, SnapshotKind, Standing, StepKind, StepStatus, TriggerKind, Trust, TrustChange,
+    Visibility, WaitReason, WorkflowStatus,
 };
 pub use templates::{
     ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
@@ -113,9 +114,14 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 35;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 35: `card.show` says whether a run that had read untrusted content wrote
+/// the card (`tainted`), which an older forged doesn't send; an older client
+/// doesn't heed it.
+/// 34 says how each run, bot and card stands in one word (`standing`), which
+/// an older forged doesn't send; an older client doesn't heed it.
 /// 33: an approval may be a `question` (a bot asks you something), which a
 /// run waits for with the reason `you`; an older client can read neither.
 /// Its answer is `said`, given with `question.answer`, which an older
@@ -229,28 +235,41 @@ pub const MIN_PROTOCOL_VERSION: u32 = 33;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {
-    pub const PARSE_ERROR: i64 = -32700;
-    pub const INVALID_REQUEST: i64 = -32600;
-    pub const METHOD_NOT_FOUND: i64 = -32601;
-    pub const INVALID_PARAMS: i64 = -32602;
-    pub const INTERNAL: i64 = -32603;
+    /// The constants it's given, and `ALL` of them by name, so that none is
+    /// added without a fixture for the phone (`tests/phone.rs`).
+    macro_rules! codes {
+        ($($(#[$meta:meta])* pub const $name:ident: i64 = $code:literal;)+) => {
+            $($(#[$meta])* pub const $name: i64 = $code;)+
 
-    /// The client must say hello first, or its protocol version isn't supported.
-    pub const VERSION_MISMATCH: i64 = 1;
-    pub const NOT_FOUND: i64 = 2;
-    /// The factory didn't pass validation; `data` holds the issues.
-    pub const INVALID_FACTORY: i64 = 3;
-    /// The request conflicts with the current state, e.g. resuming a finished run.
-    pub const CONFLICT: i64 = 4;
-    pub const HELLO_REQUIRED: i64 = 5;
-    /// The daemon is shutting down and not admitting new work.
-    pub const SHUTTING_DOWN: i64 = 6;
-    /// Not allowed on this connection: a bot's session calls tools and
-    /// nothing else, and only a bot's session calls tools.
-    pub const FORBIDDEN: i64 = 7;
-    /// The folder with your code that `factory.init` was given won't do;
-    /// nothing was made.
-    pub const INVALID_FOLDER: i64 = 8;
+            /// Every code there is, by its name.
+            pub const ALL: &[(&str, i64)] = &[$((stringify!($name), $name)),+];
+        };
+    }
+
+    codes! {
+        pub const PARSE_ERROR: i64 = -32700;
+        pub const INVALID_REQUEST: i64 = -32600;
+        pub const METHOD_NOT_FOUND: i64 = -32601;
+        pub const INVALID_PARAMS: i64 = -32602;
+        pub const INTERNAL: i64 = -32603;
+
+        /// The client must say hello first, or its protocol version isn't supported.
+        pub const VERSION_MISMATCH: i64 = 1;
+        pub const NOT_FOUND: i64 = 2;
+        /// The factory didn't pass validation; `data` holds the issues.
+        pub const INVALID_FACTORY: i64 = 3;
+        /// The request conflicts with the current state, e.g. resuming a finished run.
+        pub const CONFLICT: i64 = 4;
+        pub const HELLO_REQUIRED: i64 = 5;
+        /// The daemon is shutting down and not admitting new work.
+        pub const SHUTTING_DOWN: i64 = 6;
+        /// Not allowed on this connection: a bot's session calls tools and
+        /// nothing else, and only a bot's session calls tools.
+        pub const FORBIDDEN: i64 = 7;
+        /// The folder with your code that `factory.init` was given won't do;
+        /// nothing was made.
+        pub const INVALID_FOLDER: i64 = 8;
+    }
 }
 
 /// What the tests of the wire's shapes ask of a type.
@@ -271,21 +290,6 @@ pub(crate) mod testing {
         assert_eq!(&serde_json::to_value(value).expect("it's sent"), wire);
         let read: T = serde_json::from_value(wire.clone()).expect("it's read");
         assert_eq!(&read, value);
-    }
-
-    /// The methods a paired phone may call, as the relay's spec lists them
-    /// (§5.4); it's refused the rest.
-    pub(crate) fn what_a_phone_may_call() -> Vec<&'static str> {
-        let spec = include_str!("../../../docs/spec-relay.md");
-        let (_, section) = spec
-            .split_once("### 5.4 What a phone may call")
-            .expect("the section");
-        section
-            .lines()
-            .filter(|line| line.starts_with("| Read |") || line.starts_with("| Write |"))
-            .take(2)
-            .flat_map(|line| line.split('`').skip(1).step_by(2))
-            .collect()
     }
 
     /// What a peer that says only `wire` is taken to mean.

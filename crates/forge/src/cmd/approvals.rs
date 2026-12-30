@@ -5,6 +5,7 @@
 mod done;
 mod question;
 
+use super::SET_IN;
 use super::chat::Notes;
 use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
@@ -23,7 +24,6 @@ use forge_proto::{
     ProposalEditParams, ProposalText, QuestionAnswerParams, RunDetail, RunParams, RunStartAsk,
     Said, method,
 };
-use ratatui::crossterm::terminal::size;
 use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -378,10 +378,6 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
     out
 }
 
-/// How far in what goes on from a line of an ask starts: the column after
-/// its name.
-const SET_IN: usize = 11;
-
 /// Words of more than one line, cleaned, with each line after the first
 /// set in under it: none can pass for a line of the ask's own.
 fn set_in(text: &str) -> String {
@@ -392,10 +388,7 @@ fn set_in(text: &str) -> String {
 /// Print an ask's lines. On a terminal, the rest of one that's too long
 /// for it is set in too: at the edge, it would read like Forge's.
 fn print(lines: &[String]) {
-    let wide = match Out::stdout() {
-        Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
-        Out::File => None,
-    };
+    let wide = super::terminal_columns();
     for line in lines {
         println!("{}", fitted(line, wide));
     }

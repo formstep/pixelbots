@@ -15,7 +15,8 @@ use crate::routines::{commit, project};
 use crate::workflows::workflow;
 use forge_llm::FakeTurn;
 use forge_proto::{
-    ApprovalInfo, Ask, CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy, method,
+    ApprovalInfo, Ask, CardColumn, CardInfo, ComingNow, DoneChanged, GrantScope, NotInWhy,
+    Standing, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -297,6 +298,117 @@ async fn trying_again_decides_nothing() {
     assert_eq!(runs(&shop.client).await.len(), 2, "no third try");
 }
 
+/// Enough common lines for Git to mark the two changes separately.
+fn two_changes(word: &str) -> String {
+    format!("first {word}\na\nb\nc\nd\ne\nf\ng\nh\nlast {word}\n")
+}
+
+/// The bot solved a first conflict. Both ends of the file now conflict
+/// again, so the next choice is yours.
+async fn two_conflicts() -> (Shop, ApprovalInfo) {
+    let mut turns = changes(&two_changes("card"), "Changed.");
+    turns.extend(changes(&two_changes("both"), "Solved."));
+    let mut shop = Shop::new(turns).await;
+    let asked = shop.finished().await;
+    commit(shop.at(), "src/lib.rs", &two_changes("yours"));
+    shop.yes(&asked).await;
+    let asked = shop.asks().await;
+    shop.solved().await;
+    commit(shop.at(), "src/lib.rs", &two_changes("new"));
+    shop.yes(&asked).await;
+    let retry = shop.asks().await;
+    let missed = done_ask(&retry).missed.as_ref().expect("second conflict");
+    assert!(missed.again, "{missed:?}");
+    (shop, retry)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trying_again_keeps_a_file_with_one_conflict_solved() {
+    let (mut shop, retry) = two_conflicts().await;
+    let copy = folder_of(&shop.client, 1).await;
+    let file = copy.join("src/lib.rs");
+    let marked = std::fs::read_to_string(&file).expect("both conflicts");
+    assert_eq!(marked.matches("<<<<<<<").count(), 2, "{marked}");
+    let (_, rest) = marked.split_once("\na\n").expect("lines between conflicts");
+    let partial = format!("first solved by hand\na\n{rest}");
+    std::fs::write(&file, &partial).expect("solve the first conflict");
+    let main = shop.main();
+    let tip = git(&copy, &["rev-parse", "HEAD"]);
+    shop.yes(&retry).await;
+    let asked = shop.asks().await;
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("still there"),
+        partial
+    );
+    assert_eq!(
+        not_committed(&shop).await,
+        "both sides are still marked in src/lib.rs"
+    );
+    assert!(done_ask(&asked).missed.is_some());
+    assert_eq!(git(&copy, &["rev-parse", "HEAD"]), tip);
+    assert_eq!(git(&copy, &["rev-parse", "MERGE_HEAD"]), main);
+    nothing_changed(&shop, &main);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trying_again_restarts_an_untouched_marked_merge() {
+    let (mut shop, retry) = two_conflicts().await;
+    let copy = folder_of(&shop.client, 1).await;
+    let main = commit(shop.at(), "src/lib.rs", &two_changes("latest"));
+    shop.yes(&retry).await;
+    let asked = shop.asks().await;
+    let missed = done_ask(&asked).missed.as_ref().expect("conflicts again");
+    assert!(
+        matches!(missed.why, NotInWhy::Conflicts { .. }),
+        "{missed:?}"
+    );
+    assert_eq!(git(&copy, &["rev-parse", "MERGE_HEAD"]), main);
+    let marked = std::fs::read_to_string(copy.join("src/lib.rs")).expect("conflicts");
+    assert!(
+        marked.contains("first latest") && marked.contains("last latest"),
+        "{marked}"
+    );
+    nothing_changed(&shop, &main);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trying_again_keeps_work_outside_the_conflicted_file() {
+    let (mut shop, retry) = two_conflicts().await;
+    let copy = folder_of(&shop.client, 1).await;
+    let new = copy.join("ideas.txt");
+    std::fs::write(&new, "keep this").expect("leave a new file");
+    shop.yes(&retry).await;
+    shop.asks().await;
+    assert_eq!(
+        std::fs::read_to_string(new).as_deref().ok(),
+        Some("keep this")
+    );
+    assert_eq!(
+        not_committed(&shop).await,
+        "both sides are still marked in src/lib.rs"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trying_again_keeps_a_resolution_only_in_the_index() {
+    let (mut shop, retry) = two_conflicts().await;
+    let copy = folder_of(&shop.client, 1).await;
+    let file = copy.join("src/lib.rs");
+    let marked = std::fs::read(&file).expect("both conflicts");
+    std::fs::write(&file, "first attempt\n").expect("an edit");
+    git(&copy, &["add", "src/lib.rs"]);
+    std::fs::write(&file, &marked).expect("put the marks back");
+    let index = git(&copy, &["ls-files", "--stage", "src/lib.rs"]);
+    shop.yes(&retry).await;
+    shop.asks().await;
+    assert_eq!(git(&copy, &["ls-files", "--stage", "src/lib.rs"]), index);
+    assert_eq!(std::fs::read(&file).expect("still there"), marked);
+    assert_eq!(
+        not_committed(&shop).await,
+        "both sides are still marked in src/lib.rs"
+    );
+}
+
 /// A check that fails goes to the bot once, with what it printed. The same
 /// check again waits for you, and your words begin the count anew.
 #[tokio::test(flavor = "multi_thread")]
@@ -334,6 +446,10 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
         (&**command, printed.trim(), not.again),
         ("./check.sh", "found bad", false)
     );
+    assert_eq!(
+        not.to_do, None,
+        "its bot works on, so there's nothing to do"
+    );
 
     let asked = shop.asks().await;
     assert_eq!(asked.run, Some(2), "its bot worked on by itself");
@@ -348,6 +464,8 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
     let asked = shop.asks().await;
     let missed = done_ask(&asked).missed.as_ref().expect("why you're asked");
     assert!(missed.again);
+    let stands = async || card(&shop.client, 1).await.standing;
+    assert_eq!(stands().await, Some(Standing::DidntComeIn));
     assert_eq!(runs(&shop.client).await.len(), 2, "no third try");
     // A yes you take back leaves it at twice in a row.
     shop.checks(&["sleep 600"]).await;
@@ -363,6 +481,8 @@ async fn a_failed_check_goes_to_the_bot_once_and_then_to_you() {
     no.expect("taken");
     let asked = shop.asks().await;
     assert_eq!(done_ask(&asked).missed, None);
+    let stands = card(&shop.client, 1).await.standing;
+    assert_eq!(stands, Some(Standing::Finished));
     shop.yes(&asked).await;
     let not = shop.not_in(1, 2).await;
     assert!(!not.again, "your words begin it anew");
@@ -499,8 +619,8 @@ async fn a_check_that_doesnt_start_is_yours_to_mend() {
     };
     let says = "`cargo-tset --all` couldn't be started: there's no such program";
     assert_eq!(trouble.said, says);
-    let to_do = trouble.to_do.as_deref().unwrap_or_default();
-    assert!(to_do.contains("forge folder change app --check"), "{to_do}");
+    let to_do = "Change it with `forge folder change app --check \"…\"`, or try again with `y`.";
+    assert_eq!(trouble.to_do.as_deref(), Some(to_do));
     assert_eq!(runs(&shop.client).await.len(), 1);
     // Mended, and your next yes taken back: that reason isn't true any more.
     shop.checks(&["sleep 600"]).await;
@@ -542,6 +662,10 @@ async fn a_card_that_ends_as_a_pull_request_merges_nothing() {
     shop.yes(&asked).await;
     let done = card(&shop.client, 1).await;
     assert_eq!((done.column, done.coming), (CardColumn::Done, None));
+    // Forge never learns that it's merged, so your yes answers for it.
+    let left = |c: &forge_store::Connection| forge_store::cards::finished::work(c, 1);
+    let left = shop.d.store().read(left).await.expect("read").runs;
+    assert!(left.is_empty(), "{left:?}");
     eventually("its copy goes", async || {
         let copy = copy_of(&shop.client, 1).await;
         copy.folder.is_none().then_some(())

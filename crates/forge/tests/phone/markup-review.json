@@ -1,0 +1,42 @@
+[
+  {
+    "cards": [63],
+    "mentions": ["lead"],
+    "text": "~~~sh | log\n---|---\n@qa #62\n~~~\n@lead #63",
+    "whole": [
+      "fence 0 3..11 closed: 12..19, 20..27",
+      "line 0 0: words 32..41"
+    ],
+    "writing": [
+      "fence 0 3..11 closed: 12..19, 20..27",
+      "line 0 0: words 32..41"
+    ]
+  },
+  {
+    "cards": [62, 63],
+    "mentions": ["qa", "lead"],
+    "text": "| A |\n|---|\n> | `x @qa #62` | @lead #63",
+    "whole": [
+      "table 0 [left]: words 2..3 bold / ",
+      "line 0 0 quote 0 1: words 14..39"
+    ],
+    "writing": [
+      "table 0 [left]: words 2..3 bold / ",
+      "line 0 0 quote 0 1: words 14..39"
+    ]
+  },
+  {
+    "cards": [63],
+    "mentions": ["lead"],
+    "text": "| A |\n|---|\n> | A | B |\n> |---|---|\n> | `x @qa #62` | @lead #63 |",
+    "whole": [
+      "table 0 [left]: words 2..3 bold / ",
+      "table 0 [left, left] quote 0 1: words 16..17 bold | words 20..21 bold / ticks 40..41, code 41..50, ticks 50..51 | words 54..63"
+    ],
+    "writing": [
+      "table 0 [left]: words 2..3 bold / ",
+      "table 0 [left, left] quote 0 1: words 16..17 bold | words 20..21 bold / ",
+      "line 0 0 quote 0 1: words 38..65"
+    ]
+  }
+]

@@ -1,0 +1,69 @@
+{
+  "id": 819,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "forge",
+  "channel": "#80",
+  "ask": {
+    "kind": "done",
+    "card": 80,
+    "title": "Export CSV",
+    "workflow": "feature",
+    "said": {
+      "bot": "developer",
+      "message": "0193e0c2-0002-7a10-9c3e-5b1f0a6d2e02",
+      "at_ms": 1798376460000,
+      "text": "It's in `src/csv.rs`."
+    },
+    "tainted": true,
+    "edited": [
+      { "path": "src/csv.rs", "lines": { "added": 84, "removed": 3 }, "deleted": false },
+      { "path": "logo.png", "lines": null, "deleted": true }
+    ],
+    "branch": {
+      "name": "forge/card-80",
+      "onto": "main",
+      "changed": { "files": 3, "added": 156, "removed": 5 },
+      "files": [
+        {
+          "file": { "path": "src/csv.rs", "lines": { "added": 84, "removed": 3 }, "deleted": false },
+          "both": true
+        }
+      ],
+      "new": [{ "path": "src/date.rs", "lines": null, "deleted": false }],
+      "comes_in": {
+        "checks": ["cargo test"],
+        "after": 79,
+        "ahead": 4,
+        "folder": "/Users/ada/git/shop",
+        "yours": { "behind": "a file is open" },
+        "in_the_way": ["src/csv.rs"],
+        "gone": false,
+        "unlinked": false
+      },
+      "by_pull_request": false
+    },
+    "starts": [
+      {
+        "card": 81,
+        "title": "Dates in the export",
+        "bot": "developer",
+        "starts": "a run of developer",
+        "after": []
+      }
+    ],
+    "stays": [{ "card": 82, "why": "it has no bot" }],
+    "sets_off": [{ "routine": "draft", "starts": "writer" }],
+    "works_on": "developer",
+    "changed": "commit",
+    "agreed_at_ms": 1798376000000,
+    "missed": {
+      "onto": "main",
+      "why": { "conflicts": { "files": ["src/csv.rs"] } },
+      "at_ms": 1798376300000,
+      "again": true
+    }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

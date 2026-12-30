@@ -135,9 +135,9 @@ public enum Work: Hashable, Sendable {
     case card(Int, title: String?)
     case words(String)
 
-    public init(_ run: RunSummary, _ leader: Leader, title: (Int) -> String?) {
+    public init(_ run: RunSummary, _ leader: Leader) {
         if let card = run.card {
-            self = .card(card, title: title(card).map(inALine))
+            self = .card(card, title: run.cardTitle.map(inALine))
         } else if let routine = run.routine {
             self = .words(inALine(routine))
         } else if let asked = Self.asked(run) {
@@ -167,15 +167,16 @@ extension RunSummary {
         return "\(inALine(bot)) failed" + (why.isEmpty ? "" : ": \(why)")
     }
 
-    /// What came of a run that's done, as its bot said it. A run that ended
-    /// otherwise says nothing of that.
+    /// What came of a run that's done: the first sentence its bot said of it.
+    /// None where it said none, as with code alone, and of a run that ended
+    /// otherwise.
     public var outcome: String? {
         guard status == .known(.completed), let said else { return nil }
-        return start(of: said)
+        return gist(said)
     }
 }
 
-/// The first line of `text` that has words.
+/// The first line of `text` that has words, as it's written.
 func start(of text: String) -> String? {
     let lines = text.split(whereSeparator: \.isNewline).lazy.map { flowing(String($0)) }
     return lines.first { !$0.isEmpty }

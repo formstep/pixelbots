@@ -2,7 +2,9 @@
 
 mod on_card;
 
-pub use on_card::{bots_since, said_on_card, told_of_card, yours_since};
+pub use on_card::{
+    CardReply, said_on_card, told_of_card, visit_card, visit_card_since, yours_since,
+};
 
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
@@ -361,6 +363,20 @@ pub fn last_of(conn: &Connection, run: &str) -> Result<Option<Message>> {
              ORDER BY reply DESC LIMIT 1"
         ))?
         .query_row([run], from_row)
+        .optional()?)
+}
+
+/// The newest message that any of `runs` wrote in its chat.
+pub fn newest_of(conn: &Connection, runs: &[&str]) -> Result<Option<Message>> {
+    let runs = serde_json::to_string(runs).unwrap_or_default();
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM messages
+             WHERE run_id IN (SELECT value FROM json_each(?1))
+                 AND author_kind = 'bot' AND reply IS NOT NULL
+             ORDER BY seq DESC LIMIT 1"
+        ))?
+        .query_row([runs], from_row)
         .optional()?)
 }
 

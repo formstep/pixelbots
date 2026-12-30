@@ -91,7 +91,7 @@ fn ran() -> App {
 }
 
 /// A day's runs in each state one can end in, the first one's steps loaded.
-fn day_of_runs() -> App {
+pub(super) fn day_of_runs() -> App {
     let mut app = app();
     let of = |number, bot: &str, channel: &str, status, error: Option<&str>| RunSummary {
         bot: bot.into(),
@@ -158,7 +158,7 @@ fn day_of_runs() -> App {
 }
 
 /// The log with a run's events.
-fn logged() -> App {
+pub(super) fn logged() -> App {
     let mut app = day_of_runs();
     app.show_part(Part::Log);
     let about = serde_json::json!({
@@ -198,7 +198,7 @@ fn logged() -> App {
 
 /// What developer remembers, the selected one saved after its run read
 /// something untrusted.
-fn remembered() -> App {
+pub(super) fn remembered() -> App {
     let mut app = app();
     app.open_memory("developer");
     app.update(listed(vec![

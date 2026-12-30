@@ -157,13 +157,13 @@ fn shows(app: &App, words: &str) -> bool {
 #[test]
 fn the_view_is_there_once_a_project_has_files_and_the_arrows_stop_on_it() {
     let mut app = forty();
-    let without = "   shop   board  chat  about\n";
+    let without = "   shop  › board    chat    about\n";
     assert!(shows(&app, without));
     listed(&mut app, Vec::new());
     assert!(shows(&app, without));
 
     listed(&mut app, four());
-    assert!(shows(&app, "   shop   board  chat  files  about\n"));
+    assert!(shows(&app, "   shop  › board    chat    files    about\n"));
     app.put_keys(Focus::Navigating);
     let screens = [Screen::Chat, Screen::ProjectFiles, Screen::About];
     for screen in screens {
@@ -188,7 +188,7 @@ fn its_first_file_is_read_and_esc_and_enter_lead_out_and_back_to_where_you_were(
         (app.screen, app.focus()),
         (Screen::ProjectFiles, Focus::Within)
     );
-    assert_eq!(press(&mut app, KeyCode::Enter), [], "nothing further in");
+    assert_eq!(press(&mut app, KeyCode::Enter), [], "no text to open yet");
     assert_eq!(press(&mut app, KeyCode::Down), [reads(&four()[1])]);
     sends(&mut app, "The plan.");
     press(&mut app, KeyCode::Esc);
@@ -357,7 +357,7 @@ fn files_that_cant_be_listed_say_why_until_they_can() {
     let mut app = forty();
     app.now_ms = NOW;
     unlisted(&mut app, "the database is busy");
-    assert!(shows(&app, "   shop   board  chat  files  about\n"));
+    assert!(shows(&app, "   shop  › board    chat    files    about\n"));
     assert_eq!(open(&mut app), [list_of("shop")], "it tries again");
     assert!(shows(
         &app,
@@ -582,12 +582,36 @@ fn the_footer_names_only_the_keys_that_do_something() {
     resize(&mut app, SMALL);
     let says = hint_line(&app);
     assert!(
-        says.starts_with("↑/↓ file · pgup/pgdn read · tab ask"),
+        says.starts_with("↑/↓ file · ⏎ open · pgup/pgdn read · tab ask"),
         "{says}"
     );
+    press(&mut app, KeyCode::Down);
+    let says = hint_line(&app);
+    assert!(says.starts_with("↑/↓ file · tab ask"), "it loads: {says}");
     let mut app = opened(3);
     listed(&mut app, vec![four().remove(0)]);
-    assert!(hint_line(&app).starts_with("tab ask"));
+    assert!(hint_line(&app).starts_with("⏎ open · tab ask"));
+}
+
+/// Its run and version don't show: `forge file show` says which version it is.
+#[test]
+fn over_its_text_stands_the_card_it_was_written_for_and_a_click_opens_it() {
+    let mut app = opened(3);
+    resize(&mut app, SMALL);
+    assert!(shows(&app, "\n   card #83\n"));
+    for gone in ["run #", "version", "a run that reads it"] {
+        assert!(!shows(&app, gone), "{gone}");
+    }
+    click_on(&mut app, "#83");
+    assert_eq!(app.card_page(), Some(83));
+
+    let mut app = opened(3);
+    let mut files = four();
+    files[0].newest.card = None;
+    files[0].newest.version = 10;
+    listed(&mut app, files);
+    sends(&mut app, "Nothing yet.");
+    assert!(shows(&app, "Nothing yet.") && !shows(&app, "card #"));
 }
 
 /// A card's number is one card's, and a file's isn't.

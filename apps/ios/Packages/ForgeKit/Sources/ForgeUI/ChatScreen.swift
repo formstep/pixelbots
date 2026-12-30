@@ -12,23 +12,11 @@ struct ChatScreen: View {
 
     /// The folds that are open, by their message.
     @State private var opened: Set<String> = []
-    @State private var position = ScrollPosition()
-    @State private var isAtEnd = true
-    /// Whether it stays at its newest line as that moves: until you scroll
-    /// up, and again once you're back.
-    @State private var follows = true
-    @State private var isMoving = false
-    /// Whether it's on its own way back to the end. It's corrected once it's
-    /// there.
-    @State private var isReturning = false
-    @State private var isNearTop = false
+    @State private var scroll = ChatScroll()
+    @State private var previous = PreviousMessage()
+    @State private var room = ChatRoom()
+    @AccessibilityFocusState private var focusedMessage: String?
     @State private var isWriting = false
-    /// How much of the top the reach line and a card's head take, and how
-    /// much of the fade under them there is.
-    @State private var head: CGFloat = 0
-    @State private var faded: CGFloat = 0
-    /// The first row of those laid out whole.
-    @State private var opensWith: ChatRow.ID?
     @State private var readings = Readings()
     /// How wide the text is.
     @State private var wide: CGFloat = 0
@@ -116,12 +104,29 @@ struct ChatScreen: View {
 
     private var bots: Set<String> { Set((store.bots.value ?? []).map(\.id)) }
 
-    private var cards: Set<Int> { Set((store.boards.value ?? []).flatMap(\.numbers)) }
+    private var cards: Set<Int> { store.linkedCards(in: talk) }
+
+    private func findPrevious() {
+        scroll.browse()
+        previous.find(in: store, talk: talk)
+    }
+
+    private func toNewest() {
+        previous.cancel()
+        scroll.toEnd(isStill: isStill)
+    }
+
+    private func toTop() {
+        previous.cancel()
+        scroll.toTop(isStill: isStill)
+    }
 
     // MARK: The screen
 
     private func screen(_ seen: Seen) -> some View {
         let isPinned = !size.isAccessibilitySize
+        let isReadable = room.isReadable(measures)
+        let showsNewest = !scroll.isAtEnd && !scroll.follows
         return ScrollView {
             // Each thing has the room to the next under it, as the pieces of
             // a long message have none between them.
@@ -129,105 +134,76 @@ struct ChatScreen: View {
                 if !isPinned, let card, !isGone { cardHead(card, seen).apart() }
                 content(seen)
             }
+            .scrollTargetLayout()
             .padding(.horizontal, Space.margin)
             .padding(.top, Space.s)
+            .shown(isReadable)
         }
-        .defaultScrollAnchor(startsAtTop ? .top : .bottom)
+        // Insets have already reduced the proposed view size here; taking
+        // them off again would hide readable chats on smaller phones.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            room.viewport = $0.height
+            scroll.viewport($0)
+        }
+        // The end is held only for whoever follows. SwiftUI lets go of it by
+        // itself for a finger, but not for a scroll without one.
+        .defaultScrollAnchor(startsAtTop || !scroll.follows ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
         .defaultScrollAnchor(.top, for: .alignment)
-        .scrollPosition($position)
+        .scrollPosition($scroll.position)
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectHidden(true, for: [.top, .bottom])
         // All of it in one: while a long chat opens SwiftUI drops some of
         // several changes in a frame, and a value of its own that then stays
         // the same is never told again.
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { stands($1) }
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: {
+            scroll.stands($1, startsAtTop: startsAtTop)
+        }
         .onScrollPhaseChange { _, phase, context in
-            isMoving = phase != .idle
-            switch phase {
-            case .interacting: follows = false
-            case .idle:
-                follows = follows || context.geometry.isAtEnd
-                keepsEnd(context.geometry.offEnd)
-            default: break
-            }
+            scroll.moves(phase, in: context.geometry, startsAtTop: startsAtTop)
         }
-        // Coming near the top reads what's before it.
-        .onChange(of: Top(isNear: isNearTop, seq: chat.messages.first?.seq), initial: true) { _, top in
-            if top.isNear, chat.hasOlder { Task { await store.readOlder(in: talk) } }
-        }
+        .modifier(ChatBrowsing(
+            store: store, talk: talk, scroll: scroll, previous: previous, isReadable: isReadable,
+            focus: $focusedMessage))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             wide = $0 - Space.margin - Space.margin
         }
-        .overlay(alignment: .bottom) {
-            if !isAtEnd {
-                NewestButton(act: toEnd)
-                    .padding(.bottom, Space.m)
+        .overlay(alignment: .bottom) { ChatFade() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsNewest {
+                NewestButton(act: toNewest)
+                    .padding(.vertical, Space.m)
+                    .shown(isReadable)
+                    .frame(maxWidth: .infinity)
+                    .background(Paint.canvas)
                     .transition(.opacity)
             }
         }
-        .animation(isStill ? nil : Motion.fade, value: isAtEnd)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            TopEdge(faded: faded) { top(seen, isPinned: isPinned) }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
+        .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
+        .padding(.top, room.head)
+        .overlay(alignment: .top) {
+            ChatTopEdge(scroll: scroll, previous: previous) {
+                ChatChrome(room: room.screen, candidate: $room.chrome) {
+                    top(seen, isPinned: isPinned, isReadable: isReadable)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.head = $0 }
         }
-        .docked(hint, writer, under: head, isWriting: $isWriting)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
+        .docked(hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .background(Paint.canvas)
-        .modifier(OpensCards(talk: talk))
+        .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
             // What you just wrote is what you want to see.
-            if new != nil, new != old { toEnd() }
+            if new != nil, new != old { toNewest() }
         }
-    }
-
-    /// Told at each step of a scroll, so it writes only what's new.
-    private func stands(_ now: ScrollGeometry) {
-        if faded != now.faded { faded = now.faded }
-        if isAtEnd != now.isAtEnd { isAtEnd = now.isAtEnd }
-        if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
-        // The rows it hasn't drawn yet have a guessed height: where that was
-        // wrong it would stand past its end, or before it.
-        if !isMoving, !isReturning { keepsEnd(now.offEnd) }
-    }
-
-    /// At once, whatever else moves: a scroll that's animated while the chat
-    /// opens has been seen to stop at the top and never say that it's over.
-    private func keepsEnd(_ off: CGFloat) {
-        guard follows, !startsAtTop, abs(off) > 1 else { return }
-        jumpToEnd()
-    }
-
-    private func jumpToEnd() {
-        var atOnce = Transaction()
-        atOnce.disablesAnimations = true
-        withTransaction(atOnce) { position.scrollTo(edge: .bottom) }
-    }
-
-    private struct Top: Equatable {
-        let isNear: Bool
-        let seq: Int?
-    }
-
-    private func toEnd() {
-        follows = true
-        if isStill { return jumpToEnd() }
-        isReturning = true
-        // Removed and not only complete: before that the scroll still moves,
-        // and a jump has no effect.
-        withAnimation(.default, completionCriteria: .removed) {
-            position.scrollTo(edge: .bottom)
-        } completion: {
-            isReturning = false
-            // The system's scroll ends up to three points short, and the end
-            // may have moved meanwhile.
-            if follows { jumpToEnd() }
-        }
+        .animation(isStill ? nil : Motion.fade, value: scroll.showsPrevious)
     }
 
     @ViewBuilder
-    private func top(_ seen: Seen, isPinned: Bool) -> some View {
+    private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let reach = session.reach {
                 ChatReach(reach: reach, calendar: session.clock.calendar)
@@ -240,12 +216,15 @@ struct ChatScreen: View {
             }
             // It goes while you write, as the tabs do.
             if isPinned, !isWriting, let card, !isGone {
-                Button {
-                    withAnimation(isStill ? nil : .default) { position.scrollTo(edge: .top) }
-                } label: {
-                    cardHead(card, seen)
-                }
-                .buttonStyle(.plain)
+                Button(action: toTop) { cardHead(card, seen) }
+                    .buttonStyle(.plain)
+            }
+            if previous.hasLane {
+                let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
+                PreviousLane(
+                    state: previous.state,
+                    showsButton: isReadable && scroll.showsPrevious && (canFind || chat.hasOlder),
+                    canFind: canFind, isAway: session.reach != nil, find: findPrevious)
             }
         }
         .padding(.horizontal, Space.margin)
@@ -265,24 +244,28 @@ struct ChatScreen: View {
         } else if !chat.isSettled {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
-            if let card { asksFor(card, seen) }
             let messages = chat.messages
             let lines = chatLines(
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
+            if let card, let words = card.asksFor {
+                let isParted = !lines.isEmpty || !chat.outgoing.isEmpty || asksIfDone != nil
+                asksFor(words, of: card, isParted: isParted, seen)
+            }
             let rows = ChatRow.all(lines) { reading($0, seen) }
-            let recent = rows.firstIndex { $0.id == opensWith } ?? rows.opening
+            let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
-            if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
-            ForEach(Array(rows[..<from])) { row in
+            if isShort, card?.asksFor == nil { nothing.apart() }
+            let pages = ChatPage.all(rows[..<from], starts: scroll.starts) + [
+                ChatPage(rows: rows[from...], id: .newest, isNewest: true)
+            ]
+            let order = ChatOrder(pages, description: descriptionRows, isYours: descriptionIsYours)
+            ChatHistory(pages: pages) { row in
                 view(row, lines, messages, seen)
-            }
-            // The last ones, as many as fill the screen, are one row, laid
-            // out whole: a lazy stack guesses a long message's height from
-            // the short ones, and a chat that opens at its end then opens on
-            // nothing.
-            VStack(alignment: .leading, spacing: 0) {
+            } newest: {
+                // The last ones, as many as fill the screen, are laid out
+                // whole. Older groups stay lazy and bounded.
                 newest(Array(rows[from...])) { row in
                     view(row, lines, messages, seen)
                 } asks: {
@@ -291,9 +274,13 @@ struct ChatScreen: View {
                     }
                 }
             }
+            .onChange(of: order, initial: true) {
+                scroll.laysOut($1)
+                previous.laysOut($1)
+            }
             // They stay the same ones while it's open, so that nothing moves.
             .onChange(of: rows.indices.contains(recent) ? rows[recent].id : nil, initial: true) {
-                opensWith = $1
+                scroll.opensWith = $1
             }
         }
     }
@@ -309,9 +296,13 @@ struct ChatScreen: View {
         ForEach(Array(rows.dropLast(atEnd.count)), content: view)
         asks()
         ForEach(chat.outgoing) { message in
+            let id = message.id.uuidString
             OutgoingView(
-                message: message, bots: bots, wide: wide, isConnected: store.isConnected
+                message: message, reading: cut(id, message.text), bots: bots, wide: wide,
+                isConnected: store.isConnected
             ) {
+                whereabouts.push(.message(talk, id))
+            } send: {
                 Task { _ = await store.sendAgain(message.id, in: talk) }
             } delete: {
                 chat.delete(message.id)
@@ -329,32 +320,42 @@ struct ChatScreen: View {
         }
     }
 
-    /// The first message of a card is what it asks for.
-    @ViewBuilder
-    private func asksFor(_ detail: CardDetail, _ seen: Seen) -> some View {
-        if let words = detail.card.description, !words.isEmpty {
-            if case .you = detail.descriptionBy {
-                Bubble(text: words, bots: bots, wide: wide).apart()
-            } else {
-                let reading = readings.of("asks for", words)
-                ForEach(reading.pieces, id: \.self) { parts in
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        if parts.lowerBound == 0, case .bot(let bot) = detail.descriptionBy {
-                            Who(name: inALine(bot), look: seen.looks[bot],
-                                time: detail.card.createdAtMs.map(seen.moment.when))
-                        }
-                        MarkdownPiece(reading: reading, parts: parts, cards: cards).equatable()
-                    }
-                    .apart(parts == reading.pieces.last)
-                }
-            }
+    private var descriptionIsYours: Bool {
+        if case .you = card?.descriptionBy { true } else { false }
+    }
+
+    /// The rows of what the card asks for, as `asksFor` tracks them.
+    private var descriptionRows: [String] {
+        guard let words = card?.asksFor else { return [] }
+        return cut("asks for", words).pieces.indices.map(PreviousMessage.description(piece:))
+    }
+
+    private func asksFor(
+        _ words: String, of detail: CardDetail, isParted: Bool, _ seen: Seen
+    ) -> some View {
+        let reading = cut("asks for", words)
+        // The pieces of a text are its places in it: none ever moves.
+        return ForEach(reading.pieces.indices, id: \.self) { piece in
+            tracked(
+                CardTextPiece(
+                    reading: reading, piece: piece, written: detail.written, looks: seen.looks,
+                    bots: bots, cards: cards, isParted: isParted, focus: $focusedMessage
+                ) {
+                    whereabouts.push(.asked(card: detail.card.number))
+                },
+                id: PreviousMessage.description(piece: piece))
         }
     }
 
-    /// What a bot wrote in it, read.
+    /// A text as far as a chat shows it.
+    private func cut(_ id: String, _ text: String) -> Reading {
+        readings.of(id, text, most: Self.longest)
+    }
+
+    /// What a bot or you wrote in it, read.
     private func reading(_ line: ChatLine, _ seen: Seen) -> Reading? {
         switch line {
-        case .bots(let message, _): return readings.of(line.id, message.text, most: Self.longest)
+        case .bots(let message, _), .yours(let message): return cut(line.id, message.text)
         case .writing(let id):
             let reply = chat.replies.first { $0.id == id }
             return reply.map {
@@ -369,14 +370,28 @@ struct ChatScreen: View {
     private func view(
         _ row: ChatRow, _ lines: [ChatLine], _ messages: [MessageInfo], _ seen: Seen
     ) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxl) {
-            if let reading = row.reading {
-                piece(row, of: reading, messages, seen)
-            } else {
-                view(row.line, lines, seen)
+        tracked(
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                if let reading = row.reading {
+                    if case .yours(let message) = row.line {
+                        yours(message, row, of: reading, seen)
+                    } else {
+                        piece(row, of: reading, messages, seen)
+                    }
+                } else {
+                    view(row.line, lines, seen)
+                }
             }
-        }
-        .apart(row.isLast)
+            .apart(row.isLast), id: row.id)
+    }
+
+    private func tracked(_ content: some View, id: String) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                scroll.measures(id, frame: $0)
+            }
+            .onDisappear { scroll.measures(id, frame: nil) }
+            .id(id)
     }
 
     /// Some of what a bot wrote: over the first who it is, under the last how
@@ -389,7 +404,7 @@ struct ChatScreen: View {
                 VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
                     .padding(.bottom, Space.m)
             }
-            MarkdownPiece(reading: reading, parts: reading.pieces[row.piece], cards: cards)
+            MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
                 .equatable()
             if row.isLast { foot(row.line, reading, seen) }
         }
@@ -398,13 +413,31 @@ struct ChatScreen: View {
         }
     }
 
+    /// Your bubble, or some of a high one.
+    private func yours(
+        _ message: MessageInfo, _ row: ChatRow, of reading: Reading, _ seen: Seen
+    ) -> some View {
+        VStack(alignment: .trailing, spacing: Space.s) {
+            Bubble(
+                reading: reading, parts: row.parts, bots: bots,
+                time: seen.moment.when(message.tsMs), wide: wide
+            ) { whereabouts.push(.message(talk, message.id)) }
+            .accessibilityFocused($focusedMessage, equals: row.id)
+            if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
+                ForgeLine(words: flowing(note))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+    }
+
     @ViewBuilder
     private func view(
         _ line: ChatLine, _ lines: [ChatLine], _ seen: Seen
     ) -> some View {
         switch line {
-        // Those are a bot's words, in pieces.
-        case .writing, .bots: EmptyView()
+        // Those have a reading, and are drawn from it.
+        case .writing, .bots, .yours: EmptyView()
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
@@ -412,21 +445,11 @@ struct ChatScreen: View {
             }
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)
-        case .yours(let message):
-            VStack(alignment: .trailing, spacing: Space.s) {
-                Bubble(
-                    text: message.text, bots: bots, time: seen.moment.when(message.tsMs), wide: wide)
-                if let note = chat.notes[message.id], runs.contains(where: \.isActive) {
-                    ForgeLine(words: flowing(note))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
         case .forges(let message): ForgeLine(words: flowing(message.text))
         case .asks(_, _, let what): AskNotice(what: what)
         case .ended(let run):
             ForgeLine(
-                standing: run.standing,
+                standing: run.state,
                 words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
             )
             // It's the last of what stands over it.
@@ -449,7 +472,7 @@ struct ChatScreen: View {
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
                 time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
                 // Nobody knows how a run stands that isn't listed yet.
-                isWriting: run(of: reply).map { $0.standing == .working } ?? true)
+                isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }
@@ -459,15 +482,10 @@ struct ChatScreen: View {
     @ViewBuilder
     private func foot(_ line: ChatLine, _ reading: Reading, _ seen: Seen) -> some View {
         if case .bots(let message, _) = line, let count = reading.cutFrom {
-            Button {
-                whereabouts.push(.message(talk, message.id))
-            } label: {
-                ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
-            }
-            .buttonStyle(.plain)
+            ShowAllCharacters(count: count) { whereabouts.push(.message(talk, message.id)) }
         } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
             ForgeLine(
-                standing: run.standing,
+                standing: run.state,
                 words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
             )
             .padding(.top, Space.m)
@@ -518,7 +536,7 @@ struct ChatScreen: View {
         _ run: RunSummary, isNamed: Bool, isSaid: Bool, _ seen: Seen
     ) -> some View {
         LiveLine(
-            standing: isSaid ? nil : run.standing,
+            standing: isSaid ? nil : run.state,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
             bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
             canStop: store.isConnected
@@ -546,11 +564,7 @@ struct ChatScreen: View {
 
     /// Whether its bot is done with it, and it's yours to look at.
     private var state: Writing.Card {
-        guard let card = card?.card else { return .open }
-        if case .done(let done)? = asksIfDone?.ask { return done.didntComeIn ? .missed : .finished }
-        let runs = card.run.map { [.known(.queued), .known(.running), .known(.waiting)].contains($0.status) }
-        let isPast = [.known(.review), .known(.done)].contains(card.shownIn.actsAs)
-        return runs != true && isPast ? .finished : .open
+        card?.card.writing(isAsked: asksIfDone != nil) ?? .open
     }
 
     private var hint: Hint? {
@@ -590,27 +604,8 @@ extension Array {
     }
 }
 
-extension ScrollGeometry {
-    /// How far the end of what's shown is past the last line. Nothing where
-    /// all of it fits.
-    fileprivate var offEnd: CGFloat {
-        guard contentSize.height > containerSize.height else { return 0 }
-        return visibleRect.maxY - contentInsets.bottom - contentSize.height
-    }
-
-    /// Within a screen of the first line.
-    fileprivate var isNearTop: Bool {
-        contentOffset.y + contentInsets.top < containerSize.height
-    }
-
-    /// Whether the last line is in view, or nearly.
-    fileprivate var isAtEnd: Bool {
-        visibleRect.maxY - contentInsets.bottom >= contentSize.height - Space.tap
-    }
-}
-
 extension ChatLine {
-    fileprivate var isDay: Bool {
+    var isDay: Bool {
         if case .day = self { true } else { false }
     }
 
@@ -629,23 +624,6 @@ extension Seen {
     func next(after card: CardInfo) -> [Int] {
         let cards = card.project.flatMap { store[board: $0].value?.cards } ?? []
         return cards.filter { ($0.waitsFor ?? []).contains(card.number) }.map(\.number).sorted()
-    }
-}
-
-/// A card's number opens the card. An address was asked about by then. It's
-/// a view of its own because every link of the chat is made anew with it.
-private struct OpensCards: ViewModifier {
-    let talk: Talk
-    @Environment(Whereabouts.self) private var whereabouts
-
-    func body(content: Content) -> some View {
-        content.environment(
-            \.openURL,
-            OpenURLAction { url in
-                guard let number = Ink.card(of: url) else { return .systemAction }
-                if talk != .card(number) { whereabouts.push(.card(number)) }
-                return .handled
-            })
     }
 }
 

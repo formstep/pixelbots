@@ -5,7 +5,7 @@ use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::board::BoardCall;
 use crate::tui::roll_call;
 use crate::tui::waiting::Item;
-use forge_proto::{BotStatus, LEAD_CHAT, RunStatus};
+use forge_proto::{LEAD_CHAT, RunStatus, Standing};
 
 /// What `^c` stops now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl App {
         // On Waiting none stops that you don't see, or have only just seen.
         let lit = self.waiting_selected();
         let lit = lit.filter(|_| self.screen == Screen::Waiting);
-        if self.back_to_the_lit() || lit.is_some_and(|lit| !self.has_settled(lit)) {
+        if self.back_to_the_answers() || lit.is_some_and(|lit| !self.has_settled(lit)) {
             return Vec::new();
         }
         // On a card what goes on with it is in view.
@@ -72,7 +72,8 @@ impl App {
     /// chat on any: `developer is still on #83, qa on #84`.
     fn working_in(&self, chat: &str) -> String {
         let bots = self.bots.iter().filter_map(|bot| {
-            let card = bot.card.filter(|_| bot.status == BotStatus::Running)?;
+            let works = bot.standing == Some(Standing::Working);
+            let card = bot.card.filter(|_| works)?;
             let here = chat == LEAD_CHAT || self.board.project_of(card) == Some(chat);
             here.then(|| (forge::text::clean(&bot.id), card))
         });
@@ -194,8 +195,8 @@ mod tests {
         use crate::tui::board::tests::{board, card};
         use crate::tui::board::{BoardMsg, shown_tests};
         use crate::tui::projects::tests::{listed, project, shop};
-        use BotStatus::{Queued, Running, Waiting};
-        let stopped = |chat: &str, bots: &[(&str, BotStatus, u64)], ends| {
+        use Standing::{AsksYou, Queued, Working};
+        let stopped = |chat: &str, bots: &[(&str, Standing, u64)], ends| {
             let mut app = with_bots();
             app.update(listed(vec![shop(&[]), project("web", &[])]));
             app.update(Msg::Board(BoardMsg::Boards(shown_tests::boards())));
@@ -205,12 +206,14 @@ mod tests {
             all.cards.push(other);
             app.update(Msg::Board(BoardMsg::Loaded(all)));
             let bot = app.bots[1].clone();
-            let bots = bots.iter().map(|(id, status, card)| forge_proto::BotInfo {
-                id: (*id).into(),
-                status: *status,
-                card: Some(*card),
-                ..bot.clone()
-            });
+            let bots = bots
+                .iter()
+                .map(|(id, standing, card)| forge_proto::BotInfo {
+                    id: (*id).into(),
+                    standing: Some(*standing),
+                    card: Some(*card),
+                    ..bot.clone()
+                });
             app.update(Msg::Bots(bots.collect()));
             let mut its = app.board.info.clone().expect("the lead's board");
             app.open(chat);
@@ -229,9 +232,9 @@ mod tests {
             said.collect::<Vec<_>>()
         };
         let bots = [
-            ("developer", Running, 61),
-            ("qa", Running, 90),
-            ("ops", Waiting, 63),
+            ("developer", Working, 61),
+            ("qa", Working, 90),
+            ("ops", AsksYou, 63),
             ("docs", Queued, 64),
         ];
         let ended = RunStatus::Cancelled;

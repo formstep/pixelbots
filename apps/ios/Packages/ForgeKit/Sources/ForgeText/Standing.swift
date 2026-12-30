@@ -37,67 +37,44 @@ public struct Standing: Hashable, Sendable {
         Standing(nil, inALine(word), .muted)
     }
 
-    public static let queued = Standing(.goes, "queued", .muted)
+    /// A bot's face looks left and right beside it.
     public static let working = Standing(.goes, "working", .good)
     public static let asksYou = Standing(.asks, "asks you", .accent)
-    /// A card whose work ended by itself: it waits for your word that it's
-    /// done.
-    public static let finished = Standing(.asks, "finished", .accent)
-    /// And one whose work didn't come in on it, twice in a row.
-    public static let didntComeIn = Standing(.asks, "didn't come in", .accent)
-    public static let interrupted = Standing(.stopped, "interrupted", .bad)
-
-    public static let failed = Standing(.failed, "failed", .bad)
-    /// A limit of Claude's is reached: nothing you could do about it.
-    public static let waitsForClaude = Standing(nil, "waits for Claude", .muted)
+    /// A run that ended by itself, and a card in Done.
+    public static let done = Standing(.done, "done", .muted)
 
     /// A limit of Claude's from 90% on, and at 100%.
     public static let nearlyUsed = Standing(.warns, "nearly used", .bad)
     public static let reached = Standing(.warns, "reached", .bad)
 
-    /// Whether nothing more comes of it.
-    public var isOver: Bool { [Self.done, .stopped, .notStarted].contains(self) }
-
-    public static let done = Standing(.done, "done", .muted)
-    private static let stopped = Standing(.stopped, "stopped", .bad)
-    private static let notStarted = Standing(.stopped, "not started", .bad)
-
-    /// How a bot stands. None when it's idle: its description stands there.
-    public static func of(bot status: Word<BotStatus>) -> Standing? {
-        switch status {
-        case .known(.idle): nil
-        case .known(.queued): queued
-        case .known(.running): working
-        case .known(.waiting): asksYou
-        case .known(.interrupted): interrupted
-        case .other(let word): unknown(word)
-        }
+    /// A card whose work comes in, after the one that comes in before it.
+    static func comesIn(after card: Int?) -> Standing {
+        Standing(.goes, "comes in" + (card.map { " after #\($0)" } ?? ""), .good)
     }
 
-    public static func of(run status: Word<RunStatus>, waits reason: Word<WaitReason>?) -> Standing
-    {
-        switch status {
-        case .known(.queued): queued
-        case .known(.running): working
-        case .known(.waiting): of(waits: reason)
-        case .known(.proposed): asksYou
-        case .known(.completed): done
-        case .known(.failed): failed
-        case .known(.cancelled): stopped
-        case .known(.rejected): notStarted
-        case .known(.suspended): Standing(.stopped, "paused", .bad)
-        case .known(.interrupted): interrupted
-        case .other(let word): unknown(word)
-        }
-    }
-
-    private static func of(waits reason: Word<WaitReason>?) -> Standing {
-        switch reason {
-        case nil, .known(.permission), .known(.gate), .known(.budget), .known(.you): asksYou
-        // Another bot's answer, not yours.
-        case .known(.question): working
-        case .known(.provider): waitsForClaude
-        case .known(.start): Standing(.failed, "Claude Code doesn't start", .bad)
+    /// The mark, the word and the color of how forged says something stands.
+    static func of(_ word: Word<Stands>) -> Standing {
+        switch word {
+        case .known(.queued): Standing(.goes, "queued", .muted)
+        case .known(.working): working
+        case .known(.asksYou): asksYou
+        case .known(.canGoOn): Standing(.asks, "can go on", .accent)
+        // A limit of Claude's is reached: nothing you could do about it.
+        case .known(.waitsForClaude): Standing(nil, "waits for Claude", .muted)
+        case .known(.notStarting): Standing(.failed, "Claude Code doesn't start", .bad)
+        // A card whose work ended by itself: it waits for your word that
+        // it's done.
+        case .known(.finished): Standing(.asks, "finished", .accent)
+        case .known(.failed): Standing(.failed, "failed", .bad)
+        case .known(.stopped): Standing(.stopped, "stopped", .bad)
+        case .known(.notStarted): Standing(.stopped, "not started", .bad)
+        case .known(.paused): Standing(.stopped, "paused", .bad)
+        case .known(.interrupted): Standing(.stopped, "interrupted", .bad)
+        case .known(.waitsForCards): Standing(nil, "waits for cards", .muted)
+        case .known(.needsABot): Standing(nil, "needs a bot", .muted)
+        case .known(.onNoBranch): Standing(.warns, "can't start", .bad)
+        case .known(.comingIn): comesIn(after: nil)
+        case .known(.didntComeIn): Standing(.asks, "didn't come in", .accent)
         case .other(let word): unknown(word)
         }
     }
@@ -122,6 +99,46 @@ public struct Standing: Hashable, Sendable {
     }
 }
 
+// The two orders of what a bot works on. A new state needs its place in both.
+
+extension Word<Stands> {
+    /// Which of several things a bot works on its row in the list says: what
+    /// needs you is first. None for what's over, and for a card nothing works
+    /// on yet.
+    public var turnOnBotsRow: Int? {
+        switch self {
+        case .known(.asksYou): 0
+        case .known(.finished), .known(.didntComeIn): 1
+        case .known(.canGoOn): 2
+        case .known(.notStarting), .known(.onNoBranch): 3
+        case .known(.failed): 4
+        case .known(.working): 5
+        case .known(.comingIn): 6
+        case .known(.queued): 7
+        case .known(.waitsForClaude): 8
+        case .known(.paused), .known(.interrupted), .other: 9
+        case .known(.stopped), .known(.notStarted), .known(.waitsForCards), .known(.needsABot): nil
+        }
+    }
+}
+
+extension CardInfo {
+    /// Where one that isn't done comes on its bot's page: what goes on (0),
+    /// what stopped or is finished, what waits, the backlog.
+    public var turnOnBotsPage: Int {
+        switch standing {
+        case .known(.working), .known(.asksYou), .known(.canGoOn), .known(.queued),
+            .known(.waitsForClaude), .known(.notStarting), .known(.comingIn):
+            0
+        case .known(.finished), .known(.didntComeIn), .known(.failed), .known(.stopped),
+            .known(.notStarted), .known(.paused), .known(.interrupted), .other:
+            1
+        case .known(.onNoBranch): 2
+        case nil, .known(.waitsForCards), .known(.needsABot): column == .known(.backlog) ? 3 : 2
+        }
+    }
+}
+
 extension Word<RunStatus> {
     /// Whether nothing more comes of a run. A word the app doesn't know is
     /// taken as going on, so the run is still shown.
@@ -135,9 +152,28 @@ extension Word<RunStatus> {
     }
 }
 
+extension BotInfo {
+    /// None when it's idle: its description stands there.
+    public var state: Standing? { standing.map(Standing.of) }
+}
+
+extension CardInfo {
+    /// None when its column says it, and when another word of its row does:
+    /// `no bot yet`, `waits for #83`.
+    public var state: Standing? {
+        switch standing {
+        case nil, .known(.waitsForCards), .known(.needsABot): nil
+        case .known(.comingIn): .comesIn(after: coming?.after)
+        case let standing?: .of(standing)
+        }
+    }
+}
+
 extension RunSummary {
-    public var standing: Standing {
-        Standing.of(run: status, waits: waitReason)
+    /// One that ended by itself is done. It's the card that's finished then,
+    /// and waits for your word.
+    public var state: Standing {
+        standing == .known(.finished) ? .done : .of(standing)
     }
 
     public var hasEnded: Bool { status.isEnd }

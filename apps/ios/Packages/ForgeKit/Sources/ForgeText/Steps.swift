@@ -10,7 +10,7 @@ public struct Step: Hashable, Sendable {
 
     /// What a line that sums steps up counts apart.
     enum Sort: CaseIterable {
-        case read, edited, ran, other
+        case read, edited, comments, ran, other
     }
 
     /// `summary` is the step's line in the journal: the tool's name first,
@@ -24,7 +24,12 @@ public struct Step: Hashable, Sendable {
         (verb, self.on) = Self.words(tool, on)
         sort =
             switch tool {
-            case "read_file", "list_files", "search_files": .read
+            case "read_file", "list_files", "search_files", "list_kept_files", "read_kept_file":
+                .read
+            // No file, and no count: a long card is read in parts.
+            case "read_card_comments": .comments
+            // One that writes a project's file is no edit, as on the Mac:
+            // that's of the project's folder.
             case "write_file", "edit_file", "delete_file": .edited
             case "run_command": .ran
             default: .other
@@ -45,6 +50,7 @@ public struct Step: Hashable, Sendable {
         case "create_card": return ("create", "card \(on)")
         case "create_ready_card": return ("create", "Ready card \(on)")
         case "comment_on_card": return ("comment", "on \(on)")
+        case "read_card_comments": return ("read", "comments on \(on)")
         case "move_card": return ("move", "card \(on)")
         case "edit_card": return ("edit", "card \(on)")
         case "read_skill": return ("read", "skill \(on)")
@@ -57,7 +63,12 @@ public struct Step: Hashable, Sendable {
         case "propose_adr": return ("propose", "decision \(on)")
         case "save_memory": return ("save", "memory: \(on)")
         case "leave_note": return ("leave", "note \(on)")
+        case "list_kept_files": return ("list", "the project's files")
+        case "read_kept_file": return ("read", "project file \(on)")
+        case "write_kept_file": return ("write", "project file \(on)")
+        case "remove_kept_file": return ("remove", "project file \(on)")
         case "ask_bot": return ("ask", on)
+        case "ask_you": return ("ask", "you \(on)")
         case "factory_overview": return ("read", overview(on))
         case "finish_setup": return ("finish", "setup")
         default:
@@ -95,6 +106,7 @@ extension [Step] {
                 let verb = sort == .read ? "read" : "edited"
                 parts.append("\(verb) \(saysFiles ? "\(count)" : counted(count, "file"))")
                 saysFiles = true
+            case .comments: parts.append("read comments")
             case .ran: parts.append("ran \(counted(count, "command"))")
             case .other: parts.append(counted(count, "other step"))
             }

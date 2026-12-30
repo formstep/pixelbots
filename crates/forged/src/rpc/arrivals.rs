@@ -2,13 +2,12 @@
 //! the card's messages and in its ask; and `card.take_back`, which ends a
 //! yes that isn't through (spec §10.1).
 
-use super::{Failure, admitting, board, host, stored, waits_for_you, wire};
+use super::{Failure, admitting, board, host, run_standing, stored, wire};
 use crate::board::{Again, Starter};
 use crate::copies::{left, outlook};
 use crate::daemon::Daemon;
 use crate::redaction;
 use forge_core::arrival::{Arrived, Cause, Missed, News, YourFiles};
-use forge_core::run::RunStatus;
 use forge_proto::{CardComing, CardInfo, CardNews, CardParams, ComingNow, DidntComeIn, NotInWhy};
 use forge_store::card_arrivals::{self, Arrival, Step};
 use forge_store::{Connection, StoreError, card_copies};
@@ -25,10 +24,11 @@ pub async fn take_back(daemon: &Arc<Daemon>, p: CardParams) -> Result<CardInfo, 
     let card = stored(p.number);
     let taken = host
         .write(daemon.now_ms(), move |tx| {
-            let Some(was) = card_arrivals::take_back(tx, card)? else {
+            if card_arrivals::take_back(tx, card)?.is_none() {
                 return Ok(false);
-            };
-            starter.ask_again(tx, &was, Again::TakenBack).map(|_| true)
+            }
+            starter.ask_again(tx, card, Again::TakenBack)?;
+            Ok(true)
         })
         .await?;
     if !taken {
@@ -62,10 +62,8 @@ pub(super) fn coming_info(
         (Step::Merging { again: true }, None) => ComingNow::Merging { again: true },
         (_, None) => {
             let there = left::working_in(conn, &copy)?;
-            let asks = |run: &&forge_store::runs::Run| {
-                run.status == RunStatus::Waiting && run.wait_reason.is_some_and(waits_for_you)
-            };
-            let asking: Vec<_> = there.iter().filter(asks).collect();
+            let asks = there.iter().filter(|run| run_standing(run).waits_for_you());
+            let asking: Vec<_> = asks.collect();
             let asks = !asking.is_empty();
             let named = if asks { asking } else { there.iter().collect() };
             let mut bots: Vec<String> = Vec::new();
@@ -127,11 +125,13 @@ pub(super) fn news(news: News) -> CardNews {
             why,
             at_ms,
             again,
+            to_do,
         } => CardNews::DidntComeIn(DidntComeIn {
             onto,
             why: not_in(why),
             at_ms,
             again,
+            to_do,
         }),
         News::NotCommitted { why } => CardNews::NotCommitted { why },
     }
@@ -144,6 +144,7 @@ pub(super) fn missed(missed: &Missed, onto: &str) -> DidntComeIn {
         why: not_in(missed.cause.clone()),
         at_ms: missed.at_ms,
         again: missed.is_twice(),
+        to_do: None,
     }
 }
 
@@ -165,7 +166,7 @@ fn not_in(cause: Cause) -> NotInWhy {
         Cause::Unlinked => NotInWhy::Unlinked,
         Cause::Other(trouble) => NotInWhy::Other(forge_proto::Trouble {
             said: trouble.said,
-            to_do: trouble.to_do,
+            to_do: trouble.mends,
             printed: trouble.printed,
             moved: trouble.moved,
         }),
@@ -202,7 +203,7 @@ mod tests {
             Cause::Unlinked,
             Cause::Other(Trouble {
                 said: "Git refused to merge it".into(),
-                to_do: Some("x".into()),
+                mends: Some("x".into()),
                 printed: Some("y".into()),
                 moved: true,
             }),
@@ -212,6 +213,7 @@ mod tests {
             why,
             at_ms: 7,
             again: true,
+            to_do: Some("z".into()),
         });
         let files = [
             YourFiles::Along,

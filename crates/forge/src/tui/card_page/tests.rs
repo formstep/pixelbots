@@ -15,10 +15,12 @@ use crate::tui::keys::tests::{confirm, planned, press, run, type_text};
 use crate::tui::messages::Page;
 use crate::tui::mouse::tests::click_on;
 use crate::tui::projects::tests::{listed, project, shop};
+use crate::tui::stands;
 use crate::tui::view::tests::{beside, screen};
 use crate::tui::wheel::Turn;
 use forge_proto::{
-    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, StepStatus,
+    BoardInfo, BotInfo, BotStatus, CardDetail, CardWorkflowRun, GrantScope, MessageInfo, Standing,
+    StepStatus,
 };
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Position;
@@ -84,6 +86,7 @@ fn bot(id: &str, status: BotStatus) -> BotInfo {
         description: String::new(),
         face: crate::tui::view::tests::face_of(id),
         status,
+        standing: stands::bot(status),
         run: None,
         card: None,
         notes: 0,
@@ -119,7 +122,7 @@ fn page(cards: Vec<CardInfo>, runs: Vec<RunSummary>, said: Vec<MessageInfo>) -> 
     app.update(Msg::Runs(runs));
     let its = |card| CardInfo {
         project: PROJECT.into(),
-        ..card
+        ..stands::card(card)
     };
     let cards: Vec<_> = cards.into_iter().map(its).collect();
     let opens = cards[0].clone();
@@ -149,6 +152,7 @@ pub(crate) fn detailed(app: &mut App, card: &CardInfo, activity: Vec<forge_proto
     app.update(Msg::Board(BoardMsg::Opened(Box::new(CardDetail {
         card: card.clone(),
         description_by: card.created_by.clone(),
+        tainted: false,
         columns: Vec::new(),
         activity,
         works: None,
@@ -167,6 +171,7 @@ pub(crate) fn change(app: &mut App, how: impl FnOnce(&mut CardInfo)) {
     let card = card.expect("the open card");
     how(card);
     card.version += 1;
+    *card = stands::card(card.clone());
     let changed = card.clone();
     on_the_board(app, cards);
     let activity = app.board.detail.as_ref().map(|d| d.activity.clone());
@@ -188,7 +193,8 @@ fn reopen(app: &mut App) {
     let number = app.card_page().expect("the open card");
     let card = app.board.card(number).expect("it's known").clone();
     open_again(app);
-    let waits = card.version > 1;
+    // Whether a bot's run had read untrusted content only they say.
+    let waits = card.version > 1 || card.created_by != Actor::You;
     let size = (app.panes.width, app.panes.height);
     let loading = row_of(app, size, "loading…");
     assert_eq!(loading.is_some(), waits);
@@ -247,6 +253,7 @@ pub(crate) fn at_work() -> App {
         bot: "developer".into(),
         status: RunStatus::Running,
         wait_reason: None,
+        standing: Standing::Working,
     });
     let second = "The separator is an argument of the writer, so that's one line. The quotes are \
                   the real work: an address has commas in it.";
@@ -340,6 +347,7 @@ pub(crate) fn ended_twice() -> App {
         bot: "developer".into(),
         status: RunStatus::Completed,
         wait_reason: None,
+        standing: Standing::Finished,
     });
     let first = [
         "I'll read how the other endpoints page through orders.",
@@ -544,7 +552,7 @@ fn a_card_no_run_has_started_opens_at_what_it_asks_for() {
     asks_for(&mut app, &format!("The first line.\n\n{long}"));
     reopen(&mut app);
     let before = rows(&app, SMALL);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_shows(&app, SMALL, "The first line.");
     assert_shows(&app, SMALL, "↓ newer messages end");
 
@@ -570,7 +578,7 @@ fn at_60_by_20_a_card_no_run_has_started_opens_at_its_top_too() {
     let mut app = in_backlog();
     resize(&mut app, (60, 20));
     reopen(&mut app);
-    assert_shows(&app, (60, 20), "▟█▙ lead");
+    assert_shows(&app, (60, 20), "▟█▙ written by lead");
     assert_shows(&app, (60, 20), "↓ newer messages end");
 }
 
@@ -594,13 +602,13 @@ fn home_and_end_go_to_what_it_asks_for_and_to_the_newest() {
     let mut app = long_text();
     assert_shows(&app, SMALL, ABOVE);
     press(&mut app, KeyCode::Home);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     assert_eq!(row_of(&app, SMALL, ABOVE), None, "it's in view");
     assert_shows(&app, SMALL, "↓ newer messages end");
     press(&mut app, KeyCode::End);
     assert_eq!(app.place_here(), &Place::Newest);
     click_on(&mut app, ABOVE);
-    assert_shows(&app, SMALL, "▟█▙ lead");
+    assert_shows(&app, SMALL, "▟█▙ written by lead");
     // Over a draft `home` is the start of what you wrote.
     press(&mut app, KeyCode::End);
     press(&mut app, KeyCode::Tab);

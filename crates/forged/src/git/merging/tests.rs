@@ -2,7 +2,6 @@ use super::*;
 use crate::git::safe_env;
 use forge_core::permissions::Hooks;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 
 /// Your repository, on `main`, and a card's branch `card` beside it.
 struct Repo {
@@ -171,6 +170,72 @@ async fn what_changes_in_the_last_moment_is_kept() {
         (repo.sha("main"), repo.read("a.txt")),
         (main, "mine\n".into())
     );
+}
+
+/// Your files can't come along, and Git won't move the branch back either.
+/// The work is in only if the branch has it: you may have moved or deleted
+/// the branch in that moment.
+#[tokio::test]
+async fn a_branch_that_cant_be_moved_back_has_the_work_only_if_its_there() {
+    for (what, expected) in [
+        ("it's locked", "stays"),
+        ("you committed on the merge", "stays"),
+        ("you reset it", "moved"),
+        ("you moved it elsewhere", "moved"),
+        ("you deleted it", "gone"),
+    ] {
+        let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+        let (main, merge) = repo.merge().await;
+        let tree = format!("{merge}^{{tree}}");
+        let commit = |on: &str| repo.git(&["commit-tree", &tree, "-p", on, "-m", "yours"]);
+        let to = |sha: &str| format!("/usr/bin/git update-ref refs/heads/main {sha}");
+        let does = match what {
+            "it's locked" => ": > .git/refs/heads/main.lock".into(),
+            "you committed on the merge" => to(&commit(&merge)),
+            "you reset it" => to(&main),
+            "you moved it elsewhere" => to(&commit(&main)),
+            _ => "/usr/bin/git update-ref -d refs/heads/main".into(),
+        };
+        let does = format!("echo mine > a.txt; {does}");
+        let git = forge_testkit::git::Racing::new(" read-tree -m ", &does);
+        let step = Move {
+            branch: "main",
+            from: &main,
+            to: &merge,
+        };
+        let env = git.env(repo.env().await);
+        let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
+        assert!(git.happened(), "{what}: nothing changed in between");
+        let came = match came.expect_err(what) {
+            NotIn::Stays { on_it, .. } if on_it == repo.at => "stays",
+            NotIn::Moved => "moved",
+            NotIn::Gone => "gone",
+            other => panic!("{what}: {other:?}"),
+        };
+        assert_eq!(came, expected, "{what}");
+        assert_eq!(repo.read("a.txt"), "mine\n", "{what}");
+    }
+}
+
+/// Git fails at the move, or as your files come along, and at all after it:
+/// nothing says where the branch is, so it's neither in nor elsewhere.
+#[tokio::test]
+async fn a_branch_that_cant_be_read_any_more_is_neither_in_nor_moved() {
+    for before in [" update-ref ", " read-tree -m "] {
+        let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+        let (main, merge) = repo.merge().await;
+        let git = forge_testkit::git::Racing::new(before, "echo '[' >> .git/config");
+        let step = Move {
+            branch: "main",
+            from: &main,
+            to: &merge,
+        };
+        let env = git.env(repo.env().await);
+        let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
+        assert!(git.happened(), "{before}: Git didn't fail");
+        assert!(matches!(came, Err(NotIn::Unread(_))), "{before}: {came:?}");
+        assert_eq!(repo.read("a.txt"), "one\n", "{before}");
+    }
 }
 
 /// Changed, staged, new, and one Git ignores: each is yours, and each has to
@@ -396,16 +461,57 @@ async fn a_file_with_nothing_marked_isnt_solved_until_its_decided() {
     }
 }
 
+fn writes(text: &'static str) -> impl FnOnce(&Repo) {
+    move |repo| {
+        repo.write("a.txt", text);
+        repo.git(&["add", "a.txt"]);
+    }
+}
+
+#[tokio::test]
+async fn a_retry_needs_the_original_merge_and_no_other_edits() {
+    let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
+    let open = [marked("a.txt")];
+    repo.write("build.log", "ignored\n");
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(true));
+    repo.write("b.txt", "mine\n");
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(false));
+    repo.write("b.txt", "one\n");
+    repo.git(&["update-ref", "-d", "AUTO_MERGE"]);
+    let why = untouched(&repo.at, &env, &open).await.expect_err("no tree");
+    assert!(why.contains("AUTO_MERGE"), "{why}");
+}
+
+#[tokio::test]
+async fn a_retry_keeps_even_line_ending_edits_inside_a_conflict() {
+    let base = [(".gitattributes", "*.txt text eol=lf\n")];
+    let (repo, env) = merging_main(&base, writes("card\n"), writes("main\n")).await;
+    let marks = repo.read("a.txt");
+    assert!(marks.contains("<<<<<<<"));
+    let open = [marked("a.txt")];
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(true));
+    repo.write("a.txt", &marks.replace('\n', "\r\n"));
+    assert_eq!(untouched(&repo.at, &env, &open).await, Ok(false));
+}
+
+#[tokio::test]
+async fn a_retry_stops_if_the_marks_are_in_a_file_too_long_to_compare() {
+    let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
+    let mut marks = repo.read("a.txt");
+    marks.push_str(&"x".repeat(usize::try_from(MOST_READ).expect("size")));
+    repo.write("a.txt", &marks);
+    let open = unsolved(&repo.at, &env).await.expect("found the marks");
+    assert_eq!(open, [marked("a.txt")]);
+    assert_eq!(
+        untouched(&repo.at, &env, &open).await,
+        Err(format!("a.txt is longer than {MOST_READ_MIB} MiB"))
+    );
+}
+
 /// A text file is solved with one side's version too: the merge left it
 /// marked, so somebody chose that.
 #[tokio::test]
 async fn a_marked_file_made_one_sides_is_solved() {
-    let writes = |text: &'static str| {
-        move |repo: &Repo| {
-            repo.write("a.txt", text);
-            repo.git(&["add", "a.txt"]);
-        }
-    };
     let (repo, env) = merging_main(&[], writes("the card's\n"), writes("main's\n")).await;
     for solved in ["the card's\n", "main's\n"] {
         repo.write("a.txt", solved);
@@ -541,12 +647,6 @@ async fn marks_of_this_merge_are_seen_at_any_length() {
 /// What Git can't say the length of isn't solved, whatever is in it.
 #[tokio::test]
 async fn a_file_whose_marks_have_no_known_length_isnt_solved() {
-    let writes = |text: &'static str| {
-        move |repo: &Repo| {
-            repo.write("a.txt", text);
-            repo.git(&["add", "a.txt"]);
-        }
-    };
     let (repo, env) = merging_main(&[], writes("card\n"), writes("main\n")).await;
     repo.write("a.txt", "both\n");
     for value in ["12abc", "long", "99999999999"] {

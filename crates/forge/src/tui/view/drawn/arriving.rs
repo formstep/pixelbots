@@ -7,15 +7,16 @@ use super::{assert_holds, in_80_columns, rows};
 use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
-use crate::tui::board::tests::{card, shop_board as board};
+use crate::tui::board::tests::{card, running, shop_board as board};
 use crate::tui::card_page::tests::{BIG, SMALL, at, change, ended_twice, resize, worked};
 use crate::tui::keys::tests::press;
+use crate::tui::stands;
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::buffer;
 use forge_proto::{
     CameIn, CardColumn, CardComing, CardNews, CardWorks, ComesIn, ComingNow, CopyToCome,
     DidntComeIn, DoneAsk, DoneBranch, DoneChanged, EditedFile, LineCount, NotInWhy, RunStatus,
-    Trouble, YourFiles,
+    Standing, Trouble, YourFiles,
 };
 use ratatui::crossterm::event::KeyCode;
 
@@ -163,12 +164,13 @@ fn file(path: &str, added: u32, removed: u32) -> EditedFile {
     }
 }
 
-fn not_in(why: NotInWhy, again: bool) -> DidntComeIn {
+pub(super) fn not_in(why: NotInWhy, again: bool) -> DidntComeIn {
     DidntComeIn {
         onto: "main".into(),
         why,
         at_ms: at(14, 12),
         again,
+        to_do: None,
     }
 }
 
@@ -188,7 +190,7 @@ fn conflicts() -> NotInWhy {
     }
 }
 
-fn failed() -> NotInWhy {
+pub(super) fn failed() -> NotInWhy {
     let mut printed: Vec<String> = (1..=12).map(|n| format!("test {n} ... ok")).collect();
     printed.extend(
         [
@@ -240,7 +242,7 @@ fn not_committed(why: &str) -> App {
     copied(news(ended_twice(), CardNews::NotCommitted { why }))
 }
 
-fn news(mut app: App, news: CardNews) -> App {
+pub(super) fn news(mut app: App, news: CardNews) -> App {
     let mut said = message(20, "#80", "forge", "forge", "What came of it.");
     said.ts_ms = at(14, 12);
     said.news = Some(news);
@@ -325,12 +327,18 @@ fn on_the_board() -> App {
     held.on_no_branch = Some("~/git/shop".into());
     let mut shown = board();
     shown.project = app.current.clone();
-    shown.cards = vec![
+    shown.cards = stands::cards(vec![
         held,
-        card(80, CardColumn::InProgress, "Export endpoint"),
+        // Its bot is at work on it meanwhile.
+        running(
+            card(80, CardColumn::InProgress, "Export endpoint"),
+            3,
+            RunStatus::Running,
+        ),
         coming(81, "Semicolons", checking()),
         coming(82, "Filter the export", ComingNow::After(81)),
-    ];
+    ]);
+    shown.cards[1].standing = Some(Standing::DidntComeIn);
     app.update(Msg::Board(BoardMsg::Loaded(shown)));
     app.board.pick(84);
     app
@@ -372,7 +380,7 @@ const COMING_PROMPT: &str =
 const SKETCHES: &[(&str, &str)] = &[
     (
         "Before it starts",
-        "   gets a copy of main · without 2 files you changed, and what Git ignores",
+        "   gets a copy of main · without 2 files you changed",
     ),
     ("Comes in", "   forge/card-80 · 3 files +156 -5"),
     (
@@ -426,35 +434,45 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "Twice in a row",
-        "     ◆ #80 didn't come in, twice in a row: try again?
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-       y  try again · brings it into main if `cargo test` passes
+        "     ◆ Try again?
+     ! It didn't come in, twice: `cargo test` failed again at 14:12.
+     Nothing of yours has changed.
+       y  try again, and merge it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
-       n  not yet · say what to do, and developer works on",
+       n  not yet, say what to do
+     changed  crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2",
     ),
     (
         "Twice in a row, in Waiting",
-        "       ◆ #80 didn't come in, twice in a row: try again?
-         ! didn't come in 14:12 · `cargo test` failed again ·
-           nothing of yours has changed
-         ⋯ 12 lines before these: ⏎ opens card #80
-       │ test filter::keeps_the_totals ... FAILED
-       │ assertion failed: left 3, right 4, at tests/filter.rs:41
-       │ test result: FAILED. 41 passed; 1 failed
-       changed  crates/export/src/csv.rs  +84 -3",
+        "       Try again?
+       ! It didn't come in, twice: `cargo test` failed again at 14:12.
+       Nothing of yours has changed.
+         y  try again, and merge it into main if `cargo test` passes
+            your files in ~/git/shop change with it
+            then starts developer on #83
+         n  not yet, say what to do
+
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       3 files changed",
     ),
     (
         "Not tested",
-        "       y  done · brings it into main, not tested
+        "       y  yes, merge it into main
           your files in ~/git/shop change with it
-          then starts developer on #83",
+          then starts developer on #83
+       n  not yet, say what's missing
+     changed  crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2
+     not tested",
     ),
     (
         "You're on another branch",
-        "       y  done · brings it into main if `cargo test` passes
+        "       y  yes, merge it into main if `cargo test` passes
           ~/git/shop is on fix-login: your files stay as they are",
     ),
     (
@@ -462,56 +480,56 @@ const SKETCHES: &[(&str, &str)] = &[
         "     changed  crates/export/src/date.rs  +31 -0 · main changed it too
               crates/export/src/csv.rs  +84 -3
               crates/export/tests/csv.rs  +41 -2
-     main has moved on by 4 commits. They're merged with it first.
-       y  done · brings it into main if `cargo test` passes",
+     main's 4 newer commits are merged with it first",
     ),
     (
         "Asked again after a yes",
-        "     ◆ #80 is finished: done?
-     You said yes at 14:40. What's new since then stands first.
-     new      crates/export/src/date.rs  +12 -9
+        "     ◆ Is it done?
+     ! 1 file has changed since your yes at 14:40.
+       y  yes, merge it into main if `cargo test` passes",
+    ),
+    (
+        "Asked again after a yes",
+        "     new      crates/export/src/date.rs  +12 -9
      changed  crates/export/src/csv.rs  +84 -3",
     ),
     (
         "It changed nothing",
-        "     changed  no files
-       y  done
-       n  not yet · say what's missing, and developer works on",
+        "       y  yes
+       n  not yet, say what's missing
+     changed  no files",
     ),
     (
         "By a pull request",
-        "       y  done · brings nothing into main: that takes a pull request
+        "       y  yes, but nothing is merged into main: that takes a pull request
           Forge doesn't open one yet: forge/card-80 stays for you
           then starts developer on #83",
     ),
     (
         "A file of yours is in the way",
-        "     ◆ #80 is finished: done?
+        "     ◆ Is it done?
      ! It didn't come in at 14:12. Nothing of yours has changed.
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
      ! crates/export/src/csv.rs has changes of yours that aren't committed.
      Until you commit or stash them, `y` brings nothing in.
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "main is gone",
         "     ! The branch main is gone, so there's nowhere to bring it.
-       n  not yet · say what's missing, and developer works on",
+       n  not yet, say what's missing",
     ),
     (
         "The folder isn't linked",
         "     ! The folder ~/git/shop isn't linked any more, so there's nowhere to
      bring it.
-       n  not yet · say what's missing, and developer works on",
+       n  not yet, say what's missing",
     ),
     (
         "A check didn't start",
         "     ! `cargo tset` couldn't start.
      Change it with `forge folder change shop --check \"…\"`, or try again
      with `y`.
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "Git refused",
@@ -520,7 +538,7 @@ const SKETCHES: &[(&str, &str)] = &[
      │ error: two
      │ error: three
      │ fatal: four
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "On the board",

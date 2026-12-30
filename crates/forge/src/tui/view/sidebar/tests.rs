@@ -80,6 +80,56 @@ fn the_places_stand_in_the_cells_of_the_sketch() {
     assert_eq!(text(&sketched(), 18).join("\n"), sketch);
 }
 
+/// The gaps between bots are there or not, all of them, and the ones between
+/// the groups outlast them.
+#[test]
+fn a_blank_row_parts_two_bots_only_where_all_of_it_fits() {
+    let app = sketched();
+    let apart = "   bots
+   ▟█▙ lead
+
+   ▚▄▞ developer
+
+   ▐▄▌ mobile
+
+   ▞▀▚ qa
+
+   ▚▀▞ reviewer
+
+   ▜█▛ designer
+
+   knowledge
+   factory              acme
+   settings";
+    let shown = text(&app, 23);
+    assert_eq!(shown[7..].join("\n"), apart);
+    assert_eq!(shown[..7], text(&app, 18)[..7], "projects stay together");
+
+    let mut together = text(&app, 18);
+    together.resize(22, String::new());
+    assert_eq!(text(&app, 22), together, "a row too few");
+}
+
+#[test]
+fn a_click_on_the_blank_row_between_two_bots_does_nothing() {
+    use crate::tui::mouse::tests::{click, click_on};
+    use crate::tui::view::tests::screen;
+    use ratatui::layout::Position;
+    let mut app = sketched();
+    let (width, height) = (164, 44);
+    app.update(Msg::Resized { width, height });
+    let shown = screen(&app, width, height);
+    let qa = shown.lines().position(|row| row.contains("▞▀▚ qa"));
+    let qa = u16::try_from(qa.expect("qa's row")).expect("on the screen");
+    let lit = app.place_lit();
+    for x in 0..WIDTH {
+        assert!(click(&mut app, Position::new(x, qa + 1)).is_empty());
+        assert_eq!(app.place_lit(), lit, "cell {x}");
+    }
+    click_on(&mut app, "▞▀▚ qa");
+    assert_eq!(app.place_lit(), Place::Bot("qa".into()));
+}
+
 #[test]
 fn where_nothing_waits_there_is_no_number() {
     let mut app = sketched();
@@ -142,12 +192,15 @@ fn a_group_without_places_has_no_heading() {
     );
 }
 
-/// Without color the lit place is reversed only while the keys are there.
+/// Without color the place you're in is reversed only while the keys are
+/// among the places.
 #[test]
 fn without_color_the_lit_place_says_whether_the_keys_are_there() {
     use ratatui::style::Modifier;
     let mut app = sketched();
-    app.settings.colors = false;
+    let (width, height) = (120, 24);
+    app.update(Msg::Resized { width, height });
+    app.put_keys(Focus::Navigating);
     let reversed = |app: &App| {
         let drawn = drawn(app, &Theme::plain(), 18);
         assert_eq!(drawn[(1, 3)].symbol(), "›");

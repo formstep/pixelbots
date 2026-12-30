@@ -62,6 +62,7 @@ const VALUED: &[&str] = &[
     "--allowedTools",
     "--system-prompt",
     "--model",
+    "--effort",
     "--session-id",
     "--resume",
 ];

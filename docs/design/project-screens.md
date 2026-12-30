@@ -8,7 +8,8 @@ Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6
 and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. Since card #148
 the sidebar is gone, and since card #149 parts 1 and 3 have the whole width and nothing stands beside them
 ([terminal-after-review-screens.md](terminal-after-review-screens.md)). It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
-and wait for Onur's word.
+and wait for Onur's word. Since card #239 what a card asks for is the card's own text and not its first
+message, and its history shows only with `v`; `DESIGN.md` has it under "A card's page".
 
 Taken as drawn by the operator on 2026-12-25, with one word changed as designer proposed: projects nobody
 touches are `12 quiet` and not `12 finished`, since a card is finished when its run has ended. Where this
@@ -327,8 +328,8 @@ one.
 - **Title:** `strong`, from column 4. It wraps and is never cut.
 - **Facts:** one line under it, `muted`, with a bot's spark and name in its hue and card numbers as
   links. In this order: column, bot, `waits for #83`, `then #84 starts`, workflow, priority unless it's
-  normal, labels, due. It wraps. Only the labels are cut where it would take more than 3 rows, and `v`
-  shows them whole. A card with no bot says `no bot`.
+  normal, labels, due. It wraps. Only the labels are cut where it would take more than 3 rows, and
+  `forge card show` has them all. A card with no bot says `no bot`.
 - **Then one blank row.** While the card's first message is out of view it says
   `… what it asks for is above · home`, muted. A click goes there.
 - From 30 rows up there's a blank row over the title, as in the chat.

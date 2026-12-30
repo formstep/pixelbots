@@ -42,6 +42,17 @@ pub struct Requester {
     pub approved: bool,
 }
 
+impl Requester {
+    /// Whether you asked its bot yourself: a message you typed started it,
+    /// with nothing between, to do what the message says. A roll call's runs
+    /// aren't: your `@all` asked every bot there.
+    pub fn you_asked(&self) -> bool {
+        self.cause == Cause::YourMessage
+            && self.authorization == Authorization::YouConfirmed
+            && self.mode == RunMode::Interactive
+    }
+}
+
 /// How a bot's call would start work, so a refusal says what it can do
 /// instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,7 +269,9 @@ mod tests {
                 "this run isn't one the person talks to",
             ),
         ];
+        assert!(YOURS.you_asked());
         for (requester, why) in never {
+            assert!(!requester.you_asked(), "{why}");
             // Your yes makes none of them your request, tainted or not.
             for (tainted, approved) in [(false, false), (false, true), (true, false), (true, true)]
             {

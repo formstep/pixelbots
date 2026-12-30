@@ -11,7 +11,8 @@
 //! there start. A bot does so only with your own request ([`create_ready`],
 //! [`move_as_you`]).
 //!
-//! Who makes a change, and a bot's in its run, is in `bots`.
+//! Making a card is in `making`, changing its fields in `edits`; a move is
+//! here. Who makes a change, and a bot's in its run, is in `bots`.
 //!
 //! Which cards a change starts, and who wrote what a started card asks,
 //! are in `ready` ([`starting`], [`authors`]); starting them is the
@@ -22,24 +23,25 @@ mod backlog;
 mod boards;
 pub use backlog::{for_scheduling, untouched};
 mod bots;
+mod edits;
+pub mod finished;
 mod held;
+mod making;
 mod moved;
 mod ready;
 
-pub use boards::{Count, Scope, counts, numbers, on_every_board, open, open_of, search, titles};
+pub use boards::{Count, counts, numbers, on_every_board, open, open_of, search, titles};
 pub use bots::{By, InRun, move_as_you};
+pub use edits::{Edit, Set, edit};
 pub use held::{held, hold, is_held, let_go};
+pub use making::{NewCard, create, create_ready};
 pub use moved::{Moved, moved_since};
 pub use ready::{
     Authors, Started, authors, going, not_workable, started, starting, starts, waiting_for,
     waiting_with_no_bot,
 };
 
-use crate::{
-    Result, StoreError, Tx, approvals, card_arrivals, channels, counters, named, named_if_any,
-    runs, unknown,
-};
-use forge_core::Slug;
+use crate::{Result, StoreError, Tx, named, named_if_any, unknown};
 use forge_core::board::columns::{ColumnId, Spot};
 use forge_core::board::{self, Change, Column, Due, Priority, Readiness, Who};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -75,55 +77,6 @@ pub struct Card {
     pub tainted: bool,
     /// The workflow it starts in Ready, if you named one (spec §10.1).
     pub workflow: Option<String>,
-}
-
-/// A card to make.
-#[derive(Debug, Clone, Copy)]
-pub struct NewCard<'a> {
-    pub project: &'a str,
-    pub column: Column,
-    /// Which column of its board, if it names its own.
-    pub column_id: Option<&'a ColumnId>,
-    pub title: &'a str,
-    pub description: &'a str,
-    pub priority: Priority,
-    pub labels: &'a [String],
-    pub assignee: Option<&'a Who>,
-    pub due: Option<Due>,
-    pub blocked_by: &'a [i64],
-    /// The run making it, whose taint it takes (spec §16.1); `None` when
-    /// you or forged make it.
-    pub run: Option<&'a str>,
-}
-
-/// A new value for a field that may be empty.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Set<T> {
-    Clear,
-    To(T),
-}
-
-impl<T: Clone> Set<T> {
-    pub fn applied(edit: Option<&Self>, current: Option<&T>) -> Option<T> {
-        match edit {
-            None => current.cloned(),
-            Some(Self::Clear) => None,
-            Some(Self::To(value)) => Some(value.clone()),
-        }
-    }
-}
-
-/// A change to a card's fields; `None` keeps a field as it is.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Edit {
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub priority: Option<Priority>,
-    pub labels: Option<Vec<String>>,
-    pub assignee: Option<Set<Who>>,
-    pub due: Option<Set<Due>>,
-    pub blocked_by: Option<Vec<i64>>,
-    pub workflow: Option<Set<String>>,
 }
 
 const COLUMNS: &str = "number, project, column_key, title, description, priority, labels, \
@@ -203,82 +156,6 @@ fn check_blockers(
     Ok(())
 }
 
-pub fn create(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
-    check(by, Change::Create(c.column))?;
-    insert(tx, c, by)
-}
-
-/// A bot's card in Ready: the one a bot makes, for your own request.
-///
-/// Assigned to a bot and made by the run `c.run` that is your own request
-/// (spec §9.3, ADR 15). It starts what you moving it there would; the
-/// caller starts it in the same transaction ([`starting`]).
-pub fn create_ready(
-    tx: &mut Tx<'_>,
-    c: &NewCard<'_>,
-    by: &Slug,
-    _: board::request::YourRequest,
-) -> Result<Card> {
-    let shaped = c.column == Column::Ready
-        && matches!(c.assignee, Some(Who::Bot(_)))
-        && c.run.is_some()
-        && c.blocked_by.is_empty();
-    if !shaped {
-        return Err(StoreError::Conflict(
-            "a bot's card in Ready is assigned to a bot, made by its run and waits for no card"
-                .into(),
-        ));
-    }
-    insert(tx, c, &Who::Bot(by.clone()))
-}
-
-fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who) -> Result<Card> {
-    check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
-    let number = counters::next(tx, "card")?;
-    let place = Spot::new(c.column, c.column_id.cloned());
-    let rank = end_of(tx.conn(), c.project, c.column)?;
-    let tainted = match c.run {
-        Some(run) => runs::tainted(tx.conn(), run)?,
-        None => false,
-    };
-    let now = tx.now_ms();
-    tx.conn().execute(
-        "INSERT INTO cards (number, project, column_key, rank, title, description, priority,
-             labels, assignee, blocked_by, version, created_by, created_at, updated_at, due,
-             tainted, column_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?12, ?13, ?14, ?15)",
-        params![
-            number,
-            c.project,
-            c.column.as_str(),
-            rank,
-            c.title,
-            c.description,
-            c.priority.as_str(),
-            json!(c.labels).to_string(),
-            c.assignee.map(Who::to_text),
-            json!(c.blocked_by).to_string(),
-            by.to_text(),
-            now,
-            c.due.map(|d| d.to_string()),
-            tainted,
-            place.id().map(ColumnId::as_str),
-        ],
-    )?;
-    channels::of_card(tx, number)?;
-    let mut data = json!({
-        "number": number,
-        "title": c.title,
-        "assignee": c.assignee.map(Who::to_text),
-        "by": by.to_text(),
-        // What a routine it starts leads on from (spec §9.1).
-        "run": c.run,
-    });
-    names(&mut data, "column", &place);
-    tx.event("card.created", &subject(number), data)?;
-    found(tx.conn(), number)
-}
-
 /// Add `place` to an event's `data` as `key`: what its column acts as, and
 /// its id as `<key>_id` where that isn't one of the five.
 fn names(data: &mut serde_json::Value, key: &str, place: &Spot) {
@@ -341,6 +218,11 @@ impl Card {
         Spot::new(self.column, self.column_id.clone())
     }
 
+    /// Whether it's in Done, or in another column that acts as Done.
+    pub fn is_done(&self) -> bool {
+        self.column == Column::Done
+    }
+
     fn readiness(&self) -> Readiness<'_> {
         Readiness {
             column: self.column,
@@ -348,98 +230,6 @@ impl Card {
             blocked_by: &self.blocked_by,
         }
     }
-}
-
-/// Whether an edit gives a field a new value.
-fn differs<T: PartialEq>(new: Option<&T>, old: &T) -> bool {
-    new.is_some_and(|new| new != old)
-}
-
-/// Change a card's fields, if it's still at `version`.
-///
-/// A title or a description a bot replaces is kept in the change's event,
-/// so nothing you wrote is lost to a bot. Written by a run that has read
-/// untrusted content, it marks the card so (spec §16.1), and no later
-/// change takes the mark away.
-pub fn edit(tx: &mut Tx<'_>, number: i64, version: i64, e: &Edit, by: By<'_>) -> Result<Card> {
-    let card = current(tx.conn(), number, version)?;
-    let assignee = Set::applied(e.assignee.as_ref(), card.assignee.as_ref());
-    let due = Set::applied(e.due.as_ref(), card.due.as_ref());
-    let workflow = Set::applied(e.workflow.as_ref(), card.workflow.as_ref());
-    let title = differs(e.title.as_ref(), &card.title);
-    let description = differs(e.description.as_ref(), &card.description);
-    let blocked_by = differs(e.blocked_by.as_ref(), &card.blocked_by);
-    let changed: Vec<&str> = [
-        ("title", title),
-        ("description", description),
-        ("priority", differs(e.priority.as_ref(), &card.priority)),
-        ("labels", differs(e.labels.as_ref(), &card.labels)),
-        ("assignee", assignee != card.assignee),
-        ("due", due != card.due),
-        ("blocked_by", blocked_by),
-        ("workflow", workflow != card.workflow),
-    ]
-    .into_iter()
-    .filter_map(|(field, changed)| changed.then_some(field))
-    .collect();
-    if changed.is_empty() {
-        return Ok(card);
-    }
-    let defines_work = title
-        || description
-        || blocked_by
-        || assignee != card.assignee
-        || workflow != card.workflow;
-    check(
-        &by.who(),
-        Change::Edit {
-            column: card.column,
-            defines_work,
-        },
-    )?;
-    if let Some(blocked_by) = &e.blocked_by {
-        check_blockers(tx.conn(), Some(number), &card.project, blocked_by)?;
-    }
-    let tainted = match by {
-        By::Bot(b) if title || description => runs::tainted(tx.conn(), b.run)?,
-        By::You | By::Forge | By::Bot(_) => false,
-    };
-    tx.conn().execute(
-        "UPDATE cards SET title = ?2, description = ?3, priority = ?4, labels = ?5,
-             assignee = ?6, blocked_by = ?7, due = ?8, workflow = ?10, tainted = tainted OR ?11,
-             version = version + 1, updated_at = ?9
-         WHERE number = ?1",
-        params![
-            number,
-            e.title.as_ref().unwrap_or(&card.title),
-            e.description.as_ref().unwrap_or(&card.description),
-            e.priority.unwrap_or(card.priority).as_str(),
-            json!(e.labels.as_ref().unwrap_or(&card.labels)).to_string(),
-            assignee.as_ref().map(Who::to_text),
-            json!(e.blocked_by.as_ref().unwrap_or(&card.blocked_by)).to_string(),
-            due.map(|d| d.to_string()),
-            tx.now_ms(),
-            workflow,
-            tainted,
-        ],
-    )?;
-    let mut data = json!({
-        "number": number,
-        "changed": changed,
-        "assignee": assignee.as_ref().map(Who::to_text),
-    });
-    if let By::Bot(b) = by {
-        for (field, replaced, was) in [
-            ("title", title, &card.title),
-            ("description", description, &card.description),
-        ] {
-            if replaced {
-                data["was"][field] = b.secrets.redact(was).into();
-            }
-        }
-    }
-    tx.event("card.changed", &subject(number), by.event(data))?;
-    found(tx.conn(), number)
 }
 
 /// Move a card to the end of a column, if it's still at `version`.
@@ -486,10 +276,11 @@ fn moved(tx: &mut Tx<'_>, card: Card, to: &Spot, by: By<'_>) -> Result<Card> {
     names(&mut data, "from", &from);
     names(&mut data, "to", to);
     tx.event("card.moved", &subject(number), by.event(data))?;
-    approvals::close_done(tx, number)?;
-    card_arrivals::take_back(tx, number)?;
+    finished::moved(tx, &card, to, by)?;
     held::let_go(tx, number)?;
-    found(tx.conn(), number)
+    let after = found(tx.conn(), number)?;
+    crate::reports::after_move(tx, &card, &after)?;
+    Ok(after)
 }
 
 /// The events subject of a card.
@@ -646,93 +437,6 @@ mod tests {
             ),
             (Some("backlog"), Some("ready"))
         );
-    }
-
-    /// Your own request's run makes a card in Ready, only assigned to a
-    /// bot, by that run, waiting for nothing (ADR 15); the bot's other
-    /// ways in stay refused (below).
-    #[tokio::test]
-    async fn your_request_s_bot_makes_a_card_in_ready_only_whole() {
-        let (_dir, store) = store().await;
-        let yours = board::request::YourRequest::of(
-            &board::request::Requester {
-                authorization: forge_core::authz::Authorization::YouConfirmed,
-                mode: forge_core::run::RunMode::Interactive,
-                cause: board::request::Cause::YourMessage,
-                tainted: false,
-                approved: false,
-            },
-            board::request::Start::NewCard,
-        )
-        .expect("your request");
-        let po = Slug::new("lead").unwrap();
-        let making = po.clone();
-        let ((made, other), _) = store
-            .write(1, move |tx| {
-                crate::testing::insert_run(tx, "r")?;
-                let other = make(tx, "Other", Column::Backlog)?;
-                let dev = bot("developer");
-                let card = NewCard {
-                    run: Some("r"),
-                    ..new("Export CSV", Column::Ready, Some(&dev))
-                };
-                Ok((create_ready(tx, &card, &making, yours)?, other))
-            })
-            .await
-            .unwrap();
-        assert_eq!(
-            (made.column, made.created_by.to_text(), made.tainted),
-            (Column::Ready, "bot:lead".to_string(), false)
-        );
-        let refused = [
-            (
-                "in Backlog",
-                Column::Backlog,
-                Some(bot("developer")),
-                Some("r"),
-                false,
-            ),
-            ("assigned to nobody", Column::Ready, None, Some("r"), false),
-            (
-                "assigned to you",
-                Column::Ready,
-                Some(Who::You),
-                Some("r"),
-                false,
-            ),
-            (
-                "by no run",
-                Column::Ready,
-                Some(bot("developer")),
-                None,
-                false,
-            ),
-            (
-                "waiting for a card",
-                Column::Ready,
-                Some(bot("developer")),
-                Some("r"),
-                true,
-            ),
-        ];
-        for (what, column, assignee, run, waits) in refused {
-            let po = po.clone();
-            let refused = store
-                .write(2, move |tx| {
-                    let blocked = [other];
-                    let card = NewCard {
-                        run,
-                        blocked_by: if waits { &blocked } else { &[] },
-                        ..new("Mine", column, assignee.as_ref())
-                    };
-                    create_ready(tx, &card, &po, yours).map(|_| ())
-                })
-                .await;
-            assert!(
-                matches!(refused, Err(StoreError::Conflict(_))),
-                "{what}: {refused:?}"
-            );
-        }
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ use forge_proto::{
 };
 
 /// Developer builds, you approve, developer finishes.
-const GATED: &str = r#"workspace = "branch"
+pub const GATED: &str = r#"workspace = "branch"
 
 [[step]]
 key = "build"
@@ -49,7 +49,7 @@ async fn asks(client: &Client, all: bool) -> Vec<ApprovalInfo> {
 }
 
 /// The one gate waiting, by its id.
-async fn gate(client: &Client) -> (u64, GateAsk) {
+pub async fn gate(client: &Client) -> (u64, GateAsk) {
     let asks = asks(client, false).await;
     let mut gates = asks.iter().filter_map(|a| match &a.ask {
         Ask::Gate(g) => Some((a.id, g.clone())),
@@ -165,7 +165,7 @@ async fn a_gate_you_deny_pauses_its_run_and_asks_again_on_resume() {
     assert_eq!(paused.error.as_deref(), Some("you stopped it at `approve`"));
     assert_eq!(
         tried(&paused).last().copied(),
-        Some(("approve", 1, AttemptStatus::Failed))
+        Some(("approve", 1, AttemptStatus::Stopped))
     );
 
     control(&client, method::WORKFLOW_RESUME, 1)

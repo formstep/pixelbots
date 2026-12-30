@@ -12,7 +12,6 @@ use crate::tui::activity::ToolCall;
 use crate::tui::app::App;
 use crate::tui::card_page::Unread;
 use crate::tui::details::Level;
-use crate::tui::markup::Reply;
 use crate::tui::messages::Entry;
 use crate::tui::view::avatar::{self, Look};
 use crate::tui::view::rows::Row;
@@ -22,6 +21,7 @@ use forge::columns::wide;
 use forge::text::{clean, one_line};
 use forge::when::clock;
 use forge_proto::{RunStatus, RunSummary};
+use forge_text::markup::Reply;
 use ratatui::style::Modifier;
 use ratatui::text::Span;
 use std::rc::Rc;
@@ -114,7 +114,7 @@ impl Page<'_> {
         let links = self.app.links(text);
         let you = match by {
             Said::ByBot(_) => self.app.you_in(text),
-            Said::ByYou => Vec::new(),
+            Said::ByYou | Said::OnACard => Vec::new(),
         };
         let words = Words {
             text,

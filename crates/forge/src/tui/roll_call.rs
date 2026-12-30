@@ -11,6 +11,13 @@ pub(super) fn is_of_one(run: &RunSummary) -> bool {
     run.mode == "roll_call"
 }
 
+/// Whether `run` is one of the lead's that nobody asked for: a report, or
+/// one that passes findings on. They only read as well, but by Forge's word
+/// and not by yours.
+pub(super) fn is_unasked(run: &RunSummary) -> bool {
+    is_of_one(run) && run.authorization == "system"
+}
+
 impl App {
     /// The runs of the roll calls here that haven't ended, the newest
     /// first.

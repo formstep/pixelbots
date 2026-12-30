@@ -96,9 +96,14 @@ impl App {
         if self.in_project().is_some() {
             self.board.notice = None;
         }
+        self.unsay_opened();
         let held = self.moves.held.take();
         let mut effects = self.handle(key);
-        self.back_to_the_lit();
+        // Any key but those that read on ends the reading.
+        let reads = matches!(key.code, KeyCode::PageUp | KeyCode::PageDown);
+        if !reads && self.read_on_from() > 0 {
+            self.back_to_the_answers();
+        }
         if held.is_some() {
             let mut loads = self.went_in();
             loads.retain(|load| !effects.contains(load));
@@ -186,12 +191,6 @@ impl App {
         if matches!(mode, KeyMode::Within(_)) && held(key) {
             return Vec::new();
         }
-        // `v` is the same key in every list that takes letters (spec
-        // §17.3), never while writing or answering.
-        if key.code == KeyCode::Char('v') && !ctrl && super::details::switched_by_v(mode) {
-            self.switch_details();
-            return Vec::new();
-        }
         if mode.switches_prompt() && key.code == KeyCode::BackTab && self.has_prompt() {
             self.switch_prompt();
             return Vec::new();
@@ -268,10 +267,13 @@ impl App {
             KeyCode::Esc if self.composer_mode() == ComposerMode::Confirm => {
                 self.composer.unconfirm();
             }
-            // Out of the card or the chat; out of any other prompt to the page
-            // over it.
-            KeyCode::Esc if self.screen == Screen::Card => self.back_to_project(),
-            KeyCode::Esc => self.put_keys(Focus::Within),
+            // To the page over the prompt; a chat is no list to be in, so
+            // there it's out of the page. An answer picked before you wrote is
+            // no answer to the `⏎` after this.
+            KeyCode::Esc => {
+                self.asks.unpick();
+                self.put_keys(Focus::Within);
+            }
             KeyCode::Enter if self.starts_a_line(key) => self.new_line(),
             KeyCode::Enter => return self.submit(),
             KeyCode::Up => self.up(),
@@ -430,6 +432,7 @@ pub(crate) mod tests {
                 description: String::new(),
                 face: crate::tui::view::tests::face_of(id),
                 status: BotStatus::Idle,
+                standing: None,
                 run: None,
                 card: None,
                 notes: 0,
@@ -455,6 +458,7 @@ pub(crate) mod tests {
             channel: channel.into(),
             status,
             wait_reason: None,
+            standing: crate::tui::stands::run(status, None),
             authorization: "you_confirmed".into(),
             mode: "interactive".into(),
             created_at_ms: 0,

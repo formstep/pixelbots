@@ -26,7 +26,7 @@ struct ProjectScreen: View {
             session, store, tab,
             needs: isGone
                 ? [.projects] : [.bots, .projects, .asks, .board(project: name), .newest(in: name)],
-            writer: isGone ? nil : Writer(store, onProject: name),
+            writer: isGone ? nil : Writer(store, .project(name)),
             problems: isGone
                 ? [store.projects.problem]
                 : [
@@ -47,7 +47,7 @@ struct ProjectScreen: View {
             } else if let board = board.value {
                 cards(BoardList(board), seen)
                 if let project {
-                    AboutRow(words: flowing(project.about)) { showsAbout = true }
+                    AboutRow(words: project.words) { showsAbout = true }
                 }
             }
         }
@@ -156,11 +156,7 @@ struct About: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            ForEach(Array(project.paragraphs.enumerated()), id: \.offset) { _, words in
-                Text(verbatim: words)
-                    .type(.reading)
-                    .foregroundStyle(Paint.text)
-            }
+            MarkdownView(text: project.about).equatable()
             Facts(facts: facts)
             note
                 .type(.footnote)

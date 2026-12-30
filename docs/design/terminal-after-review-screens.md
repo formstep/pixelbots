@@ -268,7 +268,7 @@ What the drawing leaves open, designer decided on 2026-12-26 as card #171 was bu
 What the drawing leaves open, designer decided on 2026-12-26 as card #172 was built:
 
 - **A routine:** its name, when it's next, and what it starts. One that a commit or the like starts says that instead: `review · on a commit to main · starts reviewer`. One that's off says only `off`, or `off after failing` (`bad`). They stand in the factory page's order. One that names no project is the main project's.
-- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`. `v` adds what to do about it. While they're paused each says `paused` in the place of when.
+- **None starts:** over them stands why, in the accent, as the factory page says it: `None starts anything here: paused, all of them, …`, and what to do about it. While they're paused each says `paused` in the place of when.
 - **A row too long** breaks after a `·` and goes on 2 cells further in. Nothing is cut, and all of them show.
 - **`used`** with nothing today is `nothing today · 410k tokens this week`, and with nothing at all `nothing this week`.
 - **No routines:** no row, also while they load for the first time. `used` says `loading…` then.
@@ -311,8 +311,8 @@ Built by card #183. To print it:
 ```
  › go on after a limit         on
 
-   Work that stopped at your Claude limit goes on by itself once it resets.
-   Off: Forge asks you first.
+   On, work that stopped at your Claude limit goes on by itself once it
+   resets.
 ```
 Forge's line in the chat, with the switch on and then off:
 ```
@@ -330,7 +330,7 @@ With it off, this one item stands with Travis after the reset:
 
 Agreed with designer as it was built:
 
-- **In Settings** it's the last line of "This Mac". Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
+- **In Settings** it's the last of this Mac's settings, which come first. Until Forge knows the switch it says `loading…`, muted, and one that can't be read or kept `× ‹why›`. No key changes it then.
 - **The time in the chat** is the reset's own, with `at` only for one today: `Forge asks you tomorrow 01:00`. Until Forge knows the switch the line ends after `reached`. Once the time has passed it's `● Claude's limit was reached`, with nothing after.
 - **The item** stands after the asks, and goes with its last run. One run is `may #83 go on?`, and one without a card `may developer go on?`, with where it talks under it. `y` lets go on the runs it counted when it was drawn, and none that came since. There's no `n`.
 - **In a chat** `y` is only a letter: the run is answered in Waiting.
@@ -461,6 +461,9 @@ Agreed as card #179 was built, with designer, and with Onur when the mark comes 
 
 ## One switch for details
 
+Changed on 2026-12-30 by [ADR 63](../../forge/knowledge/adr/0063-only-a-runs-steps-fold.md): the switch holds
+for chats and open cards, `v` works on an open card only, and Settings has no line for it.
+
 - `details` in Settings, off at first, is the only one: each step, run and step numbers, ids, paths and tokens,
   on every screen. The old values per screen are ignored.
 - `v` shows or hides them in any list, and `/details` in a chat. `v details` is its only label.
@@ -486,10 +489,10 @@ Decided by designer as card #179 was built:
 
 The list over the prompt and its rows stay as they are. Once the whole name is there, the footer says what `⏎` does, at 80 and at 60:
 ```
-   ↑/↓ select   tab fill in   ⏎ open the project   esc close    ● Forge is on
+   ↑/↓ pick   tab fill in   ⏎ open the project   esc close      ● Forge is on
 ```
 ```
-   ↑/↓ select   tab fill in   ⏎ open the project     ● on
+   ↑/↓ pick   tab fill in   ⏎ open the project       ● on
 ```
 
 At 164 it's the 80-column row, with Forge's state in full.

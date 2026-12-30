@@ -61,20 +61,12 @@ struct Seen {
 
     // MARK: Its cards
 
-    /// Who a card is for, how its run stands, and what holds it.
+    /// Who a card is for, how it stands, and what holds it.
     func second(of card: CardInfo) -> SecondLine {
         var line = SecondLine(
-            .words(assignee(card.assignee)), standing(of: card).map(SecondLine.Part.status))
+            .words(assignee(card.assignee)), card.state.map(SecondLine.Part.status))
         line.parts += card.notes.map(SecondLine.Part.words)
         return line
-    }
-
-    /// Only Forge's question says that its work didn't come in.
-    func standing(of card: CardInfo) -> Standing? {
-        if case .done(let done)? = store.askIfDone(ofCard: card.number)?.ask, done.didntComeIn {
-            return .didntComeIn
-        }
-        return card.standing
     }
 
     private func assignee(_ actor: Actor?) -> String {
@@ -136,7 +128,7 @@ struct Seen {
             told(
                 run,
                 SecondLine(
-                    .words(inALine(run.bot)), .status(run.standing),
+                    .words(inALine(run.bot)), .status(run.state),
                     lasted(since: run.createdAtMs).map(SecondLine.Part.words)))
         case .due(let routine, let at):
             Told(
@@ -151,7 +143,7 @@ struct Seen {
         var told = Told(
             lead: face(run.bot), title: words(of: run), second: second,
             opens: .run(run.number))
-        if case .card(let number, let title) = work(of: run) {
+        if case .card(let number, let title) = Work(run, store.leader) {
             told.number = number
             told.title = title ?? ""
         }
@@ -159,27 +151,26 @@ struct Seen {
     }
 
     /// What came of a run; one that ended otherwise than by finishing says
-    /// so, as its first line can't.
+    /// so, as its first line can't. Without an outcome or a card the first
+    /// line is its routine, which the second then leaves out.
     private func ended(_ run: RunSummary) -> Told {
         let isDone = run.status == .known(.completed)
+        let outcome = run.outcome
+        let routine = outcome == nil && run.card == nil ? nil : run.routine
         var told = told(
             run,
             SecondLine(
-                .words(inALine(run.bot)), run.routine.map { .words(inALine($0)) },
-                isDone ? nil : .status(run.standing), .words(moment.when(run.updatedAtMs))))
-        if let outcome = run.outcome {
+                .words(inALine(run.bot)), routine.map { .words(inALine($0)) },
+                isDone ? nil : .status(run.state), .words(moment.when(run.updatedAtMs))))
+        if let outcome {
             (told.number, told.title) = (nil, outcome)
         }
         return told
     }
 
-    private func work(of run: RunSummary) -> Work {
-        Work(run, store.leader, title: store.title)
-    }
-
     /// What a run is for, in one piece: `#62 Export button`.
     private func words(of run: RunSummary) -> String {
-        switch work(of: run) {
+        switch Work(run, store.leader) {
         case .card(let number, let title): "#\(number)" + (title.map { " \($0)" } ?? "")
         case .words(let words): words
         }

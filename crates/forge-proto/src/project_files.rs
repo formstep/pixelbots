@@ -166,12 +166,9 @@ mod tests {
         }
     }
 
-    /// A paired phone is refused what the relay's spec doesn't list.
     #[track_caller]
     fn a_phone_is_refused(file: &str) {
-        let listed = crate::testing::what_a_phone_may_call();
-        assert!(listed.contains(&method::ARTIFACT_GET), "{listed:?}");
-        assert!(!listed.contains(&file), "{listed:?}");
+        assert_eq!(crate::phone::access(file), None);
     }
 
     #[test]

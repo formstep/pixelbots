@@ -136,7 +136,7 @@ impl App {
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
-            Screen::Settings => self.secrets.entering.is_some(),
+            Screen::Settings => self.secrets.takes_every_key(),
             _ => false,
         }
     }
@@ -145,9 +145,12 @@ impl App {
 #[cfg(test)]
 mod fit;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 mod held;
 #[cfg(test)]
 mod silent;
-
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
+#[cfg(test)]
+mod words;

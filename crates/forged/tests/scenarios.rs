@@ -12,6 +12,10 @@ mod arriving;
 mod arriving_limits;
 #[path = "scenarios/ask_names.rs"]
 mod ask_names;
+#[path = "scenarios/asked_again.rs"]
+mod asked_again;
+#[path = "scenarios/asked_from_outside.rs"]
+mod asked_from_outside;
 #[path = "scenarios/asks.rs"]
 mod asks;
 #[path = "scenarios/backlog.rs"]
@@ -32,10 +36,16 @@ mod browser;
 mod budgets;
 #[path = "scenarios/build_feature.rs"]
 mod build_feature;
+#[path = "scenarios/card_comments.rs"]
+mod card_comments;
 #[path = "scenarios/card_follows.rs"]
 mod card_follows;
+#[path = "scenarios/card_history.rs"]
+mod card_history;
 #[path = "scenarios/card_refs.rs"]
 mod card_refs;
+#[path = "scenarios/card_task_refs.rs"]
+mod card_task_refs;
 #[path = "scenarios/card_work.rs"]
 mod card_work;
 #[path = "scenarios/card_workflows.rs"]
@@ -58,6 +68,8 @@ mod early_clients;
 mod env_commands;
 #[path = "scenarios/faces.rs"]
 mod faces;
+#[path = "scenarios/findings.rs"]
+mod findings;
 #[path = "scenarios/gates.rs"]
 mod gates;
 #[path = "scenarios/git.rs"]
@@ -148,6 +160,8 @@ mod proposals;
 mod questions;
 #[path = "scenarios/questions_to_you.rs"]
 mod questions_to_you;
+#[path = "scenarios/quiet_cards.rs"]
+mod quiet_cards;
 #[path = "scenarios/reader.rs"]
 mod reader;
 #[path = "scenarios/ready.rs"]
@@ -164,6 +178,14 @@ mod refs;
 mod regression_proofs;
 #[path = "scenarios/replies.rs"]
 mod replies;
+#[path = "scenarios/report_changes.rs"]
+mod report_changes;
+#[path = "scenarios/report_lifecycle.rs"]
+mod report_lifecycle;
+#[path = "scenarios/report_redaction.rs"]
+mod report_redaction;
+#[path = "scenarios/reports.rs"]
+mod reports;
 #[path = "scenarios/requests.rs"]
 mod requests;
 #[path = "scenarios/restore.rs"]
@@ -218,6 +240,8 @@ mod tainted;
 mod templates;
 #[path = "scenarios/trust.rs"]
 mod trust;
+#[path = "scenarios/under_way.rs"]
+mod under_way;
 #[path = "scenarios/unlinking.rs"]
 mod unlinking;
 #[path = "scenarios/updating.rs"]

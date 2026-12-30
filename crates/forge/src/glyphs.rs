@@ -5,7 +5,7 @@
 //! the TUI's `Theme` turns it into a color, and the CLI doesn't color at
 //! all. The words beside a glyph are the caller's: they differ by place.
 
-use forge_proto::{CheckStatus, RunStatus};
+use forge_proto::{CheckStatus, Standing};
 
 /// What a status means, for its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,18 +33,23 @@ const fn look(glyph: &'static str, tone: StatusTone) -> Look {
     Look { glyph, tone }
 }
 
-pub fn run(status: RunStatus) -> Look {
-    match status {
-        RunStatus::Running | RunStatus::Queued => look("●", StatusTone::Good),
-        RunStatus::Waiting => look("◆", StatusTone::Asks),
-        RunStatus::Completed => look("✓", StatusTone::Done),
-        RunStatus::Interrupted | RunStatus::Suspended => look("■", StatusTone::Bad),
-        RunStatus::Failed => look("×", StatusTone::Bad),
+/// How what stands so looks. A blank mark is of what waits for others and
+/// not for you.
+pub fn standing(standing: Standing) -> Look {
+    match standing {
+        Standing::Queued | Standing::Working | Standing::ComingIn => look("●", StatusTone::Good),
+        Standing::AsksYou | Standing::CanGoOn | Standing::NotStarting | Standing::DidntComeIn => {
+            look("◆", StatusTone::Asks)
+        }
+        Standing::Finished => look("✓", StatusTone::Done),
+        Standing::Interrupted | Standing::Paused => look("■", StatusTone::Bad),
+        Standing::Failed => look("×", StatusTone::Bad),
+        Standing::OnNoBranch => look("!", StatusTone::Bad),
         // Not `·`: beside the dots that part a line's fields
         // (`developer · ○ run #1 cancelled`) it would read as one left empty.
-        RunStatus::Proposed | RunStatus::Cancelled | RunStatus::Rejected => {
-            look("○", StatusTone::Quiet)
-        }
+        Standing::Stopped | Standing::NotStarted => look("○", StatusTone::Quiet),
+        Standing::WaitsForClaude | Standing::WaitsForCards => look(" ", StatusTone::Quiet),
+        Standing::NeedsABot => look(" ", StatusTone::Asks),
     }
 }
 
@@ -60,11 +65,11 @@ pub fn check(status: CheckStatus) -> Look {
 mod tests {
     use super::*;
 
-    /// No status's glyph is the dot that parts a line's fields.
+    /// No glyph is the dot that parts a line's fields.
     #[test]
-    fn no_run_status_reads_as_an_empty_field() {
-        for &status in RunStatus::ALL {
-            assert_ne!(run(status).glyph, "·", "{status}");
+    fn nothing_reads_as_an_empty_field() {
+        for &stands in Standing::ALL {
+            assert_ne!(standing(stands).glyph, "·", "{stands}");
         }
     }
 }

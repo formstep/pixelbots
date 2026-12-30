@@ -1,24 +1,25 @@
-//! The Settings screen (spec §17.2), part by part, all laid out one way:
-//! a part's heading, a plain sentence saying what it is and, when it isn't
-//! changed here, where it is; then its rows, each a name at the text edge
-//! and a value in the one column the whole page shares; then what's said
-//! of the selected line. This Mac's display is drawn here; the factory's
-//! parts in `factory`, and the secrets and servers in `view::secrets`. A
+//! The Settings screen (spec §17.2): what you set on this Mac, and in its
+//! last line where everything else is. Every part is laid out one way: its
+//! heading, but for the first part, which needs none; right under it its
+//! rows, each a name at the text edge and a value in the one column the
+//! whole page shares; then what's said of the selected line. A part with
+//! nothing in it isn't there. This Mac's display is drawn here, the models in
+//! `models`, and the secrets and servers in `view::secrets`. A
 //! row the keys can't stop on is drawn the same, without the mark. The
 //! screen scrolls to keep the selected line and what's said of it in view,
 //! so that moving through the lines shows the text between them too, and
 //! on the last line to the page's end.
 
-mod factory;
 pub(super) mod models;
 #[cfg(test)]
 pub(super) mod tests;
 
+use super::cursor::Cursor;
 use super::rows::{Row, paint_targets};
 use super::text::wrap;
-use super::{PICKED, Theme};
+use super::{Theme, over_page};
 use crate::tui::after_limit::Switch;
-use crate::tui::app::App;
+use crate::tui::app::{App, Connection};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::spots::Listed;
@@ -46,8 +47,19 @@ pub(super) fn settings(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) 
     if app.settings.models.form.is_some() {
         models::form::draw(frame, app, t, area);
     } else {
+        let area = ground(app, area);
         let (page, top) = shown(app, t, size(area));
         paint_targets(frame, &app.spots, area, &page.rows[top..]);
+    }
+}
+
+/// Where the page's rows stand in its `area`.
+fn ground(app: &App, area: Rect) -> Rect {
+    let over = over_page(app, area);
+    Rect {
+        y: area.y + over,
+        height: area.height.saturating_sub(over),
+        ..area
     }
 }
 
@@ -89,9 +101,9 @@ pub enum Walk {
 /// or from the first line until the page's top shows. Else it moves.
 pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
     let t = Theme::plain();
-    let (width, height) = size(area);
+    let (width, height) = size(ground(app, area));
     let (page, top) = shown(app, &t, (width, height));
-    let Some(Range { start, .. }) = page.picked else {
+    let Some(Range { start, .. }) = page.picked() else {
         return Walk::Stay;
     };
     let step = height.saturating_sub(2).max(1);
@@ -139,6 +151,7 @@ pub fn walk(app: &App, area: Rect, down: bool) -> Walk {
 /// The page's row on top that leaves `line`, clicked on row `y` of the
 /// screen, under the pointer, or as near it as shows what's said of it.
 pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
+    let area = ground(app, area);
     let (width, height) = size(area);
     let page = page(app, &Theme::plain(), line, width);
     let Range { start, end } = page.to_show().unwrap_or_default();
@@ -151,31 +164,37 @@ pub fn top_for(app: &App, area: Rect, line: &Line, y: u16) -> usize {
 /// Whether the selected line is on screen in the body `area`: the keys
 /// act on it only then.
 pub fn picked_shown(app: &App, area: Rect) -> bool {
-    let (_, height) = size(area);
-    let (page, top) = shown(app, &Theme::plain(), size(area));
-    page.picked
-        .is_some_and(|rows| (top..top + height).contains(&rows.start))
+    let size = size(ground(app, area));
+    let (page, top) = shown(app, &Theme::plain(), size);
+    page.picked()
+        .is_some_and(|rows| (top..top + size.1).contains(&rows.start))
 }
 
-/// Whether every row of the selected line is on screen in the body
-/// `area`; what's said of it under its part doesn't count.
-pub fn picked_whole(app: &App, area: Rect) -> bool {
-    let (_, height) = size(area);
-    let (page, top) = shown(app, &Theme::plain(), size(area));
-    page.picked
-        .is_some_and(|rows| top <= rows.start && rows.end <= top + height)
+/// Whether every row of `line` is on screen in the body `area`; what's
+/// said of the selected one under its part doesn't count.
+pub fn whole(app: &App, area: Rect, line: &Line) -> bool {
+    let size = size(ground(app, area));
+    let (page, top) = shown(app, &Theme::plain(), size);
+    page.rows_of(line)
+        .is_some_and(|rows| top <= rows.start && rows.end <= top + size.1)
 }
 
 /// The whole screen at `width`, with `line` selected.
 fn page(app: &App, t: &Theme, line: &Line, width: usize) -> Page {
-    let mut page = Page::new(width, line.clone());
+    let mut page = Page::new(app, width, line.clone());
     mac(&mut page, app, t, line);
-    factory::projects(&mut page, app, t);
-    factory::routines(&mut page, app, t, line);
+    models::rows(&mut page, app, t, line);
+    super::secrets::unlisted(&mut page, app, t);
     super::secrets::secrets(&mut page, app, t, line);
     super::secrets::servers(&mut page, app, t, line);
-    models::rows(&mut page, app, t, line);
-    factory::files(&mut page, app, t);
+    // Without a factory there are no files, and nobody to ask.
+    if app.connection != Connection::NoFactory {
+        page.rows.push(Row::blank());
+        page.say(
+            "Everything else is in the factory's files. Ask a bot to change it.",
+            t.muted,
+        );
+    }
     page
 }
 
@@ -188,9 +207,12 @@ fn scrolled(app: &App, t: &Theme, line: &Line, (width, height): (usize, usize)) 
     let Some(Range { start, end }) = page.to_show() else {
         return (page, 0);
     };
-    let last = page.lines.last().is_some_and(|last| *last == start);
+    let last = page.lines.last().is_some_and(|(last, _)| last == line);
     let end = if last { page.rows.len() } else { end };
-    let top = end.saturating_sub(height).min(start);
+    let top = end.saturating_sub(height);
+    // A value shows where you type it, however much is said over it.
+    let typing = app.secrets.entering.is_some();
+    let top = if typing { top } else { top.min(start) };
     (page, top)
 }
 
@@ -200,28 +222,38 @@ pub(super) type Value = (String, Style);
 /// The screen's rows as its parts add them, and which of them hold the
 /// selected line and what's said of it.
 pub(super) struct Page {
-    /// The line selected.
+    /// The line selected, and how it's shown.
     on: Line,
+    cursor: Cursor,
     rows: Vec<Row>,
     width: usize,
-    /// The first row of each line the keys can be on, from the top.
-    lines: Vec<usize>,
-    /// The selected line's own rows.
-    picked: Option<Range<usize>>,
+    /// Each line the keys can be on and its own rows, from the top.
+    lines: Vec<(Line, Range<usize>)>,
     /// The rows of what's said of the selected line, its blank row first.
     help: Option<Range<usize>>,
 }
 
 impl Page {
-    fn new(width: usize, on: Line) -> Self {
+    fn new(app: &App, width: usize, on: Line) -> Self {
         Self {
             on,
+            cursor: Cursor::on_page(app),
             rows: Vec::new(),
             width,
             lines: Vec::new(),
-            picked: None,
             help: None,
         }
+    }
+
+    /// The rows of `line` itself, if it's on the page.
+    fn rows_of(&self, line: &Line) -> Option<Range<usize>> {
+        let (_, rows) = self.lines.iter().find(|(of, _)| of == line)?;
+        Some(rows.clone())
+    }
+
+    /// The selected line's own rows.
+    fn picked(&self) -> Option<Range<usize>> {
+        self.rows_of(&self.on)
     }
 
     /// `row` as it stands on the page whatever line is selected: what's
@@ -237,7 +269,7 @@ impl Page {
     /// The rows the screen scrolls to: from the selected line's first to
     /// the last of what's said of it.
     fn to_show(&self) -> Option<Range<usize>> {
-        let picked = self.picked.clone()?;
+        let picked = self.picked()?;
         let end = self.help.as_ref().map_or(picked.end, |help| help.end);
         Some(picked.start..end)
     }
@@ -261,33 +293,33 @@ impl Page {
         self.rows.extend(rows);
     }
 
-    /// A part's heading after a blank row, under it what the part is and
-    /// where it's changed, each a paragraph of its own, and a blank row.
-    pub(super) fn heading(&mut self, t: &Theme, title: &str, about: &[&str]) {
+    /// A part's heading, after a blank row that parts it from the one over
+    /// it.
+    pub(super) fn heading(&mut self, t: &Theme, title: &str) {
         self.rows.push(Row::blank());
         self.rows.push(Row::text(EDGE, title, t.strong));
-        for said in about {
-            self.say(said, t.muted);
-        }
-        self.rows.push(Row::blank());
     }
 
     /// A line the keys can be on: `name` and its `value`; the selected one
     /// is lit across the page and starts the rows to show.
     pub(super) fn line(&mut self, t: &Theme, line: &Line, name: &str, value: &[Value]) {
         let at = self.rows.len();
-        self.lines.push(at);
         let picked = *line == self.on;
         let rows = self.laid(t, name, value, picked).into_iter();
         let rows = rows.map(|row| row.on(Listed::Setting(line.clone())));
         if picked {
-            let across = u16::try_from(self.width).unwrap_or(u16::MAX);
-            let lit = |row: Row| row.fill(0, across, t.picked);
-            self.rows.extend(rows.map(lit));
-            self.picked = Some(at..self.rows.len());
+            let rows = self.on_them(t, rows.collect());
+            self.rows.extend(rows);
         } else {
             self.rows.extend(rows);
         }
+        self.lines.push((line.clone(), at..self.rows.len()));
+    }
+
+    /// `rows` as those of the line selected.
+    fn on_them(&self, t: &Theme, rows: Vec<Row>) -> Vec<Row> {
+        let across = u16::try_from(self.width).unwrap_or(u16::MAX);
+        self.cursor.rows(t, rows, across)
     }
 
     /// A row Settings can't change: `name` and its `value`, never marked.
@@ -296,9 +328,9 @@ impl Page {
         self.rows.extend(rows);
     }
 
-    /// `name` at the text edge, after the mark if it's `picked`, and each
-    /// paragraph of `value` wrapped in the value column: beside the name
-    /// if it fits there, else under it. Nothing is cut.
+    /// `name` at the text edge, bold if it's `picked`, and each paragraph of
+    /// `value` wrapped in the value column: beside the name if it fits there,
+    /// else under it. Nothing is cut.
     fn laid(&self, t: &Theme, name: &str, value: &[Value], picked: bool) -> Vec<Row> {
         let room = self.text_width().saturating_sub(VALUE).max(1);
         let mut values = value
@@ -314,19 +346,14 @@ impl Page {
             wrap(&name, self.text_width())
         };
         let mut rows = Vec::new();
-        for (n, name) in names.into_iter().enumerate() {
+        for name in names {
             let gap = VALUE - wide(&name).min(VALUE);
             let mut spans = vec![Span::styled(name, style)];
             if let Some((text, style)) = beside.then(|| values.next()).flatten() {
                 spans.push(Span::raw(" ".repeat(gap)));
                 spans.push(Span::styled(text, style));
             }
-            let row = Row::new(EDGE, spans);
-            rows.push(if picked && n == 0 {
-                row.marked(PICKED, t.accent)
-            } else {
-                row
-            });
+            rows.push(Row::new(EDGE, spans));
         }
         let column = EDGE + u16::try_from(VALUE).unwrap_or(u16::MAX);
         rows.extend(values.map(|(text, style)| Row::text(column, text, style)));
@@ -348,21 +375,13 @@ impl Page {
 
 /// This Mac's part: how Forge looks and works here.
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
-    let mut about = vec![
-        "How Forge looks and works on this Mac, kept for next time and never shared with \
-         your team."
-            .to_string(),
-    ];
     if app.settings.no_color {
-        about.push("Colors stay off: NO_COLOR is set where Forge started.".into());
+        page.say(
+            "Colors stay off: NO_COLOR is set where Forge started.",
+            t.muted,
+        );
+        page.rows.push(Row::blank());
     }
-    if app.details.shown()
-        && let Some(file) = &app.settings.file
-    {
-        about.push(format!("kept in {}", file.display()));
-    }
-    let about: Vec<&str> = about.iter().map(String::as_str).collect();
-    page.heading(t, "This Mac", &about);
     for setting in Setting::ALL {
         let value = [value(app, t, setting)];
         if app.changeable(setting) {
@@ -372,17 +391,12 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         }
     }
     if let Line::Mac(setting) = line {
-        let rows = help(*setting)
-            .iter()
-            .flat_map(|said| page.said(said, t.muted))
-            .collect();
-        page.under(rows);
+        page.under(page.said(help(*setting), t.muted));
     }
 }
 
 fn name(setting: Setting) -> &'static str {
     match setting {
-        Setting::Details => "details",
         Setting::Colors => "colors",
         Setting::Mouse => "the mouse",
         Setting::Prompt => "the prompt",
@@ -394,9 +408,7 @@ fn name(setting: Setting) -> &'static str {
 fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let text = match setting {
-        Setting::Details => on_off(app.details.shown()),
-        Setting::Colors if app.settings.no_color => "off while NO_COLOR is set".into(),
-        Setting::Colors => on_off(app.settings.colors),
+        Setting::Colors => on_off(app.settings.colored()),
         Setting::Mouse if app.mouse_captured => "Forge takes it".into(),
         Setting::Mouse => "the terminal has it".into(),
         Setting::Prompt if app.prompt_off => "hidden until you write".into(),
@@ -411,28 +423,14 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
     (text, t.text)
 }
 
-/// What the selected setting is and does, a paragraph each.
-fn help(setting: Setting) -> &'static [&'static str] {
+/// What the selected setting does, in one sentence.
+fn help(setting: Setting) -> &'static str {
     match setting {
-        Setting::Details => &[
-            "Each step, run and step numbers, ids, paths and tokens, on every screen.",
-            "v shows or hides them in any list, and /details in a chat.",
-            "The factory page always shows them.",
-        ],
-        Setting::Colors => {
-            &["Off, the screen has no color at all; a status still has its glyph and its word."]
+        Setting::Colors => "Off, a status still has its glyph and its word.",
+        Setting::Mouse => "Given to the terminal, a drag selects text.",
+        Setting::Prompt => "Hidden, it's there again while you write.",
+        Setting::AfterLimit => {
+            "On, work that stopped at your Claude limit goes on by itself once it resets."
         }
-        Setting::Mouse => &[
-            "Taken, the wheel scrolls and a click opens what it's on.",
-            "Given back, a drag selects text. /mouse switches it too.",
-        ],
-        Setting::Prompt => &[
-            "At the foot of every screen, to ask a bot from there. Hidden, tab still writes in it.",
-            "⇧tab hides and shows it too.",
-        ],
-        Setting::AfterLimit => &[
-            "Work that stopped at your Claude limit goes on by itself once it resets.",
-            "Off: Forge asks you first.",
-        ],
     }
 }

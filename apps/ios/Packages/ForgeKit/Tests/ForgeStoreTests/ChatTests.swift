@@ -102,8 +102,8 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
             let chat = ChatStore(.lead)
             _ = chat.take(piece("One "))
             var run = RunSummary(
-                number: 9, bot: "lead", channel: "all", status: .known(status), createdAtMs: 0,
-                updatedAtMs: 0)
+                number: 9, bot: "lead", channel: "all", status: .known(status),
+                standing: .other("x"), createdAtMs: 0, updatedAtMs: 0)
             run.id = "r"
             chat.forget([run])
             #expect(chat.replies.count == 1, "not until the chat was read again")
@@ -237,6 +237,49 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         }
     }
 
+    /// A factory remembers its own front page when you switch to another.
+    /// Reaching the Mac or recovering that factory must not start its bots.
+    @Test(arguments: [false, true], [false, true])
+    func aHeldMessageNeedsTheShownFactory(reconnect: Bool, switchAway: Bool) async throws {
+        let (world, store) = try await world()
+        if reconnect {
+            world.link.lose(.macAway)
+            try await world.until { !world.session.isOpen }
+        } else {
+            world.link.answer(.factoryList, """
+                [{"id":"acme","name":"acme","state":"degraded","problem":"Invalid config"},
+                 {"id":"notes-app","name":"Notes","state":"ok"}]
+                """)
+            try await world.happen("factory.loaded", "factory")
+        }
+        try #require(!store.isConnected)
+        try #require(await store.send("Go", to: .lead) == .held)
+        if switchAway { world.session.choose("notes-app") }
+        try #require(world.session.shown?.id == (switchAway ? "notes-app" : "acme"))
+        _ = world.link.asked()
+        let calls: [String]
+        if reconnect {
+            try await world.connect()
+            calls = world.link.asked()
+        } else {
+            world.link.answer(.factoryList, """
+                [{"id":"acme","name":"acme","state":"ok"},
+                 {"id":"notes-app","name":"Notes","state":"ok"}]
+                """)
+            calls = try await world.happen("factory.loaded", "factory")
+        }
+        try #require(store.isConnected)
+        let chat = store.chat(.lead)
+        if switchAway {
+            #expect(chat.outgoing.map(\.state) == [.held])
+        } else {
+            try await world.until { chat.outgoing.isEmpty }
+            #expect(chat.messages.last?.text == "Go")
+        }
+        let posts = (calls + world.link.asked()).filter { $0.hasPrefix("channel.post ") }
+        #expect(posts == (switchAway ? [] : ["channel.post acme all"]))
+    }
+
     @Test func aRunIsStoppedOnlyWhileTheMacIsReached() async throws {
         let (world, store) = try await world()
         let run = try #require(store.runs(in: .card(86)).first { $0.isActive })
@@ -252,6 +295,26 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(store.chat(.card(86)).stopped[run.id] != nil)
         world.link.fail(.runCancel, .refused(RpcError(code: 4, message: "it ended")))
         #expect(await store.stop(run) == "it ended")
+    }
+
+    @Test(arguments: ["{}", "null", "wrong id", "wrong number"])
+    func anUnreadableStopKeepsTheRequestForRetry(reply: String) async throws {
+        let (world, store) = try await world()
+        let run = try #require(store.runs(in: .card(86)).first { $0.isActive })
+        let number = reply == "wrong number" ? run.number + 1 : run.number
+        let id = reply == "wrong id" ? "other" : run.id
+        let other = """
+            {"number":\(number),"id":"\(id)","bot":"developer","channel":"#86",
+             "status":"cancelled","standing":"stopped","created_at_ms":0,"updated_at_ms":0}
+            """
+        world.link.answer(.runCancel, reply.hasPrefix("wrong") ? other : reply)
+        for _ in 0..<2 {
+            #expect(await store.stop(run) == "This app can't read what your Mac answered.")
+            #expect(store.chat(.card(86)).stopped[run.id] == nil)
+        }
+        let requests = world.link.requests()
+        #expect(requests.count == 2)
+        #expect(Set(requests).count == 1)
     }
 
     @Test func whatABotDidIsBetweenItsMessages() async throws {

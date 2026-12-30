@@ -5,12 +5,13 @@
 //! The lines are `overview`'s and `setup`'s, what's picked is drawn by
 //! `picked`; the runs and the log on their own pages by `runs` and `log`.
 
+use super::cursor::Cursor;
 use super::panes::{Listing, Panes, Shown, draw_detail};
 use super::reading::Reading;
 use super::rows::{Row, paint_targets};
 use super::runs::place as place_of;
 use super::text::{cell, wrap};
-use super::{MARGIN, PICKED, Theme, inside};
+use super::{MARGIN, Theme, inside};
 use crate::tui::app::{App, Part, Screen};
 use crate::tui::factory::Item;
 use crate::tui::spots::{List, Listed, Pane, Target};
@@ -279,10 +280,10 @@ impl<'a> Lines<'a> {
         let on = Listed::Factory(item.clone());
         if self.picked.as_ref() == Some(&item) {
             self.list.picked = rows;
-            own[0] = own[0].clone().marked(PICKED, t.accent);
-            let fill = |row: Row| row.fill(0, self.width, t.picked);
-            own = own.into_iter().map(fill).collect();
-            self.list.cut = Some(fill(Row::text(words_at, "…", t.muted)).on(on.clone()));
+            let cursor = Cursor::on_page(self.app);
+            own = cursor.rows(t, own, self.width);
+            let cut = Row::text(words_at, "…", t.muted).fill(0, self.width, cursor.ground(t));
+            self.list.cut = Some(cut.on(on.clone()));
         }
         let own = own.into_iter().map(|row| row.on(on.clone()));
         self.list.rows.extend(own);
@@ -295,18 +296,23 @@ impl<'a> Lines<'a> {
 }
 
 /// The list of `part` in a pane `width` wide, a blank row between its parts
-/// if there's a `gap`, under what's about every routine, where that shows.
+/// if there's a `gap`, under what's about every routine, where that shows, or
+/// why the connections can't be read.
 fn listing(app: &App, t: &Theme, part: Part, width: u16, gap: bool) -> Listing {
     let mut lines = Lines::of(app, t, &app.factory_items(), width, MARGIN);
     lines.gap = gap;
     lines.picked = app.factory_item();
-    if matches!(part, Part::Overview | Part::Routines) {
-        let mut held = super::routines::about_all(&app.routines, t, lines.inner());
-        if gap && !held.is_empty() {
-            held.push(Row::blank());
+    let mut held = match part {
+        Part::Overview | Part::Routines => {
+            super::routines::about_all(&app.routines, t, lines.inner())
         }
-        lines.list.held = held;
+        Part::Connections => setup::unread(&lines),
+        Part::Used | Part::Runs | Part::Log => Vec::new(),
+    };
+    if gap && !held.is_empty() {
+        held.push(Row::blank());
     }
+    lines.list.held = held;
     match part {
         Part::Overview => overview::groups(&mut lines),
         part => setup::list(&mut lines, part),
@@ -352,9 +358,10 @@ fn work(app: &App, run: &RunSummary) -> String {
     if let Some(routine) = &run.routine {
         return clean(routine);
     }
-    let asked = asked_of(run);
-    let first = asked.as_deref().and_then(|asked| asked.lines().next());
-    first.map_or_else(|| format!("from {}", place_of(&run.channel)), flowing)
+    asked_of(run).map_or_else(
+        || format!("from {}", place_of(&run.channel)),
+        |asked| forge_text::markup::brief(&asked),
+    )
 }
 
 /// What a run was asked, without the name of the bot it was asked of.

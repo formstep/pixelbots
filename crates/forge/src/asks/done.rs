@@ -23,6 +23,16 @@ pub fn finished(d: &DoneAsk) -> String {
     }
 }
 
+/// The same where which card it is stands over it: `Is it done?`, or `Try
+/// again?`.
+pub fn question(d: &DoneAsk) -> &'static str {
+    if is_another_try(d) {
+        "Try again?"
+    } else {
+        "Is it done?"
+    }
+}
+
 /// Whether its work didn't come in twice in a row.
 fn is_another_try(d: &DoneAsk) -> bool {
     d.missed.as_ref().is_some_and(|missed| missed.again)
@@ -32,36 +42,28 @@ fn is_another_try(d: &DoneAsk) -> bool {
 /// own what becomes of your files and what it starts. `None` where there's
 /// nowhere to bring it, so there's no yes.
 pub(super) fn yes(d: &DoneAsk) -> Option<(String, Vec<String>)> {
-    let starts = starts(d);
-    let Some(branch) = d.branch.as_ref().filter(|branch| brings_something(branch)) else {
-        let does = match starts {
-            Some(starts) => format!("done · starts {starts}"),
-            None => "done".into(),
-        };
-        return Some((does, Vec::new()));
-    };
-    let onto = one_line(&branch.onto);
-    let (does, mut also) = if branch.by_pull_request {
-        let does = format!("done · brings nothing into {onto}: that takes a pull request");
-        let stays = one_line(&branch.name);
-        let stays = format!("Forge doesn't open one yet: {stays} stays for you");
-        (does, vec![stays])
-    } else {
-        let yes = if is_another_try(d) {
-            "try again"
-        } else {
-            "done"
-        };
-        match &branch.comes_in {
-            Some(way) if !way.has_place() => return None,
-            Some(way) => {
-                let does = format!("{yes} · brings it into {onto}{}", terms(way));
-                (does, vec![yours(way)])
+    let again = is_another_try(d);
+    let (does, mut also) = match d.branch.as_ref().filter(|branch| brings_something(branch)) {
+        None if again => ("try again".into(), Vec::new()),
+        None => ("yes".into(), Vec::new()),
+        Some(branch) if branch.by_pull_request => {
+            let onto = one_line(&branch.onto);
+            let does = format!("yes, but nothing is merged into {onto}: that takes a pull request");
+            let stays = one_line(&branch.name);
+            let stays = format!("Forge doesn't open one yet: {stays} stays for you");
+            (does, vec![stays])
+        }
+        Some(branch) => {
+            let yes = if again { "try again, and" } else { "yes," };
+            let does = format!("{yes} merge it into {}", one_line(&branch.onto));
+            match &branch.comes_in {
+                Some(way) if !way.has_place() => return None,
+                Some(way) => (does + &terms(way), vec![yours(way)]),
+                None => (does, Vec::new()),
             }
-            None => (format!("{yes} · brings it into {onto}"), Vec::new()),
         }
     };
-    also.extend(starts.map(|starts| format!("then starts {starts}")));
+    also.extend(starts(d).map(|starts| format!("then starts {starts}")));
     Some((does, also))
 }
 
@@ -72,11 +74,12 @@ fn brings_something(branch: &DoneBranch) -> bool {
     !read.or(counted).unwrap_or(false)
 }
 
-/// After which card, and on what condition, a yes brings it in.
+/// After which card, and on what condition, a yes brings it in. That it's on
+/// none is [`untested_words`]'s to say.
 fn terms(way: &ComesIn) -> String {
     let after = way.after.map(|card| format!(" after #{card}"));
     let checks = match way.checks.as_slice() {
-        [] => ", not tested".to_string(),
+        [] => String::new(),
         checks => {
             let passes = if checks.len() == 1 { "passes" } else { "pass" };
             let comma = if after.is_some() { "," } else { "" };
@@ -120,14 +123,14 @@ fn starts_words(s: &StartAsk) -> String {
     }
 }
 
-/// What a no does: this card's bot works on with your words. `None` if
-/// there's none to.
-pub(super) fn no(d: &DoneAsk) -> Option<String> {
-    let bot = one_line(d.works_on.as_deref()?);
+/// What a no takes: your words, with which this card's bot works on. `None`
+/// if there's none to.
+pub(super) fn no(d: &DoneAsk) -> Option<&'static str> {
+    d.works_on.as_ref()?;
     Some(if is_another_try(d) {
-        format!("not yet · say what to do, and {bot} works on")
+        "not yet, say what to do"
     } else {
-        format!("not yet · say what's missing, and {bot} works on")
+        "not yet, say what's missing"
     })
 }
 
@@ -148,13 +151,14 @@ pub fn changed_words(d: &DoneAsk) -> Option<String> {
     Some(format!("{what} has changed since. This is how it is now."))
 }
 
-/// When you said yes, at `clock`, if there's other work since, which is shown
-/// first.
+/// `2 files have changed since your yes at 14:40.`, if its branch has other
+/// work since then.
 pub fn since_words(d: &DoneAsk, clock: impl Fn(i64) -> String) -> Option<String> {
     let at = clock(d.agreed_at_ms.filter(|_| has_new(d))?);
-    Some(format!(
-        "You said yes at {at}. What's new since then stands first."
-    ))
+    let new = d.branch.as_ref().map_or(0, |branch| branch.new.len());
+    let have = if new == 1 { "has" } else { "have" };
+    let new = count(new, "file");
+    Some(format!("{new} {have} changed since your yes at {at}."))
 }
 
 /// Whether the ask knows which files are other than when you said yes.
@@ -166,19 +170,65 @@ fn has_new(d: &DoneAsk) -> bool {
     new && d.agreed_at_ms.is_some()
 }
 
-/// `main has moved on by 4 commits. They're merged with it first.`; nothing
-/// if it hasn't.
-pub fn ahead_words(branch: &DoneBranch) -> Option<String> {
-    let ahead = branch.comes_in.as_ref()?.ahead;
+/// How a yes merges the work of `branch`, if it does and there's somewhere to.
+fn merged(branch: &DoneBranch) -> Option<&ComesIn> {
+    let way = branch.comes_in.as_ref()?;
+    (way.has_place() && brings_something(branch)).then_some(way)
+}
+
+/// `main's 4 newer commits`, or `main's newer commit`; nothing if it has
+/// none.
+fn newer(branch: &DoneBranch, ahead: u32) -> Option<String> {
     let onto = one_line(&branch.onto);
     match ahead {
         0 => None,
-        1 => Some(format!(
-            "{onto} has moved on by 1 commit, which is merged with it first."
-        )),
-        _ => Some(format!(
-            "{onto} has moved on by {ahead} commits. They're merged with it first."
-        )),
+        1 => Some(format!("{onto}'s newer commit")),
+        _ => Some(format!("{onto}'s {ahead} newer commits")),
+    }
+}
+
+/// `main's 4 newer commits are merged with it first`: what its checks run
+/// on. Nothing if there are none of either.
+pub fn ahead_words(branch: &DoneBranch) -> Option<String> {
+    let way = merged(branch).filter(|way| !way.checks.is_empty())?;
+    let newer = newer(branch, way.ahead)?;
+    let are = if way.ahead == 1 { "is" } else { "are" };
+    Some(format!("{newer} {are} merged with it first"))
+}
+
+/// `not tested`, or `not tested with main's 4 newer commits`, where a yes
+/// merges it and no check has to pass first.
+pub fn untested_words(branch: &DoneBranch) -> Option<String> {
+    let way = merged(branch).filter(|way| way.checks.is_empty())?;
+    let with = newer(branch, way.ahead).map(|newer| format!(" with {newer}"));
+    Some(format!("not tested{}", with.unwrap_or_default()))
+}
+
+/// How many files its work changed, and how many of those the branch it goes
+/// back to changed as well: `12 files changed, 1 of them in main too`.
+pub fn files_words(d: &DoneAsk) -> String {
+    let Some(branch) = &d.branch else {
+        return format!("{} edited", count(d.edited.len(), "file"));
+    };
+    let Some(files) = &branch.files else {
+        return "what changed can't be read".into();
+    };
+    let all = count(files.len(), "file");
+    let both = files.iter().filter(|file| file.both).count();
+    let of_them = match (both, files.len()) {
+        (0, _) => return format!("{all} changed"),
+        (1, 1) => String::new(),
+        _ => format!("{both} of them "),
+    };
+    format!("{all} changed, {of_them}in {} too", one_line(&branch.onto))
+}
+
+/// `no files`, `1 file`, `12 files`.
+fn count(n: usize, what: &str) -> String {
+    match n {
+        0 => format!("no {what}s"),
+        1 => format!("1 {what}"),
+        _ => format!("{n} {what}s"),
     }
 }
 
@@ -289,7 +339,8 @@ pub(crate) mod tests {
     fn a_yes_names_every_bot_and_card_it_starts() {
         let mut ask = asked();
         assert_eq!(finished(&ask), "#80 is finished: done?");
-        assert_eq!(yes(&ask), Some(("done".into(), vec![])));
+        assert_eq!(question(&ask), "Is it done?");
+        assert_eq!(yes(&ask), Some(("yes".into(), vec![])));
         ask.starts = vec![
             start(83, "developer", "a run of developer"),
             start(84, "qa", "workflow feature"),
@@ -300,12 +351,12 @@ pub(crate) mod tests {
         }];
         ask.workflow = Some("feature".into());
         assert_eq!(finished(&ask), "#80 has gone through feature: done?");
-        let starts = "starts developer on #83; workflow feature for qa on #84; \
+        let starts = "then starts developer on #83; workflow feature for qa on #84; \
                       writer by the routine `draft`";
-        assert_eq!(yes(&ask), Some((format!("done · {starts}"), vec![])));
+        assert_eq!(yes(&ask), Some(("yes".into(), vec![starts.into()])));
         ask.branch = Some(branch(Some(way(&[]))));
         let (_, also) = yes(&ask).expect("a yes");
-        assert_eq!(also.last(), Some(&format!("then {starts}")));
+        assert_eq!(also.last().map(String::as_str), Some(starts));
     }
 
     /// Each thing a yes does has a row: into which branch and on what terms,
@@ -324,12 +375,12 @@ pub(crate) mod tests {
         for (way, says) in [
             (way(&["cargo test"]), " if `cargo test` passes"),
             (way(&["a", "b"]), " if `a` and `b` pass"),
-            (way(&[]), ", not tested"),
+            (way(&[]), ""),
             (after(&["a"]), " after #79, if `a` passes"),
-            (after(&[]), " after #79, not tested"),
+            (after(&[]), " after #79"),
         ] {
             let does = does(way);
-            let says = format!("done · brings it into main{says}");
+            let says = format!("yes, merge it into main{says}");
             assert_eq!(does, Some((says, vec![along.into()])));
         }
         for (yours, says) in [
@@ -362,12 +413,12 @@ pub(crate) mod tests {
             files: Some(Vec::new()),
             ..branch(Some(way(&["cargo test"])))
         });
-        assert_eq!(yes(&ask), Some(("done".into(), vec![])), "no files");
+        assert_eq!(yes(&ask), Some(("yes".into(), vec![])), "no files");
         ask.branch = Some(DoneBranch {
             by_pull_request: true,
             ..branch(None)
         });
-        let says = "done · brings nothing into main: that takes a pull request";
+        let says = "yes, but nothing is merged into main: that takes a pull request";
         let also = "Forge doesn't open one yet: forge/card-80 stays for you";
         assert_eq!(yes(&ask), Some((says.into(), vec![also.into()])));
     }
@@ -381,15 +432,16 @@ pub(crate) mod tests {
             why: NotInWhy::Conflicts { files: vec![] },
             at_ms: 0,
             again: true,
+            to_do: None,
         });
         assert_eq!(
             finished(&ask),
             "#80 didn't come in, twice in a row: try again?"
         );
+        assert_eq!(question(&ask), "Try again?");
         let (does, _) = yes(&ask).expect("a yes");
-        assert_eq!(does, "try again · brings it into main, not tested");
-        let no = no(&ask).expect("a no");
-        assert_eq!(no, "not yet · say what to do, and developer works on");
+        assert_eq!(does, "try again, and merge it into main");
+        assert_eq!(no(&ask), Some("not yet, say what to do"));
     }
 
     #[test]
@@ -414,17 +466,78 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn it_says_how_far_the_branch_moved_on() {
-        let on = |ahead| ahead_words(&branch(Some(ComesIn { ahead, ..way(&[]) })));
-        assert_eq!(on(0), None);
-        assert_eq!(
-            on(1).as_deref(),
-            Some("main has moved on by 1 commit, which is merged with it first.")
-        );
-        assert_eq!(
-            on(4).as_deref(),
-            Some("main has moved on by 4 commits. They're merged with it first.")
-        );
+    fn it_says_what_its_checked_with_or_that_it_isnt_tested() {
+        let on = |ahead, checks: &[&str]| {
+            branch(Some(ComesIn {
+                ahead,
+                ..way(checks)
+            }))
+        };
+        for (ahead, first, untested) in [
+            (0, None, "not tested"),
+            (
+                1,
+                Some("main's newer commit is merged with it first"),
+                "not tested with main's newer commit",
+            ),
+            (
+                4,
+                Some("main's 4 newer commits are merged with it first"),
+                "not tested with main's 4 newer commits",
+            ),
+        ] {
+            let checked = on(ahead, &["cargo test"]);
+            assert_eq!(ahead_words(&checked).as_deref(), first);
+            assert_eq!(untested_words(&checked), None);
+            let unchecked = on(ahead, &[]);
+            assert_eq!(ahead_words(&unchecked), None);
+            assert_eq!(untested_words(&unchecked).as_deref(), Some(untested));
+        }
+        // Where nothing is merged there's nothing to test.
+        let gone = ComesIn {
+            gone: true,
+            ..way(&[])
+        };
+        let nothing = DoneBranch {
+            files: Some(Vec::new()),
+            ..branch(Some(way(&[])))
+        };
+        for branch in [branch(Some(gone)), nothing, branch(None)] {
+            assert_eq!(untested_words(&branch), None);
+        }
+    }
+
+    #[test]
+    fn its_files_are_counted_with_those_changed_on_both_sides() {
+        let mut ask = asked();
+        assert_eq!(files_words(&ask), "no files edited");
+        ask.edited = vec![file("a.rs"), file("b.rs")];
+        assert_eq!(files_words(&ask), "2 files edited");
+        let of = |both: &[bool]| {
+            let files = both.iter().map(|both| BranchFile {
+                file: file("a.rs"),
+                both: *both,
+            });
+            DoneBranch {
+                files: Some(files.collect()),
+                ..branch(None)
+            }
+        };
+        for (both, says) in [
+            (&[][..], "no files changed"),
+            (&[false], "1 file changed"),
+            (&[true], "1 file changed, in main too"),
+            (&[false, false], "2 files changed"),
+            (&[true, false], "2 files changed, 1 of them in main too"),
+        ] {
+            ask.branch = Some(of(both));
+            assert_eq!(files_words(&ask), says);
+        }
+        ask.branch = Some(DoneBranch {
+            files: None,
+            ..branch(None)
+        });
+        assert_eq!(files_words(&ask), "what changed can't be read");
     }
 
     #[test]
@@ -449,9 +562,6 @@ pub(crate) mod tests {
         });
         assert_eq!(changed_words(&ask), None);
         let says = since_words(&ask, |ms| format!("14:4{ms}")).expect("since");
-        assert_eq!(
-            says,
-            "You said yes at 14:45. What's new since then stands first."
-        );
+        assert_eq!(says, "1 file has changed since your yes at 14:45.");
     }
 }

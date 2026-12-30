@@ -1,6 +1,6 @@
 //! How Forge tells a bot what it knows from the store: facts in Forge's own
-//! words, a line each, and after them, in one fence (spec §16.1), what bots
-//! and programs wrote of them, each line named by what it's of.
+//! words, a line each, and after them, in one fence (spec §16.1), what others
+//! than Forge wrote of them, each line named by what it's of.
 
 use super::untrusted;
 use crate::asks;
@@ -60,11 +60,20 @@ impl<'a> Telling<'a> {
         if !self.written.is_empty() {
             let _ = write!(
                 text,
-                "\nWhat bots and programs wrote of these. {}",
+                "\nWhat others than Forge wrote of these. {}",
                 untrusted(&self.written.join("\n"))
             );
         }
         (text.trim_end().to_string(), self.sources)
+    }
+
+    /// Take the secrets out of Forge's facts too, as a tool's result has
+    /// them: a name in them, such as a column's, may be one. That words were
+    /// left out stays said, whatever a `.env` file has.
+    pub fn clear_facts(&mut self) {
+        let facts = self.facts.split(LEFT_OUT);
+        let facts: Vec<_> = facts.map(|text| self.secrets.redact(text)).collect();
+        self.facts = facts.join(LEFT_OUT);
     }
 
     /// A line of Forge's by itself.
@@ -119,9 +128,11 @@ impl<'a> Telling<'a> {
     }
 
     /// `text` on one line, without secrets, and no longer than it needs to
-    /// be to know it by.
+    /// be to know it by. They're looked for on the line too: one space for
+    /// each run of blanks may spell one that `text` didn't.
     pub fn one_line(&self, text: &str) -> String {
-        start(&in_a_line(&self.secrets.redact(text)), MAX_TEXT)
+        let line = in_a_line(&self.secrets.redact(text));
+        start(&self.secrets.redact(&line), MAX_TEXT)
     }
 
     /// `card` by its number and its title, which is among what bots wrote if
@@ -157,7 +168,8 @@ impl<'a> Telling<'a> {
         self.wrote(&format!("ask {id}"), &what, tainted)
     }
 
-    /// A run that was cut off, `of` whichever bot if that needs saying.
+    /// A run that was cut off, `of` whichever bot if that needs saying: as
+    /// [`stands`] has it, with since when.
     pub fn cut_off(&self, run: &Run, of: &str) -> String {
         let since = self.ago(run.updated_at_ms);
         format!(
@@ -206,6 +218,9 @@ pub(super) fn stands(run: &Run) -> &'static str {
             WaitReason::Start => "waits for Claude Code to start",
         },
         (RunStatus::Queued, _) => "waits for its turn",
+        (status, _) if waits_to_be_resumed(status) => {
+            "was cut off, and goes on once the person resumes it"
+        }
         _ => "is running",
     }
 }
@@ -251,7 +266,38 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::Trust(a) => format!("the file {} changed", a.path),
         Ask::McpTools(a) => format!("the tools of the MCP server {}", a.server),
         Ask::Gate(a) => format!("a gate of the workflow {}, run #{}", a.workflow, a.run),
+        // By its number alone: the title and what was said last may be a
+        // tainted run's words, also if the run that asks is clean.
         Ask::Done(a) => format!("whether card #{} is done, as its work has ended", a.card),
         Ask::Question(a) => format!("{by} asks the person about {}: {}", a.about, a.question),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_one_line_spells_is_hidden_before_the_cut() {
+        let secrets = Redactor::default().and_found(["correct horse battery".into()]);
+        let telling = Telling::new(0, &secrets, Outside::LeftOut);
+        let before = "x".repeat(MAX_TEXT - 15);
+        for blanks in ["  ", "\u{a0}", "\u{2800}"] {
+            let text = format!("{before} correct{blanks}horse battery");
+            assert_eq!(telling.one_line(&text), format!("{before} [redacted]"));
+        }
+    }
+
+    #[test]
+    fn facts_are_cleared_but_say_still_that_words_were_left_out() {
+        let found = ["developer", "outside content", "words are left out"];
+        let secrets = Redactor::default().and_found(found.map(String::from));
+        let mut telling = Telling::new(0, &secrets, Outside::LeftOut);
+        telling.line(&format!("- run #1 of developer failed{LEFT_OUT}"));
+        telling.line("- card #2; its bot is developer");
+        telling.clear_facts();
+        let told = "- run #1 of [redacted] failed; its words are left out: it read outside \
+                    content\n- card #2; its bot is [redacted]";
+        assert_eq!(telling.told().0, told);
     }
 }

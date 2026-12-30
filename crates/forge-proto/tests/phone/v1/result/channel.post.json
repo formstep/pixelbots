@@ -1,0 +1,44 @@
+{
+  "message": {
+    "seq": 2210,
+    "id": "0193e0c2-0010-7a10-9c3e-5b1f0a6d2e10",
+    "channel": "shop",
+    "author": "you",
+    "author_kind": "you",
+    "text": "@developer export the orders as CSV",
+    "ts_ms": 1798377000000,
+    "run_id": null,
+    "reply": null,
+    "visibility": "all",
+    "approval": null,
+    "news": null
+  },
+  "runs": [
+    {
+      "number": 153,
+      "id": "0193e0c2-1153-7a10-9c3e-5b1f0a6d2e53",
+      "bot": "developer",
+      "channel": "shop",
+      "status": "queued",
+      "wait_reason": null,
+      "standing": "queued",
+      "authorization": "you_confirmed",
+      "mode": "interactive",
+      "created_at_ms": 1798377000000,
+      "updated_at_ms": 1798377000000,
+      "error": null,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "project": "shop",
+      "card": null,
+      "card_title": null,
+      "tainted": false,
+      "taint_sources": [],
+      "routine": null,
+      "asked": null,
+      "said": null
+    }
+  ],
+  "note": null,
+  "unknown_mentions": []
+}

@@ -17,9 +17,13 @@ private func shown(_ messages: MessageInfo...) -> String? {
     let yours = message(.you, "Semicolons,\nnot commas. Really.", by: "you")
     let leads = message(.bot, "I put it on #61. More.", by: "lead")
     let qas = message(.bot, "\u{202E}Tested.", by: "qa")
-    #expect(shown(yours, leads) == "lead: I put it on #61. More.")
-    #expect(shown(leads, yours) == "You: Semicolons,")
+    #expect(shown(yours, leads) == "lead: I put it on #61.")
+    #expect(shown(leads, yours) == "You: Semicolons, not commas.", "a line's end isn't a sentence's")
     #expect(shown(leads, qas) == "qa: ⟨U+202E⟩Tested.")
+    let marked = message(.bot, "## Done\n- **It's in**, see `a.rs`. More.", by: "qa")
+    #expect(shown(leads, marked) == "qa: It's in, see a.rs.")
+    let code = message(.bot, "```sh\ncargo test\n```", by: "qa")
+    #expect(shown(leads, code) == "qa: cargo test", "never an older message instead")
     #expect(shown() == nil)
 }
 

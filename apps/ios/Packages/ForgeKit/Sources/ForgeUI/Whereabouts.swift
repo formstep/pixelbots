@@ -90,6 +90,8 @@ enum Place: Hashable {
     case old(String)
     /// One message whole, by its id, that's too long for its chat.
     case message(Talk, String)
+    /// And what a card asks for.
+    case asked(card: Int)
     case activity
     case used
     case run(Int)

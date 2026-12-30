@@ -11,6 +11,8 @@ mod calls;
 mod clock;
 #[path = "harness/model.rs"]
 mod model;
+#[path = "harness/phone.rs"]
+mod phone;
 
 pub use awaited::{
     event, eventually, held, next_ask, next_ask_id, next_ask_of, next_event, run_answering,
@@ -24,8 +26,8 @@ pub use calls::{
 };
 pub use clock::Ahead;
 pub use model::{
-    all_results, asked, asked_with, chat_seen, command, last_results, resume_note, saying,
-    tool_results, writes,
+    FORGES_WORDS, all_results, asked, asked_with, chat_seen, command, last_results, resume_note,
+    saying, stored_results, tool_results, writes,
 };
 
 use forge::Client;
@@ -302,6 +304,15 @@ impl Daemon {
     pub fn store(&self) -> forge_store::Store {
         let db = self.home.path().join("factories/test-factory/forge.db");
         forge_store::Store::open(&db).expect("open the store")
+    }
+
+    /// A seed fixture that enforces the stopped-daemon requirement.
+    pub fn stopped_store(&self) -> forge_store::Store {
+        assert!(
+            self.task.is_none(),
+            "stop the daemon before seeding its store"
+        );
+        self.store()
     }
 
     /// Make run `number` one from before budgets were kept: it has none.

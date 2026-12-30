@@ -17,7 +17,7 @@ use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
     ApprovalInfo, ApprovalKind, Ask, CameIn, CardColumn, CardDetail, CardNews, ComesIn, ComingNow,
-    DidntComeIn, DoneAsk, FolderInfo, GrantScope, Notification, YourFiles, method,
+    DidntComeIn, DoneAsk, FolderInfo, GrantScope, Notification, Standing, YourFiles, method,
 };
 use serde_json::json;
 use std::path::Path;
@@ -474,6 +474,7 @@ async fn every_board_says_what_becomes_of_your_files() {
     for project in [json!({}), json!({ "project": "all" })] {
         let shown = call(&shop.client, method::BOARD_SHOW, project.clone()).await;
         let shown: forge_proto::BoardInfo = shown;
+        assert_eq!(shown.cards[0].standing, Some(Standing::ComingIn));
         let coming = shown.cards[0].coming.as_ref().expect("it comes in");
         let stays = YourFiles::OnBranch("fix-login".into());
         assert_eq!(coming.files, stays, "{project}");
@@ -507,16 +508,29 @@ async fn a_card_comes_in_once_nothing_works_in_its_copy() {
         [
             writes("src/csv.rs", "csv\n"),
             FakeTurn::text("Exported."),
+            writes("src/more.rs", "more\n"),
+            FakeTurn::text("More."),
             crate::harness::command("true qa"),
             FakeTurn::text("It's fine."),
         ],
         qa_bot,
     )
     .await;
+    let gate = shop.d.home.path().join("gate");
+    let lines = format!("while [ ! -e {} ]; do sleep 0.05; done", gate.display());
+    program(shop.at(), "check.sh", &lines);
+    shop.checks(&["./check.sh"]).await;
     let asked = shop.finished().await;
+    // Another card holds it up, for you to ask qa after your yes.
+    let for_developer = json!({ "assignee": { "bot": "developer" }, "column": "ready" });
+    yours(&shop.client, "Import CSV", for_developer).await;
+    let other = shop.asks().await;
+    shop.yes(&other).await;
+    shop.yes(&asked).await;
     post(&shop.client, "#1", "@qa is it right?").await;
     let ask = next_ask_of(&shop.client, &mut shop.notes, ApprovalKind::Permission).await;
-    shop.yes(&asked).await;
+    std::fs::write(&gate, "").expect("open");
+    shop.in_now(2).await;
     let waits = ComingNow::Once {
         bots: vec!["qa".into()],
         asks: true,

@@ -34,7 +34,8 @@ pub enum FolderCommand {
     #[command(group = ArgGroup::new("what").required(true).multiple(true))]
     Change {
         name: String,
-        /// `off`: its cards work in the folder itself, one at a time.
+        /// With `off`, new cards share your checkout and can run at the same time.
+        /// Automatic backlog picks skip this folder.
         #[arg(long, group = "what")]
         copies: Option<Switch>,
         /// Files and folders that Git ignores and each copy is to have too,

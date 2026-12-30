@@ -32,6 +32,7 @@ pub(crate) fn asks_you() -> Msg {
 pub(crate) fn may(number: u64, channel: &str) -> RunSummary {
     RunSummary {
         wait_reason: Some(WaitReason::GoOn),
+        standing: Standing::CanGoOn,
         ..run(number, channel, RunStatus::Waiting)
     }
 }
@@ -95,7 +96,7 @@ fn a_switch_that_isnt_known_says_so_and_takes_no_key() {
         for size in [(60, 40), (80, 40), (164, 44)] {
             let shown = screen(&app, size.0, size.1);
             assert!(flat(&shown).contains(says), "{size:?}:\n{shown}");
-            assert!(flat(&shown).contains("Off: Forge asks you first."));
+            assert!(flat(&shown).contains("goes on by itself once it resets."));
         }
         assert!(!hint_line(&app).contains('⏎'), "{}", hint_line(&app));
         for key in [KeyCode::Enter, KeyCode::Char(' ')] {

@@ -7,7 +7,7 @@ pub(super) mod about;
 mod columns;
 pub(super) mod files;
 
-pub(super) use columns::{state_now, style_of};
+pub(super) use columns::style_of;
 
 use super::rows::{Row, paint_targets};
 use super::text::wrap_under;

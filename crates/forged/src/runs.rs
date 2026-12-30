@@ -310,6 +310,7 @@ pub async fn run_ended(
         tracing::error!(run = run.number, error = %e, "what it left in its card's copy isn't kept");
         failed.get_or_insert(e);
     }
+    daemon.quieter.notify_one();
     worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
     failed.map_or(Ok(()), Err)
 }
@@ -344,6 +345,7 @@ async fn drive(
         match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
             Prepared::Ready(agent) => break (run, agent),
             Prepared::NotItsTurn => {}
+            Prepared::Skipped => return crate::unasked::skip(&daemon, &host, &run).await,
             Prepared::Cannot(why) => return fail(&daemon, &host, &run, None, &why).await,
         }
     };
@@ -384,6 +386,9 @@ enum Prepared {
     Ready(Box<Agent>),
     /// Another run took its turn in the card's copy first.
     NotItsTurn,
+    /// It's one of the lead's that nobody asked for, and isn't to start any
+    /// more. It's never deferred.
+    Skipped,
     /// It can't run, and why.
     Cannot(String),
 }
@@ -399,7 +404,16 @@ async fn prepare(
     control: &Arc<RunControl>,
     (line, slots): (Line, Slots),
 ) -> Result<Prepared, StoreError> {
-    let loaded = match host.loaded() {
+    let loaded = host.loaded();
+    let report = match crate::reports::claim(daemon, host, run, loaded.as_ref().ok()).await? {
+        crate::reports::Claim::NotReport => None,
+        crate::reports::Claim::Ready(batch) => Some(batch),
+        crate::reports::Claim::Skipped => return Ok(Prepared::Skipped),
+    };
+    if !crate::findings::may_start(daemon, host, run, loaded.as_ref().ok()).await? {
+        return Ok(Prepared::Skipped);
+    }
+    let loaded = match loaded {
         Ok(l) => l,
         Err(why) => {
             return Ok(Prepared::Cannot(format!(
@@ -424,21 +438,9 @@ async fn prepare(
         ));
     }
     let model = choice.or_else(|| crate::context::model(&loaded.factory, bot));
-    let program = if crate::models::codex(model.as_deref()) {
-        let Some(path) = codex::find(daemon).await else {
-            return Ok(Prepared::Cannot(
-                "install codex and sign in with ChatGPT".into(),
-            ));
-        };
-        path
-    } else if let Some(path) = claude::find(daemon).await {
-        path
-    } else {
-        return Ok(Prepared::Cannot(
-            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
-             once with `claude`, then resume the run"
-                .into(),
-        ));
+    let program = match program(daemon, model.as_deref()).await {
+        Ok(program) => program,
+        Err(why) => return Ok(Prepared::Cannot(why)),
     };
     let run = &match copies::placed(daemon, host, run, control.stopping()).await {
         Ok(Some(run)) => run,
@@ -450,7 +452,10 @@ async fn prepare(
         Err(why) => return Ok(Prepared::Cannot(why)),
     };
 
-    let conversation = conversation::start(daemon, host, run, &loaded).await?;
+    let conversation = match report {
+        Some(batch) => crate::reports::conversation(daemon, host, run, &loaded, batch).await?,
+        None => conversation::start(daemon, host, run, &loaded).await?,
+    };
     let run_id = run.id.clone();
     let (seen, tool_calls, going, started, last_reply, asked_tokens) = host
         .store
@@ -491,6 +496,21 @@ async fn prepare(
         drive_started: std::time::Instant::now(),
         plants: std::sync::OnceLock::new(),
     })))
+}
+
+/// The selected provider's installed program, or its existing login advice.
+async fn program(daemon: &Daemon, model: Option<&str>) -> Result<std::path::PathBuf, String> {
+    if crate::models::codex(model) {
+        codex::find(daemon)
+            .await
+            .ok_or_else(|| "install codex and sign in with ChatGPT".into())
+    } else {
+        claude::find(daemon).await.ok_or_else(|| {
+            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
+             once with `claude`, then resume the run"
+                .into()
+        })
+    }
 }
 
 /// How `run`'s next session starts: again, if one got `going`, or anew.

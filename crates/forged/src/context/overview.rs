@@ -10,7 +10,6 @@
 
 mod known;
 
-use super::first_sentence::first_sentence;
 use super::telling::{Outside, Telling, ended, lasted, on, stands};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -30,6 +29,7 @@ use forge_store::cards::{Authors, Card, Moved};
 use forge_store::messages::Message;
 use forge_store::projects::Projects;
 use forge_store::runs::Run;
+use forge_text::markup::gist;
 use known::{Ended, Few, Going, Known, Since, Waits, Wanted};
 use serde::Deserialize;
 
@@ -138,7 +138,8 @@ pub fn leads(factory: &Factory, run: &Run) -> bool {
 }
 
 /// What `run` opens with, if it's one of the lead's that does: any but its
-/// answer to another bot and one of a setup, from when bots had them.
+/// answer to another bot, one that passes findings on, which is about those
+/// alone, and one of a setup, from when bots had them.
 pub async fn opening(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -152,7 +153,7 @@ pub async fn opening(
         }
         RunMode::Question | RunMode::Setup | RunMode::Onboarding => false,
     };
-    if !opens || !leads(factory, run) {
+    if !opens || run.passes_findings_on() || !leads(factory, run) {
         return Ok(None);
     }
     let now = tell(daemon, host, factory, run, Shown::Short, secrets).await?;
@@ -164,7 +165,8 @@ pub fn is_opening(message: &ChatMessage) -> bool {
     message.content.starts_with(OPENING)
 }
 
-/// The overview as `factory_overview` gives it to `run`: whole, or one part.
+/// The overview as `factory_overview` gives it to `run`: whole, or one part,
+/// with `secrets` out of all of it but Forge's label and fence.
 pub async fn overview(
     daemon: &Daemon,
     host: &FactoryHost,
@@ -264,6 +266,9 @@ impl Overview<'_> {
         if self.shown.has(Part::Next) {
             self.due(known);
             self.switched_off(known);
+        }
+        if self.shown != Shown::Short {
+            self.telling.clear_facts();
         }
         self.telling.told().0
     }
@@ -394,9 +399,11 @@ impl Overview<'_> {
                 let tainted = trust::of_run(run);
                 // Cleared while it's as it was written: a mark taken off, or
                 // a cut, could leave a secret nobody knows again.
-                match first_sentence(&self.telling.secrets.redact(said)) {
-                    Some(sentence) => {
+                let secrets = self.telling.secrets;
+                match gist(&secrets.redact(said)) {
+                    Some(gist) => {
                         let what = format!("what run #{} said", run.number);
+                        let sentence = secrets.told(&gist.words, said);
                         self.telling.wrote(&what, &sentence, tainted)
                     }
                     None => "",

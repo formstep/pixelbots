@@ -351,7 +351,8 @@ async fn what_is_too_much_to_tell_is_left_out_oldest_first() {
     let (d, _dir) = Daemon::start_in_app([FakeTurn::text("Read.")], |_| {}).await;
     let (client, mut notes) = d.watcher().await;
     export(&client).await;
-    for (name, long) in [("oldest", 60_000), ("older", 60_000), ("newer", 39_000)] {
+    // The newest three just fit, with their labels and the heading.
+    for (name, long) in [("oldest", 60_000), ("older", 60_000), ("newer", 38_800)] {
         let text = format!("@you: the {name} {}", "a".repeat(long));
         post(&client, "#1", &text).await;
     }

@@ -183,16 +183,22 @@ pub fn missed(tx: &mut Tx<'_>, card: i64, turn: i64, cause: Cause) -> Result<Opt
         "UPDATE card_arrivals SET turn = NULL, step = ?2, missed = ?3 WHERE card = ?1",
         params![card, text(&Step::Back)?, text(&missed)?],
     )?;
+    cards::finished::again(tx, card)?;
     written(tx, card)?;
     Ok(Some(missed))
 }
 
-/// It's in, and its turn is over.
+/// It's in, and its turn is over. If you put its card in Done meanwhile,
+/// what was done on it is answered for now, but for work that came since;
+/// else that's so as it's moved.
 pub fn arrived(tx: &mut Tx<'_>, card: i64, arrived: Arrived) -> Result<()> {
     tx.conn().execute(
         "UPDATE card_arrivals SET turn = NULL, step = ?2, missed = NULL WHERE card = ?1",
         params![card, text(&Step::In(arrived))?],
     )?;
+    if cards::get(tx.conn(), card)?.is_some_and(|card| card.is_done()) {
+        cards::finished::in_done(tx, card)?;
+    }
     written(tx, card).map(drop)
 }
 
@@ -208,6 +214,7 @@ pub fn take_back(tx: &mut Tx<'_>, card: i64) -> Result<Option<Arrival>> {
         "UPDATE card_arrivals SET turn = NULL, step = ?2 WHERE card = ?1",
         params![card, text(&Step::Back)?],
     )?;
+    cards::finished::again(tx, card)?;
     written(tx, card)?;
     Ok(Some(was))
 }

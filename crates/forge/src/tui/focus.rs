@@ -4,6 +4,7 @@
 //! and nowhere else. When a place or the size changes it's fitted anew.
 
 use super::app::{App, Screen};
+use super::keys::KeyMode;
 
 /// What the keys act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,22 @@ pub enum Focus {
     /// In a screen's own list or text (a project's cards, the runs, what's
     /// said on a card): ↑/↓ move in it and letters act on what's selected.
     Within,
+}
+
+/// The part of the screen whose lit row the keys move. It follows from the
+/// focus and from what's open over the page ([`App::key_mode`]), so a page
+/// never lights a row the keys don't move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeysOn {
+    /// The places: in the sidebar, or over the whole screen.
+    Places,
+    /// The page's views in the header, where no sidebar stands beside them.
+    Views,
+    /// The page's own list or text.
+    Page,
+    /// What stands over the page or under it and shows by itself that it
+    /// has the keys: the prompt, an ask, a form.
+    Over,
 }
 
 /// The focus the app has, which only this module sets.
@@ -60,6 +77,31 @@ impl App {
     /// views, and nothing on the page is theirs.
     pub fn out_of_the_page(&self) -> bool {
         matches!(self.focus(), Focus::Navigating | Focus::Places)
+    }
+
+    /// The part of the screen that has the keys now.
+    pub fn keys_on(&self) -> KeysOn {
+        match self.key_mode() {
+            KeyMode::Navigating(_) if self.panes.has_sidebar() || !self.page_on_screen() => {
+                KeysOn::Places
+            }
+            KeyMode::Navigating(_) => KeysOn::Views,
+            // A secret's value is written on its own line of the list.
+            KeyMode::Within(_) | KeyMode::Entering(Screen::Settings) | KeyMode::ModelSettings => {
+                KeysOn::Page
+            }
+            KeyMode::Warning
+            | KeyMode::Form
+            | KeyMode::AskEdit(_)
+            | KeyMode::SayingNo(_)
+            | KeyMode::Card { .. }
+            | KeyMode::Install { .. }
+            | KeyMode::NewFactory
+            | KeyMode::Launch { .. }
+            | KeyMode::Completing(_)
+            | KeyMode::Typing(_)
+            | KeyMode::Entering(_) => KeysOn::Over,
+        }
     }
 
     /// Whether the page is on screen, and not the places in its stead: what

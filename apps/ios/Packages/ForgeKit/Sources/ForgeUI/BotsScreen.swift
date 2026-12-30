@@ -59,59 +59,48 @@ extension Seen {
     /// One thing a bot works on, and how that stands.
     private struct Work {
         var what: SecondLine.What?
-        var standing: Standing
+        var state: Standing
+        /// Where it comes among the others.
+        var turn: Int
         var atMs: Int
+
+        /// None for what the row passes over.
+        init?(_ what: SecondLine.What?, _ standing: Word<Stands>?, _ state: Standing?, atMs: Int) {
+            guard let state, let turn = standing?.turnOnBotsRow else { return nil }
+            (self.what, self.state, self.turn, self.atMs) = (what, state, turn, atMs)
+        }
     }
 
     /// What a bot's row says: of all it works on, the one that needs you
     /// first; without any, what it's for.
     func second(of bot: BotInfo) -> SecondLine {
         var works = store.cards(for: bot.id).compactMap { card in
-            standing(of: card).map {
-                Work(what: .init(card: card.number, title: inALine(card.title)), standing: $0,
-                     atMs: card.updatedAtMs)
-            }
+            Work(
+                .init(card: card.number, title: inALine(card.title)), card.standing, card.state,
+                atMs: card.updatedAtMs)
         }
         // What it's at outside those cards, or before their board is read.
-        if let status = Standing.of(bot: bot.status) {
-            let run = store.run(of: bot)
-            if run?.card == nil || !works.contains(where: { $0.what?.card == run?.card }) {
-                works.append(
-                    Work(what: run.map(place), standing: run?.standing ?? status,
-                         atMs: run?.updatedAtMs ?? 0))
-            }
+        let run = store.run(of: bot)
+        if run?.card == nil || !works.contains(where: { $0.what?.card == run?.card }),
+            let work = Work(run.map(place), bot.standing, bot.state, atMs: run?.updatedAtMs ?? 0)
+        {
+            works.append(work)
         }
-        let first = works
-            .compactMap { work in work.standing.comes.map { (work, $0) } }
-            .min { ($0.1, -$0.0.atMs) < ($1.1, -$1.0.atMs) }?.0
-        guard let first else { return SecondLine(.words(inALine(bot.description))) }
-        return SecondLine(.status(first.standing), what: first.what)
+        let first = works.min { ($0.turn, -$0.atMs) < ($1.turn, -$1.atMs) }
+        guard let first else {
+            return SecondLine(.words(briefOrWritten(bot.description)))
+        }
+        return SecondLine(.status(first.state), what: first.what)
     }
 
     /// What a run is at: its card, its routine, or the chat it's in.
     private func place(_ run: RunSummary) -> SecondLine.What {
         if let card = run.card {
-            return .init(card: card, title: store.title(ofCard: card).map(inALine))
+            return .init(card: card, title: run.cardTitle.map(inALine))
         }
         let isFactorys = store.leader.isChat(run.channel)
         return .init(
             title: run.routine.map(inALine)
                 ?? (isFactorys ? "The factory's chat" : store.leader.chat(run.channel)))
-    }
-}
-
-extension Standing {
-    /// Where it comes among several things a bot works on: what needs you is
-    /// first. None for what's over.
-    fileprivate var comes: Int? {
-        switch self {
-        case .asksYou: 0
-        case .finished, .didntComeIn: 1
-        case .failed: 2
-        case .working: 3
-        case .queued: 4
-        case .waitsForClaude: 5
-        default: isOver ? nil : 6
-        }
     }
 }

@@ -72,7 +72,8 @@ import Testing
         let waiting = try await stage(.card(88), demo.session).heard()
         #expect(
             waiting.contains { $0.label == "Tax rates for 2026, Ready, developer, waits for #83" })
-        #expect(waiting.contains { $0.label.hasPrefix("lead, ") }, "who wrote it, and when")
+        #expect(waiting.contains { $0.label == "What the card asks for, written by lead" })
+        #expect(!waiting.contains { $0.label.hasPrefix("lead, ") }, "it's no message of lead's")
         #expect(waiting.contains { $0.role == "AXTextField" && $0.label == "Leave a note" })
     }
 
@@ -205,10 +206,11 @@ import Testing
     @Test func aShortChatStartsAtTheTop() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
-            for (card, head, first) in [(86, "Pair on", "lead, "), (88, "Tax rates", "lead, ")] {
+            for (card, head) in [(86, "Pair on"), (88, "Tax rates")] {
                 let heard = try await stage(.card(card), demo.session, setting).heard()
                 let head = try #require(heard.first { $0.label.hasPrefix(head) })
-                let who = try #require(heard.first { $0.label.hasPrefix(first) })
+                let who = try #require(
+                    heard.first { $0.label == "What the card asks for, written by lead" })
                 #expect(abs(who.frame.minY - head.frame.maxY - Space.s) <= 4, "#\(card): \(who.frame)")
             }
         }
@@ -261,6 +263,57 @@ import Testing
         }
     }
 
+    /// A reply outgrows the viewport several times while it's being written.
+    /// It stays followed until a deliberate scroll; new words then leave the
+    /// reader in place, and To newest resumes following subsequent words too.
+    @Test(arguments: [
+        (Place.factorysChat, Talk.lead, "all"),
+        (.chat("shop"), .project("shop"), "shop"),
+        (.card(83), .card(83), "#83"),
+    ])
+    func aReplyStaysFollowedWhileItsWritten(place: Place, talk: Talk, channel: String) async throws {
+        let link = StagedLink(answers: [
+            .channelHistory: "[]", .approvalList: "[]", .runList: "[]",
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        let stage = try await stage(place, demo.session)
+        let chat = demo.store.chat(talk)
+        var part = 0
+        func writeMore() -> String {
+            part += 1
+            let marker = "Stream mark \(part)."
+            demo.store.take(RunDelta(
+                factory: "acme", run: 901, runId: "stream", reply: 0, bot: "lead", channel: channel,
+                text: "\n\nStream part \(part). "
+                    + String(repeating: "Words that make this reply longer. ", count: 45)
+                    + "\n\n" + marker))
+            return marker
+        }
+        func expectFollowed(_ marker: String) async throws {
+            let heard = try await stage.heard()
+            let last = try #require(heard.first { $0.label == marker })
+            let prompt = try #require(heard.first { $0.role == "AXTextField" })
+            try #require(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
+            #expect(!heard.contains { $0.label == "To the newest message" })
+            #expect(try stage.picture().has(.text, in: last.frame))
+        }
+        for _ in 0..<3 { try await expectFollowed(writeMore()) }
+        try #require(chat.replies.count == 1)
+        try await stage.scrollUp(by: 300)
+        let before = try await stage.heard()
+        let mark = try #require(before.first {
+            $0.label.hasPrefix("Stream part") && $0.frame.intersects(
+                CGRect(x: 0, y: Stage.bar, width: Setting.dark.screen.width, height: 300))
+        })
+        let latest = writeMore()
+        let after = try await stage.heard()
+        let stayed = try #require(after.first { $0.label == mark.label })
+        #expect(abs(stayed.frame.minY - mark.frame.minY) < 1)
+        try #require(after.first { $0.label == "To the newest message" }).press()
+        try await expectFollowed(latest)
+        try await expectFollowed(writeMore())
+    }
+
     /// The rows over the first ones are made as you come to them, higher or
     /// lower than was guessed: what you're reading moves as far as your
     /// finger does, and no further.
@@ -296,7 +349,8 @@ import Testing
     private func expectAtEnd(_ stage: Stage, _ setting: Setting, _ when: String) async throws {
         let heard = try await stage.heard()
         let last = try #require(
-            heard.first { $0.label == "The very last line." }, "\(setting.name), \(when)")
+            heard.first { $0.label == "The very last line." },
+            "\(setting.name), \(when): \(heard.map { ($0.label.prefix(50), $0.frame) })")
         let dock = try #require(heard.first { $0.role == "AXTabGroup" }).frame.minY
         let over = dock - last.frame.maxY
         #expect(over >= Space.xxl && over < Space.xxl + Space.tap, "\(setting.name), \(when): \(over)")

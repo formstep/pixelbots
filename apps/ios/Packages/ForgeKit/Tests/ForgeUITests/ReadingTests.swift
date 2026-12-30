@@ -68,11 +68,30 @@ import Testing
         #expect([ChatRow]().opening == 0)
         // How a run goes changes: what's kept to isn't that.
         var run = RunSummary(
-            number: 1, bot: "qa", channel: "all", status: .known(.running), createdAtMs: 0,
-            updatedAtMs: 0)
+            number: 1, bot: "qa", channel: "all", status: .known(.running),
+            standing: .known(.working), createdAtMs: 0, updatedAtMs: 0)
         run.id = "r"
         let going = short + Array(repeating: ChatRow(line: .live(run, isNamed: false)), count: 60)
         #expect(going.opening == short.count - 1)
+    }
+
+    /// A pasted log is one bubble, and so one row, with no more in it than a
+    /// chat shows. That's enough to open the chat with.
+    @Test func aLongMessageOfYoursIsOneRowAndCut() {
+        let log = (1...400).map { "10:46:01 INFO row \($0) of the export is written" }
+        let text = log.joined(separator: "\n")
+        let lines = (0..<3).map { at in
+            ChatLine.yours(
+                MessageInfo(
+                    seq: at, id: "m\(at)", author: "you", authorKind: .known(.you), text: text,
+                    tsMs: 0))
+        }
+        let rows = ChatRow.all(lines) { _ in Reading(text, most: 12_000) }
+        #expect(rows.map(\.id) == ["m0", "m1", "m2"])
+        #expect(rows.allSatisfy { $0.isFirst && $0.isLast })
+        #expect(rows[0].reading?.cutFrom == text.count)
+        #expect(rows[0].parts.count < 300 && rows[0].parts == rows[0].reading?.parts.indices)
+        #expect(rows.opening == 2)
     }
 
     @Test func aTextIsReadOnceUntilItChanges() {

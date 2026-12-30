@@ -1,8 +1,10 @@
-// Links in a line, as crates/forge/src/tui/markup/link.rs reads them:
-// `[words](address)`. What only looks like one, an image and `[a][b]` are
-// found too, as they stay as written.
+// Links and pictures in a line, as crates/forge-text/src/markup/link.rs reads
+// them: `[words](address)`, `![words](address)` and a bare address. `[a][b]`
+// is found too, as it stays as written.
 
 struct FoundLink {
+    /// Whether it's a picture's, which is never loaded.
+    let isPicture: Bool
     /// Its words, between the brackets.
     let words: Range<Int>
     /// Its address, the parentheses too: right after the closing bracket.
@@ -13,22 +15,27 @@ struct FoundLink {
 
     /// Whether its words are its address, so one of them says both.
     func saysItsAddress(_ source: Source) -> Bool {
-        source.bytes[words].elementsEqual(source.bytes[address].dropFirst().dropLast())
+        !isPicture
+            && source.bytes[words].elementsEqual(source.bytes[address].dropFirst().dropLast())
     }
 }
 
-/// What's in a line's brackets, each list in order and none in another of
-/// its own list.
+/// What's in a line's brackets. A picture may stand in a link's words;
+/// nothing else is in another of its own list.
 struct FoundLinks {
     var links: [FoundLink] = []
-    /// Images and `[a][b]`: nothing in them is read.
+    /// `[a][b]` and bare addresses: no mark in them is read.
     var written: [Range<Int>] = []
 
     /// Keeps `at` as written, whatever was found in it.
     fileprivate mutating func write(_ at: Range<Int>) {
-        while let last = links.last, last.open >= at.lowerBound { links.removeLast() }
+        dropLinks(from: at.lowerBound)
         while let last = written.last, last.lowerBound >= at.lowerBound { written.removeLast() }
         written.append(at)
+    }
+
+    fileprivate mutating func dropLinks(from place: Int) {
+        while let last = links.last, last.open >= place { links.removeLast() }
     }
 }
 
@@ -61,10 +68,12 @@ extension Source {
                 && tokens[next].at == brackets.upperBound
             if isFollowed, let close = closes[next] {
                 let link = FoundLink(
+                    isPicture: opening.at > 0 && bytes[opening.at - 1] == UInt8(ascii: "!"),
                     words: opening.at + 1..<token.at,
                     address: brackets.upperBound..<tokens[close].at + 1)
-                if opening.at > 0, bytes[opening.at - 1] == UInt8(ascii: "!") {
-                    found.write(opening.at - 1..<link.address.upperBound)
+                if link.isPicture {
+                    found.dropLinks(from: opening.at)
+                    found.links.append(link)
                     next = close + 1
                 } else if opening.isClear, link.address.upperBound > searched,
                     hasWords(link, after: found.links.last)
@@ -81,15 +90,17 @@ extension Source {
             }
             before = brackets
         }
+        found.links.sort { $0.open < $1.open }
         return found
     }
 
     /// Whether `link`, after the link `last`, has words and no link in them.
+    /// A picture may be in them.
     private func hasWords(_ link: FoundLink, after last: FoundLink?) -> Bool {
         guard let first = first(link.words), !first.scalar.properties.isWhitespace else {
             return false
         }
-        return last.map { $0.open < link.open } ?? true
+        return last.map { $0.isPicture || $0.open < link.open } ?? true
     }
 
     /// For each opening parenthesis, the one that closes it.
@@ -106,21 +117,58 @@ extension Source {
         return closes
     }
 
-    /// Whether `words` say where `[a]` elsewhere points, or are a footnote:
-    /// `[a]: https://…`, `[^1]: …`.
-    func defines(_ words: Range<Int>) -> Bool {
-        guard starts(words, with: "["), let end = find("]:", in: words.lowerBound + 1..<words.upperBound)
-        else { return false }
-        let label = words.lowerBound + 1..<end
-        guard !label.isEmpty, !bytes[label].contains(where: { "[]".utf8.contains($0) }) else {
-            return false
+    /// The brackets an address may have, each closed by the one at its place.
+    private static let opening = Array("([{".unicodeScalars)
+    private static let closing = Array(")]}".unicodeScalars)
+
+    /// The bare address that starts at the first of `at`, if one does,
+    /// without a sentence's punctuation. A bracket that opens in it may close
+    /// in it; one that doesn't ends it.
+    func address(_ at: Range<Int>) -> Range<Int>? {
+        guard let scheme = ["https://", "http://"].first(where: { starts(at, with: $0) }) else {
+            return nil
         }
-        if starts(label, with: "^") { return true }
-        let rest = trimmedStart(end + 2..<words.upperBound)
+        var open = [0, 0, 0]
+        var to = at.lowerBound
+        while let next = first(to..<at.upperBound), !next.scalar.properties.isWhitespace {
+            if "<>\"'`*\\".unicodeScalars.contains(next.scalar) { break }
+            if let kind = Self.opening.firstIndex(of: next.scalar) { open[kind] += 1 }
+            if let kind = Self.closing.firstIndex(of: next.scalar) {
+                guard open[kind] > 0 else { break }
+                open[kind] -= 1
+            }
+            to += next.length
+        }
+        while to > at.lowerBound, ".,;:!?".utf8.contains(bytes[to - 1]) { to -= 1 }
+        return to - at.lowerBound > scheme.utf8.count ? at.lowerBound..<to : nil
+    }
+
+    /// What stands between the brackets of `[a]: …`.
+    private func label(_ words: Range<Int>) -> Range<Int>? {
+        guard starts(words, with: "["), let end = find("]:", in: words.lowerBound + 1..<words.upperBound)
+        else { return nil }
+        let label = words.lowerBound + 1..<end
+        guard !label.isEmpty, !bytes[label].contains(where: { "[]".utf8.contains($0) })
+        else { return nil }
+        return label
+    }
+
+    /// The `[^1]` of a footnote, `[^1]: …`. The words after it are read.
+    func footnote(_ words: Range<Int>) -> Range<Int>? {
+        guard starts(words, with: "[^"), let label = label(words), label.count > 1 else { return nil }
+        return words.lowerBound..<label.upperBound + 1
+    }
+
+    /// Where the `[a]:` ends, if `words` say where `[a]` elsewhere points:
+    /// `[a]: https://…`. Only an address is read in what follows it.
+    func definition(_ words: Range<Int>) -> Int? {
+        guard let label = label(words), !starts(label, with: "^") else { return nil }
+        let end = label.upperBound + 2
+        let rest = trimmedStart(end..<words.upperBound)
         var address = rest.lowerBound
         while let next = first(address..<rest.upperBound), !next.scalar.properties.isWhitespace {
             address += next.length
         }
-        return isAddress(rest.lowerBound..<address)
+        return isAddress(rest.lowerBound..<address) ? end : nil
     }
 }

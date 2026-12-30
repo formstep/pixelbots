@@ -1,0 +1,138 @@
+{
+  "project": "shop",
+  "columns": [
+    { "column": "backlog", "starts": [] },
+    {
+      "column": { "id": "draft-it", "name": "Draft it", "as": "ready" },
+      "starts": ["its_bot", { "bot": "writer" }, { "workflow": "feature" }],
+      "off": ["draft-prospects"]
+    },
+    { "column": "in_progress", "starts": [] },
+    { "column": "review", "starts": [] },
+    { "column": "done", "starts": [] }
+  ],
+  "cards": [
+    {
+      "number": 81,
+      "project": "shop",
+      "column": "ready",
+      "place": {
+        "column": { "id": "draft-it", "name": "Draft it", "as": "ready" },
+        "starts": ["its_bot"]
+      },
+      "title": "Dates in the export",
+      "description": "",
+      "priority": "normal",
+      "labels": [],
+      "assignee": { "bot": "developer" },
+      "due": null,
+      "blocked_by": [80],
+      "version": 1,
+      "created_by": { "bot": "lead" },
+      "created_at_ms": 1798370000000,
+      "updated_at_ms": 1798370000000,
+      "standing": "waits_for_cards",
+      "run": null,
+      "waits_for": [80],
+      "workflow": "feature",
+      "workflow_run": null,
+      "coming": null,
+      "on_no_branch": null
+    },
+    {
+      "number": 82,
+      "project": "shop",
+      "column": "ready",
+      "place": null,
+      "title": "Import",
+      "description": "The other way round.",
+      "priority": "low",
+      "labels": ["later"],
+      "assignee": "you",
+      "due": "2027-01-15",
+      "blocked_by": [],
+      "version": 3,
+      "created_by": "you",
+      "created_at_ms": 1798370000000,
+      "updated_at_ms": 1798371000000,
+      "standing": "on_no_branch",
+      "run": null,
+      "waits_for": [],
+      "workflow": null,
+      "workflow_run": null,
+      "coming": null,
+      "on_no_branch": "/Users/ada/git/shop"
+    },
+    {
+      "number": 80,
+      "project": "shop",
+      "column": "in_progress",
+      "place": null,
+      "title": "Export CSV",
+      "description": "One row per order.",
+      "priority": "high",
+      "labels": ["api", "export"],
+      "assignee": { "bot": "developer" },
+      "due": "2026-12-31",
+      "blocked_by": [79],
+      "version": 5,
+      "created_by": "you",
+      "created_at_ms": 1798360000000,
+      "updated_at_ms": 1798376400000,
+      "standing": "asks_you",
+      "run": {
+        "number": 152,
+        "bot": "developer",
+        "status": "waiting",
+        "wait_reason": "permission",
+        "standing": "asks_you"
+      },
+      "waits_for": [],
+      "workflow": null,
+      "workflow_run": {
+        "number": 12,
+        "workflow": "feature",
+        "status": "paused",
+        "you_paused": true,
+        "standing": "paused"
+      },
+      "coming": null,
+      "on_no_branch": null
+    },
+    {
+      "number": 79,
+      "project": "shop",
+      "column": "review",
+      "place": null,
+      "title": "Orders table",
+      "description": "",
+      "priority": "urgent",
+      "labels": [],
+      "assignee": { "bot": "developer" },
+      "due": null,
+      "blocked_by": [],
+      "version": 8,
+      "created_by": "forge",
+      "created_at_ms": 1798350000000,
+      "updated_at_ms": 1798376500000,
+      "standing": "coming_in",
+      "run": {
+        "number": 149,
+        "bot": "developer",
+        "status": "completed",
+        "wait_reason": null,
+        "standing": "finished"
+      },
+      "waits_for": [],
+      "workflow": null,
+      "workflow_run": null,
+      "coming": {
+        "onto": "main",
+        "folder": "/Users/ada/git/shop",
+        "files": { "on_branch": "fix-header" },
+        "now": { "checking": "cargo test" }
+      },
+      "on_no_branch": null
+    }
+  ]
+}

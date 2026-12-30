@@ -1,0 +1,8 @@
+{
+  "seq": 4200,
+  "factory": "acme",
+  "ts_ms": 1798376580000,
+  "kind": "card.held",
+  "subject": "card:82",
+  "data": { "number": 82, "by": "forge" }
+}

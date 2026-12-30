@@ -21,22 +21,22 @@ const CURSOR: &str = "▏";
 
 /// The views of a bot's page that are drawn and not built yet, each a card
 /// of its own.
-const TO_COME: &str = "instructions   permissions   skills   ";
+const TO_COME: &str = "instructions    permissions    skills    ";
 /// The header of a bot's page as it is without them where there's no
 /// sidebar: it has room for more words.
 const UNTIL_THEN: [((u16, u16), [&str; 2]); 2] = [
     (
         (60, 20),
         [
-            "   developer   work  memory                ◆ 3 waiting ^o",
-            "───────────────━━━━─────────────────────────────────────────",
+            "   developer  › work    memory             ◆ 3 waiting ^o",
+            "────────────────────────────────────────────────────────────",
         ],
     ),
     (
         (80, 24),
         [
-            "   developer   work  memory                                    ◆ 3 waiting ^o",
-            "───────────────━━━━─────────────────────────────────────────────────────────────",
+            "   developer  › work    memory                                 ◆ 3 waiting ^o",
+            "────────────────────────────────────────────────────────────────────────────────",
         ],
     ),
 ];
@@ -81,21 +81,18 @@ pub fn all() -> Vec<Sketch> {
             head = None;
         } else if page.is_empty() {
         } else if let Some(size) = size_of(line) {
-            head = Some((size, line));
+            head = Some(size);
         } else if line == "```" {
             let drawn: Vec<&str> = lines.by_ref().take_while(|line| *line != "```").collect();
-            let Some((size, head)) = head.take() else {
+            let Some(size) = head.take() else {
                 continue;
             };
             let beside = drawn[0].starts_with('│') || drawn[0].starts_with('├');
             let mut rows = expanded(&drawn, beside, size.0);
-            if head.contains("rows at 120") {
-                // Its page is drawn at 120; this has what follows on it.
-                let before = all.last().expect("the page at 120");
-                rows = on_from(before, rows, size.1);
-            }
             if page == "A bot's work" {
-                rows[0] = rows[0].replace(TO_COME, "");
+                for row in rows.iter_mut().take(2) {
+                    *row = row.replace(TO_COME, "");
+                }
                 if let Some((_, header)) = UNTIL_THEN.iter().find(|(at, _)| *at == size) {
                     rows.splice(..2, header.map(String::from));
                 }
@@ -145,15 +142,4 @@ fn built(row: &str) -> String {
         row.replace(sketched, face)
     });
     row.replace(CURSOR, "").trim_end().to_string()
-}
-
-/// The page of `before` right of the sidebar, down to its prompt, then blank
-/// rows and `rows` at the foot of a terminal `height` tall.
-fn on_from(before: &Sketch, rows: Vec<String>, height: u16) -> Vec<String> {
-    let right = |row: &String| row.chars().skip(SIDEBAR).collect::<String>();
-    let page = before.rows.iter().map(right);
-    let mut all: Vec<_> = page.take_while(|row| !row.starts_with('├')).collect();
-    all.resize(usize::from(height) - 2 - rows.len(), "│".into());
-    all.extend(rows);
-    all
 }

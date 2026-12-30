@@ -1,0 +1,24 @@
+{
+  "seq": 4207,
+  "factory": "acme",
+  "ts_ms": 1798376640000,
+  "kind": "message.posted",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2211,
+    "id": "0193e0c2-0011-7a10-9c3e-5b1f0a6d2e11",
+    "channel": "#80",
+    "author": "developer",
+    "author_kind": "bot",
+    "trust": "bot",
+    "text": "It's in `src/csv.rs`.",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": 1,
+    "ts_ms": 1798376640000,
+    "visibility": "all",
+    "approval": null,
+    "tainted": false,
+    "news": null,
+    "limit_resets_at_ms": null
+  }
+}

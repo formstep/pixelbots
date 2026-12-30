@@ -70,12 +70,13 @@ extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
     /// prompt, only the tabs. `head` is how much of it, from the top bar
     /// down, the reach line takes.
-    /// `isWriting` is set while the prompt stands on the keyboard.
+    /// `isWriting` is set while the prompt stands on the keyboard. `fades` is
+    /// off where something of its own stands between the list and the dock.
     func docked(
-        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0,
+        _ hint: Hint?, _ writer: Writer? = nil, under head: CGFloat = 0, fades: Bool = true,
         isWriting: Binding<Bool> = .constant(false)
     ) -> some View {
-        modifier(Docked(hint: hint, writer: writer, head: head, isWriting: isWriting))
+        modifier(Docked(hint: hint, writer: writer, head: head, fades: fades, isWriting: isWriting))
     }
 }
 
@@ -83,6 +84,7 @@ private struct Docked: ViewModifier {
     let hint: Hint?
     let writer: Writer?
     let head: CGFloat
+    let fades: Bool
     @Binding var isWriting: Bool
 
     /// From the top bar down to the keyboard, or to the screen's safe foot.
@@ -93,8 +95,8 @@ private struct Docked: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Dock(
-                    hint: hint, writer: writer, room: room, head: head, hasSafeFoot: hasSafeFoot,
-                    isRaised: $isWriting)
+                    hint: hint, writer: writer, room: room, head: head, fades: fades,
+                    hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
@@ -109,6 +111,7 @@ struct Dock: View {
     let writer: Writer?
     let room: CGFloat
     let head: CGFloat
+    let fades: Bool
     let hasSafeFoot: Bool
     /// The screen's own, told whether you write.
     @Binding var isRaisedThere: Bool
@@ -132,11 +135,11 @@ struct Dock: View {
     @Environment(\.measures) private var measures
 
     init(
-        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, hasSafeFoot: Bool,
-        isRaised: Binding<Bool>
+        hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
+        hasSafeFoot: Bool, isRaised: Binding<Bool>
     ) {
         (self.hint, self.writer, self.room, self.head) = (hint, writer, room, head)
-        self.hasSafeFoot = hasSafeFoot
+        (self.fades, self.hasSafeFoot) = (fades, hasSafeFoot)
         _isRaisedThere = isRaised
     }
 
@@ -153,7 +156,7 @@ struct Dock: View {
         .padding(.bottom, isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .background { BottomEdge(over: showsList ? nil : max(0, free)) }
+        .background { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }
             withAnimation(Motion.keyboard) {
@@ -417,6 +420,16 @@ struct Disc: View {
 struct AsDrawn: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+    }
+}
+
+/// One that's off is faint, and as faint as any other.
+struct FaintWhenOff: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? 1 : Fixed.off)
     }
 }
 

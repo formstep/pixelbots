@@ -6,18 +6,17 @@
 //! view; its mark hangs left of the text, so choosing a card moves no word.
 
 use super::super::avatar::Look;
+use super::super::cursor::Cursor;
 use super::super::rows::{Row, paint_targets};
 use super::super::text::{left_out, tail_cut, tail_cut_whole, wrap};
-use super::super::{MARGIN, Theme, avatar, inside, lit};
+use super::super::{MARGIN, Theme, avatar, inside};
 use crate::tui::app::App;
-use crate::tui::not_done::whether_done;
 use crate::tui::spots::{List, Listed, Pane};
-use forge::cards::{State, column as column_name, shown, state};
+use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
-use forge::runs::{asks_to_go_on, waits_for_you};
 use forge::text::{clean, one_line};
-use forge_proto::{Actor, CardColumn, CardInfo, RunStatus, RunSummary};
+use forge_proto::{Actor, CardColumn, CardInfo, Standing};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -142,7 +141,7 @@ fn on_a_side(app: &App, t: &Theme, columns: &[usize], says: Says) -> Vec<Part> {
         }
         parts.push((Some(at), Span::styled(words, t.muted)));
     }
-    let asks = |card: &&CardInfo| state_now(app, card).is_some_and(|state| state.asks_you());
+    let asks = |card: &&CardInfo| state(card).is_some_and(|state| state.asks_you());
     let asking = |at: &&usize| app.board.cards_in(**at).iter().any(asks);
     if let Some(&at) = columns.iter().find(asking) {
         parts.push((None, Span::raw("   ")));
@@ -164,13 +163,15 @@ fn column(app: &App, t: &Theme, at: usize, place: Rect, pad: usize) -> Vec<Row> 
     let mut rows = vec![Row::new(MARGIN, name.into())];
     rows.extend(vec![Row::blank(); pad]);
 
-    let chosen = app.card_at();
-    let at = cards.iter().position(|card| Some(card.number) == chosen);
+    let chosen = app.board.current().map(|card| card.number);
+    // Only the keys move the column to the card they're on.
+    let keys_at = app.card_at();
+    let at = keys_at.and_then(|at| cards.iter().position(|card| card.number == at));
     let draw = |most: usize| -> Vec<Vec<Row>> {
         let drawn = |card: &&CardInfo| {
             let rows = card_rows(app, card, t, text(place.width), most);
             if Some(card.number) == chosen {
-                lit(app, t, rows, place.width)
+                Cursor::on_page(app).rows(t, rows, place.width)
             } else {
                 rows
             }
@@ -272,8 +273,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
         None => (Vec::new(), "unassigned".into()),
     };
     let room = width.saturating_sub(spans.iter().map(Span::width).sum());
-    let (says, style) = match state_now(app, card) {
-        Some(state) if app.details.shown() => (state.words(), style_of(&state, t)),
+    let (says, style) = match state(card) {
         Some(state) => (state.overview(), style_of(&state, t)),
         None => (name, t.muted),
     };
@@ -285,49 +285,24 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
 /// so on one that's done it's still while its bot works on another.
 fn is_at_work_on(bot: &str, card: &CardInfo) -> bool {
     let its = card.run.as_ref().filter(|run| run.bot == bot);
-    its.is_some_and(|run| shown(run.status, run.wait_reason) == RunStatus::Running)
+    its.is_some_and(|run| run.standing == Standing::Working)
 }
 
 /// A card's state in its run's tone, except that one whose run is over
 /// waits for you, as an ask does.
 pub(in crate::tui::view) fn style_of(state: &State, t: &Theme) -> Style {
     match state {
-        State::Run { status, .. } | State::Workflow { status, .. } => {
-            match forge::glyphs::run(*status).tone {
+        State::Run { standing, .. } | State::Workflow { standing, .. } => {
+            match forge::glyphs::standing(*standing).tone {
                 StatusTone::Done => t.accent,
                 tone => t.tone(tone),
             }
         }
-        State::WaitsFor(_) | State::WaitsForClaude(_) => t.muted,
-        State::CanGoOn(_) | State::NoBot | State::DidntComeIn => t.accent,
+        State::WaitsFor(_) => t.muted,
+        State::NoBot | State::DidntComeIn => t.accent,
         State::NoBranch(_) => t.bad,
         State::ComesIn { .. } => t.good,
     }
-}
-
-/// What shows under a card: that its work didn't come in, once that asks
-/// you what to do, else its [`state`].
-pub(in crate::tui::view) fn state_now(app: &App, card: &CardInfo) -> Option<State> {
-    let ask = app.asks.whether_done(card.number).and_then(whether_done);
-    let missed = ask.and_then(|done| done.missed.as_ref());
-    if missed.is_some_and(|missed| missed.again) {
-        return Some(State::DidntComeIn);
-    }
-    let state = state(card);
-    // The card names only its newest run: an older one may ask you.
-    let older = |run: &&RunSummary| {
-        let asks = waits_for_you(run.status, run.wait_reason);
-        run.card == Some(card.number) && asks && !asks_to_go_on(run.status, run.wait_reason)
-    };
-    if let Some(State::WaitsForClaude(_)) = state
-        && let Some(asking) = app.runs.iter().find(older)
-    {
-        return Some(State::Run {
-            number: asking.number,
-            status: asking.status,
-        });
-    }
-    state
 }
 
 #[cfg(test)]
