@@ -283,6 +283,90 @@ async fn what_a_stopped_command_left_running_is_killed_if_it_ignores_sigterm() {
     assert!(gone(pid).await, "it was killed");
 }
 
+/// A command that waits for a process it started, which first does `alone`
+/// and then writes its number.
+fn starts_one_that(alone: &str) -> String {
+    format!(
+        "perl -e 'use POSIX; if (!fork) {{ {alone}; open(my $p, \">\", \"bg.pid\"); \
+         print $p \"$$\\n\"; close($p); exec(\"sleep\", \"60\") }} wait'"
+    )
+}
+
+/// As `swift test` does with its helper: the signal to the command's group
+/// doesn't reach it, and its parent ends at once.
+#[tokio::test]
+async fn whats_in_a_group_of_its_own_is_stopped_too() {
+    let pid = left_running(&starts_one_that("setpgrp(0, 0)")).await;
+    assert!(gone(pid).await);
+}
+
+#[tokio::test]
+async fn whats_in_a_session_of_its_own_is_stopped_too() {
+    let pid = left_running(&starts_one_that("setsid()")).await;
+    assert!(gone(pid).await);
+}
+
+#[tokio::test]
+async fn whats_in_a_session_of_its_own_and_ignores_sigterm_is_killed() {
+    let deaf = "setsid(); $SIG{TERM} = \"IGNORE\"";
+    let pid = left_running(&starts_one_that(deaf)).await;
+    assert!(gone(pid).await);
+}
+
+/// A process whose parent ended before the command was stopped is found by
+/// the command's group, if it stayed in it.
+#[tokio::test]
+async fn an_orphan_in_the_commands_group_is_stopped_too() {
+    let line = "sh -c 'sh -c \"sleep 60 & echo \\$! > bg.pid\"; sleep 60'";
+    let pid = left_running(line).await;
+    assert!(gone(pid).await);
+}
+
+/// The limit of what can be found: once its parent has ended, nothing says
+/// whose a process in a session of its own was. It's left alone, as a
+/// stranger's is.
+#[tokio::test]
+async fn an_orphan_in_a_session_of_its_own_isnt_found() {
+    let line = "perl -e 'use POSIX; if (!fork) { exit 0 if fork; setsid(); \
+                select(undef, undef, undef, 0.05) while getppid() != 1; \
+                open(my $p, \">\", \"bg.pid\"); print $p \"$$\\n\"; close($p); \
+                open(STDOUT, \">\", \"/dev/null\"); open(STDERR, \">\", \"/dev/null\"); \
+                exec(\"sleep\", \"60\") } sleep 60'";
+    let pid = left_running(line).await;
+    let pid = nix::unistd::Pid::from_raw(pid);
+    let ended = nix::sys::signal::kill(pid, Signal::SIGKILL);
+    assert_eq!(ended, Ok(()), "it still ran");
+}
+
+#[tokio::test]
+async fn a_process_the_command_didnt_start_lives_on() {
+    let mut cmd = Command::new("sleep");
+    cmd.arg("60").process_group(0).kill_on_drop(true);
+    let mut stranger = process::spawn(&mut cmd).unwrap();
+    let pid = left_running(&starts_one_that("setsid()")).await;
+    assert!(gone(pid).await);
+    assert_eq!(stranger.try_wait().unwrap(), None, "it still runs");
+}
+
+#[test]
+fn what_couldnt_be_ended_is_told_with_its_number_and_name() {
+    use crate::platform::process::started::Survivor;
+    assert_eq!(told(&Left::Running(Vec::new())), None);
+    let one = |pid, name: Option<&str>| Survivor {
+        pid,
+        name: name.map(String::from),
+    };
+    let left = Left::Running(vec![one(41, Some("helper")), one(42, None)]);
+    assert_eq!(
+        told(&left).unwrap(),
+        "forge: the command was stopped, but this couldn't be ended and still runs: \
+         41 (helper), 42\n"
+    );
+    let unknown = told(&Left::Unknown(std::io::Error::other("`ps` failed"))).unwrap();
+    assert!(unknown.contains("(`ps` failed)"), "{unknown}");
+    assert!(unknown.contains("may still run"), "{unknown}");
+}
+
 /// Have `line`, which never ends, stopped at its time limit; the pid it had
 /// written to `bg.pid` by then, of a process it started.
 ///

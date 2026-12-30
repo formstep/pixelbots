@@ -1113,6 +1113,15 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   flaky test was this wait missing. The other flaky test (card #77, `f9e5c5b`) checks that a session's
   token is refused once its run has ended. It waits now until the session is closed, and takes
   either of the two refusals until then; anything but a refusal still fails it.
+- **A stopped command is ended with all it started, for your review** (card #272; the command
+  runner). What had a process group or a session of its own went on. Forge now finds it by parents
+  and groups in what `ps` lists, and looks again right before each signal, so a number that was
+  given out again isn't hit. What can't be ended is said in the command's result. *Not found:* a
+  process that left the command's groups and whose parent had ended before Forge first looked.
+  Words for the spec, §8.2, after "so it can be stopped as a whole": "Stopping one ends all it
+  started, also what has a process group or a session of its own; Forge can't find a process that
+  left the group and whose parent had ended before. What can't be ended, the result names. A
+  command that ends by itself may leave something running."
 - **A run whose Claude Code says nothing waits, built from card #81, for your review** (`a3881fa`
   and the commit after it; it changes how a session starts, `runs/claude.rs`, and the protocol,
   17). After a minute without a word the run is `waiting: start`, you're told in its channel and by

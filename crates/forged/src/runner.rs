@@ -5,14 +5,16 @@
 //! process group, with stdin closed, no terminal, only the environment it is
 //! given plus `CI=1`, a time limit and a cap on the output kept. Pipes and
 //! redirects are set up by Forge; `&&`, `||` and `;` follow the shell's
-//! rules. Stopping a command (time out, cancel) is SIGTERM to its groups,
-//! then SIGKILL five seconds later to whoever is left in them, though the
-//! command itself has ended.
+//! rules. Stopping a command (time out, cancel) is SIGTERM to all it
+//! started, in whatever group, then SIGKILL five seconds later to whoever is
+//! left, though the command itself has ended (`platform::process::started`).
+//! What couldn't be ended is said in the output.
 //!
 //! Permission checks happen before this; redirect targets are checked here
 //! against the workspace like any other path.
 
 use crate::git::{self, Snapshot};
+use crate::platform::process::started::{self, Left};
 use crate::platform::process::{self, signal_group};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
@@ -569,7 +571,9 @@ async fn run_pipeline(
         }
     };
     let Some(statuses) = waited else {
-        stop(&pgids, &mut children).await;
+        if let Some(left) = stop(&pgids, &mut children).await {
+            note(capture, &left).await;
+        }
         return Err(if job.stop.is_cancelled() {
             Ending::Stopped
         } else {
@@ -593,23 +597,42 @@ fn exit(status: ExitStatus) -> Exit {
     }
 }
 
-/// SIGTERM the groups, wait up to the grace period until nobody runs in
-/// them, what the commands started and left too, then SIGKILL them.
-async fn stop(pgids: &[u32], children: &mut [Child]) {
-    for pgid in pgids {
-        let _ = signal_group(*pgid, Signal::SIGTERM);
-    }
+/// How long an ended command is waited for: one that can't be ended would
+/// hold the run forever.
+const REAP_WITHIN: Duration = Duration::from_secs(1);
+
+/// End the commands and all they started; what the bot is told if
+/// something goes on.
+async fn stop(pgids: &[u32], children: &mut [Child]) -> Option<String> {
+    let unwaited: Vec<u32> = children.iter().filter_map(Child::id).collect();
+    let left = started::end(pgids, &unwaited, KILL_GRACE).await;
     let all = async {
         for c in children.iter_mut() {
             let _ = c.wait().await;
         }
-        process::groups_end(pgids).await;
     };
-    if timeout(KILL_GRACE, all).await.is_err() {
-        process::kill_groups(pgids).await;
-        for c in children.iter_mut() {
-            let _ = c.wait().await;
+    let _ = timeout(REAP_WITHIN, all).await;
+    told(&left)
+}
+
+/// A line that says what couldn't be ended, if anything.
+fn told(left: &Left) -> Option<String> {
+    match left {
+        Left::Running(left) if left.is_empty() => None,
+        Left::Running(left) => {
+            let each = left.iter().map(|one| match &one.name {
+                Some(name) => format!("{} ({name})", one.pid),
+                None => one.pid.to_string(),
+            });
+            let each = each.collect::<Vec<_>>().join(", ");
+            Some(format!(
+                "forge: the command was stopped, but this couldn't be ended and still runs: {each}\n"
+            ))
         }
+        Left::Unknown(why) => Some(format!(
+            "forge: the command was stopped, but Forge couldn't look for what it started outside \
+             its process group ({why}), so something may still run\n"
+        )),
     }
 }
 
