@@ -16,7 +16,7 @@
 
 mod not_kept;
 
-use crate::tui::app::{App, Effect, Focus, Request, Screen};
+use crate::tui::app::{App, Effect, Request, Screen};
 use crate::tui::keys::KeyMode;
 use crate::tui::settings::lines::Line;
 use forge_proto::{McpConnect, McpServerInfo, SecretInfo};
@@ -413,7 +413,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tui::app::Msg;
+    use crate::tui::app::{Focus, Msg};
     use crate::tui::keys::tests::{press, type_text, with_bots};
     use crate::tui::view::tests::{flat, screen};
     use forge_proto::SecretUse;

@@ -227,11 +227,22 @@ pub(crate) mod tests {
 
     /// Down to `line`, reading on where rows no line stands on come first.
     pub(crate) fn select(app: &mut App, line: &Line) {
+        walk_to(app, line, KeyCode::Down);
+    }
+
+    /// Back up to the page's first line.
+    pub(crate) fn to_first_line(app: &mut App) {
+        walk_to(app, &Line::default(), KeyCode::Up);
+    }
+
+    /// Fails where `key` never comes to `line`, as in another view.
+    fn walk_to(app: &mut App, line: &Line, key: KeyCode) {
+        assert_eq!(app.screen, Screen::Settings, "on the way to {line:?}");
         for _ in 0..200 {
             if app.settings_line() == *line {
                 return;
             }
-            press(app, KeyCode::Down);
+            press(app, key);
         }
         panic!("no line {line:?} in {:?}", app.settings_lines());
     }
