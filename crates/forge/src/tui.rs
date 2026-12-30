@@ -36,6 +36,7 @@ mod mouse;
 mod new_factory;
 mod not_done;
 mod notices;
+mod opening;
 mod out_of_date;
 mod page_prompt;
 mod panes;
@@ -85,7 +86,7 @@ use ratatui::crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, enabl
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use wheel::Turn;
@@ -180,6 +181,8 @@ impl Session {
 /// a daemon that can't start is reported plainly.
 pub async fn run(factory: Option<String>) -> anyhow::Result<()> {
     let first = launch::connect().await?;
+    let (data, now) = (forge_proto::paths::data_dir(), SystemTime::now());
+    tokio::task::block_in_place(|| opening::copies::remove_old(&data, now));
     let mut terminal = ratatui::init();
     take_pastes();
     release_mouse_on_panic();
@@ -329,6 +332,10 @@ async fn event_loop(
                     Effect::CaptureMouse => capture_mouse(),
                     Effect::ReleaseMouse => release_mouse(),
                     Effect::OpenPage(page) => forge::web::open(&page),
+                    Effect::Open(what) => {
+                        let session = Arc::clone(&session);
+                        calls.spawn(calls::opening::perform(what, session, tx.clone()));
+                    }
                     Effect::Complete { line, folder } => {
                         calls.spawn(complete(line, folder, Arc::clone(&sources), tx.clone()));
                     }

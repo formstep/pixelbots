@@ -16,10 +16,10 @@ and protocol each time, so runs can be compared.
 
 ## The setup
 
-- A new numbered folder for each run, `/Users/onur/git/forge-dogfood/newcomer<N>/`, holding a
+- A new numbered folder for each run, `.dogfood/newcomer<N>/`, holding a
   release build of the milestone in `bin/` (`cargo build --release --bins`, copied there), an
   empty `bakery/` (`git init` only) and its own `FORGE_HOME` (`home/`). Not
-  `forge-dogfood/bin/`: that's the build the dogfood factory runs, upgraded only by hand. Never
+  `.dogfood/bin/`: that's the build the dogfood factory runs, upgraded only by hand. Never
   Onur's installed Forge.
 - Real Claude Code (approved 2026-12-15), within the dogfood factory's shared cap of 3M tokens a
   day.

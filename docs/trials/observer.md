@@ -12,10 +12,9 @@ what it finds becomes follow-ups and cards.
 
 ## The four parts
 
-1. **The summary** (no model calls). In `/Users/onur/git/forge-dogfood`, run `./observe.sh`.
-   It runs [scripts/observe.sh](../../scripts/observe.sh) on every home there: the dogfood
-   factory's and each newcomer trial's. Read it with the questions below.
-2. **The logs.** Read what's new in `forge-dogfood/DOGFOOD-LOG.md` and in the newcomer logs
+1. **The summary** (no model calls). Run
+   [scripts/observe.sh](../../scripts/observe.sh) on `.dogfood/home` and each newcomer trial's home. Read it with the questions below.
+2. **The logs.** Read what's new in `.dogfood/operator/DOGFOOD-LOG.md` and in the newcomer logs
    since the last pass. Look for things the summary can't count: a bot that misread its card, a
    wrong or half-done fix, a reply that would confuse you.
 3. **The newcomer trial** ([newcomer.md](newcomer.md)), on a release build of the milestone.
@@ -46,7 +45,7 @@ a log, and don't paste it anywhere outside this Mac.
 - Each finding becomes a line in [PROGRESS.md](../PROGRESS.md)'s "Follow-ups found along the
   way", under "From the observer pass (M<n>)", with where it was seen (run, log line, shot).
   One a forge-dev bot can take becomes a card on forge-dev's board.
-- A line in `forge-dogfood/DOGFOOD-LOG.md` records the pass: date, the build's commit, and the
+- A line in `.dogfood/operator/DOGFOOD-LOG.md` records the pass: date, the build's commit, and the
   number of findings, so the next pass knows where this one stopped.
 - A finding about what bots may do (the spec §22.2 code) is never fixed by loosening a rule
   without Onur.
@@ -58,6 +57,6 @@ a log, and don't paste it anywhere outside this Mac.
   within the shared cap of 3M tokens a day.
 - A daily observer run, by a scheduled agent, isn't approved yet. Until it is, the pass runs by
   hand at the end of each milestone.
-- Only the dogfood and trial homes in `/Users/onur/git/forge-dogfood` are read. Never point the
+- Only the homes of the dogfood and of the trials are read. Never point the
   summary at `~/Library/Application Support/forge` (it refuses), and never copy a secret from a
   log into a finding.

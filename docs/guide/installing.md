@@ -30,6 +30,12 @@ export FORGE_HOME=/tmp/forge-try FORGE_BIN=/tmp/forge-try/bin FORGE_NO_LAUNCHD=1
 scripts/install.sh
 ```
 
+To work on Forge itself with Forge's own bots, run `forge dogfood` in your clone of the repository.
+It keeps another Forge there, in `.dogfood/`, with a build, a data folder and a checkout of its own;
+the first time takes some minutes, since it builds one. `forge dogfood install` builds what the bots
+have brought in since, and any other command goes to that Forge: `forge dogfood status`. Git ignores
+the folder, so `git clean -x` deletes it, with that Forge's board and chats.
+
 **The Keychain.** macOS keeps a secret for the program that stored it, and to macOS each build
 you make yourself is another program. After an upgrade it may ask whether `forged` may use what's
 stored under `forge`: "Always Allow" keeps it quiet until the next build. If you have a code

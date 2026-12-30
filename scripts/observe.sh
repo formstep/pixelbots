@@ -3,7 +3,7 @@
 # (docs/trials/observer.md): stalls, ask storms, token burn, repeated refusals and
 # failed runs. It reads each factory's database read-only and calls no model.
 #
-#   scripts/observe.sh HOME...      e.g. /Users/onur/git/forge-dogfood/home
+#   scripts/observe.sh HOME...      e.g. .dogfood/home
 #
 # Each HOME is a FORGE_HOME folder; every factory database in it is read. Homes are
 # required on purpose: the script never falls back to $FORGE_HOME or to the default

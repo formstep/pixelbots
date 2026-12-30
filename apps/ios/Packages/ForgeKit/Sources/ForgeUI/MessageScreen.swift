@@ -25,7 +25,7 @@ struct MessageScreen: View {
                 let bots = Set((store.bots.value ?? []).map(\.id))
                 let style = text.style(naming: bots)
                 // As in its chat, a card's number opens, but in no bubble.
-                let cards = text.isInBubble ? [] : store.cardNumbers
+                let cards = text.isInBubble ? [] : store.linkedCards(in: talk)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let written = text.written {
                         WrittenBy(written: written, looks: store.looks)
@@ -45,7 +45,7 @@ struct MessageScreen: View {
                 .padding(.top, Space.s)
             }
         }
-        .modifier(OpensCards(talk: talk))
+        .modifier(OpensCards())
         .onChange(of: text, initial: true) { if let text { last = text } }
     }
 }

@@ -469,7 +469,7 @@ private struct TableView: View {
     /// It's heard with its column's name, in the order of its row.
     @ViewBuilder
     private func cell(_ words: AttributedString, spoken: String) -> some View {
-        let cell = Narrowed(width: max(wide - side - side, 0)) {
+        let cell = Narrowed(width: wide) {
             Text(words).fixedSize(horizontal: false, vertical: true)
         }
             .accessibilityElement(children: .ignore)

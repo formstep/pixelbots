@@ -4,11 +4,11 @@
 //! what you typed; a command's arguments, the bots an `@` could ask and
 //! what a `!` could run are a plain list, a line each.
 
-use super::Theme;
 use super::avatar;
 use super::cursor::Cursor;
 use super::rows::{Row, note_targets, paint};
 use super::text::{cell, tail_cut};
+use super::{Theme, blank};
 use crate::tui::app::App;
 use crate::tui::commands::{self, Command, Group};
 use crate::tui::completion::{Completion, Item, Kind, What};
@@ -18,7 +18,6 @@ use forge::text::clean;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use ratatui::widgets::Clear;
 
 /// Blank columns inside the panel, left and right: its text starts on
 /// the edge the messages' and the composer's text is on.
@@ -87,8 +86,7 @@ pub(super) fn palette(
         height,
         ..area
     };
-    frame.render_widget(Clear, panel);
-    frame.buffer_mut().set_style(panel, t.panel);
+    blank(frame, panel, t.panel);
     paint(frame, panel, &rows);
     app.spots.pane(panel, Pane::Completions);
     app.spots.note(panel, Target::Covered);

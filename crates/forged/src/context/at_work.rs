@@ -189,16 +189,24 @@ fn asker(conn: &Connection, ask: &Approval) -> Result<Option<Run>, StoreError> {
 }
 
 /// Each of `asks`, with whether what it says was written after reading
-/// untrusted content.
+/// untrusted content: as its run is marked, or, for a bot's words to you or
+/// to another bot, which belong to no run, as they were marked themselves.
 pub(super) fn with_taint(
     conn: &Connection,
     asks: Vec<Approval>,
 ) -> Result<Vec<(Approval, bool)>, StoreError> {
     let mut marked = Vec::new();
     for ask in asks {
-        let tainted = match ask.run_id.as_deref() {
-            Some(run) => runs::tainted(conn, run)?,
-            None => false,
+        let tainted = match (&ask.run_id, &ask.ask) {
+            (Some(run), _) => runs::tainted(conn, run)?,
+            (
+                None,
+                Ask::Mention(MentionAsk { tainted, .. })
+                | Ask::RunStart(RunStartAsk { tainted, .. }),
+            ) => *tainted,
+            // Forge asks these itself. A bot's words that one holds don't
+            // count here: `Telling::ask` tells none of them.
+            (None, _) => false,
         };
         marked.push((ask, tainted));
     }

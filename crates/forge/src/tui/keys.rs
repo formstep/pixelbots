@@ -96,6 +96,7 @@ impl App {
         if self.in_project().is_some() {
             self.board.notice = None;
         }
+        self.unsay_opened();
         let held = self.moves.held.take();
         let mut effects = self.handle(key);
         // Any key but those that read on ends the reading.

@@ -80,6 +80,11 @@ cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one 
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```
 
+The Forge whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
+§22.1, ADR 66): `forge dogfood` opens it, `forge dogfood install` builds what its bots brought in,
+and `forge dogfood <command>` runs any other command there. It runs bots in the real Claude Code, so
+only with Onur's OK. Never run `git clean -x` in the clone: it would delete that Forge's data.
+
 `FORGE_HOME` keeps a development daemon apart from the Forge you use every day;
 `FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item;
 `FORGE_CLAUDE` makes its bots run in the fake `claude`. Always set all three when developing,

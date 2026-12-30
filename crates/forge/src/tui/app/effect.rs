@@ -8,6 +8,7 @@ use crate::tui::install::TemplateCall;
 use crate::tui::knowledge::KnowledgeCall;
 use crate::tui::memory::{MemoryCall, MemoryEdit};
 use crate::tui::new_factory::Plan;
+use crate::tui::opening::Opening;
 use crate::tui::project_files::ProjectFilesCall;
 use crate::tui::routines::RoutineCall;
 use crate::tui::saying_no::No;
@@ -43,6 +44,9 @@ pub enum Effect {
     /// Open a web page in your browser: a server's sign-in page
     /// (`/connect`).
     OpenPage(String),
+    /// Open what's lit in your Mac's text editor, without waiting for it;
+    /// the answer is [`super::Msg::Opened`].
+    Open(Opening),
     Quit,
 }
 
