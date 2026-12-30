@@ -37,7 +37,7 @@ class StorageTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
-        self.root = self.base/"forge-dogfood"
+        self.root = self.base/".dogfood"
         self.home = self.root/"home"
         self.factory = self.home/"factories/forge-dev"
         self.card = self.factory/"worktrees/card-12"
@@ -111,6 +111,12 @@ class StorageTests(unittest.TestCase):
         os.utime(self.profile/"deps")
         storage.maintain(self.root, True)
         self.assertTrue(storage.caches(self.profile))
+
+    def test_the_installed_builds_cache_is_the_operators(self):
+        installed = self.root/"target/release"
+        put(self.root/"target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n")
+        put(installed/".cargo-lock")
+        self.assertIn((installed, True), storage.profiles(self.root))
 
     def test_ignore_links_and_unmarked_targets(self):
         other = put(self.base/"keep/item")

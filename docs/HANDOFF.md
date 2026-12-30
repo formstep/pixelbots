@@ -80,21 +80,22 @@ each time.
 - Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
 
 **Forge building Forge.** With Onur's OK (no token cap since 2026-12-19), forge-dev's bots run
-in the real Claude Code on cards from forge-dev's board, in a Forge apart from Onur's:
-`/Users/onur/git/forge-dogfood`. `source env.sh` there first. `bin/` is its release build,
-`forge/` the clone the bots work in (branch `dogfood-run`: `draft/m6` plus
-its own model line in `forge.toml`), `DOGFOOD-LOG.md` the operator's log, newest last. Tell Onur before
-bots start, and keep their TUI open in a tab of the Claude app's Terminal panel.
+in the real Claude Code on cards from forge-dev's board, in a Forge apart from Onur's: `.dogfood/`
+in this repository (ADR 66; `~/git/forge-dogfood` until 2026-12-30). `forge dogfood` opens it and
+`forge dogfood <command>` runs a command there; until Onur's installed `forge` has that command,
+it's `.dogfood/bin/forge dogfood`. `forge/` in it is the checkout the bots' cards come into (branch
+`dogfood-run`: `main`, what's been built since, and its own model line in `forge.toml`), and
+`operator/` has the operator's scripts and `DOGFOOD-LOG.md`, newest last. Tell Onur before bots
+start, and keep their TUI open in a tab of the Claude app's Terminal panel.
 
 **Build storage.** Keep each checkout's target separate. Dev and test builds reuse
 compiled dependencies with incremental compilation off. The operator copy of
-[forge_storage.py](../scripts/forge_storage.py) lives beside the dogfood swap script.
-Run `python3 -I operator-scripts/forge_storage.py "$PWD"` from the dogfood directory
-to report size. With `--trim`, above 64 GiB of compiler caches or below 100 GiB
+[forge_storage.py](../scripts/forge_storage.py) is in `.dogfood/operator/`.
+Run `python3 -I operator/forge_storage.py "$PWD"` from `.dogfood` to report size. With `--trim`, above 64 GiB of compiler caches or below 100 GiB
 free, it clears the oldest unlocked operator caches idle for 48 hours, stopping
 when both conditions clear. It counts live bot caches but never trims them.
 If pressure remains, check active cards and report it before starting more builds.
-Swap calls `--backup NAME` before changing binaries. It skips generated Cargo,
+Call it with `--backup NAME` before an install. It skips generated Cargo,
 SwiftPM and Xcode output and verifies the live database snapshot. Never purge
 existing backups as a build cleanup step.
 
@@ -145,18 +146,12 @@ it's on `draft/m6` from bb0d4ec on. `scripts/tui_pages.sh` draws every screen fr
 fixtures; DESIGN.md has the rules (one margin, solid lines, one lit bar). Designer has checked
 all of it; its last two changes to the board's boxes are in.
 
-A new build for the dogfood: merge `draft/m6` into `dogfood-run` and build there, never from
-`draft/m6`, which lacks its model line. Then, with `env.sh` sourced (without it `forge` would talk
-to Onur's own Forge) and no run active, `operator-scripts/swap.sh <dogfood> <clone>/target/release
-<name>` copies `home/`, puts both files in `bin/` and restarts `forged`. The log's last entry on it
-says which commit runs. It's no login item: after the Mac restarts, start it as the first trap below
-says.
+A new build for the dogfood: merge the checked commit into `dogfood-run` in `.dogfood/forge`, back up
+(above), then `forge dogfood install`. `.dogfood/bin/commit` says which commit runs. It's no login
+item: after the Mac restarts, `forge dogfood` starts it.
 
 Traps:
 
-- Start the dogfood `forged` and its TUI with no inherited descriptors (`os.closerange(3,
-  1024)` before exec): one started from the Claude app's terminal passes that terminal's fd 11
-  to every bot command (under "Needs you").
 - Replacing `bin/forge`: copy to a new file and `mv` it over. `cp` onto the running binary gets
   the new one killed at start.
 - Copy `home/` before a newer build: its migrations are one-way.
@@ -165,7 +160,7 @@ Traps:
 - One web page a bot reads marks what it writes after as untrusted, and that marks the next runs: a
   marked run can't use `ask_bot`, so bots stop asking each other. After such a run, read its memories
   whole, save each again as Onur's words (`forge memory add`) and delete the marked one
-  (`operator-scripts/vouch.py`). Onur left that to the operator on 2026-12-23. A card such a run made
+  (`operator/vouch.py`). Onur left that to the operator on 2026-12-23. A card such a run made
   is marked for good, its text replaced or not: make a new one from it before a bot starts on it.
 - `forge factory reload` back to a config the store had announces nothing (card #75): reopen
   the TUI.
@@ -219,7 +214,7 @@ Read [AGENTS.md](../AGENTS.md) first; it's binding. In short:
      reviewers, one per part.
    - Fix what they block, then have the fixes re-read.
    - A milestone ticks only when every reviewer says no blockers.
-7. **Then the [observer pass](trials/observer.md)**, from outside Forge: `forge-dogfood/observe.sh`
+7. **Then the [observer pass](trials/observer.md)**, from outside Forge: `scripts/observe.sh`
    (what the bots did, read-only), the logs, the [newcomer trial](trials/newcomer.md) on a release
    build (real Claude Code: ask Onur before each), and the TUI's shots beside `docs/design/`. It
    doesn't hold the milestone's tick; what it finds goes to PROGRESS.md's follow-ups.
