@@ -574,9 +574,9 @@ struct ChatScreen: View {
 
     private var writer: Writer? {
         switch talk {
-        case .lead: Writer(store, talk: talk, place: .factorysChat)
-        case .project: Writer(store, talk: talk, place: .project)
-        case .card: Writer(store, talk: talk, place: .card(state, bot: ownBot))
+        case .lead: Writer(store, .chat(talk, .factorysChat))
+        case .project: Writer(store, .chat(talk, .project))
+        case .card: Writer(store, .chat(talk, .card(state, bot: ownBot)))
         case .bot: nil
         }
     }

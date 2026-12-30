@@ -568,7 +568,7 @@ private func drawn(_ lead: Lead) -> String {
         let project = Writer(store, .project("shop"))
         #expect(project.talk == .project("shop") && project.place == .project && project.isPage)
         #expect(project.at == "in the chat" && project.whole("Why?") == "Why?")
-        #expect(!Writer(store, talk: .lead, place: .factorysChat).isPage)
+        #expect(!Writer(store, .chat(.lead, .factorysChat)).isPage)
     }
 
     @Test func thePromptGrowsToSixLinesOrAsFarAsTheBar() {
