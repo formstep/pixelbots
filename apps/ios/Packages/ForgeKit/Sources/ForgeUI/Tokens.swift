@@ -6,6 +6,10 @@ import SwiftUI
 
 /// The system's text styles in DESIGN.md's weights.
 enum Typeface: CaseIterable {
+    /// The six digits of pairing, which a machine made.
+    case largeTitle
+    /// The one line of the welcome screen.
+    case title1
     /// A page's name.
     case title2
     case headline
@@ -24,6 +28,8 @@ enum Typeface: CaseIterable {
 
     fileprivate var style: Font.TextStyle {
         switch self {
+        case .largeTitle: .largeTitle
+        case .title1: .title
         case .title2: .title2
         case .headline: .headline
         case .body, .reading: .body
@@ -36,7 +42,7 @@ enum Typeface: CaseIterable {
 
     fileprivate var weight: Font.Weight {
         switch self {
-        case .title2: .bold
+        case .largeTitle, .title1, .title2: .bold
         case .headline, .subheadlineSemibold, .caption: .semibold
         case .body, .callout, .subheadline, .footnote, .reading: .regular
         }
@@ -150,6 +156,22 @@ enum Fixed {
     static let markRoom: CGFloat = 6
     /// How faint the arrow is on what opens something.
     static let opens: Double = 0.6
+    /// Over what a first-run screen says, as a share of the screen's height.
+    static let aloneTop: CGFloat = 0.18
+    /// The symbol of such a screen.
+    static let aloneSymbol: CGFloat = 44
+    /// The app's mark: how wide it is, how round, and the same of the
+    /// diamond in it.
+    static let mark: CGFloat = 88
+    static let markCorner: CGFloat = 22
+    static let diamond: CGFloat = 24
+    static let diamondCorner: CGFloat = 3
+    /// Between two digits of pairing, in ems.
+    static let digitRoom: CGFloat = 0.06
+    /// The least height of the field for the pairing code, and the most
+    /// lines it grows to.
+    static let codeField: CGFloat = 96
+    static let codeLines = 6
 }
 
 /// How large one pixel of a face is. It's a whole number of points, so that
@@ -177,6 +199,8 @@ struct Measures: Equatable {
 
     /// What a symbol in a row's lead is a share of.
     let leadSize: CGFloat
+    let largeTitle: Scale
+    let title1: Scale
     let title2: Scale
     let body: Scale
     let callout: Scale
@@ -203,6 +227,8 @@ struct Measures: Equatable {
             return (numbers[next - 1] + share * (numbers[next] - numbers[next - 1])).rounded()
         }
         leadSize = between([30, 36, 48, 56])
+        largeTitle = Scale(size: between([34, 40, 52, 60]), line: between([41, 48, 61, 70]))
+        title1 = Scale(size: between([28, 34, 48, 58]), line: between([34, 41, 57, 68]))
         title2 = Scale(size: between([22, 28, 44, 56]), line: between([28, 34, 52, 66]))
         body = Scale(size: between([17, 23, 40, 53]), line: between([22, 29, 48, 62]))
         callout = Scale(size: between([16, 22, 38, 51]), line: between([21, 28, 46, 60]))
@@ -213,6 +239,8 @@ struct Measures: Equatable {
 
     func scale(_ face: Typeface) -> Scale {
         switch face {
+        case .largeTitle: largeTitle
+        case .title1: title1
         case .title2: title2
         case .headline, .body: body
         case .reading: Scale(size: body.size, line: body.line + Fixed.chatLeading)

@@ -22,6 +22,7 @@ final class FakeLink: Link {
         var asked: [String] = []
         var requests: [String] = []
         var connects = 0
+        var closes = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
         var answers: [ForgeWire.Method: String] = [:]
         var newest: Int?
@@ -41,6 +42,7 @@ final class FakeLink: Link {
     }
 
     func close() {
+        hand.withLock { $0.closes += 1 }
         state.yield(.closed(.left))
     }
 
@@ -85,6 +87,7 @@ final class FakeLink: Link {
     // MARK: The test's side
 
     var connects: Int { hand.withLock(\.connects) }
+    var closes: Int { hand.withLock(\.closes) }
 
     /// What was asked for since the last look, in the order it was.
     func asked() -> [String] {

@@ -375,17 +375,20 @@ struct AskNotice: View {
 extension Text {
     /// Words of Forge's with what a machine reads in them, as a command, a
     /// path or a tool. forged writes it between backticks, and spells one
-    /// that's in it out.
-    static func coded(_ words: String, _ measures: Measures, in face: Typeface) -> Text {
+    /// that's in it out. In `apart`, what's to be typed has a color of its own
+    /// and stays in one line.
+    static func coded(
+        _ words: String, _ measures: Measures, in face: Typeface, apart: Paint? = nil
+    ) -> Text {
         let parts = words.split(separator: "`", omittingEmptySubsequences: false)
         guard !parts.count.isMultiple(of: 2) else { return Text(verbatim: held(words)) }
         return parts.enumerated().reduce(Text(verbatim: "")) { line, part in
             let words = String(part.element)
-            let said = part.offset.isMultiple(of: 2)
-                ? Text(verbatim: held(words))
-                : Text(verbatim: unbroken(words)).font(
-                    measures.mono(face, share: Fixed.codeShare))
-            return Text("\(line)\(said)")
+            if part.offset.isMultiple(of: 2) { return Text("\(line)\(Text(verbatim: held(words)))") }
+            let font = measures.mono(face, share: Fixed.codeShare)
+            guard let apart else { return Text("\(line)\(Text(verbatim: unbroken(words)).font(font))") }
+            let whole = Text(verbatim: words.replacing(" ", with: "\u{A0}"))
+            return Text("\(line)\(whole.font(font).foregroundStyle(apart))")
         }
     }
 }

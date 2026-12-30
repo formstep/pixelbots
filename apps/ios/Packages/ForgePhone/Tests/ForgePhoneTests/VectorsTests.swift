@@ -63,6 +63,12 @@ private func bytes(_ hex: String) throws -> Data {
     let real = try #require(try Vectors.read().codes.first).text
     let code = PastedCode.code(try parsePairingCode(text: real))
     #expect(PastedCode(real) == code && PastedCode(" \(real)\n") == code)
+    // As a terminal copies a long line. Nothing else in it is passed over.
+    let broken = "\(real.prefix(40))\r\n  \(real.dropFirst(40).prefix(40))\n\t\(real.dropFirst(80))"
+    #expect(PastedCode(broken) == code)
+    #expect(PastedCode("FOR GE2:\nABC") == .newer)
+    #expect(PastedCode("\(real.prefix(40))\u{200B}\(real.dropFirst(40))") == .none)
+    #expect(PastedCode("\(real.prefix(40))-\(real.dropFirst(40))") == .none)
     for text in ["FORGE2:ABC", "FORGE10:", "FORGE01:ABC", " FORGE2:x\n"] {
         #expect(PastedCode(text) == .newer, "\(text)")
     }

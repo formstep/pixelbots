@@ -5,10 +5,10 @@ public enum PastedCode: Hashable, Sendable {
     case newer
     case none
 
-    /// The space and the line's end around it, which come with a copy from a
-    /// terminal, aren't the code's.
+    /// White space isn't the code's, which has none: some terminals copy a
+    /// long line with breaks in it.
     public init(_ text: String) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.filter { !$0.isWhitespace }
         if let code = try? parsePairingCode(text: text) {
             self = .code(code)
         } else if let version = text.prefixMatch(of: /FORGE([0-9]+):/), version.1 != "1" {

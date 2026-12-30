@@ -44,6 +44,8 @@ struct EmptyLine: View {
 /// stays under it.
 struct FailureLine: View {
     let words: String
+    /// Whether a command in them stands between backticks.
+    var isCoded = false
     var retryLabel: LocalizedStringKey = "Try again"
     /// None where trying again can't help.
     var retry: (() -> Void)?
@@ -73,7 +75,7 @@ struct FailureLine: View {
     }
 
     private var said: some View {
-        Text(verbatim: words)
+        (isCoded ? Text.coded(words, measures, in: .subheadline) : Text(verbatim: words))
             .type(.subheadline)
             .foregroundStyle(Paint.text)
             .frame(maxWidth: .infinity, alignment: .leading)

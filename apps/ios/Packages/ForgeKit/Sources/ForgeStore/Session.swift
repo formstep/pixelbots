@@ -13,6 +13,8 @@ public final class Session {
     public private(set) var shown: FactoryStore?
     /// The line that says the Mac isn't reached, while it isn't.
     public private(set) var reach: Reach?
+    /// Why none of the screens may be shown, until a connection opens.
+    public private(set) var stop: Stop?
     /// How much of your subscriptions' limits is used: the whole Mac's, and
     /// no factory's.
     public private(set) var limits = Loaded<KnownLimits>()
@@ -65,6 +67,21 @@ public final class Session {
         ]
         link.connect()
     }
+
+    /// Leaves the Mac for good: another session takes this one's place.
+    public func end() {
+        let tasks = [opening, following, telling, readingLimits]
+        (listening + tasks.compactMap(\.self)).forEach { $0.cancel() }
+        link.close()
+    }
+
+    /// Connects once more, after a stop.
+    func tryAgain() {
+        guard stop?.isTrying == false else { return }
+        link.connect()
+    }
+
+    func clearStopsReach() { stop?.reach = nil }
 
     /// The factory the menu shows as chosen.
     public var shownFactory: FactorySummary? {
@@ -145,9 +162,10 @@ public final class Session {
     private func take(_ state: LinkState) {
         switch state {
         case .connecting:
-            break
+            stop?.isTrying = true
+            stop?.reach = nil
         case .open:
-            isOpen = true
+            (isOpen, stop) = (true, nil)
             telling?.cancel()
             telling = nil
             open()
@@ -158,6 +176,12 @@ public final class Session {
             stores.values.forEach { $0.isConnected = false }
             // Tries that fail one after the other lose it once.
             lostAt = lostAt ?? clock.now()
+            if let new = Stop(why) {
+                stop = new
+            } else if stop != nil {
+                stop?.isTrying = false
+                stop?.reach = Reach(why, at: clock.now(), stoodAt: nil)
+            }
             lose(why)
         }
     }
