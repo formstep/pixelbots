@@ -4,6 +4,18 @@ final class ChatMotion {
     private(set) var isOn = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
+    #if DEBUG
+    /// Told what the chat's motion does, for `Tests/Older234` to time it. No
+    /// other way leads there from outside the chat's screen.
+    static var onStep: ((String) -> Void)?
+    #endif
+
+    static func tells(_ step: @autoclosure () -> String) {
+        #if DEBUG
+        onStep?(step())
+        #endif
+    }
+
     func begins() { isOn = true }
 
     /// Also for a chat that's left, maybe while it moves: nothing tells how

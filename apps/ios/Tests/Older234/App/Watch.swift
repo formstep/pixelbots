@@ -12,6 +12,7 @@ final class Watch: NSObject {
     /// what was in view. Dragged are those that came while a finger dragged:
     /// none may, and how far what's read moves can't be told of them.
     private(set) var report = "nothing"
+    let trace = Trace()
     @ObservationIgnored private var count: () -> Int = { 0 }
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var before: (count: Int, places: [String: CGFloat]) = (0, [:])
@@ -26,6 +27,7 @@ final class Watch: NSObject {
 
     func start(_ count: @escaping () -> Int) {
         self.count = count
+        trace.start(count)
         let link = CADisplayLink(target: self, selector: #selector(look))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -38,7 +40,9 @@ final class Watch: NSObject {
         else { return }
         let now = (count: count(), places: places(in: list))
         defer { before = now }
-        if before.count > 0, now.count > before.count {
+        let hasCome = before.count > 0 && now.count > before.count
+        trace.looks(at: list, places: now.places, before: before.places, hasCome: hasCome)
+        if hasCome {
             (pages, since, read) = (pages + 1, 0, before.places)
             if list.isDragging {
                 dragged += 1

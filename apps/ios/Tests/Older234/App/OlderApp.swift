@@ -45,9 +45,16 @@ import SwiftUI
             }
             // What was seen, for the test to read.
             .overlay(alignment: .topTrailing) {
-                Text(verbatim: "seen").opacity(0.01)
-                    .accessibilityIdentifier("seen")
-                    .accessibilityLabel(Text(verbatim: watch.report))
+                VStack {
+                    Text(verbatim: "seen")
+                        .accessibilityIdentifier("seen")
+                        .accessibilityLabel(Text(verbatim: watch.report))
+                    Text(verbatim: "trace")
+                        .accessibilityIdentifier("trace")
+                        .accessibilityLabel(Text(verbatim: watch.trace.report))
+                }
+                .opacity(0.01)
+                .allowsHitTesting(false)
             }
         }
     }

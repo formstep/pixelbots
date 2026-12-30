@@ -47,6 +47,7 @@ import XCTest
         sleep(1)
         let seen = app.descendants(matching: .any)["seen"].firstMatch.label
         print("\(name): \(seen)")
+        print(app.descendants(matching: .any)["trace"].firstMatch.label)
         let numbers = seen.split(separator: " ").compactMap { Int($0) }
         guard numbers.count == 4 else { return XCTFail("\(name): \(seen)") }
         XCTAssertGreaterThan(numbers[0], 0, "\(name): no page came")

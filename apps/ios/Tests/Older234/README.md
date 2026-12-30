@@ -6,7 +6,9 @@ a moment. It links no phone bridge, reads no keys and connects to nothing.
 
 `Watch` looks at each frame where the messages stand and tells the tests how many pages came
 and how far what was in view moved: a point at most, and nothing of it gone. A page that comes
-while a finger drags is a failure of its own.
+while a finger drags is a failure of its own. `Trace` prints for each page when the chat's
+phases, the page, the messages' change and the finger came, in milliseconds from the frame in
+which `Watch` saw it.
 
 Use an existing Simulator. In this folder `xcodegen generate`, then from the repository's root:
 
