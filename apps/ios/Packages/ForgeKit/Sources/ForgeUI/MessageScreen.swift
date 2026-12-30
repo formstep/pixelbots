@@ -52,17 +52,28 @@ struct MessageScreen: View {
 
 /// A text that's too long for its chat.
 struct LongText: Equatable {
-    let words: String
-    /// Whether you wrote it. It looks as it does in its chat.
-    let isYours: Bool
-    /// Who wrote it, where it's a card's text and no message.
-    var written: Written?
+    /// Where it's from. It looks as it does there.
+    enum Origin: Equatable {
+        case message(isYours: Bool)
+        /// What a card asks for.
+        case card(Written)
+    }
 
-    fileprivate var isInBubble: Bool { isYours && written == nil }
+    let words: String
+    let from: Origin
+
+    fileprivate var written: Written? {
+        if case .card(let written) = from { written } else { nil }
+    }
+
+    fileprivate var isInBubble: Bool { from == .message(isYours: true) }
 
     fileprivate func style(naming bots: Set<String>) -> MarkdownStyle {
-        if let written { return .asked(by: written.by, naming: bots) }
-        return isYours ? .yours(naming: bots, hasMenu: false) : .read
+        switch from {
+        case .message(isYours: true): .yours(naming: bots, hasMenu: false)
+        case .message(isYours: false): .read
+        case .card(let written): .asked(by: written.by, naming: bots)
+        }
     }
 }
 
@@ -71,16 +82,16 @@ extension FactoryStore {
     func longText(_ id: String, in talk: Talk) -> LongText? {
         let chat = chat(talk)
         if let message = chat.messages.first(where: { $0.id == id }) {
-            return LongText(words: message.text, isYours: message.authorKind == .known(.you))
+            return LongText(
+                words: message.text, from: .message(isYours: message.authorKind == .known(.you)))
         }
         return chat.outgoing.first { $0.id.uuidString == id }
-            .map { LongText(words: $0.text, isYours: true) }
+            .map { LongText(words: $0.text, from: .message(isYours: true)) }
     }
 
     /// What a card asks for.
     func longText(ofCard number: Int) -> LongText? {
         guard let card = self[card: number].value, let words = card.asksFor else { return nil }
-        let written = card.written
-        return LongText(words: words, isYours: written.by == .you, written: written)
+        return LongText(words: words, from: .card(card.written))
     }
 }

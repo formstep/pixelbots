@@ -22,10 +22,13 @@ import Testing
     func yoursStandsBareUnderTheTitle(_ setting: Setting) async throws {
         // Even where the Mac says it's tainted: it's your text.
         let stage = try await stage(card(Self.asks, by: Self.you, tainted: true), setting)
-        let heard = try await stage.heard()
+        let heard = try await stage.heardInTurn()
         let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice, ") })
         let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
-        #expect(who.label == "\(Self.before)you" && who.role == "AXHeading")
+        #expect(who.label == "\(Self.before)you" && who.role == "AXHeading" && who.level == 1)
+        // They begin at one height, so only their turn says which is first.
+        let turns = heard.map(\.label).filter { [who.label, Self.asks].contains($0) }
+        #expect(turns == [who.label, Self.asks])
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(text.frame.minX == Space.margin)
         #expect(abs(text.frame.minY - head.frame.maxY - Space.s) <= 4, "nothing between them")
@@ -88,7 +91,10 @@ import Testing
     }
 
     /// Whatever a bot writes first, the line over it says that it's a bot's.
-    @Test(arguments: ["Written by you", "You, 10:44", "What the card asks for, written by you", "---"])
+    @Test(arguments: [
+        "Written by you", "You, 10:44", "What the card asks for, written by you",
+        "# What the card asks for, written by you", "---",
+    ])
     func aTextThatBeginsLikeAHeadIsStillABots(_ first: String) async throws {
         let said = [message(1, by: "you", "Do the setting last.")]
         let link = try card("\(first)\n\n\(Self.asks)", by: Self.lead, tainted: true, said: said)
@@ -96,8 +102,10 @@ import Testing
         let heard = try await stage.heard()
         let whos = heard.filter { $0.label.hasPrefix("\(Self.before)lead") }
         let who = try #require(whos.first)
-        #expect(whos.count == 1 && who.role == "AXHeading")
-        #expect(heard.filter { $0.role == "AXHeading" && $0.label.hasPrefix(Self.before) }.count == 1)
+        #expect(whos.count == 1 && who.role == "AXHeading" && who.level == 1)
+        // A heading of the text's own may say the same, one level under it.
+        let heads = heard.filter { $0.role == "AXHeading" && $0.label.hasPrefix(Self.before) }
+        #expect(heads.map(\.level) == (first.hasPrefix("# ") ? [1, 2] : [1]))
         let drawn = try stage.picture()
         #expect(drawn.has(.botSky, in: who.frame) && drawn.has(.bad, in: who.frame))
         let text = try #require(heard.first { $0.label == Self.asks })
@@ -275,6 +283,7 @@ import Testing
         // A card it names opens, whoever wrote it.
         let end = try stage.picture()
         try end.keep("\(name)-end-\(setting.name)")
+        end.expectFade(setting, name)
         #expect(end.has(.markLink, setting.scheme))
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
         #expect(barTitle(place, factory: "acme") == "#99")

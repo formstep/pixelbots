@@ -181,6 +181,13 @@ extension View {
     fileprivate func set(in style: MarkdownStyle) -> some View {
         if style.hasChatLeading { reads() } else { type(style.face) }
     }
+
+    /// A heading that a text has itself. It's under Forge's own, whatever it
+    /// says: level 1 is never a writer's to take.
+    fileprivate func heading(_ isHeading: Bool) -> some View {
+        accessibilityAddTraits(isHeading ? .isHeader : [])
+            .accessibilityHeading(isHeading ? .h2 : .unspecified)
+    }
 }
 
 // MARK: A line
@@ -229,7 +236,7 @@ private struct LineView: View {
         }
         .tint(Paint.markLink)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(line.isHeading ? .isHeader : [])
+        .heading(line.isHeading)
     }
 
     @ViewBuilder
@@ -452,7 +459,7 @@ private struct TableView: View {
                 let head = !isHead && at < table.head.count
                     ? ink.spoken(ink.words(table.head[at], in: .subheadline)) : ""
                 cell(words, spoken: (head.isEmpty ? "" : "\(head): ") + ink.spoken(words))
-                    .accessibilityAddTraits(isHead ? .isHeader : [])
+                    .heading(isHead)
                     .padding(.vertical, Fixed.cell)
                     .gridColumnAlignment(HorizontalAlignment(align))
             }

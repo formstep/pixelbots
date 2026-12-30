@@ -108,6 +108,8 @@ struct WrittenBy: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: written.spoken))
             .accessibilityAddTraits(.isHeader)
+            // Over every heading in a text, which may say the same words.
+            .accessibilityHeading(.h1)
     }
 }
 
@@ -147,7 +149,9 @@ struct CardTextPiece: View {
 }
 
 /// Where the card ends and what's said on it begins: from one edge of the
-/// screen to the other, where no line in a text comes.
+/// screen to the other. A `---` in a text stops at the margins. The line under
+/// a wide table's head can come to both edges once the table is scrolled, but
+/// that one is muted and has the head right over it.
 private struct CardEnd: View {
     var body: some View {
         Rectangle()

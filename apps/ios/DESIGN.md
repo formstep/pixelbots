@@ -680,8 +680,9 @@ text. It's the card's own text and no message: no bubble, no speaker, no time.
 - **Forge's** has "Written by Forge" without a mark, and the text in Body.
 - **The line under it** (`.card-end`): `hair` high in `edge`, from one edge of the screen to the other,
   `space-2xl` over and under it. The person gains a place where the card ends and the talk begins, and loses
-  nothing. A line in a text stops at the margins, so no text can draw this one. It's there once anything is
-  under it (a day, a message, one that isn't sent, an ask's notice, a run's line), and not before.
+  nothing. A `---` in a text stops at the margins. The line under a wide table's head can come to both edges
+  once the table is scrolled, but it's in `muted` and has the head right over it. The card's line is there once
+  anything is under it (a day, a message, one that isn't sent, an ask's notice, a run's line), and not before.
 - **Without a text** there's no gap, no "Written by" and no line.
 - **A long one** is laid out in pieces with no seam: who wrote it and the warning are over the first alone,
   "Show all 14,210 characters" is under the last, and the line after that. The page it opens has the same
@@ -1071,7 +1072,7 @@ screen drops its mark and scrolls, with its buttons after the words and no longe
 command breaks inside a word when a word is longer than the line; nothing is cut but your own
 draft while the prompt rests.
 
-A card's text begins, on its first piece only, with who wrote it, as one element: "What the card asks for, written by you", "What the card asks for, written by lead. A run that read content from outside wrote on this card", "What the card asks for, written by someone". Then its paragraphs are read as they're written. That element is a heading, so the rotor goes from the card to its text. The line under the text is hidden.
+A card's text begins, on its first piece only, with who wrote it, as one element: "What the card asks for, written by you", "What the card asks for, written by lead. A run that read content from outside wrote on this card", "What the card asks for, written by someone". Then its paragraphs are read as they're written. That element is a heading of level 1, so the rotor goes from the card to its text. A heading in a text, a table's head too, is level 2, whatever it says. The line under the text is hidden.
 
 After Previous message finds and lays out its target, VoiceOver focuses that message's start, announces You and its time (on a card's text of yours: what the card asks for, written by you), and reads onward from its actual contents. No repeated top-of-chat reading and no focus stolen for every streamed delta. Looking, no earlier message, bounded-search result and failure are announced once when they change. Task markers are read as their completed/not-completed state, not as an interactive checkbox. Table headers stay associated with cells, and a horizontally scrollable table remains readable in logical row order. A link reads its complete destination and says that opening asks first.
 

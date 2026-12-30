@@ -89,6 +89,19 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return CGFloat(first) / CGFloat(Self.scale)...CGFloat(last) / CGFloat(Self.scale)
     }
 
+    /// Nothing of what's scrolled away stands beside the bar's title, and
+    /// right under the bar it's nearly gone.
+    @MainActor
+    func expectFade(_ setting: Setting, _ name: String) {
+        let bar = setting.head + Stage.bar - Stage.statusBar
+        let wide = setting.screen.width - 2 * Space.margin
+        // Under the back button and the title, which are the system's.
+        let under = CGRect(x: Space.margin, y: bar - Space.xs, width: wide, height: Space.xs)
+        #expect(isOnly(.canvas, in: under, setting.scheme), "\(name), \(setting.name)")
+        let below = CGRect(x: Space.margin, y: bar, width: wide, height: Space.xs)
+        #expect(!has(.text, in: below, setting.scheme), "\(name), \(setting.name)")
+    }
+
     private static func isNear(_ a: UInt32, _ b: UInt32) -> Bool {
         [16, 8, 0].allSatisfy { shift in
             abs(Int(a >> shift & 0xFF) - Int(b >> shift & 0xFF)) <= 3
