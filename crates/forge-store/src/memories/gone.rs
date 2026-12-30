@@ -78,6 +78,9 @@ pub fn delete(tx: &mut Tx<'_>, id: i64) -> Result<Memory> {
 
 /// Drop `bot`'s memory `id` in the run `run_id`, for `why`; announced as
 /// `memory.deleted`. A marked run drops only a marked one.
+///
+/// Whether you told the run to drop what isn't its project's is checked
+/// before it comes here.
 pub fn drop_one(
     tx: &mut Tx<'_>,
     bot: &str,
@@ -101,12 +104,13 @@ pub fn drop_one(
 }
 
 /// Let the least used of `bot`'s memories go for a new one, which is
-/// `marked` or not: a marked one takes no unmarked one's place. Whether one
-/// went.
+/// `marked` or not: a marked one takes no unmarked one's place. The one it's
+/// the `same_as` stays, as both stand. Whether one went.
 pub(super) fn make_room(
     tx: &mut Tx<'_>,
     bot: &str,
     marked: bool,
+    same_as: Option<i64>,
     run: Option<&str>,
 ) -> Result<bool> {
     let least = query(
@@ -114,9 +118,10 @@ pub(super) fn make_room(
         &format!(
             "SELECT {COLUMNS} FROM {FROM}
              WHERE m.bot_id = ?1 AND m.deleted_at IS NULL AND (m.tainted = 1 OR ?2 = 0)
+                 AND m.id IS NOT ?3
              ORDER BY {LEAST_USED} LIMIT 1"
         ),
-        params![bot, marked],
+        params![bot, marked, same_as],
     )?;
     let Some(least) = least.first() else {
         return Ok(false);
@@ -321,6 +326,41 @@ mod tests {
             assert_eq!(super::super::count(tx.conn(), "qa")?, MAX_PER_BOT);
             let other = save(tx, by_bot("developer", "mine", &[]))?;
             assert!(other.is_ok(), "per bot");
+            Ok(())
+        });
+        tried.await.unwrap();
+    }
+
+    /// Both stand, so the one it names isn't the one that goes, though it's
+    /// the least used.
+    #[tokio::test]
+    async fn at_500_one_that_says_the_same_as_another_never_pushes_that_one_out() {
+        use crate::memories::{By, For};
+        use forge_core::memory::MAX_PER_BOT;
+        let (_dir, store) = store().await;
+        let tried = store.write(10, |tx| {
+            two_runs(tx)?;
+            for n in 0..MAX_PER_BOT {
+                save(tx, by_bot("qa", &format!("note {n}"), &[]))?.expect("room");
+            }
+            let same = |run, id| NewMemory {
+                by: By::Run(run, For::ItsProject),
+                beside: Some(Beside::SameAs(id)),
+                ..by_bot("qa", "the same", &[])
+            };
+            let stands = |tx: &Tx<'_>, id| {
+                Ok::<_, crate::StoreError>(crate::memories::get(tx.conn(), id)?.is_some())
+            };
+
+            let saved = save(tx, same("r", 1))?.expect("room is made");
+            assert_eq!(saved.same_as, Some(1));
+            assert!(stands(tx, 1)?, "the one it names");
+            assert!(!stands(tx, 2)?, "the next least used went");
+
+            // The only marked one is the one it names: none may go for it.
+            change(tx, 3, "tainted = 1")?;
+            assert_eq!(save(tx, same("m", 3))?, Err(Refused::Full));
+            assert!(stands(tx, 3)?);
             Ok(())
         });
         tried.await.unwrap();

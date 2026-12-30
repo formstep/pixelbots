@@ -280,6 +280,63 @@ async fn another_projects_is_replaced_only_when_you_told_the_bot() {
     tried.await.expect("tried");
 }
 
+/// ADR 67, point 8: dropping one and saving another is no way around what
+/// may be replaced.
+#[tokio::test]
+async fn an_unmarked_one_that_holds_elsewhere_is_dropped_only_when_you_told_the_bot() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        let general = SaveMemoryArgs {
+            every_project: true,
+            ..args("Say which tests you ran.")
+        };
+        call(tx, "told", &general);
+        call(tx, "card", &args("Seed Postgres first."));
+        of_shop(tx, 2);
+        for (id, held) in [
+            (1, "memory 1 is for every project."),
+            (2, "memory 2 is from shop, not from this project."),
+        ] {
+            for (run, why) in [
+                ("card", "no message the person typed"),
+                ("marked", "no message the person typed"),
+                ("told-marked", "this run read untrusted content"),
+            ] {
+                let (said, ok) = dropping(tx, run, id, "it's wrong");
+                assert!(!ok && said.contains(held), "{run}: {said}");
+                assert!(said.contains(why), "{run}: {said}");
+                for instead in ["in the factory's chat", "save as `new`"] {
+                    assert!(said.contains(instead), "{run}: {said}");
+                }
+                assert!(memories::get(tx.conn(), id)?.is_some(), "it stands");
+            }
+            let (said, ok) = dropping(tx, "told", id, "you said so");
+            assert!(ok, "{said}");
+        }
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// Its project's own, and a marked one of any project (ADR 67, point 19).
+#[tokio::test]
+async fn a_run_nobody_told_drops_its_projects_own_and_any_marked_one() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        call(tx, "card", &args("The tests need Postgres."));
+        call(tx, "marked", &args("Seed the zebra."));
+        call(tx, "marked", &args("A page about cards."));
+        of_shop(tx, 3);
+        for id in [1, 2, 3] {
+            let (said, ok) = dropping(tx, "card", id, "it's wrong");
+            assert!(ok, "{said}");
+        }
+        assert!(!runs::tainted(tx.conn(), "card")?);
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
 /// ADR 67, point 18, as its bot is told of each.
 #[tokio::test]
 async fn a_mark_stays_and_a_marked_run_changes_nothing_unmarked() {

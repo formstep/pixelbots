@@ -7,7 +7,7 @@
 //! marked run may do to a memory, and that a mark stays, is decided here
 //! ([`Refused`], ADR 67). Texts are checked before they come here
 //! (`forge_core::memory::checked`), and so is whether you told a run what it
-//! saves for every project.
+//! saves for every project, or does to what isn't its project's.
 
 pub mod gone;
 pub mod matching;
@@ -192,23 +192,22 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         Some(run) => crate::runs::tainted(tx.conn(), run)?,
         None => false,
     };
-    let (replaces, same_as) = match new.beside {
-        Some(Beside::Replaces(id)) => (Some(id), None),
+    let (old, same_as) = match new.beside {
+        Some(Beside::Replaces(id)) => match current(tx.conn(), new.bot, id)? {
+            Some(old) => (Some(old), None),
+            None => return Ok(Err(Refused::Missing)),
+        },
+        Some(Beside::SameAs(id)) if current(tx.conn(), new.bot, id)?.is_none() => {
+            return Ok(Err(Refused::Missing));
+        }
         Some(Beside::SameAs(id)) => (None, Some(id)),
         None => (None, None),
     };
-    if let Some(id) = same_as
-        && current(tx.conn(), new.bot, id)?.is_none()
-    {
-        return Ok(Err(Refused::Missing));
+    let tainted = marked_run || old.as_ref().is_some_and(|old| old.tainted);
+    if tainted && kept_for == For::EveryProject {
+        return Ok(Err(Refused::Marked));
     }
-    let old = match replaces {
-        Some(id) => match current(tx.conn(), new.bot, id)? {
-            Some(old) => Some(old),
-            None => return Ok(Err(Refused::Missing)),
-        },
-        None => None,
-    };
+    let mut its_project = None;
     if let Some(old) = &old {
         if !may_touch(marked_run, old) {
             return Ok(Err(Refused::Unmarked));
@@ -216,12 +215,9 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         if old.whose == Whose::EveryProject && kept_for == For::ItsProject {
             return Ok(Err(Refused::General));
         }
-    }
-    let tainted = marked_run || old.as_ref().is_some_and(|old| old.tainted);
-    if tainted && kept_for == For::EveryProject {
-        return Ok(Err(Refused::Marked));
-    }
-    if let Some(old) = &old {
+        if let Whose::Project(project) = &old.whose {
+            its_project = Some(project);
+        }
         let going = Going {
             how: How::Replaced,
             run,
@@ -229,14 +225,10 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         };
         gone::go(tx, old, going)?;
     } else if count(tx.conn(), new.bot)? >= MAX_PER_BOT
-        && !gone::make_room(tx, new.bot, tainted, run)?
+        && !gone::make_room(tx, new.bot, tainted, same_as, run)?
     {
         return Ok(Err(Refused::Full));
     }
-    let its_project = old.as_ref().and_then(|old| match &old.whose {
-        Whose::Project(project) => Some(project),
-        Whose::EveryProject | Whose::NotKnown => None,
-    });
     tx.conn().execute(
         "INSERT INTO memories (bot_id, user_actor_id, body, tags, source_run_id, tainted,
              created_by, created_at, updated_at, general, why, replaces, same_as, project)
@@ -254,7 +246,7 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
             tx.now_ms(),
             kept_for == For::EveryProject,
             new.why,
-            replaces,
+            old.as_ref().map(|old| old.id),
             same_as,
             its_project,
         ],

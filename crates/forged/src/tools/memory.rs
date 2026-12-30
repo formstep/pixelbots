@@ -150,10 +150,12 @@ pub fn spec() -> (&'static str, Value) {
 /// What the model is told about `drop_memory`.
 pub fn drop_spec() -> (&'static str, Value) {
     (
-        "Drop one of your memories, of any project: one that's wrong, or that the person told you \
-         to forget. If another is right in its place, use `save_memory` with `replaces` instead. \
-         A dropped one can still be read by its number for 30 days. `find_memories` has the \
-         numbers.",
+        "Drop one of your memories: one that's wrong, or that the person told you to forget. One \
+         for every project, or of another project, goes only in a run they started with their own \
+         message, which read nothing from outside; one saved after reading untrusted content, in \
+         any run that read nothing from outside. If another is right in its place, use \
+         `save_memory` with `replaces` instead. A dropped one can still be read by its number for \
+         30 days. `find_memories` has the numbers.",
         json!({
             "type": "object",
             "properties": {
@@ -260,14 +262,12 @@ pub fn drop_one(args: &DropMemoryArgs, by: Keeper, secrets: &Redactor) -> Outcom
 
 /// Write a checked memory in the caller's transaction: what the model is
 /// told, and whether it went as asked. Marked `!` if the run has read
-/// untrusted text by now, or can't be found. One for every project is
-/// refused unless you told the bot so, as the run is now, and so is one that
-/// replaces another project's.
+/// untrusted text by now; an error if there's no such run. One for every
+/// project is refused unless you told the bot so, as the run is now, and so
+/// is one that replaces another project's.
 pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError> {
     let Keeper { bot, run_id } = &m.by;
-    let Some(run) = runs::get(tx.conn(), run_id)? else {
-        return Err(StoreError::NotFound(format!("there's no run {run_id}")));
-    };
+    let run = keepers_run(tx.conn(), run_id)?;
     let told = board::requester(tx.conn(), &run)?.you_told();
     if m.kept_for == For::EveryProject
         && let Err(why) = told
@@ -350,10 +350,31 @@ fn said_saved(saved: &Memory, run: &Run) -> String {
     said
 }
 
+fn keepers_run(conn: &Connection, run_id: &str) -> Result<Run, StoreError> {
+    runs::get(conn, run_id)?.ok_or_else(|| StoreError::NotFound(format!("there's no run {run_id}")))
+}
+
 /// Drop a memory in the caller's transaction: what the model is told, and
-/// whether it went.
+/// whether it went. An unmarked one that's for every project, or another
+/// project's, goes only if you told the bot so, as the run is now.
 pub fn put_drop(tx: &mut Tx<'_>, m: &MemoryDrop) -> Result<(String, bool), StoreError> {
     let Keeper { bot, run_id } = &m.by;
+    let run = keepers_run(tx.conn(), run_id)?;
+    let elsewhere = memories::current(tx.conn(), bot, m.id)?
+        .filter(|memory| !memory.tainted)
+        .and_then(|memory| held_elsewhere(&memory, &run));
+    if let Some(held) = elsewhere
+        && let Err(why) = board::requester(tx.conn(), &run)?.you_told()
+    {
+        let said = format!(
+            "Nothing was dropped: memory {} is {held}. It's dropped only in a run the person \
+             started with their own message, and {why}. If it's wrong, say so in your reply with \
+             its number: they can tell you to forget it in the factory's chat. What holds in this \
+             project you can save as `new`: both stand.",
+            m.id
+        );
+        return Ok((said, false));
+    }
     Ok(match gone::drop_one(tx, bot, m.id, run_id, &m.why)? {
         Ok(dropped) => {
             let said = format!(
@@ -364,6 +385,17 @@ pub fn put_drop(tx: &mut Tx<'_>, m: &MemoryDrop) -> Result<(String, bool), Store
         }
         Err(refused) => (format!("Nothing was dropped: {}", why_not(refused)), false),
     })
+}
+
+/// Whose `memory` is, if it holds in other projects than `run`'s.
+fn held_elsewhere(memory: &Memory, run: &Run) -> Option<String> {
+    match &memory.whose {
+        Whose::EveryProject => Some("for every project".into()),
+        Whose::Project(project) if *project != run.project => {
+            Some(format!("from {project}, not from this project"))
+        }
+        Whose::Project(_) | Whose::NotKnown => None,
+    }
 }
 
 /// Why a memory isn't saved or dropped, and what to do instead.

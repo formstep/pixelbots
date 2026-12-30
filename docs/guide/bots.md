@@ -161,7 +161,9 @@ Forge kept this says `project not known`, and a run gets it only if it fits what
 
 Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:
 `@docs-writer forget that the build needs Node 18`, or `@docs-writer why do you believe that?`. It finds
-the memory you mean, in any project, and drops it, replaces it or says what it learned it from. What's
+the memory you mean, in any project, and drops it, replaces it or says what it learned it from. By itself,
+on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
+another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
 replaced or dropped can still be read by its bot for 30 days, and then its text is deleted. So is what you
 delete. At 500 the least used one makes room. One marked `!` was saved after its bot read something from
 outside: later runs are told its number and not its words. See all of a bot's with `/memory docs-writer`, or:

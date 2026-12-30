@@ -65,6 +65,8 @@ public struct Step: Hashable, Sendable {
             return ("propose", "term \(parts.last ?? "")")
         case "propose_adr": return ("propose", "decision \(on)")
         case "save_memory": return ("save", "memory: \(on)")
+        case "drop_memory": return ("drop", "memory \(on)")
+        case "find_memories": return ("find", "memory: \(on)")
         case "leave_note": return ("leave", "note \(on)")
         case "list_kept_files": return ("list", "the project's files")
         case "read_kept_file": return ("read", "project file \(on)")
