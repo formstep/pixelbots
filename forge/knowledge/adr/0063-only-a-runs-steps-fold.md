@@ -31,7 +31,7 @@ for, or how to let paused routines start again. The rest was in `forge` commands
 | A bot's memory | the lit one's tags, and when it was last used | its id and run, how often it was used, how many a bot may have |
 | Knowledge | the lit document's path, and `not committed` | the run that wrote it |
 | Board, a bot's work | the state in its short words | a run's number |
-| An open card | its copy's folder, and its labels as they fit | the labels that don't fit |
+| An open card | its labels as they fit | the labels that don't fit, and its copy's folder |
 | What a project is about, Settings | why no routine starts, with what to do about it | |
 | Settings | the projects' folders, a routine's file, the servers' addresses | the names of the keys in the factory's files, how a server runs, where this Mac's display is kept |
 | The line that confirms a message | the bots, and their project where it isn't the main one | the model, and that a bot isn't in the project |
@@ -40,8 +40,9 @@ for, or how to let paused routines start again. The rest was in `forge` commands
 
 - There is one key less to learn, and nothing to look for behind it.
 - Most of what's left out is in `forge file show`, `forge memory list`, `forge run show`, `forge card show`, on
-  the factory page, or in the list after `@`. Three facts aren't in any of them: the run that wrote a project's
-  file, the run that wrote a document in Knowledge, and where `tui.toml` is.
-- The model a message will start isn't said before it starts. It's in the run's first step, and in the bot's file
-  or `forge.toml`.
+  the factory page, or in the list after `@`. The run that wrote a document in Knowledge is in `git log`, as its
+  commit's `Forge-Run`, and where `tui.toml` is stands in the guide (`docs/guide/trouble.md`). Only the run that
+  wrote a project's file can't be read anywhere.
+- The model a message will start isn't said before it starts. It's in the run's first step. The factory's default
+  model is in Settings, and a bot's own in its file.
 - A page that gets a new fact has to decide whether it's useful there. "Behind `v`" is no answer any more.

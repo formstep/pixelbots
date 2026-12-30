@@ -218,9 +218,9 @@ column, so nothing a bot wrote starts a row where a name does.
   cells and the name follows after one; the bar stands under the face's third cell, and the words under the name.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
   own, where its work is: what its copy won't have, then its branch and how much changed, then how to
-  try it, then the commit it came in as, and in a row under those its copy's folder. What it asks for is the first message under them, and all that was said and
-  done on it follows, drawn as in the chat. It opens at the newest message, or at its top while no
-  run has started. Where its details don't load, all else is there: its text is headed `· someone`,
+  try it, then the commit it came in as. It doesn't name its copy's folder: `forge card show` does. What it
+  asks for is the first message under them, and all that was said and done on it follows, drawn as in the
+  chat. It opens at the newest message, or at its top while no run has started. Where its details don't load, all else is there: its text is headed `· someone`,
   and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
   its own until they do, over the row that's blank or says what's above. What a key came to takes the
   reason's place until the next key.

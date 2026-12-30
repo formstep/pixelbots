@@ -168,6 +168,26 @@ fn a_finished_card_as_drawn() {
     }
 }
 
+/// `forge card show` and `forge card folder` say where a card's copy is.
+#[test]
+fn an_open_card_names_its_branch_and_never_its_copys_folder() {
+    for (mut app, says) in [
+        (copied(ended_twice()), "forge/card-80 · 3 files +156 -5"),
+        (
+            copied(on_its_card(in_a_copy)),
+            "forge/card-80 · `cd \"$(forge card folder 80)\"`",
+        ),
+    ] {
+        resize(&mut app, BIG);
+        for _ in 0..2 {
+            let shown = rows(&buffer(&app, &Theme::color(), BIG.0, BIG.1)).join("\n");
+            assert!(shown.contains(says), "{says}:\n{shown}");
+            assert!(!shown.contains("/data/worktrees"), "{shown}");
+            app.switch_details();
+        }
+    }
+}
+
 /// "Much to say, in Waiting" where the bot's message has little room or
 /// none: the rows from the list to the page's end, at each height.
 #[test]

@@ -80,11 +80,7 @@ fn works(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Row> {
     let facts = facts
         .into_iter()
         .map(|fact| vec![Span::styled(fact, t.muted)]);
-    let mut rows = laid_out(facts.collect(), t, width);
-    let folder = works::copy_folder(works);
-    let folder = folder.map_or_else(Vec::new, |folder| wrap(&folder, width));
-    rows.extend(folder.into_iter().map(|line| Row::text(0, line, t.muted)));
-    rows
+    laid_out(facts.collect(), t, width)
 }
 
 /// Why a card in Ready hasn't started, where its copy would be named.
