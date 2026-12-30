@@ -1,12 +1,13 @@
 //! A run's place among those running at once (spec §14.1): one of forged's,
-//! across every factory, and one of its factory's
-//! (`budgets.max_concurrent_runs`). A run that waits for you holds neither.
-//! The lead's answer to you takes neither: it has one place of its own in
-//! each factory ([`Line::Lead`]), so other bots' runs never keep it waiting.
+//! across every factory, and one of its factory's, of which [`at_once`]
+//! says how many there are. A run that waits for you holds neither. The
+//! lead's answer to you takes neither: it has one place of its own in each
+//! factory ([`Line::Lead`]), so other bots' runs never keep it waiting.
 //!
-//! The factory's number follows its config: a reload that changes it holds
-//! for the runs that take a place from then on, and those running keep
-//! theirs until they give it back.
+//! A change of the factory's number holds for the runs that take a place
+//! from then on, and those running keep theirs until they give it back.
+//!
+//! [`at_once`]: crate::at_once
 
 use super::RunControl;
 use crate::daemon::Daemon;
@@ -45,9 +46,17 @@ impl FactorySlots {
         }
     }
 
-    /// Let `runs` run at once from now on.
-    pub fn set_limit(&self, runs: usize) {
+    /// How many may run at once now.
+    pub fn at_once(&self) -> usize {
+        self.limit().runs
+    }
+
+    /// Let as many run at once from now on as `says` says. It's asked with
+    /// the limit held, so of two changes at the same moment the one that
+    /// comes last here has read what the other wrote.
+    pub fn set_limit(&self, says: impl FnOnce() -> usize) {
         let mut limit = self.limit();
+        let runs = says();
         if runs >= limit.runs {
             let more = runs - limit.runs;
             let kept = more.min(limit.owed);
@@ -231,7 +240,7 @@ mod tests {
     fn a_raised_limit_lets_more_runs_in_at_once() {
         let slots = Arc::new(FactorySlots::new(1));
         let _running = take_now(&slots).expect("a place");
-        slots.set_limit(3);
+        slots.set_limit(|| 3);
         assert_eq!(free(&slots), 2);
     }
 
@@ -240,7 +249,7 @@ mod tests {
     fn a_lowered_limit_holds_once_the_runs_above_it_end() {
         let slots = Arc::new(FactorySlots::new(4));
         let mut running: Vec<_> = (0..3).map(|_| take_now(&slots).expect("a place")).collect();
-        slots.set_limit(1);
+        slots.set_limit(|| 1);
         assert_eq!(free(&slots), 0, "the free place is gone at once");
         running.pop();
         assert_eq!(free(&slots), 0, "two still run, one more than may");
@@ -256,13 +265,13 @@ mod tests {
     fn a_limit_changed_back_before_runs_end_is_the_limit_again() {
         let slots = Arc::new(FactorySlots::new(3));
         let running: Vec<_> = (0..3).map(|_| take_now(&slots).expect("a place")).collect();
-        slots.set_limit(1);
-        slots.set_limit(3);
+        slots.set_limit(|| 1);
+        slots.set_limit(|| 3);
         assert_eq!(free(&slots), 0, "three run, as many as may");
         drop(running);
         assert_eq!(free(&slots), 3);
-        slots.set_limit(2);
-        slots.set_limit(5);
+        slots.set_limit(|| 2);
+        slots.set_limit(|| 5);
         assert_eq!(free(&slots), 5);
     }
 
@@ -403,7 +412,7 @@ mod tests {
         let (_home, daemon, host) = forged_with_factory().await;
         let control = RunControl::default();
         for limit in [1, 9, 2] {
-            host.slots.set_limit(limit);
+            host.slots.set_limit(|| limit);
             let mut places = Vec::new();
             for _ in 0..2 {
                 places.push(tokio::select! {

@@ -10,8 +10,8 @@
 //! acts on a line `↑`/`↓` have read past. Its parts and lines are `lines`',
 //! and how it's drawn is `view::settings`'s. What else is set there has a
 //! module of its own: the models (`models`), a secret's value or a server's
-//! connection (`secrets`), and what becomes of work that stopped at your
-//! Claude limit (`after_limit`).
+//! connection (`secrets`), what becomes of work that stopped at your Claude
+//! limit (`after_limit`), and how many bots work at once (`at_once`).
 
 pub mod lines;
 pub mod models;
@@ -189,11 +189,20 @@ pub enum Setting {
     /// Whether work goes on by itself after your Claude limit. forged keeps
     /// this one, not `tui.toml`.
     AfterLimit,
+    /// How many of the factory's bots work at once here, which forged keeps
+    /// too.
+    AtOnce,
 }
 
 impl Setting {
     /// The lines in the order they stand.
-    pub const ALL: [Self; 4] = [Self::Colors, Self::Mouse, Self::Prompt, Self::AfterLimit];
+    pub const ALL: [Self; 5] = [
+        Self::Colors,
+        Self::Mouse,
+        Self::Prompt,
+        Self::AfterLimit,
+        Self::AtOnce,
+    ];
 }
 
 /// The Settings screen: what only it holds, and where its list is.
@@ -286,6 +295,9 @@ impl App {
         if let Some(effects) = self.secrets_entering_key(key) {
             return effects;
         }
+        if let Some(effects) = self.at_once_key(key) {
+            return effects;
+        }
         // You've moved on: a late list doesn't take you to the secrets.
         self.settings.to_secrets = false;
         self.unsay_secrets();
@@ -365,6 +377,7 @@ impl App {
             Setting::Prompt if self.prompt_off => self.show_prompt(),
             Setting::Prompt => self.hide_prompt(),
             Setting::AfterLimit => return self.switch_after_limit(),
+            Setting::AtOnce => self.type_at_once(),
         }
         Vec::new()
     }
@@ -554,6 +567,7 @@ pub(crate) mod tests {
     pub(crate) fn on_settings() -> App {
         let mut app = with_bots();
         app.update(crate::tui::after_limit::tests::goes_on());
+        app.update(crate::tui::at_once::tests::told(4));
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
         app

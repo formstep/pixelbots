@@ -4,7 +4,6 @@
 //! The host doesn't drive runs (that's `runs`) or speak the protocol (that's
 //! `rpc`); it owns the state they share.
 
-use crate::after_limit;
 use crate::daemon::Daemon;
 use crate::local::{Folder, Local};
 use crate::platform::lock::create_private_dir;
@@ -12,6 +11,7 @@ use crate::runs::slots::FactorySlots;
 use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
 use crate::workplaces::Workplaces;
+use crate::{after_limit, at_once};
 use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::arrival::News;
@@ -97,8 +97,8 @@ pub struct FactoryHost {
     /// Streaming model output. Not stored; late subscribers miss old deltas.
     pub deltas: broadcast::Sender<RunDelta>,
     active: Mutex<HashMap<String, Arc<RunControl>>>,
-    /// Runs at once for this factory (`budgets.max_concurrent_runs`), as
-    /// its config says since it last loaded.
+    /// Runs at once for this factory, as you set it on this Mac, or else as
+    /// its config says since it last loaded ([`at_once`]).
     pub slots: Arc<FactorySlots>,
     /// Held while Forge changes a factory file (`rpc/factory_edit.rs`):
     /// each change reads the file and writes it back, so two at once would
@@ -137,6 +137,8 @@ impl FactoryHost {
             local.rewrite()?;
         }
         let last = store.read(events::last_seq).await?;
+        // Until its config loads, `forge.toml` counts as one that doesn't say.
+        let slots = FactorySlots::new(at_once::limit(&local, &Budgets::default()));
         let host = Arc::new(Self {
             id: id.to_string(),
             path: path.to_path_buf(),
@@ -150,7 +152,7 @@ impl FactoryHost {
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
             active: Mutex::new(HashMap::new()),
-            slots: Arc::new(FactorySlots::new(unloaded_run_limit())),
+            slots: Arc::new(slots),
             factory_file: tokio::sync::Mutex::new(()),
         });
         if host.reload(daemon).await.is_err() {
@@ -332,7 +334,7 @@ impl FactoryHost {
         };
 
         learn_secrets(daemon, &factory).await;
-        self.slots.set_limit(run_limit(&factory.forge.budgets));
+        at_once::follow(&self.slots, &self.local, &factory.forge.budgets);
         let loaded = Arc::new(Loaded {
             factory,
             snapshot,
@@ -677,17 +679,6 @@ fn issue(file: &str, message: impl Into<String>) -> Issue {
     }
 }
 
-/// The runs a factory with `budgets` may have at once.
-fn run_limit(budgets: &Budgets) -> usize {
-    usize::try_from(budgets.max_concurrent_runs).unwrap_or(usize::MAX)
-}
-
-/// The runs a factory whose config hasn't loaded yet may have at once:
-/// what one that doesn't say has.
-fn unloaded_run_limit() -> usize {
-    run_limit(&Budgets::default())
-}
-
 /// Read the value of every secret `factory`'s bots are granted, so that
 /// redaction knows it from the start (spec §16.2): a command given one may
 /// have written it into a file that a later run reads, after a restart too.
@@ -713,54 +704,9 @@ async fn learn_secrets(daemon: &Daemon, factory: &Factory) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runs::slots::{self, Line, Slots};
     use forge_core::trust::{TrustSource, Version};
     use forge_store::factory_files;
     use std::time::Duration;
-
-    /// The places `host`'s runs could take now.
-    async fn free(daemon: &Daemon, host: &FactoryHost) -> Vec<Slots> {
-        let control = RunControl::default();
-        let mut taken = Vec::new();
-        loop {
-            let slot = tokio::select! {
-                biased;
-                slot = slots::acquire(daemon, host, Line::Ordinary, &control) => slot,
-                () = std::future::ready(()) => None,
-            };
-            match slot {
-                Some(slot) => taken.push(slot),
-                None => return taken,
-            }
-        }
-    }
-
-    /// `budgets.max_concurrent_runs` is read with the rest of the config:
-    /// a factory forged couldn't read as it started is held to its own
-    /// number once it loads, not to the one a factory that says none has.
-    #[tokio::test]
-    async fn a_factory_runs_as_many_at_once_as_the_config_it_loaded_says() {
-        let (home, daemon) = crate::testing::forged().await;
-        let factory = home.path().join("acme");
-        forge_testkit::write_factory(&factory);
-        let two = format!(
-            "{}\n[budgets]\nmax_concurrent_runs = 2\n",
-            forge_testkit::FORGE_TOML
-        );
-        forge_testkit::write(&factory, "forge.toml", &two);
-        // A bot without its instructions: the factory can't be used yet.
-        let qa = "[bot]\nid = \"qa\"\nname = \"QA\"\n";
-        forge_testkit::write(&factory, "bots/qa/bot.toml", qa);
-        let host = daemon
-            .register("test-factory", &factory)
-            .await
-            .expect("registered");
-        host.loaded().expect_err("degraded");
-
-        forge_testkit::write(&factory, "bots/qa/system.md", "Test it.");
-        host.reload(&daemon).await.expect("it loads now");
-        assert_eq!(free(&daemon, &host).await.len(), 2);
-    }
 
     /// A file already approved by the person, without a scheduler task:
     /// these checks exercise transitions between ticks deterministically.

@@ -68,7 +68,8 @@ pub struct SecretsPage {
     /// The server `/connect` named, to connect once the page is listed.
     pub connecting: Option<String>,
     /// Why what you last asked for a line wasn't done, until the next `⏎` on
-    /// it, until it is done or until the page opens again.
+    /// it, until it is done or until the page opens again: a secret's or a
+    /// server's, or `bots at once`.
     failed: Vec<(Line, String)>,
 }
 

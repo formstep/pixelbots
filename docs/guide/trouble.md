@@ -113,7 +113,7 @@ crash, look for a stray `cargo` or `npm` before you start again.
 | forged's data | `~/Library/Application Support/forge/` |
 | one factory's runs, messages, cards and memories | `factories/<id>/forge.db` there |
 | copies of it, one a day, the last seven | `factories/<id>/backups/daily-<date>.db` there |
-| this Mac's folders and personal grants | `factories/<id>/local.toml` there |
+| this Mac's folders, personal grants and how many bots work at once | `factories/<id>/local.toml` there |
 | workflow runs' worktrees | `factories/<id>/worktrees/` there |
 | the TUI's display settings | `tui.toml` there |
 | forged's log | `~/Library/Logs/forge/forged.log`, older parts in `.1` to `.3` |

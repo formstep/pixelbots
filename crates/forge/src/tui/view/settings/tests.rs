@@ -556,10 +556,16 @@ fn without_a_factory_only_this_macs_settings_are_there() {
     app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
     app.show(Screen::Settings, Focus::Within);
     let (page, _) = page_text(&app);
-    for gone in ["factory's files", "Models"] {
+    for gone in ["factory's files", "Models", "bots at once"] {
         assert!(!page.join("\n").contains(gone), "{gone}: {page:?}");
     }
-    let mac = Setting::ALL.map(Line::Mac);
+    let mac = [
+        Setting::Colors,
+        Setting::Mouse,
+        Setting::Prompt,
+        Setting::AfterLimit,
+    ];
+    let mac = mac.map(Line::Mac);
     assert_eq!(app.settings_lines(), mac, "and no key stops elsewhere");
 }
 

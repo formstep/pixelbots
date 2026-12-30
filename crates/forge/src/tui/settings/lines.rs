@@ -64,7 +64,7 @@ impl App {
     /// Every line of the Settings screen, in order: a part forged hasn't
     /// listed yet has none.
     pub fn settings_lines(&self) -> Vec<Line> {
-        let mac = Setting::ALL.into_iter().filter(|s| self.changeable(*s));
+        let mac = self.mac_settings().filter(|s| self.changeable(*s));
         let secrets = self.secrets.secrets().iter();
         let servers = self.secrets.to_connect();
         mac.map(Line::Mac)
@@ -74,10 +74,21 @@ impl App {
             .collect()
     }
 
+    /// This Mac's settings there are: how many bots work at once is a
+    /// factory's.
+    pub fn mac_settings(&self) -> impl Iterator<Item = Setting> {
+        let factory = self.has_factory();
+        let all = Setting::ALL.into_iter();
+        all.filter(move |s| factory || *s != Setting::AtOnce)
+    }
+
+    fn has_factory(&self) -> bool {
+        self.connection != Connection::NoFactory
+    }
+
     /// Whether there's a factory whose models can be changed here.
     fn has_models(&self) -> bool {
-        self.connection != Connection::NoFactory
-            && !matches!(self.settings.models.status, Status::Unsupported(_))
+        self.has_factory() && !matches!(self.settings.models.status, Status::Unsupported(_))
     }
 
     /// Whether Settings can change `setting` now: colors not while
@@ -115,6 +126,7 @@ impl App {
     pub(in crate::tui) fn left_settings(&mut self) {
         self.settings.read = None;
         self.settings.to_secrets = false;
+        self.at_once.drop_typed();
         self.secrets.left();
     }
 
@@ -123,15 +135,22 @@ impl App {
         vec![
             self.load_models(),
             Effect::Request(Request::LoadMacSettings),
+            Effect::Request(Request::LoadBotsAtOnce),
             Effect::Request(Request::Secrets(SecretCall::Load)),
         ]
     }
 
     /// What the Settings screen loads again for an event of `kind`: a
-    /// factory load may change the secrets bots are granted and the servers.
+    /// factory load may change the secrets bots are granted and the servers,
+    /// and how many bots work at once until you've set that.
     pub(in crate::tui) fn settings_heard(kind: &str) -> Vec<Effect> {
-        let secrets = || Effect::Request(Request::Secrets(SecretCall::Load));
-        Vec::from_iter((kind == "factory.loaded").then(secrets))
+        if kind != "factory.loaded" {
+            return Vec::new();
+        }
+        let secrets = Request::Secrets(SecretCall::Load);
+        [secrets, Request::LoadBotsAtOnce]
+            .map(Effect::Request)
+            .into()
     }
 
     /// Select the first of the secrets, else of the servers, else the
@@ -187,6 +206,7 @@ pub(crate) mod tests {
         type_text(&mut app, "/settings");
         press(&mut app, KeyCode::Enter);
         app.update(crate::tui::after_limit::tests::goes_on());
+        app.update(crate::tui::at_once::tests::told(4));
         app.settings.models.status =
             super::super::models::Status::Ready(super::super::models::Choice::Defaults);
         let mut failed = server("github", McpConnect::Token);
@@ -252,6 +272,7 @@ pub(crate) mod tests {
                     action: super::super::models::Action::Read,
                 })),
                 Effect::Request(Request::LoadMacSettings),
+                Effect::Request(Request::LoadBotsAtOnce),
                 Effect::Request(Request::Secrets(SecretCall::Load)),
             ]
         );

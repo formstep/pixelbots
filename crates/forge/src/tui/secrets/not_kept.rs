@@ -16,7 +16,7 @@ impl SecretsPage {
         Some(why)
     }
 
-    pub(super) fn forget_failed(&mut self, line: &Line) {
+    pub(in crate::tui) fn forget_failed(&mut self, line: &Line) {
         self.failed.retain(|(of, _)| of != line);
     }
 
@@ -50,9 +50,11 @@ impl App {
     /// Say why what you asked for `line` wasn't done: on it if all of it is
     /// in view with that, else in the chat, so that it's said once and never
     /// where you don't see it.
-    pub(super) fn say_failed(&mut self, line: &Line, why: &str) {
+    pub(in crate::tui) fn say_failed(&mut self, line: &Line, why: &str) {
         // Wherever this one is said, an older try's is over.
-        self.keep_line_shown(|app| app.secrets.forget_failed(line));
+        if self.secrets.failed(line).is_some() {
+            self.keep_line_shown(|app| app.secrets.forget_failed(line));
+        }
         if !self.settings_in_view() {
             self.note(why);
             return;

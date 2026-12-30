@@ -79,7 +79,7 @@ pub(super) fn servers(page: &mut Page, app: &App, t: &Theme, line: &Line) {
 }
 
 /// Why what you last asked for `line` wasn't done, under what it says now.
-fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
+pub(super) fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
     let why = app.secrets.failed(line)?;
     Some((format!("× {why}"), t.bad))
 }
