@@ -361,7 +361,7 @@ pairs.
 | The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
 | The relay closes with 4429, or refuses with 429 | Welcome, with "The relay had too many tries. Wait a minute, then run `forge phone pair` again." |
 | The phone has no network | Welcome, with "This phone is offline. Connect it, then paste the code again." |
-| The Mac doesn't answer the handshake or the hello | Welcome, with "Your Mac didn't answer. Run `forge phone pair` again." |
+| The Mac doesn't answer the handshake | Welcome, with "Your Mac didn't answer. Run `forge phone pair` again." |
 | An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Run `forge phone pair` again." |
 | Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then paste the code again." and **Open Settings**, which opens the app's page there |
 | iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Run `forge phone pair` again." |

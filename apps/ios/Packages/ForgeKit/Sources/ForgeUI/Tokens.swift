@@ -300,6 +300,13 @@ struct Measures: Equatable {
         return font.weight(face.weight).scaled(by: share)
     }
 
+    /// The same for a field that wraps. In one, iOS hyphenates a word longer
+    /// than its line when the monospaced font is a text style's, and not when
+    /// it's given by its size, which grows with the text just as well.
+    func monoField(_ face: Typeface) -> Font {
+        .system(size: scale(face).size, design: .monospaced).weight(face.weight)
+    }
+
     /// One pixel of a bot's face beside its name.
     func pixel(beside face: Typeface) -> CGFloat {
         let grown = scale(face).size / Measures(.large).scale(face).size

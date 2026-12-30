@@ -16,6 +16,8 @@ final class FakeKeeper: MacKeeper {
         /// Whether its yes comes in just as the phone leaves.
         var saysYesTooLate = false
         var refusesToForget = false
+        /// Whether forgetting takes until this is off again.
+        var holdsForgetting = false
         var asked: [String] = []
     }
     let hand = Mutex(Hand())
@@ -53,6 +55,7 @@ final class FakeKeeper: MacKeeper {
 
     func forget() async throws {
         note("forget")
+        while hand.withLock(\.holdsForgetting) { try await Task.sleep(for: .milliseconds(5)) }
         try hand.withLock { hand in
             if hand.refusesToForget { throw Refused() }
             hand.mac = nil

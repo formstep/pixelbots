@@ -16,6 +16,8 @@ struct PasteSheet: View {
                 entry.pair(with: text)
             }
             .padding(.top, Space.s)
+            // The cursor's, as in the prompt.
+            .tint(Paint.text)
         }
     }
 }
@@ -76,7 +78,7 @@ private struct CodeField: View {
         .lineLimit(1...Fixed.codeLines)
         .takesACode()
         .focused(isWriting)
-        .font(measures.mono(.footnote))
+        .font(measures.monoField(.footnote))
         .type(.footnote)
         .foregroundStyle(Paint.text)
         .accessibilityLabel("The pairing code")

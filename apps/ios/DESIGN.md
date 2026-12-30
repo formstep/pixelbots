@@ -986,8 +986,9 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 - **A failure stands on the screen the pairing began from,** over its buttons, until the next try. When Face ID
   is off for Forge, "Open Settings" is a standard button between the failure and the accent one.
 - **The field for the code** (`.paste-field`) is Footnote monospaced in `text`, with the hint `FORGE1:…` in
-  `muted`. It grows to six lines, then scrolls. What's wrong with a text stands under it as a refusal
-  (`.under-answers.refused`), and Pair is off.
+  `muted`. It grows to six lines, then scrolls.
+  A line that wraps ends with nothing added, no hyphen, and the cursor is `text`.
+  What's wrong with a text stands under it as a refusal (`.under-answers.refused`), and Pair is off.
 - **Apple's Paste button** is a capsule in `raised`, `control` high. Its label and symbol are Apple's.
 - **At the start** the canvas is empty for 400 ms, then has the app's mark, until the pairing is read.
 - **An update comes before pairing.** On `update` "Pair again" is a standard button, as it fails until then.

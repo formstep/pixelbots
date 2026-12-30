@@ -372,11 +372,60 @@ private final class StagedKeeper: MacKeeper {
             StopScreen.forgets(1)
                 == "This phone's keys for it are deleted. If your Mac still lists this phone, run forge phone remove 1 there."
         )
-        #expect(keeper.asked.withLock(\.self) == [])
+        let stopped = try await stage(entry, Self.settings[0])
+        let forget = try #require(
+            try await stopped.heard().first { $0.label == "Forget this Mac" })
+        forget.press()
+        try await stopped.settle()
+        #expect(keeper.asked.withLock(\.self) == [], "nothing before you said so")
+        #expect(entry.paired?.mac == "studio-mac")
         await entry.forget()
         #expect(keeper.asked.withLock(\.self) == ["forget"])
         let heard = try await stage(entry, Self.settings[0]).heard()
         #expect(buttons(heard) == ["Paste the code"])
+    }
+
+    // MARK: The app comes and goes
+
+    @Observable
+    final class Phase {
+        var now = ScenePhase.background
+    }
+
+    private struct InPhase: View {
+        let phase: Phase
+        let entry: Entry
+
+        var body: some View { EntryView(entry: entry).environment(\.scenePhase, phase.now) }
+    }
+
+    /// The whole app, told by the system where it is.
+    @Test func onlyLeavingTheAppEndsAPairing() async throws {
+        let entry = Entry(StagedKeeper(), clock: .demo())
+        let phase = Phase()
+        let stage = try await Stage(
+            InPhase(phase: phase, entry: entry), of: none, Self.settings[0])
+        let isReading = {
+            if case .reading = entry.stage { true } else { false }
+        }
+        #expect(isReading() && !entry.isReading, "the phone may be locked")
+        phase.now = .inactive
+        try await stage.settle()
+        #expect(isReading() && !entry.isReading)
+        phase.now = .active
+        try await until { !isReading() }
+
+        entry.pair(with: Self.code)
+        try await until { entry.pairing == .digits("482913") }
+        phase.now = .inactive
+        try await stage.settle()
+        #expect(entry.pairing == .digits("482913") && !entry.isLeaving, "under Control Center")
+        phase.now = .active
+        try await stage.settle()
+        #expect(entry.pairing == .digits("482913") && !entry.isLeaving)
+        phase.now = .background
+        try await until { entry.pairing == nil }
+        #expect(entry.ended == .left)
     }
 
     // MARK: The paste sheet

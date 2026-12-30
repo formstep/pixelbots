@@ -98,7 +98,7 @@ private struct Question {
 
     /// The code is there a moment before the relay has heard of its door.
     static func ask(
-        with code: PairingCode, name: String, _ key: SoftwareSigner
+        with code: PairingCode, name: String, _ key: any PhoneSigner
     ) async throws -> Asking {
         while true {
             do {
@@ -131,6 +131,22 @@ struct LiveTests {
             guard case LinkError.refused(let refusal) = error else { return false }
             return refusal.code == RpcError.forbidden && refusal.why == .known(.refused)
         }
+    }
+
+    /// Whoever leaves as the handshake is signed: the connection is made, and
+    /// still no secret is sent.
+    @Test func whoeverLeavesAsItSignsSendsNoSecret() async throws {
+        let studio = try #require(Studio.here)
+        let question = try await Question(at: studio, name: "Test phone") { code in
+            let asking = Task {
+                try await Question.ask(with: code, name: "Who left", LeavingSigner())
+            }
+            await #expect(throws: CancellationError.self) { try await asking.value }
+        }
+        // The code wasn't used up, and the Mac heard of this phone alone.
+        #expect(!question.words.contains("Who left"))
+        try question.mac.type("n")
+        await #expect(throws: LinkError.self) { try await question.asking.answer() }
     }
 
     @Test func aPhoneIsPairedReadsAChatAndIsCutOffByItsRemoval() async throws {

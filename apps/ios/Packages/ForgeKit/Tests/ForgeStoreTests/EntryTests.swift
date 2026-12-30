@@ -232,6 +232,43 @@ import Testing
         #expect(keeper.asked == ["current", "forget", "forget"])
     }
 
+    /// A pairing begun meanwhile would lose its keys.
+    @Test func whileItForgetsNothingElseIsAsked() async throws {
+        set { $0.holdsForgetting = true }
+        await start()
+        let forgetting = Task { await entry.forget() }
+        try await until { keeper.asked == ["current", "forget"] }
+        entry.pair(with: "FORGE1:x")
+        #expect(entry.pairing == nil)
+        let again = Task { await entry.forget() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(keeper.asked == ["current", "forget"])
+        set { $0.holdsForgetting = false }
+        await forgetting.value
+        await again.value
+        await entry.settled()
+        #expect(stage == "unpaired" && keeper.asked == ["current", "forget"])
+        entry.pair(with: "FORGE1:x")
+        #expect(entry.pairing == .connecting, "and then it pairs again")
+        await entry.settled()
+    }
+
+    /// Neither the keys it goes by nor what ends it are touched.
+    @Test func whileItPairsNothingElseIsAsked() async throws {
+        set { $0.waits = true }
+        await start()
+        entry.pair(with: "FORGE1:x")
+        try await until { entry.pairing == .digits("482913") }
+        await entry.forget()
+        entry.readAgain()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(keeper.asked == ["current", "pair FORGE1:x"])
+        #expect(stage == "studio-mac" && link.closes == 0)
+        entry.cancel()
+        try await until { entry.pairing == nil }
+        #expect(stage == "studio-mac" && entry.ended == nil)
+    }
+
     // MARK: The field
 
     @Test func aTextIsRefusedOnceYouAreDoneWithIt() {

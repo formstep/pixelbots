@@ -34,14 +34,31 @@ struct EntryScreen: View {
     let entry: Entry
     let paste: () -> Void
 
-    private enum Shown: Hashable {
-        case pairing, wrongMac, reading, closed, unreadable, welcome, factory
+    /// Each with all it shows. Two are equal when they're the same screen:
+    /// what changes on one doesn't fade.
+    private enum Shown: Equatable {
+        case pairing(Entry.Pairing)
+        case wrongMac
         case update(Why.Side, String)
-        case stop
+        case reading, closed, unreadable, welcome
+        case stop(Entry.Paired, Stop)
+        case factory(Session)
+
+        static func == (one: Shown, other: Shown) -> Bool {
+            switch (one, other) {
+            case (.pairing, .pairing), (.wrongMac, .wrongMac), (.reading, .reading),
+                (.closed, .closed), (.unreadable, .unreadable), (.welcome, .welcome),
+                (.stop, .stop), (.factory, .factory):
+                true
+            case (.update(let side, let words), .update(let otherSide, let otherWords)):
+                side == otherSide && words == otherWords
+            default: false
+            }
+        }
     }
 
     private var shown: Shown {
-        if entry.pairing != nil { return .pairing }
+        if let pairing = entry.pairing { return .pairing(pairing) }
         switch entry.ended {
         case .wrongMac: return .wrongMac
         case .update(let side, let words): return .update(side, words)
@@ -52,7 +69,8 @@ struct EntryScreen: View {
         case .closed: .closed
         case .unreadable: .unreadable
         case .unpaired: .welcome
-        case .paired(let paired): paired.session.stop == nil ? .factory : .stop
+        case .paired(let paired):
+            if let stop = paired.session.stop { .stop(paired, stop) } else { .factory(paired.session) }
         }
     }
 
@@ -67,11 +85,8 @@ struct EntryScreen: View {
 
     @ViewBuilder private var screen: some View {
         switch shown {
-        case .pairing:
-            // It fades out as it was.
-            PairingScreen(
-                pairing: entry.pairing ?? .connecting, isLeaving: entry.isLeaving,
-                cancel: entry.cancel)
+        case .pairing(let pairing):
+            PairingScreen(pairing: pairing, isLeaving: entry.isLeaving, cancel: entry.cancel)
         case .wrongMac:
             Alone {
                 AloneSymbol(.onMac)
@@ -106,12 +121,9 @@ struct EntryScreen: View {
                 WideButton("Pair again", act: paste)
             }
         case .welcome: Welcome(ended: entry.ended, paste: paste)
-        case .stop:
-            if let paired = entry.paired, let stop = paired.session.stop {
-                StopScreen(entry: entry, paired: paired, stop: stop, paste: paste)
-            }
-        case .factory:
-            if let session = entry.paired?.session { RootView(session: session) }
+        case .stop(let paired, let stop):
+            StopScreen(entry: entry, paired: paired, stop: stop, paste: paste)
+        case .factory(let session): RootView(session: session)
         }
     }
 

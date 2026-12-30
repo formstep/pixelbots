@@ -74,8 +74,9 @@ public final class Entry {
         }
     }
 
+    /// Not while it pairs: Cancel would then stop the reading instead.
     public func readAgain() {
-        guard !isReading else { return }
+        guard pairing == nil, !isReading else { return }
         isReading = true
         work = Task { await read() }
     }
