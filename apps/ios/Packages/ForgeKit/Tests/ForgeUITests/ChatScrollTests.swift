@@ -211,6 +211,58 @@ struct ChatScrollTests {
         #expect(takeovers == 1)
     }
 
+    /// SwiftUI puts the place right in a step of its own.
+    @Test func aViewportOfAnotherSizeIsNoScroll() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 270, view: 500), startsAtTop: false)
+        scroll.stands(geometry(at: 300, view: 500), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 340, view: 500), startsAtTop: false)
+        #expect(!scroll.showsPrevious, "now it's the reader")
+    }
+
+    /// The step that puts the place right never came: the finger was first.
+    @Test func afterAFingerNoStepOfAnotherSizeIsAwaited() {
+        let scroll = ChatScroll()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.stands(geometry(at: 300), startsAtTop: false)
+        scroll.stands(geometry(at: 270, view: 500), startsAtTop: false)
+        scroll.moves(.interacting, in: geometry(at: 270, view: 500), startsAtTop: false)
+        scroll.stands(geometry(at: 250, view: 500), startsAtTop: false)
+        scroll.moves(.idle, in: geometry(at: 250, view: 500), startsAtTop: false)
+        #expect(scroll.showsPrevious)
+        scroll.stands(geometry(at: 300, view: 500), startsAtTop: false)
+        #expect(!scroll.showsPrevious, "it's the reader, who comes by the old place")
+    }
+
+    @Test func olderMessagesWaitUntilNothingMovesTheChat() async {
+        let scroll = ChatScroll()
+        await scroll.awaitsOlder()
+        for isLeft in [false, true] {
+            scroll.moves(.interacting, in: geometry(at: 200), startsAtTop: false)
+            var hasCome = false
+            let older = Task {
+                await scroll.awaitsOlder()
+                hasCome = true
+            }
+            for phase in [ScrollPhase.interacting, .decelerating] {
+                scroll.moves(phase, in: geometry(at: 200), startsAtTop: false)
+                for _ in 0..<5 { await Task.yield() }
+                #expect(!hasCome)
+            }
+            if isLeft {
+                scroll.motion.ends()
+            } else {
+                scroll.moves(.idle, in: geometry(at: 200), startsAtTop: false)
+            }
+            await older.value
+            #expect(hasCome)
+        }
+    }
+
     /// Stands at 200 after a jump that has nothing more to tell.
     private func landed() -> ChatScroll {
         let scroll = ChatScroll()

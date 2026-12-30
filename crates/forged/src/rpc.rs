@@ -227,6 +227,8 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
         method::SETTINGS_GET => ok(settings::get(daemon).await),
         method::SETTINGS_SET => ok(settings::set(daemon, params(p)?).await?),
+        method::BOTS_AT_ONCE_GET => ok(settings::bots_at_once(daemon, &params(p)?)?),
+        method::BOTS_AT_ONCE_SET => ok(settings::set_bots_at_once(daemon, &params(p)?)?),
 
         method::WORKFLOW_START => ok(workflows::start(daemon, params(p)?).await?),
         method::WORKFLOW_GET_RUN => ok(workflows::get_run(daemon, params(p)?).await?),

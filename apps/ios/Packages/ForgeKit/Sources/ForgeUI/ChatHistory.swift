@@ -5,6 +5,8 @@ import SwiftUI
 /// first lets the second, measured move resolve a row inside it.
 struct ChatHistory<Row: View, Newest: View>: View {
     let pages: [ChatPage]
+    /// Where a group stands on the screen. None once it's gone.
+    let measures: (ChatAnchor, CGRect?) -> Void
     @ViewBuilder let row: (ChatRow) -> Row
     @ViewBuilder let newest: Newest
 
@@ -18,6 +20,10 @@ struct ChatHistory<Row: View, Newest: View>: View {
                 }
             }
             .scrollTargetLayout()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                measures(page.id, $0)
+            }
+            .onDisappear { measures(page.id, nil) }
             .id(page.id)
         }
     }

@@ -338,12 +338,12 @@ struct PreviousPictures {
         let before = try #require(try await stage.heard().first { $0.label == "Message 53." })
         try await stage.scrollUp(by: 20)
         #expect(link.older.first?.before == 51)
-        // The day moved up to the older ones. The message it stood over is at
-        // the top, so what you read moved by less than that line.
+        // The day moved up to the older ones. The messages it stood over are
+        // where the finger left them.
         let heard = try await stage.heard()
         let after = try #require(
             heard.first { $0.label == before.label }, "\(heard.map { ($0.label, $0.frame.minY) })")
-        #expect(abs(after.frame.minY - before.frame.minY) < 1, "\(before.frame) \(after.frame)")
+        #expect(abs(after.frame.minY - before.frame.minY - 20) < 1, "\(before.frame) \(after.frame)")
         #expect(heard.contains { $0.label == "To your previous message" }, "holding it is no scroll")
     }
 
@@ -422,10 +422,9 @@ struct PreviousPictures {
         }
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "None in 250 older messages." })
-        withKnownIssue("#234: a page of more than about 32 older messages loses the place") {
-            let stayed = try #require(heard.first { $0.label == read.label })
-            #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
-        }
+        // Nor does the line of what came of it, which stands over them.
+        let stayed = try #require(heard.first { $0.label == read.label })
+        #expect(abs(stayed.frame.minY - read.frame.minY) < 1)
     }
 
     @Test(arguments: [Setting.dark, .light])

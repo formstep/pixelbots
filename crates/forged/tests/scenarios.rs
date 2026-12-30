@@ -18,6 +18,8 @@ mod asked_again;
 mod asked_from_outside;
 #[path = "scenarios/asks.rs"]
 mod asks;
+#[path = "scenarios/at_once.rs"]
+mod at_once;
 #[path = "scenarios/backlog.rs"]
 mod backlog;
 #[path = "scenarios/backstop.rs"]

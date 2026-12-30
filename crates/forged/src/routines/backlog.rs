@@ -225,8 +225,7 @@ impl Look {
             .iter()
             .filter(|r| matches!(r.status, RunStatus::Running | RunStatus::Queued))
             .count();
-        let limit = self.loaded.factory.forge.budgets.max_concurrent_runs as usize;
-        let capacity = free.min(limit.saturating_sub(used));
+        let capacity = free.min(self.host.slots.at_once().saturating_sub(used));
         if capacity == 0 {
             return Ok(Vec::new());
         }

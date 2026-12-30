@@ -9,13 +9,14 @@
 //! ```
 
 use super::*;
+use crate::tui::at_once::Number;
 use crate::tui::secrets::SecretsMsg;
 use crate::tui::secrets::tests::{secret, server};
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select};
 use crate::tui::settings::models::{Choice, Status};
-use forge_proto::{McpConnect, McpServerInfo, SecretInfo, SecretUse};
+use forge_proto::{BotsAtOnce, McpConnect, McpServerInfo, SecretInfo, SecretUse};
 
 const SIZES: [(u16, u16); 4] = [(60, 20), (80, 24), (130, 50), (164, 44)];
 
@@ -82,10 +83,10 @@ fn holds(name: &str, app: &mut App, has: &str) {
 const PAGE: &str = "   colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
- › go on after a limit         on
+   go on after a limit         on
+ › bots at once                4
 
-   On, work that stopped at your Claude limit goes on by itself once it
-   resets.
+   The others wait their turn, and a lower number stops nobody at work.
 
    Models
    provider                    Claude Code
@@ -111,6 +112,7 @@ const NOTHING: &str = " › colors                      on
    the mouse                   Forge takes it
    the prompt                  shown
    go on after a limit         on
+   bots at once                4
 
    Off, a status still has its glyph and its word.
 
@@ -123,15 +125,10 @@ mod the_settings_screens_as_drawn {
     #[test]
     fn every_line_you_can_pick_is_on_one_screen() {
         let mut app = sketched();
-        select(&mut app, &Line::Mac(Setting::AfterLimit));
+        select(&mut app, &Line::Mac(Setting::AtOnce));
         for size in [(80, 24), (130, 50), (164, 44)] {
-            // A wider page has the sentence on one row.
-            let page = match size.0 {
-                80 => PAGE.to_string(),
-                _ => PAGE.replace("once it\n   resets.", "once it resets."),
-            };
             for drawn in print("everything", &mut app, size) {
-                assert_holds(&drawn, &page, "everything");
+                assert_holds(&drawn, PAGE, "everything");
                 assert!(!drawn.join("\n").contains("files.example"));
             }
         }
@@ -160,6 +157,7 @@ mod the_settings_screens_as_drawn {
                     "the mouse",
                     "the prompt",
                     "go on after a limit",
+                    "bots at once",
                     "provider",
                     "model",
                     "STRIPE_TEST_KEY",
@@ -210,6 +208,79 @@ mod the_settings_screens_as_drawn {
                 assert_holds(&drawn, row, "the prompt, hidden");
                 let rules = drawn.iter().filter(|row| row.starts_with('─'));
                 assert_eq!(rules.count(), 2, "the header's and the footer's");
+            }
+        }
+    }
+
+    #[test]
+    fn how_many_bots_work_at_once() {
+        /// A state's name, what brings the app into it and the value drawn.
+        type State = (&'static str, fn(&mut App), &'static str);
+        let states: [State; 6] = [
+            (
+                "loading",
+                |app| app.at_once.number = Number::Loading,
+                "loading…",
+            ),
+            (
+                "that couldn't be read",
+                |app| {
+                    app.update(Msg::BotsAtOnce(Err("forged: refused".into())));
+                },
+                "× forged: refused",
+            ),
+            (
+                "that can't be",
+                |app| {
+                    app.update(Msg::BotsAtOnce(Ok(BotsAtOnce {
+                        runs: 4,
+                        most: 6,
+                        problem: Some("local.toml says 9; it has to be 1 to 6".into()),
+                    })));
+                },
+                "4\n                               × local.toml says 9; it",
+            ),
+            (
+                "being typed",
+                |app| {
+                    press(app, KeyCode::Enter);
+                    press(app, KeyCode::Char('2'));
+                },
+                "2▏",
+            ),
+            (
+                "on its way",
+                |app| {
+                    for key in [KeyCode::Enter, KeyCode::Char('2'), KeyCode::Enter] {
+                        press(app, key);
+                    }
+                },
+                "4",
+            ),
+            (
+                "that wasn't kept",
+                |app| {
+                    let why = "can't write local.toml: No space left on device";
+                    app.update(Msg::BotsAtOnceSet(Err(why.into())));
+                },
+                "4\n                               × can't write local.toml:",
+            ),
+        ];
+        for (name, make, value) in states {
+            let mut app = sketched();
+            select(&mut app, &Line::Mac(Setting::AtOnce));
+            make(&mut app);
+            let row = format!(" › bots at once                {value}");
+            for size in [(60, 20), (80, 24), (120, 40)] {
+                for drawn in print(&format!("a number {name}"), &mut app, size) {
+                    // The places may stand at the left, and more words at
+                    // the right.
+                    let at = drawn.iter().position(|row| row.contains("› bots at once"));
+                    let shown = &drawn[at.expect("its row")..];
+                    for (shown, row) in shown.iter().zip(row.lines()) {
+                        assert!(shown.contains(row), "{name}: {}", drawn.join("\n"));
+                    }
+                }
             }
         }
     }

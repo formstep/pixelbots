@@ -1,8 +1,9 @@
 //! `local.toml`: a factory's settings that belong to this Mac, not to Git
 //! (spec §4, §8.5, §14.4): the folders its projects work in, each with its
-//! GitHub repository, because where they are differs per person, and
-//! personal grants, which are never shared. Which project works in which
-//! folder is the store's.
+//! GitHub repository, because where they are differs per person, how many
+//! bots work at once, because one Mac takes more than another, and personal
+//! grants, which are never shared. Which project works in which folder is
+//! the store's.
 //!
 //! The daemon owns the file: it reads it when the factory opens and writes it
 //! (atomically) whenever something here changes. Before the store kept
@@ -10,6 +11,7 @@
 
 mod before;
 
+use crate::at_once::{AtOnce, Kept};
 use anyhow::Context;
 use before::AsWritten;
 use forge_core::Slug;
@@ -30,6 +32,9 @@ pub struct LocalToml {
     /// so `redaction` still hides their `.env` values.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub once_linked: Vec<PathBuf>,
+    /// How many bots work at once here, once you set it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bots_at_once: Option<Kept>,
     pub folders: BTreeMap<Slug, FolderEntry>,
     /// Personal grants per bot: "always for this bot on this Mac".
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -144,6 +149,9 @@ impl Local {
             path,
             state: Mutex::new(state),
         };
+        if let Some(why) = local.at_once_problem() {
+            tracing::warn!(file = %local.path.display(), %why, "bots_at_once isn't heeded");
+        }
         Ok((local, before))
     }
 
@@ -263,6 +271,23 @@ impl Local {
             for entry in state.folders.values_mut() {
                 entry.github = None;
             }
+            Ok(())
+        })
+    }
+
+    /// How many bots work at once here, if you set it.
+    pub fn at_once(&self) -> Option<AtOnce> {
+        self.lock().bots_at_once.as_ref()?.number()
+    }
+
+    /// Why what the file has for that isn't heeded, if it can't be.
+    pub fn at_once_problem(&self) -> Option<String> {
+        self.lock().bots_at_once.as_ref()?.problem()
+    }
+
+    pub fn set_at_once(&self, runs: AtOnce) -> anyhow::Result<()> {
+        self.update(|state| {
+            state.bots_at_once = Some(Kept::Set(runs));
             Ok(())
         })
     }

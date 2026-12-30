@@ -1,0 +1,32 @@
+name: Older234
+options:
+  deploymentTarget:
+    iOS: "27.0"
+packages:
+  ForgeKit:
+    path: ../../Packages/ForgeKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGNING_ALLOWED: NO
+    GENERATE_INFOPLIST_FILE: YES
+    PRODUCT_BUNDLE_IDENTIFIER: org.forge.older234
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Older234:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: ForgeKit
+    settings:
+      base:
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    scheme:
+      testTargets: [Older234UI]
+  Older234UI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests, App/KeptPlace.swift]
+    dependencies:
+      - target: Older234

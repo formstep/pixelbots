@@ -32,10 +32,6 @@ struct Writer {
         (self.store, self.target) = (store, target)
     }
 
-    init(_ store: FactoryStore, talk: Talk, place: Writing) {
-        self.init(store, .chat(talk, place))
-    }
-
     var talk: Talk {
         switch target {
         case .chat(let talk, _): talk

@@ -32,6 +32,7 @@ fn reads(effect: &Effect) -> bool {
                 | Request::LoadUsageOf(_)
                 | Request::LoadLimits
                 | Request::LoadMacSettings
+                | Request::LoadBotsAtOnce
                 | Request::Models(crate::tui::settings::models::Call {
                     action: crate::tui::settings::models::Action::Read,
                     ..

@@ -3,6 +3,7 @@
 //! was the default.
 
 use super::{FolderEntry, LocalToml};
+use crate::at_once::Kept;
 use forge_core::Slug;
 use forge_core::permissions::Grant;
 use forge_store::projects::Before;
@@ -14,6 +15,7 @@ use std::path::PathBuf;
 #[serde(deny_unknown_fields, default)]
 pub(super) struct AsWritten {
     once_linked: Vec<PathBuf>,
+    bots_at_once: Option<Kept>,
     folders: BTreeMap<Slug, FolderEntry>,
     grants: BTreeMap<Slug, Vec<Grant>>,
     /// Before: the project that work which named none was for.
@@ -28,6 +30,7 @@ impl AsWritten {
     pub(super) fn now(self) -> (LocalToml, Option<Before>) {
         let Self {
             once_linked,
+            bots_at_once,
             mut folders,
             grants,
             default_project,
@@ -46,6 +49,7 @@ impl AsWritten {
         });
         let now = LocalToml {
             once_linked,
+            bots_at_once,
             folders,
             grants,
         };

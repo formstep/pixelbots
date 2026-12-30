@@ -17,8 +17,8 @@ use crate::tui::saying_no::No;
 use crate::tui::secrets::SecretsMsg;
 use forge::folders::Here;
 use forge_proto::{
-    ApprovalInfo, BotInfo, Check, EventRecord, MacSettings, MemoryList, PostPreview, ProjectInfo,
-    RunDelta, RunDetail, RunSummary, UsageLimits, UsageSummary,
+    ApprovalInfo, BotInfo, BotsAtOnce, Check, EventRecord, MacSettings, MemoryList, PostPreview,
+    ProjectInfo, RunDelta, RunDetail, RunSummary, UsageLimits, UsageSummary,
 };
 use std::path::PathBuf;
 
@@ -81,6 +81,10 @@ pub enum Msg {
     /// This Mac's settings that forged goes by, or why it couldn't read or
     /// keep them.
     MacSettings(Result<MacSettings, String>),
+    /// How many bots work at once on this Mac, or why forged couldn't say.
+    BotsAtOnce(Result<BotsAtOnce, String>),
+    /// The number you set, as it holds now, or why it isn't kept.
+    BotsAtOnceSet(Result<BotsAtOnce, String>),
     Models(
         crate::tui::settings::models::Call,
         crate::tui::settings::models::Reply,

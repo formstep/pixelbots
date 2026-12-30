@@ -471,6 +471,17 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
         app
     }),
     ("in the settings", on_settings),
+    ("in the settings, on the number of bots at once", || {
+        let mut app = on_settings();
+        select(&mut app, Setting::AtOnce);
+        app
+    }),
+    ("typing how many bots work at once", || {
+        let mut app = on_settings();
+        select(&mut app, Setting::AtOnce);
+        press(&mut app, KeyCode::Enter);
+        app
+    }),
     ("choosing factory models", || {
         let mut app = on_settings();
         app.settings.models.status = crate::tui::settings::models::Status::Ready(

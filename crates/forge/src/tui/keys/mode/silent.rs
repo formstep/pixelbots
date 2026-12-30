@@ -199,6 +199,11 @@ const SILENT: &[Silent] = &[
         at: |app| mode(app) == KeyMode::Within(Screen::Settings),
     },
     Silent {
+        why: "the digits reach every number, and these go one up or down",
+        keys: "up down",
+        at: |app| app.at_once.typed().is_some(),
+    },
+    Silent {
         why: "esc does the same, and as the end of the value you typed it does nothing else",
         keys: "⏎",
         at: |app| app.secrets.cut_short,

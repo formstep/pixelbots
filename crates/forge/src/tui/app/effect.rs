@@ -91,6 +91,10 @@ pub enum Request {
     LoadMacSettings,
     /// Switch them, as given whole.
     SetMacSettings(MacSettings),
+    /// Load how many of the factory's bots work at once on this Mac.
+    LoadBotsAtOnce,
+    /// Let this many.
+    SetBotsAtOnce(u32),
     Models(crate::tui::settings::models::Call),
     /// Load one run with its steps, for the runs' page.
     LoadRun(u64),

@@ -114,6 +114,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         // Whether its work goes on after your limit is yours to say.
         (method::SETTINGS_GET, Value::Null),
         (method::SETTINGS_SET, json!({ "go_on_after_limit": true })),
+        // And so is how many work at once.
+        (method::BOTS_AT_ONCE_GET, Value::Null),
+        (method::BOTS_AT_ONCE_SET, json!({ "runs": 6 })),
         (method::MESSAGE_SHARE, json!({ "id": "m" })),
         (
             method::SHELL_RECORD,

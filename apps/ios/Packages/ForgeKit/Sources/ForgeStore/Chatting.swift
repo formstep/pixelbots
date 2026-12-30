@@ -39,9 +39,12 @@ extension FactoryStore {
     }
 
     /// Reads one older page. Whoever asks while one is read waits for that
-    /// one. If it was given up they read it themselves.
+    /// one. If it was given up they read it themselves. It comes into the chat
+    /// `once` that's back.
     @discardableResult
-    public func readOlder(in talk: Talk, quietly: Bool = false) async -> OlderPage {
+    public func readOlder(
+        in talk: Talk, quietly: Bool = false, once isReady: @escaping () async -> Void
+    ) async -> OlderPage {
         let chat = chat(talk)
         while let reading = chat.readingOlder {
             let page = await reading.value
@@ -50,7 +53,7 @@ extension FactoryStore {
         guard chat.hasOlder, let before = chat.messages.first?.seq else { return .ended }
         let reading = Task {
             defer { chat.readingOlder = nil }
-            return await older(than: before, in: chat)
+            return await older(than: before, in: chat, once: isReady)
         }
         chat.readingOlder = reading
         let page = await withTaskCancellationHandler {
@@ -66,7 +69,9 @@ extension FactoryStore {
     /// limit, down to one (spec-ios §4.6). No code uniquely identifies that
     /// refusal yet; only the spec's exact sentence authorizes this retry,
     /// never another refusal or an unreadable answer.
-    private func older(than before: Int, in chat: ChatStore) async -> OlderPage {
+    private func older(
+        than before: Int, in chat: ChatStore, once isReady: () async -> Void
+    ) async -> OlderPage {
         var limit = Self.page
         while true {
             let params = HistoryParams(
@@ -74,6 +79,7 @@ extension FactoryStore {
             do {
                 try Task.checkCancellation()
                 let messages: [MessageInfo] = try await link.call(.channelHistory, params)
+                await isReady()
                 try Task.checkCancellation()
                 // A refreshed newest page may have replaced this boundary
                 // while the request was away. Never introduce a history gap.

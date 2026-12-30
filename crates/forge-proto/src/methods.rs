@@ -223,6 +223,10 @@ pub mod method {
         /// none.
         pub const SETTINGS_GET: &str = "settings.get";
         pub const SETTINGS_SET: &str = "settings.set";
+        /// How many of a factory's bots work at once on this Mac. Yours alone,
+        /// at this Mac: neither a bot's session nor a phone can call them.
+        pub const BOTS_AT_ONCE_GET: &str = "settings.bots_at_once.get";
+        pub const BOTS_AT_ONCE_SET: &str = "settings.bots_at_once.set";
 
         /// Pair a phone (docs/spec-relay.md §4.5). Yours alone, at this Mac:
         /// neither a bot's session nor a phone can call them. Start a pairing,

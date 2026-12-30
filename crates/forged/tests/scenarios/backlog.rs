@@ -300,6 +300,28 @@ async fn one_slot_refills_in_priority_order_and_rotates_idle_bots() {
     );
 }
 
+/// `forge.toml` has room for all three.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_picks_no_more_cards_than_you_let_bots_work_at_once_here() {
+    let d = Daemon::start_with(["One", "Two", "Three"].map(FakeTurn::text), setup).await;
+    let (client, mut notes) = d.watcher().await;
+    let one = json!({ "runs": 1 });
+    let _: forge_proto::BotsAtOnce = call(&client, method::BOTS_AT_ONCE_SET, one).await;
+    pause(&client).await;
+    for area in ["area:web", "area:api", "area:docs"] {
+        make(&client, json!({ "labels": ["develop", area] })).await;
+    }
+    resume(&client).await;
+    event(&mut notes, "run.completed", "run:3").await;
+    let mut log = crate::harness::events(&client).await;
+    log.sort_by_key(|e| e.seq);
+    let kinds = log.iter().map(|e| e.kind.as_str());
+    let starts: Vec<&str> = kinds
+        .filter(|kind| matches!(*kind, "run.queued" | "run.completed"))
+        .collect();
+    assert_eq!(starts, ["run.queued", "run.completed"].repeat(3));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_wrong_mac_and_a_shared_checkout_start_nothing() {
     let d = Daemon::start_with([], with("another-mac", &[("first", WORK)])).await;

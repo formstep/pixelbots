@@ -218,8 +218,11 @@ final class Stage {
 
     /// Drags the list up by so many points, as a finger does: the list is
     /// told that somebody moves it. Without a finger it's told nothing, as
-    /// when VoiceOver moves it.
-    func scrollUp(by points: CGFloat, byFinger: Bool = true) async throws {
+    /// when VoiceOver moves it. `held` is what comes before the finger is
+    /// lifted.
+    func scrollUp(
+        by points: CGFloat, byFinger: Bool = true, held: () async throws -> Void = {}
+    ) async throws {
         let list = try #require(views(NSScrollView.self).first)
         let clip = list.contentView
         let center = NotificationCenter.default
@@ -229,6 +232,7 @@ final class Stage {
         list.reflectScrolledClipView(clip)
         if byFinger {
             center.post(name: NSScrollView.didLiveScrollNotification, object: list)
+            try await held()
             center.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
         }
         try await settle()

@@ -11,6 +11,7 @@ use super::about::Uses;
 use super::activity::Activity;
 use super::after_limit::AfterLimit;
 use super::asks::Asks;
+use super::at_once::AtOnce;
 use super::board::{Board, BoardCall};
 use super::completion::Completing;
 pub use super::composer::{Composer, ComposerMode};
@@ -203,6 +204,8 @@ pub struct App {
     pub settings: Settings,
     /// What becomes of work that stopped at your Claude limit.
     pub after_limit: AfterLimit,
+    /// How many bots work at once on this Mac.
+    pub at_once: AtOnce,
 }
 
 impl Default for App {
@@ -268,6 +271,7 @@ impl Default for App {
             mouse_captured: true,
             settings: Settings::default(),
             after_limit: AfterLimit::default(),
+            at_once: AtOnce::default(),
         }
     }
 }
@@ -300,10 +304,7 @@ impl App {
                 app.settings.models.invalidate();
                 app.connected(daemon, factory)
             }),
-            Msg::Disconnected => {
-                self.disconnected();
-                Vec::new()
-            }
+            Msg::Disconnected => self.disconnected(),
             Msg::AnotherVersion => self.another_version(),
             Msg::AnotherBuild(why) => self.another_build(&why),
             Msg::NoFactory(here) => self.no_factory(here),
@@ -339,6 +340,8 @@ impl App {
                 Vec::new()
             }
             Msg::MacSettings(told) => self.mac_settings_told(told),
+            Msg::BotsAtOnce(told) => self.at_once_told(told),
+            Msg::BotsAtOnceSet(kept) => self.at_once_set(kept),
             Msg::Models(call, reply) => self.models_told(call, reply),
             Msg::Run(detail) => self.run_read(*detail),
             Msg::RunUnread { run, why } => {
@@ -400,10 +403,12 @@ impl App {
         }
     }
 
-    fn disconnected(&mut self) {
+    fn disconnected(&mut self) -> Vec<Effect> {
         self.keep_line_shown(|app| app.settings.models.invalidate());
         self.connection = Connection::Lost;
+        self.at_once.drop_typed();
         self.drop_value_unconnected();
+        Vec::new()
     }
 
     /// An event of the factory: for the board, the screen you're on and
@@ -520,7 +525,11 @@ impl App {
         effects.extend((self.screen == Screen::Memory).then(|| self.memory.load()));
         if self.screen == Screen::Settings {
             let secrets = Request::Secrets(SecretCall::Load);
-            effects.extend([self.load_models(), Effect::Request(secrets)]);
+            effects.extend([
+                self.load_models(),
+                Effect::Request(Request::LoadBotsAtOnce),
+                Effect::Request(secrets),
+            ]);
         }
         effects.extend(self.factory_reconnected());
         effects
