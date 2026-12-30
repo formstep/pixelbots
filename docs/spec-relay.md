@@ -912,8 +912,10 @@ done. The phone is shut out all the same:
   every second. If it restarts before that works, the file still has the phone and lets it in:
   remove it again.
 - **The relay isn't connected.** It hears of it with the next `doors`. A connection may be dead for a
-  while before it says so, so the relay counts as told only once it answered a ping that went out
-  after that `doors`. While forged is connected this isn't said: the relay is being told.
+  while before it says so, so the relay counts as told only once the pong came of a ping that went
+  out after that `doors`. That shows that `doors` reached the relay's end of the socket, not that the
+  relay closed the door: Cloudflare answers pings without waking the object
+  ([§3.4](#34-keepalive-reconnecting-and-two-connections-for-one-side)). While forged is connected this isn't said: the relay is being told.
 - **The keys can't be deleted** when the last phone goes.
 
 A number that isn't there is `NOT_FOUND`, "phone 7 isn't paired", and nothing changes.
@@ -1042,7 +1044,8 @@ log and in `forge phone list`.
   connects as soon as it has read `phone.toml`. `daemon.restart { drain }` lets the old forged end
   each channel with `close_notify` and close its socket before the new one connects. It does so once
   the runs are done or their time is up, and phones can read until then. It gives the phones 2
-  seconds for it and the whole 5; what isn't sent by then is cut. A clock that's set forward by more
+  seconds for it and the whole 5; what isn't sent by then is cut. A phone you remove in that time is
+  cut off as ever ([§4.6](#46-removing-a-phone)). A clock that's set forward by more
   than 10 seconds looks like sleep and costs a new connection.
 - **Nothing of a channel outlives its connection.** Each new connection to the relay means a new
   TLS connection for every phone. An answer a phone was owed is lost with the old one: it asks

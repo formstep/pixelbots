@@ -463,7 +463,8 @@ impl Connection {
         }
     }
 
-    /// The relay has the first `said` control messages for certain.
+    /// The first `said` control messages reached the relay's end of the
+    /// socket, which counts as heard.
     async fn heard(&mut self, said: u64) {
         let doors = self.unheard.take_if(|(which, _)| *which <= said);
         if let Some((_, doors)) = doors {

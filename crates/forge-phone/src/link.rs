@@ -81,9 +81,10 @@ pub enum FromRelay {
     Control(ToMac),
     /// Bytes of the phone on that channel.
     Piece(u32, Vec<u8>),
-    /// It answered a ping, so it has the first that many control messages of
-    /// this connection. That one was taken by [`Outbox::say`] doesn't mean
-    /// so.
+    /// A ping got its pong, so the first that many control messages of this
+    /// connection reached the relay's end of the socket. That one was taken
+    /// by [`Outbox::say`] doesn't mean so. Nor does this mean that the relay
+    /// did what they say: Cloudflare answers pings by itself.
     Heard(u64),
 }
 

@@ -95,8 +95,8 @@ impl Socket {
         })
     }
 
-    /// How many text messages the relay has for certain: a pong came for a
-    /// ping that went out after them.
+    /// How many text messages reached the relay's end of the socket: a pong
+    /// came for a ping that went out after them.
     pub(super) fn heard(&self) -> u64 {
         self.heard
     }

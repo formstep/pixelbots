@@ -790,12 +790,14 @@ The new words weren't broken on purpose.
   after "slow down") stays, less the time slept. A clock set forward looks the same.
 - **On `daemon.restart { drain }`** phones can read until the runs are done or their time is up. Then
   each channel sends the line it had begun and `close_notify`, and the socket is closed. To the app
-  that's `Closed`, where a cut connection is another error. A removed phone gets nothing more. The
-  phones have 2 seconds, the whole 5.
+  that's `Closed`, where a cut connection is another error. A removed phone gets nothing more, also if
+  it's removed in those last seconds: the link heeds that before it takes the next piece. The phones
+  have 2 seconds, the whole 5.
 - **In shared files:** `daemon.rs` got one call in `drain`. `server.rs`, `sessions.rs` and
   `bridge.rs` are as they were.
 - Tests that move the clock on by hand now run with a Mac that never seems to sleep
-  (`awake()` in `phone/tests.rs`), as they aren't about sleep.
+  (`AWAKE` in `phone/tests.rs`), as they aren't about sleep.
+- `forge_testkit::held_relay` is a relay that reads only when a test asks it to.
 
 Broken and restored as above; three of the drain's checks were broken in one go, each with a test of
 its own that failed:
@@ -809,13 +811,16 @@ its own that failed:
 | The channel ends without `close_notify` | `tests::leaving::a_forged_that_stops_ends_its_phones_connections_as_tls_does`, `channels::tests::once_forged_stops_a_phone_gets_the_rest_and_a_clean_end` |
 | The link doesn't wait for the channels' ends; `drain` doesn't leave the phones | the first of them |
 | A removed phone is still sent the rest as forged stops | `channels::tests::once_forged_stops_a_removed_phone_still_gets_nothing_more` |
+| One removed during the goodbye is still sent the rest | `link::tests::a_phone_removed_while_forged_says_goodbye_gets_no_more_of_its_answer` |
+| A relay that stops reading is waited for longer than 2 seconds | `link::tests::phones_are_left_after_2_seconds_if_the_relay_stops_reading` |
 | A relay that says nothing is waited for | `tests::leaving::a_forged_that_stops_doesnt_wait_for_a_relay_that_says_nothing` |
 | forged waits for its phones for ever | `tests::leaving::a_forged_that_stops_doesnt_wait_for_its_phones_for_ever` |
 
 ## Remaining R3 work
 
 `state.rs` has 673 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600 at which the house rules
-want a look; `phone/tests.rs` has 901 and `channels/tests.rs` 635.
+want a look; `phone/tests.rs` has about 900 and `channels/tests.rs` 635. The acceptance test of point
+4 gets a file of its own.
 
 1. Done: the reads, above.
 2. Done: `phone.status` and `phone.remove`, above. `phone.set` comes with the answers.
