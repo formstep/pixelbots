@@ -10,6 +10,7 @@ use super::stops::Stops;
 use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, ComposerMode, Part, Screen};
 use crate::tui::asks::answers_shown;
+use crate::tui::at_once::Number;
 use crate::tui::cards::Named;
 use crate::tui::completion::What;
 use crate::tui::dialog::{Dialog, form};
@@ -271,6 +272,11 @@ fn settings(app: &App) -> Vec<Hint> {
     if page.entering.is_some() {
         return fixed(&[("⏎", "keep it"), ("esc", "cancel")]);
     }
+    if let (Some(_), Number::Known(now)) = (app.at_once.typed(), &app.at_once.number) {
+        let mut hints = vec![Hint::new(format!("1–{}", now.most), "number")];
+        hints.extend(fixed(&[("⏎", "keep it"), ("esc", "cancel")]));
+        return hints;
+    }
     let mut hints = fixed(&[("↑/↓", "setting")]);
     // Without a factory there's nobody to write to.
     let ask = app.has_page_prompt().then(|| hint::to_prompt(app));
@@ -298,6 +304,9 @@ fn settings(app: &App) -> Vec<Hint> {
             Switch::AsksYou => keys.push(("⏎", on_off(false))),
             Switch::Loading | Switch::Failed(_) => {}
         },
+        (Line::Mac(Setting::AtOnce), _) => {
+            keys.extend(app.at_once.changeable().map(|_| ("⏎", "change")));
+        }
         (_, Some(SecretItem::Secret(s))) if s.set => {
             keys.extend([("⏎", "replace"), ("d", "delete")]);
         }

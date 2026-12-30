@@ -37,8 +37,8 @@ pub enum KeyMode {
     Navigating(Screen),
     /// In a screen's own list or text: letters act on what's selected.
     Within(Screen),
-    /// In a screen's own list, writing: the log's search or a secret's
-    /// value. Letters are text.
+    /// In a screen's own list, writing: the log's search, a secret's value
+    /// or a setting's number. Letters are text.
     Entering(Screen),
 }
 
@@ -136,7 +136,7 @@ impl App {
     fn entering(&self) -> bool {
         match self.screen {
             Screen::Factory => self.factory.part == Part::Log && self.log.typing.is_some(),
-            Screen::Settings => self.secrets.takes_every_key(),
+            Screen::Settings => self.secrets.takes_every_key() || self.at_once.typed().is_some(),
             _ => false,
         }
     }

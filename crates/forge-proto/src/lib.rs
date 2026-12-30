@@ -101,7 +101,7 @@ pub use routines::{
     RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
 };
 pub use secrets::{SecretInfo, SecretNameParams, SecretSetParams, SecretUse};
-pub use settings::MacSettings;
+pub use settings::{BotsAtOnce, BotsAtOnceSetParams, MacSettings};
 pub use status::{
     ApprovalKind, ApprovalStatus, ArtifactKind, AttemptStatus, BotStatus, Budget, CardColumn,
     CardPriority, CheckStatus, FactoryState, FileOp, FireOutcome, GrantScope, RoutineSwitch,
@@ -124,9 +124,10 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 37;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 37 has `settings.bots_at_once.*`, which an older forged doesn't know.
 /// 36 has `phone.pair.*`, `phone.status` and `phone.remove`, which an older
 /// forged doesn't know. A message about an ask says how the ask ended
 /// (`ended`), and so does the event that it did, which an older forged

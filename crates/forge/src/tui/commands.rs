@@ -430,7 +430,8 @@ const HELP: [&str; 12] = [
      mouse back",
     "^c stops the run here · a message that's only `stop` stops every run in its chat, \
      `@bot stop` only that bot's",
-    "the factory's settings are in its files: forge.toml has the default model and budgets, a \
+    "settings has how many bots work at once on this Mac, which only you change · the \
+     factory's other settings are in its files: forge.toml has the default model and budgets, a \
      bot's bot.toml its model and permissions, routines/ the routines, mcp/servers.toml the \
      connections · ask a bot to change them; a change to permissions waits for your yes",
     "`forge project` makes and changes projects, `forge folder` says where their code is on \
@@ -587,6 +588,7 @@ mod tests {
     fn help_says_which_file_holds_what_and_what_changes_a_project() {
         let all = HELP.join("\n");
         for said in [
+            "settings has how many bots work at once on this Mac",
             "forge.toml has the default model and budgets",
             "bot.toml its model and permissions",
             "routines/ the routines",

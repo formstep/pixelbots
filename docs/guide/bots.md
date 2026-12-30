@@ -200,6 +200,13 @@ daily_tokens = 3000000
 With `max_concurrent_runs` at work, the next waits for one to end. The lead's answer to you doesn't:
 it has a place of its own beside them, one message at a time.
 
+`max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set `bots at once` in
+`settings`: `⏎`, a number from 1 to 6, `⏎`. It holds at once and in place of the one in `forge.toml`,
+and a lower number stops nobody at work. Only you can set it, there: no bot, no phone and no `forge`
+command does. To go back to the number in `forge.toml`, stop forged (`forge daemon stop`), take
+`bots_at_once` out of the factory's `local.toml` ([where it is](trouble.md#where-forge-keeps-things))
+and start it again (`forge daemon start`).
+
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,
 no stops it. Tokens are what the model reads for the first time and what it writes; what it reads

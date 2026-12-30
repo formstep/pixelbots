@@ -108,6 +108,8 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
         ),
         (method::CARD_CREATE, json!({ "title": "Another" })),
         (method::SETTINGS_SET, json!({ "go_on_after_limit": true })),
+        (method::BOTS_AT_ONCE_GET, json!({})),
+        (method::BOTS_AT_ONCE_SET, json!({ "runs": 6 })),
         (method::EVENT_QUERY, json!({ "limit": 10 })),
     ] {
         let refused = phone.call(method, params).await;

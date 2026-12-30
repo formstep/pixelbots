@@ -37,6 +37,8 @@ impl App {
 
     fn click(&mut self, Click { at, on }: Click) -> Vec<Effect> {
         self.asks.went_on();
+        // A number in Settings is a key to type again.
+        self.at_once.drop_typed();
         let mode = self.key_mode();
         // What you're writing or confirming on a page stays before you
         // until a key ends it.

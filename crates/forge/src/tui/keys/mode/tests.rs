@@ -71,8 +71,9 @@ pub(super) fn acts(fixture: fn() -> App, key: KeyEvent) -> bool {
 /// says what it will do once you've written something, or a name that
 /// is somebody's, a card just drawn what its arrows do a moment later, and a
 /// column with one card what they do in the next, so the footer doesn't
-/// jump.
+/// jump. And one digit is the number that's there already.
 const SAID_AHEAD: &[(&str, &str)] = &[
+    ("typing how many bots work at once", "1–6"),
     ("in the board's cards", "↑/↓"),
     ("typing, empty", "⏎"),
     ("typing in a project's chat", "⏎"),
@@ -267,6 +268,7 @@ fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         "a form, writing",
         "searching the log",
         "deleting a memory",
+        "typing how many bots work at once",
         "typing a secret's value",
         "a secret's value cut short",
         "deleting a secret",

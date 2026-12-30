@@ -20,6 +20,7 @@ use super::text::wrap;
 use super::{Theme, over_page};
 use crate::tui::after_limit::Switch;
 use crate::tui::app::{App, Connection};
+use crate::tui::at_once::Number;
 use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::spots::Listed;
@@ -322,6 +323,13 @@ impl Page {
         self.cursor.rows(t, rows, across)
     }
 
+    /// What you type goes on where the last row ends.
+    fn typed_in(&mut self, t: &Theme) {
+        if let Some(row) = self.rows.last_mut() {
+            row.line.push_span(Span::styled("▏", t.accent));
+        }
+    }
+
     /// A row Settings can't change: `name` and its `value`, never marked.
     pub(super) fn fixed(&mut self, t: &Theme, name: &str, value: &[Value]) {
         let rows = self.laid(t, name, value, false);
@@ -373,6 +381,12 @@ impl Page {
     }
 }
 
+/// Why what you last asked for `line` wasn't done, under what it says now.
+pub(super) fn failure(app: &App, t: &Theme, line: &Line) -> Option<Value> {
+    let why = app.settings.failed(line)?;
+    Some((format!("× {why}"), t.bad))
+}
+
 /// This Mac's part: how Forge looks and works here.
 fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     if app.settings.no_color {
@@ -382,10 +396,13 @@ fn mac(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         );
         page.rows.push(Row::blank());
     }
-    for setting in Setting::ALL {
-        let value = [value(app, t, setting)];
+    for setting in app.mac_settings() {
+        let value = value(app, t, setting);
         if app.changeable(setting) {
             page.line(t, &Line::Mac(setting), name(setting), &value);
+            if setting == Setting::AtOnce && app.at_once.typed().is_some() {
+                page.typed_in(t);
+            }
         } else {
             page.fixed(t, name(setting), &value);
         }
@@ -401,11 +418,32 @@ fn name(setting: Setting) -> &'static str {
         Setting::Mouse => "the mouse",
         Setting::Prompt => "the prompt",
         Setting::AfterLimit => "go on after a limit",
+        Setting::AtOnce => "bots at once",
     }
 }
 
+/// How many bots work at once: the number that holds, and under it why
+/// that isn't the one kept here or the one you just sent; or the number
+/// you're typing alone.
+fn at_once(app: &App, t: &Theme) -> Vec<Value> {
+    let now = match &app.at_once.number {
+        Number::Loading => return vec![("loading…".into(), t.muted)],
+        Number::Failed(why) => return vec![(format!("× {why}"), t.bad)],
+        Number::Known(now) => now,
+    };
+    if let Some(typed) = app.at_once.typed() {
+        return vec![(typed.to_string(), t.text)];
+    }
+    let problem = now.problem.as_ref();
+    let problem = problem.map(|why| (format!("× {why}"), t.bad));
+    let failure = failure(app, t, &Line::Mac(Setting::AtOnce));
+    let mut value = vec![(now.runs.to_string(), t.text)];
+    value.extend(problem.into_iter().chain(failure));
+    value
+}
+
 /// What a setting is now, in words.
-fn value(app: &App, t: &Theme, setting: Setting) -> Value {
+fn value(app: &App, t: &Theme, setting: Setting) -> Vec<Value> {
     let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
     let text = match setting {
         Setting::Colors => on_off(app.settings.colored()),
@@ -414,13 +452,14 @@ fn value(app: &App, t: &Theme, setting: Setting) -> Value {
         Setting::Prompt if app.prompt_off => "hidden until you write".into(),
         Setting::Prompt => "shown".into(),
         Setting::AfterLimit => match &app.after_limit.switch {
-            Switch::Loading => return ("loading…".into(), t.muted),
-            Switch::Failed(why) => return (format!("× {why}"), t.bad),
+            Switch::Loading => return vec![("loading…".into(), t.muted)],
+            Switch::Failed(why) => return vec![(format!("× {why}"), t.bad)],
             Switch::GoesOn => on_off(true),
             Switch::AsksYou => on_off(false),
         },
+        Setting::AtOnce => return at_once(app, t),
     };
-    (text, t.text)
+    vec![(text, t.text)]
 }
 
 /// What the selected setting does, in one sentence.
@@ -432,5 +471,6 @@ fn help(setting: Setting) -> &'static str {
         Setting::AfterLimit => {
             "On, work that stopped at your Claude limit goes on by itself once it resets."
         }
+        Setting::AtOnce => "The others wait their turn, and a lower number stops nobody at work.",
     }
 }
