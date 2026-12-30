@@ -190,6 +190,42 @@ fn a_flood_of_failed_handshakes_is_a_few_lines_in_each_hour() {
     assert!(!text.contains(&door));
 }
 
+/// Whoever has the code, or the relay, which knows the door, may try as often
+/// as they like while a pairing is open. The next pairing begins no new count.
+#[test]
+fn a_flood_at_the_pairing_door_is_a_few_lines_in_each_hour_and_counts_for_no_phone() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 1);
+    let log = InMemory::default();
+    let to = log.clone();
+    let subscriber = subscriber(move || to.clone(), Store::files(home.path()));
+    let next_hour = 3600;
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..1_000 {
+            state.pairing_handshake_failed("the other end left", at(next_hour - 1));
+        }
+        // It has a limit of its own.
+        state.handshake_failed(1, "a test", at(next_hour - 1));
+        state.pairing_handshake_failed("it said nothing in time", at(next_hour));
+    });
+    let text = log.text();
+    let said: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.split_once("handshake failed: "))
+        .map(|(_, said)| said.to_string())
+        .collect();
+    let mut expected: Vec<_> = (1..=10)
+        .chain([20, 40, 80, 160, 320, 640])
+        .map(|times| format!("the other end left this_hour={times}"))
+        .collect();
+    expected.push("a test number=1 this_hour=1".into());
+    expected.push("it said nothing in time this_hour=1".into());
+    assert_eq!(said, expected);
+    assert!(text.contains("a pairing's handshake failed: "), "{text}");
+    assert_eq!(state.failures(), 1, "the phone's alone");
+    assert_eq!(failed(&mut state, next_hour), []);
+}
+
 /// With the relay away, and then with a file that can't be written.
 #[test]
 fn what_a_removal_has_left_to_do_is_said_until_its_done() {

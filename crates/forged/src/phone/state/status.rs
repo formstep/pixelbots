@@ -55,10 +55,25 @@ impl State {
         }
     }
 
-    /// How many handshakes are counted as failed, by whichever door.
+    /// A channel by the pairing door ended before any key was proven, for
+    /// this reason. The log alone says so, with the limit it has for a phone.
+    pub(in crate::phone) fn pairing_handshake_failed(&mut self, why: &str, now: Timestamp) {
+        let this_hour = self.tries.pairing_failed(now);
+        if tries::is_logged(this_hour) {
+            tracing::info!(this_hour, "a pairing's handshake failed: {why}");
+        }
+    }
+
+    /// How many handshakes are counted as failed, by whichever phone's door.
     #[cfg(test)]
     pub(in crate::phone) fn failures(&self) -> u32 {
         self.tries.all()
+    }
+
+    /// How many are by the pairing door.
+    #[cfg(test)]
+    pub(in crate::phone) fn pairing_failures(&self) -> u32 {
+        self.tries.at_pairing()
     }
 
     /// What removals still have to do.

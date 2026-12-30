@@ -1,0 +1,8 @@
+{
+  "seq": 4230,
+  "factory": "acme",
+  "ts_ms": 1798376800000,
+  "kind": "project.made",
+  "subject": "factory",
+  "data": { "project": "csv-export", "folder": "shop", "main": false }
+}

@@ -10,7 +10,8 @@
 mod hello;
 
 pub use hello::{
-    HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, PHONE_VERSION, Pair, Paired, Update,
+    HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, NotPaired, PHONE_VERSION, Pair, Paired,
+    Update, WhyNotPaired,
 };
 
 use crate::method;

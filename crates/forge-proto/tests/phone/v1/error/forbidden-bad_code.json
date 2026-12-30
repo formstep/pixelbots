@@ -1,0 +1,5 @@
+{
+  "code": 7,
+  "message": "this pairing code is used up or wrong; make a new one with forge phone pair",
+  "data": { "why": "bad_code" }
+}

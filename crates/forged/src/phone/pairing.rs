@@ -16,7 +16,8 @@ use super::paired::{Key, Name, NewPhone, Paired, Phone, Refused};
 use forge_phone::keys::{KeyError, PublicKey};
 use forge_phone::pairing::{PairingSecret, digits};
 use forge_phone::relay::{Hex, Id, RelayAddress};
-use forge_proto::{Incoming, Request, RpcError, code, decode, phone as wire};
+use forge_proto::phone::{self as wire, WhyNotPaired};
+use forge_proto::{Incoming, Request, RpcError, code, decode};
 use jiff::{SignedDuration, Timestamp};
 use std::fmt;
 
@@ -246,9 +247,7 @@ impl Attempt {
             let shown = Hex::parse(&pair.secret).map(|hex| PairingSecret::new(hex.0));
             !self.good.is_over(now) && shown == Some(self.secret)
         });
-        let pair = pair.ok_or_else(|| {
-            forbidden("this pairing code is used up or wrong; make a new one with forge phone pair")
-        })?;
+        let pair = pair.ok_or_else(|| not_paired(WhyNotPaired::BadCode))?;
         let answer_key = pair.answer_key.clone().map(Key::try_from).transpose();
         let answer_key = answer_key
             .map_err(|why| RpcError::new(code::INVALID_PARAMS, format!("answer_key: {why}")))?
@@ -273,6 +272,19 @@ fn hello(session: &mut Session, req: &Request) -> Result<(u64, Hello), RpcError>
 
 fn forbidden(why: &str) -> RpcError {
     RpcError::new(code::FORBIDDEN, why)
+}
+
+/// What a phone that isn't let in is told: `why` for the app to go by, and
+/// the same in words. How the pairing really ended is the Mac's to know.
+fn not_paired(why: WhyNotPaired) -> RpcError {
+    let said = match why {
+        WhyNotPaired::BadCode => {
+            "this pairing code is used up or wrong; make a new one with forge phone pair"
+        }
+        WhyNotPaired::Refused => "pairing was refused on the Mac",
+        WhyNotPaired::NotConfirmed => "nobody confirmed on the Mac in time",
+    };
+    forbidden(said).with_data(wire::NotPaired { why })
 }
 
 /// Who came in by a door, and so whose key the channel expects.
@@ -497,7 +509,7 @@ impl Pairing {
     /// One that's paired already stays: it's removed as any other is.
     pub(super) fn no(&mut self, id: AttemptId, now: Timestamp) -> Result<Step, NotOpen> {
         self.named(id)?;
-        Ok(self.end("pairing was refused on the Mac", Over::Ended, now))
+        Ok(self.end(WhyNotPaired::Refused, Over::Ended, now))
     }
 
     /// The time is `now`: end what waited long enough.
@@ -508,7 +520,7 @@ impl Pairing {
         let is_over = |wait: &mut (u32, Wait)| wait.1.is_over(now);
         match &mut attempt.stage {
             Stage::Waiting(_) | Stage::Asking { .. } if attempt.good.is_over(now) => {
-                self.end("nobody confirmed on the Mac in time", Over::TimeUp, now)
+                self.end(WhyNotPaired::NotConfirmed, Over::TimeUp, now)
             }
             Stage::Waiting(_) | Stage::Asking { .. } => Step::default(),
             Stage::Answered { delivering, back } => {
@@ -557,7 +569,7 @@ impl Pairing {
             return was.map_or_else(Step::default, |_| Step::over(Over::Removed));
         }
         if paired.phones().is_empty() {
-            return self.end("pairing was refused on the Mac", Over::KeysGone, now);
+            return self.end(WhyNotPaired::Refused, Over::KeysGone, now);
         }
         Step::default()
     }
@@ -572,7 +584,7 @@ impl Pairing {
 
     /// End a pairing that wasn't answered yet: the phone that asks is told
     /// `why`, and without one the door just closes.
-    fn end(&mut self, why: &str, over: Over, now: Timestamp) -> Step {
+    fn end(&mut self, why: WhyNotPaired, over: Over, now: Timestamp) -> Step {
         let Some(attempt) = &mut self.attempt else {
             return Step::default();
         };
@@ -584,7 +596,7 @@ impl Pairing {
             Stage::Asking { by, asks } => {
                 let (ch, id) = (by.ch, Some(asks.id));
                 Step {
-                    answer: Some(attempt.answer(ch, id, Err(forbidden(why)), now)),
+                    answer: Some(attempt.answer(ch, id, Err(not_paired(why)), now)),
                     over: Some(over),
                 }
             }

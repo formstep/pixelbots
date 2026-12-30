@@ -223,6 +223,19 @@ fn refusal(step: Step) -> (Option<u64>, RpcError) {
     (answer.id, answer.said.unwrap_err())
 }
 
+/// `error` as a phone's fixture has it, field for field.
+fn is_recorded(error: &RpcError, fixture: &str) {
+    let recorded: Value = serde_json::from_str(fixture).unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap(), recorded);
+}
+
+const BAD_CODE: &str =
+    include_str!("../../../../forge-proto/tests/phone/v1/error/forbidden-bad_code.json");
+const NO: &str =
+    include_str!("../../../../forge-proto/tests/phone/v1/error/forbidden-refused.json");
+const NOT_CONFIRMED: &str =
+    include_str!("../../../../forge-proto/tests/phone/v1/error/forbidden-not_confirmed.json");
+
 fn nothing(step: &Step) {
     assert!(step.answer.is_none() && step.over.is_none(), "{step:?}");
 }
@@ -442,6 +455,7 @@ fn a_phone_that_cant_be_kept_isnt_paired() {
     assert!(matches!(step.over, Some(Over::NotKept(Refused::Used))));
     let (id, error) = refusal(step);
     assert_eq!((id, error.code), (Some(5), code::INTERNAL));
+    assert_eq!(error.data, None);
     assert_eq!(mac.numbers(), [1]);
     assert_eq!(mac.doors(), [Hex([1; 16]), door()], "until it's heard");
     nothing(&mac.yes(21));
@@ -467,6 +481,7 @@ fn a_wrong_secret_ends_the_pairing() {
         let (id, error) = refusal(step);
         assert_eq!((id, error.code), (Some(5), code::FORBIDDEN));
         assert_eq!(error.message, USED_UP);
+        is_recorded(&error, BAD_CODE);
         // No second try: not on this channel, not on another.
         nothing(&mac.line(1, &phone.hello(), &phone, 1));
         assert_eq!(mac.opened(2, door(), 1), None);
@@ -506,6 +521,9 @@ fn any_line_but_the_right_hello_ends_the_pairing() {
         assert!(matches!(step.over, Some(Over::TurnedAway)), "{line}");
         let (its, error) = refusal(step);
         assert_eq!((its, error.code), (id, code), "{line}");
+        // Whoever has no right hello isn't told how the pairing stands.
+        let is_version = code == code::VERSION_MISMATCH;
+        assert_eq!(error.data.is_some(), is_version, "{line}");
         nothing(&mac.line(1, &phone.hello(), &phone, 1));
         nothing(&mac.yes(1));
         assert_eq!(mac.numbers(), [1], "{line}");
@@ -527,6 +545,7 @@ fn a_line_after_the_hello_ends_the_pairing_before_your_yes() {
         assert!(matches!(step.over, Some(Over::TurnedAway)), "{line}");
         let (_, error) = refusal(step);
         assert!(why.is_none_or(|why| error.message == why), "{error:?}");
+        assert_eq!(error.data, None, "{line}");
         nothing(&mac.yes(12));
         assert_eq!(mac.numbers(), [1], "{line}");
     }
@@ -609,6 +628,7 @@ fn a_no_is_told_to_the_phone_before_its_door_closes() {
     let (id, error) = refusal(step);
     assert_eq!((id, error.code), (Some(5), code::FORBIDDEN));
     assert_eq!(error.message, REFUSED);
+    is_recorded(&error, NO);
     nothing(&mac.yes(20));
     assert_eq!(mac.numbers(), [1]);
 }
@@ -673,6 +693,7 @@ fn a_code_is_good_for_120_seconds() {
     let (_, error) = refusal(step);
     assert_eq!(error.code, code::FORBIDDEN);
     assert_eq!(error.message, "nobody confirmed on the Mac in time");
+    is_recorded(&error, NOT_CONFIRMED);
     nothing(&mac.yes(120));
     assert_eq!(mac.numbers(), [1]);
 }
@@ -688,6 +709,8 @@ fn after_120_seconds_nothing_waits_for_the_timer() {
     mac.opened(1, door(), 119).unwrap();
     let (_, error) = refusal(mac.line(1, &phone.hello(), &phone, 120));
     assert_eq!(error.message, USED_UP);
+    // The right secret, too late: that it was right isn't said.
+    is_recorded(&error, BAD_CODE);
 
     let (mut mac, _) = Mac::asking(1);
     let step = mac.yes(120);
@@ -792,6 +815,8 @@ fn removing_the_last_phone_ends_an_open_pairing() {
     assert!(matches!(step.over, Some(Over::KeysGone)));
     let (_, error) = refusal(step);
     assert_eq!(error.message, REFUSED);
+    // Not that the Mac's keys went.
+    is_recorded(&error, NO);
     nothing(&mac.yes(16));
     assert!(mac.numbers().is_empty());
 }

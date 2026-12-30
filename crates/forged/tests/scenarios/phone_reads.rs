@@ -162,6 +162,59 @@ impl Seen {
     }
 }
 
+/// The next event a phone is sent, whatever it is.
+async fn next(phone: &mut Connected) -> Value {
+    let note = timeout(WAIT, phone.next_event()).await.expect("in time");
+    let mut note = note.expect("one");
+    assert_eq!(note["method"], notify::EVENT);
+    note["params"].take()
+}
+
+/// It hears of it at once, and only what it may read with `project.list`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_told_that_a_project_is_made_or_changed_and_no_more_than_it_may_read() {
+    let mut d = Daemon::start([]).await;
+    let _dir = d.new_project(&[]).await;
+    let client = d.client().await;
+    let relay = Relay::start(&[PASS]).await;
+    let mut phone = paired_phone(&d, &relay).await.connect().await.expect("in");
+    phone
+        .call(method::SUBSCRIBE, json!({ "deltas": false }))
+        .await
+        .expect("followed");
+    let main = |listed: &Value| {
+        let all = listed.as_array().expect("a list").iter();
+        let mut main = all.filter(|p| p["main"] == true);
+        main.next().expect("the main one").clone()
+    };
+    let listed = phone.call(method::PROJECT_LIST, json!({})).await;
+    let folder = main(&listed.expect("listed"))["folder"].clone();
+    assert!(folder.is_string(), "{folder}");
+
+    let about = "Nobody may read this in an event.";
+    let new = json!({ "name": "incidents", "about": about, "bots": ["developer"],
+        "folder": folder });
+    let change = json!({ "name": "incidents", "about": "On call.", "folder": "clear" });
+    for (method, params, kind) in [
+        (method::PROJECT_NEW, new, "project.made"),
+        (method::PROJECT_CHANGE, change, "project.changed"),
+    ] {
+        let _: Value = call(&client, method, params).await;
+        let told = next(&mut phone).await;
+        assert_eq!(told["kind"], kind);
+        let listed = phone.call(method::PROJECT_LIST, json!({})).await;
+        let listed = listed.expect("listed");
+        let all = listed.as_array().expect("a list").iter();
+        let mut its = all.filter(|p| p["name"] == "incidents");
+        let its = its.next().expect("the phone reads it");
+        for (field, value) in told["data"].as_object().expect("an object") {
+            let field = if field == "project" { "name" } else { field };
+            assert_eq!(its.get(field), Some(value), "{kind}: {field}");
+        }
+    }
+    d.stop().await;
+}
+
 /// What was missed, what comes, and after a new connection what was missed
 /// again: each event of its groups once, in order, as the log has it.
 #[tokio::test(flavor = "multi_thread")]

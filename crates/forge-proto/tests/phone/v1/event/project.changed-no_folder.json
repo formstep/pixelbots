@@ -1,0 +1,8 @@
+{
+  "seq": 4233,
+  "factory": "acme",
+  "ts_ms": 1798376830000,
+  "kind": "project.changed",
+  "subject": "factory",
+  "data": { "project": "prospects", "folder": null }
+}

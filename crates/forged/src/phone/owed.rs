@@ -70,7 +70,7 @@ impl Owed {
     pub(super) fn answer(&mut self, answer: &Response) -> Result<(), Error> {
         let text = whole(answer).unwrap_or_else(|| {
             let why = "the answer is too long for a phone; ask for less";
-            let why = Response::err(answer.id, RpcError::new(code::INVALID_PARAMS, why));
+            let why = Response::err(answer.id, RpcError::new(code::TOO_LONG, why));
             whole(&why).expect("it's short")
         });
         self.line(text, true)
@@ -160,7 +160,7 @@ mod tests {
         owed.answer(&answer(LINE)).unwrap();
         owed.answer(&answer(LINE + 1)).unwrap();
         assert_eq!(owed.next().map(|line| line.len()), Some(LINE));
-        let why = json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": code::INVALID_PARAMS,
+        let why = json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": code::TOO_LONG,
             "message": "the answer is too long for a phone; ask for less" } });
         assert_eq!(next(&mut owed), why);
     }

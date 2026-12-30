@@ -1,5 +1,6 @@
 //! How often connecting failed by each phone's door, for `forge phone list`
-//! (docs/spec-relay.md §5.7, §5.9).
+//! and the log's limit, and by the pairing door, for that limit alone
+//! (docs/spec-relay.md §5.7 to §5.9).
 //!
 //! It only counts: a door stays open however often that happens, or whoever
 //! has a copy of it could lock its phone out. Nor does a phone that came in
@@ -18,40 +19,54 @@ const OFTEN: u32 = 10;
 /// one that's over 24 hours old.
 const HOURS: i64 = 24;
 
-/// By the phone's number.
 #[derive(Default)]
-pub(super) struct Tries(BTreeMap<u32, Failed>);
+pub(super) struct Tries {
+    /// By the phone's number.
+    phones: BTreeMap<u32, Failed>,
+    /// By the pairing door, whichever pairing it was. They're counted for
+    /// the log's limit alone.
+    pairing: Failed,
+}
 
+#[derive(Default)]
 struct Failed {
     /// How many there were in each hour, by the hours since 1970.
     by_hour: BTreeMap<i64, u32>,
     last: Timestamp,
 }
 
+impl Failed {
+    /// Another one: how many this hour has with it.
+    fn again(&mut self, now: Timestamp) -> u32 {
+        let hour = hour(now);
+        self.by_hour.retain(|its, _| counts(*its, hour));
+        let times = self.by_hour.entry(hour).or_default();
+        *times = times.saturating_add(1);
+        self.last = now;
+        *times
+    }
+}
+
 impl Tries {
     /// Another one as phone `number`: how many this hour has with it.
     pub(super) fn failed(&mut self, number: u32, now: Timestamp) -> u32 {
-        let its = self.0.entry(number).or_insert_with(|| Failed {
-            by_hour: BTreeMap::new(),
-            last: now,
-        });
-        let hour = hour(now);
-        its.by_hour.retain(|its, _| counts(*its, hour));
-        let times = its.by_hour.entry(hour).or_default();
-        *times = times.saturating_add(1);
-        its.last = now;
-        *times
+        self.phones.entry(number).or_default().again(now)
+    }
+
+    /// Another one by the pairing door: how many this hour has with it.
+    pub(super) fn pairing_failed(&mut self, now: Timestamp) -> u32 {
+        self.pairing.again(now)
     }
 
     /// Phone `number` is gone.
     pub(super) fn forget(&mut self, number: u32) {
-        self.0.remove(&number);
+        self.phones.remove(&number);
     }
 
     /// The phones by whose door it failed often.
     pub(super) fn often(&self, now: Timestamp) -> impl Iterator<Item = PhoneFailed> {
         let hour = hour(now);
-        let phones = self.0.iter().map(move |(number, its)| {
+        let phones = self.phones.iter().map(move |(number, its)| {
             let recent = its.by_hour.iter().filter(|(its, _)| counts(**its, hour));
             PhoneFailed {
                 number: *number,
@@ -65,13 +80,21 @@ impl Tries {
     /// How many numbers are kept.
     #[cfg(test)]
     pub(super) fn kept(&self) -> usize {
-        self.0.values().map(|its| its.by_hour.len()).sum()
+        let all = self.phones.values().chain([&self.pairing]);
+        all.map(|its| its.by_hour.len()).sum()
     }
 
     /// How many are counted, of all phones and however few.
     #[cfg(test)]
     pub(super) fn all(&self) -> u32 {
-        self.0.values().flat_map(|its| its.by_hour.values()).sum()
+        let phones = self.phones.values();
+        phones.flat_map(|its| its.by_hour.values()).sum()
+    }
+
+    /// How many are counted by the pairing door.
+    #[cfg(test)]
+    pub(super) fn at_pairing(&self) -> u32 {
+        self.pairing.by_hour.values().sum()
     }
 }
 
@@ -156,6 +179,21 @@ mod tests {
         tries.failed(2, at(24 * HOUR));
         assert_eq!(said(&tries, at(24 * HOUR)), [(2, 10, 24 * HOUR)]);
         assert_eq!(said(&tries, at(48 * HOUR)), []);
+    }
+
+    #[test]
+    fn the_pairing_door_has_a_count_of_its_own_and_is_never_said() {
+        let mut tries = failed(9, at(5));
+        for times in 1..=12 {
+            assert_eq!(tries.pairing_failed(at(5)), times);
+        }
+        assert_eq!(said(&tries, at(5)), []);
+        assert_eq!(tries.failed(2, at(6)), 10);
+        assert_eq!(tries.pairing_failed(at(HOUR)), 1, "a new hour");
+        for hour in 0..100 {
+            tries.pairing_failed(at(hour * HOUR));
+        }
+        assert_eq!(tries.kept(), 24 + 1, "and the phone's one");
     }
 
     /// Whoever it is may go on for as long as they like.

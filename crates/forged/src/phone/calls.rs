@@ -183,7 +183,9 @@ fn read(req: &Request) -> Result<Call<'_>, RpcError> {
 /// Whether a phone is sent events of this `kind`. It's asked where the log
 /// is read, so for those that were missed as for those that come.
 pub(super) fn event(kind: &str) -> bool {
-    kind == "factory.loaded"
+    // Of projects these two alone: an old log has others, some with a
+    // folder's path.
+    ["factory.loaded", "project.made", "project.changed"].contains(&kind)
         || [
             "message.",
             "run.",
@@ -673,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn only_factory_loaded_and_the_seven_event_groups_are_sent() {
+    fn factory_loaded_and_the_seven_event_groups_are_sent_and_no_name_near_them() {
         assert!(event("factory.loaded"));
         for group in [
             "message", "run", "approval", "card", "channel", "routine", "artifact",
@@ -701,6 +703,28 @@ mod tests {
         }
     }
 
+    /// By their whole names: what else is said of projects later is for
+    /// whoever adds it to decide.
+    #[test]
+    fn of_projects_only_that_one_is_made_or_changed_is_sent() {
+        for kind in ["project.made", "project.changed"] {
+            assert!(event(kind), "{kind}");
+            for other in [
+                format!("{kind}.more"),
+                format!("{kind}_since"),
+                format!("{kind} "),
+                format!(" {kind}"),
+                format!("other.{kind}"),
+                kind.to_uppercase(),
+            ] {
+                assert!(!event(&other), "{other}");
+            }
+        }
+        for kind in ["project", "project.", "project.mad", "project.removed"] {
+            assert!(!event(kind), "{kind}");
+        }
+    }
+
     #[test]
     fn permission_decisions_never_reach_a_phone() {
         assert!(!event("permission.decided"));
@@ -724,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn events_outside_the_seven_groups_never_reach_a_phone() {
+    fn every_other_kind_of_event_never_reaches_a_phone() {
         for kind in [
             "memory.saved",
             "memory.updated",
@@ -736,8 +760,10 @@ mod tests {
             "mcp.trusted",
             "mcp.tools_changed",
             "mcp.called",
-            "project.made",
-            "project.changed",
+            // From before projects were the store's: some say a folder's path.
+            "project.linked",
+            "project.unlinked",
+            "project.default_set",
             "note.sent",
             "note.delivered",
             "note.applied",
