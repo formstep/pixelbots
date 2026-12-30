@@ -17,10 +17,13 @@ pub fn ended_of(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, AskEnded>
          WHERE id IN (SELECT value FROM json_each(?1)) AND status <> 'pending'"
     ))?;
     let mut ended = HashMap::new();
-    for approval in st.query_map([ids], from_row)? {
+    for row in st.query_map([ids], |r| Ok((r.get::<_, i64>(0)?, from_row(r))))? {
+        let (id, approval) = row?;
         match approval {
-            Ok(approval) => ended.extend(approval.ended().map(|how| (approval.id, how))),
-            Err(rusqlite::Error::FromSqlConversionFailure(..)) => {}
+            Ok(approval) => ended.extend(approval.ended().map(|how| (id, how))),
+            Err(error @ rusqlite::Error::FromSqlConversionFailure(..)) => {
+                tracing::warn!(approval = id, %error, "an ask doesn't read; its lines stay whole");
+            }
             Err(e) => return Err(e.into()),
         }
     }

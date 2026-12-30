@@ -451,7 +451,7 @@ What it posts about an ask is the same message before and after the answer, and 
 - **No line:** a plain yes, which is a permission for once or for the run, more tool calls or time, or a bot that may start. What came of it stands there anyway. Nor does an ask leave one that Forge took back or asked anew itself.
 - **A line stays:** a no, with your words; an ask that ended without your answer; a yes that keeps a rule on this Mac or for the team, that trusts a changed file, or that ran a command you had edited; a yes to "Is it done?" or to a workflow's gate; your answer to a bot's question; and whatever came of any other kind of ask. Where no line of your answer follows, the ask's own line says how it ended, except a mention's. It names a command by its first row, cut with `…` at its first line break or where that saves a row; a rule you allowed, a file and a tool are never cut. An ask that's gone from the store keeps its line, whole.
 
-The lines left out, and all of a command, stand in their place by time with the steps (§17.1). `forge approval show` has what was asked, whole, and which answer you gave, but not the words of a no or the command as you edited it. If only such lines came since you last looked, nothing is marked as new.
+The lines left out, and all of a command, stand in their place by time with the steps (§17.1). `forge approval show` has what was asked and which answer you gave, but not the words of a no or the command as you edited it; a long text is whole in `forge approval text`. If only such lines came since you last looked, nothing is marked as new.
 
 ---
 

@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskEnded {
     pub kind: ApprovalKind,
-    /// Whether it asked to run a command: only that can be long enough to
-    /// name by its start, while a file or a tool is named whole.
+    /// Whether it asked to run a command, which a client may name by its
+    /// start. Whatever else a permission is asked for, such as a file, is
+    /// named whole.
     pub command: bool,
     pub how: Ending,
 }
