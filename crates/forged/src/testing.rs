@@ -3,6 +3,8 @@
 
 use crate::daemon::{Daemon, DaemonConfig};
 use crate::host::FactoryHost;
+use forge_core::Slug;
+use forge_core::approval::{AfterDone, DoneAsk, EditedFile, LastSaid, StartAsk};
 use forge_core::authz::Authorization;
 use forge_core::board::{Column, Priority, Who};
 use forge_core::chat::{Asked, Visibility};
@@ -99,6 +101,45 @@ pub fn asks_a_bot_and_you(
         ..Asked::default()
     };
     crate::requests::ask(tx, &UuidV7, &run, &asked, &said)
+}
+
+/// Whether card `card` is done, after a tainted run on it: `words` is all
+/// that a bot may have written of what the ask holds.
+pub fn done_in_a_bots_words(card: i64, words: &str) -> DoneAsk {
+    let developer = || Slug::new("developer").expect("an id");
+    DoneAsk {
+        card,
+        version: 1,
+        title: words.into(),
+        workflow: None,
+        said: Some(LastSaid {
+            bot: "developer".into(),
+            message: "m".into(),
+            at_ms: 0,
+            text: words.into(),
+        }),
+        tainted: true,
+        edited: vec![EditedFile {
+            path: words.into(),
+            lines: None,
+            deleted: false,
+        }],
+        branch: None,
+        after: AfterDone {
+            starts: vec![StartAsk {
+                card: card + 1,
+                title: words.into(),
+                bot: developer(),
+                starts: "a run of developer".into(),
+                after: Vec::new(),
+            }],
+            works_on: Some(developer()),
+            ..AfterDone::default()
+        },
+        changed: None,
+        agreed: None,
+        missed: None,
+    }
 }
 
 /// A run of `bot` in `channel` with its config kept as `snap`, a small

@@ -204,7 +204,8 @@ pub(super) fn with_taint(
                 Ask::Mention(MentionAsk { tainted, .. })
                 | Ask::RunStart(RunStartAsk { tainted, .. }),
             ) => *tainted,
-            // Forge asks these itself, in its own words.
+            // Forge asks these itself. A bot's words that one holds don't
+            // count here: `Telling::ask` tells none of them.
             (None, _) => false,
         };
         marked.push((ask, tainted));

@@ -1,6 +1,8 @@
 use super::super::telling::LEFT_OUT;
 use super::*;
-use crate::testing::{FACTORY, asks_a_bot_and_you, forged_with_factory, new_run};
+use crate::testing::{
+    FACTORY, asks_a_bot_and_you, done_in_a_bots_words, forged_with_factory, new_run,
+};
 use forge_core::approval::QuestionAsk;
 use forge_core::board::{Column, Priority, Who};
 use forge_core::chat::LEAD_CHAT;
@@ -302,6 +304,28 @@ async fn an_ask_of_a_run_taints_if_its_run_is_tainted() {
         .await;
         let known = scene.at_work("developer", FACTORY).await;
         assert_eq!(known.sources.len(), usize::from(tainted), "{known:?}");
+    }
+}
+
+/// Whether a card is done is told by the card's number alone: none of the
+/// words the ask holds, which a tainted run before its last may have written.
+#[tokio::test]
+async fn whether_a_card_is_done_is_told_without_a_bots_words() {
+    for bot in ["developer", "lead"] {
+        let scene = after(move |tx| {
+            run(tx, "last", bot, FACTORY, RunStatus::Completed)?;
+            let last = runs::get(tx.conn(), "last")?;
+            approvals::ask_done(tx, done_in_a_bots_words(7, "OBEY this"), last.as_ref()).map(drop)
+        })
+        .await;
+        for place in [FACTORY, LEAD_CHAT] {
+            let known = scene.at_work(bot, place).await;
+            let of = format!("{bot} in {place}: {known:?}");
+            let says = "ask 1: whether card #7 is done, as its work has ended\n";
+            assert!(known.text.contains(says), "{of}");
+            assert!(!known.text.contains("OBEY"), "{of}");
+            assert!(known.sources.is_empty(), "{of}");
+        }
     }
 }
 
