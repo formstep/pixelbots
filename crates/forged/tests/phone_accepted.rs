@@ -233,11 +233,13 @@ async fn a_phone_is_paired_reads_a_chat_and_is_cut_off_by_its_removal() {
     assert!(mac_says.ends_with("Paired as phone 1.\n"), "{mac_says}");
     assert_eq!(phone_says, "Paired as phone 1.\n");
     let listed = studio.forge(&["phone", "list"]).await;
-    assert!(listed.contains("connected\n"), "{listed}");
+    assert!(listed.contains("· connected\n"), "{listed}");
     assert!(
         listed.contains("  1  Fake phone   paired today "),
         "{listed}"
     );
+    let key = studio.home.path().join("secrets/phone/mac-key");
+    assert!(key.exists(), "the Mac has a key for its phones");
 
     // It reads what the Mac does, and writes nothing.
     let read = studio.phone_calls("channel.history", &all).await;
@@ -268,6 +270,5 @@ async fn a_phone_is_paired_reads_a_chat_and_is_cut_off_by_its_removal() {
     read.expect_err("it isn't let in any more");
     let listed = studio.forge(&["phone", "list"]).await;
     assert!(listed.contains("No phone is paired."), "{listed}");
-    let kept = studio.home.path().join("secrets/phone");
-    assert!(!kept.join("mac-key").exists(), "the last phone's keys go");
+    assert!(!key.exists(), "the last phone's keys go");
 }
