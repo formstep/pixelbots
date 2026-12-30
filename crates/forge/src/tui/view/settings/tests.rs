@@ -303,8 +303,7 @@ fn the_settings_screen_lists_this_macs_display() {
 #[test]
 fn with_details_on_it_says_where_the_display_is_kept() {
     let mut app = on_settings();
-    press(&mut app, KeyCode::Char('v'));
-    assert!(app.details.shown());
+    app.switch_details();
     let text = screen(&app, 80, 24);
     assert!(
         flat(&text).contains("kept in /Users/erik/Library/Application Support/forge/tui.toml"),
@@ -444,8 +443,7 @@ fn settings_shows_the_factorys_settings_in_words_and_where_they_are_changed() {
 #[test]
 fn with_details_on_settings_shows_folders_files_and_how_servers_run() {
     let mut app = on_factory();
-    press(&mut app, KeyCode::Char('v'));
-    assert!(app.details.shown());
+    app.switch_details();
 
     let text = drawn_on(&mut app, &Line::Routine("heal-incident".into()));
     assert!(text.contains("main · /code/shop"), "{text}");

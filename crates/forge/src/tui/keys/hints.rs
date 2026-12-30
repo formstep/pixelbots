@@ -236,7 +236,6 @@ fn work(app: &App) -> Vec<Hint> {
     }
     keys.push(hint::to_prompt(app));
     keys.push(hint::out(app));
-    keys.push(Hint::new("v", "details").going(Goes::First));
     keys
 }
 

@@ -39,47 +39,23 @@ pub fn paused(paused: &RoutinesPaused, resume: &str) -> String {
     )
 }
 
-const PAUSED: &str = "paused, all of them, until you let them start again";
-
 /// Why none of them starts anything here, if none does, and what to do
 /// about it; `resume` is what ends a pause where this is read.
 pub fn none_start(list: &RoutineList, resume: &str) -> Option<String> {
     if list.paused_at_ms.is_some() {
-        return Some(format!("{PAUSED} (`{resume}`)"));
-    }
-    let (why, how) = why_none_start(list)?;
-    Some(match how {
-        Some(how) => format!("{why}, {how}"),
-        None => why,
-    })
-}
-
-/// [`none_start`] without the lines of forge.toml it names, for a screen
-/// that shows the work without its details.
-pub fn none_start_briefly(list: &RoutineList) -> Option<String> {
-    why_none_start(list).map(|(why, _)| why)
-}
-
-/// Why none of them starts anything here, and the lines of forge.toml
-/// that would make one Mac run them, when none does.
-fn why_none_start(list: &RoutineList) -> Option<(String, Option<String>)> {
-    if list.paused_at_ms.is_some() {
-        return Some((PAUSED.into(), None));
+        return Some(format!(
+            "paused, all of them, until you let them start again (`{resume}`)"
+        ));
     }
     if list.here {
         return None;
     }
     let this = list.this_mac.as_deref().unwrap_or("this Mac's name");
     Some(match &list.host {
-        Some(host) => (
-            format!("they run on {host}, not on this Mac ({this})"),
-            None,
-        ),
-        None => (
-            "no Mac runs them yet: name one in forge.toml".into(),
-            Some(format!(
-                "with `[routines]` and `host = \"{this}\"` for this one"
-            )),
+        Some(host) => format!("they run on {host}, not on this Mac ({this})"),
+        None => format!(
+            "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
+             `host = \"{this}\"` for this one"
         ),
     })
 }
@@ -247,37 +223,17 @@ mod tests {
             None
         );
         let said = |l: RoutineList| none_start(&l, RESUME).expect("none start");
-        assert!(said(list(Some("erik-mbp"), true, Some(5))).contains("paused"));
         assert!(said(list(Some("kari-mbp"), false, None)).contains("they run on kari-mbp"));
-        assert!(said(list(None, false, None)).contains("host = \"erik-mbp\""));
-    }
-
-    #[test]
-    fn briefly_none_start_says_why_without_the_lines_of_forge_toml() {
-        let list = RoutineList {
-            host: None,
-            here: false,
-            this_mac: Some("erik-mbp".into()),
-            paused_at_ms: None,
-            routines: Vec::new(),
-        };
         assert_eq!(
-            none_start_briefly(&list).as_deref(),
-            Some("no Mac runs them yet: name one in forge.toml")
+            said(list(None, false, None)),
+            "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
+             `host = \"erik-mbp\"` for this one"
         );
+        let paused = list(Some("erik-mbp"), true, Some(5));
         assert_eq!(
-            none_start(&list, RESUME).as_deref(),
-            Some(
-                "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
-                 `host = \"erik-mbp\"` for this one"
-            )
+            none_start(&paused, RESUME_IN_SHELL).expect("paused"),
+            "paused, all of them, until you let them start again (`forge routine resume-all`)"
         );
-        let paused = RoutineList {
-            paused_at_ms: Some(5),
-            ..list
-        };
-        let brief = none_start_briefly(&paused).expect("paused");
-        let whole = none_start(&paused, RESUME_IN_SHELL).expect("paused");
-        assert_eq!(whole, format!("{brief} (`forge routine resume-all`)"));
+        assert!(said(paused).ends_with("again (`/routines resume-all`)"));
     }
 }

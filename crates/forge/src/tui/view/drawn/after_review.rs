@@ -210,6 +210,7 @@ mod after_the_review_as_drawn {
                 let footer = drawn.last().expect("a footer");
                 let says = match width {
                     164 => format!("  {whole}"),
+                    80 if resets_in.is_none() => "  ! at Claude's limit".into(),
                     _ => "  ! at a limit".into(),
                 };
                 assert!(footer.ends_with(&says), "{width}: {footer}");

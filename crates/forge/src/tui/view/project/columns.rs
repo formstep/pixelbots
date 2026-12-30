@@ -16,7 +16,7 @@ use forge::cards::{State, column as column_name, state};
 use forge::columns::wide;
 use forge::glyphs::StatusTone;
 use forge::text::{clean, one_line};
-use forge_proto::{Actor, CardColumn, CardInfo, RunSummary, Standing};
+use forge_proto::{Actor, CardColumn, CardInfo, Standing};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -141,7 +141,7 @@ fn on_a_side(app: &App, t: &Theme, columns: &[usize], says: Says) -> Vec<Part> {
         }
         parts.push((Some(at), Span::styled(words, t.muted)));
     }
-    let asks = |card: &&CardInfo| state_now(app, card).is_some_and(|state| state.asks_you());
+    let asks = |card: &&CardInfo| state(card).is_some_and(|state| state.asks_you());
     let asking = |at: &&usize| app.board.cards_in(**at).iter().any(asks);
     if let Some(&at) = columns.iter().find(asking) {
         parts.push((None, Span::raw("   ")));
@@ -273,8 +273,7 @@ fn who_and_state(app: &App, card: &CardInfo, t: &Theme, width: usize) -> Vec<Spa
         None => (Vec::new(), "unassigned".into()),
     };
     let room = width.saturating_sub(spans.iter().map(Span::width).sum());
-    let (says, style) = match state_now(app, card) {
-        Some(state) if app.details.shown() => (state.words(), style_of(&state, t)),
+    let (says, style) = match state(card) {
         Some(state) => (state.overview(), style_of(&state, t)),
         None => (name, t.muted),
     };
@@ -304,22 +303,6 @@ pub(in crate::tui::view) fn style_of(state: &State, t: &Theme) -> Style {
         State::NoBranch(_) => t.bad,
         State::ComesIn { .. } => t.good,
     }
-}
-
-/// What shows under a card: its [`state`], with the number of the older run
-/// that's of, if it is, which the card doesn't name.
-pub(in crate::tui::view) fn state_now(app: &App, card: &CardInfo) -> Option<State> {
-    let state = state(card)?;
-    let State::Run {
-        number: None,
-        standing,
-    } = state
-    else {
-        return Some(state);
-    };
-    let its = |run: &&RunSummary| run.card == Some(card.number) && run.standing == standing;
-    let number = app.runs.iter().find(its).map(|run| run.number);
-    Some(State::Run { number, standing })
 }
 
 #[cfg(test)]

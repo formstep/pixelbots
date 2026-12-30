@@ -12,12 +12,11 @@
 
 use super::{Page, Value};
 use crate::tui::app::App;
-use crate::tui::details::Level;
 use crate::tui::routines::Said;
 use crate::tui::settings::lines::Line;
 use crate::tui::view::Theme;
 use crate::tui::view::routines::{came_of_it, switch_style};
-use forge::routines::{RESUME, none_start, none_start_briefly, starts, switch};
+use forge::routines::{RESUME, none_start, starts, switch};
 use forge::text::{clean, tilde_home};
 
 /// The projects: what one is, which is the main one, and with details on,
@@ -91,12 +90,7 @@ pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
         }
         return;
     };
-    let level = app.details;
-    let why = match level {
-        Level::Details => none_start(list, RESUME),
-        Level::Overview => none_start_briefly(list),
-    };
-    if let Some(why) = why {
+    if let Some(why) = none_start(list, RESUME) {
         page.say(
             &format!("None starts anything here: {}.", clean(&why)),
             t.accent,
@@ -122,7 +116,7 @@ pub(super) fn routines(page: &mut Page, app: &App, t: &Theme, line: &Line) {
     };
     let what = format!("{}, it starts {}.", clean(&a.when), clean(&starts(a)));
     let mut rows = page.said(&capitalized(&what), t.muted);
-    if level == Level::Details {
+    if app.details.shown() {
         let file = format!("routines/{}.toml", clean(&a.name));
         rows.extend(page.said(&file, t.muted));
     }

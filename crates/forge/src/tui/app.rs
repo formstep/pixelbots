@@ -88,7 +88,7 @@ pub struct App {
     pub screen: Screen,
     /// What the keys act on, which [`App::focus`] says.
     pub(super) keys: Keys,
-    /// Whether every screen shows its details (spec §17.1).
+    /// Whether chats and open cards show each step (spec §17.1).
     pub details: Level,
     /// The projects' pages, each as you left it.
     pub(super) pages: super::project::Pages,

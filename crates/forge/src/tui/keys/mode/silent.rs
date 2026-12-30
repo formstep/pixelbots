@@ -145,11 +145,6 @@ const SILENT: &[Silent] = &[
         },
     },
     Silent {
-        why: "Settings has the switch too, and says so",
-        keys: "v",
-        at: |app| matches!(mode(app), KeyMode::Within(_) | KeyMode::Navigating(_)),
-    },
-    Silent {
         why: "the ask's card names its digits, and an answer it can't take says why",
         keys: "1 2 3 4 y",
         at: |app| {
