@@ -950,8 +950,35 @@ pub(super) const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE notes ADD COLUMN finding INTEGER NOT NULL DEFAULT 0;
     ",
+    // 55: the cards you're to be asked about once nobody works on them (ADR
+    // 65). `answered_run` is the newest run when you last said that the card
+    // isn't done: what's asked is about those after it. A card you're asked
+    // about now is due, so that its ask comes back if work takes it away. Of
+    // one you answered before, the runs that hadn't ended by your last no
+    // count, and all of one you never said no to.
+    r"
+    CREATE TABLE finished_cards (
+        card         INTEGER PRIMARY KEY REFERENCES cards(number),
+        due          INTEGER NOT NULL DEFAULT 0 CHECK (due IN (0, 1)),
+        workflow     TEXT,
+        answered_run INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO finished_cards (card, due, workflow, answered_run)
+        SELECT asked.card, asked.due, asked.workflow, COALESCE(
+            (SELECT MIN(number) - 1 FROM runs
+                WHERE (card = asked.card OR channel = '#' || asked.card)
+                    AND (finished_at IS NULL OR finished_at > asked.said_no)),
+            (SELECT MAX(number) FROM runs), 0)
+        FROM (SELECT json_extract(payload, '$.card') AS card,
+                MAX(status = 'pending') AS due,
+                MAX(CASE WHEN status = 'pending'
+                    THEN json_extract(payload, '$.workflow') END) AS workflow,
+                COALESCE(MAX(CASE WHEN status = 'rejected' THEN resolved_at END), 0) AS said_no
+            FROM approvals WHERE kind = 'done' GROUP BY 1) AS asked
+        WHERE asked.card IN (SELECT number FROM cards);
+    ",
 ];
 
 /// The schema version this build writes: one per entry in `MIGRATIONS`.
-pub const SCHEMA_VERSION: u32 = 54;
+pub const SCHEMA_VERSION: u32 = 55;
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);

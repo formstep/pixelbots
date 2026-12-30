@@ -1,0 +1,370 @@
+//! Cards whose work has ended by itself and that you haven't answered for
+//! (spec §10.1, ADR 65): each is due to be asked about, once nobody works on
+//! it any more.
+//!
+//! That a card is due is written with what ends its work, and stays until
+//! you answer or its card is in Done. So whatever comes between the two (a
+//! review, a failure, a restart) only puts the ask off. Asking is the
+//! daemon's; the ask itself is in [`approvals`].
+
+use super::{By, Card, get, going};
+use crate::runs::Run;
+use crate::{Result, Tx, approvals, card_arrivals, card_copies, runs};
+use forge_core::approval::{ApprovalKind, ApprovalStatus};
+use forge_core::board::Column;
+use forge_core::board::columns::Spot;
+use forge_core::chat::Place;
+use rusqlite::{Connection, OptionalExtension, params};
+
+/// What was done on a card since you last said that it isn't done.
+#[derive(Debug)]
+pub struct Work {
+    /// The workflow that has gone through, if that's what ended last.
+    pub workflow: Option<String>,
+    /// Every run on the card, whichever bot's, oldest first.
+    pub runs: Vec<Run>,
+}
+
+/// The work of card `number` ended by itself: a run of its own, or
+/// `workflow`. One in Done has nothing to be asked.
+pub(crate) fn ended(tx: &mut Tx<'_>, number: i64, workflow: Option<&str>) -> Result<()> {
+    if get(tx.conn(), number)?.is_none_or(|card| card.column == Column::Done) {
+        return Ok(());
+    }
+    tx.conn().execute(
+        "INSERT INTO finished_cards (card, due, workflow) VALUES (?1, 1, ?2)
+         ON CONFLICT (card) DO UPDATE SET due = 1, workflow = excluded.workflow",
+        params![number, workflow],
+    )?;
+    Ok(())
+}
+
+/// Your yes to card `number` came to nothing: it's due again.
+pub(crate) fn again(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    tx.conn().execute(
+        "INSERT INTO finished_cards (card, due) VALUES (?1, 1)
+         ON CONFLICT (card) DO UPDATE SET due = 1",
+        [number],
+    )?;
+    Ok(())
+}
+
+/// You said yes to card `number`. What was done on it counts until it's in
+/// Done: the yes may still come to nothing.
+pub(crate) fn said_yes(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE finished_cards SET due = 0 WHERE card = ?1",
+        [number],
+    )?;
+    Ok(())
+}
+
+/// You said that card `number` isn't done, or it's in Done: what's done from
+/// now on is what you're asked about next, the runs on it that haven't ended
+/// among it.
+pub(crate) fn said_no(tx: &mut Tx<'_>, number: i64) -> Result<()> {
+    let open = unfinished_there(tx.conn(), number)?;
+    let first_open = open.iter().map(|run| run.number).min();
+    tx.conn().execute(
+        "INSERT INTO finished_cards (card, answered_run)
+             VALUES (?1, COALESCE(?2 - 1, (SELECT MAX(number) FROM runs), 0))
+         ON CONFLICT (card) DO UPDATE SET due = 0, answered_run = excluded.answered_run",
+        params![number, first_open],
+    )?;
+    Ok(())
+}
+
+/// `card` is moved to `to`: its ask goes, and so does a yes whose work isn't
+/// in yet. In Done nothing is due any more. Elsewhere it's still due, unless
+/// you moved it while it was yours to answer: no bot's move holds the ask
+/// back.
+pub(super) fn moved(tx: &mut Tx<'_>, card: &Card, to: &Spot, by: By<'_>) -> Result<()> {
+    let number = card.number;
+    let asked = approvals::open_done(tx.conn(), number)?.is_some();
+    approvals::close_done(tx, number)?;
+    let agreed = card_arrivals::take_back(tx, number)?.is_some();
+    if to.acts_as() == Column::Done {
+        return said_no(tx, number);
+    }
+    if matches!(by, By::You) && (asked || agreed) {
+        said_yes(tx, number)?;
+    }
+    Ok(())
+}
+
+/// The cards to ask about now, as [`to_ask_about`] says of each.
+pub fn to_ask(conn: &Connection) -> Result<Vec<i64>> {
+    let mut due = conn.prepare_cached("SELECT card FROM finished_cards WHERE due = 1")?;
+    let due: Vec<i64> = due
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut asks = Vec::new();
+    for number in due {
+        asks.extend(to_ask_about(conn, number)?.map(|card| card.number));
+    }
+    Ok(asks)
+}
+
+/// Card `number`, if you're to be asked now whether it's done: it's due, you
+/// aren't asked yet, what was done is on its branch, and it's quiet.
+pub fn to_ask_about(conn: &Connection, number: i64) -> Result<Option<Card>> {
+    let due = "SELECT due FROM finished_cards WHERE card = ?1";
+    let due: Option<bool> = conn.query_row(due, [number], |r| r.get(0)).optional()?;
+    if due != Some(true) || approvals::open_done(conn, number)?.is_some() {
+        return Ok(None);
+    }
+    // What isn't on its branch the card says: you write to its bot, and it
+    // works on.
+    if card_copies::of_card(conn, number)?.is_some_and(|copy| copy.problem.is_some()) {
+        return Ok(None);
+    }
+    let Some(card) = get(conn, number)? else {
+        return Ok(None);
+    };
+    Ok(is_quiet(conn, &card)?.then_some(card))
+}
+
+/// Whether nobody works on `card`, whichever bot, and no request for work on
+/// it waits for your answer.
+pub fn is_quiet(conn: &Connection, card: &Card) -> Result<bool> {
+    if going(conn, card)?.is_some() || !unfinished_there(conn, card.number)?.is_empty() {
+        return Ok(false);
+    }
+    let place = Place::Card(card.number).to_string();
+    let requests = approvals::of_kind(conn, ApprovalKind::RunStart, ApprovalStatus::Pending)?;
+    Ok(!requests
+        .iter()
+        .any(|request| request.channel.as_deref() == Some(place.as_str())))
+}
+
+/// The runs on card `number` that haven't ended: they go on, wait, are
+/// queued or were interrupted.
+fn unfinished_there(conn: &Connection, number: i64) -> Result<Vec<Run>> {
+    let place = Place::Card(number).to_string();
+    let mut open = runs::unfinished(conn)?;
+    open.retain(|run| run.card == Some(number) || run.channel == place);
+    Ok(open)
+}
+
+/// What was done on card `number` since you last said that it isn't done.
+pub fn work(conn: &Connection, number: i64) -> Result<Work> {
+    let kept = "SELECT workflow, answered_run FROM finished_cards WHERE card = ?1";
+    let kept = conn.query_row(kept, [number], |r| Ok((r.get(0)?, r.get(1)?)));
+    let (workflow, answered) = kept.optional()?.unwrap_or_default();
+    Ok(Work {
+        workflow,
+        runs: runs::on_card_after(conn, number, answered)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cards::testing::{by_bot, make};
+    use crate::cards::{self};
+    use crate::runs::{NewRun, StartedBy};
+    use crate::testing::{insert_run, store};
+    use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
+    use forge_core::run::RunStatus;
+
+    /// Run `id` on `card`: the card's own, or one that a message there asks.
+    fn run_on(tx: &mut Tx<'_>, id: &str, card: i64, own: bool) -> Result<Run> {
+        let like = insert_run(tx, &format!("like {id}"))?;
+        runs::set_status(tx, &like.id, RunStatus::Cancelled, None, None)?;
+        let started_by = if own {
+            StartedBy::Card {
+                number: card,
+                message: None,
+                by: None,
+            }
+        } else {
+            StartedBy::Message("asked")
+        };
+        let new = NewRun {
+            id,
+            bot: if own { "developer" } else { "reviewer" },
+            channel: &format!("#{card}"),
+            authorization: like.authorization,
+            mode: like.mode,
+            workspace: like.workspace,
+            started_by,
+            config_snapshot: "snap",
+            budget_tokens: 1000,
+            project: "shop",
+            workspace_path: None,
+            budget: None,
+        };
+        runs::insert(tx, new)?;
+        runs::set_status(tx, id, RunStatus::Running, None, None)
+    }
+
+    fn ends(tx: &mut Tx<'_>, id: &str, how: RunStatus) -> Result<()> {
+        runs::set_status(tx, id, how, None, None).map(drop)
+    }
+
+    fn ask(tx: &mut Tx<'_>, card: i64) -> Result<i64> {
+        let asked = DoneAsk {
+            card,
+            version: 1,
+            title: "Export".into(),
+            workflow: None,
+            said: None,
+            tainted: false,
+            edited: Vec::new(),
+            branch: None,
+            after: AfterDone::default(),
+            changed: None,
+            agreed: None,
+            missed: None,
+        };
+        Ok(approvals::ask_done(tx, asked, None)?.id)
+    }
+
+    async fn with(test: impl FnOnce(&mut Tx<'_>, i64) -> Result<()> + Send + 'static) {
+        let (_dir, store) = store().await;
+        let done = store.write(5, |tx| {
+            let card = make(tx, "Export", Column::InProgress)?;
+            test(tx, card)
+        });
+        done.await.expect("written");
+    }
+
+    /// However the other bot's run ends, and also while it only waits.
+    #[tokio::test]
+    async fn a_card_is_asked_about_once_no_run_on_it_is_left() {
+        for how in [
+            RunStatus::Completed,
+            RunStatus::Failed,
+            RunStatus::Cancelled,
+        ] {
+            with(move |tx, card| {
+                run_on(tx, "own", card, true)?;
+                run_on(tx, "review", card, false)?;
+                assert!(to_ask(tx.conn())?.is_empty(), "nothing has ended");
+                ends(tx, "own", RunStatus::Completed)?;
+                assert!(to_ask(tx.conn())?.is_empty(), "the review goes on");
+                ends(tx, "review", RunStatus::Interrupted)?;
+                assert!(to_ask(tx.conn())?.is_empty(), "it may be resumed");
+                if how != RunStatus::Cancelled {
+                    ends(tx, "review", RunStatus::Queued)?;
+                    ends(tx, "review", RunStatus::Running)?;
+                }
+                ends(tx, "review", how)?;
+                assert_eq!(to_ask(tx.conn())?, [card], "{how}");
+                ask(tx, card)?;
+                assert!(to_ask(tx.conn())?.is_empty(), "it's asked");
+                Ok(())
+            })
+            .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_for_work_there_puts_it_off_until_its_closed() {
+        with(|tx, card| {
+            run_on(tx, "own", card, true)?;
+            for place in ["all", "#1"] {
+                let request = RunStartAsk::new("reviewer", "developer", place, 1, "m", "look");
+                let channel = Some(place);
+                let new = approvals::NewApproval {
+                    ask: &Ask::RunStart(request),
+                    run_id: None,
+                    call_key: None,
+                    requested_by: "developer",
+                    channel,
+                };
+                approvals::ask(tx, new)?;
+            }
+            ends(tx, "own", RunStatus::Completed)?;
+            assert!(to_ask(tx.conn())?.is_empty());
+            approvals::close(tx, 2, Closed::Expired, "forge")?;
+            assert_eq!(to_ask(tx.conn())?, [card], "the other is elsewhere");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Work that starts there takes the ask away, and its end brings it back.
+    #[tokio::test]
+    async fn a_run_there_takes_the_ask_away_and_it_stays_due() {
+        with(|tx, card| {
+            run_on(tx, "own", card, true)?;
+            ends(tx, "own", RunStatus::Completed)?;
+            let first = ask(tx, card)?;
+            run_on(tx, "review", card, false)?;
+            let status = approvals::get(tx.conn(), first)?.map(|a| a.status);
+            assert_eq!(status, Some(ApprovalStatus::Expired));
+            ends(tx, "review", RunStatus::Failed)?;
+            assert_eq!(to_ask(tx.conn())?, [card]);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// Your move answers for the card; a bot's doesn't, unless it's done.
+    #[tokio::test]
+    async fn only_your_move_or_done_ends_that_its_due() {
+        with(|tx, card| {
+            run_on(tx, "own", card, true)?;
+            insert_run(tx, "r")?;
+            ends(tx, "own", RunStatus::Completed)?;
+            let version = |tx: &Tx<'_>| {
+                Ok::<_, crate::StoreError>(get(tx.conn(), card)?.expect("it").version)
+            };
+            ask(tx, card)?;
+            let v = version(tx)?;
+            by_bot("lead", |by| cards::move_to(tx, card, v, Column::Review, by))?;
+            assert!(approvals::open_done(tx.conn(), card)?.is_none());
+            assert_eq!(to_ask(tx.conn())?, [card], "a bot moved it");
+
+            ask(tx, card)?;
+            let v = version(tx)?;
+            cards::move_to(tx, card, v, Column::InProgress, By::You)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "you moved it");
+
+            run_on(tx, "next", card, true)?;
+            ends(tx, "next", RunStatus::Completed)?;
+            let v = version(tx)?;
+            cards::move_to(tx, card, v, Column::Review, By::You)?;
+            assert_eq!(to_ask(tx.conn())?, [card], "you weren't asked yet");
+            let v = version(tx)?;
+            cards::move_to(tx, card, v, Column::Done, By::You)?;
+            let v = version(tx)?;
+            cards::move_to(tx, card, v, Column::Review, By::You)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "it was done");
+            Ok(())
+        })
+        .await;
+    }
+
+    /// What a yes covers is all that was done since your last no, whichever
+    /// bot did it: also when that yes came to nothing.
+    #[tokio::test]
+    async fn the_work_is_every_run_since_you_said_it_isnt_done() {
+        with(|tx, card| {
+            let ids = |tx: &Tx<'_>| -> Result<Vec<String>> {
+                let runs = work(tx.conn(), card)?.runs;
+                Ok(runs.into_iter().map(|run| run.id).collect())
+            };
+            run_on(tx, "own", card, true)?;
+            ends(tx, "own", RunStatus::Completed)?;
+            ask(tx, card)?;
+            // What you wrote starts the next run, in the same transaction.
+            run_on(tx, "next", card, true)?;
+            approvals::not_done(tx, card)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "you said what's missing");
+            run_on(tx, "review", card, false)?;
+            for id in ["next", "review"] {
+                ends(tx, id, RunStatus::Completed)?;
+            }
+            assert_eq!(ids(tx)?, ["next", "review"]);
+            said_yes(tx, card)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "you said yes");
+            again(tx, card)?;
+            assert_eq!(to_ask(tx.conn())?, [card]);
+            assert_eq!(ids(tx)?, ["next", "review"]);
+            Ok(())
+        })
+        .await;
+    }
+}

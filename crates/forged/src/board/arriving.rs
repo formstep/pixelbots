@@ -12,9 +12,9 @@ use forge_core::arrival::{Arrived, Cause, Missed, News, Next};
 use forge_core::board::{Column, Who};
 use forge_core::chat::Place;
 use forge_core::text::in_a_line;
-use forge_store::approvals::{self, Approval};
+use forge_store::approvals;
 use forge_store::card_arrivals::{self, Arrival};
-use forge_store::cards::{self, Card};
+use forge_store::cards::{self, Card, finished};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx};
 
@@ -98,13 +98,20 @@ impl Starter {
         Ok(started.ok().and_then(Work::run))
     }
 
-    /// Ask you again whether the card of `arrival` is done, as it is now.
+    /// Ask you again whether the card of `arrival` is done, as it is now. If
+    /// a bot works on it, you're asked once that's over instead.
     pub fn ask_again(
         &self,
         tx: &mut Tx<'_>,
         arrival: &Arrival,
         why: Again,
-    ) -> Result<Approval, StoreError> {
+    ) -> Result<(), StoreError> {
+        let card = cards::get(tx.conn(), arrival.card)?;
+        if let Some(card) = card
+            && !finished::is_quiet(tx.conn(), &card)?
+        {
+            return Ok(());
+        }
         let was = approvals::get(tx.conn(), arrival.approval)?;
         let gone = || StoreError::NotFound(format!("no approval {}", arrival.approval));
         let was = was.ok_or_else(gone)?;
@@ -119,7 +126,7 @@ impl Starter {
             // may be mended since. That its bot had its try stays true.
             Again::TakenBack => anew.missed = anew.missed.filter(Missed::is_twice),
         }
-        approvals::ask_done_anew(tx, &was, anew)
+        approvals::ask_done_anew(tx, &was, anew).map(drop)
     }
 
     /// Say `news` on card `number`.

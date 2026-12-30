@@ -1,5 +1,8 @@
 //! `#80 is finished: done?` (spec §8.4, §10.1, ADR 46). Forge knows that a
-//! card's work ended by itself, not that it's good, so it asks you.
+//! card's work ended by itself, not that it's good, so it asks you, once
+//! nobody works on the card any more (ADR 65): in the transaction that ends
+//! its work if that's so then, else as [`keep_looking`] finds it so. What's
+//! due is the store's to know ([`finished`]), so it outlives forged.
 //!
 //! What you're asked about is fixed: the card at its version, the commit its
 //! branch is at, and all that its move to Done does
@@ -10,67 +13,57 @@
 //! and the card is in Done after that; any other is in Done at once
 //! ([`Starter::yes`]).
 
-use super::{Ended, Starter};
+use super::Starter;
+use crate::copies::left;
+use crate::daemon::Daemon;
+use crate::host::FactoryHost;
+use crate::redaction;
 use forge_core::approval::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, LastSaid, Resolution, SetsOff, StartAsk,
     StaysAsk, YesNo,
 };
+use forge_core::arrival::Missed;
 use forge_core::board::columns::{BoardColumn, Spot};
 use forge_core::board::{Column, Who};
 use forge_core::chat::answers_on_card;
 use forge_core::config::Factory;
+use forge_core::run::RunStatus;
 use forge_core::workflow::Workflow;
 use forge_store::approvals::{self, Approval};
 use forge_store::card_arrivals::{self, Step};
 use forge_store::card_copies::{self, Copy};
-use forge_store::cards::{self, By, Card};
+use forge_store::cards::{self, By, Card, finished};
+use forge_store::messages::Message;
 use forge_store::runs::Run;
-use forge_store::{Connection, StoreError, Tx, file_changes, messages, runs, workflow_runs};
+use forge_store::{Connection, StoreError, Tx, file_changes, messages, workflow_runs};
+use std::sync::Arc;
 
 impl Starter {
-    /// Ask whether `card` is done, now that `ended` on it by itself; not if
-    /// it's in Done already. Nothing else works on it: no work on a card
-    /// starts while other work there goes on ([`cards::going`]).
-    pub(super) fn ask_done(
-        &self,
-        tx: &mut Tx<'_>,
-        card: &Card,
-        ended: Ended<'_>,
-    ) -> Result<(), StoreError> {
-        if card.column == Column::Done {
+    /// Ask whether card `number` is done, if its work ended and nobody works
+    /// on it any more ([`finished::to_ask_about`]). What it asks is all that
+    /// was done since you last said that it isn't.
+    pub(super) fn ask_once_quiet(&self, tx: &mut Tx<'_>, number: i64) -> Result<(), StoreError> {
+        let conn = tx.conn();
+        let Some(card) = finished::to_ask_about(conn, number)? else {
             return Ok(());
-        }
-        let copy = card_copies::of_card(tx.conn(), card.number)?;
-        if copy.is_some_and(|copy| copy.problem.is_some()) {
-            // What it left isn't on its branch, which the card says: you
-            // write to its bot, and it works on.
-            return Ok(());
-        }
-        let branch = self.branch(tx.conn(), card.number)?;
-        let (workflow, runs) = match ended {
-            // Read again: it may have been marked since it was handed over.
-            Ended::Run(run) => (None, Vec::from_iter(runs::get(tx.conn(), &run.id)?)),
-            Ended::Workflow(workflow) => {
-                let mut steps = runs::of_card(tx.conn(), card.number)?;
-                steps.retain(|run| run.workflow_run.as_ref() == Some(&workflow.id));
-                (Some(workflow.workflow.clone()), steps)
-            }
         };
-        let last = runs.last();
+        let finished::Work { workflow, runs } = finished::work(conn, number)?;
+        let branch = self.branch(conn, number)?;
+        let last = last_of(&card, &runs);
         let ids: Vec<&str> = runs.iter().map(|run| run.id.as_str()).collect();
         let asked = DoneAsk {
-            card: card.number,
+            card: number,
             version: card.version,
             title: card.title.clone(),
             workflow,
-            said: last.map(|run| said(tx.conn(), run)).transpose()?.flatten(),
+            said: messages::newest_of(conn, &ids)?.map(said),
             tainted: runs.iter().any(|run| run.tainted),
-            edited: file_changes::edited(tx.conn(), &ids)?,
-            agreed: agreed(tx.conn(), card.number, branch.as_ref())?,
+            edited: file_changes::edited(conn, &ids)?,
+            agreed: agreed(conn, number, branch.as_ref())?,
+            missed: missed(conn, number, branch.as_ref(), last)?,
             branch,
-            after: self.after_done(tx.conn(), card)?,
+            after: self.after_done(conn, &card)?,
             changed: None,
-            missed: None,
         };
         approvals::ask_done(tx, asked, last)?;
         Ok(())
@@ -249,13 +242,89 @@ fn card(conn: &Connection, number: i64) -> Result<Card, StoreError> {
     cards::get(conn, number)?.ok_or_else(|| StoreError::NotFound(format!("no card #{number}")))
 }
 
-/// What `run`'s bot wrote last in it.
-fn said(conn: &Connection, run: &Run) -> Result<Option<LastSaid>, StoreError> {
-    let last = messages::last_of(conn, &run.id)?;
-    Ok(last.map(|message| LastSaid {
+/// The one of `runs`, all on `card`, that the ask is of: the last in which
+/// its own bot, or its workflow, did what it was to. Without one, the last.
+fn last_of<'r>(card: &Card, runs: &'r [Run]) -> Option<&'r Run> {
+    let bot = card.assignee.as_ref().and_then(Who::bot);
+    let is_its =
+        |run: &Run| run.card == Some(card.number) || bot.is_some_and(|bot| run.bot == bot.as_str());
+    let done = |run: &&Run| run.status == RunStatus::Completed && !run.mode.only_answers();
+    let its = runs.iter().filter(done).rfind(|run| is_its(run));
+    its.or(runs.last())
+}
+
+/// Why the work of card `number` didn't come in on your last yes, if its
+/// `branch` is as it was then and `last` ended before. Of one you took back
+/// it's only that its bot had its try: the rest may be mended since.
+fn missed(
+    conn: &Connection,
+    number: i64,
+    branch: Option<&DoneBranch>,
+    last: Option<&Run>,
+) -> Result<Option<Missed>, StoreError> {
+    let yes = card_arrivals::of_card(conn, number)?;
+    let yes = yes.filter(|yes| branch.is_some_and(|branch| branch.tip == yes.tip));
+    Ok(yes.and_then(|yes| {
+        let missed = yes.missed.filter(|_| yes.step == Step::Back)?;
+        let ended = last.and_then(|run| run.finished_at_ms);
+        let since = ended.is_some_and(|ended| ended > missed.at_ms);
+        let of_this_yes = missed.at_ms >= yes.agreed_at_ms;
+        (!since && (of_this_yes || missed.is_twice())).then_some(missed)
+    }))
+}
+
+fn said(message: Message) -> LastSaid {
+    LastSaid {
         bot: message.author,
         message: message.id,
         at_ms: message.ts_ms,
         text: message.text,
-    }))
+    }
+}
+
+/// Look in every factory, again and again and as soon as a run ends or you
+/// refuse one, which cards nobody works on any more, and ask about them.
+pub async fn keep_looking(daemon: Arc<Daemon>) {
+    let mut ticks = tokio::time::interval(daemon.cfg.here.looks_every);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    while !daemon.is_draining() {
+        tokio::select! {
+            _ = ticks.tick() => {}
+            () = daemon.quieter.notified() => {}
+        }
+        for host in daemon.hosts() {
+            if let Err(e) = look(&daemon, &host).await {
+                tracing::error!(factory = %host.id, error = %e, "finished cards can't be looked at");
+            }
+        }
+    }
+}
+
+async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), StoreError> {
+    let quiet = host.store.read(finished::to_ask).await?;
+    if quiet.is_empty() {
+        return Ok(());
+    }
+    let secrets = redaction::for_factory(daemon, host).await;
+    let starter = match Starter::new(daemon, host, secrets) {
+        Ok(starter) => starter,
+        Err(why) => {
+            tracing::warn!(%why, "finished cards wait until the factory can be used");
+            return Ok(());
+        }
+    };
+    for number in &quiet {
+        // What another bot left there too, so that you're shown all there
+        // is. It's looked at again as you answer.
+        if let Err(e) = left::answering(daemon, host, *number).await {
+            tracing::error!(card = number, error = %e, "what's in its copy isn't kept");
+        }
+    }
+    let asks = move |tx: &mut Tx<'_>| {
+        for number in quiet {
+            starter.ask_once_quiet(tx, number)?;
+        }
+        Ok(())
+    };
+    host.write(daemon.now_ms(), asks).await
 }

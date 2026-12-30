@@ -15,6 +15,7 @@ mod question;
 pub use done::{ask_done, ask_done_anew, close_done, not_done, open_done};
 pub use question::{Questions, questions};
 
+use crate::cards::finished;
 use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk, GateAsk,
@@ -303,14 +304,21 @@ pub fn answer(
 ) -> Result<Approval> {
     let stored = serde_json::to_string(resolution)
         .map_err(|e| StoreError::Corrupt(format!("an answer that can't be stored: {e}")))?;
-    settle(
+    let answered = settle(
         tx,
         id,
         resolution.status(),
         Some(&stored),
         resolved_by,
         "approval.resolved",
-    )
+    )?;
+    if let Ask::Done(asked) = &answered.ask {
+        match answered.status {
+            ApprovalStatus::Rejected => finished::said_no(tx, asked.card)?,
+            _ => finished::said_yes(tx, asked.card)?,
+        }
+    }
+    Ok(answered)
 }
 
 /// What an approval asks was changed by you (a proposal's text);

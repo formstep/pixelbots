@@ -27,7 +27,8 @@ pub async fn take_back(daemon: &Arc<Daemon>, p: CardParams) -> Result<CardInfo, 
             let Some(was) = card_arrivals::take_back(tx, card)? else {
                 return Ok(false);
             };
-            starter.ask_again(tx, &was, Again::TakenBack).map(|_| true)
+            starter.ask_again(tx, &was, Again::TakenBack)?;
+            Ok(true)
         })
         .await?;
     if !taken {

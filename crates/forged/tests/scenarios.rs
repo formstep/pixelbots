@@ -158,6 +158,8 @@ mod proposals;
 mod questions;
 #[path = "scenarios/questions_to_you.rs"]
 mod questions_to_you;
+#[path = "scenarios/quiet_cards.rs"]
+mod quiet_cards;
 #[path = "scenarios/reader.rs"]
 mod reader;
 #[path = "scenarios/ready.rs"]
