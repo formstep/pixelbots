@@ -865,6 +865,7 @@ Method groups (`group.verb`, paginated lists):
 | secret | set, list (names, where each is used, whether it's set on this Mac, last used; never values), delete |
 | usage | summary (the factory's, or one project's), limits (how much of your subscriptions' limits is used, a list of providers, for the whole Mac and not one factory), budgets.get, budgets.set |
 | event | query (the log) |
+| phone | pair.start, pair.wait, pair.confirm, pair.cancel (yours, on the Mac's socket only: no bot's session and no phone, [docs/spec-relay.md](spec-relay.md) §5.9) |
 
 ### 14.3 Crates
 
@@ -892,6 +893,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 ├── forged.sock           socket (0600)
 ├── daemon.toml           registered factories, global limits
 ├── after_limit.toml      whether work goes on by itself after your Claude limit (§7.2)
+├── phone.toml            the relay, the paired phones and their public keys (0600)
 ├── opened/               copies you opened in your text editor (0700), for a day (§10.2)
 └── factories/<id>/
     ├── local.toml        your folders (a path, a GitHub repository, and what cards' copies bring), personal grants, local routine switches, trust hashes
@@ -1183,6 +1185,7 @@ never_paths = [
   "crates/forge-proto/**",
   "relay/**",                             # who may pass bytes to a Mac
   "crates/forge-phone/**", "apps/ios/phone/**",  # the keys, the TLS, the pairing code
+  "crates/forged/src/phone.rs", "crates/forged/src/phone/**", "crates/forged/src/rpc/phone.rs",
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
 ```

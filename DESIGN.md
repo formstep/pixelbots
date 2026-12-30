@@ -87,7 +87,9 @@ it; nothing else has that. What a card of theirs asks for has neither: it's the 
 didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
-their own. The prompt needs nothing more there: its two rules are drawn either way.
+their own. The prompt needs nothing more there: its two rules are drawn either way. The one
+exception is the QR code of `forge phone pair`, always black on white: a camera reads it, and many
+can't read one with its colors swapped.
 
 ## Typography
 

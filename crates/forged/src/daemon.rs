@@ -131,6 +131,8 @@ pub struct Daemon {
     pub mcp: forge_mcp::Supervisor,
     /// MCP sign-ins under way (`/connect`).
     pub sign_ins: crate::mcp::SignIns,
+    /// The phones paired with this Mac, and pairing one.
+    pub phones: crate::phone::Phones,
     /// Your handle on this Mac.
     pub me: crate::me::Me,
     /// Whether work goes on by itself once your Claude limit resets.
@@ -193,6 +195,7 @@ impl Daemon {
             worktree_turns: crate::worktrees::Turns::default(),
             mcp: forge_mcp::Supervisor::clearing(clear),
             sign_ins: crate::mcp::SignIns::default(),
+            phones: crate::phone::Phones::open(&cfg),
             me: crate::me::Me::open(&cfg.data_dir),
             after_limit: crate::after_limit::AfterLimit::open(&cfg.data_dir),
             limits: crate::limits::Limits::default(),
@@ -408,6 +411,8 @@ impl Daemon {
         while !checked() && tokio::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        // They could read until now, as your clients on the Mac.
+        self.phones.leave().await;
         // What forged was doing on its own may start a server: it's given
         // up first.
         let mut background = std::mem::take(

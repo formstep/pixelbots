@@ -223,6 +223,21 @@ pub mod method {
         /// none.
         pub const SETTINGS_GET: &str = "settings.get";
         pub const SETTINGS_SET: &str = "settings.set";
+
+        /// Pair a phone (docs/spec-relay.md §4.5). Yours alone, at this Mac:
+        /// neither a bot's session nor a phone can call them. Start a pairing,
+        /// which ends the one before; the other three name it.
+        pub const PHONE_PAIR_START: &str = "phone.pair.start";
+        /// Wait until a phone asks, and say which digits it has to show.
+        pub const PHONE_PAIR_WAIT: &str = "phone.pair.wait";
+        /// Say whether it shows them.
+        pub const PHONE_PAIR_CONFIRM: &str = "phone.pair.confirm";
+        pub const PHONE_PAIR_CANCEL: &str = "phone.pair.cancel";
+        /// The paired phones, and the relay they come by. Yours alone, at this
+        /// Mac, as is the next.
+        pub const PHONE_STATUS: &str = "phone.status";
+        /// Remove one for good: from then on it's refused everything.
+        pub const PHONE_REMOVE: &str = "phone.remove";
     }
 }
 

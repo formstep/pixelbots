@@ -8,9 +8,9 @@ use crate::rpc::{self, Failure};
 use anyhow::Context;
 use forge_core::descriptors::{polled, unshared};
 use forge_proto::{
-    EventRecord, HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification,
-    PROTOCOL_VERSION, Request, Response, RpcError, RunDelta, SubscribeParams, SubscribeResult,
-    code, decode, encode, method, notify,
+    HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification, PROTOCOL_VERSION,
+    Request, Response, RpcError, RunDelta, SubscribeParams, SubscribeResult, code, decode, encode,
+    method, notify,
 };
 use forge_store::events;
 use std::os::unix::fs::PermissionsExt;
@@ -204,7 +204,7 @@ impl Connection {
                 code::FORBIDDEN,
                 "a bot's session calls its tools and nothing else",
             )),
-            method::SUBSCRIBE => match self.subscription(&req).await {
+            method::SUBSCRIBE => match Subscription::begin(&self.daemon, req.params).await {
                 Ok(begun) => {
                     // Its answer is queued before its first event is.
                     send(out, place, &Response::ok(req.id, &begun.result));
@@ -283,12 +283,27 @@ impl Connection {
         })
         .unwrap_or_default())
     }
+}
 
-    /// What a subscription `req` asks for begins with: its answer, and
-    /// where its events are read from.
-    async fn subscription(&self, req: &Request) -> Result<Subscription, RpcError> {
-        let params: SubscribeParams = rpc::params(req.params.clone()).map_err(Failure::into_rpc)?;
-        let host = rpc::host(&self.daemon, params.factory.as_deref()).map_err(Failure::into_rpc)?;
+/// A subscription about to begin: its answer, and what [`forward`] sends
+/// its events from. A phone's begins the same way, and is sent less
+/// (`phone`).
+pub(crate) struct Subscription {
+    pub(crate) result: SubscribeResult,
+    pub(crate) host: Arc<FactoryHost>,
+    pub(crate) cursor: i64,
+    pub(crate) wake: watch::Receiver<i64>,
+    pub(crate) deltas: Option<broadcast::Receiver<RunDelta>>,
+}
+
+impl Subscription {
+    /// What the subscription that `params` ask for begins with.
+    pub(crate) async fn begin(
+        daemon: &Daemon,
+        params: serde_json::Value,
+    ) -> Result<Self, RpcError> {
+        let params: SubscribeParams = rpc::params(params).map_err(Failure::into_rpc)?;
+        let host = rpc::host(daemon, params.factory.as_deref()).map_err(Failure::into_rpc)?;
         // Subscribe to wake-ups before reading the log, so nothing written in
         // between is missed.
         let wake = host.seq.subscribe();
@@ -299,7 +314,7 @@ impl Connection {
             .await
             .map_err(|e| Failure::from(e).into_rpc())?;
 
-        Ok(Subscription {
+        Ok(Self {
             result: SubscribeResult {
                 factory: host.id.clone(),
                 last_seq,
@@ -310,16 +325,6 @@ impl Connection {
             deltas,
         })
     }
-}
-
-/// A subscription about to begin: its answer, and what [`forward`] sends
-/// its events from.
-struct Subscription {
-    result: SubscribeResult,
-    host: Arc<FactoryHost>,
-    cursor: i64,
-    wake: watch::Receiver<i64>,
-    deltas: Option<broadcast::Receiver<RunDelta>>,
 }
 
 /// Send stored events after `cursor` in order, then live events and deltas,
@@ -346,14 +351,7 @@ async fn forward(
             let caught_up = batch.len() < REPLAY_BATCH as usize;
             for e in batch {
                 cursor = e.seq;
-                let record = EventRecord {
-                    seq: e.seq,
-                    factory: host.id.clone(),
-                    ts_ms: e.ts_ms,
-                    kind: e.kind,
-                    subject: e.subject,
-                    data: e.data,
-                };
+                let record = rpc::event_record(&host, e);
                 if !note(&out, &Notification::new(notify::EVENT, record)).await {
                     return;
                 }
@@ -374,7 +372,9 @@ async fn forward(
 }
 
 /// The next delta, or never if this subscription doesn't want deltas.
-async fn next_delta(deltas: &mut Option<broadcast::Receiver<RunDelta>>) -> Option<RunDelta> {
+pub(crate) async fn next_delta(
+    deltas: &mut Option<broadcast::Receiver<RunDelta>>,
+) -> Option<RunDelta> {
     let Some(rx) = deltas else {
         return std::future::pending().await;
     };
@@ -433,6 +433,7 @@ fn respond(id: u64, result: Result<serde_json::Value, RpcError>) -> Response {
 mod tests {
     use super::*;
     use crate::testing::{forged, forged_with_factory};
+    use forge_proto::EventRecord;
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;

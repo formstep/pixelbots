@@ -144,6 +144,12 @@ mod old_channels;
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
+#[path = "scenarios/phone_pairing.rs"]
+mod phone_pairing;
+#[path = "scenarios/phone_reads.rs"]
+mod phone_reads;
+#[path = "scenarios/phone_removing.rs"]
+mod phone_removing;
 #[path = "scenarios/planted.rs"]
 mod planted;
 #[path = "scenarios/project_chats.rs"]

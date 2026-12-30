@@ -7,7 +7,8 @@
 use forge_phone::keys::{KeyError, KeyHash, MacKey, Signs};
 use forge_phone::link::{LinkError, PhoneLink, Way};
 use forge_phone::pairing::{PairingCode, digits};
-use forge_phone::relay::{Hex, Id, RelayAddress};
+use forge_phone::relay::{DOOR_HEADER, Hex, Id, PHONE_PATH, PLACE_HEADER, RelayAddress, Why};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -17,7 +18,11 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
+use tokio_tungstenite::client_async;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 /// What it calls itself, to the relay and to the Mac.
 const END: &str = concat!("forge-ios/", env!("CARGO_PKG_VERSION"));
@@ -69,7 +74,44 @@ struct Kept {
     number: u64,
 }
 
+/// The way by the pairing door of `code`.
+pub fn pairing_way(code: &PairingCode) -> Way {
+    Way {
+        relay: code.relay.clone(),
+        place: code.place,
+        door: code.secret.door(),
+        mac: code.mac,
+    }
+}
+
+/// Come in by a door, say nothing, not even TLS, and wait until the relay
+/// closes the socket: why it did.
+///
+/// # Panics
+///
+/// If the relay can't be reached.
+pub async fn mute(way: &Way) -> Option<Why> {
+    let url = format!("ws://{}{PHONE_PATH}", way.relay);
+    let mut request = url.into_client_request().expect("a request");
+    for (name, id) in [(PLACE_HEADER, way.place), (DOOR_HEADER, way.door)] {
+        let id = id.to_string().parse().expect("hex");
+        request.headers_mut().insert(name, id);
+    }
+    let stream = TcpStream::connect(way.relay.as_str()).await.expect("there");
+    let (mut socket, _) = client_async(request, stream).await.expect("an upgrade");
+    loop {
+        if let Message::Close(frame) = socket.next().await?.ok()? {
+            return Why::of(frame?.code.into());
+        }
+    }
+}
+
 impl FakePhone {
+    /// Its way to the Mac.
+    pub fn way(&self) -> &Way {
+        &self.way
+    }
+
     /// Connect by its own door and say hello.
     pub async fn connect(&self) -> Result<Connected, PhoneError> {
         let key = Arc::new(self.connection.clone());
@@ -146,12 +188,7 @@ impl Asking {
     /// Make two keys, come in by the pairing door and ask.
     pub async fn start(code: PairingCode, name: &str) -> Result<Self, PhoneError> {
         let (connection, answer) = (MacKey::generate()?, MacKey::generate()?);
-        let way = Way {
-            relay: code.relay.clone(),
-            place: code.place,
-            door: code.secret.door(),
-            mac: code.mac,
-        };
+        let way = pairing_way(&code);
         let mut mac = Connected::by(&way, Arc::new(connection.clone())).await?;
         let mut params = hello();
         params["pair"] = json!({

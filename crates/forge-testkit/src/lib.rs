@@ -4,10 +4,10 @@
 //! runs it ([`git`]), the user guide's examples ([`guide`]), numbers for
 //! tests that try many texts ([`random`]), what the factory page and the
 //! lead's overview say alike ([`overview`]), Forge Relay in Rust
-//! ([`relay`]), a Mac's end and a phone for it ([`fake_mac`],
-//! [`fake_phone`]), a certificate nobody trusts ([`certificate`]) and the
-//! fixtures the iPhone app reads ([`phone`]). Next: git fixtures and a
-//! Sentry fake.
+//! ([`relay`]) and one that reads only when it's asked to ([`held_relay`]),
+//! a Mac's end and a phone for it ([`fake_mac`], [`fake_phone`]), a
+//! certificate nobody trusts ([`certificate`]) and the fixtures the iPhone
+//! app reads ([`phone`]). Next: git fixtures and a Sentry fake.
 //! (The fake `claude` runs are forged's: `forge-fake-claude`.)
 
 pub mod certificate;
@@ -16,6 +16,7 @@ pub mod fake_phone;
 pub mod git;
 pub mod github;
 pub mod guide;
+pub mod held_relay;
 pub mod overview;
 pub mod phone;
 pub mod random;

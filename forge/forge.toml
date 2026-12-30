@@ -51,6 +51,7 @@ never_paths = [
   "crates/forge-proto/**",
   # The way from a phone to this Mac, and who may take it.
   "relay/**", "crates/forge-phone/**", "apps/ios/phone/**",
+  "crates/forged/src/phone.rs", "crates/forged/src/phone/**", "crates/forged/src/rpc/phone.rs",
   # The rules the bots are reviewed against.
   "forge/skills/**",
 ]

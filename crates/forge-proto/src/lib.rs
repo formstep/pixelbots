@@ -16,6 +16,8 @@ mod mcp;
 mod memory;
 mod methods;
 mod notices;
+mod paired;
+mod pairing;
 pub mod paths;
 pub mod phone;
 mod program;
@@ -73,6 +75,14 @@ pub use methods::{
 };
 pub use methods::{method, notify};
 pub use notices::ApprovalNotice;
+pub use paired::{
+    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
+    PhoneUnfinished,
+};
+pub use pairing::{
+    PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
+    PhonePairStartParams, PhonePairStarted, PhonePassNeeded,
+};
 pub use program::ProgramFile;
 pub use project_files::{
     FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
@@ -114,9 +124,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 35;
+pub const PROTOCOL_VERSION: u32 = 36;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 36 has `phone.pair.*`, `phone.status` and `phone.remove`, which an older
+/// forged doesn't know.
 /// 35: `card.show` says whether a run that had read untrusted content wrote
 /// the card (`tainted`), which an older forged doesn't send; an older client
 /// doesn't heed it.

@@ -29,6 +29,7 @@ pub use model::{
     FORGES_WORDS, all_results, asked, asked_with, chat_seen, command, last_results, resume_note,
     saying, stored_results, tool_results, writes,
 };
+pub use phone::is_for_a_phone;
 
 use forge::Client;
 use forge_core::Clock;

@@ -118,6 +118,10 @@ enum Command {
     /// Connect a folder to its repository on GitHub (spec §9).
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
+    /// Your phones: pair one with this Mac through your Forge Relay, see
+    /// those that are, and remove one.
+    #[command(subcommand)]
+    Phone(cmd::phone::PhoneCommand),
     /// What starts bots without you typing: see it, switch it on and off
     /// on this Mac, and pause it all.
     #[command(subcommand)]
@@ -206,6 +210,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Secret(c) => cmd::admin::secret(&client, factory, c).await,
                 Command::Mcp(c) => cmd::mcp::mcp(&client, factory, c).await,
                 Command::Github(c) => cmd::github::github(&client, factory, c).await,
+                Command::Phone(c) => cmd::phone::phone(&client, c).await,
                 Command::Routine(c) => cmd::routines::routine(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Template(c) => cmd::templates::template(&client, factory, c).await,

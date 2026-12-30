@@ -21,6 +21,12 @@ pub enum Seen {
 }
 
 #[derive(Debug)]
+enum Out {
+    Say(FromMac),
+    Piece(u32, Vec<u8>),
+}
+
+#[derive(Debug)]
 pub struct FakeMac {
     link: MacLink,
     outbox: Outbox,
@@ -29,8 +35,9 @@ pub struct FakeMac {
     place: Id,
     doors: BTreeMap<Id, Peer>,
     phones: BTreeMap<u32, Channel>,
-    /// What the phones' channels have to send, in order.
-    pieces: VecDeque<(u32, Vec<u8>)>,
+    /// What goes to the relay, in order. It goes out while the link is
+    /// asked for what comes next, which has room for one message ahead.
+    out: VecDeque<Out>,
     seen: VecDeque<Seen>,
     /// The last channel it asked for that the relay never gave out.
     unheard_of: u32,
@@ -53,7 +60,7 @@ impl FakeMac {
             place: place_id(place_key),
             doors: BTreeMap::new(),
             phones: BTreeMap::new(),
-            pieces: VecDeque::new(),
+            out: VecDeque::new(),
             seen: VecDeque::new(),
             unheard_of: u32::MAX,
         })
@@ -64,16 +71,14 @@ impl FakeMac {
     pub async fn doors(&mut self, doors: &[(Id, Peer)]) {
         self.doors = doors.iter().copied().collect();
         let doors = self.doors.keys().copied().collect();
-        let said = self.outbox.say(&FromMac::Doors { doors }).await;
-        said.expect("the link is there");
+        self.out.push_back(Out::Say(FromMac::Doors { doors }));
         // The relay says once of each channel it never gave that it's
         // closed, and it does what it's told in order.
         self.unheard_of -= 1;
         let ch = self.unheard_of;
-        let sent = self.outbox.piece(ch, b"").await;
-        sent.expect("the link is there");
+        self.out.push_back(Out::Piece(ch, Vec::new()));
         loop {
-            let got = self.link.next().await.expect("the relay is there");
+            let got = self.got().await.expect("the relay is there");
             if got == FromRelay::Control(ToMac::Closed { ch }) {
                 break;
             }
@@ -113,10 +118,10 @@ impl FakeMac {
         self.collect(ch);
     }
 
-    /// Tell the relay to close a phone's socket.
-    pub async fn cut(&mut self, ch: u32) {
-        let said = self.outbox.say(&FromMac::Close { ch }).await;
-        said.expect("the link is there");
+    /// Tell the relay to close a phone's socket, while [`next`](Self::next)
+    /// waits.
+    pub fn cut(&mut self, ch: u32) {
+        self.out.push_back(Out::Say(FromMac::Close { ch }));
     }
 
     /// What comes next, whether from a phone or the relay's end.
@@ -125,20 +130,22 @@ impl FakeMac {
             if let Some(seen) = self.seen.pop_front() {
                 return Ok(seen);
             }
-            // Both at once: a full outbox empties while the link is read.
-            let got = if let Some((ch, piece)) = self.pieces.front() {
-                tokio::select! {
-                    sent = self.outbox.piece(*ch, piece) => {
-                        sent?;
-                        self.pieces.pop_front();
-                        continue;
-                    }
-                    got = self.link.next() => got?,
-                }
-            } else {
-                self.link.next().await?
-            };
+            let got = self.got().await?;
             self.take(got);
+        }
+    }
+
+    /// What comes next from the relay. What's to go there goes meanwhile: a
+    /// full outbox empties only while the link is asked.
+    async fn got(&mut self) -> Result<FromRelay, LinkError> {
+        loop {
+            tokio::select! {
+                sent = send(&self.outbox, self.out.front()) => {
+                    sent?;
+                    self.out.pop_front();
+                }
+                got = self.link.next() => return got,
+            }
         }
     }
 
@@ -152,10 +159,15 @@ impl FakeMac {
     }
 
     /// Send what's queued and leave the relay.
-    pub async fn close(self) {
-        for (ch, piece) in &self.pieces {
-            let sent = self.outbox.piece(*ch, piece).await;
-            sent.expect("a test closes with little to send");
+    pub async fn close(mut self) {
+        while !self.out.is_empty() {
+            tokio::select! {
+                sent = send(&self.outbox, self.out.front()) => {
+                    sent.expect("the link is there");
+                    self.out.pop_front();
+                }
+                got = self.link.next() => drop(got.expect("the relay is there")),
+            }
         }
         self.link.close().await;
     }
@@ -176,6 +188,7 @@ impl FakeMac {
                 }
             }
             FromRelay::Piece(ch, bytes) => self.piece(ch, &bytes),
+            FromRelay::Heard(_) => {}
         }
     }
 
@@ -201,7 +214,16 @@ impl FakeMac {
     fn collect(&mut self, ch: u32) {
         let phone = self.phones.get_mut(&ch).expect("a phone on that channel");
         while let Some(piece) = phone.to_send() {
-            self.pieces.push_back((ch, piece));
+            self.out.push_back(Out::Piece(ch, piece));
         }
+    }
+}
+
+/// Queue `what` for the relay; with nothing to send, it never ends.
+async fn send(outbox: &Outbox, what: Option<&Out>) -> Result<(), LinkError> {
+    match what {
+        Some(Out::Say(what)) => outbox.say(what).await,
+        Some(Out::Piece(ch, piece)) => outbox.piece(*ch, piece).await,
+        None => std::future::pending().await,
     }
 }
