@@ -311,10 +311,8 @@ column, so nothing a bot wrote starts a row where a name does.
   words at the left are cut first. It names no place, since the sidebar or the header does. What a key on a card came to stands at the left too,
   until the next key. A project's file has
   no number there: its row keeps its `›` while you write. On a card's own page it isn't there: the title
-  says it. In the chat, `↓ newer messages` stands on the same rule, and left of it `↑ previous
-  message`, which goes to your own message before what's on screen. It has a place of its own, so
-  neither moves when the other goes. It's there whole or not at all, and at the newest message only
-  while none of yours starts on screen.
+  says it. In the chat, `↓ newer messages pgdn` stands on the same rule while there's more below. It's
+  the only hint about scrolling there, in the same words whether or not you've written something.
 - **Under a page** the empty prompt says where you'd write and about what: `Write to shop about #61 · @
   a bot`, `Write to lead · @ another bot` where the factory's lead answers, and on a bot's page `Write to developer in
   the factory's chat`. `@ another bot` goes while there's none. Every bot is shown by its id, the lead too. The completion list lies over the page, right above the prompt, and its rows are

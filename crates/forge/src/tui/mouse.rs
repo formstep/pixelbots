@@ -54,7 +54,6 @@ impl App {
             Target::Run(run) => return self.go_to_run(run),
             Target::Steps(line) => self.open_steps(&line),
             Target::Newest => self.show_newest(),
-            Target::Previous => return self.go_to_previous(),
             Target::Text => self.show_the_text(),
             Target::More(notches) => return self.turn_wheel(Turn { at, notches }),
             Target::Offer(insert) => self.completing.picked = Some(insert),

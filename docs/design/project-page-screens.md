@@ -164,7 +164,7 @@ As in the main pictures, a message's bar (`│`, `▌`) is a background colour, 
 - **`⏎` on `18 more`** puts the rest in its place, until you leave the project. A card you go to by its number opens the row it's under. Opening it never changes a card back to two rows.
 - **The last row counts the cards out of view:** `↓ 21 more`, or `↑ 5 · ↓ 6`. Those behind a `more` row in view aren't counted again. It ends in `asks you`, in the accent, if a card out of view does.
 - **The right side follows at once** with the title and facts. What was said loads after 200 ms at rest, or at once with `⏎`. Until then it says `loading what was said…`.
-- **What names a key names the one that works.** With the keys on the list it's `… above · pgup` and `↓ newer messages pgdn`. In the text it's `home` and `end`.
+- **What names a key names the one that works.** With the keys on the list it's `… above · pgup`, and in the text `… above · home`. Below it's `↓ newer messages pgdn` in both, since `pgdn` always works (Onur, 2026-12-30).
 - **The title stands on both sides on purpose.** The row is how you find the card, and it's often cut.
 
 **Agreed with designer as it was built** (card #148):

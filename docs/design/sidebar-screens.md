@@ -361,7 +361,7 @@ the board's, with its `›` on the place, and the footer goes on under it as at 
 - **A short chat ends at the prompt:** its blank rows are above the first message. That holds for a project's chat
   and the factory's. A card's page and the welcome form start at the top. From 30 rows up one blank row stands
   between the last message and the prompt's rule.
-- **Everything else** in a chat is as it's built: Forge's lines, asks, folds, `↑ previous message`.
+- **Everything else** in a chat is as it's built: Forge's lines, asks, folds, `↓ newer messages pgdn`.
 - **Empty:** `Nothing here yet.`, `muted`, where `loading…` stood, and the prompt says
   `Write to shop · @ a bot · / commands`. An ask, a form or a bot at work takes its place.
 
