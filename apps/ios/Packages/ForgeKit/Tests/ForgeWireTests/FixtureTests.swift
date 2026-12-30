@@ -144,13 +144,26 @@ private func inOrder(_ json: Data) throws -> String {
         Set(Fixture.all.map(\.folder)) == ["ask", "delta", "error", "event", "params", "result"])
 }
 
+/// The asks no screen shows yet, which only the Mac answers. One that gets a
+/// screen comes off here.
+private let onTheMacOnly: Set<String> = ["ask/plan", "ask/project_change"]
+
 /// One of a word or a kind the app doesn't know, or that it has no type for,
 /// is one to add to ForgeWire.
-@Test(arguments: Fixture.all)
+@Test(arguments: Fixture.all.filter { !onTheMacOnly.contains($0.testDescription) })
 func everyFixtureIsReadWhole(fixture: Fixture) throws {
     var seen = Seen()
     seen.take(try fixture.read(), at: fixture.name)
     #expect(seen.unknown == [])
+}
+
+/// Nothing of it is read halfway: ForgeTextTests/AskPageTests.swift has what
+/// its page says.
+@Test(arguments: onTheMacOnly.sorted())
+func anAskWithoutAScreenIsOneTheAppDoesntKnow(name: String) throws {
+    let fixture = try #require(Fixture.all.first { $0.testDescription == name })
+    let info = try #require(try fixture.read() as? ApprovalInfo)
+    #expect(info.ask == .other(fixture.of) && info.holdsMore)
 }
 
 @Test(arguments: Fixture.all.filter { $0.folder == "params" })
