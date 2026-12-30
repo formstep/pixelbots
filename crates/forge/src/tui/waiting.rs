@@ -168,11 +168,11 @@ impl App {
     }
 
     /// Select `item`, if it still waits. The one that's open stays where
-    /// you've read on to.
+    /// you've read on to; one that only stands where that was does not.
     pub(super) fn pick_item(&mut self, item: Item) {
         let place = self.waiting_items().iter().position(|waits| *waits == item);
         if let Some(place) = place {
-            let open = self.waiting_selected() == Some(item);
+            let open = self.waiting_at.picked == Some(item);
             self.waiting_at = Selection {
                 picked: Some(item),
                 place,

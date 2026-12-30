@@ -205,6 +205,26 @@ fn the_ask_after_one_you_were_reading_opens_at_its_question() {
     settles_anew(&mut app, 4);
 }
 
+/// The card is asked about anew while you write your "not yet": the new ask
+/// opens at its question too, with its warnings in view.
+#[test]
+fn an_ask_that_replaces_the_one_you_write_for_opens_at_its_question() {
+    let mut app = tall();
+    read_down(&mut app);
+    assert_eq!(press(&mut app, KeyCode::Char('n')), [], "answers back");
+    settle(&mut app);
+    assert_eq!(press(&mut app, KeyCode::Char('n')), []);
+    assert_eq!(app.no_to().map(|to| to.id), Some(3));
+    let down = shown(&app);
+    assert!(!down.contains("Is it done?"), "{down}");
+    app.update(Msg::Asks(vec![tall_ask(4)]));
+    assert_eq!(app.no_to().map(|to| to.id), Some(4));
+    let top = shown(&app);
+    for says in ["Is it done?", "! What it starts has changed"] {
+        assert!(top.contains(says), "{says}:\n{top}");
+    }
+}
+
 /// The open ask says more or less than it did, so its answers stand
 /// elsewhere: whether you were reading under them or were about to answer, a
 /// key only brings them back.

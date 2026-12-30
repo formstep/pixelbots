@@ -154,12 +154,14 @@ Space is counted in cells across and rows down.
   priority while it's normal, no missing description.
 - **Waiting** has the asks under each other, oldest first. One is open, the lit one, with a blank row before it and
   after it, and every other is a row: the face, who, the card's number and title, and at the right what it asks in a
-  word or two (`done?`, `run a command?`), after `!` or `×` in coral if there's something to know. The title gives
-  way first, then the bot's name, never the number or what's asked. A project's name stands there only for an ask
-  from a chat. The open one is on a panel, under its first row, and has its answers' keys in the accent; while
-  the keys are elsewhere it stays open without either. A bot's question and its last message have their `│` there
-  too. Inside an ask there are no blank rows here, at any size, but for one in a done card between its answers and
-  what helps you decide, while there's room for it.
+  word or two (`done?`, `run a command?`), after `!` or `×` in coral if there's something to know. Once you've
+  answered one, `answering…` stands there instead, muted, until Forge replies. The title gives way first, then the
+  bot's name, never the number or what's asked. A project's name stands there only for an ask from a chat. The
+  open one is on a panel, under its first row, and has its answers' keys in the accent; while the keys are
+  elsewhere it stays open without either. Its first row keeps the `!` at the right only where nothing under it says
+  in words that its run read content from outside. A bot's question and its last message have their `│` there too.
+  Inside an ask there are no blank rows here, at any size, but for one in a done card between its answers and what
+  helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. Its path stands under them, muted.
