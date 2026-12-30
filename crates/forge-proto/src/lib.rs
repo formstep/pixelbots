@@ -72,7 +72,7 @@ pub use methods::{
     SubscribeParams, SubscribeResult, ValidateResult,
 };
 pub use methods::{method, notify};
-pub use notices::ApprovalNotice;
+pub use notices::{ApprovalNotice, AskEnded, Ending};
 pub use program::ProgramFile;
 pub use project_files::{
     FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
@@ -114,9 +114,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 35;
+pub const PROTOCOL_VERSION: u32 = 36;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 36: a message about an ask says how the ask ended (`ended`), and so does
+/// the event that it did, which an older forged doesn't send; an older
+/// client doesn't heed it.
 /// 35: `card.show` says whether a run that had read untrusted content wrote
 /// the card (`tainted`), which an older forged doesn't send; an older client
 /// doesn't heed it.

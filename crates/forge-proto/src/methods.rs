@@ -1,7 +1,7 @@
 //! Method names, their params and results, and notifications.
 
 use crate::arrivals::CardNews;
-use crate::notices::ApprovalNotice;
+use crate::notices::{ApprovalNotice, AskEnded};
 use crate::status::{
     BotStatus, CheckStatus, FactoryState, RunStatus, Standing, StepKind, StepStatus, Visibility,
     WaitReason,
@@ -475,6 +475,11 @@ pub struct MessageInfo {
     /// answers. Messages from before forged said so have none.
     #[serde(default)]
     pub approval: Option<ApprovalNotice>,
+    /// How that ask ended, as it stands now: said in `channel.history`,
+    /// while a message just posted leaves it to the ask's own event. Not
+    /// said while the ask waits, nor of one that's gone from the store.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<AskEnded>,
     /// For a notice from Forge about a card's work coming in: what came of
     /// it, which `text` says in short.
     #[serde(default)]

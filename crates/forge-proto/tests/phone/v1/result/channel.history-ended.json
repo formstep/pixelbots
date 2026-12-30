@@ -1,0 +1,47 @@
+[
+  {
+    "seq": 2220,
+    "id": "0193e0c2-0020-7a10-9c3e-5b1f0a6d2e20",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "developer asks to run `cargo fmt --all`",
+    "ts_ms": 1798376940000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": { "asks": { "id": 817, "what": "developer asks to run `cargo fmt --all`" } },
+    "ended": { "kind": "permission", "how": { "answered": { "answer": "once", "edited": false } } },
+    "news": null
+  },
+  {
+    "seq": 2221,
+    "id": "0193e0c2-0021-7a10-9c3e-5b1f0a6d2e21",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "You allowed `cargo fmt --all` once.",
+    "ts_ms": 1798376950000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": { "answers": { "id": 817 } },
+    "ended": { "kind": "permission", "how": { "answered": { "answer": "once", "edited": false } } },
+    "news": null
+  },
+  {
+    "seq": 2222,
+    "id": "0193e0c2-0022-7a10-9c3e-5b1f0a6d2e22",
+    "channel": "#80",
+    "author": "forge",
+    "author_kind": "forge",
+    "text": "developer reached its token budget",
+    "ts_ms": 1798376955000,
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "reply": null,
+    "visibility": "all",
+    "approval": { "asks": { "id": 818, "what": "developer reached its token budget" } },
+    "ended": { "kind": "budget", "how": "expired" },
+    "news": null
+  }
+]

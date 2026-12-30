@@ -12,7 +12,9 @@
 mod to_card;
 
 use super::board::missing;
-use super::{Failure, admitting, host, message_info, run_standing, run_summary, standing, wire};
+use super::{
+    Failure, admitting, ask_ended, host, message_info, run_standing, run_summary, standing, wire,
+};
 use crate::board::{self, Held, Starter};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -20,6 +22,7 @@ use crate::redaction;
 use crate::runs::stops::Going;
 use crate::runs::{Planned, Start};
 use forge_core::Slug;
+use forge_core::approval::Notice;
 use forge_core::authz::Authorization;
 use forge_core::chat::{
     Chat, LEAD_CHAT, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
@@ -31,8 +34,9 @@ use forge_proto::{
     BotInfo, BotStatus, Face, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
     PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
 };
+use forge_store::approvals;
 use forge_store::cards::{self, Card};
-use forge_store::messages::{self, NewMessage};
+use forge_store::messages::{self, Message, NewMessage};
 use forge_store::projects::Projects;
 use forge_store::{StoreError, Tx};
 use std::path::Path;
@@ -50,11 +54,28 @@ pub async fn history(daemon: &Daemon, p: HistoryParams) -> Result<Vec<MessageInf
         Ok(loaded) => as_kept(&loaded.factory, p.channel),
         Err(_) => p.channel,
     };
-    let found = host
+    let (found, ended) = host
         .store
-        .read(move |c| messages::history(c, &channel, p.before, limit))
+        .read(move |c| {
+            let found = messages::history(c, &channel, p.before, limit)?;
+            let asks: Vec<i64> = found.iter().filter_map(ask_of).collect();
+            let ended = approvals::ended_of(c, &asks)?;
+            Ok((found, ended))
+        })
         .await?;
-    Ok(found.into_iter().map(message_info).collect())
+    let told = |message: Message| {
+        let ended = ask_of(&message).and_then(|ask| ended.get(&ask).copied());
+        MessageInfo {
+            ended: ended.map(ask_ended),
+            ..message_info(message)
+        }
+    };
+    Ok(found.into_iter().map(told).collect())
+}
+
+/// The ask a notice is about, if `message` is one.
+fn ask_of(message: &Message) -> Option<i64> {
+    message.approval.as_ref().map(Notice::id)
 }
 
 /// The place `name` by the one name it's kept under: the lead's own chat is
@@ -618,6 +639,44 @@ fn bot_status(stands: Option<Standing>) -> BotStatus {
 mod tests {
     use super::*;
     use crate::testing::forged_with_factory;
+
+    /// An old message can outlast its ask: it's still read, and nothing is
+    /// made up of how the ask ended.
+    #[tokio::test]
+    async fn a_notice_whose_ask_is_gone_is_read_and_says_nothing_of_it() {
+        let (_home, daemon, host) = forged_with_factory().await;
+        let left = host.write(1, |tx| {
+            let new = NewMessage {
+                id: "m1",
+                channel: LEAD_CHAT,
+                author: "forge",
+                author_kind: "forge",
+                trust: "factory",
+                text: "You allowed `ls` once.",
+                run_id: None,
+                reply: None,
+                visibility: Visibility::All,
+                approval: Some(&Notice::Answers { id: 404 }),
+            };
+            messages::insert(tx, new)
+        });
+        left.await.expect("written");
+        let asked = HistoryParams {
+            factory: None,
+            channel: LEAD_CHAT.into(),
+            before: None,
+            limit: 10,
+        };
+        let read = history(&daemon, asked).await;
+        let read = read.map_err(|refused| refused.into_rpc().message);
+        let read = read.expect("it's read");
+        let about = read.last().and_then(|m| m.approval.clone());
+        assert_eq!(
+            about,
+            Some(forge_proto::ApprovalNotice::Answers { id: 404 })
+        );
+        assert_eq!(read.last().and_then(|m| m.ended), None);
+    }
 
     /// A channel of before that has messages is no place to write in until
     /// a project is made under its name.

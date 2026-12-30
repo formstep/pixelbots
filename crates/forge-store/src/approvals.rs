@@ -18,12 +18,13 @@ pub use question::{Questions, questions};
 use crate::cards::finished;
 use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk, GateAsk,
-    McpToolsAsk, MentionAsk, PermissionAsk, ProposalAsk, QuestionAsk, Resolution, RunStartAsk,
-    SkillChangeAsk, TermAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, AskEnded, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk,
+    GateAsk, McpToolsAsk, MentionAsk, PermissionAsk, ProposalAsk, QuestionAsk, Resolution,
+    RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
@@ -45,6 +46,11 @@ pub struct Approval {
 impl Approval {
     pub fn kind(&self) -> ApprovalKind {
         self.ask.kind()
+    }
+
+    /// How it ended; `None` while it waits.
+    pub fn ended(&self) -> Option<AskEnded> {
+        AskEnded::of(self.kind(), self.status, self.resolution.as_ref())
     }
 }
 
@@ -112,11 +118,17 @@ fn corrupt(why: String) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, why.into())
 }
 
+/// Your answer in column `at`, if there is one.
+fn read_resolution(r: &Row<'_>, at: usize) -> rusqlite::Result<Option<Resolution>> {
+    let stored: Option<String> = r.get(at)?;
+    let read = stored.map(|json| serde_json::from_str(&json)).transpose();
+    read.map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))
+}
+
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
     let kind: String = r.get(1)?;
     let kind = ApprovalKind::parse(&kind).ok_or_else(|| crate::unknown("approval kind", &kind))?;
     let payload: String = r.get(7)?;
-    let resolution: Option<String> = r.get(8)?;
     Ok(Approval {
         id: r.get(0)?,
         ask: read_ask(kind, &payload).map_err(corrupt)?,
@@ -125,25 +137,28 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
         call_key: r.get(4)?,
         requested_by: r.get(5)?,
         channel: r.get(6)?,
-        resolution: resolution
-            .map(|r| serde_json::from_str(&r))
-            .transpose()
-            .map_err(|e| corrupt(format!("an answer that doesn't read: {e}")))?,
+        resolution: read_resolution(r, 8)?,
         resolved_at_ms: r.get(9)?,
         created_at_ms: r.get(10)?,
         workflow_run_id: r.get(11)?,
     })
 }
 
+/// What an approval's events say of it: how it ended too, once it has, so a
+/// client that hears it needs no history to know.
 fn event_data(a: &Approval) -> Value {
-    json!({
+    let mut data = json!({
         "id": a.id,
         "kind": a.kind().as_str(),
         "status": a.status.as_str(),
         "run_id": a.run_id,
         "requested_by": a.requested_by,
         "channel": a.channel,
-    })
+    });
+    if let Some(ended) = a.ended() {
+        data["ended"] = json!(ended);
+    }
+    data
 }
 
 fn subject(a: &Approval) -> String {
@@ -213,6 +228,28 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Approval>> {
             from_row,
         )
         .optional()?)
+}
+
+/// How each of the approvals `ids` ended, by its id. One that still waits
+/// isn't among them, nor is one that's gone.
+pub fn ended_of(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, AskEnded>> {
+    let ids = serde_json::to_string(ids).unwrap_or_default();
+    let mut st = conn.prepare_cached(
+        "SELECT id, kind, status, resolution FROM approvals
+         WHERE id IN (SELECT value FROM json_each(?1)) AND status <> 'pending'",
+    )?;
+    let rows = st.query_map([ids], |r| {
+        let kind = named(r, 1, "approval kind", ApprovalKind::parse)?;
+        let status = named(r, 2, "approval status", ApprovalStatus::parse)?;
+        let resolution = read_resolution(r, 3)?;
+        Ok((r.get(0)?, AskEnded::of(kind, status, resolution.as_ref())))
+    })?;
+    let mut ended = HashMap::new();
+    for row in rows {
+        let (id, how) = row?;
+        ended.extend(how.map(|how| (id, how)));
+    }
+    Ok(ended)
 }
 
 fn must_get(conn: &Connection, id: i64) -> Result<Approval> {
@@ -550,6 +587,56 @@ mod tests {
             matches!(missing, Err(StoreError::NotFound(_))),
             "{missing:?}"
         );
+    }
+
+    /// What an ask's last event says of how it ended is what's read of it
+    /// later.
+    #[tokio::test]
+    async fn how_an_ask_ended_is_in_its_event_and_read_of_many_at_once() {
+        use forge_core::approval::Ending;
+        let (_dir, store) = store().await;
+        let ((ids, found), events) = store
+            .write(5, |tx| {
+                insert_run(tx, "r")?;
+                let mut ids = Vec::new();
+                for key in ["once", "edited", "deny", "expired", "superseded", "waits"] {
+                    ids.push(ask(tx, permission(key, &asking()))?.id);
+                }
+                let edited = Resolution {
+                    command: Some("ls -a".into()),
+                    ..answered(GrantScope::Run)
+                };
+                answer(tx, ids[0], &answered(GrantScope::Once), "you")?;
+                answer(tx, ids[1], &edited, "you")?;
+                answer(tx, ids[2], &answered(GrantScope::Deny), "you")?;
+                close(tx, ids[3], Closed::Expired, "forge")?;
+                close(tx, ids[4], Closed::Superseded, "forge")?;
+                let mut asked = ids.clone();
+                asked.push(999);
+                let found = ended_of(tx.conn(), &asked)?;
+                Ok((ids, found))
+            })
+            .await
+            .unwrap();
+        let how = |answer, edited| Ending::Answered { answer, edited };
+        let wanted = [
+            Some(how(GrantScope::Once, false)),
+            Some(how(GrantScope::Run, true)),
+            Some(how(GrantScope::Deny, false)),
+            Some(Ending::Expired),
+            Some(Ending::Superseded),
+            None,
+        ];
+        let read: Vec<_> = ids.iter().map(|id| found.get(id).map(|e| e.how)).collect();
+        assert_eq!(read, wanted);
+        assert_eq!(found.len(), 5, "not one that waits, nor one that's gone");
+        let ends = |kind: &str| !matches!(kind, "approval.requested" | "approval.edited");
+        for event in events.iter().filter(|e| e.kind.starts_with("approval.")) {
+            let id = event.data["id"].as_i64().unwrap();
+            let said = event.data.get("ended").cloned();
+            let wanted = found.get(&id).filter(|_| ends(&event.kind));
+            assert_eq!(said, wanted.map(|e| json!(e)), "{}", event.kind);
+        }
     }
 
     #[tokio::test]
