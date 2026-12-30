@@ -7,7 +7,7 @@ mod opening;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::runs;
-use crate::unasked::{plain, within_tokens};
+use crate::unasked::{plain, still_leads, within_tokens};
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::reports::{self, Batch};
@@ -44,7 +44,7 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
             };
             if reports::started_today(tx.conn(), tx.now_ms())?
                 >= loaded.factory.forge.chat.reports_per_day
-                || !within_tokens(tx, &loaded, today)?
+                || !within_tokens(tx.conn(), &loaded, today)?
             {
                 reports::skip_pending(tx)?;
                 return Ok(Vec::new());
@@ -114,19 +114,19 @@ pub async fn claim(
     if !run.is_report() {
         return Ok(Claim::NotReport);
     }
-    let (id, loaded) = (run.id.clone(), loaded.cloned());
-    let bot = run.bot.clone();
+    let id = run.id.clone();
+    let loaded = loaded.filter(|l| eligible(l) && still_leads(l, run));
+    let loaded = loaded.cloned();
     let today = daemon.cfg.here.day_began(daemon.now_ms());
     host.write(daemon.now_ms(), move |tx| {
         let Some(batch) = reports::for_run(tx.conn(), &id)? else {
             return Ok(Claim::NotReport);
         };
-        let Some(loaded) = loaded.filter(|l| eligible(l) && l.factory.team().lead.as_str() == bot)
-        else {
+        let Some(loaded) = loaded else {
             reports::skip(tx, batch.id)?;
             return Ok(Claim::Skipped);
         };
-        if !within_tokens(tx, &loaded, today)? {
+        if !within_tokens(tx.conn(), &loaded, today)? {
             reports::skip_pending(tx)?;
             return Ok(Claim::Skipped);
         }
@@ -149,10 +149,8 @@ pub fn may_post(
     let Some(batch) = reports::for_run(tx.conn(), &run.id)? else {
         return Ok(true); // A user-requested roll call keeps its own rules.
     };
-    Ok(
-        loaded.is_some_and(|l| eligible(l) && l.factory.team().lead.as_str() == run.bot)
-            && !batch.items.is_empty()
-            && reports::unchanged(tx.conn(), &batch)?
-            && plain(text),
-    )
+    Ok(loaded.is_some_and(|l| eligible(l) && still_leads(l, run))
+        && !batch.items.is_empty()
+        && reports::unchanged(tx.conn(), &batch)?
+        && plain(text))
 }

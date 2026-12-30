@@ -17,7 +17,7 @@ use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use crate::runs::opening::{Basis, Opening};
 use crate::runs::{self, budgets_for};
-use crate::unasked::within_tokens;
+use crate::unasked::{still_leads, within_tokens};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::conversation::ChatMessage;
@@ -76,6 +76,26 @@ async fn look(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), Store
     Ok(())
 }
 
+/// Whether `run` may still start, now that it has its slot: what's asked as
+/// it's queued may have changed while it waited. Always for any other run.
+pub async fn may_start(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    loaded: Option<&Arc<Loaded>>,
+) -> Result<bool, StoreError> {
+    if !run.passes_findings_on() {
+        return Ok(true);
+    }
+    let Some(loaded) = loaded.filter(|l| still_leads(l, run)).cloned() else {
+        return Ok(false);
+    };
+    let today = daemon.cfg.here.day_began(daemon.now_ms());
+    host.store
+        .read(move |c| within_tokens(c, &loaded, today))
+        .await
+}
+
 /// What the lead's runs that pass findings on are made from.
 struct Passing {
     loaded: Arc<Loaded>,
@@ -99,7 +119,7 @@ impl Passing {
         if left.is_empty() {
             return Ok(None);
         }
-        if !within_tokens(tx, &self.loaded, self.today)? {
+        if !within_tokens(tx.conn(), &self.loaded, self.today)? {
             findings::let_go(tx, &left)?;
             return Ok(None);
         }

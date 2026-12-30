@@ -10,12 +10,17 @@ use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use forge_core::run::RunStatus;
 use forge_store::runs::Run;
-use forge_store::{StoreError, Tx};
+use forge_store::{Connection, StoreError};
+
+/// Whether the bot of `run`, which led when it was queued, still does.
+pub fn still_leads(loaded: &Loaded, run: &Run) -> bool {
+    loaded.factory.team().lead.as_str() == run.bot
+}
 
 /// The factory token budget uses the same local-day accounting as routines,
 /// independently of the UTC-day report-start allowance.
-pub fn within_tokens(tx: &Tx<'_>, loaded: &Loaded, today: i64) -> Result<bool, StoreError> {
-    Ok(forge_store::routines::all_tokens_since(tx.conn(), today)?
+pub fn within_tokens(conn: &Connection, loaded: &Loaded, today: i64) -> Result<bool, StoreError> {
+    Ok(forge_store::routines::all_tokens_since(conn, today)?
         < loaded.factory.forge.budgets.daily_tokens)
 }
 
@@ -33,6 +38,8 @@ pub fn read_result(run: &Run, text: String) -> String {
     }
 }
 
+/// `run` got its slot and isn't to start any more: it's cancelled, and
+/// nothing is said of it.
 pub async fn skip(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<(), StoreError> {
     let id = run.id.clone();
     host.write(daemon.now_ms(), move |tx| {

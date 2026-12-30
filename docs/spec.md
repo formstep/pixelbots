@@ -346,7 +346,8 @@ none.
 - **It writes one message or none** in the project's chat: its last reply, if you should know. If it fails
   it says nothing.
 - **It isn't a report:** `[chat] reports` and `reports_per_day` don't count for it. The day's tokens and
-  the lead's own budget do.
+  the lead's own budget do. Those tokens, and whether the same bot still leads, are looked at before it's
+  queued and again when it gets its slot.
 
 **Who is in a project is yours to say,** with `forge project new` and `change` (§4.4). A bot that joins reads what was written before it came; one that leaves reads nothing there any more, though its runs that are going on finish in the chat.
 

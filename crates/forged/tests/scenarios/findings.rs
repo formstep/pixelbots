@@ -4,16 +4,16 @@
 //! nothing, and starts nobody.
 
 use crate::harness::{
-    Daemon, asked, asked_by_runs, asked_with, board_rules, bot_toml, call, event, eventually,
-    history, last_results, make_project, next_ask_of, post, qa_bot, resolve, runs, tainted,
+    Daemon, asked, asked_by_runs, asked_with, board_rules, bot_toml, call, event, eventually, held,
+    history, last_results, make_project, next_ask_of, post, qa_bot, reload, resolve, runs, tainted,
     tool_results,
 };
 use crate::roll_call_limits::{EVERYTHING, calls_that_do_more};
 use forge::Client;
 use forge_llm::{FakeTurn, LlmError};
 use forge_proto::{
-    ApprovalKind, BotInfo, CardInfo, FactoryParams, GrantScope, Notification, RunStatus,
-    RunSummary, method,
+    ApprovalKind, ApprovalStatus, BotInfo, CardInfo, FactoryParams, GrantScope, Notification,
+    RunStatus, RunSummary, method,
 };
 use forge_store::notes::{MAX_WAITING, NewNote, findings};
 use serde_json::json;
@@ -393,25 +393,101 @@ async fn a_day_without_tokens_left_starts_no_run_for_a_finding() {
     goes_to_the_next_run(&d, &client, &mut notes, 0).await;
 }
 
+/// Queued while it could run, it's looked at again once it has its slot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_that_waited_for_its_slot_starts_only_if_it_still_may() {
+    const DAILY: u64 = 1_000_000;
+    for (meanwhile, starts) in [("nothing", true), ("tokens", false), ("lead", false)] {
+        let (mut d, client, mut notes) = started(|f| {
+            let text = format!(
+                "{}\n[budgets]\ndaily_tokens = {DAILY}\nmax_concurrent_runs = 1\n",
+                forge_testkit::FORGE_TOML
+            );
+            forge_testkit::write(f, "forge.toml", &text);
+        })
+        .await;
+        works(&d, &client, &mut notes, [FakeTurn::text("Built.")]).await;
+        drop((client, notes));
+        d.session_env
+            .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
+        d.restart().await;
+        let (client, mut notes) = d.watcher().await;
+        let busy = post(&client, "all", "@developer read").await.runs.remove(0);
+        held(&d, &busy.id).await;
+        leaves(&d, "lead").await;
+        let queued = eventually("the lead's run is queued", async || {
+            passed_on(&client).await.pop()
+        })
+        .await;
+        assert_eq!(queued.status, RunStatus::Queued, "{meanwhile}");
+
+        match meanwhile {
+            "tokens" => {
+                let used = "UPDATE runs SET tokens_in = ?1 WHERE id = ?2";
+                let (all, id) = (DAILY.to_string(), busy.id.clone());
+                let store = d.store();
+                let spend = store.write(1, move |tx| Ok(tx.conn().execute(used, [all, id])?));
+                spend.await.expect("the day's tokens are used");
+            }
+            "lead" => {
+                let path = d.factory_path().join("forge.toml");
+                let was = std::fs::read_to_string(&path).expect("forge.toml");
+                let now = was.replace("default_bot = \"lead\"", "default_bot = \"developer\"");
+                std::fs::write(&path, now).expect("written");
+                reload(&client).await;
+                let trust = next_ask_of(&client, &mut notes, ApprovalKind::Trust).await;
+                resolve(&client, trust.id, GrantScope::Once, None)
+                    .await
+                    .expect("OK'd");
+            }
+            _ => {}
+        }
+        let _: serde_json::Value =
+            call(&client, method::RUN_CANCEL, json!({ "run": busy.number })).await;
+        if starts {
+            held(&d, &queued.id).await;
+            continue;
+        }
+        assert_eq!(
+            the_one(&client).await.status,
+            RunStatus::Cancelled,
+            "{meanwhile}"
+        );
+        assert!(asked_with(&d, TASK).is_empty(), "{meanwhile}");
+        assert_eq!(said_in_the_project(&client).await, [""; 0]);
+        // Your OK of the change to forge.toml is one that's answered.
+        let mut asks = asked_by_runs(&client).await;
+        asks.retain(|ask| ask.status == ApprovalStatus::Pending);
+        assert_eq!(asks, [], "{meanwhile}");
+        let store = d.store();
+        let next = store.read(|c| forge_store::notes::for_run(c, "lead")).await;
+        assert_eq!(next.expect("the store reads").len(), 1, "{meanwhile}");
+    }
+}
+
+/// The run of card 1, which has ended, leaves `to` a finding.
+async fn leaves(d: &Daemon, to: &'static str) {
+    let store = d.store();
+    let left = store.write(1, move |tx| {
+        let run = forge_store::runs::of_card(tx.conn(), 1)?.remove(0);
+        let new = NewNote {
+            from_bot: "developer",
+            to_bot: to,
+            body: FINDING,
+            run_id: &run.id,
+        };
+        Ok(findings::send(tx, new)?.expect("room"))
+    });
+    left.await.expect("the finding is left");
+}
+
 /// Left for the lead there was then: it's an ordinary note of that bot's now.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finding_for_a_bot_that_no_longer_leads_starts_no_run() {
     let (d, client, mut notes) = started(|_| {}).await;
     works(&d, &client, &mut notes, [FakeTurn::text("Built.")]).await;
-    d.store()
-        .write(1, |tx| {
-            let run = forge_store::runs::of_card(tx.conn(), 1)?.remove(0);
-            let new = NewNote {
-                from_bot: "developer",
-                to_bot: "qa",
-                body: FINDING,
-                run_id: &run.id,
-            };
-            findings::send(tx, new)?.expect("room");
-            Ok(())
-        })
-        .await
-        .expect("a finding for qa, which led");
+    // For qa, which led.
+    leaves(&d, "qa").await;
     let let_go = async || {
         let store = d.store();
         let given = store.read(|c| forge_store::notes::for_run(c, "qa")).await;
