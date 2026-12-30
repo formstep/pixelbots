@@ -6,7 +6,8 @@
 //! footer shows brings it into view. What a screen hides otherwise is
 //! listed in [`HIDDEN`], and the test fails once an entry no longer holds.
 
-use super::tests::{FIXTURES, Fixture, keys, on, runs};
+use super::fixtures::{FIXTURES, Fixture, on, runs};
+use super::tests::keys;
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::keys::hints;
 use crate::tui::keys::tests::{press, run, with_bots};

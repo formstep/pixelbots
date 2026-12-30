@@ -145,11 +145,12 @@ impl App {
 #[cfg(test)]
 mod fit;
 #[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 mod held;
 #[cfg(test)]
 mod silent;
 #[cfg(test)]
-mod words;
-
+mod tests;
 #[cfg(test)]
-pub(crate) mod tests;
+mod words;

@@ -6,7 +6,7 @@ use crate::tui::app::{Effect, Msg, Request};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{board as all_cards, card, shop_board as cards};
 use crate::tui::composer::ComposerMode;
-use crate::tui::keys::mode::tests::{runs, worked};
+use crate::tui::keys::mode::fixtures::{runs, worked};
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::keys::tests::{
     confirm, hint_line, in_shop, planned, press, run, type_text, with_bots,

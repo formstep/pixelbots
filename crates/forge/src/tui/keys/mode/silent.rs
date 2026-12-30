@@ -2,7 +2,8 @@
 //! key that does something is named in the footer, or stands in [`SILENT`]
 //! with why it isn't. So a new key gets its hint, or a reason.
 
-use super::tests::{FIXTURES, keys};
+use super::fixtures::FIXTURES;
+use super::tests::keys;
 use crate::tui::app::{App, Focus, Part, Screen};
 use crate::tui::keys::{KeyMode, hints};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
