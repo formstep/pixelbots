@@ -820,6 +820,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .card-text.theirs { font: 400 var(--reading) var(--serif); }
 .card-text ul { padding-left: max(var(--space-xl), 0.8em); list-style: disc; }
 .card-text ul ::marker { color: var(--muted); }
+.card-text ul > li + li { margin-top: var(--space-s); }
 .card-text code { font-family: var(--mono); font-size: 0.9em; line-height: 1; background: var(--panel); border-radius: 6px; padding: 1px 5px; }
 .written { display: flex; flex-direction: column; gap: var(--space-xs); color: var(--muted); font: 400 var(--subheadline) var(--sans); }
 .written .face, .written .ph-circle-dashed { margin-right: var(--space-s); }

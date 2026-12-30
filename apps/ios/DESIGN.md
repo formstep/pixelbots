@@ -668,12 +668,13 @@ text. It's the card's own text and no message: no bubble, no speaker, no time.
 
 - **Yours stands bare,** in Body with 24 a line. Its Markdown is as on the canvas: code on `panel` in its
   language's colors, a wide table to the screen's edge. The bots you name are semibold, as in a bubble.
+  A card's number is a link, as in a bot's words.
 - **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
-- **After content from outside** a warning stands `space-xs` under that line: `exclamation-mark` in `bad`,
-  then "A run that read content from outside wrote on this card" in `text`, Subheadline. Its mark is centered
-  under the face, so both lines' words start on one edge. Never folded or cut.
+- **After content from outside** a warning stands `space-xs` under that line, whoever wrote the text but you:
+  `exclamation-mark` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
+  Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
   "Written by someone", Reading. Never as yours.
 - **Forge's** has "Written by Forge" without a mark, and the text in Body.
