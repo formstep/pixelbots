@@ -8,6 +8,9 @@ use tokio::time::pause;
 impl Mac {
     /// forged stops as for `daemon.restart`, with no run to wait for.
     async fn drains(&mut self) {
+        // What serves the phones may not have had its first turn yet.
+        let serving = &self.daemon.phones.serving;
+        soon(async || (!serving.is_empty()).then_some(())).await;
         let drained = self.daemon.drain(Duration::ZERO);
         timeout(SOON, drained).await.expect("it stops");
         let served = timeout(Duration::ZERO, &mut self.keeping).await;
