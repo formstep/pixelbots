@@ -1,8 +1,9 @@
 # R3 / card #206: isolated implementation
 
 R3 is **not complete**. Its fake-only usable-when flow has not run. A phone can be
-paired through a relay you name, and then reads nothing yet ("The wiring", below).
-The sections before that one are as they were written, before anything was wired.
+paired through a relay you name ("The wiring", below), and then reads and follows events
+("The reads"). It writes nothing. Each section is as it was written, so those before
+"The wiring" say that nothing is wired, and those before "The reads" that nothing is read.
 Keep #206 open; independent security review and Onur's review are required before any main merge.
 No dogfood integration, deployment, real device or personal configuration changes.
 
@@ -412,7 +413,7 @@ Each was broken alone, its test seen failing (exit 101), and restored
 |---|---|
 | A bot's session may call `phone.pair.*` | scenario `a_session_token_reaches_its_own_tools_and_nothing_else` |
 | A bot's command line may run `forge phone` | `a_line_runs_forge_only_as_one_forge_browser_command` |
-| A paired phone's reads are answered | `a_paired_phone_can_call_nothing_but_hello` |
+| A paired phone's reads are answered | `a_paired_phone_can_call_nothing_but_hello`, now `a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else` |
 | Any key is right at a phone's door | `another_key_at_a_phones_door_gets_no_answer` |
 | A ninth phone is refused only after the relay was asked | `a_ninth_phone_and_another_relay_are_refused_before_anything_is_sent` |
 | Another relay's pass is kept over the paired phones' | `a_pairing_that_starts_late_leaves_the_paired_phones_their_pass` |
@@ -575,7 +576,7 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 | Keys that went meanwhile are used for a pairing | `state::tests::a_pairing_isnt_opened_with_keys_that_went_meanwhile` |
 | That no pairing came is said before the keys are gone | `state::tests::that_no_pairing_came_is_said_once_the_keys_are_gone`, `tests::a_pass_the_relay_refuses_is_said_and_not_kept` |
 | The keys are deleted while a pairing starts with them | the first two of `state::tests::` above |
-| The calls of all phones wait for each other | `channels::tests::a_slow_call_holds_up_its_own_phone_alone`, `tests::side_by_side::a_keychain_that_hangs_for_one_phone_holds_up_nobody_else` |
+| The calls of all phones wait for each other | `channels::tests::a_slow_call_holds_up_its_own_phone_alone`, now `a_slow_call_holds_up_no_other`, `tests::side_by_side::a_keychain_that_hangs_for_one_phone_holds_up_nobody_else` |
 | The queue has room for a whole answer | `channels::tests::a_long_answer_doesnt_hold_up_another_phones_short_one` |
 | A phone removed during its call is answered | `channels::tests::a_phone_removed_during_its_call_gets_no_answer` |
 | A removed phone's next line is read | `channels::tests::a_removed_phones_next_line_isnt_read` |
@@ -623,15 +624,92 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 | They're tried over and over; the link isn't told when to look | the first of them |
 | After a restart nobody thinks of keys that were left; a Mac that never paired asks for some | `state::tests::a_forged_that_starts_again_deletes_the_keys_that_were_left` |
 
+## The reads
+
+A phone whose hello was answered reads what `forge_proto::phone::READS` has, through the handlers
+the Mac's clients use, and follows the events of spec-relay §5.6. A write is refused like a method
+that isn't on the list. The gate is still `calls.rs`, asked in `Served::line` alone.
+
+- **`reads.rs`** calls the handlers, once the gate let a call through.
+- **`owed.rs`** has the open requests and the lines that wait, and their limits. It gives out a line
+  only when the one before is gone, so `channels/task.rs` asks whether the phone is still paired
+  just before each answer and each event.
+- **`follows.rs`** has the subscriptions, one for each factory.
+- **`pieces.rs`** joins what a run writes to at most four lines a second.
+- **`channels/task.rs`** is the task of a channel, moved out of `channels.rs` first.
+
+**In `server.rs`** a subscription's beginning can be called by who isn't on the socket
+(`Subscription::begin`), and in `rpc.rs` `event_record` is visible in the crate: a commit of their
+own, without a new rule.
+
+**A phone that reads slowly** loses no event. The next is taken only when nothing waits to be sent,
+and the rest stay in the log; each subscription has up to about 1 MiB of them read ahead, and one
+event more, however long. Past 1 MiB of text that waits, what bots write meanwhile is skipped,
+as on the Mac's socket; the stored message has it whole. With 16 requests open its lines aren't
+read. More than 16 MiB of answers waiting, or 256 messages unread, close its channel, and it comes
+back with `since_seq`. forged sees how fast the relay takes what it sends, and not how fast the
+phone does.
+
+Where the spec left something open, the stricter reading:
+
+- **A request is open until its answer is with the link,** also one that's refused. With 16 open
+  not even a line the gate would refuse is read.
+- **Before its hello was answered** a phone is read one line at a time, once all it was told is
+  gone.
+- **Only the phone's own lines count against its 60 seconds,** not what it's sent. That lines wait
+  behind 16 open requests is seen, but for those that waited already when its silence began.
+- **A second subscription to a factory** takes the first one's place, so no event comes twice.
+- **An answer that's too long** is `INVALID_PARAMS`, and never more than 6 MiB of it are written.
+- **An event over 6 MiB** closes the channel, as any line over it does (§5.7). Coming back, the phone
+  meets it again. Nothing in the log is held to that size, so this rests on events being short; the
+  longest kind known here holds one message's text.
+- **A log that can't be read** closes the channel, as the phone couldn't tell what's missing.
+- **What a run writes may come after its stored message,** as on the Mac; a client drops it.
+- **`Caller`** (§5.4, step 5) comes with the writes: no read asks who calls.
+
+A line that began to go out before its phone was removed may still go out in part, until the link
+hears of the removal and ends the task. What waits behind it doesn't.
+
+Each was broken, a few at a time, its test seen failing (exit 101), and restored (`phone::`):
+
+| Broken check | Test catching it |
+|---|---|
+| A write on the list is let through | `calls::tests::even_listed_writes_are_refused_while_the_phone_is_read_only`, `tests::a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else`, and the scenario `phone_reads::a_phone_reads_what_the_mac_does_and_changes_nothing` |
+| A 17th request is read | `channels::tests::with_16_requests_open_no_other_line_is_read` |
+| An answer that waits doesn't count as an open request | `channels::tests::a_request_whose_answer_isnt_sent_is_open`, `owed::tests::a_request_is_open_until_its_answer_is_gone` |
+| An answer over 6 MiB is sent | `owed::tests::an_answer_over_6_mib_is_refused_in_its_place`, `channels::tests::an_answer_too_long_for_a_phone_is_an_error` |
+| More than 16 MiB wait | `owed::tests::no_more_than_16_mib_wait`, `channels::tests::a_phone_that_leaves_16_mib_waiting_is_closed` |
+| Whether it's paired isn't asked before a line goes out | `channels::tests::a_phone_removed_during_its_call_gets_no_answer`, `an_answer_that_waits_isnt_sent_to_a_removed_phone`, `an_event_isnt_sent_to_a_removed_phone` |
+| It isn't asked before a line is read | `channels::tests::a_removed_phones_next_line_isnt_read` |
+| A kind outside the groups is sent | `follows::tests::whats_missed_and_what_comes_is_whole_and_only_of_its_groups` |
+| An event is read from the log twice | `channels::tests::a_phone_that_reads_slowly_gets_every_event_and_its_answers_first` and one more |
+| Events are taken while others wait to be sent | the same |
+| What the replaced subscription had ready is sent | `follows::tests::a_factory_is_followed_once_the_newer_time` |
+| More is read ahead, in bytes or in events | `follows::tests::only_so_much_is_read_ahead` |
+| A log that can't be read ends the subscription in silence | `follows::tests::a_log_that_cant_be_read_is_said` |
+| What bots write comes unasked | `follows::tests::what_bots_write_comes_only_if_its_asked_for` |
+| Five lines a second for a run | `pieces::tests::a_run_has_four_lines_a_second_and_no_word_is_lost`, `follows::tests::what_a_run_writes_comes_four_times_a_second` |
+| After a wait, those it missed come at once | the second of them |
+| More than 1 MiB of it waits | `pieces::tests::only_so_much_waits` |
+| Lines that come while 16 requests are open don't count, or those from before the silence do | `channels::tests::a_phone_whose_lines_wait_is_silent_only_if_nothing_comes` |
+| More than one line is read before the hello was answered | `channels::tests::a_hello_that_waits_unread_for_10_seconds_is_too_late` |
+
+Two tests were too weak at first and passed without their check: that a removed phone's line isn't
+read, and that events wait their turn. They were changed until they failed.
+
+`Served::is_late_to_begin` is a second line now, behind the deadline the task waits for.
+
+Of §11.1, "forged, the list": `phone.remove` and `phone.push` aren't methods yet, so for now they're
+refused as names nobody knows, and `phone.push` on the Mac's socket has no test. `forge phone remove 1`
+as a bot's command line is refused already, though the command isn't there.
+
 ## Remaining R3 work
 
-The reads, `phone.status` and `phone.remove` get modules of their own, with their tests beside them
-(review 944, point 3). `state.rs` has 661 lines and `pairing.rs` 632, past the 600 at which the
-house rules want a look; `phone/tests.rs` has 856.
+`phone.status` and `phone.remove` get modules of their own, with their tests beside them
+(review 944, point 3). `state.rs` has 661 lines, `pairing.rs` 632 and `calls.rs` 768, past the 600
+at which the house rules want a look; `phone/tests.rs` has 875.
 
-1. Read dispatch through the gate and the existing RPC handlers; size and open
-   request limits, subscription replay/live filtering, delta coalescing, and the
-   refusal tests spec-relay §11.1 names for them.
+1. Done: the reads, above.
 2. `phone.status` and `phone.remove`, with `forge phone list` and `remove`; that another Mac
    uses this place is to be told there. `phone.set` comes with the answers.
 3. The limit on failed handshakes, seeing that the Mac slept from a late timer, and ending the

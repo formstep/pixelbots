@@ -956,12 +956,17 @@ crates/forged/src/
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, what goes to the relay
     ├── channels.rs     the open channels, each with a task that serves it (§5.2)
+    ├── channels/task.rs  that task: it waits for the phone, its calls, its events and the relay
     ├── state.rs        the pairing and the paired phones behind one lock (§4.5)
     ├── state/errands.rs  what the secret store is asked, beside that lock
     ├── starting.rs     a pairing that's asked for and not open yet, and why it won't start
     ├── away.rs         the phones that haven't come back yet, or are to be removed for it
-    ├── serving.rs      one phone's channel: hello, its lines, its subscriptions, its limits
-    ├── calls.rs        the list of methods, the limits on a phone's params, request ids
+    ├── serving.rs      one phone's channel: its TLS, its lines, how long it may take
+    ├── calls.rs        the gate: hello, the list of methods, the limits on a phone's params, request ids
+    ├── reads.rs        a read that was let through, handed to the handlers
+    ├── owed.rs         the open requests and what waits to be sent, with their limits (§5.7)
+    ├── follows.rs      the subscriptions (§5.6)
+    ├── pieces.rs       what bots are writing, joined to four lines a second (§5.6)
     ├── pairing.rs      an open pairing: the secret, the wait, the digits, your answer
     ├── answers.rs      what a phone may answer, an ask's `shown`, the signature's check
     ├── compat.rs       the phone surface's older versions (with R12)
@@ -1008,8 +1013,9 @@ log and in `forge phone list`.
   line waits there. If `send_line` is still `Full`, that's a bug: forged logs it, drops the channel
   and tells the relay `close`. It never leaves the line out and goes on, as the phone couldn't tell
   that an answer or an event is missing. The phone connects again and asks for what it missed.
-- **What a phone sends while its task is busy** waits, up to 256 messages of the relay
-  ([§5.7](#57-limits-for-each-phone)). The secret store is asked without holding what the phones
+- **What a phone sends while 16 of its requests are open** waits, up to 256 messages of the relay
+  ([§5.7](#57-limits-for-each-phone)). Below that its calls are worked on side by side, and answers
+  go out before events. The secret store is asked without holding what the phones
   share, so a Keychain that waits for you holds up only what needs its answer.
 - **Sleep, a changed network, a restart.** A pong that doesn't come, or a timer that fires late,
   ends the connection, and forged connects again
@@ -1165,7 +1171,11 @@ replayed, then events come as they happen. A phone is sent the `event` notificat
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
 `factory.loaded`: what the methods of the list let it read anyway. It isn't sent `memory.`, `git.`,
 `mcp.`, `project.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, or any kind outside those
-seven groups, a later one included. Each is as a client on the Mac gets it.
+seven groups, a later one included. Each is as a client on the Mac gets it. A second subscription to
+a factory takes the place of the first.
+
+The next event is taken only when nothing waits to be sent, so a phone that reads slowly has its
+events wait in the log, and gets each of them. A log that can't be read closes the channel.
 
 With `deltas: true` a phone gets `run.delta` too. forged joins the pieces of one run and one reply
 and sends at most four lines a second for a run: every line from the Mac is a message the relay is
@@ -1179,7 +1189,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | What waits to be sent in its channel | 16 MiB | the channel is closed ([§5.2](#52-the-connection-out)) |
 | What it sent and forged hasn't read | 256 messages, 16 MiB at most | the channel is closed |
 | Connections | one; the newer wins | the older channel is closed |
-| Requests not yet answered | 16 | forged reads no further line until one is answered |
+| Requests whose answer isn't with the link yet, refused ones too | 16 | forged reads no further line until one is answered |
 | `image.put` and `image.get` being done | 2 | the others wait their turn |
 | Writes | 60 a minute, of which `image.put` 20 | `TOO_MANY` (a new error code, 9): "too many requests; wait a minute" |
 | `image.get` of a `whole` picture | 60 a minute | `TOO_MANY` |
