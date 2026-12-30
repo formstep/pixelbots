@@ -7,18 +7,16 @@
 //! between is refused.
 
 mod done;
+mod shown;
 
 use clap::{Args, Subcommand, ValueEnum};
 use forge::Client;
-use forge::arrivals;
-use forge::cards::{
-    State, activity, assignee, column, list, numbers, off, replaced, says_something, starts, state,
-};
-use forge::text::{clean, one_line};
+use forge::cards::{assignee, column, list, numbers, off, starts, state};
+use forge::text::clean;
 use forge::works;
 use forge_proto::{
     Actor, BoardInfo, BoardParams, BoardSummary, CardCreateParams, CardDetail, CardEditParams,
-    CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams, CardWorks, ColumnCount,
+    CardInfo, CardMoveParams, CardParams, CardPriority, CardSearchParams, ColumnCount,
     FactoryParams, HistoryParams, MessageInfo, Set, method,
 };
 
@@ -170,7 +168,7 @@ pub async fn card(
         CardCommand::Show { number } => {
             let detail = show(client, factory.clone(), number).await?;
             let written = written(client, factory, number).await?;
-            print!("{}", detail_text(&detail, &written));
+            print!("{}", shown::detail_text(&detail, &written));
             return Ok(());
         }
         CardCommand::Folder { number } => {
@@ -427,91 +425,6 @@ fn boards_text(boards: &[BoardSummary]) -> String {
     lines.collect::<Vec<_>>().join("\n") + "\n"
 }
 
-/// Where the card's work is, its copy's folder and your files that aren't
-/// in it.
-fn works_lines(d: &CardDetail) -> Vec<String> {
-    let Some(works) = &d.works else {
-        return Vec::new();
-    };
-    let facts = works::facts(&d.card, works);
-    if facts.is_empty() {
-        return Vec::new();
-    }
-    let mut lines = vec![format!("  work:    {}", facts.join(" · "))];
-    if let CardWorks::Copy(copy) = works
-        && let Some(folder) = &copy.folder
-    {
-        lines.push(format!("  folder:  {}", one_line(folder)));
-        let mut names: Vec<String> = copy.left_out_names.iter().map(|n| one_line(n)).collect();
-        let more = usize::try_from(copy.left_out).unwrap_or(usize::MAX);
-        let more = more.saturating_sub(names.len());
-        if more > 0 {
-            names.push(format!("and {more} more"));
-        }
-        let mut label = "without:";
-        for name in names {
-            lines.push(format!("  {label:<8} {name}"));
-            label = "";
-        }
-    }
-    lines
-}
-
-fn detail_text(d: &CardDetail, written: &[MessageInfo]) -> String {
-    let c = &d.card;
-    let mut facts = vec![
-        column(&c.place().column),
-        assignee(c),
-        c.priority.to_string(),
-    ];
-    if !c.labels.is_empty() {
-        facts.push(clean(&c.labels.join(", ")));
-    }
-    if let Some(due) = &c.due {
-        facts.push(format!("due {}", clean(due)));
-    }
-    if !c.blocked_by.is_empty() {
-        let numbers: Vec<String> = c.blocked_by.iter().map(|n| format!("#{n}")).collect();
-        facts.push(format!("blocked by {}", numbers.join(", ")));
-    }
-    facts.push(format!("version {}", c.version));
-    let mut lines = vec![
-        format!("#{} {}", c.number, clean(&c.title)),
-        format!("  {}", facts.join(" · ")),
-    ];
-    // Of one that comes in, the next line says more.
-    let state = state(c).filter(|s| !matches!(s, State::ComesIn { .. }));
-    lines.extend(state.map(|s| format!("  {}", s.words())));
-    if let Some(coming) = &c.coming {
-        let (state, rest) = arrivals::coming(coming, clean);
-        lines.push(format!("  {state}{rest}"));
-        lines.push(format!("    {}", arrivals::untouched(coming)));
-    }
-    lines.extend(works_lines(d));
-    if !c.description.trim().is_empty() {
-        lines.push(String::new());
-        lines.extend(clean(&c.description).lines().map(|l| format!("  {l}")));
-    }
-    if !written.is_empty() {
-        lines.push(String::new());
-        lines.push("comments".into());
-        for m in written {
-            lines.push(format!("  {} · {}", clean(&m.author), clean(&m.text)));
-        }
-    }
-    lines.push(String::new());
-    lines.push("activity".into());
-    for e in d.activity.iter().filter(|e| says_something(e)) {
-        lines.push(format!("  {}", activity(e, &d.columns)));
-        for (field, was) in replaced(e) {
-            // The edge keeps it from passing for a line of Forge's.
-            lines.push(format!("    its {field} was"));
-            lines.extend(was.lines().map(|l| format!("    │ {l}")));
-        }
-    }
-    lines.join("\n") + "\n"
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,7 +473,7 @@ mod tests {
     }
 
     /// A card on shop's board, for the developer.
-    fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
+    pub(super) fn card(number: u64, column: CardColumn, title: &str) -> CardInfo {
         CardInfo {
             number,
             project: "shop".into(),
@@ -650,102 +563,6 @@ mod tests {
         assert!(text.contains(head), "{text}");
         assert!(text.ends_with(" unassigned\n"), "{text}");
         assert_eq!(line(&nobodys), "card #61 Ask Ada · Draft it · unassigned");
-    }
-
-    #[test]
-    fn a_card_is_shown_with_what_is_written_on_it_in_order() {
-        let detail = CardDetail {
-            columns: Vec::new(),
-            card: card(61, CardColumn::Review, "Export endpoint"),
-            description_by: Actor::You,
-            tainted: false,
-            activity: Vec::new(),
-            works: None,
-        };
-        let said = |author: &str, text: &str| MessageInfo {
-            author: author.into(),
-            ..crate::replies::tests::reply("run-1", None, text)
-        };
-        let written = [
-            said("you", "Add a header \u{1b}[2Jrow."),
-            said("forge", "qa asks lead for work"),
-        ];
-        let text = detail_text(&detail, &written);
-        let block = "\ncomments\n  you · Add a header row.\n  forge · qa asks lead for work\n\n";
-        assert!(text.contains(block), "{text}");
-        assert!(!detail_text(&detail, &[]).contains("comments"));
-    }
-
-    /// `card show` names the copy's folder and your files that aren't in
-    /// it, as they're called and no more.
-    #[test]
-    fn a_card_is_shown_with_where_its_work_is() {
-        let works = CardWorks::Copy(forge_proto::CardCopy {
-            branch: "forge/card-80".into(),
-            onto: "main".into(),
-            folder: Some("/data/card-80".into()),
-            changed: None,
-            left_out: 5,
-            left_out_names: vec!["src/a.rs".into(), "b\n  folder:  /etc".into()],
-            not_committed: None,
-            brings: Vec::new(),
-            is_in: false,
-            merged: None,
-            by_pull_request: false,
-        });
-        let detail = CardDetail {
-            columns: Vec::new(),
-            card: card(80, CardColumn::InProgress, "Export"),
-            description_by: Actor::You,
-            tainted: false,
-            activity: Vec::new(),
-            works: Some(works),
-        };
-        assert_eq!(
-            works_lines(&detail),
-            [
-                "  work:    forge/card-80 · what changed can't be read · without 5 files you changed",
-                "  folder:  /data/card-80",
-                "  without: src/a.rs",
-                "           b␊  folder:  /etc",
-                "           and 3 more",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_card_whose_work_comes_in_says_what_forge_does_with_it() {
-        let mut coming = card(80, CardColumn::InProgress, "Export");
-        coming.standing = Some(Standing::ComingIn);
-        coming.coming = Some(forge_proto::CardComing {
-            onto: "main".into(),
-            folder: "/code/shop".into(),
-            files: forge_proto::YourFiles::Along,
-            now: forge_proto::ComingNow::Checking("cargo test".into()),
-        });
-        let event = |kind: &str| forge_proto::EventRecord {
-            seq: 1,
-            factory: "acme".into(),
-            ts_ms: 0,
-            kind: kind.into(),
-            subject: "card:80".into(),
-            data: serde_json::json!({ "number": 80, "by": "forge" }),
-        };
-        let detail = CardDetail {
-            columns: Vec::new(),
-            card: coming,
-            description_by: Actor::You,
-            tainted: false,
-            activity: vec![event("card.held"), event("card.arrival")],
-            works: None,
-        };
-        let text = detail_text(&detail, &[]);
-        let block = "\n  ● comes in… · `cargo test` runs on it and main together\n    \
-                     main and your files in /code/shop are as they were\n";
-        assert_eq!(text.matches("comes in…").count(), 1, "{text}");
-        assert!(text.contains(block), "{text}");
-        let ends = "activity\n  it can't start: your checkout is on no branch\n";
-        assert!(text.ends_with(ends), "{text}");
     }
 
     #[test]
