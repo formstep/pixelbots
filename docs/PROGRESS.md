@@ -1196,6 +1196,11 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   - **A name or a card's number in code asks nobody** (card #136, ADR 33; no change to the protocol or the
     database). It decides who gets a message: `@qa`, `@all`, `#62` and a stop in code are text, in yours and
     in bots', and bold, italic or struck marks no longer hide a name. Its words are in the spec's §6.2.
+  - **A bot you tag reads the chat, in the project or not** (card #236, ADR 64; no change to the protocol or the
+    database). It changes what bots may read: your own message that names a bot in a project's chat has it start
+    from the newest 30 messages there, for that run. Another bot's request you approved, `ask_bot`, a routine and
+    a workflow's step read what they read before (`runs/conversation.rs`, `scenarios/asked_from_outside.rs`). Its
+    words are in the spec's §6.1 and §6.2, the glossary and the guide.
   - **Step 7a, a card works in its own copy of the repository** (card #121, ADR 49; protocol 24, database 44).
     It changes the code that limits bots: which folder a card's run reaches, and which branches its git
     may write there.

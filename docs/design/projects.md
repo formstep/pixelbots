@@ -83,7 +83,7 @@ its board's **columns** (the usual five unless you give it its own).
   the folder is kept once with the folder: its path, its GitHub repository, and watching its commits
   and pull requests.
 - **Being in a project means reading its chat.** Travis is in all of them. A bot that isn't in one can
-  still work on a card there; it doesn't read the chat.
+  still work on a card there; it reads the chat only when you tag it there, for that run (ADR 64).
 - **Backlog holds ideas.** A card counts as open once it's in Ready, and until it's in Done. `4 left` in the
   sidebar counts the open ones.
 - **It leaves the sidebar by itself** when none of its cards is open and nothing was written there for
