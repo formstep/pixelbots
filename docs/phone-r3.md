@@ -623,8 +623,8 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 ## Remaining R3 work
 
 The reads, `phone.status` and `phone.remove` get modules of their own, with their tests beside them
-(review 944, point 3). `state.rs` has 659 lines and `pairing.rs` 630, past the 600 at which the
-house rules want a look; `phone/tests.rs` has 836.
+(review 944, point 3). `state.rs` has 661 lines and `pairing.rs` 632, past the 600 at which the
+house rules want a look; `phone/tests.rs` has 856.
 
 1. Read dispatch through the gate and the existing RPC handlers; size and open
    request limits, subscription replay/live filtering, delta coalescing, and the
