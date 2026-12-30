@@ -308,6 +308,9 @@ pub enum Call {
     File(FileCall),
     Command(CommandArgs),
     Board(BoardCall),
+    /// A card made on another project's board (ADR 50): decided as the same
+    /// call on that board.
+    CardElsewhere(board::elsewhere::NewArgs),
     /// Knowledge proposed: a brief (ADR 19), a glossary term or a
     /// decision record (ADR 24), each decided by its own rule.
     Knowledge(knowledge::Args),
@@ -374,7 +377,7 @@ impl Call {
             Tool::CommentOnCard => Self::Board(BoardCall::Comment(args(name, arguments)?)),
             Tool::MoveCard => Self::Board(BoardCall::Move(args(name, arguments)?)),
             Tool::EditCard => Self::Board(BoardCall::Edit(args(name, arguments)?)),
-            Tool::CreateCardInProject => Self::Board(BoardCall::Elsewhere(args(name, arguments)?)),
+            Tool::CreateCardInProject => Self::CardElsewhere(args(name, arguments)?),
             Tool::MoveCardToProject => Self::Board(BoardCall::ToProject(args(name, arguments)?)),
             Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
             Tool::ProposeSkillChange => {
@@ -436,8 +439,8 @@ impl Call {
             Self::Board(BoardCall::Comment(_)) => Tool::CommentOnCard,
             Self::Board(BoardCall::Move(_)) => Tool::MoveCard,
             Self::Board(BoardCall::Edit(_)) => Tool::EditCard,
-            Self::Board(BoardCall::Elsewhere(_)) => Tool::CreateCardInProject,
             Self::Board(BoardCall::ToProject(_)) => Tool::MoveCardToProject,
+            Self::CardElsewhere(_) => Tool::CreateCardInProject,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
@@ -489,6 +492,7 @@ impl Call {
             Self::File(f) => Cow::Borrowed(f.path()),
             Self::Command(a) => Cow::Owned(crate::asks::shown::line(&a.command, secrets)),
             Self::Board(b) => Cow::Owned(b.target()),
+            Self::CardElsewhere(a) => Cow::Owned(a.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Projects(p) => Cow::Borrowed(p.target()),

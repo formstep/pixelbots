@@ -130,10 +130,14 @@ pub(super) enum Ready {
     /// A `forge browser` command, which forged runs itself, checked as its
     /// line.
     Browser(BrowserCall),
-    /// A board call, checked against the run's board, and what it would do
-    /// there, as decided and asked; it's worked out there again as it's
-    /// written.
-    Board(BoardCall, Would),
+    /// A board call, checked against `board`, its run's project's or another
+    /// for a card made there, and what it would do there, as decided and
+    /// asked; it's worked out there again as it's written.
+    Board {
+        call: BoardCall,
+        board: String,
+        would: Would,
+    },
     /// A call of an MCP server's tool, of the version offered.
     Mcp(tools::mcp::McpCall),
     /// Knowledge, checked, to propose: never asked about, as the proposal
@@ -338,7 +342,7 @@ impl Agent {
         let ask = &approved?.ask;
         let held = match decided.check {
             Check::Ask(_) => true,
-            Check::Allow => matches!(decided.ready, Ready::Board(..)),
+            Check::Allow => matches!(decided.ready, Ready::Board { .. }),
             Check::Deny(_) => false,
         };
         if !held {
@@ -361,7 +365,12 @@ impl Agent {
     ) -> Result<Result<Decided, String>, StoreError> {
         let (memory, rules) = (self.memory.clone(), rules.clone());
         let checked = match (call, self.workspace.clone()) {
-            (Call::Board(b), _) => return self.decide_board(b, &rules).await,
+            (Call::Board(b), _) => return self.decide_board(b, None, &rules).await,
+            (Call::CardElsewhere(a), _) => {
+                return self
+                    .decide_board(&a.there(), Some(&a.project), &rules)
+                    .await;
+            }
             (Call::Knowledge(k), _) => return Ok(self.decide_knowledge(k, &rules).await),
             (Call::Projects(p), _) => return self.decide_projects(p, &rules).await,
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
@@ -429,6 +438,7 @@ impl Agent {
         let reason = match call {
             Call::Command(a) => a.reason.as_deref(),
             Call::Board(b) => b.reason(),
+            Call::CardElsewhere(a) => a.reason.as_deref(),
             Call::Knowledge(k) => Some(k.reason()),
             Call::File(_)
             | Call::Own(_)
@@ -541,10 +551,10 @@ impl Agent {
                 Ready::Command(p) | Ready::Browser(BrowserCall { prepared: p, .. }),
             ) => (cwd.clone(), p.cwd.display().to_string()),
             // A card moves, starts and says what you OK'd, or stays as it is.
-            (AskTarget::Move(asked), Ready::Board(_, now)) => {
+            (AskTarget::Move(asked), Ready::Board { would: now, .. }) => {
                 return changes::drifted(&Would::Move(asked.clone()), now);
             }
-            (AskTarget::Edit(asked), Ready::Board(_, now)) => {
+            (AskTarget::Edit(asked), Ready::Board { would: now, .. }) => {
                 return changes::drifted(&Would::Edit(asked.clone()), now);
             }
             // A card in Ready starts what you OK'd, or isn't made (ADR 15).
@@ -552,7 +562,7 @@ impl Agent {
                 AskTarget::Card {
                     ready: Some(asked), ..
                 },
-                Ready::Board(_, would),
+                Ready::Board { would, .. },
             ) => {
                 let now = match would {
                     Would::Start(work) => Some(secrets.redact(work.trim())),
@@ -616,17 +626,17 @@ impl Agent {
                 };
                 (target, keep)
             }
-            Ready::Board(b, would) => {
+            Ready::Board { call, board, would } => {
                 // A policy that asks about every use of the tool asks each
                 // time, whichever rule decides this one.
-                let own = Action::Board(b.action());
+                let own = Action::Board(call.action());
                 let action = if rules.capped(own) {
                     own
                 } else {
-                    Action::Board(would.action(b))
+                    Action::Board(would.action(call))
                 };
                 (
-                    board::ask_target(b, &self.run.project, would, secrets)?,
+                    board::ask_target(call, board, would, secrets)?,
                     asks::keepable(Asking::Action(action), rules, secrets),
                 )
             }

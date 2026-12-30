@@ -339,8 +339,8 @@ impl Agent {
     async fn execute(&self, go: Go, step: i64) -> Outcome {
         let mut outcome = match (go.ready, self.workspace.clone()) {
             // Written with its result (see `answer`).
-            (Ready::Board(call, would), _) => {
-                return self.board_write(call, would, go.decision.approval_id);
+            (Ready::Board { call, board, would }, _) => {
+                return self.board_write(call, board, would, go.decision.approval_id);
             }
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,

@@ -13,7 +13,7 @@ use super::changes::{Against, asked_of};
 use super::{BoardCall, BoardWrite, CardArgs, ReadyArgs, Would, card_of, requester};
 use forge_core::Slug;
 use forge_core::approval::MoveAsk;
-use forge_core::board::{BoardAction, Priority};
+use forge_core::board::Priority;
 use forge_core::redact::Redactor;
 use forge_store::projects::{self, Projects};
 use forge_store::{Connection, StoreError, card_copies, cards, runs};
@@ -58,12 +58,9 @@ pub struct NewArgs {
 }
 
 impl NewArgs {
-    /// The rule that decides it, as on the run's own board.
-    pub fn action(&self) -> BoardAction {
-        match self.assignee {
-            Some(_) => BoardAction::ReadyCard,
-            None => BoardAction::CreateCard,
-        }
+    /// What it acts on, in a few words: `Export CSV in shop`.
+    pub fn target(&self) -> String {
+        in_project(self.title.trim(), &self.project)
     }
 
     /// The same call on that project's own board.
@@ -87,6 +84,12 @@ impl NewArgs {
             }),
         }
     }
+}
+
+/// What a call acts `on`, with the project it's done in, as the bot named
+/// it.
+pub fn in_project(on: &str, project: &str) -> String {
+    format!("{on} in {}", project.trim())
 }
 
 /// `move_card_to_project`: a card to another project's board.
@@ -142,23 +145,30 @@ pub fn move_spec() -> (&'static str, Value) {
     )
 }
 
-/// The boards `w` still reaches as it's written: all only if it was decided
-/// so and the run is your own request, as the store has it now.
-pub(super) fn reach(conn: &Connection, w: &BoardWrite) -> Result<Reach, StoreError> {
-    if !w.call.leaves_its_board() && w.would != Would::Carry {
-        return Ok(Reach::OwnBoard);
-    }
+/// The boards `w` reaches as it's written. What leaves its run's board, by
+/// the board it writes on or by carrying your words, takes your own request,
+/// as the store has it now; without, the inner error is what the model is
+/// told.
+pub(super) fn reach(
+    conn: &Connection,
+    w: &BoardWrite,
+) -> Result<Result<Reach, String>, StoreError> {
     let run = runs::get(conn, &w.run_id)?;
     let run = run.ok_or_else(|| StoreError::NotFound(format!("there's no run {}", w.run_id)))?;
-    Ok(if requester(conn, &run)?.you_asked() {
-        Reach::EveryBoard
+    let leaves = w.board != run.project
+        || w.would == Would::Carry
+        || matches!(w.call, BoardCall::ToProject(_));
+    Ok(if !leaves {
+        Ok(Reach::OwnBoard)
+    } else if requester(conn, &run)?.you_asked() {
+        Ok(Reach::EveryBoard)
     } else {
-        Reach::OwnBoard
+        Err(NOT_ASKED.into())
     })
 }
 
 /// The project called `name`; or what the model is told if there's none.
-pub(super) fn project(all: &Projects, name: &str, secrets: &Redactor) -> Result<Slug, String> {
+pub fn project(all: &Projects, name: &str, secrets: &Redactor) -> Result<Slug, String> {
     let found = all.get(name.trim()).map(|project| project.name.clone());
     found.ok_or_else(|| {
         let name = secrets.redact(name.trim());
@@ -173,6 +183,9 @@ pub(super) fn would_leave(
     a: &ToProjectArgs,
     to: &Against<'_>,
 ) -> Result<Result<Would, String>, StoreError> {
+    if to.reach == Reach::OwnBoard {
+        return Ok(Err(NOT_ASKED.into()));
+    }
     let all = projects::all(conn)?;
     let into = match project(&all, &a.project, to.secrets) {
         Ok(into) => into,
