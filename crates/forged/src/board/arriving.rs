@@ -7,14 +7,14 @@
 
 use super::{Starter, Why, Work};
 use crate::host::post_news;
-use forge_core::approval::{Ask, DoneChanged};
-use forge_core::arrival::{Arrived, Cause, Missed, News, Next};
-use forge_core::board::{Column, Who};
+use forge_core::approval::DoneChanged;
+use forge_core::arrival::{Arrived, Cause, Missed, News, Next, Trouble};
+use forge_core::board::Who;
 use forge_core::chat::Place;
 use forge_core::text::in_a_line;
-use forge_store::approvals::{self, Approval};
+use forge_store::approvals;
 use forge_store::card_arrivals::{self, Arrival};
-use forge_store::cards::{self, Card};
+use forge_store::cards::{self, Card, finished};
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx};
 
@@ -43,15 +43,15 @@ impl Starter {
         }
         card_arrivals::arrived(tx, arrival.card, came.clone())?;
         self.news(tx, arrival.card, News::CameIn(came))?;
-        let there = cards::get(tx.conn(), arrival.card)?;
-        if there.is_some_and(|card| card.column == Column::Done) {
+        if is_done(tx, arrival.card)? {
             return Ok(Vec::new());
         }
         self.put_in_done(tx, arrival.card)
     }
 
     /// The work of `arrival` didn't come into the branch `onto`, because of
-    /// `cause`: its bot works on, once, or you're asked. The runs that
+    /// `cause`: its bot works on, once, or you're asked. If you put the card
+    /// in Done meanwhile neither is so, and it's only said. The runs that
     /// starts.
     pub fn didnt_come_in(
         &self,
@@ -65,10 +65,13 @@ impl Starter {
         let Some(missed) = missed else {
             return Ok(Vec::new());
         };
-        // What only you can mend stands where you're asked again.
-        if matches!(cause, Cause::Conflicts { .. } | Cause::Check { .. }) {
+        // What only you can mend stands where you're asked again, if you are.
+        let is_the_bots = matches!(cause, Cause::Conflicts { .. } | Cause::Check { .. });
+        let in_done = is_done(tx, arrival.card)?;
+        if is_the_bots || in_done {
             let news = News::DidntComeIn {
                 onto: onto.into(),
+                to_do: in_done.then(|| after_all(onto, &cause)),
                 why: cause,
                 at_ms: missed.at_ms,
                 again: missed.is_twice(),
@@ -81,7 +84,7 @@ impl Starter {
         {
             return Ok(vec![run]);
         }
-        self.ask_again(tx, arrival, Again::Missed(missed))?;
+        self.ask_again(tx, arrival.card, Again::Missed(missed))?;
         Ok(Vec::new())
     }
 
@@ -98,28 +101,48 @@ impl Starter {
         Ok(started.ok().and_then(Work::run))
     }
 
-    /// Ask you again whether the card of `arrival` is done, as it is now.
-    pub fn ask_again(
+    /// The branch of the card of `arrival` has other work than you said yes
+    /// to, so that doesn't come into `onto`: you're asked again. The runs
+    /// that starts are none.
+    pub fn has_other_work(
         &self,
         tx: &mut Tx<'_>,
         arrival: &Arrival,
-        why: Again,
-    ) -> Result<Approval, StoreError> {
-        let was = approvals::get(tx.conn(), arrival.approval)?;
-        let gone = || StoreError::NotFound(format!("no approval {}", arrival.approval));
-        let was = was.ok_or_else(gone)?;
-        let Ask::Done(asked) = &was.ask else {
-            return Err(gone());
+        onto: &str,
+    ) -> Result<Vec<Run>, StoreError> {
+        if !is_still(tx, arrival)? {
+            return Ok(Vec::new());
+        }
+        // You aren't asked about it any more, so that's to be said.
+        if is_done(tx, arrival.card)? {
+            let cause = Cause::Other(Trouble {
+                said: "its branch has other work than you said yes to".into(),
+                ..Trouble::default()
+            });
+            return self.didnt_come_in(tx, arrival, onto, cause);
+        }
+        card_arrivals::take_back(tx, arrival.card)?;
+        self.ask_again(tx, arrival.card, Again::OtherWork)?;
+        Ok(Vec::new())
+    }
+
+    /// Ask you again whether card `number` is done, as it is now. If a bot
+    /// works on it, you're asked once that's over instead, and one that you
+    /// put in Done isn't asked about.
+    pub fn ask_again(&self, tx: &mut Tx<'_>, number: i64, why: Again) -> Result<(), StoreError> {
+        let Some(card) = cards::get(tx.conn(), number)? else {
+            return Ok(());
         };
-        let mut anew = self.as_it_is(tx.conn(), asked)?;
+        if card.is_done() || !finished::is_quiet(tx.conn(), &card)? {
+            return Ok(());
+        }
+        let (mut anew, last) = self.whether_done(tx.conn(), &card)?;
         match why {
             Again::Missed(missed) => anew.missed = Some(missed),
-            Again::OtherWork => (anew.missed, anew.changed) = (None, Some(DoneChanged::Commit)),
-            // Why it didn't come in the time before stood until that yes, and
-            // may be mended since. That its bot had its try stays true.
-            Again::TakenBack => anew.missed = anew.missed.filter(Missed::is_twice),
+            Again::OtherWork => anew.changed = Some(DoneChanged::Commit),
+            Again::TakenBack => {}
         }
-        approvals::ask_done_anew(tx, &was, anew)
+        approvals::ask_done(tx, anew, last.as_ref()).map(drop)
     }
 
     /// Say `news` on card `number`.
@@ -128,6 +151,27 @@ impl Starter {
         let channel = Place::Card(number).to_string();
         post_news(tx, &id, &channel, &in_words(&news), news, None)
     }
+}
+
+/// Whether card `number` is in Done already.
+fn is_done(tx: &Tx<'_>, number: i64) -> Result<bool, StoreError> {
+    let card = cards::get(tx.conn(), number)?;
+    Ok(card.is_some_and(|card| card.is_done()))
+}
+
+/// How you bring in the work of a card in Done that `why` kept out of
+/// `onto`: nothing asks you about it, so there's no `y` to say.
+fn after_all(onto: &str, why: &Cause) -> String {
+    let first = match why {
+        Cause::InTheWay { files } if files.len() == 1 => Some("Commit or stash it, then".into()),
+        Cause::InTheWay { .. } => Some("Commit or stash them, then".into()),
+        Cause::Gone => Some(format!("Once {onto} is back,")),
+        Cause::Unlinked => Some("Link it again, then".into()),
+        Cause::Other(trouble) => (trouble.mends.as_ref()).map(|mends| format!("{mends}, then")),
+        Cause::Conflicts { .. } | Cause::Check { .. } => None,
+    };
+    let first = first.unwrap_or_else(|| "To bring it in,".into());
+    format!("{first} move the card to Ready: its bot goes on, and you're asked again.")
 }
 
 /// Whether the turn of `arrival` isn't over.
@@ -162,6 +206,10 @@ pub fn in_words(news: &News) -> String {
             onto, why, again, ..
         } => {
             let again = if *again { " again" } else { "" };
+            let nothing = match why {
+                Cause::Other(Trouble { moved: true, .. }) => "",
+                _ => " Nothing of yours has changed.",
+            };
             let why = match why {
                 Cause::Conflicts { files, .. } => {
                     format!(
@@ -175,12 +223,80 @@ pub fn in_words(news: &News) -> String {
                     ..
                 } => format!("`{command}` failed{again}"),
                 Cause::Check { command, .. } => format!("`{command}` ran out of time{again}"),
-                // Said where you're asked again, not on the card.
-                Cause::InTheWay { .. } | Cause::Gone | Cause::Unlinked | Cause::Other(_) => {
-                    "you're asked again".into()
-                }
+                Cause::InTheWay { files } => format!(
+                    "changes of yours that aren't committed are in the way in {}",
+                    in_a_line(&files.join(", "))
+                ),
+                Cause::Gone => format!("the branch `{onto}` is gone"),
+                Cause::Unlinked => "its folder isn't linked any more".into(),
+                Cause::Other(trouble) => trouble.said.clone(),
             };
-            format!("its work didn't come in: {why}. Nothing of yours has changed.")
+            format!("its work didn't come in: {why}.{nothing}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Your branch may have moved all the same, and then Forge doesn't say
+    /// that nothing has.
+    #[test]
+    fn work_that_isnt_in_says_that_nothing_changed_only_if_thats_so() {
+        let says = |moved| {
+            in_words(&News::DidntComeIn {
+                onto: "main".into(),
+                why: Cause::Other(Trouble {
+                    said: "Git refused to merge it".into(),
+                    moved,
+                    ..Trouble::default()
+                }),
+                at_ms: 1,
+                again: false,
+                to_do: None,
+            })
+        };
+        let why = "its work didn't come in: Git refused to merge it.";
+        assert_eq!(says(true), why);
+        assert_eq!(says(false), format!("{why} Nothing of yours has changed."));
+    }
+
+    #[test]
+    fn a_card_in_done_says_how_its_work_comes_in_after_all_and_never_with_y() {
+        let files = |n: usize| Cause::InTheWay {
+            files: vec!["a.rs".into(); n],
+        };
+        let trouble = |mends: Option<&str>| {
+            Cause::Other(Trouble {
+                said: "x".into(),
+                mends: mends.map(String::from),
+                ..Trouble::default()
+            })
+        };
+        let change = "Change it with `forge folder change shop --check \"…\"`";
+        for (why, first) in [
+            (files(1), "Commit or stash it, then"),
+            (files(2), "Commit or stash them, then"),
+            (Cause::Gone, "Once main is back,"),
+            (Cause::Unlinked, "Link it again, then"),
+            (
+                trouble(Some(change)),
+                "Change it with `forge folder change shop --check \"…\"`, then",
+            ),
+            (trouble(None), "To bring it in,"),
+            (
+                Cause::Conflicts {
+                    files: vec!["a.rs".into()],
+                    with: "aaa".into(),
+                    unmarked: Vec::new(),
+                },
+                "To bring it in,",
+            ),
+        ] {
+            let says =
+                format!("{first} move the card to Ready: its bot goes on, and you're asked again.");
+            assert_eq!(after_all("main", &why), says);
         }
     }
 }

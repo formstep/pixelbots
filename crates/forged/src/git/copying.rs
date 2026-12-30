@@ -67,8 +67,20 @@ pub async fn branch(
     }))
 }
 
-/// Whether the branch `name` has the commit `sha`; not if either is gone.
+/// Whether the branch `name` has the commit `sha`; not if either is gone, or
+/// Git can't say.
 pub async fn has(dir: &Path, env: &[(String, String)], name: &str, sha: &str) -> bool {
+    contains(dir, env, name, sha).await.unwrap_or(false)
+}
+
+/// Whether the branch `name` has the commit `sha`, or why Git can't say. One
+/// that's gone has none.
+pub async fn contains(
+    dir: &Path,
+    env: &[(String, String)],
+    name: &str,
+    sha: &str,
+) -> Result<bool, String> {
     let full = format!("refs/heads/{name}");
     let args = [
         "for-each-ref",
@@ -77,8 +89,8 @@ pub async fn has(dir: &Path, env: &[(String, String)], name: &str, sha: &str) ->
         sha,
         &full,
     ];
-    let listed = git(dir, env, &args).await.unwrap_or_default();
-    listed.lines().any(|line| line == full)
+    let listed = git(dir, env, &args).await?;
+    Ok(listed.lines().any(|line| line == full))
 }
 
 /// Delete the branch `name` if `onto` has all of it and it's checked out

@@ -198,7 +198,7 @@ fn the_ask_after_one_you_were_reading_opens_at_its_question() {
     app.update(Msg::Asks(vec![tall_ask(4)]));
     assert_eq!(app.waiting_selected(), Some(Item::Ask(4)));
     let top = shown(&app);
-    for says in ["Is it done?", "! What it starts has changed", "! developer"] {
+    for says in ["Is it done?", "! What it starts has changed", "! a bot on"] {
         assert!(top.contains(says), "{says}:\n{top}");
     }
     assert_eq!(press(&mut app, KeyCode::Char('y')), []);
@@ -238,6 +238,7 @@ fn an_ask_that_changes_under_your_hand_brings_its_answers_back_first() {
             },
             at_ms: 1,
             again: false,
+            to_do: None,
         });
     });
     let less = but(tall_ask(3), |d| d.tainted = false);

@@ -138,10 +138,10 @@ impl Starter {
     }
 
     /// What `ended` on card `number` did its work: start what follows, or
-    /// ask you whether the card is done if nothing does. It's in the
-    /// transaction that ends it, so nothing you write falls between the two,
-    /// and nothing follows or is asked twice. Returns what follows, to
-    /// drive.
+    /// ask you whether the card is done if nothing does and no other bot
+    /// works on it. It's in the transaction that ends it, so nothing you
+    /// write falls between the two, and nothing follows or is asked twice.
+    /// Returns what follows, to drive.
     pub fn after_work(
         &self,
         tx: &mut Tx<'_>,
@@ -153,7 +153,7 @@ impl Starter {
         };
         let follows = self.follow(tx, &card, ended)?;
         if follows.is_none() {
-            self.ask_done(tx, &card, ended)?;
+            self.ask_once_quiet(tx, number)?;
         }
         Ok(follows)
     }

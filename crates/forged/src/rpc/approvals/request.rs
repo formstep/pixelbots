@@ -68,6 +68,7 @@ pub(super) async fn answer(
                 approvals::answer(tx, id, &resolution, "you")
             })
             .await?;
+        daemon.quieter.notify_one();
         let secrets = redactor_for(daemon, None).await;
         return Ok(info(&answered, None, &secrets));
     }

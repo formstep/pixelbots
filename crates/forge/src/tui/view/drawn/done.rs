@@ -43,6 +43,13 @@ const STATES: &[State] = &[
             said.text = "One more thing it did, and why.\n\n".repeat(30);
         })
     }),
+    ("In Waiting, after a review", || {
+        in_waiting(|d| {
+            let said = d.said.as_mut().expect("what it said");
+            said.bot = "qa".into();
+            said.text = "Nothing in the way of it: the tests cover each country.".into();
+        })
+    }),
     ("Much to say, on its card", || on_its_card(much)),
     ("Much to say, in Waiting", || in_waiting(much)),
     ("Much to say, from a copy, in Waiting", || {
@@ -353,7 +360,7 @@ fn holds(says: &str, how: fn(&mut DoneAsk), at: &str) {
     let mut never_goes = vec!["Is it done?", "y yes", "then starts developer on #83"];
     never_goes.extend(d.stays.iter().map(|_| "#84 stays in Ready"));
     never_goes.push("n not yet");
-    never_goes.push("! developer had read content from outside");
+    never_goes.push("! a bot on this card had read content from outside");
     never_goes.extend(d.changed.map(|_| "! What it starts has changed since."));
     if d.missed.is_some() {
         never_goes.extend(["! It didn't come in at", "! A file is in the way."]);
@@ -386,6 +393,7 @@ fn not_in_yet(d: &mut DoneAsk) {
         }),
         at_ms: 1,
         again: false,
+        to_do: None,
     });
 }
 
@@ -462,7 +470,7 @@ const YOURS_IN_THE_WAY: &str = "     ◆ Is it done?
      that aren't committed.
      Until you commit or stash them, `y` brings nothing
      in.
-     ! developer had read content from outside
+     ! a bot on this card had read content from outside
        y  yes, merge it into main
           your files in ~/git/shop change with it
           then starts developer on #83
@@ -477,7 +485,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
         18,
         "       Is it done?
        ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
+       ! a bot on this card had read content from outside
          y  yes
             then starts developer on #83
             #84 stays in Ready: it has no bot
@@ -510,7 +518,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
         15,
         "       Is it done?
        ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
+       ! a bot on this card had read content from outside
          y  yes
             then starts developer on #83
             #84 stays in Ready: it has no bot
@@ -523,7 +531,7 @@ const NO_ROOM: &[(&str, u16, &str)] = &[
         14,
         "       Is it done?
        ! What it starts has changed since. This is how it is now.
-       ! developer had read content from outside
+       ! a bot on this card had read content from outside
          y  yes
             then starts developer on #83
             #84 stays in Ready: it has no bot
@@ -572,6 +580,18 @@ const SKETCHES: &[(&str, &str)] = &[
         "In Waiting, a long message",
         "       │ One more thing it did, and why.
        … 29 more lines
+       3 files edited",
+    ),
+    (
+        "In Waiting, after a review",
+        " › ▚▄▞ developer · #80
+       Is it done?
+         y  yes
+            then starts developer on #83
+         n  not yet, say what's missing
+
+     ▞▀▚ qa
+       │ Nothing in the way of it: the tests cover each country.
        3 files edited",
     ),
     (

@@ -366,6 +366,20 @@ pub fn last_of(conn: &Connection, run: &str) -> Result<Option<Message>> {
         .optional()?)
 }
 
+/// The newest message that any of `runs` wrote in its chat.
+pub fn newest_of(conn: &Connection, runs: &[&str]) -> Result<Option<Message>> {
+    let runs = serde_json::to_string(runs).unwrap_or_default();
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM messages
+             WHERE run_id IN (SELECT value FROM json_each(?1))
+                 AND author_kind = 'bot' AND reply IS NOT NULL
+             ORDER BY seq DESC LIMIT 1"
+        ))?
+        .query_row([runs], from_row)
+        .optional()?)
+}
+
 /// How [`last_said`] begins for each of `runs` that wrote anything, by run:
 /// its first `most` characters.
 pub fn last_said_by(

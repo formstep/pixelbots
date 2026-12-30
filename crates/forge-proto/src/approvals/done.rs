@@ -20,10 +20,12 @@ pub struct DoneAsk {
     /// ended.
     #[serde(default)]
     pub workflow: Option<String>,
-    /// What the bot that worked last on it said last.
+    /// What was said last on it, by its own bot or by another that worked
+    /// there after: whose ask it is stays `requested_by`.
     #[serde(default)]
     pub said: Option<LastSaid>,
-    /// Its work had read untrusted content as it ended: shown as `!`.
+    /// Any bot that worked on it since you last said that it isn't done had
+    /// read untrusted content: shown as `!`.
     #[serde(default)]
     pub tainted: bool,
     /// The files its work changed with the edit tools: a command may have
@@ -279,6 +281,7 @@ mod tests {
                 why: NotInWhy::Gone,
                 at_ms: 7,
                 again: false,
+                to_do: None,
             }),
         };
         let ask = Ask::Done(Box::new(ask));

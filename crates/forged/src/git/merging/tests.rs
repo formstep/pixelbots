@@ -2,7 +2,6 @@ use super::*;
 use crate::git::safe_env;
 use forge_core::permissions::Hooks;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 
 /// Your repository, on `main`, and a card's branch `card` beside it.
 struct Repo {
@@ -171,6 +170,72 @@ async fn what_changes_in_the_last_moment_is_kept() {
         (repo.sha("main"), repo.read("a.txt")),
         (main, "mine\n".into())
     );
+}
+
+/// Your files can't come along, and Git won't move the branch back either.
+/// The work is in only if the branch has it: you may have moved or deleted
+/// the branch in that moment.
+#[tokio::test]
+async fn a_branch_that_cant_be_moved_back_has_the_work_only_if_its_there() {
+    for (what, expected) in [
+        ("it's locked", "stays"),
+        ("you committed on the merge", "stays"),
+        ("you reset it", "moved"),
+        ("you moved it elsewhere", "moved"),
+        ("you deleted it", "gone"),
+    ] {
+        let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+        let (main, merge) = repo.merge().await;
+        let tree = format!("{merge}^{{tree}}");
+        let commit = |on: &str| repo.git(&["commit-tree", &tree, "-p", on, "-m", "yours"]);
+        let to = |sha: &str| format!("/usr/bin/git update-ref refs/heads/main {sha}");
+        let does = match what {
+            "it's locked" => ": > .git/refs/heads/main.lock".into(),
+            "you committed on the merge" => to(&commit(&merge)),
+            "you reset it" => to(&main),
+            "you moved it elsewhere" => to(&commit(&main)),
+            _ => "/usr/bin/git update-ref -d refs/heads/main".into(),
+        };
+        let does = format!("echo mine > a.txt; {does}");
+        let git = forge_testkit::git::Racing::new(" read-tree -m ", &does);
+        let step = Move {
+            branch: "main",
+            from: &main,
+            to: &merge,
+        };
+        let env = git.env(repo.env().await);
+        let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
+        assert!(git.happened(), "{what}: nothing changed in between");
+        let came = match came.expect_err(what) {
+            NotIn::Stays { on_it, .. } if on_it == repo.at => "stays",
+            NotIn::Moved => "moved",
+            NotIn::Gone => "gone",
+            other => panic!("{what}: {other:?}"),
+        };
+        assert_eq!(came, expected, "{what}");
+        assert_eq!(repo.read("a.txt"), "mine\n", "{what}");
+    }
+}
+
+/// Git fails at the move, or as your files come along, and at all after it:
+/// nothing says where the branch is, so it's neither in nor elsewhere.
+#[tokio::test]
+async fn a_branch_that_cant_be_read_any_more_is_neither_in_nor_moved() {
+    for before in [" update-ref ", " read-tree -m "] {
+        let repo = Repo::with_card(&[("a.txt", "the card's\n")]);
+        let (main, merge) = repo.merge().await;
+        let git = forge_testkit::git::Racing::new(before, "echo '[' >> .git/config");
+        let step = Move {
+            branch: "main",
+            from: &main,
+            to: &merge,
+        };
+        let env = git.env(repo.env().await);
+        let came = bring_in(&repo.at, &env, Some(&repo.at), step).await;
+        assert!(git.happened(), "{before}: Git didn't fail");
+        assert!(matches!(came, Err(NotIn::Unread(_))), "{before}: {came:?}");
+        assert_eq!(repo.read("a.txt"), "one\n", "{before}");
+    }
 }
 
 /// Changed, staged, new, and one Git ignores: each is yours, and each has to
