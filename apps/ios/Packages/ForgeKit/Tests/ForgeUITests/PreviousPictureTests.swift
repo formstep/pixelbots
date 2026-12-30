@@ -225,7 +225,8 @@ struct PreviousPictures {
         let heard = try await stage.heard()
         let prompt = try #require(heard.first { $0.role == "AXTextField" })
         let last = try #require(heard.first { $0.label == label }, "\(heard.map { ($0.label, $0.frame) })")
-        #expect(last.frame.minY > setting.head && last.frame.maxY < prompt.frame.minY)
+        let bar = setting.head + Stage.bar - Stage.statusBar
+        #expect(last.frame.minY > bar && last.frame.maxY < prompt.frame.minY)
     }
 
     /// The rows over the newest are made as you come to them, and among them
