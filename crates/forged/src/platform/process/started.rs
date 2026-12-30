@@ -6,8 +6,10 @@
 //! never by name. A process's number can be another's a moment later, so
 //! every signal comes right after a look, and goes only to processes that
 //! still have the number and the start time they were found with, and to
-//! groups that no stranger leads. Whom to signal is chosen without
-//! signalling ([`Started::chosen`]).
+//! groups that no stranger leads. If a look fails, only the groups of
+//! commands that weren't waited for yet are signalled: their numbers are
+//! still theirs. Whom to signal is chosen without signalling
+//! ([`Started::chosen`]).
 //!
 //! What a look can't tell:
 //!
