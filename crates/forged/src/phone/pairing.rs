@@ -35,12 +35,13 @@ pub(super) struct Wait {
 }
 
 impl Wait {
+    pub(super) fn new(from: Timestamp, most: SignedDuration) -> Self {
+        Self { from, most }
+    }
+
     /// For a phone to come in by its own door, open since `from`.
     pub(super) fn for_a_phone(from: Timestamp) -> Self {
-        Self {
-            from,
-            most: BACK_WITHIN,
-        }
+        Self::new(from, BACK_WITHIN)
     }
 
     /// Also when the clock was set back to before it began. Set back by

@@ -10,6 +10,7 @@
 pub(super) mod errands;
 
 use super::away::Away;
+use super::leftover::Leftover;
 use super::paired::{Paired, Refused};
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
 use super::starting::{Begun, Start, Starts, Way, WontStart};
@@ -201,8 +202,7 @@ pub(super) struct State {
     starts: Starts,
     way: Option<Way>,
     lookup: Lookup,
-    /// The secret store may hold the Mac's keys.
-    may_have_keys: bool,
+    leftover: Leftover,
     /// What's said once nothing is left to forget.
     words: Vec<Word>,
     /// What the pairing's channels are still to be answered.
@@ -216,7 +216,7 @@ impl State {
     pub(super) fn new(paired: Paired, mac: String) -> Self {
         Self {
             away: Away::of(&paired),
-            may_have_keys: !paired.phones().is_empty(),
+            leftover: Leftover::of(&paired),
             mac,
             paired,
             pairing: Pairing::default(),
@@ -449,8 +449,9 @@ impl State {
 
     /// When the first wait ends.
     fn until(&self) -> Option<Timestamp> {
-        let away = self.away.until().into_iter();
-        away.chain(self.pairing.until()).min()
+        let (away, pairing) = (self.away.until(), self.pairing.until());
+        let waits = [away, pairing, self.leftover.until()];
+        waits.into_iter().flatten().min()
     }
 
     fn doors(&self) -> Vec<Id> {
@@ -596,6 +597,7 @@ impl State {
         let step = self.pairing.tick(now);
         self.after(step);
         self.away.tick(now);
+        self.leftover.tick(now);
         self.remove_leaving(now);
     }
 

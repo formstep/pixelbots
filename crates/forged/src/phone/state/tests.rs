@@ -39,9 +39,13 @@ fn state(home: &Path) -> State {
 /// Run the errands there are, one after another, as the runner does.
 fn run_errands(state: &mut State, home: &Path) {
     let store = Store::files(home);
-    while let Some(errand) = state.next_errand(at(0)) {
+    for _ in 0..10 {
+        let Some(errand) = state.next_errand(at(0)) else {
+            return;
+        };
         state.done(errand.run(&store), at(0));
     }
+    panic!("the same is tried over and over");
 }
 
 /// Else a look that waited behind your yes would find the clock set back to
@@ -290,6 +294,74 @@ fn a_pairing_isnt_opened_with_keys_that_went_meanwhile() {
         } else {
             begins.blocking_recv().unwrap().expect("it's open");
         }
+    }
+}
+
+/// The Mac's key, which can't be deleted until [`Stuck::comes_loose`].
+struct Stuck(std::path::PathBuf);
+
+impl Stuck {
+    fn in_home(home: &Path) -> Self {
+        let file = home.join("secrets/phone/mac-key");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        Self(file)
+    }
+
+    fn comes_loose(self) {
+        std::fs::remove_dir(&self.0).unwrap();
+        std::fs::write(&self.0, "left over").unwrap();
+    }
+}
+
+/// After a minute, and not over and over.
+#[test]
+fn keys_that_cant_be_deleted_are_tried_again() {
+    let home = tempfile::tempdir().unwrap();
+    with_phones(home.path(), "relay.example", 1);
+    let mut state = state(home.path());
+    let stuck = Stuck::in_home(home.path());
+    state.removed_now(1, at(0));
+    run_errands(&mut state, home.path());
+    assert_eq!(state.look(at(0)).until, Some(at(60)));
+    assert!(!state.has_errand());
+    assert!(state.next_errand(at(59)).is_none());
+
+    // Still stuck: another minute.
+    let store = Store::files(home.path());
+    let again = state.next_errand(at(60)).expect("it's tried again");
+    assert_eq!(state.look(at(60)).until, None, "it's being done");
+    state.done(again.run(&store), at(60));
+    assert!(state.next_errand(at(119)).is_none());
+
+    stuck.comes_loose();
+    let again = state.next_errand(at(120)).expect("it's tried again");
+    state.done(again.run(&store), at(120));
+    assert_eq!(store.get("phone/mac-key").unwrap(), None);
+    assert!(state.next_errand(at(600)).is_none(), "they're gone");
+    assert_eq!(state.look(at(600)).until, None);
+}
+
+/// forged stopped after the last phone was removed, and before its keys went.
+#[test]
+fn a_forged_that_starts_again_deletes_the_keys_that_were_left() {
+    let home = tempfile::tempdir().unwrap();
+    let mut never_paired = state(home.path());
+    assert!(never_paired.next_errand(at(0)).is_none());
+
+    with_phones(home.path(), "relay.example", 1);
+    let mut paired = state(home.path());
+    assert!(paired.next_errand(at(0)).is_none(), "its phone needs them");
+    paired.removed_now(1, at(0));
+    drop(paired);
+    Keys::read(&Store::files(home.path())).expect("they were left");
+
+    let mut again = state(home.path());
+    assert!(again.has_errand());
+    run_errands(&mut again, home.path());
+    let store = Store::files(home.path());
+    for account in ["phone/mac-key", "phone/place-key"] {
+        assert_eq!(store.get(account).unwrap(), None, "{account}");
     }
 }
 

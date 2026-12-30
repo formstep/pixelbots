@@ -905,7 +905,10 @@ Steps 1 and 2 need no relay, so a relay that's away or dishonest can't keep a re
 write the phone had sent and that forged had begun is finished; the phone doesn't hear of it.
 
 When the last phone is removed, forged deletes the Mac's key and the place key and closes its
-connection to the relay. A Forge with no paired phone connects to nothing.
+connection to the relay. A Forge with no paired phone connects to nothing. If the secret store
+refuses, forged tries again every minute, and when it starts again: it knows by `phone.toml`, which
+stays. The keys of a first pairing that forged was killed in, before there was that file, may be
+left: no phone it serves knows them, and the next first pairing deletes them and makes new ones.
 
 Deleting a pairing in the app deletes its keys there. The Mac lists the phone until you remove it,
 with when it was last seen.
@@ -947,6 +950,7 @@ crates/forged/src/
 └── phone/
     ├── paired.rs       phone.toml: the relay, the switch, the paired phones
     ├── keys.rs         `phone/mac-key` and `phone/place-key` in the secret store (§4.1)
+    ├── leftover.rs     whether keys may be left there that no phone needs, and when to try again
     ├── pass.rs         `phone/relay-pass` there, with the relay it's for
     ├── link.rs         the connection out: its life, the doors, what goes to the relay
     ├── channels.rs     the open channels, each with a task that serves it (§5.2)

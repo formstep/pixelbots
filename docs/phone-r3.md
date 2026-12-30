@@ -595,6 +595,18 @@ shows both together.
 
 ### After review 974 of `1eb9957a`
 
+- **Keys that couldn't be deleted** are tried again after 60 seconds, as often as it takes; the log
+  says it once. What waited to be said until they're gone is said after the first try. In between,
+  the link looks once a second, as for every wait by the wall clock.
+- **After a restart** `phone.toml` says that there may be some: it stays when its last phone goes.
+  With it and no phone in it, forged deletes the keys at its start. Without the file it asks the
+  secret store nothing, as most Macs never paired a phone.
+- **What can still be left:** the keys of a first pairing during which forged was killed before your
+  yes, or keys whose `phone.toml` you deleted yourself. No phone that forged serves knows them, and
+  the next first pairing deletes them and makes new ones (spec-relay §4.6).
+- **A pairing that starts** is at one step at a time (`starting.rs`), with no rule changed. That the
+  keys went meanwhile was broken again in the new code, and its test above failed.
+
 Each was broken alone, its test seen failing (exit 101), and restored (`phone::`):
 
 | Broken check | Test catching it |
@@ -604,6 +616,9 @@ Each was broken alone, its test seen failing (exit 101), and restored (`phone::`
 | What came while an answer was sent doesn't count, so a phone that pings is closed | `channels::tests::a_phone_is_silent_only_if_nothing_came_while_its_answer_was_sent` |
 | What had come before the silence began counts too | the same, and `channels::tests::a_phone_that_goes_silent_during_its_call_is_closed` |
 | What waits unread puts off the hello's 10 seconds | `channels::tests::a_hello_that_waits_unread_for_10_seconds_is_too_late` |
+| Keys that couldn't be deleted aren't tried again | `state::tests::keys_that_cant_be_deleted_are_tried_again`, `tests::keys_that_couldnt_be_deleted_go_later` |
+| They're tried over and over; the link isn't told when to look | the first of them |
+| After a restart nobody thinks of keys that were left; a Mac that never paired asks for some | `state::tests::a_forged_that_starts_again_deletes_the_keys_that_were_left` |
 
 ## Remaining R3 work
 

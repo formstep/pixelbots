@@ -678,6 +678,26 @@ async fn a_code_nobody_used_ends_after_120_seconds() {
     soon(async || (!mac.has_keys()).then_some(())).await;
 }
 
+/// Nobody does anything more then: the time alone has it tried again.
+#[tokio::test]
+async fn keys_that_couldnt_be_deleted_go_later() {
+    let mac = Mac::with(|home| with_phones(home, "127.0.0.1:9", 1)).await;
+    let kept = |name| mac.home.path().join("secrets/phone").join(name);
+    std::fs::remove_file(kept("mac-key")).unwrap();
+    std::fs::create_dir(kept("mac-key")).unwrap();
+    let remove = |state: &mut State, now| state.removed_now(1, now);
+    mac.shared().with(remove).await;
+    soon(async || (!kept("place-key").exists()).then_some(())).await;
+    std::fs::remove_dir(kept("mac-key")).unwrap();
+    std::fs::write(kept("mac-key"), "left over").unwrap();
+    // That it failed may not be written down yet.
+    soon(async || {
+        mac.later(60);
+        (!mac.has_keys()).then_some(())
+    })
+    .await;
+}
+
 /// The relay lets the newer socket in and so throws the first out: forged
 /// takes neither.
 #[tokio::test]

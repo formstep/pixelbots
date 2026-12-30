@@ -10,7 +10,7 @@ use crate::phone::keys::{self, Keys};
 use crate::phone::paired::Phone;
 use crate::phone::pass;
 use crate::phone::starting::{Start, Way, WontStart};
-use crate::platform::secrets::Store;
+use crate::platform::secrets::{Store, StoreError};
 use forge_phone::relay::RelayAddress;
 use jiff::Timestamp;
 use std::sync::Arc;
@@ -33,7 +33,7 @@ pub(in crate::phone) enum Done {
     Prepared(Start, Result<Way, WontStart>),
     PassKept(Start, Result<Way, WontStart>),
     LookedUp(Result<Way, WontStart>),
-    KeysForgotten,
+    KeysForgotten(Result<(), StoreError>),
 }
 
 impl Errand {
@@ -48,12 +48,7 @@ impl Errand {
                 Done::PassKept(start, kept.map(|()| way).map_err(WontStart::from))
             }
             Self::LookUp(relay) => Done::LookedUp(look_up(store, relay)),
-            Self::ForgetKeys(phones) => {
-                if let Err(why) = keys::forget_unused(store, &phones) {
-                    tracing::warn!("this Mac's keys for its phones can't be deleted: {why}");
-                }
-                Done::KeysForgotten
-            }
+            Self::ForgetKeys(phones) => Done::KeysForgotten(keys::forget_unused(store, &phones)),
         }
     }
 }
@@ -120,12 +115,12 @@ impl State {
             return Some(Errand::KeepPass(start, way));
         }
         let phones = |state: &Self| state.paired.phones().to_vec();
+        self.leftover.tick(now);
         if self.has_keys_to_forget() {
-            self.may_have_keys = false;
             return Some(Errand::ForgetKeys(phones(self)));
         }
         if let Some(start) = self.next_start(now) {
-            self.may_have_keys = true;
+            self.leftover.may_be_made();
             return Some(Errand::Prepare(start, phones(self)));
         }
         if !matches!(self.lookup, Lookup::Asked) {
@@ -154,15 +149,15 @@ impl State {
                     Err(why) => self.lookup = Lookup::Failed(why),
                 }
             }
-            Done::KeysForgotten => {}
+            Done::KeysForgotten(deleted) => self.leftover.tried(deleted, now),
         }
         self.speak();
     }
 
     /// Without a paired phone, and with no pairing open or on its way, the
-    /// Mac has no keys.
+    /// Mac has no keys. True until they're deleted, or couldn't be.
     fn has_keys_to_forget(&self) -> bool {
-        self.may_have_keys
+        self.leftover.is_due()
             && self.paired.phones().is_empty()
             && !self.starts.is_under_way()
             && self.doors().is_empty()
