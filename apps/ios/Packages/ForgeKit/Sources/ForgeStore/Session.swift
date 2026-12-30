@@ -42,6 +42,11 @@ public final class Session {
     @ObservationIgnored private var lostAt: Date?
     /// What the reach line says, or is about to.
     @ObservationIgnored private var lost: Reach?
+    /// Whether the Mac has been gone for so long that a screen says why, once
+    /// that's known.
+    @ObservationIgnored private var isLate = false
+    /// Whether the app isn't in front.
+    @ObservationIgnored private var isAway = false
 
     public convenience init(link: any Link, clock: WallClock) {
         self.init(link: link, clock: clock, grace: Self.grace)
@@ -53,7 +58,8 @@ public final class Session {
         self.grace = grace
     }
 
-    /// Connects, and from then on keeps up with the Mac.
+    /// Connects, and from then on keeps up with the Mac. While the app is
+    /// away it waits for `comeBack()`.
     public func start() {
         guard listening.isEmpty else { return }
         let (states, notes) = (link.states, link.notes)
@@ -65,7 +71,23 @@ public final class Session {
                 for await note in notes { self?.take(note) }
             },
         ]
-        link.connect()
+        if !isAway { link.connect() }
+    }
+
+    /// The app isn't in front any more: in the background it does nothing.
+    func leave() {
+        isAway = true
+        link.close()
+    }
+
+    /// The app is in front again. A stop stays one until you try again.
+    func comeBack() {
+        isAway = false
+        if listening.isEmpty {
+            start()
+        } else if stop == nil {
+            link.connect()
+        }
     }
 
     /// Leaves the Mac for good: another session takes this one's place.
@@ -178,9 +200,9 @@ public final class Session {
             lostAt = lostAt ?? clock.now()
             if let new = Stop(why) {
                 stop = new
-            } else if stop != nil {
+            } else if stop?.isTrying == true {
                 stop?.isTrying = false
-                stop?.reach = Reach(why, at: clock.now(), stoodAt: nil)
+                stop?.reach = Reach(why, at: clock.now(), stoodAt: nil, goesOn: false)
             }
             lose(why)
         }
@@ -188,18 +210,29 @@ public final class Session {
 
     /// Says so once the Mac hasn't been reached for two seconds.
     private func lose(_ why: Why) {
-        let stood = factories.value == nil ? nil : lostAt
-        lost = Reach(why, at: clock.now(), stoodAt: stood)
-        if reach != nil {
+        // While the app is away nobody waits.
+        if why == .left { return foundAgain() }
+        // What was known before stands until more is.
+        if why != .unknown {
+            let stood = factories.value == nil ? nil : lostAt
+            lost = Reach(why, at: clock.now(), stoodAt: stood)
+        }
+        if isLate {
             reach = lost
         } else if telling == nil {
             telling = Task {
                 try? await Task.sleep(for: grace)
                 guard !Task.isCancelled else { return }
-                telling = nil
+                (telling, isLate) = (nil, true)
                 reach = lost
             }
         }
+    }
+
+    /// Nothing is said of the loss any more, nor about to be.
+    private func foundAgain() {
+        telling?.cancel()
+        (telling, isLate, lost, reach) = (nil, false, nil, nil)
     }
 
     /// The loading of docs/spec-ios.md §8.4, on every connection. The reach
@@ -224,7 +257,8 @@ public final class Session {
             }
             await shown?.settled()
             guard !Task.isCancelled else { return }
-            (reach, lostAt) = (nil, nil)
+            foundAgain()
+            lostAt = nil
         }
     }
 

@@ -215,9 +215,77 @@ import Testing
     }
 
     @Test func aMacThatsOnlyAwayStopsNothing() async throws {
-        for why in [Why.macAway, .relayAway, .offline, .tooMany, .left] {
-            #expect(Stop(why) == nil)
+        for why in [Why.macAway, .relayAway, .offline, .tooMany, .left, .unknown] {
+            #expect(Stop(why) == nil && !why.stops)
         }
+        for why in [Why.notLetIn, .wrongMac, .update(.mac, words: "old")] {
+            #expect(Stop(why) != nil && why.stops, "the link and the screens agree")
+        }
+    }
+
+    // MARK: Leaving and coming back
+
+    @Test func theAppIsOnlyConnectedInFront() async throws {
+        await start()
+        let session = try #require(entry.paired?.session)
+        link.open()
+        try await until { session.isOpen }
+        // Control Center comes and goes.
+        entry.cameToFront()
+        #expect(link.connects == 1)
+        entry.wentToBack()
+        try await until { !session.isOpen }
+        #expect(link.closes == 1 && session.stop == nil)
+        entry.cameToFront()
+        #expect(link.connects == 2 && keeper.asked == ["current"])
+    }
+
+    /// The keys take a moment, and the app may be gone by then.
+    @Test func anAppThatIsLeftWhileItReadsItsKeysConnectsWhenItsBack() async throws {
+        entry.cameToFront()
+        entry.wentToBack()
+        await entry.settled()
+        #expect(stage == "studio-mac" && link.connects == 0)
+        entry.cameToFront()
+        #expect(link.connects == 1)
+    }
+
+    /// The Mac forgets a phone that it doesn't see again at once.
+    @Test func aPhonePairedAsYouLeaveStillConnects() async throws {
+        set { ($0.mac, $0.waits, $0.saysYesTooLate) = (nil, true, true) }
+        await start()
+        entry.pair(with: "FORGE1:x")
+        try await until { entry.pairing == .digits("482913") }
+        entry.wentToBack()
+        await entry.settled()
+        #expect(stage == "laptop" && nextLink.connects == 1 && nextLink.closes == 0)
+    }
+
+    /// Nor does what the last try said go.
+    @Test func aStopIsStillOneWhenTheAppComesBack() async throws {
+        await start()
+        let session = try #require(entry.paired?.session)
+        link.lose(.notLetIn)
+        try await until { session.stop != nil }
+        entry.tryAgain()
+        try await until { session.stop?.isTrying == true }
+        link.lose(.tooMany)
+        try await until { session.stop?.isTrying == false }
+        let stop = try #require(session.stop)
+        // Nothing is tried by itself here, so no time is promised.
+        #expect(stop.reach?.words(in: entry.clock.calendar) == "Wait a minute, then try again.")
+        entry.wentToBack()
+        entry.cameToFront()
+        await session.settled()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(session.stop == stop && link.connects == 2)
+
+        // A try that you leave is over, and says nothing.
+        entry.tryAgain()
+        try await until { session.stop?.isTrying == true }
+        entry.wentToBack()
+        try await until { session.stop?.isTrying == false }
+        #expect(session.stop?.kind == .notLetIn && session.stop?.reach == nil)
     }
 
     @Test func forgettingDeletesThePairingOrSaysItCouldnt() async throws {
