@@ -100,7 +100,8 @@ every bot; in a project's chat are its bots and the lead.
 
 At the left stand the places: what waits for you, the factory, your projects and the bots. `↑/↓` go
 through them and each shows its page at once; `←/→` go through its views, `⏎` goes into the page and
-`esc` comes back out. In a terminal under 110 columns `esc` brings the places up. Projects nobody has touched for three days stand last.
+`esc` comes back out. In a terminal under 110 columns `esc` brings the places up. Projects nobody has
+touched for three days stand last.
 
 A project has its `board` of cards, its `chat`, its `files` once it has some, and what it's `about`.
 On an open card `tab` writes on it; on the board it writes to the project. A bot has its `work` in
@@ -208,10 +209,10 @@ it has a place of its own beside them, one message at a time.
 
 `max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set `bots at once` in
 the factory's `settings`: `⏎`, a number from 1 to 6, `⏎`. It holds at once and in place of the one
-in `forge.toml`, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone and no `forge`
-command does. To go back to the number in `forge.toml`, stop forged (`forge daemon stop`), take
-`bots_at_once` out of the factory's `local.toml` ([where it is](trouble.md#where-forge-keeps-things))
-and start it again (`forge daemon start`).
+in `forge.toml`, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone
+and no `forge` command does. To go back to the number in `forge.toml`, stop forged
+(`forge daemon stop`), take `bots_at_once` out of the factory's `local.toml`
+([where it is](trouble.md#where-forge-keeps-things)) and start it again (`forge daemon start`).
 
 A bot's `[budgets]` (`tokens`, `tool_calls`, `wall_time`, `tool_timeout`) replace these for its
 runs. A run that reaches one waits with a budget ask: yes gives it one more of what ran out,

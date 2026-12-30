@@ -34,6 +34,7 @@ const NEW: &str = " + ";
 const NONE: &str = "   ";
 /// What a project that waits for you says, beside its `◆`.
 const ASKS: &str = "asks you";
+
 /// Draw the places in `area`.
 pub(super) fn sidebar(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect) {
     app.spots.pane(area, Pane::Places);

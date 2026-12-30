@@ -353,6 +353,29 @@ fn without_a_factory_only_the_views_are_out_of_the_page() {
     }
 }
 
+/// The project you were on isn't in the sidebar any more, so the footer
+/// names the way to the one place that is.
+#[test]
+fn from_a_project_whose_factory_went_the_footer_leads_to_the_place_left() {
+    use crate::tui::keys::tests::hint_line;
+    for width in [80, 120] {
+        let mut app = on_shop(width);
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+        assert_eq!(app.place_lit(), in_project("shop"), "at {width}");
+        if width == 80 {
+            assert_eq!(hint_line(&app), "esc places · ←/→ view");
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.focus(), Focus::Places);
+            assert_eq!(hint_line(&app), "↑/↓ place · ⏎ open");
+        } else {
+            assert_eq!(hint_line(&app), "↑/↓ place · ←/→ view");
+        }
+        press(&mut app, KeyCode::Down);
+        assert_eq!(at(&app), (Place::Factory, Some(View::New)), "at {width}");
+        assert!(app.page_on_screen(), "at {width}");
+    }
+}
+
 /// A click on a place shows its page, also where a narrow terminal has the
 /// places over it.
 #[test]

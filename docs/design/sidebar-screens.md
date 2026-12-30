@@ -32,9 +32,10 @@ keep their places: 3 cells on one row, and 6 cells on two rows on a bot's page.
 ## The sidebar
 
 - **Rows, in this order:** `◆ waiting` and how many, with `factory` right under it; `projects`; `bots`. One
-  blank row between two bots, whose faces would touch without it (card #254), and two between the groups, so that a gap in a group is never as wide as one after it (Onur, 2026-12-30: "polish the sidebar"). None
-  after a heading, and none between projects, which have no faces. The headings can't be lit,
-  and a blank row is no place: `↑/↓` pass it and a click on it does nothing.
+  blank row between two bots, whose faces would touch without it (card #254), and two between the groups, so that a
+  gap in a group is never as wide as one after it (Onur, 2026-12-30: "polish the sidebar"). None after a heading, and
+  none between projects, which have no faces. The headings can't be lit, and a blank row is no place: `↑/↓` pass it
+  and a click on it does nothing.
 - **Cells:** `›` in cell 1, a heading from cell 3, and what stands at the right ends in cell 27. Every name starts in
   cell 7. Cells 3 to 5 before it are for its mark: a bot's face, or in the middle of them the `◆` of what waits or
   the `↓` of what's below. A place without a mark has them blank.
