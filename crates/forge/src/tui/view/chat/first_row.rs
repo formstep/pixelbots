@@ -2,7 +2,7 @@
 //! five, and once it's answered what became of it matters more. What Forge
 //! says around it stays, your words among that.
 
-use crate::tui::view::text::tail_cut;
+use crate::tui::view::text::{tail_cut, wrap};
 use forge::columns::wide;
 
 /// How forged writes a line break of a command in a notice's one line.
@@ -13,9 +13,9 @@ const LINE_BREAK: char = '␊';
 const LEAST: usize = 12;
 
 /// `line` with the command it names cut at the end of the row it begins on,
-/// in rows `width` wide, or at its own first line break. A line that names
-/// none is as it was, and so is what stands in quotes: that's somebody's
-/// words.
+/// in rows `width` wide, if the line has fewer rows for it, and always at its
+/// own first line break. A line that names none is as it was, and so is what
+/// stands in quotes: that's somebody's words.
 pub(super) fn by_first_row(line: &str, width: usize) -> String {
     let Some((before, rest)) = line.split_once('`') else {
         return line.to_string();
@@ -33,7 +33,12 @@ pub(super) fn by_first_row(line: &str, width: usize) -> String {
     let row = width.saturating_sub("``".len() + wide(closes));
     let left = row.saturating_sub(wide(before));
     let shown = tail_cut(&first, if left < LEAST { row } else { left });
-    format!("{before}`{shown}`{after}")
+    let [cut, whole] = [shown, first].map(|command| format!("{before}`{command}`{after}"));
+    if wrap(&cut, width).len() < wrap(&whole, width).len() {
+        cut
+    } else {
+        whole
+    }
 }
 
 #[cfg(test)]
@@ -41,8 +46,8 @@ mod tests {
     use super::by_first_row;
     use crate::tui::view::text::wrap;
 
-    const NO: &str = "forge 01:30 · you denied `cargo fmt --all && cargo test -p forged --lib`, and \
-                      developer is told why: \"say `what` you tried\"";
+    const NO: &str = "forge 01:30 · you denied `cargo fmt --all && cargo test -p forged --lib && \
+                      git push`, and developer is told why: \"say `what` you tried\"";
 
     #[test]
     fn a_command_is_cut_at_the_end_of_its_row_and_your_words_never_are() {
@@ -62,11 +67,39 @@ mod tests {
                 cut.ends_with("`, and developer is told why: \"say `what` you tried\""),
                 "{cut}"
             );
-            if width > 40 {
-                let first = &wrap(&cut, width)[0];
-                assert!(first.contains("`,"), "{width}: {first}");
+            let rows = wrap(&cut, width);
+            if cut != NO {
+                assert!(rows.len() < wrap(NO, width).len(), "{width}: {cut}");
+            }
+            if cut != NO && width > 40 {
+                assert!(rows[0].contains("`,"), "{width}: {}", rows[0]);
             }
         }
+    }
+
+    /// Four letters less would be in as many rows.
+    #[test]
+    fn a_command_is_whole_where_a_cut_saves_no_row() {
+        let edited = "forge 01:00 · you allowed `cargo test -p export` (as you edited it) once";
+        assert_eq!(by_first_row(edited, 49), edited);
+        assert_eq!(
+            wrap(edited, 49),
+            [
+                "forge 01:00 · you allowed `cargo test -p export`",
+                "(as you edited it) once",
+            ]
+        );
+        assert_eq!(by_first_row(edited, 46), edited);
+        assert_eq!(
+            wrap(edited, 46),
+            [
+                "forge 01:00 · you allowed `cargo test -p",
+                "export` (as you edited it) once",
+            ]
+        );
+        let lines = edited.replace("export`", "export␊ls`");
+        let first = edited.replace("export`", "export…`");
+        assert_eq!(by_first_row(&lines, 46), first, "its line break cuts it");
     }
 
     #[test]

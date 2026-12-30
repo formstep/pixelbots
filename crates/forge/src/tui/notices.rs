@@ -64,7 +64,10 @@ impl App {
                 if answered(*id, &entries[index + 1..]) {
                     return None;
                 }
-                what.clone()
+                match ended.and_then(ending) {
+                    Some(ending) => format!("{what} · {ending}"),
+                    None => what.clone(),
+                }
             }
             ApprovalNotice::Answers { .. } => line(&entry.text),
         };
@@ -109,17 +112,29 @@ fn leaves_no_line(ended: AskEnded) -> bool {
     }
 }
 
-/// Whether the line of an ask that `ended` so names a command by what was
-/// asked: one you keep a rule of names the rule, all of which counts from
-/// now on.
-fn names_what_was_asked(ended: AskEnded) -> bool {
-    let keeps = matches!(
-        ended.how,
+/// How an ask `ended`, at the end of its own line where no line of your
+/// answer follows: without it, it would read as one that still waits. A
+/// mention asks for nothing but to be seen.
+fn ending(ended: AskEnded) -> Option<&'static str> {
+    if ended.kind == ApprovalKind::Mention {
+        return None;
+    }
+    Some(match ended.how {
         Ending::Answered {
-            answer: GrantScope::Mac | GrantScope::Team,
+            answer: GrantScope::Deny,
             ..
-        }
-    );
+        } => "you said no",
+        Ending::Answered { .. } => "you said yes",
+        Ending::Expired => "ended without your answer",
+        Ending::Superseded => "Forge took it back",
+    })
+}
+
+/// Whether the line of an ask that `ended` so names a command by what was
+/// asked: one you allowed a rule in, for the run or from now on, names the
+/// rule, and all of that counts.
+fn names_what_was_asked(ended: AskEnded) -> bool {
+    let keeps = matches!(ended.how, Ending::Answered { answer, .. } if answer.keeps());
     ended.kind == ApprovalKind::Permission && !keeps
 }
 
@@ -221,6 +236,20 @@ mod tests {
         ways
     }
 
+    /// What the line of an ask that ended so has at its end.
+    fn ending_of(kind: ApprovalKind, how: Ending) -> Option<&'static str> {
+        let said = match how {
+            Ending::Expired => "ended without your answer",
+            Ending::Superseded => "Forge took it back",
+            Ending::Answered {
+                answer: GrantScope::Deny,
+                ..
+            } => "you said no",
+            Ending::Answered { .. } => "you said yes",
+        };
+        (kind != ApprovalKind::Mention).then_some(said)
+    }
+
     /// Each kind of ask with each answer: its two lines are both there with
     /// the details on, and gone without them only after a plain yes or when
     /// Forge took the ask back.
@@ -263,7 +292,11 @@ mod tests {
                     assert_eq!(shown, [!gone; 2], "{kind}, {how:?}");
                     app.switch_details();
                     let whole = |text: &str| Some(Shown::whole(text.into()));
-                    assert_eq!(app.notice(0), whole(CARGO_TEST), "{kind}, {how:?}");
+                    let asked = match ending_of(kind, how) {
+                        Some(ending) => format!("{CARGO_TEST} · {ending}"),
+                        None => CARGO_TEST.into(),
+                    };
+                    assert_eq!(app.notice(0), whole(&asked), "{kind}, {how:?}");
                     assert_eq!(app.notice(1), whole("you answered `ls`"));
                 }
             }
@@ -287,6 +320,11 @@ mod tests {
                 Command::FirstRow,
             ),
             (ApprovalKind::Permission, Ending::Expired, Command::FirstRow),
+            (
+                ApprovalKind::Permission,
+                answered(GrantScope::Run, true),
+                Command::Whole,
+            ),
             (
                 ApprovalKind::Permission,
                 answered(GrantScope::Mac, false),
@@ -323,7 +361,27 @@ mod tests {
         );
         assert!(says(&app, 0).is_some_and(|line| line.contains("waits for you")));
         ends(&mut app, 7, ApprovalKind::Permission, Ending::Expired);
-        assert_eq!(says(&app, 0).as_deref(), Some(CARGO_TEST));
+        let ended = format!("{CARGO_TEST} · ended without your answer");
+        assert_eq!(says(&app, 0), Some(ended));
+    }
+
+    /// Your answer's line says it, so the ask's own has nothing to add.
+    #[test]
+    fn an_ask_with_a_line_of_your_answer_doesnt_say_how_it_ended_too() {
+        let mut app = in_shop();
+        asked(&mut app, 1);
+        let no = "You denied `cargo test`; developer is told nothing ran.";
+        notice(&mut app, 2, no, Some(answers(7)));
+        let how = Ending::Answered {
+            answer: GrantScope::Deny,
+            edited: false,
+        };
+        ends(&mut app, 7, ApprovalKind::Permission, how);
+        for _ in ["off", "on"] {
+            assert_eq!(app.notice(0), None);
+            assert!(says(&app, 1).is_some_and(|line| line.starts_with("you denied")));
+            app.switch_details();
+        }
     }
 
     /// Ask 7, to run `cargo test`.

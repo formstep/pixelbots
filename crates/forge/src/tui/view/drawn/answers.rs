@@ -162,10 +162,31 @@ fn that_stay(place: &str) -> Said {
     said
 }
 
+/// Asks no line of your answer follows: each says itself how it ended, but
+/// a mention. The last two only do with the steps.
+fn without_an_answer_line(place: &str) -> Said {
+    let mut said = Said::on(place);
+    let no = Some(answered(GrantScope::Deny, false));
+    let yes = Some(answered(GrantScope::Once, false));
+    let work = "developer asks qa for work";
+    said.asked((1, ApprovalKind::RunStart), work, None, no);
+    let brief = "qa proposes the brief csv-export";
+    said.asked((2, ApprovalKind::Brief), brief, None, no);
+    let term = "qa proposes the glossary term `Order`";
+    said.asked((3, ApprovalKind::Term), term, None, yes);
+    let mention = "developer mentioned you";
+    said.asked((4, ApprovalKind::Mention), mention, None, yes);
+    said.command(5, CHAINED, None, Some(Ending::Expired));
+    said.asked((6, ApprovalKind::RunStart), work, None, yes);
+    said.command(7, "git push", None, Some(Ending::Superseded));
+    said
+}
+
 type State = (&'static str, fn(&str) -> Said);
-const STATES: [State; 2] = [
+const STATES: [State; 3] = [
     ("three plain yeses", only_yes),
     ("those that stay", that_stay),
+    ("without an answer line", without_an_answer_line),
 ];
 
 #[test]
@@ -199,6 +220,35 @@ fn what_your_answers_leave_as_drawn() {
 /// The rows of a state in a terminal of a size, with the details off or on.
 const SKETCHES: &[(&str, Size, &str, &str)] = &[
     (
+        "those that stay",
+        (120, 40),
+        "off",
+        "       forge 01:00 · you denied `cargo fmt --all && cargo clippy --workspace --a…`,
+         and developer is told why: \"say in the card which of the tests failed before
+         your change and which only after it, and what you make of the ones that fail
+         one time in five, then ask again with the command for those alone\"
+       forge 01:00 · developer asks to run `cargo fmt --all && cargo clippy --wor…`
+         · ended without your answer",
+    ),
+    (
+        "without an answer line",
+        (120, 40),
+        "off",
+        "       forge 01:00 · developer asks qa for work · you said no
+       forge 01:00 · qa proposes the brief csv-export · you said no
+       forge 01:00 · qa proposes the glossary term `Order` · you said yes
+       forge 01:00 · developer mentioned you
+       forge 01:00 · developer asks to run `cargo fmt --all && cargo clippy --wor…`
+         · ended without your answer",
+    ),
+    (
+        "without an answer line",
+        (120, 40),
+        "on",
+        "       forge 01:00 · developer asks qa for work · you said yes
+       forge 01:00 · developer asks to run `git push` · Forge took it back",
+    ),
+    (
         "three plain yeses",
         (80, 24),
         "off",
@@ -216,20 +266,21 @@ const SKETCHES: &[(&str, Size, &str, &str)] = &[
        forge 01:00 · you allowed `cargo test -p export --locked` once
        forge 01:00 · you let run #1 go on: 200 more tool calls
        forge 01:00 · you allowed `cargo test …` for the rest of this run
-       forge 01:00 · developer asks qa for work
-       forge 01:00 · developer asks to run `git push`
+       forge 01:00 · developer asks qa for work · you said yes
+       forge 01:00 · developer asks to run `git push` · Forge took it
+         back
 ",
     ),
     (
         "those that stay",
         (80, 24),
         "off",
-        "       forge 01:00 · you denied `cargo fmt --all && cargo clippy --wor…`,
-         and developer is told why: \"say in the card which of the tests
+        "         and developer is told why: \"say in the card which of the tests
          failed before your change and which only after it, and what you
          make of the ones that fail one time in five, then ask again with
          the command for those alone\"
        forge 01:00 · developer asks to run `cargo fmt --all && cargo cl…`
+         · ended without your answer
        forge 01:00 · you allowed `cargo test -p export` (as you edited
          it) once
        forge 01:00 · you allowed `cargo test …` for developer on this
@@ -246,19 +297,88 @@ const SKETCHES: &[(&str, Size, &str, &str)] = &[
         "on",
         "       forge 01:00 · developer asks to run `cargo fmt --all && cargo
          clippy --workspace --all-targets --locked -- -D warnings && cargo
-         test -p forge --locked --bin forge -- drawn::card`
+         test -p forge --locked --bin forge -- drawn::card` · ended without
+         your answer
        forge 01:00 · you allowed `cargo test -p export` (as you edited",
     ),
     (
         "those that stay",
         (60, 20),
         "off",
-        "       forge 01:00 · developer asks to run `cargo fmt
-         --all && cargo clippy --workspace…`
-       forge 01:00 · you allowed `cargo test -p exp…`
-         (as you edited it) once",
+        "         --all && cargo clippy --workspace…` · ended
+         without your answer
+       forge 01:00 · you allowed `cargo test -p
+         export` (as you edited it) once",
+    ),
+    (
+        "without an answer line",
+        (60, 20),
+        "off",
+        "       forge 01:00 · developer asks qa for work · you
+         said no
+       forge 01:00 · qa proposes the brief csv-export
+         · you said no
+       forge 01:00 · qa proposes the glossary term
+         `Order` · you said yes
+       forge 01:00 · developer mentioned you
+       forge 01:00 · developer asks to run `cargo fmt
+         --all && cargo clippy --workspace…` · ended
+         without your answer",
+    ),
+    (
+        "without an answer line",
+        (60, 20),
+        "on",
+        "       forge 01:00 · developer asks qa for work · you
+         said yes
+       forge 01:00 · developer asks to run `git push`
+         · Forge took it back",
+    ),
+    (
+        "without an answer line",
+        (80, 24),
+        "off",
+        "       forge 01:00 · developer asks qa for work · you said no
+       forge 01:00 · qa proposes the brief csv-export · you said no
+       forge 01:00 · qa proposes the glossary term `Order` · you said yes
+       forge 01:00 · developer mentioned you
+       forge 01:00 · developer asks to run `cargo fmt --all && cargo cl…`
+         · ended without your answer",
+    ),
+    (
+        "without an answer line",
+        (80, 24),
+        "on",
+        "       forge 01:00 · developer asks qa for work · you said yes
+       forge 01:00 · developer asks to run `git push` · Forge took it
+         back",
     ),
 ];
+
+/// A rule you allowed is whole at 60 columns, in as many rows as it takes:
+/// all of it counts.
+#[test]
+fn a_rule_you_allowed_is_never_cut_as_drawn() {
+    const RULE: &str = "cargo clippy --workspace --all-targets --locked --message-format short …";
+    for (answer, reach) in [
+        (GrantScope::Run, "for the rest of this run"),
+        (GrantScope::Mac, "for developer on this Mac, from now on"),
+    ] {
+        for place in PLACES {
+            let mut said = Said::on(place);
+            let line = format!("You allowed `{RULE}` {reach}.");
+            said.command(1, CHAINED, Some(&line), Some(answered(answer, true)));
+            let app = said.open((60, 20));
+            for t in [Theme::color(), Theme::plain()] {
+                let shown = rows(&buffer(&app, &t, 60, 20));
+                println!("\n== {reach}, {place}\n\n{}", shown.join("\n"));
+                let words: Vec<&str> = shown.iter().flat_map(|r| r.split_whitespace()).collect();
+                let whole = format!("you allowed `{RULE}` {reach}");
+                assert!(words.join(" ").contains(&whole), "{reach} in {place}");
+            }
+        }
+    }
+}
 
 /// An ask that still waits is whole and names the key that shows it, on
 /// each page and at every size.
