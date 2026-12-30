@@ -62,8 +62,8 @@ person read machinery to find the work.
 
 ## Anti-references
 
-- **A log viewer.** Tool calls, ids, event types and token counts down the page. They're there when
-  asked for (`v`), and folded otherwise.
+- **A log viewer.** Tool calls, ids, event types and token counts down the page. A run's
+  steps are there when asked for, and folded otherwise.
 - **A control room.** Panels on every side, meters, borders around everything, color for its own
   sake.
 - **A chatbot in a terminal.** Raw `**bold**` and code fences, a wall of text, no difference between
@@ -77,8 +77,9 @@ person read machinery to find the work.
    changes something, ask whether a bot can make that change when asked. It nearly always can, and
    then the screen needs only to show the result. What a person must do themselves is on the short
    list above.
-2. **The work first, the machinery behind one key.** A screen says in words who is doing what; `v`
-   shows the rest. What went wrong never folds away.
+2. **The work first, and no machinery beside it.** A screen says in words who is doing what, always,
+   and leaves the rest out. Only the steps of a run fold, in a chat and on a card. What went wrong
+   never does.
 3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
    each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
    color or without.

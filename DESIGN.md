@@ -112,7 +112,7 @@ lines and list continuations, then wrap to the window. Two-space breaks, a line-
 tables, headings, quotes' own lines and literal blocks keep their source breaks. Leading front matter
 keeps its source line breaks and indentation. Joining already-read words recognizes no new marks
 across a source break and changes no stored text. Other allowed file endings, including a log kept
-as `.txt`, stay as written. `v` remains Details, not a source switch;
+as `.txt`, stay as written. No key switches to the source:
 `forge file show` prints a kept file's source, and Knowledge's source remains at its path.
 
 Anything else, and any mark that doesn't close, stays as written. An ask is never read for markup;
@@ -158,10 +158,11 @@ Space is counted in cells across and rows down.
   at any size.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
-  cuts it. With details, its path is there too.
+  cuts it. Its path stands under them, muted.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
-  content, and is never cut. Over the text, and staying there, stands why.
+  content, and is never cut. Over the text, and staying there, stands why, and the number of the card it was
+  written for, which opens it.
 - **Two panes side by side,** where the page has 110 columns: a list with what's selected in it beside it. Space is
   the edge between them, and a lit row is lit up to it. Without color it's a line.
 - **The chat** has a margin of 3 cells on each side. A chat shorter than its page ends at the
@@ -217,7 +218,7 @@ column, so nothing a bot wrote starts a row where a name does.
   cells and the name follows after one; the bar stands under the face's third cell, and the words under the name.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
   own, where its work is: what its copy won't have, then its branch and how much changed, then how to
-  try it, then the commit it came in as. What it asks for is the first message under them, and all that was said and
+  try it, then the commit it came in as, and in a row under those its copy's folder. What it asks for is the first message under them, and all that was said and
   done on it follows, drawn as in the chat. It opens at the newest message, or at its top while no
   run has started. Where its details don't load, all else is there: its text is headed `· someone`,
   and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
@@ -269,7 +270,7 @@ column, so nothing a bot wrote starts a row where a name does.
   before the number, which is never cut. Bots that only `@all` asks are counted there, not listed: `asks all 13: they only
   read, and answer if they have something to say`, and once sent from a page `asked all 13 · any
   answers are in the factory's chat`. One alone is named. While you confirm, the wording, the keys and the named
-  bots' details give way before the count, which is never cut. At the right, in bold, is the number
+  bots' projects give way before the count, which is never cut. At the right, in bold, is the number
   a message from this page is about (`#61`, `run #152`) while you write. It never gives way: the
   words at the left are cut first. It names no place, since the sidebar or the header does. What a key on a card came to stands at the left too,
   until the next key. A project's file has
@@ -395,7 +396,9 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - Don't draw a border where a blank row will do.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
-- Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it; those
-  are details.
+- Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
+- Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
+  `forge` command has it (ADR 63). Only the steps of a run fold: in a chat by `/details` or a click, on
+  an open card by `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

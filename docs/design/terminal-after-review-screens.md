@@ -461,6 +461,9 @@ Agreed as card #179 was built, with designer, and with Onur when the mark comes 
 
 ## One switch for details
 
+Changed on 2026-12-30 by [ADR 63](../../forge/knowledge/adr/0063-only-a-runs-steps-fold.md): the switch holds
+for chats and open cards, `v` works on an open card only, and Settings has no line for it.
+
 - `details` in Settings, off at first, is the only one: each step, run and step numbers, ids, paths and tokens,
   on every screen. The old values per screen are ignored.
 - `v` shows or hides them in any list, and `/details` in a chat. `v details` is its only label.
