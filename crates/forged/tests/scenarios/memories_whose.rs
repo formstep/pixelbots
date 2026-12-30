@@ -131,7 +131,7 @@ const NIGHTLY: &str = "[trigger]\non = \"schedule\"\ncron = \"0 3 * * *\"\n\n[ac
 #[tokio::test(flavor = "multi_thread")]
 async fn a_memory_for_every_project_is_refused_unless_you_told_the_bot_so() {
     let tried = || [save_for_every_project(SAY), FakeTurn::text("Not saved.")];
-    let mut turns = Vec::from([tried(), tried()].concat());
+    let mut turns = [tried(), tried()].concat();
     turns.extend([save(SEED, &[]), FakeTurn::text("Saved.")]);
     turns.extend(tried());
     let d = Daemon::start_with(turns, routines::with(MAC, &[("nightly", NIGHTLY)])).await;

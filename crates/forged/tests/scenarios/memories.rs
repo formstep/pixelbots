@@ -1,8 +1,9 @@
 //! A bot's memories (spec §5.3, §5.4, §16.1): saved freely with
-//! `save_memory`, private to the bot, given to its later runs, those that fit
-//! the request first (whose each is, `memories_whose` has), fenced as data, and seen, edited and deleted by you. A
+//! `save_memory`, private to the bot, given to its later runs fenced as data,
+//! those that fit the request first, and seen, edited and deleted by you. A
 //! memory saved after reading untrusted content is marked `!`, and a run
-//! given one is tainted. None holds a secret; a bot keeps at most 500.
+//! given one is tainted. None holds a secret; a bot keeps at most 500. Which
+//! projects each is for is in `memories_whose`.
 
 use crate::harness::{
     Daemon, MAIN, assert_refused, command, event, last_results, next_ask, post, resolve, rpc,

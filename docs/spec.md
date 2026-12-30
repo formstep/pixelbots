@@ -69,7 +69,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
 | **Knowledge** | What all projects share, all of it in Git: the glossary, the decisions, the specs, and the product and design documents (§10.2). A bot's runs are given the first three only if its config lists them. |
 | **Project file** | A text a project's bots write and read without asking, such as `websites.md` (§10.2). It belongs to that project alone and is kept in Forge's database, with its older versions. Not a file in the project's folder, which is code. |
-| **Memory** | A bot's private notes, saved by the bot during runs, visible and editable by you. Local only. |
+| **Memory** | A bot's private notes, saved by the bot during runs, each for one project or for every project, visible and editable by you. Local only. |
 | **Template** | A Git folder that bundles bots, skills, routines and MCP needs, installed with `/install`. |
 
 ---
@@ -235,11 +235,15 @@ Besides these permissions, every bot reads its project's files and writes them i
 
 ### 5.2 Instructions, skills and knowledge
 
-A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → memories found for this request → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Every run but a roll call's, which has it with the rest of its bot's work (§6.2), is told its bot's other runs, so that a bot can say what it's working on: those in the same project that are queued, at work, wait or were cut off and can be resumed, as things stood when this run started, each with its card or the chat it's in and since when. It's five at most, newest first, with a count of the rest, and nothing if there are none. Runs that only answer aren't among them. The cards' titles are fenced as untrusted (§16.1), and one written after reading outside content is left out. A run in another project is left out, since chats and cards stay in their project (ADR 52). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
+A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → the bot's memories, of the run's project and for every project (§5.3) → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Every run but a roll call's, which has it with the rest of its bot's work (§6.2), is told its bot's other runs, so that a bot can say what it's working on: those in the same project that are queued, at work, wait or were cut off and can be resumed, as things stood when this run started, each with its card or the chat it's in and since when. It's five at most, newest first, with a count of the rest, and nothing if there are none. Runs that only answer aren't among them. The cards' titles are fenced as untrusted (§16.1), and one written after reading outside content is left out. A run in another project is left out, since chats and cards stay in their project (ADR 52). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
 
 ### 5.3 Memory
 
-Bots save memories with the `memory.save` tool; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it, that run's project and what the run had read. A memory saved after reading untrusted text is marked `!`. Memories are local to your Mac and private to the bot. A bot has one memory in every project (ADR 52): a run that's given one is told the project it's from (`from csv-export`), so that a choice made for one feature isn't taken for a rule in another. One you wrote is from no project, and one from before Forge kept this doesn't say. Retrieval in v1 is SQLite full-text search with scope and recency filters.
+Bots save memories with the `save_memory` tool, freely; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it and whether that run had read untrusted text: then it's marked `!`. Memories are local to your Mac and private to the bot, and never hold a secret.
+
+**Whose it is** (ADR 67). A memory is of the project its run was in, and no run in another project is given it. A general one is for every project. A bot saves a general one (`every_project`) only in a run that your own typed message started and that has read nothing from outside. In any other run, such as a card's or a routine's, that's refused, and the bot is told to save it for the project. One you wrote is general. One a bot saved before Forge kept the project says `project not known`: Forge doesn't guess.
+
+**What a run is given:** up to 8 of its project, then up to 4 others, at most 6,000 characters, of which 1,500 are kept for the others. The others are the general ones and those whose project isn't known. In each group, those that share words with the request come first, the best match and then the newest first (SQLite full-text search), then the newest of the rest while there's room. One that's marked, or whose project isn't known, is given only if it shares words with the request. Each is fenced as data, with its number and whose it is (`from csv-export`, `for every project`, `project not known`), and being given a marked one marks the run (§16.1). Only those that share words with the request count as used.
 
 ### 5.4 Getting better over time
 
@@ -338,7 +342,7 @@ Unlike a user roll call, a quiet or failed report produces no summary notice.
 **The lead passes findings on** (ADR 52, card #135). When a card's run has ended and left the lead notes
 (§5.5), the lead gets one short run in that project, whatever their number. A run that left none brings
 none.
-- **It opens with those notes** and the lead's memories that fit them, and nothing of any chat or of the
+- **It opens with those notes** and the lead's memories (§5.3), and nothing of any chat or of the
   overview.
 - **It's a `roll_call` run like a report's,** with the same limits: it reads, asks nothing, a mention in
   it starts nobody, and what its tools read is fenced. Beyond that it may call three tools: `leave_note`,
@@ -1257,7 +1261,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, finding, delivered_run_id, created_at, applied_at)` (`finding` is 1 for what a card's run left the lead to pass on, and 0 again once it's an ordinary note)
-- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, tainted, created_by, last_used_at, use_count, deleted_at)` + `memories_fts`
+- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, general, tainted, created_by, created_at, updated_at, last_used_at, use_count, deleted_at)` + `memories_fts` (`general` is 1 for one that's for every project, which names none; 0 without a project is one whose project isn't known)
 - `projects(name PK, about, folder, columns_json, bots_json, main, created_at)` (at most one has `main`; `folder` is a name in `local.toml`; `columns_json` is empty for the five)
 - `watched_refs(folder, ref, sha)`: what forged saw last of each folder's branches
 - `cards(number, project, column_key, column_id, title, description, priority, labels_json, assignee_actor_id, workflow_id, blocked_by_json, incident_id, version, created_by, created_at, updated_at)`
