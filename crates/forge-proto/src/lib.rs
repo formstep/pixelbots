@@ -114,9 +114,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 35;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 35: `card.show` says whether a run that had read untrusted content wrote
+/// the card (`tainted`), which an older forged doesn't send; an older client
+/// doesn't heed it.
 /// 34 says how each run, bot and card stands in one word (`standing`), which
 /// an older forged doesn't send; an older client doesn't heed it.
 /// 33: an approval may be a `question` (a bot asks you something), which a

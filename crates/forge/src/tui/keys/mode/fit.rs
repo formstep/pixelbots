@@ -551,6 +551,7 @@ fn long_card() -> App {
         columns: Vec::new(),
         card: card.clone(),
         description_by: card.created_by.clone(),
+        tainted: false,
         activity: (1..=30).map(event).collect(),
         works: None,
     }))));

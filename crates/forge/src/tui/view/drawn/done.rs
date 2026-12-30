@@ -603,7 +603,7 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "From a copy, on its card",
-        "   forge/card-80 · `cd \"$(forge card folder 80)\"` · without what Git ignores",
+        "   forge/card-80 · `cd \"$(forge card folder 80)\"`",
     ),
     (
         "From a copy, on its card",

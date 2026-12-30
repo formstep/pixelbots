@@ -5,7 +5,7 @@
 //! output folds to its end.
 
 mod arrival;
-mod card;
+pub(super) mod card;
 mod flow;
 mod laid;
 mod message;

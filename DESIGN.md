@@ -80,9 +80,10 @@ form's field.
   dividers and a bot's bar have the last one's color too.
 
 Every row of a bot's words starts with a muted `│` in the marks' column, with color and without;
-nothing of Forge's or the person's has one there. Every row of what the person wrote starts with a
-thick `▌` there, in the accent, and so does a form's field while they write in it; nothing else has
-that. What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
+nothing of Forge's or the person's has one there. Every row of what the person said, in a chat or on
+a card, starts with a thick `▌` there, in the accent, and so does a form's field while they write in
+it; nothing else has that. What a card of theirs asks for has neither: it's the card's own text (see
+"A card's page"). What a `!` command printed has a faint bar of its own under theirs, set in by 2 cells: they
 didn't write it, and it can say anything. With `NO_COLOR` there is no color at all, backgrounds
 included. Every difference must survive that: bold, a glyph, a word, a `│` edge or reversed video
 carries it. There, a code block and an ask's box, told apart by colors otherwise, get a `│` edge of
@@ -223,11 +224,16 @@ column, so nothing a bot wrote starts a row where a name does.
 - **Message:** the bot's face and name, and with details the time, then its words, then what it did. A face has 3
   cells and the name follows after one; the bar stands under the face's third cell, and the words under the name.
 - **A card's page:** its title and one line of facts stay at the top, and under them, in a row of its
-  own, where its work is: what its copy won't have, then its branch and how much changed, then how to
-  try it, then the commit it came in as. It doesn't name its copy's folder: `forge card show` does. What it
-  asks for is the first message under them, and all that was said and done on it follows, drawn as in the
-  chat. It opens at the newest message, or at its top while no run has started. Where its details don't load, all else is there: its text is headed `· someone`,
-  and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
+  own, where its work is: how many of your files its copy won't have and what's brought along, then its
+  branch and how much changed, then how to try it, then the commit it came in as. It doesn't name its
+  copy's folder: `forge card show` does. What it asks for is the card's own text, not a message: on the
+  title's edge, with no name, time or bar. A bot's has one muted line over it, `▟█▙ written by lead`, the
+  name in its hue and not bold, then `· ! tainted` in the accent if a run that had read untrusted content
+  wrote its title or its text, and `│` down its side, so it never passes for yours. A muted rule as wide as the text's column, a blank row on each side, parts the text
+  from what was said; without a text, or with nothing said, there's none. What was said follows, drawn as
+  in the chat. The card's history is hidden: `v` shows it among the messages, by time, with the runs'
+  steps. It opens at the newest message, or at its top while no run has started. Where its details don't
+  load, all else is there: its text is drawn as a bot's under `·  written by someone`, and why (`× who wrote its text didn't load: can't reach forged`) stays under the facts in rows of
   its own until they do, over the row that's blank or says what's above. What a key came to takes the
   reason's place until the next key.
 - **Roll call's line:** while bots read for your `@all`, one muted line stands last in the chat, on
@@ -415,7 +421,7 @@ column, so nothing a bot wrote starts a row where a name does.
 - Don't use the accent for anything the person can't act on or that isn't theirs.
 - Don't show a Forge tool's internal name anywhere, nor an id or a path where a word says it.
 - Don't put a fact of a page behind a key. It's useful there and shows always, or it's left out and a
-  `forge` command has it (ADR 63). Only the steps of a run fold: in a chat by `/details` or a click, on
-  an open card by `v` too.
+  `forge` command has it (ADR 63). Only the steps of a run fold, and with them a card's history: in a
+  chat by `/details` or a click, on an open card by `v` too.
 - Don't add a color, a glyph or a key for one screen.
 - Don't color what an ask asks: its command, folder, rule and reason stay plain, as they are.

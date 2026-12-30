@@ -79,8 +79,8 @@ person read machinery to find the work.
    then the screen needs only to show the result. What a person must do themselves is on the short
    list above.
 2. **The work first, and no machinery beside it.** A screen says in words who is doing what, always,
-   and leaves the rest out. Only the steps of a run fold, in a chat and on a card. What went wrong
-   never does.
+   and leaves the rest out. Only the steps of a run fold, in a chat and on a card, and with them
+   a card's history. What went wrong never does.
 3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
    each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
    color or without.

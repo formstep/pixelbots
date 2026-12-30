@@ -243,6 +243,7 @@ fn opened() -> App {
             columns: Vec::new(),
             card: card.clone(),
             description_by: card.created_by.clone(),
+            tainted: false,
             activity: vec![event(1, "card.created"), event(2, "card.started")],
             works: None,
         },

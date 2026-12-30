@@ -658,6 +658,7 @@ mod tests {
             columns: Vec::new(),
             card: card(61, CardColumn::Review, "Export endpoint"),
             description_by: Actor::You,
+            tainted: false,
             activity: Vec::new(),
             works: None,
         };
@@ -696,6 +697,7 @@ mod tests {
             columns: Vec::new(),
             card: card(80, CardColumn::InProgress, "Export"),
             description_by: Actor::You,
+            tainted: false,
             activity: Vec::new(),
             works: Some(works),
         };
@@ -733,6 +735,7 @@ mod tests {
             columns: Vec::new(),
             card: coming,
             description_by: Actor::You,
+            tainted: false,
             activity: vec![event("card.held"), event("card.arrival")],
             works: None,
         };

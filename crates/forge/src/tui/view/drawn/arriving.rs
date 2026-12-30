@@ -379,7 +379,7 @@ const COMING_PROMPT: &str =
 const SKETCHES: &[(&str, &str)] = &[
     (
         "Before it starts",
-        "   gets a copy of main · without 2 files you changed, and what Git ignores",
+        "   gets a copy of main · without 2 files you changed",
     ),
     ("Comes in", "   forge/card-80 · 3 files +156 -5"),
     (

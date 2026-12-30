@@ -542,6 +542,7 @@ async fn the_boards_are_bounded_too() {
     let by = Authors {
         title: Who::You,
         description: Who::You,
+        tainted: false,
     };
     let on = |n: usize| Card {
         project: format!("p{n:02}"),
