@@ -357,6 +357,11 @@ column, so nothing a bot wrote starts a row where a name does.
   and `not tested`, if so. On the card's page, where the message
   stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
   your checkout and only the edit tools' are known) and `not tested`.
+- **Plan card:** what the lead wrote is in the box, whole: what the project is about, and each card
+  with its text, after Forge's own words for its bot and whether it starts, waits or goes to Backlog.
+  Taller than its room, its title, its warning and its answers stay, the rest is read with
+  `pgup/pgdn` or the wheel, and `y` is taken once its end was in view. A change to a project is the
+  same card, with its bots and its instructions as they'd be and as they were.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and

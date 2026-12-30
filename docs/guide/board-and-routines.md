@@ -126,7 +126,8 @@ Tell a bot what should happen, naming the card:
 > @lead move #41 to review, and give #43 to qa with high priority
 
 It can make cards in Backlog, write on a card (`comment`), move cards, and change a card's title, description,
-labels, priority and assignee, on the board of the project it works on. Each is a rule of its
+labels, priority and assignee, on the board of the project it works on. For what you ask in the
+factory's chat that's the main project. Each is a rule of its
 own in the bot's `bot.toml`, and asks you where the rule is left out:
 
 ```toml
@@ -140,7 +141,15 @@ description = "Turns requests into specs and cards"
 files = { read = "always", write = "ask", delete = "never" }
 git = { read = "always", write = "never", push = "never" }
 board = { create_card = "always", comment = "always", move_card = "always", edit_card = "always", ready_card = "ask" }
+projects = "ask"
 ```
+
+**With `projects = "ask"` it reaches every project's board** when a message you typed started its run.
+Tell the lead in the factory's chat that the CSV needs semicolons, and it writes that on the card it's
+about and says which. It can also make a card in another project, in Backlog or, by its `ready_card`
+rule, in Ready, and take a card to another project. A card in Ready stays, and so does one with work
+going on or one that waits for another. What it writes on a card in such a run starts nobody.
+To add the rule in a factory you already have, see below.
 
 The card's activity says who changed what: `forge card show 41`, or open the card in the TUI and
 press `v`. When a bot replaces a title or a description, the old text is kept there, without any
@@ -167,7 +176,8 @@ Bots never change the title, description or assignee of a card that's in Ready.
 The lead bot Forge suggests for a new factory has the rules above. **In a factory you already
 have, lead has only the rules its `bot.toml` says.** For it to start cards you ask it to start,
 put `ready_card = "ask"` in the `board` line under `[permissions]` of `bots/lead/bot.toml`,
-commit it, and run `forge factory reload`; or save the file and say yes to it in Waiting.
+commit it, and run `forge factory reload`; or save the file and say yes to it in Waiting. For it to
+propose projects and reach every board, add the line `projects = "ask"` there in the same way.
 Without that line Forge never asks you about a start, so there's no answer to keep that would
 add it. A policy doesn't add it either: a policy's `ask` only turns an `always` into an ask.
 Other moves, and edits, work without a line of their own: Forge asks you each time,

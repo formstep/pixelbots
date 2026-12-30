@@ -4,8 +4,8 @@ Since [ADR 54](../../forge/knowledge/adr/0054-a-project-is-one-page.md) Travis i
 page. Where things stand and which keys go there is in
 [project-page-screens.md](project-page-screens.md), and where they differ, that holds.
 
-Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119) and parts 3
-and 5 (card #123) are built, but for Forge's lines about cards in part 3; nothing else here is. Since card #148
+Status: designer's sketch for card #109 (2026-12-25). Part 1 (card #114), part 6 (card #119), parts 3
+and 5 (card #123) and part 7 (card #130) are built, but for Forge's lines about cards in part 3; nothing else here is. Since card #148
 the sidebar is gone, and since card #149 parts 1 and 3 have the whole width and nothing stands beside them
 ([terminal-after-review-screens.md](terminal-after-review-screens.md)). It draws what [projects.md](projects.md) decides. Sentences for the spec are proposed
 and wait for Onur's word. Since card #239 what a card asks for is the card's own text and not its first
@@ -893,125 +893,118 @@ on.
 
 ## 7. A plan
 
+Built with card #130. A test prints it in every state, with color and without
+(`cargo test -p forge --locked --bin forge a_plan_as_drawn -- --nocapture --test-threads 1`); the four below
+are its prints.
+
 **In Waiting,** 80×24. A plan is taller than its room there, so its title and its answers stay and the rest is
 read:
 
 ```
-   forge   chat  board  files  factory  settings           ◆ 3 waiting   acme
-───────────━━━━─────────────────────────────────────────────────────────────────
- › ◆ waiting              │     › plan         the project csv-exp…  Travis
-   # all                  │       ↑ 2 more
-                          │     ◆ Travis proposes the project csv-export
-   projects               │     about    Customers can export their orders
-   shop          8 left   │              as CSV, so that their bookkeeping
-   ios-pairing   4 left   │              opens them without work by hand.
-   12 quiet               │     bots     Travis, developer, qa, designer
-                          │     in       ~/git/shop
-   bots                   │     starts   1 developer · Export endpoint GET
-    ✹  Travis             │                /orders.csv
-   ·✢· developer on #61   │                It streams, as a shop may have
-    ❋  qa                 │                200,000 orders. Only the owner
-    ✽  reviewer           │                may call it.
-    ✺  designer           │     waits    2 developer after 1 · Semicolons,
-                          │                not commas
-                          │                Excel in German and Norwegian
-                          │                opens commas as one column.
-                          │     … 13 more lines · pgdn
-                          │       y  make it · read to its end first
-                          │       n  not this · nothing is made
+   ◆ 1 waiting
 ────────────────────────────────────────────────────────────────────────────────
-   ↑/↓ item   pgup/pgdn read   o where it arose   esc back to the chat   ● on
+ › ▟█▙ lead · factory
+       ◆ proposes the project csv-export
+       bots     developer, qa, designer
+       are told Customers can export their orders as CSV, so that their
+                bookkeeping opens them without work by hand.
+       in       /src/shop
+       starts   1 developer · Export endpoint GET /orders.csv
+                  It streams, as a shop may have 200,000 orders. Only the
+                  owner may call it.
+       waits    2 developer after 1 · Semicolons, not commas
+                  Excel in German and Norwegian opens commas as one column.
+       waits    3 developer after 2 · Export button on the orders page
+                  Right of the search field. It downloads what the list
+                  shows.
+       waits    4 qa after 3 · Check the file in Excel
+       … 6 more lines · pgdn: 2 cards
+         y  make it · read to its end first
+         n  not this · nothing is made
+────────────────────────────────────────────────────────────────────────────────
+ ❯ Write to lead in the factory's chat · @ another bot
+────────────────────────────────────────────────────────────────────────────────
+   pgup/pgdn read   ⏎ open the factory's chat   esc back          ○ starting…
 ```
 
 After `pgdn`, at its end:
 
 ```
-│     › plan         the project csv-exp…  Travis
-│       ↑ 2 more
-│     ◆ Travis proposes the project csv-export
-│     … 13 lines above · pgup
-│                opens commas as one column.
-│     waits    3 developer after 2 · Export
-│                button on the orders page
-│                Right of the search field. It
-│                downloads what the list shows.
-│     waits    4 qa after 3 · Check the file in
-│                Excel
-│                Open an export of three shops in
-│                Excel, and say what's wrong.
-│     backlog  5 designer · The export's empty
-│                state
-│                What you see without an order.
-│     backlog  6 developer · A month's orders
-│                Let the owner pick the month.
-│       y  make it · starts developer on card 1
-│       n  not this · nothing is made
+ › ▟█▙ lead · factory
+       ◆ proposes the project csv-export
+       … 6 lines above · pgup: the project
+                  owner may call it.
+       waits    2 developer after 1 · Semicolons, not commas
+                  Excel in German and Norwegian opens commas as one column.
+       waits    3 developer after 2 · Export button on the orders page
+                  Right of the search field. It downloads what the list
+                  shows.
+       waits    4 qa after 3 · Check the file in Excel
+                  Open an export of three shops in Excel, and say what's
+                  wrong.
+       backlog  5 designer · The export's empty state
+                  What you see without an order.
+       backlog  6 developer · A month's orders
+                  Let the owner pick the month.
+         y  make it · starts developer on card 1
+         n  not this · nothing is made
 ```
 
 120×40, where all of it fits. Right of the sidebar:
 
 ```
-│
-│     › plan         the project csv-export                                      Travis · #all · 15:20
-│       permission   run `cargo test -p shop`                                 developer · #61 · 15:02
-│
-│
-│     ◆ Travis proposes the project csv-export
-│
-│
-│     about    Customers can export their orders as CSV, so that their
-│              bookkeeping opens them without work by hand.
-│     bots     Travis, developer, qa, designer
-│     in       ~/git/shop
-│
-│     starts   1 developer · Export endpoint GET /orders.csv
-│                It streams, as a shop may have 200,000 orders. Only the owner may
-│                call it.
-│     waits    2 developer after 1 · Semicolons, not commas
-│                Excel in German and Norwegian opens commas as one column.
-│     waits    3 developer after 2 · Export button on the orders page
-│                Right of the search field. It downloads what the list shows.
-│     waits    4 qa after 3 · Check the file in Excel
-│                Open an export of three shops in Excel, and say what's wrong.
-│     backlog  5 designer · The export's empty state
-│                What you see without an order.
-│     backlog  6 developer · A month's orders
-│                Let the owner pick the month.
-│
-│
-│       y  make it · starts developer on card 1
-│       n  not this · nothing is made
+│ › ▟█▙ lead · factory
+│       ◆ proposes the project csv-export
+│       bots     developer, qa, designer
+│       are told Customers can export their orders as CSV, so that their bookkeeping
+│                opens them without work by hand.
+│       in       /src/shop
+│       starts   1 developer · Export endpoint GET /orders.csv
+│                  It streams, as a shop may have 200,000 orders. Only the owner may
+│                  call it.
+│       waits    2 developer after 1 · Semicolons, not commas
+│                  Excel in German and Norwegian opens commas as one column.
+│       waits    3 developer after 2 · Export button on the orders page
+│                  Right of the search field. It downloads what the list shows.
+│       waits    4 qa after 3 · Check the file in Excel
+│                  Open an export of three shops in Excel, and say what's wrong.
+│       backlog  5 designer · The export's empty state
+│                  What you see without an order.
+│       backlog  6 developer · A month's orders
+│                  Let the owner pick the month.
+│         y  make it · starts developer on card 1
+│         n  not this · nothing is made
 ```
 
-**When Travis had read something from outside,** 80×24. The warning stays on screen with the title and the
+**When the lead had read something from outside,** 80×24. The warning stays on screen with the title and the
 answers, whatever you've scrolled to:
 
 ```
-│     ◆ Travis proposes the project csv-export
-│     ! Travis had read something from outside:
-│     nothing starts, and its cards go to
-│     Backlog, marked.
-│     about    Customers can export their orders
-│              as CSV, so that their bookkeeping
-│              opens them without work by hand.
-│     bots     Travis, developer, qa, designer
-│     in       ~/git/shop
-│     backlog  1 developer · Export endpoint GET
-│                /orders.csv
-│                It streams, as a shop may have
-│                200,000 orders. Only the owner
-│                may call it.
-│     backlog  2 developer after 1 · Semicolons,
-│     … 17 more lines · pgdn
-│       y  make it · read to its end first
-│       n  not this · nothing is made
+ › ▟█▙ lead · factory
+       ◆ proposes the project csv-export
+       ! lead had read something from outside: nothing starts, and its cards
+       go to Backlog, marked.
+       bots     developer, qa, designer
+       are told Customers can export their orders as CSV, so that their
+                bookkeeping opens them without work by hand.
+       in       /src/shop
+       backlog  1 developer · Export endpoint GET /orders.csv
+                  It streams, as a shop may have 200,000 orders. Only the
+                  owner may call it.
+       backlog  2 developer after 1 · Semicolons, not commas
+                  Excel in German and Norwegian opens commas as one column.
+       backlog  3 developer after 2 · Export button on the orders page
+                  Right of the search field. It downloads what the list
+       … 8 more lines · pgdn: 3 cards
+         y  make it · read to its end first
+         n  not this · nothing is made
 ```
 
 At its end `y` says `make it · starts nothing`.
 
 ### The rules
 
-- **Everything Travis wrote is in the box,** beside Forge's muted names in their column of 9 cells: what it's
+- **Everything the lead wrote is in the box,** beside Forge's muted names in their column of 9 cells: what it's
   about, and each card's title and text. All of it is there, whole.
 - **A card's row** starts with Forge's words: its number in the plan, its bot, what it comes after, then `·`.
   A bot's id can't hold a `·`, so what a title says can't pass for one of them. The title is bold. Its text
@@ -1023,28 +1016,14 @@ At its end `y` says `make it · starts nothing`.
   `y` is taken once the last line was in view, and says so until then. `n` is always taken. In a room where
   all fits, there's nothing to read first.
 - **`y`** names every bot it starts and on which card.
-- **After `y`** the new project is picked, and its chat shows what's about it. After `n` nothing is made, and you
-  tell Travis what to change where he asked.
+- **After `y`** the new project's board opens, where its first card is at work, unless you've pressed another
+  key or clicked meanwhile. After `n` nothing is made, and you tell the lead what to change where it asked.
 - **A plan Forge can't make any more** (its name is taken, a bot has left) says why in `bad` over the answers,
   and has only `n`.
-- **In the chat,** where it was asked, it's the same card with the same reading.
-
-### What the build does, and which sentences change
-
-A new kind of ask with its own part that scrolls: the ask card has no such part today, and `/install`'s form
-has the rule for reading to the end. Forge works out what starts and what waits, not the bot.
-
-**DESIGN.md**
-- **Components, new after "Done card":** "**Plan card:** what Travis wrote is in the box, whole: what the project
-  is about, and each card with its text, after Forge's own words for its bot and whether it starts, waits or
-  goes to Backlog. Taller than its room, its title, its warning and its answers stay, the rest is read with
-  `pgup/pgdn`, and `y` is taken once its end was in view."
-
-**Spec**
-- **§8.4,** after "a card too tall for the screen says how much it leaves out and what shows it": "; a plan is
-  read on the card itself, and approved only once it was read to its end".
-- **§17.3,** at "in Waiting the wheel steps the list only over the list": add ", and over a plan it reads the
-  plan".
+- **In a project's chat,** where it was asked there, it's the same card with the same reading. The factory's
+  chat shows no asks, so there it's in Waiting.
+- **Forge works out** what starts and what waits, not the bot. `DESIGN.md` has the card under "Plan card", and
+  the spec in §8.4, §10.1 and §17.3.
 
 **Decided, and Onur may want otherwise:** you read a long plan to its end before `y` works. The other way is
 `⋯ 13 more lines: forge approval show 31`, and at 80×24 almost every plan would then be approved unseen.

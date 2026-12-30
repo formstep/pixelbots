@@ -12,6 +12,7 @@ rest. Its rules are the `[permissions]` of its `bot.toml` (see [bots.md](bots.md
 | `git` | `read`, `write`, `push`, and `hooks` (git hooks running) | ask; `hooks` never |
 | `board` | `create_card`, `comment`, `move_card`, `edit_card`, `ready_card` and proposals (see [board-and-routines.md](board-and-routines.md#ask-a-bot-to-change-a-card)) | ask; `ready_card` and proposals never |
 | `mcp` | an MCP server's tools (see [connections.md](connections.md)) | ask |
+| `projects` | proposing a project or a change to one, and the boards of every project, when you ask for it yourself (see [connections.md](connections.md#projects)); only `ask` or left out | never |
 
 Forge reads every command itself and checks each part: in `cargo test && rm -rf build`, the
 rule `cargo test …` allows the first part and `rm …` decides the second, so one `never` refuses
@@ -85,6 +86,11 @@ it may not do by its rules, it still asks for.
 
 A card whose bot has finished asks too, whether it's done: see
 [board-and-routines.md](board-and-routines.md#cards).
+
+A project the lead proposes, or a change to one, is an ask you answer with `y` or `n`: there's no rule to
+keep. What you see is all that's made, so read a long one to its end with `pgup` and `pgdn`; `y` waits
+until then. If it can't be made any more, it says why and takes only `n`. See
+[connections.md](connections.md#projects).
 
 Asks survive a restart: a run waits for your answer however long it takes.
 
