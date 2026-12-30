@@ -5,6 +5,7 @@
 use super::State;
 use crate::phone::here::Here;
 use crate::phone::paired::At;
+use crate::phone::tries;
 use forge_proto::{PhoneConnection, PhoneInfo, PhoneStatus, PhoneUnfinished};
 use jiff::Timestamp;
 
@@ -47,8 +48,10 @@ impl State {
     pub(in crate::phone) fn handshake_failed(&mut self, number: u32, why: &str, now: Timestamp) {
         // One that's removed is cut off, and nobody has to hear of it.
         if self.is_paired(number) {
-            tracing::info!(number, "a phone's handshake failed: {why}");
-            self.tries.failed(number, now);
+            let this_hour = self.tries.failed(number, now);
+            if tries::is_logged(this_hour) {
+                tracing::info!(number, this_hour, "a phone's handshake failed: {why}");
+            }
         }
     }
 

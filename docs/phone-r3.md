@@ -839,25 +839,29 @@ Closing it for 10 minutes, as the spec had it, was never built. `tries.rs` count
 10 in 24 hours `phone.status` and `forge phone list` say so (spec-relay §5.7, §5.9).
 
 - **Who counts:** a channel's task, if it ends by itself, and `channels.rs`, if the link ends it.
-  `State::handshake_failed` logs each and counts it.
+  `State::handshake_failed` counts each, and logs it if `tries::is_logged`.
 - **A day is this hour and the 23 before it,** so between 23 and 24 hours. An hour that's still to
   come, after the clock was set back, doesn't count.
 - **Memory:** one number for each hour, so 24 for a phone and 192 for 8 phones, however many fail.
   A removed phone's go with it.
-- **The log** gets a line for each, of about 120 bytes. What limits it is the log's own limit: once
-  an hour forged puts a log over 10 MiB aside, and keeps three. A relay that behaves cuts a Mac off
-  that sends it more than 600 control messages a minute, and forged sends a `close` for each
-  failure, so an hour brings about 4 MB at most. A relay that doesn't behave can bring more within
-  the hour. A forged started by hand writes to its terminal, or to where you send that.
+- **The log** gets a line for each of the first 10 by one phone's door in an hour, and then only
+  when their number has doubled: at 20, 40, 80 and on, with the number in the line. The count ends
+  at 4 billion, so that's at most 38 lines an hour for a phone and 304 for 8 phones, whatever the
+  relay does. Nothing else would limit it within the hour: forged looks only once an hour
+  whether the log is over 10 MiB, and the relay's 600 a minute leaves out whoever connects and
+  leaves (see below). Too much sent before the key is proven gets no second line.
 - **These are counted though nobody tried anything:** a phone that leaves before the Mac has read
   the last bytes of its handshake, and one whose handshake takes 10 seconds because the Mac's own
   connection died and nobody knew yet.
 
-**Past 600 a minute every phone is out for a minute.** The `close` that forged sends for each
-failure counts at the relay as the Mac's, so the relay cuts the Mac off (4429) and forged waits a
-minute. It takes more than 20 addresses, as one gets 30 connections a minute. Tried here with 620
-failures in a row, and the paired phone was told that the Mac isn't there. That was so before this
-step, and isn't changed: it needs a decision about the relay's limit.
+**Past 600 a minute that forged ends itself, every phone is out for a minute.** Those are a wrong
+key, broken TLS, 10 seconds passed and too much sent. forged sends a `close` for each, which counts
+at the relay as the Mac's, so the relay cuts the Mac off (4429) and forged waits a minute. If the
+other end leaves or is replaced, the relay ends the channel itself: forged sends no `close`, and
+those never count towards the 600. It takes more than 20 addresses, as one gets 30 connections a
+minute. Tried here with 620 failures in a row, and the paired phone was told that the Mac isn't
+there. That was so before this step, and isn't changed: it needs a decision about the relay's
+limit.
 
 Each was broken, a few at a time, its test seen failing (exit 101), and restored (`phone::`, where
 nothing else is said):
@@ -869,7 +873,8 @@ nothing else is said):
 | A phone that comes in clears them | the second of them |
 | An hour counts for 25 | `tries::tests::an_hour_falls_out_after_a_day`, `a_flood_keeps_one_number_for_each_hour` |
 | A removed phone's are kept; one that's shut out and still in the file is said | `state::status::tests::a_removed_phones_failed_handshakes_are_forgotten` |
-| They aren't logged | `state::status::tests::each_failed_handshake_is_logged_with_its_phone_and_why` |
+| None is logged; each is; only the first 10 are | `state::status::tests::a_flood_of_failed_handshakes_is_a_few_lines_in_each_hour` |
+| Too much sent is warned about before the key is proven too; never | `link::tests::failed::sending_too_much_has_a_warning_of_its_own_only_once_the_key_is_proven` |
 | Another key and broken TLS don't count; 10 seconds don't | `link::tests::failed::a_handshake_that_fails_or_takes_too_long_counts` |
 | Whoever left, was replaced or sent too much doesn't | `link::tests::failed::whoever_leaves_or_is_replaced_before_it_proved_a_key_counts`, `tests::failing::a_connection_that_breaks_off_before_tls_is_counted` |
 | One that proved its key counts | `link::tests::failed::a_phone_that_proved_its_key_never_counts` |

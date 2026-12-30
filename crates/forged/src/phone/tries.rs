@@ -29,8 +29,8 @@ struct Failed {
 }
 
 impl Tries {
-    /// Another one as phone `number`.
-    pub(super) fn failed(&mut self, number: u32, now: Timestamp) {
+    /// Another one as phone `number`: how many this hour has with it.
+    pub(super) fn failed(&mut self, number: u32, now: Timestamp) -> u32 {
         let its = self.0.entry(number).or_insert_with(|| Failed {
             by_hour: BTreeMap::new(),
             last: now,
@@ -40,6 +40,7 @@ impl Tries {
         let times = its.by_hour.entry(hour).or_default();
         *times = times.saturating_add(1);
         its.last = now;
+        *times
     }
 
     /// Phone `number` is gone.
@@ -72,6 +73,13 @@ impl Tries {
     pub(super) fn all(&self) -> u32 {
         self.0.values().flat_map(|its| its.by_hour.values()).sum()
     }
+}
+
+/// Whether the one that makes it `times` in its hour is logged: the first
+/// ones, and then whenever there are twice as many. So a flood takes a few
+/// dozen lines an hour, however big it is.
+pub(super) fn is_logged(times: u32) -> bool {
+    times <= OFTEN || (times.is_multiple_of(OFTEN) && (times / OFTEN).is_power_of_two())
 }
 
 fn hour(at: Timestamp) -> i64 {

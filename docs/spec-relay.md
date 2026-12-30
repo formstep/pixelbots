@@ -1226,7 +1226,7 @@ paid for ([§3.12](#312-cost)), and nobody reads faster.
 | Subscriptions | one for each factory, and as far behind as a client on the Mac may be | as on the Mac's socket |
 | Silence | 60 seconds without a line | the channel is closed (4408). The app sends `session.ping` every 20 seconds while it's in front, and forged answers each at once |
 | The handshake, then the hello | 10 seconds each | the channel is closed |
-| Handshakes that fail by one phone's door | none: the door stays open, so nobody who has it can lock its phone out | each is logged; from 10 in 24 hours `forge phone list` says so |
+| Handshakes that fail by one phone's door | none: the door stays open, so nobody who has it can lock its phone out | each is counted, and the log has a limit for them ([§5.8](#58-whats-written-down)); from 10 in 24 hours `forge phone list` says so |
 
 **What counts as failed** is a channel by a paired phone's door that ends before the key is proven:
 a wrong key, broken TLS, 10 seconds passed, the other end left, or a newer connection took its
@@ -1241,6 +1241,9 @@ lost (address, the close's word), a phone connected or left (number), a method r
 method), a handshake that failed (number, or `pairing`), a notification sent or refused (number,
 kind, the gateway's word). Never a key, a secret, a door, the pass, a device token, the pairing
 code, the digits, or the text of a message, a question or an answer.
+
+Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
+when their number has doubled, with the number: whoever has a copied door can't fill the log.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `card.commented`, `run.cancelled`, `approval.resolved`) carry
@@ -1928,7 +1931,7 @@ read anything, or reach the Mac.
 | **A bot's command, sandboxed** | Reach the network, so knock at the relay like any stranger | Read `phone.toml`, the pictures or the Keychain, or reach forged's socket: Seatbelt (`platform/sandbox.rs` and its tests). Run `forge phone …`: such a line is refused. See the pairing code: the client draws it on your terminal |
 | **A bot's command, not sandboxed** (interactive runs, §16.9) | It runs as you. It can speak to forged's socket as a client does: start a pairing, read the code, confirm it, and so pair a phone of its maker's. It can read `phone.toml`, and what it gets out of the Keychain lets it stand in for the Mac | **Nothing stops it,** as nothing on this Mac is kept from such a command. What shows it: the Mac's notification at every pairing, and the phone in `forge phone list` and the settings |
 | **A bot itself** | Ask (`ask_you`, a permission) and post a picture, in its own words inside the app, marked when its run is tainted. Tell you to say yes | Put words on the lock screen: those are fixed. Make a phone answer, or change what was signed: the signature is over the ask as shown |
-| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake as often as it likes, and interrupt your phone each time, as the newer connection wins. `forge phone list` says so from 10 times in 24 hours. With more than 600 connections a minute, which takes over 20 addresses, it has forged tell the relay `close` so often that the relay cuts the Mac off for a minute, and with it every phone | Get a line read by forged |
+| **Another person's phone** | With the app and no pairing: nothing, it knows no place. Paired with another Mac on the same relay: nothing here, its place is another object. One you removed: nothing, its door is closed and its key accepted nowhere. One that has a copied door without the key: fail the handshake as often as it likes, and interrupt your phone each time, as the newer connection wins. `forge phone list` says so from 10 times in 24 hours. With more than 600 a minute that fail by a wrong key or broken TLS, which takes over 20 addresses, it has forged tell the relay `close` so often that the relay cuts the Mac off for a minute, and with it every phone | Get a line read by forged |
 | **Someone with the relay pass** | Open places of their own on that relay until the pass is taken back | Touch your place, which needs your place key |
 | **Someone with a copy of the Mac** (a backup with its Keychain) | Be the Mac: take its place, and your phone would trust them | Nothing stops it. What shows it: both Macs throw each other out and `forge phone list` says so. Remove every phone and pair again ([§4.7](#47-changing-the-macs-key)) |
 | **A flood** | At the relay: each unknown place wakes an object for milliseconds; 30 requests a minute for each address are let through. Many addresses can use up the free plan's 100,000 requests a day, and then the relay answers nobody until midnight UTC. At the gateway: guess tokens, which Apple refuses | Reach a Mac: that needs an open door. Make one phone ring more than 6 times a minute |

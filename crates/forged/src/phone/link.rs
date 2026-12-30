@@ -527,7 +527,6 @@ impl Connection {
 
     async fn piece(&mut self, ch: u32, bytes: Vec<u8>) {
         if let Err(TooMuch) = self.channels.piece(ch, bytes) {
-            tracing::warn!("a phone's channel was closed: it sent too much at once");
             self.end(ch, End::TooMuch).await;
         }
     }

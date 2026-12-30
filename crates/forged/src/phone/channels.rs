@@ -183,6 +183,11 @@ impl Channels {
             // If it was done just before, it knows better.
             let done = (&mut open.task).await;
             let failed = done.unwrap_or_else(|_ended| open.failed(why));
+            // Before that it's a failed handshake, and logged as one: anybody
+            // with the door can bring about as many as they like.
+            if failed.is_none() && matches!(why, End::TooMuch) {
+                tracing::warn!(number = open.number, "a phone's channel was closed: {why}");
+            }
             self.left(&open, failed.as_deref()).await;
         }
     }

@@ -70,6 +70,30 @@ async fn whoever_leaves_or_is_replaced_before_it_proved_a_key_counts() {
     assert_eq!(near.failures().await, 3, "it sent too much");
 }
 
+/// Until then it's a failed handshake, and the log has a limit for those.
+#[tokio::test]
+async fn sending_too_much_has_a_warning_of_its_own_only_once_the_key_is_proven() {
+    for is_proven in [false, true] {
+        let mut near = Near::new().await;
+        let log = crate::log::InMemory::default();
+        let to = log.clone();
+        let secrets = near.connection.daemon.cfg.secrets.clone();
+        let subscriber = crate::log::subscriber(move || to.clone(), secrets);
+        let _logging = tracing::subscriber::set_default(subscriber);
+        near.connection.opened(1, DOOR).await;
+        if is_proven {
+            near.is_in().await;
+        }
+        while near.channels() == [1] {
+            near.connection.piece(1, vec![0x16]).await;
+        }
+        let said = log.text();
+        let warned = "a phone's channel was closed: it sent too much at once number=1";
+        assert_eq!(said.contains(warned), is_proven, "{said}");
+        assert_eq!(near.failures().await, u32::from(!is_proven));
+    }
+}
+
 /// The relay's word that it left may come before the link sees that its task
 /// is done.
 #[tokio::test]
@@ -101,8 +125,9 @@ async fn a_phone_that_proved_its_key_never_counts() {
     assert_eq!(near.failures().await, 0, "it was replaced");
     near.connection.channels.end_all().await;
 
-    // Neither a hello that never came nor what isn't TLS.
-    for says_nothing in [true, false] {
+    // Neither what isn't TLS nor a hello that never came. That one is last:
+    // it pauses the time, and connecting to a relay then is soon too late.
+    for says_nothing in [false, true] {
         let mut near = Near::new().await;
         near.connection.opened(1, DOOR).await;
         near.shakes_hands().await;

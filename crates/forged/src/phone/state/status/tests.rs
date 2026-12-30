@@ -152,22 +152,42 @@ fn a_removed_phones_failed_handshakes_are_forgotten() {
     assert_eq!(state.failures(), 10, "there's no such phone");
 }
 
+/// The first 10 of an hour, and then whenever they have doubled: a flood by
+/// one phone's door hides neither the next hour's nor another phone's.
 #[test]
-fn each_failed_handshake_is_logged_with_its_phone_and_why() {
+fn a_flood_of_failed_handshakes_is_a_few_lines_in_each_hour() {
     let home = tempfile::tempdir().unwrap();
-    let mut state = paired(home.path(), 1);
+    let mut state = paired(home.path(), 2);
     let log = InMemory::default();
     let to = log.clone();
     let subscriber = subscriber(move || to.clone(), Store::files(home.path()));
+    // `at(0)` begins an hour.
+    let next_hour = 3600;
     tracing::subscriber::with_default(subscriber, || {
-        for _ in 0..12 {
-            state.handshake_failed(1, "it said nothing in time", at(0));
+        for _ in 0..10_000 {
+            state.handshake_failed(1, "it said nothing in time", at(next_hour - 1));
         }
+        state.handshake_failed(2, "the other end left", at(next_hour - 1));
+        state.handshake_failed(1, "the other end left", at(next_hour));
     });
-    let line = "a phone's handshake failed: it said nothing in time number=1";
-    assert_eq!(log.text().matches(line).count(), 12, "{}", log.text());
+    let text = log.text();
+    let said: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.split_once("a phone's handshake failed: "))
+        .map(|(_, said)| said.to_string())
+        .collect();
+    let first = 1..=10;
+    let doubled = [20, 40, 80, 160, 320, 640, 1280, 2560, 5120];
+    let mut expected: Vec<_> = first
+        .chain(doubled)
+        .map(|times| format!("it said nothing in time number=1 this_hour={times}"))
+        .collect();
+    expected.push("the other end left number=2 this_hour=1".into());
+    expected.push("the other end left number=1 this_hour=1".into());
+    assert_eq!(said, expected);
+    assert_eq!(state.failures(), 10_002, "each is counted");
     let door = state.paired.phones()[0].door.to_string();
-    assert!(!log.text().contains(&door));
+    assert!(!text.contains(&door));
 }
 
 /// With the relay away, and then with a file that can't be written.
