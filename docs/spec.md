@@ -344,7 +344,8 @@ none.
   and `propose_adr` and `propose_glossary_term` where the lead's own rules let it. Every other call is
   refused, whatever its rules say.
 - **It writes one message or none** in the project's chat: its last reply, if you should know. If it fails
-  it says nothing.
+  it says nothing. If another bot leads by the time it ends, its message is left out, and the notes it
+  passed on stay.
 - **It isn't a report:** `[chat] reports` and `reports_per_day` don't count for it. The day's tokens and
   the lead's own budget do. Those tokens, and whether the same bot still leads, are looked at before it's
   queued and again when it gets its slot.
