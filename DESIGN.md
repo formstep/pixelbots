@@ -145,11 +145,11 @@ Space is counted in cells across and rows down.
   cell 1, its headings start in cell 3, and what stands at the right ends in cell 27. Every name starts in cell 7:
   cells 3 to 5 hold a bot's face, or the `◆` or `↓` of a row in their middle, or nothing. One blank row stands
   between two bots, so their faces don't touch, and two between the groups. Where not all of it fits, the groups'
-  second row goes first, then the ones between bots, all at once, then the groups' other one, and then the list
-  scrolls. The place you're on
-  has its `›`, its name in bold. `+ new project` is the last row under the projects, muted, with its `+` in cell 4 and
-  no blank row before it. It's no place: while it's lit the page beside it stays, with its view's `›` muted, and the
-  place that page is of has no `›`. Under 110 columns it has the screen to itself, once you ask for it.
+  second row goes first, then the ones between bots, all at once, then the groups' other one, and then projects and
+  bots scroll as one list under `waiting` and `factory`, which stay, down to the sidebar's last row. The place
+  you're on has its `›`, its name in bold. `+ new project` is the last row under the projects, muted, with its `+` in
+  cell 4 and no blank row before it. It's no place: while it's lit the page beside it stays, with its view's `›`
+  muted, and the place that page is of has no `›`. Under 110 columns it has the screen to itself, once you ask for it.
 - **What a project is about** has its facts over its text, their names muted in a column of 9 cells: `folder`,
   `main` if it's that one, `bots`, `routines` and `used`. A folder that isn't linked on this Mac says so in the
   accent, with the command that links it. A routine too long for its row breaks after a `·` and goes on 2 cells
@@ -222,11 +222,10 @@ column, so nothing a bot wrote starts a row where a name does.
 
 - **Header:** the views of the place you're on, 4 cells between them, the current one in bold with a `›` 2 cells
   before it. That's lit where the keys are on the views alone, and in the accent among the places too, as `←/→`
-  change the view from there. A
-  place without views has none beside the sidebar. Where the sidebar is hidden the place's name stands first, in
-  bold, and **◆ N waiting** is at the right with a muted `^o`. Where it doesn't
-  all fit, these go in this order: one of the cells between the names, `^o`, the word `waiting`, the name, which
-  the page then says in its first row. The number never goes.
+  change the view from there. Waiting has no views, so beside the sidebar it has no header. Where the sidebar is
+  hidden the place's name stands first, in bold, and **◆ N waiting** is at the right with a muted `^o`. Where it
+  doesn't all fit, these go in this order: one of the cells between the names, `^o`, the word `waiting`, the name,
+  which the page then says in its first row. The number never goes.
 - **Footer:** one row across the terminal, the keys that work now, how to move first, then how Forge is doing:
   `● Forge is on`, or `● on` where the keys need the room. It names no key that what's selected
   doesn't take, nor what the page says already: an empty composer names `@` and `/`. `⏎` says what it goes into

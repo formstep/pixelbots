@@ -22,10 +22,13 @@ pub(in crate::tui::keys) fn hints(app: &App) -> Vec<Hint> {
     }
     let beside = app.panes.has_sidebar();
     let mut keys = Vec::new();
-    if beside {
-        keys.push(places(app));
-    } else {
-        keys.push(hint::way_out(places(app).does).or("back"));
+    // Without a factory you may be in the one place there is.
+    if app.has_other_stops() {
+        keys.push(if beside {
+            places(app)
+        } else {
+            hint::way_out(places(app).does).or("back")
+        });
     }
     if app.views_of(&app.place_lit()).len() > 1 {
         keys.push(Hint::new("←/→", "view"));

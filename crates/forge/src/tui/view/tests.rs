@@ -419,7 +419,7 @@ fn an_empty_chat_says_who_reads_what_you_write() {
     for (chat, views, asks) in [
         (
             "all",
-            "› chat activity used",
+            "› chat activity used knowledge settings",
             "Write to lead · @ another bot · / commands",
         ),
         (

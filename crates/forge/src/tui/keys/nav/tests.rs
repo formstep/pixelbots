@@ -183,7 +183,7 @@ fn a_narrow_terminal_has_the_places_a_step_out_of_the_views() {
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.focus(), Focus::Navigating);
     // A place without views has no step between.
-    app.go_to_place(&Place::Knowledge, Focus::Places);
+    app.go_to_place(&Place::Waiting, Focus::Places);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.focus(), Focus::Within);
     press(&mut app, KeyCode::Esc);
@@ -268,22 +268,111 @@ fn a_place_you_hurry_to_loads_what_the_one_before_would_have() {
 /// `esc` leads out to the places, and there the arrows go through them all.
 #[test]
 fn from_a_page_without_views_the_arrows_stay_among_the_places() {
-    for place in [Place::Waiting, Place::Knowledge, Place::Settings] {
-        let mut app = on_shop(80);
-        app.go_to_place(&place, Focus::Within);
+    let mut app = on_shop(80);
+    app.go_to_place(&Place::Waiting, Focus::Within);
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.focus(), Focus::Places);
+    let developer = Place::Bot("developer".into());
+    for (key, end) in [(KeyCode::Down, developer), (KeyCode::Up, Place::Waiting)] {
+        for _ in 0..9 {
+            press(&mut app, key);
+            assert_eq!(app.focus(), Focus::Places);
+        }
+        assert_eq!(app.place_lit(), end);
+        assert!(!app.page_on_screen());
+    }
+}
+
+/// `←/→` go through its five views, and it opens on the one you left.
+#[test]
+fn the_factory_is_under_what_waits_with_knowledge_and_settings_among_its_views() {
+    let mut app = on_shop(120);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(
+        at(&app),
+        (Place::Factory, Some(View::Chat)),
+        "the first time"
+    );
+    for view in [View::Activity, View::Used, View::Knowledge, View::Settings] {
+        press(&mut app, KeyCode::Right);
+        assert_eq!(at(&app), (Place::Factory, Some(view)));
+        assert_eq!(app.focus(), Focus::Navigating);
+    }
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.view_lit(), Some(View::Settings), "the last");
+    press(&mut app, KeyCode::Left);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.place_lit(), Place::Waiting);
+    press(&mut app, KeyCode::Down);
+    assert_eq!(at(&app), (Place::Factory, Some(View::Knowledge)));
+    // Under 110 columns its views are a step of their own.
+    app.update(Msg::Resized {
+        width: 80,
+        height: 24,
+    });
+    press(&mut app, KeyCode::Enter);
+    for focus in [Focus::Navigating, Focus::Places] {
         press(&mut app, KeyCode::Esc);
-        assert_eq!(app.focus(), Focus::Places, "{place:?}");
-        for _ in 0..9 {
-            press(&mut app, KeyCode::Up);
-            assert_eq!(app.focus(), Focus::Places, "{place:?}");
+        assert_eq!(app.focus(), focus);
+    }
+}
+
+/// Without a factory there's one place, so nothing leads out to the places,
+/// and no footer says so.
+#[test]
+fn without_a_factory_only_the_views_are_out_of_the_page() {
+    use crate::tui::keys::tests::hint_line;
+    for width in [60, 80, 120] {
+        let mut app = App::default();
+        app.update(Msg::Resized { width, height: 24 });
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+        assert_eq!(at(&app), (Place::Factory, Some(View::New)));
+        assert_eq!(app.focus(), Focus::Typing, "in the form");
+        press(&mut app, KeyCode::Esc);
+        for key in [KeyCode::Esc, KeyCode::Up, KeyCode::Down] {
+            press(&mut app, key);
+            assert_eq!(app.focus(), Focus::Navigating, "{key} at {width}");
+            assert_eq!(at(&app), (Place::Factory, Some(View::New)));
         }
-        assert_eq!(app.place_lit(), Place::Waiting);
-        for _ in 0..9 {
-            press(&mut app, KeyCode::Down);
-            assert_eq!(app.focus(), Focus::Places, "{place:?}");
+        assert_eq!(hint_line(&app), "←/→ view · ⏎ make a factory");
+        press(&mut app, KeyCode::Right);
+        assert_eq!(app.view_lit(), Some(View::Settings));
+        assert_eq!(hint_line(&app), "←/→ view · ⏎ settings");
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus(), Focus::Within);
+        assert!(hint_line(&app).ends_with("esc back"), "{}", hint_line(&app));
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Left);
+        assert_eq!(app.view_lit(), Some(View::New));
+        // Once there's a factory its chat opens in the form's place.
+        app.update(Msg::Connected {
+            daemon: "1".into(),
+            factory: "shop".into(),
+        });
+        assert_eq!(at(&app), (Place::Factory, Some(View::Chat)));
+    }
+}
+
+/// The project you were on isn't in the sidebar any more, so the footer
+/// names the way to the one place that is.
+#[test]
+fn from_a_project_whose_factory_went_the_footer_leads_to_the_place_left() {
+    use crate::tui::keys::tests::hint_line;
+    for width in [80, 120] {
+        let mut app = on_shop(width);
+        app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
+        assert_eq!(app.place_lit(), in_project("shop"), "at {width}");
+        if width == 80 {
+            assert_eq!(hint_line(&app), "esc places · ←/→ view");
+            press(&mut app, KeyCode::Esc);
+            assert_eq!(app.focus(), Focus::Places);
+            assert_eq!(hint_line(&app), "↑/↓ place · ⏎ open");
+        } else {
+            assert_eq!(hint_line(&app), "↑/↓ place · ←/→ view");
         }
-        assert_eq!(app.place_lit(), Place::Settings);
-        assert!(!app.page_on_screen(), "{place:?}");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(at(&app), (Place::Factory, Some(View::New)), "at {width}");
+        assert!(app.page_on_screen(), "at {width}");
     }
 }
 
@@ -295,8 +384,7 @@ fn a_click_on_a_place_shows_its_page() {
     use crate::tui::view::tests::screen;
     for (name, place) in [
         ("waiting", Place::Waiting),
-        ("knowledge", Place::Knowledge),
-        ("settings", Place::Settings),
+        ("factory", Place::Factory),
         ("checkout", in_project("checkout")),
         ("developer", Place::Bot("developer".into())),
     ] {
@@ -353,17 +441,18 @@ fn from_a_place_that_goes_you_come_to_the_next_and_the_rule_says_which_went() {
     let rest = app.bots.iter().filter(|bot| bot.id != "developer").cloned();
     let rest = rest.collect();
     app.update(Msg::Bots(rest));
-    assert_eq!(app.place_lit(), Place::Knowledge, "it was the last bot");
+    let lead = Place::Bot("lead".into());
+    assert_eq!(app.place_lit(), lead, "it was the last bot");
     let shown = screen(&app, 120, 32);
     assert!(shown.contains("developer isn't there any more"), "{shown}");
 
     // One that goes elsewhere moves nothing.
     app.update(listed(vec![project("checkout", &[]), shop(&[])]));
-    assert_eq!(app.place_lit(), Place::Knowledge);
+    assert_eq!(app.place_lit(), lead);
 }
 
-/// Under 110 columns the place after the last bot has no views, and the
-/// places over it would cover what went and where your draft is.
+/// Under 110 columns the places over the page would cover what went and
+/// where your draft is.
 #[test]
 fn in_a_narrow_terminal_what_went_is_said_on_a_page_you_see() {
     use crate::tui::view::tests::screen;
@@ -372,13 +461,13 @@ fn in_a_narrow_terminal_what_went_is_said_on_a_page_you_see() {
         let rest = app.bots.iter().filter(|bot| bot.id != "developer").cloned();
         let rest = rest.collect();
         app.update(Msg::Bots(rest));
-        assert_eq!(app.place_lit(), Place::Knowledge);
+        assert_eq!(app.place_lit(), Place::Bot("lead".into()));
     };
     for focus in [Focus::Navigating, Focus::Within] {
         let mut app = on_shop(80);
         app.go_to_place(&Place::Bot("developer".into()), focus);
         last_bot_goes(&mut app);
-        assert_eq!(app.focus(), Focus::Within, "from {focus:?}");
+        assert_eq!(app.focus(), Focus::Navigating, "from {focus:?}");
         let shown = screen(&app, 80, 32);
         assert!(shown.contains("developer isn't there any more"), "{shown}");
     }

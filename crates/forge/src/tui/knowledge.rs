@@ -364,7 +364,10 @@ pub(crate) mod tests {
                 pinned: false
             }]
         );
-        for (key, focus) in [(KeyCode::Up, Focus::Within), (KeyCode::Esc, Focus::Places)] {
+        for (key, focus) in [
+            (KeyCode::Up, Focus::Within),
+            (KeyCode::Esc, Focus::Navigating),
+        ] {
             press(&mut app, key);
             assert_eq!((app.screen, app.focus()), (Screen::Knowledge, focus));
         }

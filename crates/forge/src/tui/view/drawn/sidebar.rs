@@ -16,7 +16,7 @@ use crate::tui::app::{App, Focus, Msg, Part, Screen};
 use crate::tui::board::tests::arrives;
 use crate::tui::keys::asks::tests::settle;
 use crate::tui::keys::tests::type_text;
-use crate::tui::places::View;
+use crate::tui::places::{Place, View};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST};
 use crate::tui::theme::Theme;
 use crate::tui::view::tests::first_row;
@@ -197,12 +197,15 @@ fn every_page_starts_on_the_same_row() {
             let rows = page_of(&mut app, size);
             let bare = size.0 >= 110 && app.views_of(&app.place_lit()).is_empty();
             let (header, over) = if bare { (0, 0) } else { (2, over) };
+            // At 60 the factory's five views leave its name to the page.
+            let named = size == SMALLEST && app.place_lit() == Place::Factory;
             // The edge between two panes runs from the page's top.
             let blank = |row: &&String| row.trim_matches([' ', '│']).is_empty();
             let above = rows.iter().take_while(blank).count();
             assert_eq!(above, over, "{name}, {size:?}:\n{}", rows.join("\n"));
             let page = usize::from(crate::tui::view::page(&app).top());
-            assert_eq!(page, first_row(size.1) + header, "{name}, {size:?}");
+            let first = first_row(size.1) + header + usize::from(named);
+            assert_eq!(page, first, "{name}, {size:?}");
         }
     }
 }

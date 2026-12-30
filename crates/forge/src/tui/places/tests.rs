@@ -31,14 +31,12 @@ fn the_places_stand_in_the_order_of_the_sidebar() {
         app.places(),
         [
             Place::Waiting,
+            Place::Factory,
             in_project("shop"),
             in_project("checkout"),
             in_project("old"),
             bot("lead"),
             bot("developer"),
-            Place::Knowledge,
-            Place::Factory,
-            Place::Settings,
         ]
     );
 }
@@ -54,7 +52,7 @@ fn new_project_is_the_last_row_under_the_projects() {
     };
     assert_eq!(after(&app), Some(Stop::Place(in_project("old"))));
     app.update(listed(Vec::new()));
-    assert_eq!(after(&app), Some(Stop::Place(Place::Waiting)));
+    assert_eq!(after(&app), Some(Stop::Place(Place::Factory)));
     let mut bots = app.bots.clone();
     for bot in &mut bots {
         bot.proposes_projects = false;
@@ -66,12 +64,15 @@ fn new_project_is_the_last_row_under_the_projects() {
 }
 
 #[test]
-fn without_a_factory_only_the_place_that_asks_for_one_and_the_settings_stand_there() {
+fn without_a_factory_only_the_place_that_asks_for_one_stands_there() {
     let mut app = App::default();
     app.update(Msg::NoFactory(crate::tui::new_factory::tests::in_shop()));
-    assert_eq!(app.places(), [Place::Factory, Place::Settings]);
+    assert_eq!(app.places(), [Place::Factory]);
+    assert!(!app.has_other_stops());
     assert_eq!(app.place_lit(), Place::Factory, "where its form is");
-    assert_eq!(app.views_of(&Place::Factory), []);
+    assert_eq!(app.view_lit(), Some(View::New));
+    let views = app.views_of(&Place::Factory);
+    assert_eq!(views, [View::New, View::Settings]);
 }
 
 #[test]
@@ -94,10 +95,9 @@ fn a_place_has_the_views_that_are_built_and_a_projects_files_once_it_has_some() 
         "another's files are its own"
     );
     assert_eq!(views(&app, &Place::Bot("lead".into())), "work · memory");
-    assert_eq!(views(&app, &Place::Factory), "chat · activity · used");
-    for place in [Place::Waiting, Place::Knowledge, Place::Settings] {
-        assert_eq!(app.views_of(&place), [], "{place:?}");
-    }
+    let all = "chat · activity · used · knowledge · settings";
+    assert_eq!(views(&app, &Place::Factory), all);
+    assert_eq!(app.views_of(&Place::Waiting), []);
 }
 
 #[test]
@@ -122,15 +122,15 @@ fn the_screen_you_are_on_says_which_place_and_view_are_lit() {
     app.show(Screen::Chat, Focus::Typing);
     assert_eq!(app.place_lit(), Place::Factory, "its chat is the lead's");
     assert_eq!(app.view_lit(), Some(View::Chat));
-    app.show(Screen::Factory, Focus::Within);
-    assert_eq!(app.place_lit(), Place::Factory);
-    assert_eq!(app.view_lit(), Some(View::Activity));
-    for (screen, place) in [
-        (Screen::Waiting, Place::Waiting),
-        (Screen::Knowledge, Place::Knowledge),
-        (Screen::Settings, Place::Settings),
+    for (screen, view) in [
+        (Screen::Factory, View::Activity),
+        (Screen::Knowledge, View::Knowledge),
+        (Screen::Settings, View::Settings),
     ] {
         app.show(screen, Focus::Within);
-        assert_eq!((app.place_lit(), app.view_lit()), (place, None));
+        let there = (Place::Factory, Some(view));
+        assert_eq!((app.place_lit(), app.view_lit()), there);
     }
+    app.show(Screen::Waiting, Focus::Within);
+    assert_eq!((app.place_lit(), app.view_lit()), (Place::Waiting, None));
 }

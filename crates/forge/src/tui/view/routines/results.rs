@@ -10,6 +10,7 @@ use crate::tui::mouse::tests::click_on;
 use crate::tui::routines::tests::routine;
 use crate::tui::routines::{RoutineCall, RoutinesMsg};
 use crate::tui::theme::Theme;
+use crate::tui::view::header;
 use crate::tui::view::tests::{app, buffer};
 use forge_proto::{
     FireOutcome, FiredRun, RoutineFire, RoutineList, RoutineSwitch, RoutinesPaused, RunStatus,
@@ -138,7 +139,9 @@ fn rows(app: &App, theme: &Theme) -> (Buffer, u16, Vec<String>) {
         cells.collect::<String>().trim_end().to_string()
     };
     let tall = u16::from(app.panes.height >= 34);
-    let head = 2 + 2 * tall;
+    // A narrow header leaves the factory's name to the page.
+    let named = u16::from(header::left_out(app, app.panes.width).is_some());
+    let head = 2 + 2 * tall + named;
     let way_back = row(head).starts_with("   activity · ");
     let first = head + if way_back { 1 + tall } else { 0 };
     let body = (first..app.panes.height - 2).map(row);

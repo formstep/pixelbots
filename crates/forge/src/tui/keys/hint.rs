@@ -78,7 +78,7 @@ pub(super) fn way_out(does: impl Into<Cow<'static, str>>) -> Hint {
 
 /// `esc` in a page, out to its place.
 pub(super) fn out(app: &App) -> Hint {
-    if app.panes.has_sidebar() {
+    if app.panes.has_sidebar() && app.has_other_stops() {
         way_out("projects and bots").or("back")
     } else {
         way_out("back")

@@ -357,12 +357,8 @@ fn where_you_were_waits_for_you() {
     app.go_to(at(3));
     press(&mut app, KeyCode::Esc);
     let its = SidebarPlace::Project("shop".into());
-    for other in [
-        SidebarPlace::Knowledge,
-        SidebarPlace::Settings,
-        SidebarPlace::Factory,
-    ] {
-        app.go_to_place(&other, Focus::Within);
+    for other in [View::Knowledge, View::Settings, View::Chat] {
+        app.go_to_view(&SidebarPlace::Factory, Some(other), Focus::Within);
         app.go_to_place(&its, Focus::Within);
         assert_eq!((app.screen, app.card_at()), (Screen::Project, Some(85)));
     }
