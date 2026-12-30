@@ -411,8 +411,9 @@ const HELP: [&str; 12] = [
      another",
     "a project has its board, its chat, its files and what it's about · the arrows move \
      between its cards, and ⏎ opens one · ⏎ on a file opens a copy to read in your text \
-     editor, and on a document in knowledge the document itself · `! tainted` on a card: a run \
-     that had read content from outside wrote its title or its text",
+     editor, and on a document in knowledge the document itself, or a copy if it isn't plain \
+     Markdown · `! tainted` on a card: a run that had read content from outside wrote its title \
+     or its text",
     "^p goes to your previous message in a chat, ^n to the next one and then to the newest · \
      pgup and pgdn scroll",
     "tab writes from anywhere: to the project, the bot or the card you're on, else to the \

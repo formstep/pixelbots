@@ -166,7 +166,10 @@ Space is counted in cells across and rows down.
   helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
-  cuts it. Its path stands under them, muted, and `⏎` opens the document there.
+  cuts it. Its path stands under them, muted, and `⏎` opens the document there. The prompt's rule says
+  nothing of one that opens. Of one that doesn't it says `× not opened:` and why, in coral, until the next
+  key, without its name: that's the lit row. A project's file that doesn't open says the same. Of a document
+  that isn't plain Markdown a copy opens, and the rule says so, muted, as for a project's file.
 - **A project's files** are one row each: the name, and at the right who wrote it and when, which give way
   to a long name. `! ` in the accent stands before the name of one written after its run read untrusted
   content, and is never cut. Over the text, and staying there, stands why, and the number of the card it was
