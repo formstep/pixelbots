@@ -414,43 +414,38 @@ import Testing
               "author_kind": "you", "approval": null, "text": \(try json(Self.log))}]
             """, .approvalList: "[]", .runList: "[]",
         ], isWriting: false)
-        for (name, place, link) in [
-            ("message-yours", Place.message(.project("shop"), "m"), link),
-            ("card-asked", .asked(card: 83), try card(Self.log, by: #""you""#)),
-        ] {
-            // What a chat or a card reads as it opens, its page has.
-            let demo = try await Demo(link: link)
-            demo.store.show([.chat(.project("shop")), .card(83)])
-            await demo.session.settled()
-            for setting in [Setting.dark, .light, .narrow] {
-                let whereabouts = Whereabouts()
-                whereabouts.tap(.projects)
-                let stage = try await Stage(
-                    PushedScreen(session: demo.session, place: place, tab: .projects),
-                    of: demo.session, setting, whereabouts, at: place)
-                let top = try stage.picture()
-                try top.keep("\(name)-\(setting.name)")
-                let edge = CGRect(
-                    x: Space.margin + 2, y: setting.screen.height / 2, width: Space.s, height: 40)
-                #expect(top.isOnly(.panel, in: edge, setting.scheme), "\(name), \(setting.name)")
-                #expect(try await stage.heard().contains { $0.label.contains("row 1 of") })
-                try await stage.scroll()
-                let heard = try await stage.heard()
-                #expect(heard.contains { $0.label.contains("row 370 of") })
-                let end = try stage.picture()
-                try end.keep("\(name)-end-\(setting.name)")
-                try expectFade(end, setting, name)
-                // The bubble's foot, between its corners.
-                let tabs = try #require(heard.first { $0.label.hasPrefix("Projects") }).frame
-                let foot = CGRect(
-                    x: setting.screen.width / 2, y: tabs.minY - Space.xxl, width: Space.s,
-                    height: Space.xxl)
-                #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
-                let over = foot.offsetBy(dx: 0, dy: -Space.s)
-                #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")
-            }
+        let (name, place) = ("message-yours", Place.message(.project("shop"), "m"))
+        // What a chat reads as it opens, its page has.
+        let demo = try await Demo(link: link)
+        demo.store.show([.chat(.project("shop"))])
+        await demo.session.settled()
+        for setting in [Setting.dark, .light, .narrow] {
+            let whereabouts = Whereabouts()
+            whereabouts.tap(.projects)
+            let stage = try await Stage(
+                PushedScreen(session: demo.session, place: place, tab: .projects),
+                of: demo.session, setting, whereabouts, at: place)
+            let top = try stage.picture()
+            try top.keep("\(name)-\(setting.name)")
+            let edge = CGRect(
+                x: Space.margin + 2, y: setting.screen.height / 2, width: Space.s, height: 40)
+            #expect(top.isOnly(.panel, in: edge, setting.scheme), "\(name), \(setting.name)")
+            #expect(try await stage.heard().contains { $0.label.contains("row 1 of") })
+            try await stage.scroll()
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label.contains("row 370 of") })
+            let end = try stage.picture()
+            try end.keep("\(name)-end-\(setting.name)")
+            try expectFade(end, setting, name)
+            // The bubble's foot, between its corners.
+            let tabs = try #require(heard.first { $0.label.hasPrefix("Projects") }).frame
+            let foot = CGRect(
+                x: setting.screen.width / 2, y: tabs.minY - Space.xxl, width: Space.s,
+                height: Space.xxl)
+            #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
+            let over = foot.offsetBy(dx: 0, dy: -Space.s)
+            #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")
         }
-        #expect(barTitle(.asked(card: 83), factory: "acme") == "#83")
     }
 
     /// Nothing of what's scrolled away stands beside the bar's title, and

@@ -23,19 +23,22 @@ struct MessageScreen: View {
             if let text = text ?? last {
                 let reading = readings.of("whole", text.words)
                 let bots = Set((store.bots.value ?? []).map(\.id))
-                let style = text.isYours ? .yours(naming: bots, hasMenu: false) : MarkdownStyle.read
-                // As in its chat, a card's number opens in a bot's words.
-                let cards = text.isYours ? [] : store.cardNumbers
+                let style = text.style(naming: bots)
+                // As in its chat, a card's number opens, but in no bubble.
+                let cards = text.isInBubble ? [] : store.cardNumbers
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if let written = text.written {
+                        WrittenBy(written: written, looks: store.looks)
+                    }
                     ForEach(reading.pieces, id: \.self) { parts in
                         MarkdownPiece(reading: reading, parts: parts, cards: cards, style: style)
                             .equatable()
                     }
                 }
-                .padding(.vertical, text.isYours ? Fixed.bubbleWords : 0)
-                .padding(.horizontal, text.isYours ? Space.l : 0)
+                .padding(.vertical, text.isInBubble ? Fixed.bubbleWords : 0)
+                .padding(.horizontal, text.isInBubble ? Space.l : 0)
                 .background {
-                    if text.isYours {
+                    if text.isInBubble {
                         RoundedRectangle(cornerRadius: Corner.bubble).fill(Paint.panel)
                     }
                 }
@@ -52,6 +55,15 @@ struct LongText: Equatable {
     let words: String
     /// Whether you wrote it. It looks as it does in its chat.
     let isYours: Bool
+    /// Who wrote it, where it's a card's text and no message.
+    var written: Written?
+
+    fileprivate var isInBubble: Bool { isYours && written == nil }
+
+    fileprivate func style(naming bots: Set<String>) -> MarkdownStyle {
+        if let written { return .asked(by: written.by, naming: bots) }
+        return isYours ? .yours(naming: bots, hasMenu: false) : .read
+    }
 }
 
 extension FactoryStore {
@@ -67,10 +79,8 @@ extension FactoryStore {
 
     /// What a card asks for.
     func longText(ofCard number: Int) -> LongText? {
-        guard let card = self[card: number].value, let words = card.card.description else {
-            return nil
-        }
-        let isYours = if case .you = card.descriptionBy { true } else { false }
-        return LongText(words: words, isYours: isYours)
+        guard let card = self[card: number].value, let words = card.asksFor else { return nil }
+        let written = card.written
+        return LongText(words: words, isYours: written.by == .you, written: written)
     }
 }

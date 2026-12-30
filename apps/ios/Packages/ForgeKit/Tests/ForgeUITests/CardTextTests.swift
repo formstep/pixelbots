@@ -242,6 +242,44 @@ import Testing
         #expect(heard.filter { $0.label.hasPrefix(Self.before) }.count == 1)
     }
 
+    /// The whole of it has a page, where whose it is is said as on the card,
+    /// and yours is in no bubble there either.
+    @Test(arguments: [you, lead], [Setting.dark, .light, .narrow])
+    func theWholeTextSaysWhoWroteIt(_ by: String, _ setting: Setting) async throws {
+        let link = try card("\(Self.long)\n\nThe rest is on #86.", by: by, tainted: true)
+        let demo = try await Demo(link: link)
+        demo.store.show([.card(99), .boards])
+        await demo.session.settled()
+        let place = Place.asked(card: 99)
+        let whereabouts = Whereabouts()
+        whereabouts.tap(.projects)
+        let stage = try await Stage(
+            PushedScreen(session: demo.session, place: place, tab: .projects), of: demo.session,
+            setting, whereabouts, at: place)
+        let isYours = by == Self.you
+        let name = "card-asked\(isYours ? "" : "-bots")"
+        let heard = try await stage.heard()
+        let whos = heard.filter { $0.label.hasPrefix(Self.before) }
+        let who = try #require(whos.first)
+        #expect(whos.count == 1 && who.role == "AXHeading")
+        #expect(who.label == "\(Self.before)\(isYours ? "you" : "lead. \(Self.warning)")")
+        let text = try #require(heard.first { $0.label == "It begins here." })
+        #expect(text.frame.minX == Space.margin)
+        let top = try stage.picture()
+        try top.keep("\(name)-\(setting.name)")
+        #expect(top.isOnly(.canvas, in: under(text.frame), setting.scheme), "no bubble")
+        #expect(top.has(.bad, setting.scheme) == !isYours)
+        #expect(top.has(.botSky, setting.scheme) == !isYours)
+        if !isYours { #expect(abs(text.frame.minY - who.frame.maxY - Space.m) < 1) }
+        try await stage.scroll()
+        // A card it names opens, whoever wrote it.
+        let end = try stage.picture()
+        try end.keep("\(name)-end-\(setting.name)")
+        #expect(end.has(.markLink, setting.scheme))
+        #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
+        #expect(barTitle(place, factory: "acme") == "#99")
+    }
+
     /// Your text is the first thing you wrote there, so the way back to your
     /// previous message ends at it.
     @Test(arguments: [asks, long])
