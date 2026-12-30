@@ -128,6 +128,20 @@ func whoACardIsForReadsOneWay(json: String, actor: Actor) throws {
     #expect(try read(Actor.self, json) == actor)
 }
 
+/// A Mac that doesn't say whether a card is tainted isn't one that says no.
+@Test(arguments: [(#", "tainted": true"#, true), (#", "tainted": false"#, false), ("", nil)])
+func aCardSaysWhetherItsTainted(json: String, tainted: Bool?) throws {
+    let detail = try read(
+        CardDetail.self,
+        """
+        {"card": {"number": 91, "column": "ready", "title": "Faster search",
+                  "priority": "normal", "updated_at_ms": 1},
+         "description_by": {"bot": "lead"}\(json)}
+        """)
+    #expect(detail.tainted == tainted)
+    #expect(detail.descriptionBy == .bot("lead"))
+}
+
 @Test(arguments: [
     (#"{"kind": "bot", "bot": "qa"}"#, RoutineAction.bot("qa")),
     (#"{"kind": "workflow", "workflow": "heal"}"#, .workflow("heal")),
