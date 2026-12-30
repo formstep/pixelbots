@@ -12,7 +12,7 @@ use super::chrome::hrule;
 use super::on_rule::{self, AtRight};
 use super::routines::failure;
 use super::text::{tail_cut, whole_parts};
-use super::{Theme, avatar, chat, compose, confirm, inside, links, palette};
+use super::{Theme, avatar, blank, chat, compose, confirm, inside, links, palette};
 use crate::tui::app::{App, Focus, Screen};
 use crate::tui::card_page::Stage;
 use crate::tui::opening::Copied;
@@ -24,7 +24,6 @@ use forge::text::{LEADS_CHAT, at_place, card_of, clean};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Line;
-use ratatui::widgets::Clear;
 
 mod sent;
 
@@ -109,7 +108,7 @@ pub(super) fn over(
     page(frame, parts.page);
     if let Some(list) = app.completion() {
         let listed = palette::palette(frame, app, &list, t, inside(parts.page));
-        beside(frame, parts.page, listed);
+        beside(frame, t, parts.page, listed);
     }
     rule_says(frame, app, t, parts.rule, parts.page);
     compose::compose(frame, app, t, inside(parts.composer), parts.pad);
@@ -134,7 +133,7 @@ fn rule_says(frame: &mut Frame<'_>, app: &App, t: &Theme, rule: Rect, page: Rect
 
 /// Blank the margins of `page` beside a list over it, where a rule's ends
 /// or a picked card's mark would stand alone.
-fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
+fn beside(frame: &mut Frame<'_>, t: &Theme, page: Rect, listed: Rect) {
     let left = Rect {
         x: page.x,
         width: listed.x.saturating_sub(page.x),
@@ -145,8 +144,8 @@ fn beside(frame: &mut Frame<'_>, page: Rect, listed: Rect) {
         width: page.right().saturating_sub(listed.right()),
         ..listed
     };
-    frame.render_widget(Clear, left);
-    frame.render_widget(Clear, right);
+    blank(frame, left, t.canvas);
+    blank(frame, right, t.canvas);
 }
 
 /// What the prompt's rule says of the message you confirm, of the last one

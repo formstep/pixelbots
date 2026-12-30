@@ -245,6 +245,27 @@ fn write_every_screen() {
     }
 }
 
+/// A cell left to the terminal shows its background, which may be another
+/// gray than Forge's: the strips beside an open list looked like that.
+#[test]
+fn no_screen_leaves_a_cell_to_the_terminals_own_background() {
+    let named = screens().into_iter();
+    let named = named.map(|(name, app)| (name.to_string(), app));
+    let mut left = Vec::new();
+    for (name, mut app) in named.chain(keys_on::screens()) {
+        for (width, height) in SIZES {
+            app.update(Msg::Resized { width, height });
+            let drawn = buffer(&app, &Theme::color(), width, height);
+            let bare = |cell: &&Cell| cell.bg == Color::Reset;
+            let cells = drawn.content().iter().filter(bare).count();
+            if cells > 0 {
+                left.push(format!("{name} at {width}x{height}: {cells} cells"));
+            }
+        }
+    }
+    assert!(left.is_empty(), "{left:#?}");
+}
+
 /// A window dragged down to a few cells, or to none, is still a window:
 /// every screen is drawn in it and takes the keys and the wheel there,
 /// though it has room for next to nothing.

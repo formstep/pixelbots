@@ -7,7 +7,7 @@ mod form;
 use super::field::At;
 use super::rows::{Row, paint_targets};
 use super::text::{tail_cut, wrap};
-use super::{MARGIN, Theme};
+use super::{MARGIN, Theme, blank};
 use crate::tui::app::App;
 use crate::tui::dialog::{Dialog, Warning};
 use crate::tui::spots::{List, Pane, Target};
@@ -16,7 +16,6 @@ use forge::text::clean;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
-use ratatui::widgets::Clear;
 use std::ops::Range;
 
 /// The widest the box gets.
@@ -89,8 +88,7 @@ pub(super) fn dialog(frame: &mut Frame<'_>, app: &App, dialog: &Dialog, t: &Them
         height: area.height,
         ..body
     };
-    frame.render_widget(Clear, across);
-    frame.buffer_mut().set_style(across, t.canvas);
+    blank(frame, across, t.canvas);
     frame.buffer_mut().set_style(area, t.panel);
     app.spots.note(body, Target::Covered);
     app.spots.pane(area, Pane::Text);
