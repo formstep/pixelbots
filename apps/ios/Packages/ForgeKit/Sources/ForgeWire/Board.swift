@@ -112,6 +112,9 @@ public struct CardDetail: Decodable, Hashable, Sendable {
     public var card: CardInfo
     /// Who wrote what it asks for: the bot, if any of it may be a bot's.
     public var descriptionBy: Actor
+    /// Whether a run that had read content from outside wrote its title or
+    /// what it asks for. A Mac from before protocol 35 doesn't say.
+    public var tainted: Bool?
 }
 
 public struct CardRun: Decodable, Hashable, Sendable {

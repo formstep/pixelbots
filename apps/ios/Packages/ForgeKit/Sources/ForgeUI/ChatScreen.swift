@@ -244,16 +244,19 @@ struct ChatScreen: View {
         } else if !chat.isSettled {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
-            if let card { asksFor(card, seen) }
             let messages = chat.messages
             let lines = chatLines(
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
+            if let card, let words = card.asksFor {
+                let isParted = !lines.isEmpty || !chat.outgoing.isEmpty || asksIfDone != nil
+                asksFor(words, of: card, isParted: isParted, seen)
+            }
             let rows = ChatRow.all(lines) { reading($0, seen) }
             let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
-            if isShort, card?.card.description?.isEmpty ?? true { nothing.apart() }
+            if isShort, card?.asksFor == nil { nothing.apart() }
             let pages = ChatPage.all(rows[..<from], starts: scroll.starts) + [
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
@@ -323,52 +326,24 @@ struct ChatScreen: View {
 
     /// The rows of what the card asks for, as `asksFor` tracks them.
     private var descriptionRows: [String] {
-        guard let words = card?.card.description, !words.isEmpty else { return [] }
-        let reading = cut("asks for", words)
-        let pieces = descriptionIsYours ? reading.bubbles : reading.pieces
-        return pieces.indices.map(PreviousMessage.description(piece:))
+        guard let words = card?.asksFor else { return [] }
+        return cut("asks for", words).pieces.indices.map(PreviousMessage.description(piece:))
     }
 
-    /// The first message of a card is what it asks for.
-    @ViewBuilder
-    private func asksFor(_ detail: CardDetail, _ seen: Seen) -> some View {
-        if let words = detail.card.description, !words.isEmpty {
-            let reading = cut("asks for", words)
-            let showAll = { whereabouts.push(.asked(card: detail.card.number)) }
-            if case .you = detail.descriptionBy {
-                let pieces = reading.bubbles
-                ForEach(pieces.indices, id: \.self) { piece in
-                    let id = PreviousMessage.description(piece: piece)
-                    tracked(
-                        Bubble(
-                            reading: reading, parts: pieces[piece], bots: bots, wide: wide,
-                            showAll: showAll
-                        )
-                        .accessibilityFocused($focusedMessage, equals: id)
-                        .apart(piece == pieces.count - 1), id: id)
-                }
-            } else {
-                // The pieces of a text are its places in it: none ever moves.
-                ForEach(reading.pieces.indices, id: \.self) { piece in
-                    let isLast = piece == reading.pieces.count - 1
-                    tracked(
-                        VStack(alignment: .leading, spacing: Space.m) {
-                            if piece == 0, case .bot(let bot) = detail.descriptionBy {
-                                Who(name: inALine(bot), look: seen.looks[bot],
-                                    time: detail.card.createdAtMs.map(seen.moment.when))
-                            }
-                            VStack(alignment: .leading, spacing: 0) {
-                                MarkdownPiece(reading: reading, parts: reading.pieces[piece], cards: cards)
-                                    .equatable()
-                                if isLast, let count = reading.cutFrom {
-                                    ShowAllCharacters(count: count, open: showAll)
-                                }
-                            }
-                        }
-                        .apart(isLast),
-                        id: PreviousMessage.description(piece: piece))
-                }
-            }
+    private func asksFor(
+        _ words: String, of detail: CardDetail, isParted: Bool, _ seen: Seen
+    ) -> some View {
+        let reading = cut("asks for", words)
+        // The pieces of a text are its places in it: none ever moves.
+        return ForEach(reading.pieces.indices, id: \.self) { piece in
+            tracked(
+                CardTextPiece(
+                    reading: reading, piece: piece, written: detail.written, looks: seen.looks,
+                    bots: bots, cards: cards, isParted: isParted, focus: $focusedMessage
+                ) {
+                    whereabouts.push(.asked(card: detail.card.number))
+                },
+                id: PreviousMessage.description(piece: piece))
         }
     }
 

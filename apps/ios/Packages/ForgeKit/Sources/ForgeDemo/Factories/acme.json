@@ -156,12 +156,6 @@
     ],
     "#80": [
       {
-        "seq": 652, "id": "01JFW6ZK3T0000000000000652", "channel": "#80", "author": "you",
-        "author_kind": "you", "text": "A refund is never more than what was paid.",
-        "ts_ms": 1798106700000, "run_id": null, "reply": null, "visibility": "all",
-        "approval": null, "news": null
-      },
-      {
         "seq": 656, "id": "01JFW6ZK3T0000000000000656", "channel": "#80", "author": "reviewer",
         "author_kind": "bot",
         "text": "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
@@ -207,7 +201,18 @@
         "author_kind": "you", "text": "Switzerland changes too.", "ts_ms": 1798106400000,
         "run_id": null, "reply": null, "visibility": "all", "approval": null, "news": null
       }
+    ],
+    "#99": [
+      {
+        "seq": 680, "id": "01JFW6ZK3T0000000000000680", "channel": "#99", "author": "you",
+        "author_kind": "you", "text": "Do the setting last.", "ts_ms": 1798106520000,
+        "run_id": null, "reply": null, "visibility": "all", "approval": null, "news": null
+      }
     ]
+  },
+  "card.show": {
+    "91": { "tainted": true },
+    "97": { "description_by": { "person": "kim" } }
   },
   "run.get": {
     "152": [
@@ -750,7 +755,9 @@
       },
       {
         "number": 91, "project": "shop", "column": "ready", "place": null,
-        "title": "Faster search", "description": "", "priority": "normal", "labels": [],
+        "title": "Faster search",
+        "description": "A search by name takes 3 seconds in a shop with 40,000 customers. The database can keep an index that makes it immediate.\n\n- Names, mail addresses and order numbers\n- The ten best matches come first",
+        "priority": "normal", "labels": [],
         "assignee": { "bot": "developer" }, "due": null, "blocked_by": [83], "version": 2,
         "created_by": { "bot": "lead" }, "created_at_ms": 1798103340000,
         "updated_at_ms": 1798103340000, "run": null, "waits_for": [83], "workflow": null,
@@ -812,7 +819,8 @@
       },
       {
         "number": 80, "project": "shop", "column": "review", "place": null,
-        "title": "Refund a part of an order", "description": "", "priority": "normal",
+        "title": "Refund a part of an order",
+        "description": "A refund is never more than what was paid.", "priority": "normal",
         "labels": [], "assignee": { "bot": "reviewer" }, "due": null, "blocked_by": [],
         "version": 2, "created_by": "you", "created_at_ms": 1797930000000,
         "updated_at_ms": 1798108560000,
@@ -825,7 +833,8 @@
       },
       {
         "number": 97, "project": "shop", "column": "backlog", "place": null, "title": "Gift cards",
-        "description": "", "priority": "normal", "labels": [], "assignee": { "bot": "designer" },
+        "description": "A gift card is paid for like an order and spent like money. What is left on it stays on it.",
+        "priority": "normal", "labels": [], "assignee": { "bot": "designer" },
         "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
@@ -841,7 +850,9 @@
       },
       {
         "number": 99, "project": "shop", "column": "backlog", "place": null,
-        "title": "Print a receipt twice", "description": "", "priority": "normal", "labels": [],
+        "title": "Print a receipt twice",
+        "description": "One for the customer, one for the shop. The second says `COPY` at its top.\n\n- Only at the till, not on the web\n- A setting turns it off, and it is on at first\n\nNothing changes for a receipt by mail.",
+        "priority": "normal", "labels": [],
         "assignee": null, "due": null, "blocked_by": [], "version": 2, "created_by": "you",
         "created_at_ms": 1798101000000, "updated_at_ms": 1798101000000, "run": null,
         "waits_for": [], "workflow": null, "workflow_run": null, "coming": null, "standing": null,
