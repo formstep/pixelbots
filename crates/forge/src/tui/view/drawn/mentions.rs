@@ -346,7 +346,7 @@ fn a_mention_in_a_comment_names_its_card() {
     assert_holds(&drawn("in a comment", &app, SMALL_SIZE), note, "the card");
     let mut app = in_waiting(asked.clone(), SMALL_SIZE);
     let waiting = drawn("in a comment, in Waiting", &app, SMALL_SIZE);
-    let head = " › ▚▄▞ developer · shop · #61 Export endpoint GET /orders.csv
+    let head = " › ▚▄▞ developer · #61 Export endpoint GET /orders.csv
        ◆ asks you
        │ Two ways to fix #61";
     assert_holds(&waiting, head, "its words, under the card they're about");

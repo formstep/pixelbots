@@ -1,6 +1,6 @@
 //! The wheel (spec §17.3): it scrolls the text the pointer is on, and
-//! moves through the list it's on as `↑`/`↓` do. On Waiting it lights no
-//! other item and only opens it. It never leaves a list and never changes
+//! moves through the list it's on as `↑`/`↓` do. On Waiting it reads on in
+//! the open item and opens no other. It never leaves a list and never changes
 //! which ask the keys answer, so turning it can't make a letter you type
 //! an answer.
 
@@ -96,7 +96,9 @@ impl App {
                 self.read_on(|reading| reading.moved(by * NOTCH));
             }
             Screen::Knowledge => return self.step_document(by),
-            Screen::Waiting if pane == Some(Pane::List) => self.wheel_waiting(by),
+            Screen::Waiting if pane == Some(Pane::List) => {
+                self.read_open(|reading| reading.moved(by * NOTCH));
+            }
             Screen::Waiting => {}
             Screen::Work => self.step_work(by),
             Screen::Memory => self.pick_memory(by),
@@ -361,6 +363,6 @@ mod tests {
         turn(&mut app, (60, 15), 3);
         let lit = app.waiting_selected();
         assert_eq!(lit, Some(crate::tui::waiting::Item::Ask(first)));
-        assert_eq!(app.live_card(), None, "it isn't in view");
+        assert_eq!(app.live_card(), Some(first), "it's whole in view");
     }
 }

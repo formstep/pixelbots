@@ -816,13 +816,13 @@ impl App {
 
     /// The ask that's shown: the oldest one in the place you're in (spec
     /// §17.3, focused card), and on Waiting the lit one
-    /// while it's whole in view. On a card's page it stands
+    /// while its answers are in view. On a card's page it stands
     /// as you write too, and has the keys while you don't. In a chat it has
     /// them as it shows, and so isn't there while you're writing a message: a
     /// `y` you type never answers an ask that just came in.
     pub fn card(&self) -> Option<&ApprovalInfo> {
         let shows = match self.screen {
-            Screen::Waiting => return self.waiting_ask().filter(|_| self.lit_is_whole()),
+            Screen::Waiting => return self.waiting_ask().filter(|_| self.answers_in_view()),
             Screen::Card => true,
             // A form is where the chat's card goes, and yours to finish.
             // The factory's has none: what waits there stands on Waiting.

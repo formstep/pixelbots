@@ -98,7 +98,11 @@ impl App {
         }
         let held = self.moves.held.take();
         let mut effects = self.handle(key);
-        self.back_to_the_lit();
+        // Any key but those that read on ends the reading.
+        let reads = matches!(key.code, KeyCode::PageUp | KeyCode::PageDown);
+        if !reads && self.read_on_from() > 0 {
+            self.back_to_the_answers();
+        }
         if held.is_some() {
             let mut loads = self.went_in();
             loads.retain(|load| !effects.contains(load));

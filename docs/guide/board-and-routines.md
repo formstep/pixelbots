@@ -22,9 +22,10 @@ It talks on the card: what it says and asks you is there, not in a chat. When th
 ends, the card stays in In progress and shows how the run ended; moving it on is yours, or a
 bot's you ask.
 
-**Then Forge asks you whether it's done.** When the run ends by itself, `#41 is finished: done?` is on
-the card and in Waiting, with what the bot said last, the files it changed and what your yes would
-do. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
+**Then Forge asks you whether it's done.** When the run ends by itself, `Is it done?` is on
+the card and in Waiting, with what your yes would do, and under that what helps you decide. In Waiting
+that's how the bot's last message begins and how many files changed; `⏎` opens the card, which has the
+message whole and names the first five files. `forge approval show` names them all. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
 and the cards that waited for it start. `n` puts you in the
 prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
 

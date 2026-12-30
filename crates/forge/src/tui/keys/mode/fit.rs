@@ -719,7 +719,8 @@ fn full_settings() -> App {
 fn many_asks() -> App {
     use crate::tui::keys::asks::tests::{ask, settle};
     let mut app = with_bots();
-    let asks = (1..=30).map(|id| ask(id, "shop", &format!("cargo test --test t{id}"), &[]));
+    // Each from another chat, so that no two rows read the same.
+    let asks = (1..=30).map(|id| ask(id, &format!("chat-{id}"), "cargo test", &[]));
     app.update(Msg::Asks(asks.collect()));
     app.open_waiting();
     settle(&mut app);

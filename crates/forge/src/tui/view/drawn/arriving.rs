@@ -433,35 +433,45 @@ const SKETCHES: &[(&str, &str)] = &[
     ),
     (
         "Twice in a row",
-        "     ◆ #80 didn't come in, twice in a row: try again?
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
-       y  try again · brings it into main if `cargo test` passes
+        "     ◆ Try again?
+     ! It didn't come in, twice: `cargo test` failed again at 14:12.
+     Nothing of yours has changed.
+       y  try again, and merge it into main if `cargo test` passes
           your files in ~/git/shop change with it
           then starts developer on #83
-       n  not yet · say what to do, and developer works on",
+       n  not yet, say what to do
+     changed  crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2",
     ),
     (
         "Twice in a row, in Waiting",
-        "       ◆ #80 didn't come in, twice in a row: try again?
-         ! didn't come in 14:12 · `cargo test` failed again ·
-           nothing of yours has changed
-         ⋯ 12 lines before these: ⏎ opens card #80
-       │ test filter::keeps_the_totals ... FAILED
-       │ assertion failed: left 3, right 4, at tests/filter.rs:41
-       │ test result: FAILED. 41 passed; 1 failed
-       changed  crates/export/src/csv.rs  +84 -3",
+        "       Try again?
+       ! It didn't come in, twice: `cargo test` failed again at 14:12.
+       Nothing of yours has changed.
+         y  try again, and merge it into main if `cargo test` passes
+            your files in ~/git/shop change with it
+            then starts developer on #83
+         n  not yet, say what to do
+
+       │ Dates follow the shop's country now, and so do decimal commas. The
+       │ tests cover four countries. `cargo test -p export` passes.
+       3 files changed",
     ),
     (
         "Not tested",
-        "       y  done · brings it into main, not tested
+        "       y  yes, merge it into main
           your files in ~/git/shop change with it
-          then starts developer on #83",
+          then starts developer on #83
+       n  not yet, say what's missing
+     changed  crates/export/src/csv.rs  +84 -3
+              crates/export/src/date.rs  +31 -0
+              crates/export/tests/csv.rs  +41 -2
+     not tested",
     ),
     (
         "You're on another branch",
-        "       y  done · brings it into main if `cargo test` passes
+        "       y  yes, merge it into main if `cargo test` passes
           ~/git/shop is on fix-login: your files stay as they are",
     ),
     (
@@ -469,56 +479,56 @@ const SKETCHES: &[(&str, &str)] = &[
         "     changed  crates/export/src/date.rs  +31 -0 · main changed it too
               crates/export/src/csv.rs  +84 -3
               crates/export/tests/csv.rs  +41 -2
-     main has moved on by 4 commits. They're merged with it first.
-       y  done · brings it into main if `cargo test` passes",
+     main's 4 newer commits are merged with it first",
     ),
     (
         "Asked again after a yes",
-        "     ◆ #80 is finished: done?
-     You said yes at 14:40. What's new since then stands first.
-     new      crates/export/src/date.rs  +12 -9
+        "     ◆ Is it done?
+     ! 1 file has changed since your yes at 14:40.
+       y  yes, merge it into main if `cargo test` passes",
+    ),
+    (
+        "Asked again after a yes",
+        "     new      crates/export/src/date.rs  +12 -9
      changed  crates/export/src/csv.rs  +84 -3",
     ),
     (
         "It changed nothing",
-        "     changed  no files
-       y  done
-       n  not yet · say what's missing, and developer works on",
+        "       y  yes
+       n  not yet, say what's missing
+     changed  no files",
     ),
     (
         "By a pull request",
-        "       y  done · brings nothing into main: that takes a pull request
+        "       y  yes, but nothing is merged into main: that takes a pull request
           Forge doesn't open one yet: forge/card-80 stays for you
           then starts developer on #83",
     ),
     (
         "A file of yours is in the way",
-        "     ◆ #80 is finished: done?
+        "     ◆ Is it done?
      ! It didn't come in at 14:12. Nothing of yours has changed.
-     changed  crates/export/src/csv.rs  +84 -3
-              crates/export/src/date.rs  +31 -0
-              crates/export/tests/csv.rs  +41 -2
      ! crates/export/src/csv.rs has changes of yours that aren't committed.
      Until you commit or stash them, `y` brings nothing in.
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "main is gone",
         "     ! The branch main is gone, so there's nowhere to bring it.
-       n  not yet · say what's missing, and developer works on",
+       n  not yet, say what's missing",
     ),
     (
         "The folder isn't linked",
         "     ! The folder ~/git/shop isn't linked any more, so there's nowhere to
      bring it.
-       n  not yet · say what's missing, and developer works on",
+       n  not yet, say what's missing",
     ),
     (
         "A check didn't start",
         "     ! `cargo tset` couldn't start.
      Change it with `forge folder change shop --check \"…\"`, or try again
      with `y`.
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "Git refused",
@@ -527,7 +537,7 @@ const SKETCHES: &[(&str, &str)] = &[
      │ error: two
      │ error: three
      │ fatal: four
-       y  done · brings it into main if `cargo test` passes",
+       y  yes, merge it into main if `cargo test` passes",
     ),
     (
         "On the board",

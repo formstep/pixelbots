@@ -152,10 +152,16 @@ Space is counted in cells across and rows down.
   where they are. A title takes up to two rows. Where the screen has no blank rows between its parts, it does
   so only if all of its column then fits, else one. Without any card the prompt says what brings one: `Write to shop for a first card`. An open card's facts name only what it has: no
   priority while it's normal, no missing description.
-- **Waiting** has the asks under each other, oldest first, a blank row between them. Each is whole, or its first row
-  alone where it doesn't fit under the lit one. Only the lit one is on a panel, under its first row, and has its answers' keys in the
-  accent; none is while the keys are elsewhere. A bot's question and its last message have their `│` there too. Inside an ask there are no blank rows here,
-  at any size.
+- **Waiting** has the asks under each other, oldest first. One is open, the lit one, with a blank row before it and
+  after it, and every other is a row: the face, who, the card's number and title, and at the right what it asks in a
+  word or two (`done?`, `run a command?`), after `!` or `×` in coral if there's something to know. Once you've
+  answered one, `answering…` stands there instead, muted, until Forge replies. The title gives way first, then the
+  bot's name, never the number or what's asked. A project's name stands there only for an ask from a chat. The
+  open one is on a panel, under its first row, and has its answers' keys in the accent; while the keys are
+  elsewhere it stays open without either. Its first row keeps the `!` at the right only where nothing under it says
+  in words that its run read content from outside. A bot's question and its last message have their `│` there too.
+  Inside an ask there are no blank rows here, at any size, but for one in a done card between its answers and what
+  helps you decide, while there's room for it.
 - **Knowledge** names only the groups that hold something. A document's head is its title, and its kind
   while it's pinned. Who made it and when is on its line in the list, and in the head only where that line
   cuts it. Its path stands under them, muted.
@@ -300,7 +306,13 @@ column, so nothing a bot wrote starts a row where a name does.
   goes first. A command's ask then gives up its `reason` from the end, the row of `e` (uncounted, and never
   once it's picked), a long `rule` whole, `in`, its facts and what it's `given`, and only then rows of the
   command, from its end and never the first. Where a command's row ends in a muted `…`, more of it is left
-  out. Every other ask is cut from the end of its box. In what an answer covers (a command, its folder, a
+  out. Every other ask is cut from the end of its box. A done card in Waiting gives up the bot's words, then
+  the line of the files, and nothing else. Once none of those words show, the `⋯` row stands right under the
+  answers and counts all that's left out. It never goes: below that the page is read on in, with `… 2 more
+  lines · pgdn`.
+  On its card's page it gives up the files, then `not tested`, then what `y` does from its end, and says so in
+  the `⋯` row; the question, the keys and the warnings stay longest.
+  In what an answer covers (a command, its folder, a
   file, a call, a rule) more than 8 blanks in a row are a muted `⋯ 400 blanks`, and the words after them stay
   in that row. A `⋯` of the bot's own there is `⟨U+22EF⟩`.
 - **Forge's own item on Waiting that doesn't fit** (an interrupted run, one that isn't started yet) keeps its
@@ -313,11 +325,16 @@ column, so nothing a bot wrote starts a row where a name does.
   choices are the bot's words without a `│`: the key before them is Forge's, and picking one only sends those
   words back. If its run read content from outside, a warning stands right above the answers. `e` takes your
   words as `n` does (see Prompt), and an empty `⏎` sends nothing. `y` and `n` do nothing.
-- **Done card:** `#80 is finished: done?`, the files its work changed in the box (`changed`, or
-  `edited` where it worked in your checkout and only the edit tools' are known), then `y` with a row
-  for each thing it does: the branch it comes into and the check it has to pass, what happens to your
-  own files, and every card and bot it starts. `n` takes your words first (see Prompt). The bot's last
-  message stands once, above it.
+- **Done card:** the question in bold, `Is it done?`, or `Try again?` when its work didn't come in
+  twice. Under it, after `!`, what to know before you answer. Then `y` with a row for each thing it
+  does: the branch it's merged into and the check it has to pass, what happens to your own files, and
+  every card and bot it starts; and `n`, which takes your words first (see Prompt). Both keys are
+  in the accent, in Waiting and on the card's page. What helps you decide comes last. In Waiting,
+  where the question has no `◆`, that's the first paragraph of the bot's last message behind `│`, at
+  most 3 rows of it, then `… 9 more lines` if there's more; a line that counts the files (`12 files
+  changed, 1 of them in main too`); and `not tested`, if so. On the card's page, where the message
+  stands above it, it's the first five files in the box (`changed`, or `edited` where it worked in
+  your checkout and only the edit tools' are known) and `not tested`.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and

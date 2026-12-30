@@ -57,7 +57,7 @@ mod about;
 mod after_limit;
 mod after_review;
 mod arriving;
-mod asks;
+pub(super) mod asks;
 mod card;
 mod card_comments;
 mod done;
@@ -148,7 +148,7 @@ fn asking() -> App {
 }
 
 /// developer would change a file: a short diff, and why.
-fn file_ask() -> ApprovalInfo {
+pub(super) fn file_ask() -> ApprovalInfo {
     let line = |kind, line, text: &str| DiffLine {
         kind,
         line,
