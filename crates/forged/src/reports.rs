@@ -4,10 +4,11 @@
 
 mod opening;
 
+use crate::context::overview::leads;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::runs;
-use crate::unasked::{plain, still_leads, within_tokens};
+use crate::unasked::{plain, within_tokens};
 use forge_core::authz::Authorization;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::reports::{self, Batch};
@@ -115,7 +116,7 @@ pub async fn claim(
         return Ok(Claim::NotReport);
     }
     let id = run.id.clone();
-    let loaded = loaded.filter(|l| eligible(l) && still_leads(l, run));
+    let loaded = loaded.filter(|l| eligible(l) && leads(&l.factory, run));
     let loaded = loaded.cloned();
     let today = daemon.cfg.here.day_began(daemon.now_ms());
     host.write(daemon.now_ms(), move |tx| {
@@ -149,8 +150,10 @@ pub fn may_post(
     let Some(batch) = reports::for_run(tx.conn(), &run.id)? else {
         return Ok(true); // A user-requested roll call keeps its own rules.
     };
-    Ok(loaded.is_some_and(|l| eligible(l) && still_leads(l, run))
-        && !batch.items.is_empty()
-        && reports::unchanged(tx.conn(), &batch)?
-        && plain(text))
+    Ok(
+        loaded.is_some_and(|l| eligible(l) && leads(&l.factory, run))
+            && !batch.items.is_empty()
+            && reports::unchanged(tx.conn(), &batch)?
+            && plain(text),
+    )
 }

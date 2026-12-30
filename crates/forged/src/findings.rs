@@ -11,13 +11,13 @@
 //! with, or that no run can be started for, are ordinary notes again, which
 //! the lead's next run is given. Nobody is told of that and nothing waits.
 
-use crate::context;
+use crate::context::{self, overview::leads};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::redaction;
 use crate::runs::opening::{Basis, Opening};
 use crate::runs::{self, budgets_for};
-use crate::unasked::{plain, still_leads, within_tokens};
+use crate::unasked::{plain, within_tokens};
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::conversation::ChatMessage;
@@ -87,7 +87,7 @@ pub async fn may_start(
     if !run.passes_findings_on() {
         return Ok(true);
     }
-    let Some(loaded) = loaded.filter(|l| still_leads(l, run)).cloned() else {
+    let Some(loaded) = loaded.filter(|l| leads(&l.factory, run)).cloned() else {
         return Ok(false);
     };
     let today = daemon.cfg.here.day_began(daemon.now_ms());
@@ -100,7 +100,7 @@ pub async fn may_start(
 /// words, with the limits a report has, of the bot that leads now. Of any
 /// other run that isn't asked here.
 pub fn may_post(run: &Run, loaded: Option<&Loaded>, text: &str) -> bool {
-    !run.passes_findings_on() || (loaded.is_some_and(|l| still_leads(l, run)) && plain(text))
+    !run.passes_findings_on() || (loaded.is_some_and(|l| leads(&l.factory, run)) && plain(text))
 }
 
 /// What the lead's runs that pass findings on are made from.

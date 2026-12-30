@@ -12,11 +12,6 @@ use forge_core::run::RunStatus;
 use forge_store::runs::Run;
 use forge_store::{Connection, StoreError};
 
-/// Whether the bot of `run`, which led when it was queued, still does.
-pub fn still_leads(loaded: &Loaded, run: &Run) -> bool {
-    loaded.factory.team().lead.as_str() == run.bot
-}
-
 /// The factory token budget uses the same local-day accounting as routines,
 /// independently of the UTC-day report-start allowance.
 pub fn within_tokens(conn: &Connection, loaded: &Loaded, today: i64) -> Result<bool, StoreError> {
