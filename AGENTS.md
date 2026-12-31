@@ -1,6 +1,6 @@
 # Working on Forge
 
-Forge is a terminal app where a team of AI bots builds, tests, reviews and repairs software.
+Forge is a Mac app where a team of AI bots builds, tests, reviews and repairs software.
 The spec is [docs/spec.md](docs/spec.md); it's the source of truth for behavior. This file is
 for anyone changing the code: people, coding agents, and from milestone M1 Forge's own bots.
 
@@ -39,7 +39,7 @@ crates/
   forge-llm/      the fake model a fake `claude` runs in tests (Forge calls no model API)
   forge-mcp/      MCP client (M3)
   forged/         the daemon
-  forge/          the client: TUI and CLI; extension/ is the Forge extension for Chrome
+  forge/          the `forge` command; extension/ is the Forge extension for Chrome
   forge-phone/    the connection between a paired phone and the Mac
   forge-testkit/  test fixtures
 forge/            the factory whose bots develop Forge, `forge-dev` by its id (spec §22): bots,
@@ -48,15 +48,12 @@ relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on wor
 apps/ios/         the iPhone app: SwiftUI over the Swift packages ForgeKit and ForgePhone (the
                   way to the Mac); PRODUCT.md and DESIGN.md are `ios-designer`'s; phone/ is
                   forge-phone for Swift, a Cargo workspace of its own
-apps/mac/         the Mac app: a window over the same ForgeKit, its own screens in ForgeUI/Desk; it takes the
-                  terminal screens' place (ADR 69)
-docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md, design/ (mockups
-                  of the TUI, and of the iPhone app in design/ios/)
+apps/mac/         the Mac app, Forge's window: over the same ForgeKit, its own screens in ForgeUI/Desk
+docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md,
+                  design/ios/ (mockups of the iPhone app)
 scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
-                  drive_tui.py (drive the TUI in a pseudo-terminal), tui_shots.sh (screenshots of
-                  the TUI to put beside docs/design), tui_pages.sh (every screen drawn from the
-                  tests' fixtures, in seconds), git_options.py (the git option table in
-                  forge-core), try_reader.py (the Forge extension in a throwaway Chrome)
+                  git_options.py (the git option table in forge-core), try_reader.py (the Forge
+                  extension in a throwaway Chrome)
 ```
 
 `forge` and `forge-core` both depend on `forge-text` for how messages are read (ADR 60).
@@ -82,12 +79,13 @@ bash apps/ios/scripts/test.sh phone    # the app's ForgePhone; `live` pairs it w
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
 cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
 cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots it has only the lead, which proposes the others
-cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
+cargo run --bin forge -- say "@developer hi"
+cargo run --bin forge            # how to open this Forge in the Mac app (bash apps/mac/scripts/build.sh makes it)
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```
 
 The Forge whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
-§22.1, ADR 66): `forge dogfood` opens it, `forge dogfood install` builds what its bots brought in,
+§22.1, ADR 66): `forge dogfood` starts it and says how to open it, `forge dogfood install` builds what its bots brought in,
 and `forge dogfood <command>` runs any other command there. It runs bots in the real Claude Code, so
 only with Onur's OK. Never run `git clean -x` in the clone: it would delete that Forge's data.
 
@@ -98,9 +96,6 @@ never touch the real Forge data, login item or Keychain entries, and don't run b
 Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
 the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
 Never deploy the relay or change its secrets without Onur's OK.
-First launch suggests `~/factories/<name>` for a new factory whatever `FORGE_HOME` is, so set
-`HOME` to a temporary folder too when a script drives the TUI.
-
 Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` says why);
 `CARGO_PROFILE_DEV_DEBUG=true` brings it back when you need a debugger.
 
