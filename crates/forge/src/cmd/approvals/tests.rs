@@ -5,7 +5,7 @@ use crate::cmd::fake_forged::{self, ok};
 use crate::replies::tests::{piece, reply};
 use forge_proto::{
     AskedFolder, BriefAsk, Budget, BudgetAsk, CardColumn, EventRecord, MessageInfo, Notification,
-    Request, RunStatus, RunSummary, SkillChangeAsk, encode, notify,
+    Request, RunStatus, RunSummary, SkillChangeAsk, Standing, encode, notify,
 };
 use serde_json::{Value, json};
 
@@ -30,7 +30,13 @@ fn run(number: u64, channel: &str, status: RunStatus) -> RunSummary {
         channel: channel.into(),
         status,
         wait_reason: None,
-        standing: crate::tui::stands::run(status, None),
+        standing: match status {
+            RunStatus::Queued => Standing::Queued,
+            RunStatus::Completed => Standing::Finished,
+            RunStatus::Suspended => Standing::Paused,
+            RunStatus::Interrupted => Standing::Interrupted,
+            other => panic!("no test here has a run that's {other:?}"),
+        },
         authorization: "you_confirmed".into(),
         mode: "chat".into(),
         created_at_ms: 0,

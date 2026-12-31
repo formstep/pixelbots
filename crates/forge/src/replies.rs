@@ -170,22 +170,6 @@ impl Replies {
         }
         self.runs.entry(run.id.clone()).or_default().stopped = stopped;
     }
-
-    /// forged was reached again: what was being written was cut off, and
-    /// what came while away is unknown, so a run that stopped may run
-    /// again. Stored replies stay known.
-    pub fn reconnected(&mut self) {
-        self.writing.clear();
-        for run in self.runs.values_mut() {
-            run.stopped = false;
-        }
-    }
-
-    /// The replies being written that show something, in the order they
-    /// started.
-    pub fn writing(&self) -> impl Iterator<Item = &Stream> {
-        self.writing.iter().filter(|s| !s.text.is_empty())
-    }
 }
 
 #[cfg(test)]
@@ -414,11 +398,6 @@ pub(crate) mod tests {
             .expect("a sequence of review 10")
     }
 
-    /// Every sequence of review 10, with its name.
-    pub fn every_review_10() -> impl Iterator<Item = (&'static str, &'static [Got<'static>])> {
-        REVIEW_10.iter().copied()
-    }
-
     /// A piece of `run`'s reply `number` by `developer` in the lead's chat.
     pub fn piece(run: &str, number: u32, text: &str) -> RunDelta {
         RunDelta {
@@ -457,6 +436,12 @@ pub(crate) mod tests {
         replies.piece(piece(run, number, text)).map(|p| p.added)
     }
 
+    /// What shows of the replies being written, in the order they started.
+    fn writing(replies: &Replies) -> Vec<&str> {
+        let texts = replies.writing.iter().map(Stream::text);
+        texts.filter(|text| !text.is_empty()).collect()
+    }
+
     #[test]
     fn a_reply_shows_its_pieces_joined_cleaned_and_trimmed() {
         let mut r = Replies::default();
@@ -468,8 +453,7 @@ pub(crate) mod tests {
             "the split escape goes whole; the trailing whitespace waits"
         );
         assert_eq!(added(&mut r, "r1", 0, "you"), Some(" \nyou".into()));
-        let texts: Vec<_> = r.writing().map(Stream::text).collect();
-        assert_eq!(texts, ["Hi there \nyou"]);
+        assert_eq!(writing(&r), ["Hi there \nyou"]);
     }
 
     #[test]
@@ -489,7 +473,7 @@ pub(crate) mod tests {
         r.piece(piece("r1", 0, "Hi "));
         let shown = r.stored("r1", Some(0)).unwrap();
         assert_eq!(shown.text(), "Hi");
-        assert_eq!(r.writing().count(), 0);
+        assert_eq!(writing(&r).len(), 0);
         assert_eq!(added(&mut r, "r1", 0, "there"), None);
         assert_eq!(added(&mut r, "r1", 1, "Next"), Some("Next".into()));
         assert_eq!(added(&mut r, "r2", 0, "Other"), Some("Other".into()));
@@ -513,8 +497,7 @@ pub(crate) mod tests {
         r.piece(piece("r1", 2, "two"));
         r.piece(piece("r2", 0, "other"));
         assert_eq!(r.stored("r1", Some(1)).unwrap().text(), "one");
-        let texts: Vec<_> = r.writing().map(Stream::text).collect();
-        assert_eq!(texts, ["two", "other"]);
+        assert_eq!(writing(&r), ["two", "other"]);
         assert_eq!(
             r.writing.len(),
             2,
@@ -528,8 +511,7 @@ pub(crate) mod tests {
         r.piece(piece("r1", 0, "Hel"));
         r.piece(piece("r2", 0, "Other"));
         assert_eq!(r.stored("r1", None).unwrap().text(), "Hel");
-        let texts: Vec<_> = r.writing().map(Stream::text).collect();
-        assert_eq!(texts, ["Other"]);
+        assert_eq!(writing(&r), ["Other"]);
         assert_eq!(
             added(&mut r, "r1", 0, "Next"),
             Some("Next".into()),
@@ -556,24 +538,19 @@ pub(crate) mod tests {
         r.stored("r1", Some(0));
         r.piece(piece("r1", 1, "Next"));
         r.run_changed(&changed(RunStatus::Running));
-        assert_eq!(r.writing().count(), 1, "still writing");
+        assert_eq!(writing(&r).len(), 1, "still writing");
         r.run_changed(&changed(RunStatus::Waiting));
-        assert_eq!(r.writing().count(), 0);
+        assert_eq!(writing(&r).len(), 0);
         assert_eq!(added(&mut r, "r1", 0, " there"), None, "still stored");
         // A piece that comes after the run stopped (review 11's T1, T2).
         assert_eq!(added(&mut r, "r1", 1, "lo"), None, "it stopped");
         for stopped in [RunStatus::Cancelled, RunStatus::Failed] {
             r.run_changed(&changed(stopped));
             assert_eq!(added(&mut r, "r1", 1, "lo"), None, "{stopped:?}");
-            assert_eq!(r.writing().count(), 0);
+            assert_eq!(writing(&r).len(), 0);
         }
         r.run_changed(&changed(RunStatus::Queued));
         assert_eq!(added(&mut r, "r1", 1, "Next").as_deref(), Some("Next"));
-        r.run_changed(&changed(RunStatus::Waiting));
-        r.reconnected();
-        assert_eq!(r.writing().count(), 0);
         assert_eq!(added(&mut r, "r1", 0, "Hi"), None, "still stored");
-        // It may have run again while forged was out of reach.
-        assert_eq!(added(&mut r, "r1", 1, "More").as_deref(), Some("More"));
     }
 }

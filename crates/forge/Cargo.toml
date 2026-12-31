@@ -1,6 +1,6 @@
 [package]
 name = "forge"
-description = "The Forge client: TUI and CLI. Talks to forged over its socket."
+description = "The forge command. Talks to forged over its socket."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,19 +14,19 @@ forge-text.workspace = true
 jiff.workspace = true
 nix = { workspace = true, features = ["signal", "term", "user"] }
 qrcode.workspace = true
-ratatui.workspace = true
 rpassword.workspace = true
+rustix = { workspace = true, features = ["std", "termios"] }
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 toml.workspace = true
 unicode-segmentation.workspace = true
+unicode-width.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "process", "signal"] }
 
 [dev-dependencies]
 forge-testkit.workspace = true
-unicode-width.workspace = true
 
 [lints]
 workspace = true

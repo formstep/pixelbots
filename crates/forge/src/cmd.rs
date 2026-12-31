@@ -33,7 +33,7 @@ const SET_IN: usize = 11;
 /// How wide the terminal is that prints what's said; none where that goes
 /// to a file or a pipe.
 fn terminal_columns() -> Option<usize> {
-    use ratatui::crossterm::terminal::size;
+    use crate::out::size;
     match forge::text::Out::stdout() {
         forge::text::Out::Terminal => Some(size().map_or(80, |(columns, _)| usize::from(columns))),
         forge::text::Out::File => None,

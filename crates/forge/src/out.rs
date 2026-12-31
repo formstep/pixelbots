@@ -35,6 +35,14 @@ pub fn print(text: Arguments<'_>) {
     to(&mut io::stdout().lock(), text);
 }
 
+/// The columns and rows of the terminal that stdout is; none if it's no
+/// terminal, or one that doesn't say.
+pub fn size() -> Option<(u16, u16)> {
+    let size = rustix::termios::tcgetwinsize(io::stdout()).ok()?;
+    let says = size.ws_col > 0 && size.ws_row > 0;
+    says.then_some((size.ws_col, size.ws_row))
+}
+
 fn to(out: &mut impl Write, text: Arguments<'_>) {
     match out.write_fmt(text) {
         Err(e) if e.kind() != io::ErrorKind::BrokenPipe => panic!("can't print: {e}"),

@@ -4,6 +4,7 @@
 mod paired;
 mod qr;
 
+use crate::out::size;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::columns::wide;
@@ -11,7 +12,6 @@ use forge::pairing::{Person, pair};
 use forge::text::clean;
 use forge_proto::PhonePairAsks;
 use nix::sys::termios::{FlushArg, tcflush};
-use ratatui::crossterm::terminal::size;
 use std::io::{self, BufRead, IsTerminal, Write};
 
 #[derive(Subcommand)]
