@@ -539,6 +539,7 @@ row's height, a status, the reach line, a card's text, an ask, the first run.
 | `bubbleShare` | 0.86 | How much of the text's width a bot's bubble takes at most |
 | `bubbleGap` | 3 | Between the bubbles of one message |
 | `ring`, `ringLine` | 84, 5 | The ring of a limit on Used, and its line; a day's bar is as thick |
+| `line` | 2 | The line that joins the faces of a day in Activity, and the one you slide between how it was and how it is on Results |
 
 ### A row of Chats (`ChatsRow`)
 

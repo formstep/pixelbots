@@ -182,8 +182,6 @@ struct BotBubbles<Foot: View>: View {
     let reading: Reading
     let parts: Range<Int>
     let cards: Set<Int>
-    /// How wide the screen's text is.
-    let wide: CGFloat
     /// What stands in the last bubble, under its words.
     @ViewBuilder let foot: Foot
 
@@ -192,7 +190,7 @@ struct BotBubbles<Foot: View>: View {
         VStack(alignment: .leading, spacing: Phone.bubbleGap) {
             ForEach(bubbles, id: \.lowerBound) { some in
                 let isWide = reading.needsRoom(in: some)
-                Narrowed(width: isWide ? wide : wide * Phone.bubbleShare) {
+                Narrowed(share: isWide ? 1 : Phone.bubbleShare) {
                     VStack(alignment: .leading, spacing: 0) {
                         MarkdownPiece(
                             reading: reading, parts: some, cards: cards, style: .inBubble,

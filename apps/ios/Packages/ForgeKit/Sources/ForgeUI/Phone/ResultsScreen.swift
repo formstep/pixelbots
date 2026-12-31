@@ -149,7 +149,7 @@ private struct Picture: View {
     var body: some View {
         Image(decorative: image, scale: 1)
             .resizable()
-            .aspectRatio(CGFloat(image.width) / CGFloat(max(image.height, 1)), contentMode: .fit)
+            .aspectRatio(CGFloat(image.width) / CGFloat(max(1, image.height)), contentMode: .fit)
     }
 }
 
@@ -207,14 +207,14 @@ private struct Slid: View {
     private var line: some View {
         Rectangle()
             .fill(Paint.onStage)
-            .frame(width: 2)
+            .frame(width: Phone.line)
             .frame(maxHeight: .infinity)
             .overlay {
                 Circle()
                     .fill(Paint.onStage)
                     .frame(width: Self.handle, height: Self.handle)
                     .overlay {
-                        HStack(spacing: 2) {
+                        HStack(spacing: Space.xs / 2) {
                             Symbol.back.drawn(Space.m)
                             Symbol.opens.drawn(Space.m)
                         }

@@ -28,8 +28,6 @@ struct Bubble: View {
     let bots: Set<String>
     /// When it was written. None before the Mac has it.
     var time: String?
-    /// How wide the screen's text is.
-    let wide: CGFloat
     /// Opens the whole of one that's cut.
     let showAll: () -> Void
 
@@ -65,7 +63,7 @@ struct Bubble: View {
     }
 
     private func bubble(isWide: Bool) -> some View {
-        Narrowed(width: isWide ? wide : wide * Fixed.bubbleShare) {
+        Narrowed(share: isWide ? 1 : Fixed.bubbleShare) {
             VStack(alignment: .leading, spacing: 0) {
                 MarkdownPiece(
                     reading: reading, parts: parts,
@@ -129,7 +127,6 @@ struct OutgoingView: View {
     /// Its words.
     let reading: Reading
     let bots: Set<String>
-    let wide: CGFloat
     /// With the Mac away nothing can be sent.
     let isConnected: Bool
     /// Then it can only be deleted.
@@ -147,8 +144,7 @@ struct OutgoingView: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
-                reading: reading, parts: reading.parts.indices, bots: bots, wide: wide,
-                showAll: showAll)
+                reading: reading, parts: reading.parts.indices, bots: bots, showAll: showAll)
             switch message.state {
             case .going: EmptyView()
             case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)

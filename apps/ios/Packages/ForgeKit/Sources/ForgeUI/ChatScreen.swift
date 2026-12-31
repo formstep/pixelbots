@@ -18,8 +18,6 @@ struct ChatScreen: View {
     @AccessibilityFocusState private var focusedMessage: String?
     @State private var isWriting = false
     @State private var readings = Readings()
-    /// How wide the text is.
-    @State private var wide: CGFloat = 0
     /// What the Mac said of a stop it didn't do.
     @State private var notStopped: String?
 
@@ -186,9 +184,6 @@ struct ChatScreen: View {
         .modifier(ChatBrowsing(
             store: store, talk: talk, scroll: scroll, previous: previous, isReadable: isReadable,
             focus: $focusedMessage))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-            wide = $0 - Space.margin - Space.margin
-        }
         .overlay(alignment: .bottom) { ChatFade() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showsNewest {
@@ -331,7 +326,7 @@ struct ChatScreen: View {
         ForEach(chat.outgoing) { message in
             let id = message.id.uuidString
             OutgoingView(
-                message: message, reading: cut(id, message.text), bots: bots, wide: wide,
+                message: message, reading: cut(id, message.text), bots: bots,
                 isConnected: store.isConnected, isTooOld: store.isTooOld(message)
             ) {
                 whereabouts.push(.message(talk, id))
@@ -445,7 +440,7 @@ struct ChatScreen: View {
                     .equatable()
                 if row.isLast { foot(row.line, reading, seen) }
             } else {
-                BotBubbles(reading: reading, parts: row.parts, cards: cards, wide: wide) {
+                BotBubbles(reading: reading, parts: row.parts, cards: cards) {
                     if row.isLast { foot(row.line, reading, seen) }
                 }
                 .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
@@ -463,7 +458,7 @@ struct ChatScreen: View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
-                time: time(message.tsMs, seen), wide: wide
+                time: time(message.tsMs, seen)
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {

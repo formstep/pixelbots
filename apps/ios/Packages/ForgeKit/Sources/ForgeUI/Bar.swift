@@ -17,7 +17,9 @@ enum BarRoom {
 
 /// As wide as what's in it, up to a limit.
 struct Narrowed: Layout {
-    let width: CGFloat
+    var width = CGFloat.infinity
+    /// How much of the room it's offered it may take.
+    var share: CGFloat = 1
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         subviews.first?.sizeThatFits(limited(proposal)) ?? .zero
@@ -30,7 +32,8 @@ struct Narrowed: Layout {
     }
 
     private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: min(proposal.width ?? width, width), height: proposal.height)
+        ProposedViewSize(
+            width: min((proposal.width ?? width) * share, width), height: proposal.height)
     }
 }
 

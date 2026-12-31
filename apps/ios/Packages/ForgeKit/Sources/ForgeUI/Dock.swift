@@ -207,7 +207,8 @@ struct Dock: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { over = $0 }
             Prompt(
-                hint: hint, text: text, room: room - over, isRaised: isRaised,
+                // What stands under a phone's bar stays: a chat's name does.
+                hint: hint, text: text, room: room - over - (isDesk ? 0 : head), isRaised: isRaised,
                 isAtRest: isAtRest, isWriting: $isWriting,
                 send: writer?.talk.place == nil ? nil : { send() }
             )

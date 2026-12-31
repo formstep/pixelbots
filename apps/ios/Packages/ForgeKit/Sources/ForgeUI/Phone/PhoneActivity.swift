@@ -79,10 +79,10 @@ private struct PhoneMoment: View {
                 if !isLast {
                     Rectangle()
                         .fill(Paint.raised)
-                        .frame(width: 2)
+                        .frame(width: Phone.line)
                         .padding(.top, Space.s + Space.lead + Space.xs)
                         .padding(.bottom, -Space.s + Space.xs)
-                        .padding(.leading, Self.clock + Space.m + Space.lead / 2 - 1)
+                        .padding(.leading, Self.clock + Space.m + Space.lead / 2 - Phone.line / 2)
                 }
             }
             .contentShape(.rect)
