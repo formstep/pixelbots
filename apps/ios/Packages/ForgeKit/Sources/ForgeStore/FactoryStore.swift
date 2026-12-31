@@ -347,7 +347,9 @@ public final class FactoryStore: Identifiable {
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
         case "approval": [.asks, .projects]
-        case "card": changed(card: event.about("card").flatMap { Int($0) })
+        case "card":
+            changed(card: event.about("card").flatMap { Int($0) })
+                .union(event.data?.toProject.map { [.board(project: $0), .boards] } ?? [])
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
@@ -388,8 +390,8 @@ public final class FactoryStore: Identifiable {
         boards(ofCard: number).union([.projects, .runs]).union(number.map { [.card($0)] } ?? [])
     }
 
-    /// A card on no board this phone has read is new, or was moved: which
-    /// board has it is asked for too.
+    /// A card on no board this phone has read is new: which board has it is
+    /// asked for too.
     private func boards(ofCard number: Int?) -> Set<Need> {
         let holding = number.flatMap { number in
             boards.value?.first { $0.numbers.contains(number) }

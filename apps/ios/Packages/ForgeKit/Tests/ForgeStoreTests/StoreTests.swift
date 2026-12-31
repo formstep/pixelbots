@@ -1,5 +1,6 @@
 import ForgeText
 import ForgeWire
+import Foundation
 import Testing
 
 @testable import ForgeLink
@@ -268,6 +269,26 @@ import Testing
         store.show([.runs, .board(project: "checkout"), .newest(in: "checkout"), .card(40)])
         await world.session.settled()
         #expect(try await world.happen(kind, subject) == asks)
+    }
+
+    /// The board it left is the only one that says it has the card.
+    @Test func aCardThatMovesToAnotherProjectIsReadOnBothBoards() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        store.show([.boards, .board(project: "shop"), .board(project: "checkout")])
+        await store.settled()
+        let line = #"{"seq": 7, "factory": "acme", "ts_ms": 1, "kind": "card.changed", "subject": "card:83", "data": {"number": 83, "changed": ["project"], "from_project": "shop", "to_project": "checkout", "by": "you"}}"#
+        let said = try Wire.decode(EventRecord.self, from: Data(line.utf8))
+        #expect(said.data?.toProject == "checkout")
+        #expect(
+            try await world.happen("card.changed", "card:83", said.data) == [
+                "board.list acme", "board.show acme checkout", "board.show acme shop",
+                "project.list acme", "run.list acme",
+            ])
+        #expect(
+            try await world.happen("card.changed", "card:83", .init()) == [
+                "board.show acme shop", "project.list acme", "run.list acme",
+            ], "one that stays")
     }
 
     /// How a card stands changes with its run and with an answer. A board

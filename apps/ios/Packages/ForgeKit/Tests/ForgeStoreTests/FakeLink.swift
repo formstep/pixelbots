@@ -197,12 +197,14 @@ final class World {
 
     /// Something happens in a factory; back once all it led to is done.
     @discardableResult
-    func happen(_ kind: String, _ subject: String, in factory: String = "acme") async throws
-        -> [String]
-    {
+    func happen(
+        _ kind: String, _ subject: String, in factory: String = "acme",
+        _ data: EventRecord.More? = nil
+    ) async throws -> [String] {
         _ = link.asked()
         seq += 1
-        let event = EventRecord(seq: seq, factory: factory, kind: kind, subject: subject)
+        let event = EventRecord(
+            seq: seq, factory: factory, kind: kind, subject: subject, data: data)
         link.happen(event)
         let store = try #require(session.stores[factory])
         try await until { store.lastSeq == event.seq }
