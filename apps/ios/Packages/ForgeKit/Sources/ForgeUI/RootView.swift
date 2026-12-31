@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The app: five places, each kept as it was left, with the tabs at the foot
-/// of their first screens and the factory's menu over them
+/// The app: Chat, Projects and Bots, each kept as it was left, with its own
+/// tabs and the menu at the top right
 /// (docs/spec-ios.md §2).
 public struct RootView: View {
     let session: Session
@@ -16,8 +16,6 @@ public struct RootView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
-    /// The screen's width.
-    @State private var wide: CGFloat = 0
 
     /// `opening` is what shows first, for a script that takes pictures.
     public init(session: Session, opening: String? = nil) {
@@ -40,7 +38,6 @@ public struct RootView: View {
         .monospacedDigit()
         .tint(Paint.text)
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         .environment(whereabouts)
         .environment(\.tabMarks, TabMarks(session.shown))
         .onChange(of: session.shown?.id, initial: true) { old, shown in
@@ -72,13 +69,11 @@ public struct RootView: View {
                 .navigationTitle(Text(tab.name))
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
-                    // The tab says where you are: the bar has the factory alone.
-                    ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
-                    ToolbarItem(placement: .navigation) {
-                        FactoryMenu(
-                            session: session, pairAgain: pairAgain,
-                            most: BarRoom.mostFactory(wide: wide)
-                        ) {
+                    if tab != .chats {
+                        ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        PhoneMenu(session: session, pairAgain: pairAgain) {
                             showsSettings = true
                         }
                     }
@@ -128,7 +123,11 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
-            case .chats: ChatsScreen(session: session, store: store)
+            case .chats:
+                ChatScreen(session: session, store: store, talk: .lead)
+                    .environment(\.isLeadHome, true)
+            case .projects: PhoneProjects(session: session, store: store)
+            case .bots: PhoneBots(session: session, store: store)
             case .waiting: WaitingScreen(session: session, store: store)
             case .results: ResultsScreen(session: session, store: store)
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
@@ -156,6 +155,7 @@ struct PushedScreen: View {
             case .factorysChat: chat(.lead, store)
             case .card(let number): chat(.card(number), store)
             case .ask(let id): AskScreen(session: session, store: store, id: id, tab: tab)
+            case .questions: WaitingScreen(session: session, store: store)
             case .old(let bot): chat(.bot(bot), store)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .message(let talk, let id):

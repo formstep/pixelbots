@@ -148,6 +148,8 @@ struct Dock: View {
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
+    @Environment(\.isLeadHome) private var isLeadHome
+    @Environment(\.tabMarks) private var marks
     @Environment(\.run) private var run
     @Environment(\.openReference) private var openReference
 
@@ -166,6 +168,9 @@ struct Dock: View {
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
+            if isLeadHome, !isDesk, marks.waiting > 0 {
+                PhoneQuestionsButton(count: marks.waiting)
+            }
             if let hint { prompt(hint) }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.

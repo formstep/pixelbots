@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What the tabs say of what's behind them.
 struct TabMarks: Equatable {
-    /// How many asks stand on the Waiting tab.
+    /// How many questions wait; their count stands on Chat.
     var waiting = 0
 }
 
@@ -20,13 +20,18 @@ extension EnvironmentValues {
     /// Whether a screen is a tab's first: the tabs stand at its foot. A
     /// pushed screen has none, and the way back instead.
     @Entry var hasTabs = false
+    /// Reserves the place for #328's shared question tray. Until then its
+    /// button opens the existing read-and-answer pages unchanged.
+    @Entry var isLeadHome = false
 }
 
 extension Tabs {
     /// What VoiceOver and the large label call it: the bar shows no words.
     var name: LocalizedStringKey {
         switch self {
-        case .chats: "Chats"
+        case .chats: "Chat"
+        case .projects: "Projects"
+        case .bots: "Bots"
         case .waiting: "Waiting"
         case .results: "Results"
         case .activity: "Activity"
@@ -38,6 +43,9 @@ extension Tabs {
     func symbol(isChosen: Bool) -> Symbol {
         switch self {
         case .chats: isChosen ? .chatChosen : .chat
+        case .projects: isChosen ? .projectsChosen : .projects
+        // The Bots button draws its pixel face, not this fallback symbol.
+        case .bots: .noBot
         case .waiting: isChosen ? .asksChosen : .asks
         case .results: isChosen ? .resultsChosen : .results
         case .activity: isChosen ? .activityChosen : .activity
@@ -71,11 +79,11 @@ struct PhoneTabs: View {
     }
 
     private func button(_ tab: Tabs, isChosen: Bool) -> some View {
-        let count = tab == .waiting ? marks.waiting : 0
+        let count = tab == .chats ? marks.waiting : 0
         return Button {
             whereabouts.tap(tab)
         } label: {
-            tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
+            PhoneTabIcon(tab: tab, isChosen: isChosen)
                 .fixedSize()
                 .foregroundStyle(isChosen ? Paint.text : .muted)
                 .frame(width: Fixed.tab, height: Space.tap)
@@ -92,7 +100,7 @@ struct PhoneTabs: View {
             Label {
                 Text(tab.name)
             } icon: {
-                tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
+                PhoneTabIcon(tab: tab, isChosen: isChosen)
             }
         }
     }

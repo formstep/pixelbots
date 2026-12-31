@@ -1,10 +1,17 @@
 import ForgeStore
 import SwiftUI
 
-/// The app's five places, in the order the tab bar has them.
+/// The phone's places, in the order its own tabs draw them.
 enum Tabs: CaseIterable {
-    /// The conversations: the lead's, each project's, and the bots under them.
+    /// The single conversation with the lead.
     case chats
+    case projects
+    case bots
+
+    static let allCases: [Tabs] = [.chats, .projects, .bots]
+
+    // Rendering contexts kept during the staged migration. None is a tab
+    // in RootView; Used is opened from the menu and asks from Chat.
     /// Everything that waits for you.
     case waiting
     /// What the bots finished and show.
@@ -110,6 +117,8 @@ enum Place: Hashable {
     case card(Int)
     /// What waits for you, whole and with its answers, by its number.
     case ask(Int)
+    /// Temporary access to the existing ask pages until #328's tray arrives.
+    case questions
     /// By its id.
     case bot(String)
     /// And its old chat.
@@ -136,21 +145,18 @@ struct StartsAt: Equatable {
     init?(_ written: String) {
         let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
         switch (parts.first, parts.dropFirst().first) {
-        case ("chats", nil): break
-        case ("waiting", nil): tab = .waiting
-        case ("results", nil): tab = .results
-        case ("activity", nil): tab = .activity
-        case ("used", nil): tab = .used
+        case ("chat", nil): break
+        case ("projects", nil): tab = .projects
+        case ("bots", nil): tab = .bots
+        case ("used", nil): places = [.used]
         case ("quiet", nil): places = [.quiet]
-        case ("chat", nil): places = [.factorysChat]
-        case ("chat", let name?): places = [.chat(name)]
-        case ("project", let name?): places = [.chat(name), .project(name)]
+        case ("project", let name?): (tab, places) = (.projects, [.project(name)])
         case ("card", let number?):
             guard let number = Int(number) else { return nil }
             places = [.card(number)]
         case ("ask", let number?):
             guard let number = Int(number) else { return nil }
-            (tab, places) = (.waiting, [.ask(number)])
+            places = [.ask(number)]
         case ("bot", let bot?): places = [.bot(bot)]
         case ("settings", nil): isSettings = true
         default: return nil

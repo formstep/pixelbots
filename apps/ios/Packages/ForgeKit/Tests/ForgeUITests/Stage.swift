@@ -61,6 +61,8 @@ private struct Phone<Screen: View>: View {
     let place: Place?
     @ViewBuilder let screen: Screen
 
+    @Environment(Whereabouts.self) private var whereabouts
+
     var body: some View {
         screen
             .safeAreaPadding(.bottom, setting.foot)
@@ -69,13 +71,11 @@ private struct Phone<Screen: View>: View {
                 HStack {
                     if place != nil {
                         glass { Image(systemName: "chevron.left") }
-                    } else if setting.head > 0, let shown = session.shownFactory {
-                        glass {
-                            FactoryLabel(
-                                name: shown.name, waitsElsewhere: session.waitsElsewhere)
-                        }
                     }
                     Spacer()
+                    if place == nil, setting.head > 0 {
+                        glass { Image(systemName: "ellipsis") }
+                    }
                 }
                 .overlay {
                     // A chat has the faces of who answers there instead, which
@@ -84,6 +84,9 @@ private struct Phone<Screen: View>: View {
                         let title = barTitle(place, factory: session.shownFactory?.name ?? "")
                     {
                         BarTitleView(title: title)
+                    } else if place == nil, whereabouts.tab == .chats, let store = session.shown {
+                        let seen = Seen(store, at: Moment(session.clock.now(), calendar: session.clock.calendar), isAway: session.reach != nil)
+                        ChatTitle(who: ChatWho(.lead, store, seen, card: nil))
                     }
                 }
                 .dynamicTypeSize(.large)

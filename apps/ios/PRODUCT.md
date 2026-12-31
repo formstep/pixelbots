@@ -24,8 +24,8 @@ they installed nothing but the app.
 
 1. **Answer.** A bot waits. The person reads what it asks, whole, and answers with one tap, or
    with one tap and a look at the phone.
-2. **Talk.** They write to the lead, or to any other bot, in the factory's chat, in a project or on a
-   card, and read the reply as it's written.
+2. **Talk.** They write to the lead, or address another bot in that same chat, and read the reply
+   as it's written. A project's or a piece of work's button begins the words there.
 3. **See.** What the bots finished, what each is doing, what went on, and how much of their Claude
    limits is used.
 
@@ -38,12 +38,12 @@ answer in a moment, and let me put the phone away."
   never have written code. A bot "is working", "is finished", "got stuck" or "needs you". How it
   works stays on the Mac: no run, step, script, command, tool call, token, session or model on a
   screen, but for an ask.
-- **Open on a list of conversations:** the lead's chat first, then the projects, then the bots,
-  each with a large face, one grey line and the time. The Mac app's sibling, after the chat app
-  whose pictures Onur gave.
-- **Have five places at the foot,** as symbols alone, the chosen one filled: **Chats**, **Waiting**, **Results**,
-  **Activity**, **Used**. Waiting has how many wait. The last three are the Mac app's pages, made
-  for a phone: before and after to slide, the timeline, the rings.
+- **Open in the chat with the lead.** It is the one place to write; the lead passes on what is
+  meant for another bot, a project or a piece of work.
+- **Have three places at the foot,** as symbols alone, the chosen one filled: **Chat**, **Projects**,
+  **Bots**. Chat has how many questions wait. The top-right **…** opens **Used today** and **Settings**;
+  Pause all work joins it when the Mac supports it (#330). Projects opens a project's page;
+  Bots has a row of faces that filters one timeline. There is no page of everybody's results.
 - **Make the chat the heart:** the face of who answers over it, bubbles on both sides, a long
   reply as several short ones, what waits for you as a card where it arose.
 - Show everything that waits for the person whole on a page of its own, in Forge's words. A row

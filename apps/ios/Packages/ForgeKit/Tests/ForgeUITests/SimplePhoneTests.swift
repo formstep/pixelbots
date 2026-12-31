@@ -1,0 +1,120 @@
+import ForgeText
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+/// The phone's three places; the older ask pages remain reachable from Chat
+/// until the shared question tray arrives (#328).
+@MainActor
+@Suite(.serialized) struct SimplePhone {
+    @Test func threePlacesKeepTheirOwnStack() {
+        #expect(Tabs.allCases.map(\.name) == ["Chat", "Projects", "Bots"])
+        let whereAt = Whereabouts()
+        whereAt.push(.card(83))
+        for tab in Tabs.allCases.dropFirst() {
+            whereAt.tap(tab)
+            #expect(whereAt.open[tab, default: []].isEmpty)
+            whereAt.push(.card(84))
+        }
+        whereAt.tap(.chats)
+        #expect(whereAt.open[.chats] == [.card(83)])
+        whereAt.tap(.chats)
+        #expect(whereAt.open[.chats] == [])
+        let top = whereAt.toTop[.chats, default: 0]
+        whereAt.tap(.chats)
+        #expect(whereAt.toTop[.chats] == top + 1)
+    }
+
+    @Test func openingsDoNotRestoreRemovedTabsOrConversations() {
+        for removed in ["chats", "waiting", "results", "activity", "chat:shop"] {
+            #expect(StartsAt(removed) == nil, "\(removed)")
+        }
+        #expect(StartsAt("chat")?.places == [])
+        #expect(StartsAt("projects")?.tab == .projects)
+        #expect(StartsAt("bots")?.tab == .bots)
+        #expect(StartsAt("used")?.places == [.used])
+        #expect(StartsAt("ask:41")?.tab == .chats)
+        #expect(StartsAt("project:shop")?.places == [.project("shop")])
+    }
+
+    @Test func theExistingAskPagesAreReachableWithoutLosingADraft() async throws {
+        let demo = try await Demo()
+        let whereAt = Whereabouts()
+        demo.store.chat(.lead).draft = "Keep these words"
+        let stage = try await Stage(
+            FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereAt)
+        let button = try #require(try await stage.heard().first { $0.label == "3 questions wait" })
+        button.press()
+        #expect(whereAt.open[.chats] == [.questions])
+        #expect(demo.store.chat(.lead).draft == "Keep these words")
+        let list = try await Stage(
+            PushedScreen(session: demo.session, place: .questions, tab: .chats),
+            of: demo.session, .dark, whereAt, at: .questions)
+        let rows = try await list.heard().filter { $0.role == "AXButton" }
+        try #require(rows.count == demo.store.waitingAsks.count)
+        rows[0].press()
+        #expect(whereAt.open[.chats]?.last == .ask(demo.store.waitingAsks[0].id))
+    }
+
+    @Test func aFailureNeverFallsBackToFinished() async throws {
+        let demo = try await Demo()
+        let clock = demo.session.clock
+        let seen = Seen(demo.store, at: Moment(clock.now(), calendar: clock.calendar), isAway: false)
+        let failure = try #require(seen.timeline(of: demo.store.runs.value ?? [])
+            .flatMap(\.moments).first { $0.does == "got stuck on" })
+        let row = PhoneBotMoment(store: demo.store, moment: failure, look: nil, hasFace: true)
+        #expect(row.second.spoken.hasPrefix("got stuck"))
+        #expect(!row.second.spoken.contains("finished"))
+    }
+
+    @Test func projectAndBotTabsReadTheirOwnContentWithoutAPrompt() async throws {
+        let demo = try await Demo()
+        for tab in Tabs.allCases.dropFirst() {
+            for setting in [Setting.dark, .light] {
+                let whereAt = Whereabouts()
+                whereAt.tap(tab)
+                let stage = try await Stage(
+                    FirstScreen(session: demo.session, tab: tab), of: demo.session, setting, whereAt)
+                let heard = try await stage.heard()
+                #expect(!heard.contains { $0.role == "AXTextField" })
+                #expect(heard.contains { $0.role == "AXTabGroup" })
+                try stage.picture().keep("simple-\(tab)-\(setting.name)")
+                if tab == .projects {
+                    let shop = try #require(heard.first { $0.label.hasPrefix("shop,") })
+                    shop.press()
+                    #expect(whereAt.open[tab] == [.project("shop")])
+                } else {
+                    let developer = try #require(heard.first { $0.label.hasPrefix("developer,") })
+                    developer.press()
+                    try await stage.settle()
+                    #expect(try await stage.heard().contains { $0.label == "Writes the code and its tests" })
+                    let selected = try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") })
+                    #expect(selected.isSelected)
+                    selected.press()
+                    try await stage.settle()
+                    #expect(try await !stage.heard().contains { $0.label == "Writes the code and its tests" })
+                }
+            }
+        }
+    }
+
+    @Test func theChatHasThreeTabsAndTheQuestionCount() async throws {
+        let demo = try await Demo()
+        for setting in [Setting.dark, .light] {
+            let stage = try await Stage(
+                FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting)
+            try stage.picture().keep("simple-chat-\(setting.name)")
+            let heard = try await stage.heard()
+            let bar = try #require(heard.first { $0.role == "AXTabGroup" })
+            let tabs = heard.filter { $0.role == "AXButton" && bar.frame.contains($0.frame) }
+            #expect(tabs.map(\.label) == ["Chat, 3", "Projects", "Bots"])
+            #expect(tabs.map(\.isSelected) == [true, false, false])
+            #expect(!heard.contains { $0.label.contains("pinned") || $0.label == "Waiting, 3" })
+            #expect(heard.contains { $0.label == "3 questions wait" && $0.role == "AXButton" })
+            let prompt = try #require(heard.first { $0.role == "AXTextField" })
+            #expect(prompt.frame.height > 0 && prompt.frame.maxY < bar.frame.minY)
+        }
+    }
+}

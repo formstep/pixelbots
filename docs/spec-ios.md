@@ -57,7 +57,28 @@ you'd change, you ask a bot for, in the prompt on Chats, in a chat or on a bot's
 
 ## 2. How it's laid out
 
-The layout is the one Onur asked for on 2026-12-31: a list of conversations, a chat as the heart,
+**The simpler phone, #331 (staged).** Onur's later choice in
+[The simpler apps](design/simple/README.md) supersedes the older layout below. The first slice
+opens in the lead's chat and has three tabs: **Chat, Projects, Bots**. The question count is on
+Chat on every screen. Each tab keeps its own stack; choosing the open tab returns to its root,
+then to its top. Projects lists the active projects and one row of quiet ones, opening project
+pages rather than project conversations. Bots has a row of faces (without the lead), a filter
+that toggles off on a second tap, and one timeline; questions are under Now, not in its history.
+
+The top-right **…** menu opens **Used today** and **Settings**. Other factories and pairing again
+remain available when applicable. Pause all work is not offered before #330. Until #328's tray
+is integrated, the white question-count button above the prompt opens the existing question
+list and ask pages, with their protection and Face ID unchanged. There is no Waiting, Results,
+Activity or Used tab. Demo openings are `chat`, `projects`, `bots`, `project:shop`, `card:83`,
+`ask:41`, `used`, `settings`.
+
+Still to be built in the following #331 slices: the project sections Now/Done/Next/Files, a
+single work page and picture viewer, Talk buttons that begin words in Chat, and removal of the
+obsolete screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
+the questions over the prompt. The old component and screen descriptions below remain only
+for those parts not replaced yet; they do not reintroduce the removed tabs.
+
+**Previous layout (not the navigation of the staged build):** a list of conversations, a chat as the heart,
 and the Mac app's pages Results, Activity and Used, with how the bots work left to the Mac. Sections
 of [§5](#5-the-screens) that still describe a screen as it was before say so at their top.
 

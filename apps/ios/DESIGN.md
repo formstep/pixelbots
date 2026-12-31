@@ -19,6 +19,30 @@ How the iPhone app looks, exact enough to build from. It's the designer's file
   phone and the Mac app also share the ground, the greys, the accent and the pages Results,
   Activity and Used.
 
+## The simpler phone: staged build (#331)
+
+[The simpler apps](../../docs/design/simple/README.md) and its `iphone-*.png` are the design
+Onur chose. They supersede the older phone descriptions below where they differ. The Mac's
+parts are unchanged by this card.
+
+The first build has three tabs, **Chat, Projects, Bots**. Chat is the lead's conversation, not a
+list of conversations. Its symbol carries the white count of questions on every tab. Projects
+is a plain list that opens each project's page. Bots has the other bots' faces in a horizontal
+row and one timeline; tap a face to filter, tap it again for everyone. The marks remain
+`PixelMark`'s field, tiles and crack. Each tab retains its own navigation stack.
+
+The top-right **…** is a system menu with **Used today** and **Settings**; other factories and
+Pair again remain available when needed. Pause all work waits for #330. There is no Waiting,
+Results, Activity or Used tab. Until #328's shared tray arrives, the white count button above
+the prompt opens the existing ask pages without changing their contents or answers.
+
+This is not the finished drawing yet: the chat still uses its existing head and prompt;
+project pages and work pages still use the previous presentation. Their replacement, the
+horizontal Done pictures, Talk buttons and obsolete-screen/test cleanup follow in #331's next
+parts. #332 owns result bubbles and names as links. Existing measures are reused in this first
+slice; the new measures and the full replacement of the older component descriptions await
+the designer's text.
+
 ## The idea
 
 **A chat with your bots on a black page: big faces, short bubbles, glass at the edges, and one
