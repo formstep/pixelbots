@@ -40,6 +40,8 @@ final class Talking {
             do {
                 try await hear(text, ears, time, after: before)
             } catch {
+                // It isn't listening, whatever the last time still has to say.
+                if time == times { isOn = false }
                 await before?.value
                 say(Self.problem(error))
             }

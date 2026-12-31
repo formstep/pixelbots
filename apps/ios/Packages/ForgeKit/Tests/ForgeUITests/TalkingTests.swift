@@ -112,6 +112,8 @@ struct TalkingTests {
         let mayHear: Bool
         /// Whether what makes words of it is still at the last time.
         var isBusy = false
+        /// Whether the microphone is somebody else's now.
+        var isTaken = false
         lazy var talk = Talking { [unowned self] in now }
 
         init(_ text: String = "", mayHear: Bool = true, fails: (any Error & Sendable)? = nil) {
@@ -126,6 +128,7 @@ struct TalkingTests {
             return Ears(
                 mayHear: { mayHear },
                 listen: {
+                    if self.isTaken { throw Hearing.Failure.microphone }
                     let heard = Heard()
                     self.all.append(heard)
                     return heard
@@ -249,6 +252,20 @@ struct TalkingTests {
         room.isBusy = false
         await room.talk.finished()
         #expect(room.text == "one" && !room.talk.saysProblem)
+    }
+
+    @Test func aMicrophoneThatFailsMeanwhileShowsNoListening() async {
+        let room = Room()
+        await room.hold()
+        (room.isBusy, room.isTaken) = (true, true)
+        room.now += .seconds(1)
+        room.talk.end()
+        room.talk.begin(room.words, room.ears)
+        for _ in 0..<1_000 where room.talk.isOn { await Task.yield() }
+        #expect(!room.talk.isOn && !room.talk.saysProblem)
+        room.isBusy = false
+        await room.talk.finished()
+        #expect(room.talk.problem == .microphone && room.talk.saysProblem)
     }
 
     /// As a call does.
