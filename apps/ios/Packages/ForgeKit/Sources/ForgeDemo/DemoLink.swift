@@ -30,7 +30,14 @@ public final class DemoLink: Link {
     /// The newest event before the phone first came.
     private static let before = 900
 
-    public init(pace: Duration = .milliseconds(70), clock: WallClock = .demo()) {
+    /// Whether what its bots did before yesterday is there too: the mockups
+    /// are of a factory without it.
+    private let hasPast: Bool
+
+    public init(
+        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false
+    ) {
+        self.hasPast = hasPast
         (self.pace, self.clock) = (pace, clock)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
@@ -106,7 +113,7 @@ public final class DemoLink: Link {
         case .channelPost:
             return try Wire.encode(post(asked.text ?? "", to: asked.channel ?? "", in: id))
         case .runList:
-            return try Wire.encode(its(id, \.runs))
+            return try Wire.encode(its(id, \.runs) + (hasPast ? past(of: id) : []))
         case .runGet:
             guard let run = its(id, { $0.runs.first { $0.number == asked.run } }) else {
                 throw refused("there's no run #\(asked.run ?? 0)")
@@ -165,6 +172,20 @@ public final class DemoLink: Link {
         struct Cards: Decodable { var cards: [CardInfo] }
         let file = answers[factory]?[Method.boardShow.rawValue]
         return file.flatMap { try? Wire.decode(Cards.self, from: $0).cards } ?? []
+    }
+
+    /// A run for each card that's done and has none among the newest.
+    private func past(of factory: String) -> [DemoRun] {
+        let newest = its(factory, \.runs)
+        return cards(of: factory).compactMap { card in
+            guard card.column == .known(.done), case .bot(let bot) = card.assignee,
+                !newest.contains(where: { $0.card == card.number })
+            else { return nil }
+            return DemoRun(
+                number: card.number, id: "past-\(card.number)", bot: bot, channel: "#\(card.number)",
+                status: "completed", standing: "finished", createdAtMs: card.updatedAtMs,
+                updatedAtMs: card.updatedAtMs, card: card.number, cardTitle: card.title)
+        }
     }
 
     private func say(_ kind: String, _ subject: String, in factory: String, seq: Int) {

@@ -193,6 +193,7 @@ struct TextButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hovered()
     }
 }
 
@@ -259,6 +260,7 @@ struct Fold: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hovered()
             .accessibilityValue(isOpen ? "open" : "closed")
             if isOpen {
                 VStack(alignment: .leading, spacing: Space.m) {

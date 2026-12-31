@@ -9,6 +9,8 @@ struct ActivityScreen: View {
     let store: FactoryStore
     let tab: Tabs
 
+    @Environment(\.isDesk) private var isDesk
+
     /// Whether each of what the groups are made of is there, or won't come:
     /// a group that came later would push the others down.
     private var isRead: Bool {
@@ -30,7 +32,11 @@ struct ActivityScreen: View {
             problems: problems, isRead: isRead
         ) { _ in
         } content: { seen in
-            groups(seen)
+            if isDesk {
+                DeskActivity(store: store, seen: seen)
+            } else {
+                groups(seen)
+            }
         }
     }
 
@@ -46,12 +52,15 @@ struct ActivityScreen: View {
         }
         ForEach(groups, id: \.kind) { group in
             SectionLabel(name: group.kind.rawValue, isFirst: group.kind == groups[0].kind)
-            ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
-                item(seen.told(line))
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in
+                    item(seen.told(line))
+                }
+                if group.more > 0 {
+                    more(group)
+                }
             }
-            if group.more > 0 {
-                more(group)
-            }
+            .deskPanel()
         }
         // It has no label: these list what the groups are made of.
         if let routines = store.routines.value {
@@ -59,6 +68,7 @@ struct ActivityScreen: View {
                 link("Routines", count: "\(routines.routines.count)", .routines)
                 link("Runs", count: nil, .runs)
             }
+            .deskPanel()
             .padding(.top, Space.xxxl)
         }
     }

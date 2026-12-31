@@ -33,13 +33,16 @@ final class Whereabouts {
     }
 
     /// The chat that opens with the cursor in its prompt.
-    private var writesOn: Talk?
+    private(set) var writesOn: Talk?
 
     /// Opens a chat to write in it at once.
     func write(on talk: Talk) {
         writesOn = talk
         open(talk)
     }
+
+    /// The same for a chat that's shown already, or is about to be.
+    func writeHere(on talk: Talk) { writesOn = talk }
 
     /// Whether you opened it to write, which it's told once.
     func takesWords(for talk: Talk) -> Bool {

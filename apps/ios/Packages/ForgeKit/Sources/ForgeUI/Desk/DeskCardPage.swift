@@ -1,0 +1,137 @@
+#if os(macOS)
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// A card on the Mac: what it asks for and what's said on it, and beside
+/// that how it stands. In a narrow window that's in its head, as on the phone.
+struct DeskCardPage: View {
+    let session: Session
+    let store: FactoryStore
+    let number: Int
+
+    @State private var hasRoom = true
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ChatScreen(session: session, store: store, talk: .card(number))
+                .scrollIndicators(.never)
+                .frame(maxWidth: Desk.page)
+                .environment(\.hasCardFacts, hasRoom)
+            if hasRoom, let card = store[card: number].value?.card {
+                TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
+                    let clock = session.clock
+                    CardFacts(
+                        card: card,
+                        seen: Seen(
+                            store, at: Moment(clock.now(), calendar: clock.calendar),
+                            isAway: session.reach != nil))
+                }
+                .frame(width: Desk.facts, alignment: .leading)
+                .padding(.top, Space.m)
+                .padding(.leading, Space.xl)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Desk.factsFrom } action: { hasRoom = $0 }
+        .underDeskHead(title) {}
+    }
+
+    private var title: String {
+        let project = store[card: number].value?.card.project.map(inALine)
+        return [project, "#\(number)"].compactMap(\.self).joined(separator: "  ")
+    }
+}
+
+/// A card beside its board: the same, narrower, with a way to its own page.
+struct DeskCardBeside: View {
+    let session: Session
+    let store: FactoryStore
+    let number: Int
+    let close: () -> Void
+
+    @Environment(Whereabouts.self) private var whereabouts
+
+    var body: some View {
+        ChatScreen(session: session, store: store, talk: .card(number))
+            .scrollIndicators(.never)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: Space.xs) {
+                    Text(verbatim: "#\(number)").type(.subheadline).foregroundStyle(Paint.muted)
+                    Spacer()
+                    DeskButton(symbol: "arrow.up.left.and.arrow.down.right", spoken: "Open as a page") {
+                        whereabouts.push(.card(number))
+                    }
+                    DeskButton(symbol: "xmark", spoken: "Close", act: close)
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, Space.l)
+                .frame(height: Desk.head)
+                .padding(.bottom, Space.m)
+                .background(Paint.canvas)
+            }
+            .background(Paint.canvas)
+            .ignoresSafeArea(.container, edges: .top)
+    }
+}
+
+/// How it stands, who works on it, and the cards before and after it.
+private struct CardFacts: View {
+    let card: CardInfo
+    let seen: Seen
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            fact("Status") {
+                if let state = card.state {
+                    SecondLineView(line: SecondLine(.status(state)))
+                } else {
+                    Text(verbatim: inALine(card.shownIn.name)).foregroundStyle(Paint.text)
+                }
+            }
+            fact("With") {
+                HStack(spacing: Space.s) {
+                    if case .bot(let bot) = card.assignee {
+                        FaceView(look: seen.looks[bot], pixel: Pixel.name)
+                    }
+                    Text(verbatim: seen.assignee(card.assignee)).foregroundStyle(Paint.text)
+                }
+            }
+            others("Waits for", card.waitsFor ?? [])
+            others("Starts next", seen.next(after: card))
+            fact("Last change") {
+                Text(verbatim: seen.moment.when(card.updatedAtMs)).foregroundStyle(Paint.text)
+            }
+        }
+        .type(.subheadline)
+    }
+
+    private func fact(_ name: LocalizedStringKey, @ViewBuilder value: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(name).type(.footnote).foregroundStyle(Paint.muted)
+            value()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func others(_ name: LocalizedStringKey, _ numbers: [Int]) -> some View {
+        if !numbers.isEmpty {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(name).type(.footnote).foregroundStyle(Paint.muted)
+                ForEach(numbers, id: \.self) { number in
+                    let title = seen.title(ofCard: number, in: card.project)
+                    Opening(place: .card(number), spoken: title) {
+                        Text(verbatim: title)
+                            .foregroundStyle(Paint.text)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

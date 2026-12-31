@@ -329,6 +329,7 @@ struct CodeBlock: View {
                     ShowAll(words: "Show all \(count) lines")
                 }
                 .buttonStyle(.plain)
+                .hovered()
             }
         }
     }

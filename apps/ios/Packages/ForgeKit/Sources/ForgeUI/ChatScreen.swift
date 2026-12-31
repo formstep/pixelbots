@@ -25,6 +25,7 @@ struct ChatScreen: View {
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
 
@@ -220,6 +221,7 @@ struct ChatScreen: View {
             if isPinned, !isWriting, let card, !isGone {
                 Button(action: toTop) { cardHead(card, seen) }
                     .buttonStyle(.plain)
+                    .hovered()
             }
             if previous.hasLane {
                 let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
@@ -527,9 +529,13 @@ struct ChatScreen: View {
         _ steps: [Step], _ earlier: [MessageInfo], id: String,
         ofEarlier: @escaping (MessageInfo) -> [Step]
     ) -> some View {
+        // The Mac app shows what came of it, and not how: no command, no
+        // file that was read.
+        let steps = isDesk ? [] : steps
         if !steps.isEmpty || !earlier.isEmpty {
             Fold(
-                steps: steps, earlier: earlier, stepsOfEarlier: ofEarlier, cards: cards,
+                steps: steps, earlier: earlier,
+                stepsOfEarlier: isDesk ? { _ in [] } : ofEarlier, cards: cards,
                 isOpen: opened.contains(id)
             ) {
                 withAnimation(isStill ? Motion.fade : .snappy) {
@@ -653,6 +659,7 @@ private struct NewestButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        .hovered()
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("To the newest message")
     }

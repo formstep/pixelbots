@@ -87,6 +87,7 @@ struct ModelsScreen: View {
                                 .background(Paint.raised, in: .capsule)
                         }
                         .buttonStyle(FaintWhenOff())
+                        .lighterWhenOver()
                         .disabled(!editor.canSave)
                         cancel
                     }
@@ -147,6 +148,7 @@ struct ModelsScreen: View {
                         .accessibilityLabel(Text(verbatim: "Provider, \(providerName), choose provider"))
                 }
                 .buttonStyle(.plain)
+                .hovered()
                 .accessibilityLabel(Text(verbatim: "Provider, \(providerName), choose provider"))
             } else {
                 choiceRow("Provider", value: providerName)
@@ -166,6 +168,7 @@ struct ModelsScreen: View {
                         .accessibilityLabel(Text(verbatim: "Model, \(modelName)\(custom ? ", custom model" : ""), choose model"))
                 }
                 .buttonStyle(.plain)
+                .hovered()
                 .accessibilityLabel(Text(verbatim: "Model, \(modelName)\(custom ? ", custom model" : ""), choose model"))
             } else {
                 choiceRow("Model", value: modelName, mono: editor.draft?.model != nil, custom: custom)
@@ -217,6 +220,7 @@ struct ModelsScreen: View {
             .foregroundStyle(Paint.text)
             .frame(maxWidth: .infinity, minHeight: Space.control)
             .buttonStyle(.plain)
+            .hovered()
     }
 
     private func textButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -226,6 +230,7 @@ struct ModelsScreen: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hovered()
         .foregroundStyle(Paint.text)
     }
 }

@@ -196,8 +196,7 @@ extension Pictures {
         let long = (1...8).map { "row \($0)" }.joined(separator: "\n") + " End"
         // From its first row to its last, as the words stand at its side.
         let height = { (drawn: Drawn, setting: Setting) in
-            let rows = try #require(drawn.rows(of: .field, setting.scheme))
-            return rows.upperBound - rows.lowerBound + 1 / CGFloat(Drawn.scale) + 2 * Space.hair
+            drawn.promptHeight(setting.scheme)
         }
         for (draft, atRest, grown) in [("row", 1, 1), ("row\nrow", 2, 2), (long, 2, 6)] {
             for setting in [Setting.dark, .largest, narrow] {
@@ -211,13 +210,14 @@ extension Pictures {
                 try drawn.keep("\(tab)-rest-\(grown)-\(setting.name)")
                 let lines = CGFloat(isLarge ? atRest : grown)
                 let high = setting.prompt + (lines - 1) * line + (isLarge ? Space.tap : 0)
-                let measured = try height(drawn, setting)
+                let measured = height(drawn, setting)
                 // A Mac's line of Body is up to 2 lower than a phone's.
                 #expect(abs(measured - high) <= 2 * lines, "\(setting.name), \(grown): \(measured), \(high)")
                 let list = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: 100)
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme), "the list shows")
                 if isLarge, atRest == 2 {
-                    let top = try #require(drawn.rows(of: .field, setting.scheme)).lowerBound
+                    let rows = try #require(drawn.promptRows(setting.scheme))
+                    let top = CGFloat(rows.lowerBound) / CGFloat(Drawn.scale)
                     let second = CGRect(
                         x: 2 * Space.l, y: top + Fixed.promptWords + line + Space.s,
                         width: setting.screen.width / 2, height: line - Space.s)

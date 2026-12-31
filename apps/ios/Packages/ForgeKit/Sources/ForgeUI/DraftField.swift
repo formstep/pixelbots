@@ -10,9 +10,26 @@ struct DraftField: View {
     var isWriting: FocusState<Bool>.Binding
 
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         #if os(iOS)
+        native
+        #else
+        if isDesk {
+            native
+        } else {
+            // The picture tests' alone. The native iOS regressions check the
+            // actual SwiftUI editor, not this stand-in.
+            MacDraft(text: $text, hint: hint, lines: lines, isWriting: isWriting)
+                .focused(isWriting)
+                .accessibilityLabel(Text(verbatim: hint.spoken))
+                .frame(height: text.isEmpty ? measures.line : nil, alignment: .top)
+        }
+        #endif
+    }
+
+    private var native: some View {
         Text(verbatim: text.isEmpty ? " " : text)
             .type(.body)
             .lineLimit(1...lines)
@@ -34,13 +51,5 @@ struct DraftField: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityLabel(Text(verbatim: hint.spoken))
             }
-        #else
-        // The Mac runs picture tests only. The native iOS regressions check
-        // the actual SwiftUI editor above, not this stand-in.
-        MacDraft(text: $text, hint: hint, lines: lines, isWriting: isWriting)
-            .focused(isWriting)
-            .accessibilityLabel(Text(verbatim: hint.spoken))
-            .frame(height: text.isEmpty ? measures.line : nil, alignment: .top)
-        #endif
     }
 }

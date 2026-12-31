@@ -195,6 +195,7 @@ private struct SettingsSheet: View {
                     } tail: {}
                 }
                 .buttonStyle(.plain)
+                .hovered()
                 .accessibilityLabel(Text("Models, default provider and model for this factory, button"))
             }
         }

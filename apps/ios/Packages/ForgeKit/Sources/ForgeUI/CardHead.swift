@@ -10,15 +10,18 @@ struct CardHead: View {
     let looks: Looks
 
     @Environment(\.measures) private var measures
+    @Environment(\.hasCardFacts) private var hasFacts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text(verbatim: held(inALine(card.title)))
-                .type(.headline)
+                .type(hasFacts ? .title2 : .headline)
                 .foregroundStyle(Paint.text)
-            stands
-                .type(.subheadline)
-                .foregroundStyle(Paint.muted)
+            if !hasFacts {
+                stands
+                    .type(.subheadline)
+                    .foregroundStyle(Paint.muted)
+            }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -62,4 +65,9 @@ struct CardHead: View {
         }
         return line
     }
+}
+
+extension EnvironmentValues {
+    /// Whether how a card stands is said beside it, as in the Mac app.
+    @Entry var hasCardFacts = false
 }

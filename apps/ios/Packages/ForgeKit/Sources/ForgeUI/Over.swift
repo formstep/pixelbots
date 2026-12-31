@@ -217,6 +217,7 @@ struct Over: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hovered()
             .padding(.bottom, -Space.m)
         } else {
             line

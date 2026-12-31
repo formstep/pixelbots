@@ -14,6 +14,8 @@ struct UsedScreen: View {
     private static let soon: Duration = .seconds(2)
     private static let later: Duration = .seconds(60)
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
         // Said once when both reads failed the same way.
         let shared = store.usage.problem == session.limits.problem ? store.usage.problem : nil
@@ -70,8 +72,12 @@ struct UsedScreen: View {
             FailureLine(words: flowing(problem)) { session.retry([.usage]) }
         }
         if let used {
-            ForEach(used.days, id: \.name) { day in
-                ValueRow(name: day.name, value: day.words, spoken: day.spoken)
+            if isDesk {
+                DayBars(used: used)
+            } else {
+                ForEach(used.days, id: \.name) { day in
+                    ValueRow(name: day.name, value: day.words, spoken: day.spoken)
+                }
             }
             if !used.facts.isEmpty {
                 Facts(facts: used.facts, isWide: true)
@@ -87,6 +93,8 @@ private struct LimitsView: View {
     let part: LimitsPart
     let isFirst: Bool
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
         SectionLabel(name: part.label, isFirst: isFirst)
         switch part.instead {
@@ -94,10 +102,14 @@ private struct LimitsView: View {
         case .noLimits(let words): EmptyLine("\(words)")
         case nil: EmptyView()
         }
-        ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in
-            ValueRow(
-                name: line.name, second: second(line), value: line.percent.map { "\($0)%" },
-                spoken: line.spoken)
+        if isDesk {
+            LimitRings(lines: part.lines)
+        } else {
+            ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in
+                ValueRow(
+                    name: line.name, second: second(line), value: line.percent.map { "\($0)%" },
+                    spoken: line.spoken)
+            }
         }
         if let note = part.note {
             Text(verbatim: note)

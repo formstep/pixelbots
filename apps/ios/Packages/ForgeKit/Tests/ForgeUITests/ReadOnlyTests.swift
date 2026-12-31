@@ -74,7 +74,7 @@ import Testing
         let session = try await Demo(link: link).session
         let stage = try await stage(.projects, session)
         #expect(try await !stage.heard().contains { $0.label == Self.says })
-        #expect(try !stage.picture().has(.field, .dark))
+        #expect(try stage.picture().promptHeight(.dark) == 0)
     }
 
     @Test func everyAnswerIsOffAndSaysWhere() async throws {

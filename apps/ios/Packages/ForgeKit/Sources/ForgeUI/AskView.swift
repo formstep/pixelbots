@@ -17,6 +17,7 @@ struct AskView: View {
     let canSend: Bool
 
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -30,10 +31,15 @@ struct AskView: View {
                     .foregroundStyle(Paint.text)
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
-            if let answers = page.answers {
+            // The Mac app can't answer yet, so it draws no button for it.
+            if isDesk, case .choices(let choices) = page.answers {
+                ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
+                    Text(verbatim: "· " + choice).type(.body).foregroundStyle(Paint.text)
+                }
+            } else if let answers = page.answers, !isDesk {
                 AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
             }
-            ForEach(page.under(canSend: canSend), id: \.self) { words in
+            ForEach(isDesk ? Self.inTheTerminal(page) : page.under(canSend: canSend), id: \.self) { words in
                 Text(verbatim: words)
                     .type(.footnote)
                     .foregroundStyle(Paint.muted)
@@ -41,9 +47,14 @@ struct AskView: View {
             if case .mention(let chat) = page.answers, let talk {
                 OpensChat(name: chat, talk: talk)
             }
-            if let onMac = page.onMac { OnMacView(onMac: onMac) }
+            if !isDesk, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static func inTheTerminal(_ page: AskPage) -> [String] {
+        page.answers == nil && page.onMac == nil
+            ? page.under(canSend: true) : ["Answer it in the terminal: this app can't yet."]
     }
 }
 
@@ -65,6 +76,7 @@ private struct AskHead: View {
                 line
             }
             .buttonStyle(.plain)
+            .hovered()
             .accessibilityLabel(Text(verbatim: spoken))
             .accessibilityAddTraits(.isHeader)
         } else {
@@ -274,6 +286,7 @@ private struct AskAnswers: View {
             }
         }
         .buttonStyle(FaintWhenOff())
+        .lighterWhenOver()
         .disabled(!isOn)
     }
 }
@@ -371,6 +384,7 @@ private struct OpensChat: View {
             }
         }
         .buttonStyle(.plain)
+        .hovered()
         .accessibilityLabel(Text(verbatim: words))
     }
 }

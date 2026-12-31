@@ -11,5 +11,8 @@
 # What build-phone.sh makes of apps/ios/phone.
 /apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/
 /apps/ios/Packages/ForgePhone/Sources/ForgePhone/Generated/
+# The Mac app: what XcodeGen and Xcode make.
+/apps/mac/ForgeMac.xcodeproj/
+/apps/mac/build/
 # Local daemon data when FORGE_HOME points inside the repo.
 /.forge-home

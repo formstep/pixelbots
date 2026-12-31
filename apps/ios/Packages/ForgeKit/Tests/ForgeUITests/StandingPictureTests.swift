@@ -217,7 +217,8 @@ extension Pictures {
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5])
     func aMarkStandsInTheMiddleOfTheSmallLetters(size: DynamicTypeSize) throws {
         for (mark, tone, paints) in [
-            (Standing.Mark.asks, Standing.Tone.accent, (Paint.accentFill, Paint.text)),
+            // In a tone that differs from its words, which the accent does not.
+            (Standing.Mark.asks, Standing.Tone.good, (Paint.good, Paint.muted)),
             (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
             (.failed, .bad, (.badSoft, .text)),
         ] {

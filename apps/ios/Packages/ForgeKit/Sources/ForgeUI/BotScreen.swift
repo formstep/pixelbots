@@ -56,6 +56,7 @@ struct BotScreen: View {
                     ShowMore(words: "Show all \(project.done)", hasLead: false)
                 }
                 .buttonStyle(.plain)
+                .hovered()
             }
         }
     }

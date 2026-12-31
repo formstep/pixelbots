@@ -139,6 +139,7 @@ struct Dock: View {
     @State private var cameBack = 0
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
 
     init(
         hint: Hint?, writer: Writer?, canSend: Bool, room: CGFloat, head: CGFloat,
@@ -158,11 +159,12 @@ struct Dock: View {
             if let hint {
                 if canSend { prompt(hint) } else { ReadOnlyPrompt().padding(.horizontal, Space.l) }
             }
-            if !isRaised {
+            // The Mac app has its sidebar for them.
+            if !isRaised, !isDesk {
                 TabRow().transition(.opacity.animation(Motion.fade))
             }
         }
-        .padding(.bottom, isRaised || !hasSafeFoot ? Space.s : 0)
+        .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
@@ -176,7 +178,7 @@ struct Dock: View {
             isRaisedThere = isWriting
         }
         .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
-        .task {
+        .onChange(of: whereabouts.writesOn, initial: true) {
             if canSend, let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
                 isWriting = true
             }
@@ -253,6 +255,7 @@ struct Prompt: View {
     /// None where nobody would get it.
     let send: (() -> Void)?
 
+    @Environment(\.isDesk) private var isDesk
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
@@ -271,7 +274,7 @@ struct Prompt: View {
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
         PromptLayout(isStacked: isStacked, isCentered: isLarge) {
-            Disc(symbol: .add, spoken: "Add a picture")
+            leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
                     Text(verbatim: hint.drawn(isLarge: isLarge))
@@ -303,17 +306,25 @@ struct Prompt: View {
         .padding(Self.inset)
         // Behind the words and the buttons, so a drag that starts on one of
         // them is theirs.
-        .background {
-            RoundedRectangle(cornerRadius: Corner.field, style: .circular)
-                .fill(Paint.field)
-                .gesture(dragDown)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: Corner.field, style: .circular)
-                .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-        }
+        .modifier(PromptGround())
+        .gesture(dragDown)
         .contentShape(.rect(cornerRadius: Corner.field, style: .circular))
         .onTapGesture { isWriting.wrappedValue = true }
+        // A Mac's Return sends, and with Option it's a new line.
+        .onSubmit { if canSend { send?() } }
+    }
+
+    /// The Mac app's is for talking. Nothing takes a picture yet.
+    @ViewBuilder private var leading: some View {
+        #if os(macOS)
+            if isDesk {
+                HoldToTalk(text: $text)
+            } else {
+                Disc(symbol: .add, spoken: "Add a picture")
+            }
+        #else
+            Disc(symbol: .add, spoken: "Add a picture")
+        #endif
     }
 
     private var canSend: Bool {
@@ -342,11 +353,29 @@ struct Prompt: View {
     }
 }
 
+/// The prompt's ground: the system's glass, so that what's written passes
+/// under it. The tests' pictures have none, as it's drawn by the screen.
+private struct PromptGround: ViewModifier {
+    @Environment(\.isDesk) private var isDesk
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.field, style: .circular)
+        if isDesk || isPhone {
+            content
+                .glassEffect(.regular.interactive(), in: shape)
+                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        } else {
+            content
+                .background(Paint.field, in: shape)
+                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        }
+    }
+}
+
 /// Stands in the prompt's place, as high and as wide, while the app can't
 /// send (apps/ios/DESIGN.md, Before the app can send).
 private struct ReadOnlyPrompt: View {
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Corner.field, style: .circular)
         PromptLayout(isStacked: false, isCentered: false) {
             off(.add, "Add a picture")
             Text("Write on your Mac for now")
@@ -357,8 +386,7 @@ private struct ReadOnlyPrompt: View {
             off(.send, "Send")
         }
         .padding(Prompt.inset)
-        .background(Paint.field, in: shape)
-        .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .modifier(PromptGround())
     }
 
     private func off(_ symbol: Symbol, _ spoken: LocalizedStringKey) -> some View {
@@ -446,6 +474,7 @@ struct Disc: View {
                 .frame(width: Space.tap, height: Space.tap)
         }
         .buttonStyle(AsDrawn())
+        .lighterWhenOver()
         .disabled(act == nil)
         .accessibilityLabel(Text(spoken))
     }

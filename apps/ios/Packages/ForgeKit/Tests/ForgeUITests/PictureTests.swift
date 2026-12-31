@@ -144,7 +144,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 #expect(!drawn.isOnly(.canvas, in: list, setting.scheme))
                 #expect(drawn.has(.text, setting.scheme))
                 expectOneLine(drawn, setting, scene)
-                #expect(!drawn.has(.accentFill, setting.scheme), "no count until it's known")
+                #expect(!drawn.hasMark(.accentFill, setting.scheme), "no count until it's known")
                 let hint = try await stage.heard().first { $0.role == "AXTextField" }
                 #expect(
                     hint?.label == (scene == .shop
@@ -187,7 +187,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 #expect(heard.prefix(says.count).map(\.label) == says, "\(scene), \(setting.name)")
                 #expect(!heard.contains { $0.label.contains("quiet") }, "no line for none")
                 let drawn = try stage.picture()
-                #expect(!drawn.has(.accentFill, setting.scheme), "nothing waits")
+                #expect(!drawn.hasMark(.accentFill, setting.scheme), "nothing waits")
                 expectOneLine(drawn, setting, scene)
                 try drawn.keep("\(name)-\(setting.name)")
             }
@@ -200,7 +200,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = try await Demo(link: link).session
         for scene in Scene.all where scene != .bot {
             let stage = try await stage(scene, session, .dark)
-            #expect(try !stage.picture().has(.field, .dark), "\(scene)")
+            #expect(try stage.picture().promptHeight(.dark) == 0, "\(scene)")
         }
     }
 

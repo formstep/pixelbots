@@ -77,6 +77,7 @@ struct TabRow: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .hovered()
         .accessibilityLabel(spoken(tab, count: count, isNew: isNew))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityShowsLargeContentViewer {

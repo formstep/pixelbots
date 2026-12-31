@@ -11,5 +11,6 @@ struct ShowAllCharacters: View {
             ShowAll(words: "Show all \(count.formatted(.number.locale(Forges.english))) characters")
         }
         .buttonStyle(.plain)
+        .hovered()
     }
 }

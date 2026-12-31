@@ -60,6 +60,7 @@ struct PreviousLane: View {
             .contentShape(.capsule)
         }
         .buttonStyle(FaintWhenOff())
+        .lighterWhenOver()
         .accessibilityLabel(label)
         .accessibilityHint(isAway && !canFind ? "Connect to look further back" : "Shows the earlier message you wrote")
     }

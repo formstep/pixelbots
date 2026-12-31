@@ -8,18 +8,25 @@ import SwiftUI
 struct PageName: View {
     let tab: Tabs
 
+    @Environment(\.isDesk) private var isDesk
+
     init(_ tab: Tabs) {
         self.tab = tab
     }
 
     var body: some View {
-        Text(tab.name)
-            .type(.title2)
-            .foregroundStyle(Paint.text)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.top, Space.m)
-            .padding(.bottom, Space.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // The Mac app's window says it over the page.
+        if isDesk {
+            Color.clear.frame(height: Space.s)
+        } else {
+            Text(tab.name)
+                .type(.title2)
+                .foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, Space.m)
+                .padding(.bottom, Space.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -90,6 +97,7 @@ struct FailureLine: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hovered()
         .accessibilityLabel(retryLabel)
     }
 }
