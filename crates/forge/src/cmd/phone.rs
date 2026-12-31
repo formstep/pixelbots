@@ -1,10 +1,10 @@
 //! `forge phone …`: pair a phone with this Mac, list those that are, remove
-//! one (docs/spec-relay.md §5.9).
+//! one, and say what they may answer (docs/spec-relay.md §5.9).
 
 mod paired;
 mod qr;
 
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::columns::wide;
 use forge::pairing::{Person, pair};
@@ -33,6 +33,18 @@ pub enum PhoneCommand {
         /// Its number in `forge phone list`.
         number: u32,
     },
+    /// Whether phones may answer permission, budget, run start and gate
+    /// asks, each after Face ID. Mentions and questions they always may.
+    Answers {
+        #[arg(value_enum)]
+        switch: Switch,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
 }
 
 pub async fn phone(client: &Client, command: PhoneCommand) -> anyhow::Result<()> {
@@ -40,6 +52,7 @@ pub async fn phone(client: &Client, command: PhoneCommand) -> anyhow::Result<()>
         PhoneCommand::Pair { relay } => pair_one(client, relay).await,
         PhoneCommand::List => paired::list(client).await,
         PhoneCommand::Remove { number } => paired::remove(client, number).await,
+        PhoneCommand::Answers { switch } => paired::answers(client, switch).await,
     }
 }
 

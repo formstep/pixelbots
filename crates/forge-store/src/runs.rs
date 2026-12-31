@@ -357,6 +357,11 @@ pub fn cancel(tx: &mut Tx<'_>, id: &str, by: Caller) -> Result<Run> {
     change_status(tx, id, (RunStatus::Cancelled, None, None), by)
 }
 
+/// [`cancel`], saying `why` it was.
+pub fn cancel_because(tx: &mut Tx<'_>, id: &str, why: &str, by: Caller) -> Result<Run> {
+    change_status(tx, id, (RunStatus::Cancelled, None, Some(why)), by)
+}
+
 fn change_status(
     tx: &mut Tx<'_>,
     id: &str,

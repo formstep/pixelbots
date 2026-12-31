@@ -4,8 +4,7 @@
 //! forged connects out to the relay you named, and only while a phone is
 //! paired or you're pairing one. A paired phone calls what the lists in
 //! `forge_proto::phone` name, and nothing else. What it writes is done once
-//! (`writes`), and of what waits on you it answers a mention alone
-//! (`answers`).
+//! (`writes`), and of what waits on you it answers what `answers` lets it.
 
 pub(crate) mod answers;
 mod awake;
@@ -33,11 +32,13 @@ mod tries;
 mod writes;
 
 use crate::daemon::{Daemon, DaemonConfig};
+use answers::Signer;
 use forge_proto::{
     PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, PhoneRemoved,
     PhoneStatus, RpcError, code,
 };
 use handlers::Handlers;
+use paired::Refused;
 use pairing::{AttemptId, NotOpen};
 use serving::{Service, Within};
 use starting::{Start, WontStart};
@@ -191,6 +192,22 @@ impl Phones {
         let _ = timeout(KEYS_WITHIN, keys_went).await;
         let unfinished = shared.with(|state, _| state.unfinished()).await;
         Ok(PhoneRemoved { name, unfinished })
+    }
+
+    /// Whether phones may give signed answers from now on.
+    pub async fn take_signed_answers(&self, are_taken: bool) -> Result<(), RpcError> {
+        let take = move |state: &mut State, _| state.take_signed_answers(are_taken);
+        let taken = self.shared()?.with(take).await;
+        taken.map_err(|why| match why {
+            Refused::Io(_) => RpcError::new(code::INTERNAL, why.to_string()),
+            _ => conflict(why),
+        })
+    }
+
+    /// What a signed answer of phone `number` is held against.
+    async fn signer(&self, number: u32) -> Result<Signer, RpcError> {
+        let shared = self.shared()?;
+        Ok(shared.with(move |state, _| state.signer(number)).await)
     }
 }
 

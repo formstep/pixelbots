@@ -6,10 +6,8 @@ use super::{info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use crate::runs::{StopKind, budgets};
-use forge_core::approval::{BudgetAsk, Notice, Resolution, YesNo};
+use forge_core::approval::{BudgetAsk, Notice, Resolution, Via, YesNo};
 use forge_core::budget::RunBudget;
-use forge_core::caller::Caller;
-use forge_core::run::RunStatus;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
 use forge_store::runs;
@@ -29,8 +27,9 @@ pub(super) async fn answer(
     approval: &Approval,
     ask: &BudgetAsk,
     run: &runs::Run,
-    yes: YesNo,
+    (yes, via): (YesNo, Option<Via>),
 ) -> Result<ApprovalInfo, Failure> {
+    let by = Via::caller(via.as_ref());
     let (then, notice) = match yes {
         YesNo::Yes => {
             let mut budget = current(host, run)?;
@@ -49,11 +48,11 @@ pub(super) async fn answer(
     let (answered, waiting) = host
         .write(daemon.now_ms(), move |tx| {
             let waiting = runs::waiting(tx, &run_id)?;
-            let answered = approvals::answer(tx, id, &resolution, "you")?;
+            let answered = approvals::answer_from(tx, id, &resolution, via.as_ref())?;
             match &then {
                 Then::GoOn(budget) => runs::set_budget(tx, &run_id, budget)?,
                 Then::Stop(why) => {
-                    runs::set_status(tx, &run_id, RunStatus::Cancelled, None, Some(why))?;
+                    runs::cancel_because(tx, &run_id, why, by)?;
                 }
             }
             let about = Notice::Answers { id };
@@ -68,7 +67,7 @@ pub(super) async fn answer(
         }
     } else {
         // A session holding its call open ends with the run.
-        host.stop(&run.id, StopKind::Cancel(Caller::Mac));
+        host.stop(&run.id, StopKind::Cancel(by));
     }
     let secrets = redactor_for(daemon, Some(&waiting)).await;
     Ok(info(&answered, Some(&waiting), &secrets))

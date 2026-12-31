@@ -12,7 +12,7 @@ use crate::permits;
 use crate::tools::command::{self, Check};
 use forge_core::Slug;
 use forge_core::approval::{
-    Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
+    Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution, Via,
 };
 use forge_core::command::{CommandLine, Shown, parse};
 use forge_core::permissions::{Action, Grant, Mode, RuleSet};
@@ -29,7 +29,7 @@ pub(super) async fn answer(
     approval: &Approval,
     ask: &PermissionAsk,
     run: &runs::Run,
-    p: &ApprovalResolveParams,
+    (p, via): (&ApprovalResolveParams, Option<Via>),
 ) -> Result<ApprovalInfo, Failure> {
     let bot = Slug::new(&run.bot)
         .map_err(|e| Failure::new(code::INTERNAL, format!("the run's bot: {e}")))?;
@@ -56,6 +56,7 @@ pub(super) async fn answer(
     let notice = asks::answered(&run.bot, ask, &resolution, &secrets);
     let answer = Answer {
         resolution: resolution.clone(),
+        via,
         run_grants,
         proposal,
         notice,
@@ -91,6 +92,8 @@ pub(super) async fn answer(
 /// An answer ready to store.
 struct Answer {
     resolution: Resolution,
+    /// The phone it came from.
+    via: Option<Via>,
     /// Grants for the run, as JSON.
     run_grants: Vec<Grant>,
     /// A proposal to the team.
@@ -110,6 +113,7 @@ async fn store(
 ) -> Result<(Approval, runs::Run), Failure> {
     let Answer {
         resolution,
+        via,
         run_grants,
         proposal,
         notice,
@@ -142,7 +146,7 @@ async fn store(
                         .into(),
                 ));
             }
-            let answered = approvals::answer(tx, id, &resolution, "you")?;
+            let answered = approvals::answer_from(tx, id, &resolution, via.as_ref())?;
             for g in &run_grants {
                 run_grants::add(tx, &run_id, &subject, g)?;
             }

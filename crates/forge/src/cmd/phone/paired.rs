@@ -1,17 +1,19 @@
-//! `forge phone list` and `forge phone remove <number>`: the paired phones,
-//! how this Mac stands with their relay, and what a removal still has to do
-//! (docs/spec-relay.md §4.6, §5.9).
+//! `forge phone list`, `forge phone remove <number>` and `forge phone answers
+//! on|off`: the paired phones, how this Mac stands with their relay, what
+//! they may answer and what a removal still has to do (docs/spec-relay.md
+//! §4.6, §5.9).
 //!
 //! A phone's name is its own claim, and why something failed may quote what
 //! the relay said: both are cleaned.
 
+use super::Switch;
 use forge::Client;
 use forge::columns::{fitted, wide};
 use forge::text::one_line;
 use forge::when::{day, near, now_ms};
 use forge_proto::{
-    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
-    PhoneUnfinished, method,
+    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneSetParams,
+    PhoneStatus, PhoneUnfinished, method,
 };
 
 pub async fn list(client: &Client) -> anyhow::Result<()> {
@@ -27,12 +29,39 @@ pub async fn remove(client: &Client, number: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The relay, then the phones, then what you should know, each apart.
+pub async fn answers(client: &Client, switch: Switch) -> anyhow::Result<()> {
+    let params = PhoneSetParams {
+        signed_answers: switch == Switch::On,
+    };
+    let () = client.call(method::PHONE_SET, params).await?;
+    print!("{}", switched(switch));
+    Ok(())
+}
+
+/// The asks that a phone answers after Face ID.
+const SIGNED: &str = "permission, budget, run start and gate asks";
+
+fn switched(switch: Switch) -> String {
+    match switch {
+        Switch::On => format!("Phones may answer {SIGNED}, after Face ID.\n"),
+        Switch::Off => format!(
+            "Phones can't answer {SIGNED}.\nThey can still answer mentions and questions.\n"
+        ),
+    }
+}
+
+/// The relay and what the phones may answer, then the phones, then what you
+/// should know, each apart.
 fn listed(status: &PhoneStatus, now_ms: i64) -> String {
     let relay = status.relay.as_deref().map(|relay| {
         let relay = one_line(relay);
+        let may = if status.signed_answers {
+            "on · phones may answer"
+        } else {
+            "off · phones can't answer"
+        };
         format!(
-            "relay    {relay} · {}\n",
+            "relay    {relay} · {}\nanswers  {may} {SIGNED}\n",
             stands(&status.connection, now_ms)
         )
     });

@@ -28,7 +28,7 @@ fn is_shut_out(ended: &PhoneError) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_can_neither_list_the_phones_nor_remove_one() {
+async fn a_phone_can_neither_list_the_phones_nor_change_anything_of_them() {
     let mut d = Daemon::start([]).await;
     let relay = Relay::start(&[PASS]).await;
     let mut phone = paired_phone(&d, &relay).await.connect().await.expect("in");
@@ -36,6 +36,8 @@ async fn a_phone_can_neither_list_the_phones_nor_remove_one() {
         (method::PHONE_STATUS, json!({})),
         (method::PHONE_REMOVE, json!({ "number": 1 })),
         (method::PHONE_REMOVE, json!({ "number": 2 })),
+        (method::PHONE_SET, json!({ "signed_answers": false })),
+        (method::PHONE_SET, json!({ "signed_answers": true })),
     ] {
         let refused = phone.call(name, params).await;
         let Err(PhoneError::Refused { code, message }) = refused else {
@@ -51,6 +53,7 @@ async fn a_phone_can_neither_list_the_phones_nor_remove_one() {
         .map(|p| (p.number, p.is_here))
         .collect();
     assert_eq!(phones, [(1, true)], "it's still paired");
+    assert!(status.signed_answers, "nor is the switch another");
     d.stop().await;
 }
 

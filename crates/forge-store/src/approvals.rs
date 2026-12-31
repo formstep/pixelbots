@@ -12,11 +12,13 @@
 mod done;
 mod ended;
 mod question;
+mod via;
 
 pub(crate) use done::last_said_not_done;
 pub use done::{ask_done, close_done, not_done, open_done};
 pub use ended::ended_of;
 pub use question::{Questions, questions};
+pub use via::answer_from;
 
 use crate::cards::finished;
 use crate::{Result, StoreError, Tx, named};
@@ -24,9 +26,8 @@ use forge_core::approval::{
     ApprovalKind, ApprovalStatus, Ask, AskEnded, BotChangeAsk, BriefAsk, BudgetAsk, Closed,
     DecisionAsk, DoneAsk, GateAsk, McpToolsAsk, MentionAsk, NewBotAsk, PermissionAsk, PlanAsk,
     ProjectChangeAsk, ProposalAsk, QuestionAsk, Resolution, RunStartAsk, SkillChangeAsk, TermAsk,
-    TrustAsk,
+    TrustAsk, Via,
 };
-use forge_core::caller::Caller;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -46,7 +47,7 @@ pub struct Approval {
     /// The workflow run it asks for, if it's a gate's.
     pub workflow_run_id: Option<String>,
     /// The paired phone you answered it on; `None` for the Mac.
-    pub via: Option<u32>,
+    pub via: Option<Via>,
 }
 
 impl Approval {
@@ -70,8 +71,9 @@ pub struct NewApproval<'a> {
     pub channel: Option<&'a str>,
 }
 
+/// What [`from_row`] reads, in its order; the last three are [`via::read`]'s.
 const COLUMNS: &str = "id, kind, status, run_id, call_key, requested_by, channel, payload, \
-    resolution, resolved_at, created_at, workflow_run_id, via";
+    resolution, resolved_at, created_at, workflow_run_id, via, via_shown, via_signature";
 
 /// What an ask of a kind holds, as stored.
 fn payload(ask: &Ask) -> Result<String> {
@@ -159,7 +161,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Approval> {
         resolved_at_ms: r.get(9)?,
         created_at_ms: r.get(10)?,
         workflow_run_id: r.get(11)?,
-        via: r.get(12)?,
+        via: via::read(r, 12)?,
     })
 }
 
@@ -177,7 +179,7 @@ fn event_data(a: &Approval) -> Value {
     if let Some(ended) = a.ended() {
         data["ended"] = json!(ended);
     }
-    crate::events::say_via(&mut data, a.via);
+    crate::events::say_via(&mut data, a.via.as_ref().map(|via| via.phone));
     data
 }
 
@@ -342,22 +344,6 @@ pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<Approval>> {
     ))?;
     let rows = st.query_map([limit], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// [`answer`], given by you where `by` says, which is kept with it.
-pub fn answer_from(
-    tx: &mut Tx<'_>,
-    id: i64,
-    resolution: &Resolution,
-    by: Caller,
-) -> Result<Approval> {
-    // Before it's answered, so that its event says so. One that can't be
-    // answered takes this back with it.
-    tx.conn().execute(
-        "UPDATE approvals SET via = ?2 WHERE id = ?1 AND status = 'pending'",
-        params![id, by.phone()],
-    )?;
-    answer(tx, id, resolution, "you")
 }
 
 /// Answer a pending approval; announced as `approval.resolved`. Refused if
@@ -601,33 +587,6 @@ mod tests {
             matches!(missing, Err(StoreError::NotFound(_))),
             "{missing:?}"
         );
-    }
-
-    #[tokio::test]
-    async fn an_answer_given_on_a_phone_says_on_which() {
-        let (_dir, store) = store().await;
-        for (by, via) in [
-            (Caller::Mac, None),
-            (Caller::Phone(3), Some(json!({ "phone": 3 }))),
-        ] {
-            let (kept, events) = store
-                .write(5, move |tx| {
-                    let asking = asking();
-                    let new = NewApproval {
-                        run_id: None,
-                        call_key: None,
-                        ..permission("", &asking)
-                    };
-                    let asked = ask(tx, new)?;
-                    answer_from(tx, asked.id, &answered(GrantScope::Once), by)?;
-                    must_get(tx.conn(), asked.id)
-                })
-                .await
-                .unwrap();
-            assert_eq!(kept.via, by.phone());
-            let said: Vec<_> = events.iter().map(|e| e.data.get("via").cloned()).collect();
-            assert_eq!(said, [None, via], "the ask, and its answer");
-        }
     }
 
     #[tokio::test]

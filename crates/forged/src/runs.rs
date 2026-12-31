@@ -28,7 +28,7 @@ use crate::workspace::Workspace;
 use crate::{copies, worktrees};
 use agent::{Agent, End};
 pub use control::{RunControl, StopKind};
-use forge_core::approval::{Resolution, YesNo};
+use forge_core::approval::{Resolution, Via, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
 use forge_core::caller::Caller;
@@ -58,7 +58,15 @@ pub struct Start<'a> {
     pub authorization: Authorization,
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
-    pub approved: Option<i64>,
+    pub approved: Option<Approved<'a>>,
+}
+
+/// Your yes to the run-start approval `id`, on the phone `via` says or on
+/// this Mac.
+#[derive(Debug, Clone, Copy)]
+pub struct Approved<'a> {
+    pub id: i64,
+    pub via: Option<&'a Via>,
 }
 
 /// The budgets a new run of `bot` starts with, and its token budget; a
@@ -107,7 +115,8 @@ pub struct Planned {
     budget_tokens: i64,
     /// Interactive runs work in the project's folder itself (spec §7.1).
     places: Workplaces,
-    approved: Option<i64>,
+    /// The approval your yes answers, and the phone it came from.
+    approved: Option<(i64, Option<Via>)>,
     notice_id: String,
 }
 
@@ -128,7 +137,7 @@ impl Planned {
             budget,
             budget_tokens,
             places: host.workplaces(),
-            approved: req.approved,
+            approved: req.approved.map(|yes| (yes.id, yes.via.cloned())),
             notice_id: daemon.ids.new_uuid().to_string(),
         })
     }
@@ -147,8 +156,8 @@ impl Planned {
         not_as: Option<(i64, &str)>,
     ) -> Result<Run, StoreError> {
         let (bot, channel) = (&self.bot, &self.channel);
-        if let Some(id) = self.approved {
-            approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
+        if let Some((id, via)) = &self.approved {
+            approvals::answer_from(tx, *id, &Resolution::yes_no(YesNo::Yes), via.as_ref())?;
         }
         let project = self.places.asked_in(tx.conn(), channel)?;
         let place = self.places.find(&project).map_err(StoreError::Conflict)?;

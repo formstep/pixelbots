@@ -10,7 +10,7 @@
 use super::{Approval, COLUMNS, NewApproval, answer_from, ask, close, from_row};
 use crate::runs::Run;
 use crate::{Result, Tx};
-use forge_core::approval::{Ask, Closed, DoneAsk, Resolution, YesNo};
+use forge_core::approval::{Ask, Closed, DoneAsk, Resolution, Via, YesNo};
 use forge_core::caller::Caller;
 use forge_core::chat::Place;
 use rusqlite::{Connection, OptionalExtension};
@@ -62,7 +62,8 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
 /// asked whether it's done, given `by` where you wrote it.
 pub fn not_done(tx: &mut Tx<'_>, number: i64, by: Caller) -> Result<()> {
     if let Some(open) = open_done(tx.conn(), number)? {
-        answer_from(tx, open.id, &Resolution::yes_no(YesNo::No), by)?;
+        let no = Resolution::yes_no(YesNo::No);
+        answer_from(tx, open.id, &no, Via::of(by).as_ref())?;
     }
     Ok(())
 }
