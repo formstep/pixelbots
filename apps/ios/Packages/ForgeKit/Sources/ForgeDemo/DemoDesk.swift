@@ -68,7 +68,8 @@ struct DemoDesk {
 
     private func memories(of bot: String) -> [String: Any] {
         let its = file.info("memories")[bot] as? [[String: Any]] ?? []
-        return ["memories": its, "count": its.count, "max": 200]
+        let gone = file.info("gone")[bot] as? [[String: Any]] ?? []
+        return ["memories": its, "gone": gone, "count": its.count, "max": 200]
     }
 }
 

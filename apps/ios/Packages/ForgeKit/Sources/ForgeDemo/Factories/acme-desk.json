@@ -273,13 +273,15 @@
     "tags": [
      "exports"
     ],
-    "run": null,
+    "whose": {
+     "project": "shop"
+    },
+    "why": "Excel put every amount in one column",
+    "place": "#85",
     "tainted": false,
     "by_you": false,
-    "created_at_ms": 1798101800000,
     "updated_at_ms": 1798101800000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    },
    {
     "id": 27,
@@ -288,13 +290,13 @@
     "tags": [
      "tests"
     ],
-    "run": null,
+    "whose": "every_project",
+    "why": "12 tests failed until it was up",
+    "place": "#83",
     "tainted": false,
     "by_you": false,
-    "created_at_ms": 1797936200000,
     "updated_at_ms": 1797936200000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    },
    {
     "id": 22,
@@ -303,13 +305,13 @@
     "tags": [
      "money"
     ],
-    "run": null,
+    "whose": "every_project",
+    "why": null,
+    "place": null,
     "tainted": false,
     "by_you": true,
-    "created_at_ms": 1797590600000,
     "updated_at_ms": 1797590600000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    },
    {
     "id": 18,
@@ -318,13 +320,15 @@
     "tags": [
      "payments"
     ],
-    "run": null,
+    "whose": {
+     "project": "shop"
+    },
+    "why": "an order was paid twice",
+    "place": "#78",
     "tainted": true,
     "by_you": false,
-    "created_at_ms": 1797072200000,
     "updated_at_ms": 1797072200000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    }
   ],
   "designer": [
@@ -335,13 +339,13 @@
     "tags": [
      "taste"
     ],
-    "run": null,
+    "whose": "every_project",
+    "why": null,
+    "place": null,
     "tainted": false,
     "by_you": true,
-    "created_at_ms": 1798022600000,
     "updated_at_ms": 1798022600000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    },
    {
     "id": 12,
@@ -350,13 +354,15 @@
     "tags": [
      "till"
     ],
-    "run": null,
+    "whose": {
+     "project": "mobile till"
+    },
+    "why": "the owner sent a picture of one",
+    "place": "#86",
     "tainted": false,
     "by_you": false,
-    "created_at_ms": 1796813000000,
     "updated_at_ms": 1796813000000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
    }
   ],
   "qa": [
@@ -367,13 +373,45 @@
     "tags": [
      "exports"
     ],
-    "run": null,
+    "whose": {
+     "project": "shop"
+    },
+    "why": "Numbers read 03/04 as April",
+    "place": "#77",
     "tainted": false,
     "by_you": false,
-    "created_at_ms": 1798022600000,
     "updated_at_ms": 1798022600000,
-    "last_used_at_ms": null,
-    "use_count": 0
+    "last_used_at_ms": null
+   }
+  ]
+ },
+ "gone": {
+  "developer": [
+   {
+    "memory": {
+     "id": 9,
+     "bot": "",
+     "text": "Exports are separated by commas.",
+     "tags": [
+      "exports"
+     ],
+     "whose": {
+      "project": "shop"
+     },
+     "why": "the spec said so",
+     "place": "#77",
+     "tainted": false,
+     "by_you": false,
+     "updated_at_ms": 1796813000000,
+     "last_used_at_ms": null
+    },
+    "gone": {
+     "at_ms": 1798101800000,
+     "how": "replaced",
+     "why": "Excel here needs semicolons",
+     "place": "#85",
+     "now": "Excel here needs semicolons between columns. Commas break the amounts."
+    }
    }
   ]
  },
