@@ -3,6 +3,8 @@
 //! asks must be so still; if not, nothing is done and you're asked anew,
 //! which the refusal says.
 
+mod signed;
+
 use super::super::{Failure, arrivals, chat};
 use super::cards::{sets_off, start};
 use super::{as_shown, info, name_shown, redactor_for};
@@ -39,13 +41,22 @@ pub(super) async fn answer(
     p: &ApprovalResolveParams,
     via: Option<Via>,
 ) -> Result<ApprovalInfo, Failure> {
+    // Places precedes copies, as for project deletion; loads is taken last.
+    // Move all guards into acceptance so cancellation cannot unlock them
+    // while the store transaction is queued.
+    let places_stay = Arc::clone(&host.places).lock_owned().await;
+    let copies_stay = copies::left::answering(daemon, host, ask.card).await?;
+    let loads_stay = host.hold_loads().await;
     let secrets = redaction::for_factory(daemon, host).await;
     let starter = Arc::new(Starter::new(daemon, host, secrets).map_err(Failure::conflict)?);
     let answer = read(daemon, host, &starter, ask, p)?;
-    copies::left::answering(daemon, host, ask.card).await?;
+    let snapshot =
+        signed::Snapshot::after_settling(daemon, host, approval, run, via.as_ref()).await?;
     let (id, asked) = (approval.id, ask.clone());
     let (taken, begun) = host
         .write(daemon.now_ms(), move |tx| {
+            let (_places_stay, _copies_stay, _loads_stay) = (places_stay, copies_stay, loads_stay);
+            snapshot.holds(tx)?;
             // Work may have begun on the card since it was read, and closed it.
             let open = approvals::still_open(tx.conn(), id)?;
             // Kept even though your answer isn't taken, so it's no error yet.

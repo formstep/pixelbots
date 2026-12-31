@@ -84,6 +84,68 @@ mod tests {
     use super::*;
     use forge_proto::{Response, code};
 
+    #[tokio::test]
+    async fn the_phone_handler_caps_even_more_than_two_hundred_eligible_results() {
+        use crate::testing::{FACTORY, card, forged_with_factory, new_run};
+        use forge_core::board::Column;
+        use forge_core::run::RunStatus;
+        use forge_store::runs::StartedBy;
+        use forge_store::{cards, runs};
+
+        let (_home, daemon, host) = forged_with_factory().await;
+        host.write(1, |tx| {
+            for i in 0..205 {
+                let card = card(tx)?;
+                let id = format!("result-{i}");
+                let run = new_run(&id, "developer", "all");
+                let run = runs::insert(
+                    tx,
+                    runs::NewRun {
+                        started_by: StartedBy::Card {
+                            number: card.number,
+                            message: None,
+                            by: None,
+                        },
+                        ..run
+                    },
+                )?;
+                runs::set_status(tx, &run.id, RunStatus::Running, None, None)?;
+                runs::set_status(tx, &run.id, RunStatus::Completed, None, None)?;
+                results::show(
+                    tx,
+                    &results::NewResult {
+                        run_id: run.id,
+                        words: "Finished".into(),
+                        tried: Vec::new(),
+                        before: None,
+                        after: None,
+                    },
+                )?;
+                cards::move_to(tx, card.number, card.version, Column::Done, cards::By::You)?;
+            }
+            assert_eq!(results::finished_list(tx.conn(), 300)?.len(), 205);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        for (limit, expected) in [(u32::MAX, 200), (201, 200), (200, 200), (3, 3), (0, 0)] {
+            let found = list(
+                &daemon,
+                phone::ResultListParams {
+                    factory: FACTORY.into(),
+                    limit,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(found.len(), expected);
+            if expected > 0 {
+                assert_eq!(found.first().unwrap().card, 205);
+                assert_eq!(found.last().unwrap().card, 206 - expected as u64);
+            }
+        }
+    }
+
     fn params(offset: u32, sha256: Option<String>) -> phone::ResultPictureParams {
         phone::ResultPictureParams {
             factory: "acme".into(),

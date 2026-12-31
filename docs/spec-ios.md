@@ -138,8 +138,11 @@ shown factory explicitly. Pictures arrive in pieces of 192 KiB at most, 2 MiB in
 `ResultPictures` joins only contiguous pieces with the same total, MIME type and hash, bounds
 its allocation, and checks the whole hash before handing a `PictureData` to the caller. A changed
 result, unavailable side, or lost connection fails the read without showing a partial picture.
-The Mac's socket keeps its whole-image reply. No `result.shown` events reach the phone; the next
-list load refreshes it. This card adds no screens; their arrangement is the picked simpler design.
+The Mac's socket keeps its whole-image reply. No `result.shown` events reach the phone. Card,
+run and approval events invalidate Results and its known previews (all previews when the event
+names no card), including reads in flight. Results and previews also expire after a minute,
+so replacements with no phone-visible event are read again on revisiting or while on screen.
+This card adds no screens; their arrangement is the picked simpler design.
 
 ---
 

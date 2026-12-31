@@ -116,8 +116,8 @@ import Testing
         }
     }
 
-    /// A phone's link has no way to ask for them, so nothing goes out.
-    @Test func overAPhonesLinkNothingIsAsked() async {
+    /// Results are allowed by #329; every Mac-only read and change stays refused.
+    @Test func overAPhonesLinkMacOnlyReadsAndChangesStayRefused() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([
@@ -129,7 +129,7 @@ import Testing
         _ = await store.set(routinesPaused: true)
         #expect(await store.putBack(Self.snapshot) != nil)
         #expect(await store.set(try! Self.card(version: 3), workflow: nil) != nil)
-        #expect(link.asked() == [])
+        #expect(link.asked().sorted() == ["result.list acme", "result.picture acme"])
         #expect(store.shelf.documents.value == nil && store.shelf.documents.problem != nil)
     }
 }

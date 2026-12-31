@@ -1522,7 +1522,11 @@ there at all. A card's text and a comment are always sent whole. A `done` ask wi
 isn't brought in by pull request and lacks `comes_in` has no `shown` either: forged couldn't say
 what a yes would bring in. The hash covers the same Done description the Mac gets, including
 `tainted`, `missed`, and the branch's arrival description. What you approve on a phone is what
-you could read there. `shown` is there while the switch is off too.
+you could read there. After settling the card's copy, forged checks the verified hash against the
+live description again. Folder/check settings and copy/arrival checkout changes are held
+consistent through acceptance; any intervening store write refuses the answer before approval,
+arrival or dependent work is recorded. Arrival still rechecks Git changes made outside forged.
+`shown` is there while the switch is off too.
 
 The JSON is forged's own writing of those six fields, in that order, as this phone's version gets
 them and with what forged takes out of text as secrets at that moment. The app never works `shown`

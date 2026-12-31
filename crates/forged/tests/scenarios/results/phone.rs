@@ -23,6 +23,17 @@ async fn refuses_non_results(link: &mut Connected, picture: &Value) {
         );
     }
     assert_eq!(
+        phone_refusal(
+            link.call(
+                method::RESULT_PICTURE,
+                json!({"factory":MAIN,"card":u64::MAX,"side":"after"})
+            )
+            .await
+        )
+        .0,
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
         phone_refusal(link.call(method::RESULT_LIST, json!({})).await).0,
         code::INVALID_PARAMS
     );
