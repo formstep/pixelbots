@@ -770,8 +770,8 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
 - **The hint** says who gets it, by name, with "Write to". On the pages of the factory it's the lead:
   "Write to lead · @ another bot". On Waiting it's the bot of the ask at the top: "Write to qa about
   #85". In a project it's the project: "Write to shop · @ a bot". On a bot's page and on its card it's
-  the bot: "Write to developer". On a card nobody works on yet, "Leave a note"; once the card is
-  finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
+  the bot: "Write to developer". On a card in Backlog, Ready or Done and while its work comes
+  in, "Leave a note", with a bot or without: what names nobody starts nobody there. Once the card is finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
   the accessibility sizes what follows the first name goes, and the line over the prompt says it once
   you write. VoiceOver always reads it whole: "Write to lead, or to another bot with @". A hint is
   never cut: it wraps. At rest all its lines show.

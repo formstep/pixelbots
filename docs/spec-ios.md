@@ -651,7 +651,7 @@ its bot works on with that.
 | What it asks for, and who wrote it | `card.description`, `description_by`, `tainted` |
 | What's written on it | `channel.history { channel: "#61" }`, as in any chat ([§5.3](#53-a-chat)) |
 | An ask's notice | the pending ask in `approval.list` whose `run` is `card.run.number` |
-| The field: "Write to developer", or "Say what's missing" on a finished one, "Leave a note" on one nobody works on yet, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
+| The field: "Write to developer", or "Say what's missing" on a finished one, "Leave a note" on one in Backlog, Ready or Done or whose work comes in, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
 
 The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
 (ADR 27).

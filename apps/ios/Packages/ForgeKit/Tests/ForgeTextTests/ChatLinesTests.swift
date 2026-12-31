@@ -212,8 +212,9 @@ func whatWritingToACardDoesComesFromHowItStands(column: CardColumn, standing: St
         switch standing {
         case .didntComeIn: .missed
         case .finished: .finished
-        case nil: [.review, .done].contains(column) ? .finished : .open
-        default: .open
+        case .comingIn: .note
+        case nil where column == .review: .finished
+        default: [.backlog, .ready, .done].contains(column) ? .note : .open
         }
     #expect(card.writing(isAsked: false) == expected)
     #expect(card.writing(isAsked: true) == (standing == .didntComeIn ? .missed : .finished))
