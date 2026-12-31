@@ -26,9 +26,14 @@ enum Hint: Hashable {
     /// On a card that nothing starts yet.
     case note
 
-    /// None in a factory without bots, as nobody would get what's written.
+    /// None in a factory without bots, as nobody would get what's written. A
+    /// lead that's the only bot is no choice.
     init?(_ leader: Leader, bots: [BotInfo]?) {
         if let bots, bots.isEmpty { return nil }
+        if let lead = leader.called, bots?.count == 1 {
+            self = .bot(lead)
+            return
+        }
         self = leader.called.map(Hint.lead) ?? .nameABot
     }
 

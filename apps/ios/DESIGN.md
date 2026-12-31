@@ -609,7 +609,8 @@ slides.
 ### Empty line (`.empty`), failure (`.failure`), skeleton (`.skeleton`)
 
 - **Empty:** one sentence in Body, muted, where the list would start. No picture and no button:
-  the prompt is right under it.
+  the prompt is right under it. Only the factory's chat has the lead's face and name with it, as on the lead's
+  page: a new factory begins there.
 - **Failure:** `warning-circle` in `bad-soft` in the lead's column, the Mac's words in Subheadline `text`, and
   "Try again" as a text button at the trailing edge when trying again can help. It stands where
   the thing would be: on a tab, under the page's name and over the rows that are still shown; in a project, under
@@ -776,7 +777,7 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
   Body, the send button at the trailing edge. Each button is `tap` by `tap` with a disc of 36 in
   `raised`, 10 from the prompt's end.
 - **The hint** says who gets it, by name, with "Write to". On the pages of the factory it's the lead:
-  "Write to lead · @ another bot". On Waiting it's the bot of the ask at the top: "Write to qa about
+  "Write to lead · @ another bot", without the second part while the lead is the only bot. On Waiting it's the bot of the ask at the top: "Write to qa about
   #85". In a project it's the project: "Write to shop · @ a bot". On a bot's page and on its card it's
   the bot: "Write to developer". On a card in Backlog, Ready or Done and while its work comes
   in, "Leave a note", with a bot or without: what names nobody starts nobody there. Once the card is finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At

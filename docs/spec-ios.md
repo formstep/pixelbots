@@ -463,8 +463,8 @@ chat with a going run opens, at the first piece of each reply, when a message of
 posted and when the run ends: that's when the fold can have changed. A phone isn't sent
 `tool.called` (R§5.6), so there's no timer and nothing between.
 
-- **Empty:** "Nothing here yet." In the factory's chat: "Nothing here yet. Tell lead what you want
-  built.", with the lead's id.
+- **Empty:** "Nothing here yet." In the factory's chat: the lead as on its page, its face and its name, with
+  "Say what you want, and it proposes the work and the bots for it." in its description's place.
 - **Not connected:** a message written now shows "Not sent yet" under its bubble
   ([§10.2](#102-what-you-send)).
 - **A picture that's gone** (`gone`): a box of its shape that says "no longer kept".
@@ -520,7 +520,7 @@ Mockups of what comes next: [projects-writing.html](design/ios/projects-writing.
   the top, the first one whose answers aren't past the bar. Once you've scrolled to the list's end it's the
   last ask; a list that doesn't scroll keeps the first. It stays that bot's from the tap on the prompt
   until you've sent, or put the keyboard away without a word. For an ask of Forge's own it's the lead. Before
-  the lead is known it's "Write to the lead · @ another bot". At the accessibility text sizes what follows the
+  the lead is known it's "Write to the lead · @ another bot", and while it's the only bot "Write to lead". At the accessibility text sizes what follows the
   first name goes.
 - **Where it goes:** to the project from its page; from Waiting to the card the ask arose on, or to the
   factory's chat when it's on none; else to the factory's chat, where the bots it names answer. On a bot's

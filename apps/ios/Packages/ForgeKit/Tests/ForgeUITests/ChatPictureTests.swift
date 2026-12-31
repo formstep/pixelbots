@@ -167,8 +167,8 @@ import Testing
         for setting in Setting.all {
             let stage = try await stage(.factorysChat, empty.session, setting)
             #expect(
-                try await stage.heard().first?.label
-                    == "Say what you want, and lead proposes the work and the bots for it.")
+                try await stage.heard().prefix(2).map(\.label)
+                    == ["lead", "Say what you want, and it proposes the work and the bots for it."])
             try stage.picture().keep("factory-chat-empty-\(setting.name)")
         }
     }

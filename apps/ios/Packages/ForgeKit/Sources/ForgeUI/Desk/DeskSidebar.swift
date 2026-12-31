@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The factory at a glance: its chat and what waits, its projects, and its
 /// bots. Those that are at something stand with what it is; the others wait
-/// together as a row of faces.
+/// together as a row of faces, or each with its name where there are few.
 struct DeskSidebar: View {
     let session: Session
     @Binding var chosen: DeskPlace?
@@ -82,18 +82,21 @@ struct DeskSidebar: View {
         }
         DeskNew(name: "New project") { begin(.newProject, in: store) }
 
-        let busy = store.team.filter { store.works($0) || $0.state != nil }
-        let free = store.team.filter { bot in !busy.contains { $0.id == bot.id } }
+        // Few bots all have a row, so that none moves as it begins to work.
+        let rows = store.team.filter {
+            store.team.count <= Desk.named || store.works($0) || $0.state != nil
+        }
+        let faces = store.team.filter { bot in !rows.contains { $0.id == bot.id } }
         DeskHeader(words: "Bots")
-        ForEach(busy, id: \.id) { bot in
+        ForEach(rows, id: \.id) { bot in
             pick(.bot(bot.id)) {
                 DeskBotRow(
                     bot: bot, look: seen.looks[bot.id], works: store.works(bot),
                     on: store.run(of: bot).flatMap { $0.cardTitle ?? $0.routine })
             }
         }
-        if !free.isEmpty {
-            DeskFaces(bots: free, looks: seen.looks, chosen: $chosen)
+        if !faces.isEmpty {
+            DeskFaces(bots: faces, looks: seen.looks, chosen: $chosen)
         }
         DeskNew(name: "New bot") { begin(.newBot, in: store) }
     }

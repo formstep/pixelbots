@@ -38,22 +38,6 @@ struct DeskBot: View {
     }
 }
 
-/// Who a bot is, over what it works on and what it remembers.
-struct DeskBotHead: View {
-    let bot: BotInfo
-    let look: Look?
-    let works: Bool
-
-    var body: some View {
-        DeskPageHead(title: inALine(bot.id), look: look, isLooking: works, hasFace: true) {
-            Text(verbatim: inALine(bot.description))
-                .type(.body)
-                .foregroundStyle(Paint.muted)
-                .textSelection(.enabled)
-        }
-    }
-}
-
 /// Its notes to itself, by the project they count in. It keeps them up by
 /// itself: tell it in a chat what to remember or to forget.
 private struct DeskMemory: View {
@@ -71,7 +55,7 @@ private struct DeskMemory: View {
             session, store, .bots, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
             problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
         ) { seen in
-            if let known { DeskBotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
+            if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
         } content: { _ in
             if let list = read.value { notes(list) }
         }

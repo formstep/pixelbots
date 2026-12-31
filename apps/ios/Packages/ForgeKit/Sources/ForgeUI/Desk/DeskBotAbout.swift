@@ -18,7 +18,7 @@ struct DeskBotAbout: View {
             session, store, .bots, needs: [.bots, .about(bot)], writer: Writer(store, .bot(bot)),
             problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
         ) { seen in
-            if let known { DeskBotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
+            if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
         } content: { _ in
             if let its = read.value { sections(its) }
         }

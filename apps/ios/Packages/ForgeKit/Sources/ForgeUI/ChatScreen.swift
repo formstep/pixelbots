@@ -279,7 +279,7 @@ struct ChatScreen: View {
             let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
-            if isShort || isNew, card?.asksFor == nil { nothing.apart() }
+            if isShort || isNew, card?.asksFor == nil { nothing(seen).apart() }
             let pages = ChatPage.all(rows[..<from], starts: scroll.starts) + [
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
@@ -335,9 +335,12 @@ struct ChatScreen: View {
         ForEach(atEnd, content: view)
     }
 
-    @ViewBuilder private var nothing: some View {
-        if talk == .lead, let lead = store.leader.called {
-            EmptyLine("Say what you want, and \(lead) proposes the work and the bots for it.")
+    @ViewBuilder
+    private func nothing(_ seen: Seen) -> some View {
+        if talk == .lead, let lead = store.lead {
+            BotHead(
+                bot: lead, look: seen.looks[lead.id], works: store.works(lead),
+                words: "Say what you want, and it proposes the work and the bots for it.")
         } else {
             EmptyLine("Nothing here yet.")
         }

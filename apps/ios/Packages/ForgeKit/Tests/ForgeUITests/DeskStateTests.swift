@@ -200,7 +200,7 @@ import Testing
         """
     }
 
-    private static let begins = "Say what you want, and lead proposes the work and the bots for it."
+    private static let begins = "Say what you want, and it proposes the work and the bots for it."
 
     /// The first screen of a new factory: who the lead is, and one question.
     @Test func aNewFactoryAsksInItsChatWhetherTheLeadMayReadYourCode() async throws {

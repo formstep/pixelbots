@@ -33,9 +33,9 @@ item as in the terminal.
 Without a factory the window asks for three things and no more: the folder with your code, if there is
 one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
 it's about. Then the window is the factory's chat, with the lead as its only bot (§13.1 of the
-[spec](spec.md)). One muted line says what the lead is for. With code in the folder, Forge asks under it
-whether the lead may read it: "Yes" or "Not now", and either starts the lead. Without code the line stands
-alone, and your first message starts it. The first bots come as asks from the lead, like any other.
+[spec](spec.md)). It begins as a bot's page does, with the lead's face, its name and one line on what it's for.
+With code in the folder, Forge asks under it whether the lead may read it: "Yes" or "Not now", and either
+starts the lead. Without code the head stands alone, and your first message starts it. The first bots come as asks from the lead, like any other.
 
 `/install` adds bots that somebody shares in a Git repository (`template.preview`, `template.install`).
 The sheet asks where they are, then shows all that would be written: each bot with what it may do, and with
@@ -48,7 +48,8 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 
 - **The side** has the factory's name (and the others, to change to), then its chat, what waits with how
   many, results, activity, knowledge and what's used; the projects, each with how many cards are left;
-  the bots; and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
+  the bots (those at something in rows, the others as faces side by side; with four bots or fewer each has a
+  row with its name); and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
   the command begun. Projects nothing goes on in are one row that opens in place.
 - **A page** has its own head with its name and the way back. A card opened from a board stands beside
   it, and can be opened as a page.

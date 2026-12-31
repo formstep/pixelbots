@@ -28,11 +28,7 @@ struct BotScreen: View {
             writer: isGone ? nil : Writer(store, .bot(bot)), problems: problems, isRead: isRead,
             hasLead: false
         ) { seen in
-            if let known, isDesk {
-                #if os(macOS)
-                    DeskBotHead(bot: known, look: seen.looks[bot], works: store.works(known))
-                #endif
-            } else if let known {
+            if let known {
                 BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
             }
         } content: { seen in
@@ -86,16 +82,35 @@ struct BotScreen: View {
     }
 }
 
-/// Who a bot is, over what it works on. Its face looks while it works, and
-/// while its rows load, from when the skeleton shows.
-private struct BotHead: View {
+/// Who a bot is, over what it works on, what it remembers, and a chat with it
+/// in which nothing is said yet. Its face looks while it works, and while its
+/// rows load, from when the skeleton shows.
+struct BotHead: View {
     let bot: BotInfo
     let look: Look?
     let works: Bool
+    /// What stands under its name, if not what it's for.
+    var words: String?
 
     @Environment(\.isPageLate) private var isPageLate
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
+        if isDesk {
+            #if os(macOS)
+                DeskPageHead(title: inALine(bot.id), look: look, isLooking: works, hasFace: true) {
+                    Text(verbatim: inALine(words ?? bot.description))
+                        .type(.body)
+                        .foregroundStyle(Paint.muted)
+                        .textSelection(.enabled)
+                }
+            #endif
+        } else {
+            onPhone
+        }
+    }
+
+    private var onPhone: some View {
         HStack(spacing: Space.l) {
             FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate, isAwake: true)
             VStack(alignment: .leading, spacing: Space.xs) {
@@ -103,7 +118,7 @@ private struct BotHead: View {
                     .type(.title2)
                     .foregroundStyle(Paint.text)
                     .accessibilityAddTraits(.isHeader)
-                MarkdownView(text: bot.description, style: .muted).equatable()
+                MarkdownView(text: words ?? bot.description, style: .muted).equatable()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
