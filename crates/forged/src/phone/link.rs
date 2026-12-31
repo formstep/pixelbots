@@ -402,7 +402,7 @@ impl Connection {
                 }
                 () = sleep_until(looks.min(self.awake.next())) => continue,
                 over = self.channels.ended() => {
-                    self.over(&over).await;
+                    self.over(over).await;
                     continue;
                 }
                 heard = self.link.next() => heard,
@@ -449,7 +449,7 @@ impl Connection {
                     sent?;
                     self.sending = None;
                 }
-                over = self.channels.ended() => self.over(&over).await,
+                over = self.channels.ended() => self.over(over).await,
                 heard = self.link.next() => drop(heard?),
             }
         }
@@ -518,7 +518,7 @@ impl Connection {
     }
 
     /// A channel's task ended by itself.
-    async fn over(&mut self, over: &Over) {
+    async fn over(&mut self, over: Over) {
         if !over.is_told {
             self.out.push_back(FromMac::Close { ch: over.ch });
         }
