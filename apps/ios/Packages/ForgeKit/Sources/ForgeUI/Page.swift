@@ -66,7 +66,7 @@ struct Page<Name: View, Content: View>: View {
                 session: session, tab: tab, hint: hint, writer: writer, isWriting: $isWriting,
                 isAtEnd: isAtEnd
             ) {
-                name(seen).environment(\.isPageLate, isLoading && isLate)
+                name(seen)
                 if let problem {
                     FailureLine(words: problem) {
                         session.retry(needs)

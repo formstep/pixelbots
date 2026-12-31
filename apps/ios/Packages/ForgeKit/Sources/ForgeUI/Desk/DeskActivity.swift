@@ -126,7 +126,7 @@ private struct MomentRow: View {
                     .monospacedDigit()
                     .foregroundStyle(Paint.muted)
                     .frame(minWidth: Desk.clock, minHeight: Space.lead, alignment: .leading)
-                FaceView(look: look, pixel: Pixel.row, isLooking: moment.isNow)
+                FaceView(look: look, pixel: Pixel.row, works: moment.isNow)
                 VStack(alignment: .leading, spacing: 0) {
                     sentence
                         .type(.subheadline)

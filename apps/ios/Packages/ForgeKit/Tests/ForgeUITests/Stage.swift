@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 
 @testable import ForgeStore
+@testable import ForgeText
 @testable import ForgeUI
 
 /// How a screen is drawn.
@@ -19,6 +20,8 @@ struct Setting {
     var isSolid = false
     /// With Reduce Motion. The prompt moves all the same.
     var isStill = true
+    /// What faces that live do in the picture, where they aren't still.
+    var held: [CreatureView.Life: Creature.Moment] = [:]
     /// How long a skeleton waits. A test waits for none.
     var pause = Duration.zero
 
@@ -132,6 +135,7 @@ final class Stage {
             .environment(\.colorScheme, setting.scheme)
             .environment(\.dynamicTypeSize, setting.size)
             .environment(\.skeletonPause, setting.pause)
+            .environment(\.heldMoments, setting.held)
             .environment(\._accessibilityReduceTransparency, setting.isSolid)
             .environment(\._accessibilityReduceMotion, setting.isStill)
         host = NSHostingView(rootView: page)

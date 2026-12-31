@@ -204,7 +204,8 @@ above holds, but for this:
 - **A command cut with "…", folded, or scrolled sideways.**
 - **Rows boxed into cards,** which makes a list read as a web page.
 - **A face or a hue the app picked itself.** Both come from the Mac.
-- **A face whose pixel isn't a whole number of points,** which blurs its edges.
+- **A face whose pixel isn't a whole one of the screen,** which blurs its edges, or one that's wider than its
+  room, so that it stands on the words beside it: an iPhone has three pixels a point, Onur's Mac has one.
 - **A bot's light hue on the black stage.** The ground behind a whole picture is black in light
   too, so a hue there always has its dark value. Render `picture` and `picture-outside` in light
   when a bot's hue changes.

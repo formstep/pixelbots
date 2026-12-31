@@ -5,7 +5,7 @@ import ForgeWire
 public struct Look: Hashable, Sendable {
     public var shape: FaceShape
     public var hue: Hue
-    /// The same bot in the Mac app, which has twice as many.
+    /// The same as the apps draw it, who have twice as many.
     public var creature: Creature
 
     public init(shape: FaceShape, hue: Hue) {

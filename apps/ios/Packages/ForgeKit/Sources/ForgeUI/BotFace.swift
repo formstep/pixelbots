@@ -1,11 +1,10 @@
 import ForgeText
 import SwiftUI
 
-// A bot's face: its pixels in its hue. It says who, and it looks left and
-// right while its bot works. Words beside it say the same, so VoiceOver
-// passes over it.
+// A bot's face says who, and it blinks and looks around while its bot works.
+// Words beside it say the same, so VoiceOver passes over it.
 
-/// The pixels as one shape, each a whole number of points.
+/// The pixels as one shape, each a whole number of points: the Bots tab.
 struct FacePixels: Shape {
     let pixels: Pixels
     let pixel: CGFloat
@@ -33,24 +32,19 @@ struct FaceView: View {
     /// None for a bot the factory no longer has.
     let look: Look?
     let pixel: CGFloat
-    var isLooking = false
+    var works = false
     /// Whether it stands for the bot itself, and blinks now and then.
     var isAwake = false
+    /// The Mac app's rows are built around a square one.
+    var isSquare: Bool?
 
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
-        if let look, isDesk {
+        if let look {
             CreatureView(
                 look: look, width: CGFloat(Pixels.width) * pixel,
-                life: isLooking ? .working : isAwake ? .awake : .still)
-        } else if let look {
-            Looking(isLooking: isLooking) { eyes in
-                FacePixels(pixels: look.shape.pixels(eyes), pixel: pixel)
-                    .fill(Paint(look.hue))
-                    .fixedSize()
-            }
-            .accessibilityHidden(true)
+                life: works ? .working : isAwake ? .awake : .still, isTrimmed: !(isSquare ?? isDesk))
         } else {
             let high = CGFloat(Pixels.height) * pixel
             Symbol.noBot.drawn(high)
@@ -69,14 +63,14 @@ struct FaceView: View {
 struct InlineFace: View {
     let look: Look?
     let face: Typeface
-    var isLooking = false
+    var works = false
 
     @Environment(\.measures) private var measures
 
     var body: some View {
-        FaceView(look: look, pixel: measures.pixel(beside: face), isLooking: isLooking)
+        FaceView(look: look, pixel: measures.pixel(beside: face), works: works, isSquare: false)
             .alignmentGuide(.firstTextBaseline) { [size = measures.scale(face).size] in
-                $0[.bottom] - size * Fixed.faceDrop
+                $0[.bottom] - Fixed.faceDrop($0.height, beside: size)
             }
     }
 }
@@ -85,33 +79,19 @@ extension Text {
     /// A bot's face in running text.
     @MainActor
     static func face(
-        _ look: Look?, _ measures: Measures, in face: Typeface, eyes: Eyes = .open
+        _ look: Look?, _ measures: Measures, in face: Typeface, does moment: Creature.Moment = .still
     ) -> Text {
         guard let look else {
             return Symbol.noBot.drawn(beside: face, measures).foregroundStyle(Paint.muted)
         }
-        if measures.isDesk {
-            let pixel = Desk.wordPixel
-            let side = CGFloat(Creature.side) * pixel
-            let moment: Creature.Moment =
-                switch eyes {
-                case .open: .still
-                case .leftClosed: .left
-                case .rightClosed: .right
-                }
-            let image = Image(size: CGSize(width: side, height: side)) { look.draw(moment, in: $0, pixel: pixel) }
-            return Text(image).baselineOffset(-measures.scale(face).size * Fixed.faceDrop)
+        let pixel = CreatureView.pixel(across: CGFloat(Pixels.width) * measures.pixel(beside: face))
+        let side = CGFloat(Creature.side) * pixel
+        let high = side - 2 * pixel
+        let image = Image(size: CGSize(width: side, height: high)) { context in
+            context.translateBy(x: 0, y: -pixel)
+            look.draw(moment, in: context, pixel: pixel)
         }
-        let shape = FacePixels(
-            pixels: look.shape.pixels(eyes), pixel: measures.pixel(beside: face))
-        let size = shape.sizeThatFits(.unspecified)
-        let image = Image(size: size) { context in
-            context.fill(shape.path(in: CGRect(origin: .zero, size: size)), with: .foreground)
-        }
-        .renderingMode(.template)
-        return Text(image)
-            .baselineOffset(-measures.scale(face).size * Fixed.faceDrop)
-            .foregroundStyle(Paint(look.hue))
+        return Text(image).baselineOffset(-Fixed.faceDrop(high, beside: measures.scale(face).size))
     }
 }
 
@@ -145,7 +125,7 @@ enum Lead: Hashable {
 
 struct LeadView: View {
     let lead: Lead
-    /// Its row's second line: a face looks only while that says "working".
+    /// Its row's second line, which says whether its bot works.
     var beside: SecondLine?
 
     @Environment(\.leadSize) private var size
@@ -154,7 +134,10 @@ struct LeadView: View {
         switch lead {
         // It stands by both lines of its row, and a symbol by the first.
         case .face(let look):
-            FaceView(look: look, pixel: size.pixel, isLooking: beside?.saysWorking ?? false)
+            FaceView(
+                look: look, pixel: size.pixel, works: beside?.saysWorking ?? false,
+                isAwake: size == .bots
+            )
                 .padding(.top, Space.xs)
         case .project: LeadSymbol(symbol: .project)
         case .symbol(let symbol, let paint): LeadSymbol(symbol: symbol, paint: paint)

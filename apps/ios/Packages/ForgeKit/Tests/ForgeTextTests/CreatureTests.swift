@@ -16,7 +16,7 @@ import Testing
 @Test func theFirstTwelveKeepTheirOutline() {
     for (shape, creature) in zip(FaceShape.allCases, Creature.all) {
         let fine = creature.pixels()
-        for (y, row) in shape.pixels(.open).rows.enumerated() where y != 3 && y != 4 {
+        for (y, row) in shape.pixels.rows.enumerated() where y != 3 && y != 4 {
             for (x, isDrawn) in row.enumerated() {
                 let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map { fine[1 + 2 * y + $0.1][2 * x + $0.0] }
                 #expect(four.contains { $0 != nil } == isDrawn, "\(shape) at \(x), \(y)")

@@ -4,7 +4,7 @@ import Testing
 @testable import ForgeText
 @testable import ForgeWire
 
-/// The terminal's outlines, six pixels wide: a top and feet. The phone's are
+/// The terminal's outlines, six pixels wide: a top and feet. The apps' are
 /// the same, eight wide, with one more row over the eyes.
 private let inTheTerminal: [(shape: FaceShape, top: String, feet: String)] = [
     (.robot, "######", "##..##"), (.hound, "#....#", "##..##"), (.mouse, "##..##", ".#..#."),
@@ -33,13 +33,10 @@ private func written(_ pixels: Pixels) -> [String] {
     for (shape, top, foot) in inTheTerminal {
         let head = (tops[top] ?? []) + ["########"]
         let under = ["########", feet[foot] ?? ""]
-        for (eyes, row) in [
-            (Eyes.open, "##.##.##"), (.leftClosed, "#####.##"), (.rightClosed, "##.#####"),
-        ] {
-            #expect(written(shape.pixels(eyes)) == head + [row, row] + under, "\(shape), \(eyes)")
-        }
+        let eyes = [String](repeating: "##.##.##", count: 2)
+        #expect(written(shape.pixels) == head + eyes + under, "\(shape)")
     }
-    #expect(Set(FaceShape.allCases.map { $0.pixels() }).count == 12)
+    #expect(Set(FaceShape.allCases.map(\.pixels)).count == 12)
 }
 
 /// The numbers are forged's: it says in crates/forge-proto which is which.
@@ -58,7 +55,7 @@ private func written(_ pixels: Pixels) -> [String] {
     #expect(Look(Face(shape: 11, hue: 11)) == Look(shape: .beetle, hue: .lilac))
     #expect(Look(Face(shape: 24, hue: 25)) == Look(shape: .robot, hue: .violet))
     #expect(Look(Face(shape: .max, hue: .max)).hue == .rose)
-    // The Mac app has a creature of its own for each of the second twelve.
+    // The apps have a face of its own for each of the second twelve.
     let ghost = Look(Face(shape: 12, hue: 0))
     #expect(ghost.shape == .robot && ghost.creature == Creature.all[12])
 }
@@ -94,12 +91,19 @@ private func written(_ pixels: Pixels) -> [String] {
         #expect(page.contains("face f-\(bot.id) bot-\(look.hue)\""), "\(bot.id)")
         let start = try #require(css.range(of: "\n.f-\(bot.id) {"))
         let rule = css[start.upperBound...].prefix { $0 != "}" }
-        var drawn = [[Bool]](
-            repeating: [Bool](repeating: false, count: Pixels.width), count: Pixels.height)
-        for run in rule.matches(of: /M(\d) (\d)h(\d)v1h-\d+z/) {
-            guard let x = Int(run.1), let y = Int(run.2), let wide = Int(run.3) else { continue }
-            for at in x..<(x + wide) { drawn[y][at] = true }
+        // A path for each tone, in rows of pixels, without the empty first and last.
+        let drawn = rule.split(separator: "%3Cpath ").dropFirst().map { path in
+            Set(path.matches(of: /M(\d+) (\d+)h(\d+)v1/).flatMap { run -> [String] in
+                guard let x = Int(run.1), let y = Int(run.2), let wide = Int(run.3) else { return [] }
+                return (x..<(x + wide)).map { "\($0) \(y + 1)" }
+            })
         }
-        #expect(look.shape.pixels().rows == drawn, "\(bot.id)")
+        let pixels = look.creature.pixels()
+        let tones = [Creature.Ink.light, .body, .shade, .dark, .glint].map { ink in
+            Set(pixels.indices.flatMap { y -> [String] in
+                pixels[y].indices.filter { pixels[y][$0] == ink }.map { "\($0) \(y)" }
+            })
+        }
+        #expect(drawn == tones, "\(bot.id)")
     }
 }

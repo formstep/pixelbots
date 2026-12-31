@@ -3,6 +3,7 @@ import Repository
 import SwiftUI
 import Testing
 
+@testable import ForgeText
 @testable import ForgeUI
 
 /// The tables of apps/ios/DESIGN.md: each row's cells, without backquotes.
@@ -234,6 +235,16 @@ private struct Rule {
         #expect(pixel == pixel.rounded())
     }
     #expect(try Rule(".facts").text.contains("grid-template-columns: \(Fixed.factName)em 1fr"))
+}
+
+/// The mockups' faces have the hues the app gives them.
+@Test(arguments: [
+    ("lead", Hue.sky), ("developer", .lime), ("mobile", .teal), ("qa", .rose), ("reviewer", .orchid),
+    ("designer", .violet), ("writer", .ice), ("support", .moss), ("retro-bot", .plum),
+])
+func theMockupsFacesHaveTheAppsColors(bot: String, hue: Hue) throws {
+    let body = String(CreatureTones(hue).body, radix: 16, uppercase: true)
+    #expect(try Rule(".f-\(bot)").text.contains("fill='%23\(body)'"))
 }
 
 /// A size or a color belongs in the tokens: a view has none of its own.

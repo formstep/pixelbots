@@ -102,7 +102,7 @@ struct TabRow: View {
             symbol.drawn(Fixed.tabSymbol).fixedSize()
         } else {
             // The same in every factory, whoever has it there.
-            FacePixels(pixels: FaceShape.cat.pixels(), pixel: Pixel.tab).fixedSize()
+            FacePixels(pixels: FaceShape.cat.pixels, pixel: Pixel.tab).fixedSize()
         }
     }
 }

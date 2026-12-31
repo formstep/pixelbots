@@ -147,10 +147,10 @@ enum Paint: String, CaseIterable, ShapeStyle {
     }
 }
 
-/// The colors of a bot's face in the Mac app, the same in light and dark: its
-/// hue, livelier than its name's, with the tones made of it.
+/// The colors of a bot's face, the same in light and dark: its hue, livelier
+/// than its name's, with the tones made of it.
 struct CreatureTones {
-    private let body: UInt32
+    let body: UInt32
 
     init(_ hue: Hue) {
         body =

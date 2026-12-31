@@ -15,7 +15,7 @@ import Testing
         ("factory-chat", .factorysChat, [.botSky, .markLink]),
         ("project-chat", .chat("shop"), [.botSky, .markLink]),
         ("card", .card(83), [.botLime, .good]), ("card-asks", .card(85), [.botRose]),
-        ("card-waiting", .card(88), [.botSky, .botLime]), ("bot-old", .old("qa"), []),
+        ("card-waiting", .card(88), [.botSky]), ("bot-old", .old("qa"), []),
     ] as [(String, Place, [Paint])])
     func eachIsDrawnInItsColors(name: String, place: Place, paints: [Paint]) async throws {
         let session = try await Demo().session

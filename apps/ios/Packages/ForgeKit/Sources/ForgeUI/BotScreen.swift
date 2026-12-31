@@ -83,8 +83,7 @@ struct BotScreen: View {
 }
 
 /// Who a bot is, over what it works on, what it remembers, and a chat with it
-/// in which nothing is said yet. Its face looks while it works, and while its
-/// rows load, from when the skeleton shows.
+/// in which nothing is said yet.
 struct BotHead: View {
     let bot: BotInfo
     let look: Look?
@@ -92,13 +91,12 @@ struct BotHead: View {
     /// What stands under its name, if not what it's for.
     var words: String?
 
-    @Environment(\.isPageLate) private var isPageLate
     @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         if isDesk {
             #if os(macOS)
-                DeskPageHead(title: inALine(bot.id), look: look, isLooking: works, hasFace: true) {
+                DeskPageHead(title: inALine(bot.id), look: look, works: works, hasFace: true) {
                     Text(verbatim: inALine(words ?? bot.description))
                         .type(.body)
                         .foregroundStyle(Paint.muted)
@@ -112,7 +110,7 @@ struct BotHead: View {
 
     private var onPhone: some View {
         HStack(spacing: Space.l) {
-            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate, isAwake: true)
+            FaceView(look: look, pixel: Pixel.page, works: works, isAwake: true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: inALine(bot.id))
                     .type(.title2)

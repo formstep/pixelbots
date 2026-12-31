@@ -39,25 +39,20 @@ func aFaceChangesWhenItShould(_ life: CreatureView.Life) {
     #expect(Array(CreatureTimes(life: .still, place: 0).entries(from: start, mode: .normal)) == [start])
 }
 
-@MainActor @Test func aCreaturesPixelIsWholeOnTheScreen() {
+/// On no screen does a face leave its room, or it stands on the words beside
+/// it: rounded up, one of 24 points was 32 on a screen that isn't Retina.
+@MainActor @Test func aFacesPixelIsWholeOnTheScreenAndTheFaceInItsRoom() {
     for scale in [1.0, 2, 3] {
-        for width in [16.0, 24, 32, 40, 64] {
-            let pixel = CreatureView.pixel(across: width, scale: scale)
-            #expect((pixel * scale).rounded() == pixel * scale)
-            #expect(pixel * CGFloat(Creature.side) >= width)
-        }
-    }
-}
-
-/// On every screen the same: rounded up, one of 24 points was 32 on a screen
-/// that isn't Retina, and stood on the words beside it.
-@MainActor @Test func aFaceIsAsWideAsItsRoom() {
-    for scale in [1.0, 2] {
-        for pixel in [Pixel.name, Pixel.row, Pixel.page] {
-            let width = CGFloat(Pixels.width) * pixel
-            #expect(CreatureView.pixel(across: width, scale: scale) * CGFloat(Creature.side) == width)
+        for pixel in [Pixel.name, Pixel.row, Pixel.list, Pixel.page] {
+            let room = CGFloat(Pixels.width) * pixel
+            let one = CreatureView.pixel(across: room, scale: scale)
+            #expect((one * scale).rounded() == one * scale)
+            let wide = one * CGFloat(Creature.side)
+            // The list's alone isn't a whole number of a phone's pixels.
+            #expect(pixel == Pixel.list ? wide <= room && wide > Space.lead - 1 : wide == room)
         }
     }
     #expect(CGFloat(Pixels.width) * Pixel.row == Space.lead)
+    #expect(CGFloat(Pixels.width) * Pixel.list == Fixed.botLead)
     #expect(CGFloat(Pixels.width) * Pixel.name < Desk.tile)
 }

@@ -12,9 +12,9 @@ stylesheet carries. What each screen does and says is in [docs/spec-ios.md](../.
 - **Every page shows the same made-up factory:** acme, at 10:44 on Thursday 24 December, with six bots:
   lead, developer, mobile, qa, reviewer and designer. `bots-states` alone has nine.
 - **A sheet stands over the screen it came from,** and is as tall as what it holds.
-- **The faces are the real ones,** as the Mac would send them: `.f-lead` and the like in `ios.css` are the
-  shapes, `.bot-sky` and the like the hues. A bot has the same two on every page. They stand still here; in
-  the app a working bot's looks left and right.
+- **The faces are the real ones,** as the app draws them: `.f-lead` and the like in `ios.css` are a bot's shape
+  in its hue, and `.bot-sky` and the like color its name. A bot has the same two on every page. They stand still
+  here; in the app they blink now and then, and move a little more while their bot works.
 - **It has three projects at work,** shop, checkout and mobile till, and four quiet ones. Three things
   wait: qa's command on #85, the finished #80, and designer's question on #40.
 - **Something waits in another factory too** (notes-app), so acme's name has the grey tray wherever it

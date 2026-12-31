@@ -287,7 +287,7 @@ private struct DeskBotRow: View {
     var body: some View {
         let state = works ? Standing.working : bot.state
         HStack(spacing: Space.m) {
-            FaceView(look: look, pixel: Pixel.row, isLooking: works, isAwake: true)
+            FaceView(look: look, pixel: Pixel.row, works: works, isAwake: true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Space.s) {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)

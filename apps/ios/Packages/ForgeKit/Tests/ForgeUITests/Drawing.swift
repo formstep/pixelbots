@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
+@testable import ForgeText
 @testable import ForgeUI
 
 /// A screen drawn on a Mac at a phone's size. A failed check says only that
@@ -49,6 +50,12 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     func has(_ paint: Paint, _ scheme: ColorScheme) -> Bool {
         let hex = scheme == .dark ? paint.values.dark : paint.values.light
         return pixels.contains { Self.isNear($0, hex) }
+    }
+
+    /// Whether a bot's face of that hue is in the picture.
+    func hasFace(_ hue: Hue) -> Bool {
+        let body = CreatureTones(hue).body
+        return pixels.contains { Self.isNear($0, body) }
     }
 
     /// Whether a mark is filled with it: 6 points wide and 3 high of nothing
@@ -149,7 +156,7 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         #expect(!has(.text, in: below, setting.scheme), "\(name), \(setting.name)")
     }
 
-    private static func isNear(_ a: UInt32, _ b: UInt32) -> Bool {
+    static func isNear(_ a: UInt32, _ b: UInt32) -> Bool {
         [16, 8, 0].allSatisfy { shift in
             abs(Int(a >> shift & 0xFF) - Int(b >> shift & 0xFF)) <= 3
         }

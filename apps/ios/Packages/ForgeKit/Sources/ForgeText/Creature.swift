@@ -1,4 +1,4 @@
-/// A bot's face as the Mac app draws it: the same outline as elsewhere, twice
+/// A bot's face as the apps draw it: the same outline as in the terminal, twice
 /// as fine, with light on it, dark eyes and a mouth. The first twelve are the
 /// shapes a face has always had, in the Mac's order; the rest are more of
 /// their kind.

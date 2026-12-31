@@ -37,19 +37,21 @@ struct Scene: Equatable, CustomTestStringConvertible {
 @MainActor
 @Suite(.serialized) struct Pictures {
     @Test(arguments: [
-        (Scene.waiting, []), (.projects, []),
-        (.shop, [.botLime, .botTeal, .botRose, .good, .badSoft]),
-        (.bots, [.botOrchid, .botTeal, .botLime, .botViolet, .botRose, .botSky, .good, .badSoft]),
-        (.bot, [.botLime, .good, .badSoft]),
-        (.activity, [.badSoft, .good, .botLime, .botTeal, .botRose, .botViolet]), (.used, []),
-    ] as [(Scene, [Paint])])
-    func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint]) async throws {
+        (Scene.waiting, [], []), (.projects, [], []),
+        (.shop, [.good, .badSoft], [.lime, .teal, .rose]),
+        (.bots, [.good, .badSoft], [.orchid, .teal, .lime, .violet, .rose, .sky]),
+        (.bot, [.good, .badSoft], [.lime]),
+        (.activity, [.badSoft, .good], [.lime, .teal, .rose, .violet]), (.used, [], []),
+    ] as [(Scene, [Paint], [Hue])])
+    func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint], faces: [Hue]) async throws {
         let session = try await Demo().session
         for setting in Setting.drawn {
             let drawn = try await stage(scene, session, setting).picture()
             try drawn.keep("\(scene.name)-\(setting.name)")
             // The largest text leaves room for the first rows only.
-            let all = setting.size == .large && setting.name != "375" ? paints : []
+            let isWhole = setting.size == .large && setting.name != "375"
+            let all = isWhole ? paints : []
+            #expect(!isWhole || faces.allSatisfy(drawn.hasFace), "\(scene), \(setting.name)")
             let missing = ([.canvas, .text, .muted, .accentFill, .field, .raised] + all)
                 .filter { !drawn.has($0, setting.scheme) }
             #expect(missing == [], "\(scene), \(setting.name)")

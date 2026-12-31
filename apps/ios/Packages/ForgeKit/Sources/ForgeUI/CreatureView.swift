@@ -1,9 +1,18 @@
 import ForgeText
 import SwiftUI
 
-// A bot's face in the Mac app. It stays in its place: now and then it blinks,
+// How a bot's face is drawn. It stays in its place: now and then it blinks,
 // looks aside, opens its mouth or twitches an ear, a little more often while
 // its bot works.
+
+extension EnvironmentValues {
+    /// Whether the Mac isn't reached: nobody knows then what a bot does, and
+    /// its face stands still.
+    @Entry var isMacAway = false
+    /// For pictures: what a face that lives does, instead of one thing after
+    /// the other.
+    @Entry var heldMoments: [CreatureView.Life: Creature.Moment] = [:]
+}
 
 struct CreatureView: View {
     /// What it does while you look at it.
@@ -12,30 +21,53 @@ struct CreatureView: View {
     }
 
     let look: Look
-    /// How wide it's to be, at least. Its pixels are whole ones of the screen.
+    /// How wide its room is. Its pixels are whole ones of the screen.
     let width: CGFloat
     var life = Life.still
+    /// Without the empty row over it and the one under it, as beside words.
+    var isTrimmed = false
 
-    @Environment(\.accessibilityReduceMotion) private var isStill
-    @Environment(\.isMacAway) private var isAway
     @Environment(\.displayScale) private var scale
 
     var body: some View {
         let pixel = Self.pixel(across: width, scale: scale)
         let side = CGFloat(Creature.side) * pixel
-        let times = CreatureTimes(life: isStill || isAway ? .still : life, place: look.creature.place)
-        TimelineView(times) { context in
+        let trim = isTrimmed ? pixel : 0
+        Living(life: life, look: look) { moment in
             Canvas { canvas, _ in
-                look.draw(times.moment(at: context.date), in: canvas, pixel: pixel)
+                canvas.translateBy(x: 0, y: -trim)
+                look.draw(moment, in: canvas, pixel: pixel)
             }
-            .frame(width: side, height: side)
+            .frame(width: side, height: side - 2 * trim)
         }
         .accessibilityHidden(true)
     }
 
-    /// The smallest pixel that makes it as wide, and is whole on the screen.
-    static func pixel(across width: CGFloat, scale: CGFloat) -> CGFloat {
-        (width / CGFloat(Creature.side) * scale).rounded(.up) / scale
+    /// The largest pixel that's whole on the screen, or a whole point, and
+    /// leaves the face in its room.
+    static func pixel(across width: CGFloat, scale: CGFloat = 1) -> CGFloat {
+        max(1, (width / CGFloat(Creature.side) * scale).rounded(.down)) / scale
+    }
+}
+
+/// Draws what a face does now. It's always still with Reduce Motion and while
+/// the Mac is away.
+struct Living<Content: View>: View {
+    let life: CreatureView.Life
+    let look: Look?
+    @ViewBuilder let content: (Creature.Moment) -> Content
+
+    @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.isMacAway) private var isAway
+    @Environment(\.heldMoments) private var held
+
+    var body: some View {
+        let times = CreatureTimes(life: isStill || isAway ? .still : life, place: look?.creature.place ?? 0)
+        // One view for all, so that a face which stops isn't faded into
+        // another by what changes with it.
+        TimelineView(times) { context in
+            content(held[times.life] ?? times.moment(at: context.date))
+        }
     }
 }
 

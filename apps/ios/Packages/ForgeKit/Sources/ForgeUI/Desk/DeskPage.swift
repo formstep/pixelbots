@@ -8,14 +8,14 @@ import SwiftUI
 struct DeskPageHead<Under: View>: View {
     let title: String
     var look: Look?
-    var isLooking = false
+    var works = false
     var hasFace = false
     @ViewBuilder let under: Under
 
     var body: some View {
         HStack(spacing: Space.xl) {
             if hasFace {
-                FaceView(look: look, pixel: Pixel.page, isLooking: isLooking, isAwake: true)
+                FaceView(look: look, pixel: Pixel.page, works: works, isAwake: true)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: held(title))

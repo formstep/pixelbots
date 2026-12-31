@@ -1,5 +1,6 @@
-/// The twelve shapes a bot's face has, in the Mac's order. Their names are
-/// for the code: no screen says one.
+/// The twelve shapes a bot's face has in the terminal, in the Mac's order. The
+/// apps draw them finer (`Creature`), but for the face on the Bots tab. Their
+/// names are for the code: no screen says one.
 public enum FaceShape: CaseIterable, Sendable {
     case robot, hound, mouse, cat, block, squid, bear, fox, chick, dome, bug, beetle
 
@@ -21,22 +22,8 @@ public enum FaceShape: CaseIterable, Sendable {
         }
     }
 
-    public func pixels(_ eyes: Eyes = .open) -> Pixels {
-        let row = eyes.row
-        return Pixels("\(outline.top)/XXXXXXXX/\(row)/\(row)/XXXXXXXX/\(outline.feet)")
-    }
-}
-
-/// A face's eyes, which are holes in it.
-public enum Eyes: Sendable {
-    case open, leftClosed, rightClosed
-
-    fileprivate var row: String {
-        switch self {
-        case .open: "XX.XX.XX"
-        case .leftClosed: "XXXXX.XX"
-        case .rightClosed: "XX.XXXXX"
-        }
+    public var pixels: Pixels {
+        Pixels("\(outline.top)/XXXXXXXX/XX.XX.XX/XX.XX.XX/XXXXXXXX/\(outline.feet)")
     }
 }
 

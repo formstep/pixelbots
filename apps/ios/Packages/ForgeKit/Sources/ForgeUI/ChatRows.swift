@@ -218,7 +218,7 @@ struct Who: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            InlineFace(look: look, face: .subheadline, isLooking: isWriting)
+            InlineFace(look: look, face: .subheadline, works: isWriting)
             let side = size.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Space.s))
@@ -500,9 +500,9 @@ struct LiveLine: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.m))
             : AnyLayout(HStackLayout(spacing: Space.m))
         side {
-            // Under its bot's words the face over them looks.
-            Looking(isLooking: isNamed && standing == .working) { eyes in
-                words(eyes)
+            // Under its bot's words the face over them moves.
+            Living(life: isNamed && standing == .working ? .working : .still, look: look) { moment in
+                words(moment)
                     .type(.subheadline)
                     .foregroundStyle(Paint.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -550,12 +550,12 @@ struct LiveLine: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: stopped)
     }
 
-    private func words(_ eyes: Eyes) -> Text {
+    private func words(_ moment: Creature.Moment) -> Text {
         guard let standing else { return Text(verbatim: "") }
         let status = Text.status(standing, measures)
         let line = time.map { Text("\(status) · \(Text(verbatim: $0))") } ?? status
         guard isNamed else { return line }
-        let face = Text.face(look, measures, in: .subheadline, eyes: eyes)
+        let face = Text.face(look, measures, in: .subheadline, does: moment)
         let name = Text(verbatim: bot)
             .font(measures.font(.subheadlineSemibold))
             .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)

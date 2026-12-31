@@ -154,8 +154,6 @@ struct ReachLine: View {
 extension EnvironmentValues {
     /// How long a list's place stays empty before the skeleton shows.
     @Entry var skeletonPause = Duration.milliseconds(400)
-    /// Whether the page's list loads for so long that its skeleton shows.
-    @Entry var isPageLate = false
 }
 
 /// Says when a load takes long enough to be seen.
@@ -248,10 +246,7 @@ enum Motion {
     /// The keyboard's own, for what changes with it. The system has no name
     /// for it: this is what a film of iOS 27.3 measures.
     static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
-    /// How long a looking face stays as it is, in seconds.
-    static let look: TimeInterval = 0.44
-    /// What a bot's face in the Mac app does, one after the other: little,
-    /// and seldom. While its bot works it does so more often.
+    /// What a bot's face does, one thing after the other: little, and seldom. While its bot works it does so more often.
     static let awake: [(Creature.Moment, TimeInterval)] = [
         (.still, 4.6), (.shut, 0.15), (.still, 6.2), (.shut, 0.15), (.still, 3.1), (.right, 0.9),
         (.still, 5.4), (.shut, 0.15), (.still, 2.7), (.ear, 0.18),

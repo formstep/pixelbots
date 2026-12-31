@@ -84,7 +84,7 @@ private struct RunHead: View {
         if isDesk {
             #if os(macOS)
                 DeskPageHead(
-                    title: title, look: look, isLooking: run.standing == .known(.working), hasFace: true
+                    title: title, look: look, works: run.standing == .known(.working), hasFace: true
                 ) {
                     second
                 }
@@ -97,7 +97,7 @@ private struct RunHead: View {
     private var phones: some View {
         HStack(alignment: .top, spacing: Space.l) {
             FaceView(
-                look: look, pixel: Pixel.page, isLooking: run.standing == .known(.working),
+                look: look, pixel: Pixel.page, works: run.standing == .known(.working),
                 isAwake: true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: held(title))

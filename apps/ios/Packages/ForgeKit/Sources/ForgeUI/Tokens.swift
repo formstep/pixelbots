@@ -150,8 +150,12 @@ enum Fixed {
     static let caretRoom: CGFloat = 3
     static let caretCorner: CGFloat = 2
     static let caretDrop: CGFloat = 0.16
-    /// How far a face in running text hangs under the line, in ems.
-    static let faceDrop: CGFloat = 0.12
+    /// How far a face in running text hangs under the line: its middle is the
+    /// capitals'.
+    static func faceDrop(_ high: CGFloat, beside size: CGFloat) -> CGFloat {
+        ((high - size * capitals) / 2).rounded()
+    }
+    private static let capitals: CGFloat = 0.7
     /// A chip's sides, and from a mark to its words.
     static let chipSides: CGFloat = 14
     static let markRoom: CGFloat = 6
@@ -212,8 +216,6 @@ enum Desk {
     /// a lane.
     static let asks: CGFloat = 280
     static let asksShare: CGFloat = 0.38
-    /// A creature's pixel in a line of words.
-    static let wordPixel: CGFloat = 1
     /// A sheet with rows of its own.
     static let sheet: CGFloat = 560
     /// The one thing in a window that has no factory yet.
