@@ -330,6 +330,7 @@ public struct GoneMemory: Decodable, Hashable, Sendable {
         public enum How: String, Sendable, CaseIterable {
             case replaced, dropped, deleted
             case madeRoom = "made_room"
+            case earlierBot = "earlier_bot"
         }
 
         public var atMs: Int

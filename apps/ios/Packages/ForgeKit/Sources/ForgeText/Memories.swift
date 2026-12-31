@@ -31,6 +31,7 @@ extension GoneMemory.Gone {
         case .known(.dropped): because("dropped", at: place, why, leader)
         case .known(.madeRoom): "dropped to make room"
         case .known(.deleted): "deleted by you"
+        case .known(.earlierBot): "from an earlier bot with this name"
         case .other(let word): inALine(word)
         }
     }
