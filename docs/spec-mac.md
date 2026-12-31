@@ -83,6 +83,10 @@ give every answer the terminal has:
 - **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
   no with words.
 
+Runs that wait without an ask stand under the asks: one that Forge stopped under, one your plan's limit
+stopped once that has reset, and one whose Claude Code says nothing. Each says why it stands still, and you
+let it go on or give it up there.
+
 Nothing an ask covers is cut, and no answer is given by a key alone. An ask that changed while it was open
 says so and takes no answer until you've seen it as it is.
 

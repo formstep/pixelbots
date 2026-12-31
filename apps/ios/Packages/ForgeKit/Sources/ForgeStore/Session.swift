@@ -450,8 +450,15 @@ public final class Session {
 }
 
 extension FactoryStore {
-    /// How many asks wait for you here, wherever they're answered.
+    /// How much waits for you here: asks, wherever they're answered, and on
+    /// this Mac the runs that wait without one.
     public var waiting: Int {
-        asks.value?.count ?? 0
+        (asks.value?.count ?? 0) + leftRuns.count
+    }
+
+    /// The runs that wait for you without an ask. Only their own Mac lets
+    /// them go on.
+    public var leftRuns: [LeftRun] {
+        isHere ? LeftRun.all(in: runs.value ?? [], leader) : []
     }
 }

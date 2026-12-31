@@ -148,6 +148,7 @@ private func shown(
     let failed = run(.failed, error: "cargo test\nexited 101")
     #expect(failed.ending(stoppedHere: nil, moment) == "cargo test exited 101")
     #expect(run(.interrupted).ending(stoppedHere: nil, moment) == "resume it on your Mac")
+    #expect(run(.interrupted).ending(stoppedHere: nil, moment, isHere: true) == "it can go on")
 }
 
 // MARK: The line over the prompt

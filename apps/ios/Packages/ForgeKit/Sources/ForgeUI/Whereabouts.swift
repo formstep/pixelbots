@@ -34,6 +34,8 @@ final class Whereabouts {
 
     /// The ask shown beside the list of what waits, in the Mac app.
     var ask: Int?
+    /// Or the run shown there, if you chose one.
+    var leftRun: Int?
 
     /// The ask you're answering in words. The dock is out of the way then.
     var answers: Int?

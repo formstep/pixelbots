@@ -136,6 +136,31 @@ import Testing
         #expect(try await stage.heard().contains { $0.label.contains(words) })
     }
 
+    /// Nobody asks for a run that Forge stopped under, so it would wait unseen.
+    @Test(arguments: [ColorScheme.dark, .light])
+    func aRunThatWasCutOffWaitsForYou(_ scheme: ColorScheme) async throws {
+        let runs = """
+            [{"number": 7, "id": "r7", "bot": "qa", "channel": "#85", "status": "interrupted",
+              "standing": "interrupted", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
+              "card": 85, "card_title": "Check the file in Excel"},
+             {"number": 8, "id": "r8", "bot": "developer", "channel": "#83", "status": "waiting",
+              "standing": "can_go_on", "created_at_ms": 1798108260000, "updated_at_ms": 1798108400000,
+              "card": 83, "card_title": "Semicolons, not commas"}]
+            """
+        let link = Changed(answers: ["run.list": runs, "approval.list": "[]"])
+        let (stage, session) = try await stage("waiting", link, Self.window.with { $0.scheme = scheme })
+        #expect(session.shown?.waiting == 2)
+        try keep(stage, "left-\(scheme)", "waiting")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("qa was interrupted") })
+        for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
+            #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
+        }
+        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("developer can go on") }).press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.contains("The limit has reset") })
+    }
+
     /// What stands beside a board, which only a window on the screen shows.
     @Test func aCardBesideItsBoardGoesAwayOrOpensWhole() async throws {
         let demo = try await Demo()

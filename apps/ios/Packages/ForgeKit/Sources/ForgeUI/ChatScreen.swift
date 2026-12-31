@@ -466,7 +466,7 @@ struct ChatScreen: View {
         case .ended(let run):
             ForgeLine(
                 standing: run.state,
-                words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
+                words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment, isHere: store.isHere)
             )
             // It's the last of what stands over it.
             .padding(.top, Space.m - Space.xxl)
@@ -507,7 +507,7 @@ struct ChatScreen: View {
         } else if let reply = reply(in: line), let run = run(of: reply), run.endedShort {
             ForgeLine(
                 standing: run.state,
-                words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment)
+                words: run.ending(stoppedHere: chat.stopped[run.id], seen.moment, isHere: store.isHere)
             )
             .padding(.top, Space.m)
         }
