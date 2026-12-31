@@ -853,7 +853,8 @@
     "permissions": "mode = \"read-only\"\n",
     "grants": [
      "run `npx prettier *`"
-    ]
+    ],
+    "memories": 3
    }
   ],
   "skills": [

@@ -72,6 +72,9 @@ import Testing
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("web-care 1.2.0") })
         #expect(heard.contains { $0.label.contains("4f2a91c07de85b1c36f9a2d4470be1385c6ea912") })
+        #expect(heard.filter { $0.label.hasPrefix("An earlier bot of this name") }.map(\.label) == [
+            "An earlier bot of this name left 3 memories, which go when you add this one.",
+        ])
         #expect(heard.contains { $0.label.contains("Scroll to the end") })
         try heard.first { $0.label == "Add it" }?.press()
         try await stage.settle()

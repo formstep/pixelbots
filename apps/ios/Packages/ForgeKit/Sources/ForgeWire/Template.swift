@@ -35,6 +35,9 @@ public struct Template: Decodable, Hashable, Sendable {
         /// What you allowed a bot of that name on this Mac before, which
         /// this one would have too.
         public var grants: [String]
+        /// How many memories an earlier bot of that name left, which go as
+        /// this one is added.
+        public var memories: Int?
     }
 
     public struct Service: Decodable, Hashable, Sendable {
