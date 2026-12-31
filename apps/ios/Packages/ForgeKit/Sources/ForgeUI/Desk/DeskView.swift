@@ -74,6 +74,7 @@ public struct DeskView: View {
         .environment(\.device, device)
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
+        .environment(\.deskConversation, Handed(does: talk))
         .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
             \.sidebar,
@@ -134,6 +135,17 @@ public struct DeskView: View {
 
     private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
     private var bots: [String] { (session.shown?.bots.value ?? []).map(\.id) }
+
+    private func talk(_ opening: DeskConversation) {
+        go(to: .chat)
+        whereabouts.ask = opening.question
+        guard let store = session.shown else { return }
+        let chat = store.chat(.lead)
+        if !opening.words.isEmpty, !chat.draft.hasPrefix(opening.words) {
+            chat.draft = opening.words + chat.draft
+        }
+        whereabouts.writeHere(on: .lead)
+    }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
@@ -291,9 +303,9 @@ private struct DeskRoot: View {
         case .results: DeskResults(store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
-            DeskProject(session: session, store: store, name: name, opensWith: card, side: .board)
+            DeskProject(session: session, store: store, name: name)
         case .files(let name):
-            DeskProject(session: session, store: store, name: name, side: .files)
+            DeskFiles(session: session, store: store, project: name).underDeskHead(inALine(name)) {}
         case .knowledge: DeskKnowledge(session: session, store: store)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
