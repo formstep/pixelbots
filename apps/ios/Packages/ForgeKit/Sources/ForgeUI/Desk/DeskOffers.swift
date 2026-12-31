@@ -82,7 +82,8 @@ private struct DeskOffer: View {
         switch offer {
         case .command(let command): "/\(command.rawValue)"
         case .bot(let bot): inALine(bot)
-        case .project(let project): inALine(project)
+        case .project(let project): "#\(inALine(project))"
+        case .reference(let reference): inALine(reference.written)
         }
     }
 
@@ -91,8 +92,10 @@ private struct DeskOffer: View {
         case .command(let command): command.about(lead: store.leader.called ?? "A bot")
         case .bot(let bot):
             inALine(store.bots.value?.first { $0.id == bot }?.description ?? "")
-        case .project(let project):
+        case .project(let project), .reference(.project(let project)):
             inALine(store.projects.value?.first { $0.name == project }?.about ?? "")
+        case .reference(.card(let number)):
+            inALine(store.referenceCards.first { $0.number == number }?.title ?? "")
         }
     }
 }

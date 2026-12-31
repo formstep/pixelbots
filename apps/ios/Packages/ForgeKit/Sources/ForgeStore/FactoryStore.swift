@@ -197,6 +197,12 @@ public final class FactoryStore: Identifiable {
         set { firesOf[routine] = newValue }
     }
 
+    /// Cards already read through board.show, for the prompt's references.
+    /// Phones use the same allowed board calls; no search method is added.
+    public var referenceCards: [CardInfo] {
+        shownBoards.values.flatMap { $0.value?.cards ?? [] }.sorted { $0.number > $1.number }
+    }
+
     public func project(_ name: String) -> ProjectInfo? {
         projects.value?.first { $0.name == name }
     }

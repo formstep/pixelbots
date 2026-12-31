@@ -141,10 +141,12 @@ struct Dock: View {
     /// How often one went, and how often one came back.
     @State private var went = 0
     @State private var cameBack = 0
+    @State private var recall = Recall()
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.run) private var run
+    @Environment(\.openReference) private var openReference
 
     init(
         hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
@@ -180,7 +182,12 @@ struct Dock: View {
             }
             isRaisedThere = isWriting
         }
-        .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
+        .onChange(of: draft) {
+            recall.edited(draft)
+            if !draft.isEmpty { landed = nil }
+        }
+        .onChange(of: writer?.talk) { recall = Recall() }
+        .onChange(of: writer?.store.id) { recall = Recall() }
         .onChange(of: whereabouts.writesOn, initial: true) {
             if let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
                 isWriting = true
@@ -201,6 +208,12 @@ struct Dock: View {
                         landed = nil
                     } send: {
                         send()
+                    } recall: { older in
+                        guard isDesk, isWriting, let chat,
+                            let text = recall.move(older: older, draft: draft, messages: chat.messages)
+                        else { return false }
+                        draft = text
+                        return true
                     }
                 }
             }
@@ -229,6 +242,14 @@ struct Dock: View {
         guard let writer else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if isDesk, let reference = Reference.read(
+            text, projects: (writer.store.projects.value ?? []).map(\.name), cards: writer.store.referenceCards)
+        {
+            openReference.does(reference)
+            draft = ""
+            recall = Recall()
+            return
+        }
         if isDesk, let called = Called.read(
             text, bots: (writer.store.bots.value ?? []).map(\.id),
             projects: (writer.store.projects.value ?? []).map(\.name))
@@ -263,6 +284,7 @@ struct Dock: View {
 extension EnvironmentValues {
     /// Does a command of the Mac app, or says why it can't.
     @Entry var run = Handed<@MainActor (Called, FactoryStore) -> String?> { _, _ in nil }
+    @Entry var openReference = Handed<@MainActor (Reference) -> Void> { _ in }
 }
 
 // MARK: The prompt

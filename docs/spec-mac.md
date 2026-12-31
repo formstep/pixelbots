@@ -68,6 +68,13 @@ The prompt is the iPhone's (I§5.4), and it takes commands and names as you type
   yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
   kept, and never sent to a bot.
 - `@` lists the bots.
+- `#` lists projects first, then cards newest first, in the same pop-up. Typing filters by project
+  name, card number or title. Return or click inserts the reference; when it is the whole prompt,
+  it opens the project or card instead of sending. Tab always inserts. A board card shows its
+  number in muted Footnote before its title, on the same baseline.
+- In an empty chat prompt, ↑ recalls your last message, then older ones; ↓ goes forward again,
+  then back to empty. Editing ends recall. Nothing is sent, the cursor stands at the end, and an
+  open pop-up gets the arrows first. Recall is in memory, scoped to that factory and chat.
 - **Hold to talk:** while the button is held, Apple's recognizer turns what you say into text in the
   prompt, on this Mac. Nothing is sent until you send it (I§5.4).
 

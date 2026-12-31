@@ -509,8 +509,11 @@ Mockups: [project-chat.html](design/ios/project-chat.html),
   then `channel.post { channel, text, pictures, request_id }`. The bubble is there at once; each
   picture has a ring until its `image.put` is answered.
 - **What you wrote and didn't send** is kept for each chat, so leaving a chat loses nothing.
-- **Text that starts with `/` or `!`** is sent as text (R§5.4). The line above the field says so
-  while you type it: "Slash commands and ! work on your Mac. This goes as text."
+- **Text that starts with `/` or `!`** is sent as text (R§5.4), with the ordinary recipient preview
+  and no special notice.
+- **`#`** offers projects and cards in the existing horizontal chips, without faces. Typing filters
+  project names and card numbers or titles. A tap inserts the reference; it never sends or opens it.
+  Only the phone's existing project/board calls supply the list.
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
