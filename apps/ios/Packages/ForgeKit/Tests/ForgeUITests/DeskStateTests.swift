@@ -186,7 +186,12 @@ import Testing
         #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
 
         let (project, _) = try await stage("project:shop", Changed())
-        #expect(try await project.heard().contains { $0.label == "All 7" })
+        // Files follows Now, Done and Next, below this window's first screen.
+        try await project.scroll(widerThan: Desk.sidebar.most)
+        let all = try #require(try await project.heard().first { $0.role == "AXButton" && $0.label == "Files, all 7" })
+        all.press()
+        try await project.settle()
+        #expect(try await project.heard().contains { $0.role == "AXButton" && $0.label.contains("Product") })
     }
 
     /// Nobody asks for a run that Forge stopped under, so it would wait unseen.
