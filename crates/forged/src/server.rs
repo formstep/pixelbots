@@ -6,6 +6,7 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::{self, Failure};
 use anyhow::Context;
+use forge_core::caller::Caller;
 use forge_core::descriptors::{polled, unshared};
 use forge_proto::{
     HelloParams, HelloResult, Incoming, MIN_PROTOCOL_VERSION, Notification, PROTOCOL_VERSION,
@@ -225,7 +226,8 @@ impl Connection {
                 let daemon = Arc::clone(&self.daemon);
                 let out = out.clone();
                 self.requests.spawn(async move {
-                    let result = rpc::handle(&daemon, &req.method, req.params).await;
+                    let by = Caller::Mac;
+                    let result = rpc::handle(&daemon, &req.method, req.params, by).await;
                     send(
                         &out,
                         place,

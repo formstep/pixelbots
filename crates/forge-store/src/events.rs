@@ -4,7 +4,7 @@
 use crate::{Result, Tx};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Event {
@@ -35,6 +35,14 @@ pub(crate) fn append(
         subject: subject.into(),
         data,
     })
+}
+
+/// Say in an event's `data` which paired phone did what it tells of, as
+/// `via`, if one did (docs/spec-relay.md §5.8).
+pub(crate) fn say_via(data: &mut Value, phone: Option<u32>) {
+    if let Some(phone) = phone {
+        data["via"] = json!({ "phone": phone });
+    }
 }
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Event> {

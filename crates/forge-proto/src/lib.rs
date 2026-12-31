@@ -294,7 +294,9 @@ pub mod code {
         /// The folder with your code that `factory.init` was given won't do;
         /// nothing was made.
         pub const INVALID_FOLDER: i64 = 8;
-        // 9 is kept for `TOO_MANY` (docs/spec-relay.md §5.7).
+        /// A phone wrote more in a minute than it may; the same request goes
+        /// through later.
+        pub const TOO_MANY: i64 = 9;
         /// The answer is longer than a phone takes: asking for less helps.
         pub const TOO_LONG: i64 = 10;
     }

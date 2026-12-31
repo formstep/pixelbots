@@ -1,0 +1,25 @@
+{
+  "seq": 4270,
+  "factory": "acme",
+  "ts_ms": 1798377000000,
+  "kind": "message.posted",
+  "subject": "channel:#80",
+  "data": {
+    "seq": 2230,
+    "id": "0193e0c2-0030-7a10-9c3e-5b1f0a6d2e30",
+    "channel": "#80",
+    "author": "you",
+    "author_kind": "you",
+    "trust": "you",
+    "text": "Use semicolons, please.",
+    "run_id": null,
+    "reply": null,
+    "ts_ms": 1798377000000,
+    "visibility": "all",
+    "approval": null,
+    "tainted": false,
+    "news": null,
+    "limit_resets_at_ms": null,
+    "via": { "phone": 1 }
+  }
+}

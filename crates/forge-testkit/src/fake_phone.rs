@@ -345,6 +345,11 @@ impl Connected {
     }
 }
 
+/// A new UUID for a write, which goes with it each time it's sent.
+pub fn request_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 fn hello() -> Value {
     json!({ "client": END, "phone": VERSION })
 }

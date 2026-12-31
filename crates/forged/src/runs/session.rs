@@ -472,7 +472,7 @@ impl Agent {
                 () = self.control.cancelled() => {
                     break Some(match self.control.stop_kind() {
                         StopKind::Suspend => End::Waiting,
-                        StopKind::Cancel => self.stopped(None),
+                        StopKind::Cancel(_) => self.stopped(None),
                     });
                 }
                 answered = self.answer_for(question) => {
@@ -528,7 +528,7 @@ impl Agent {
         if stopped {
             return Ok(Some(match self.control.stop_kind() {
                 StopKind::Suspend => End::Waiting,
-                StopKind::Cancel => self.stopped(None),
+                StopKind::Cancel(_) => self.stopped(None),
             }));
         }
         self.go_on().await

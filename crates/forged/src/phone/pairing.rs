@@ -267,6 +267,7 @@ fn hello(session: &mut Session, req: &Request) -> Result<(u64, Hello), RpcError>
     match session.check(req)? {
         Call::Hello(hello) => Ok((req.id, hello)),
         Call::Read(_) => Err(forbidden("a pairing channel can't read")),
+        Call::Write(_) => Err(forbidden("a pairing channel can't write")),
     }
 }
 

@@ -315,7 +315,7 @@ impl Connection {
         service: Service,
     ) -> Self {
         let (link, outbox) = link;
-        let (channels, queue) = Channels::new(Arc::clone(&shared), service.reads);
+        let (channels, queue) = Channels::new(Arc::clone(&shared), service.calls);
         let awake = Awake::new(Instant::now(), shared.now(), service.late);
         Self {
             way,
