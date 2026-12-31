@@ -353,8 +353,11 @@ const ERASE: &str = "
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unfinished {
     pub id: i64,
-    /// Whether the database's file and the older copies of it are rid of it.
+    /// Whether the database's file is rid of it.
     pub erased: bool,
+    /// The older copies of the database that may still have it, by name.
+    /// Known once it's erased.
+    pub copies: Vec<String>,
     /// What its folders in Forge's that may still be there are called: a
     /// run's or a workflow run's id, or `card-80`.
     pub folders: Vec<String>,
@@ -362,26 +365,39 @@ pub struct Unfinished {
 
 /// Those there are, the first deleted first.
 pub fn unfinished(conn: &Connection) -> Result<Vec<Unfinished>> {
-    let sql = "SELECT id, erased, folders FROM deletes_unfinished ORDER BY id";
+    let sql = "SELECT id, erased, copies, folders FROM deletes_unfinished ORDER BY id";
     let mut st = conn.prepare_cached(sql)?;
     let row = |r: &Row<'_>| {
         Ok(Unfinished {
             id: r.get(0)?,
             erased: r.get(1)?,
-            folders: json(r, 2)?,
+            copies: json(r, 2)?,
+            folders: json(r, 3)?,
         })
     };
     let rows = st.query_map([], row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The database's file and its older copies are rid of those that are `ids`,
-/// so nothing makes them be written or removed for these again.
-pub fn erased(tx: &mut Tx<'_>, ids: &[i64]) -> Result<()> {
+/// The database's file is rid of those that are `ids`, so it isn't written
+/// anew for these again, and of its copies only the older ones, `copies`, are
+/// still to go for them.
+pub fn erased(tx: &mut Tx<'_>, ids: &[i64], copies: &[String]) -> Result<()> {
     tx.conn().execute(
-        "UPDATE deletes_unfinished SET erased = 1
+        "UPDATE deletes_unfinished SET erased = 1, copies = ?2
          WHERE id IN (SELECT value FROM json_each(?1))",
-        [json!(ids).to_string()],
+        [json!(ids).to_string(), json!(copies).to_string()],
+    )?;
+    forget_finished(tx)
+}
+
+/// The older copies of the database called `names` are gone.
+pub fn copies_gone(tx: &mut Tx<'_>, names: &[String]) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE deletes_unfinished SET copies = (
+             SELECT json_group_array(old.value) FROM json_each(deletes_unfinished.copies) AS old
+             WHERE old.value NOT IN (SELECT value FROM json_each(?1)))",
+        [json!(names).to_string()],
     )?;
     forget_finished(tx)
 }
@@ -398,7 +414,7 @@ pub fn folders_gone(tx: &mut Tx<'_>, id: i64) -> Result<()> {
 /// One of which nothing is left needn't be known any more.
 fn forget_finished(tx: &mut Tx<'_>) -> Result<()> {
     tx.conn().execute(
-        "DELETE FROM deletes_unfinished WHERE erased = 1 AND folders = '[]'",
+        "DELETE FROM deletes_unfinished WHERE erased = 1 AND copies = '[]' AND folders = '[]'",
         [],
     )?;
     Ok(())
