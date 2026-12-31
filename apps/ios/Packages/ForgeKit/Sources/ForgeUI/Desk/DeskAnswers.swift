@@ -186,7 +186,7 @@ private struct DeskKeeps: View {
             VStack(spacing: Desk.divide) {
                 row(.run, "For this run", "Until \(keeps.bot) is done with it")
                 row(.mac, "Always on this Mac", "For \(keeps.bot), whatever it works on")
-                row(.team, "Always, for the whole team", "Suggests it for \(keeps.bot)'s file in Git")
+                row(.team, "Always, on every Mac", "Suggests it for \(keeps.bot)'s file in Git")
             }
         }
         .padding(Space.m)

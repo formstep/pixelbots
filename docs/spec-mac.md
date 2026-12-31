@@ -76,7 +76,7 @@ give every answer the terminal has:
 
 - **Allow once,** or **deny,** with words to the bot if you like.
 - **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
-  for this bot on this Mac, for the whole team.
+  for this bot on this Mac, on every Mac that takes the factory from Git.
 - **Another command** in place of the bot's: Forge checks it again before it runs.
 - **A proposal's text** (a skill, a term, a decision, a brief, a bot's instructions) can be changed before
   the yes.

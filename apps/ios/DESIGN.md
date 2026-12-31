@@ -1208,7 +1208,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | Settled by Onur before the colors changed: the amber diamond on `canvas`, nothing else. The app draws it in the accent, so it's white there now: to be asked (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
+| The app's icon | The diamond in white on black, with a little light from above so that its edge shows on a black ground; the same for both apps. `apps/mac/scripts/icon.swift` draws it. The shape is settled by Onur, from before the colors changed; the white isn't yet. Not a starburst, which would read as another company's mark | Onur |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`), and the face that looks while a bot's page loads | Built as in this file | Onur, from the pictures of card #214 |
