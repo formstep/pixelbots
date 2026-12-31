@@ -1,10 +1,13 @@
-//! Which face a bot gets (spec §17.4): one of twelve shapes, in one of twelve
+//! Which face a bot gets (spec §17.4): one of 24 shapes, in one of twelve
 //! hues, both by number. How they're drawn is the clients'.
 
 use std::ops::Range;
 
-/// How many shapes there are.
-const SHAPES: u8 = 12;
+/// How many shapes there are. A client that knows only the first ones draws
+/// one of those for each of the rest.
+const SHAPES: u8 = 24;
+/// How many of the shapes, from 0 on, are all had before a bot gets another.
+const FIRST_SHAPES: u8 = 12;
 /// How many hues there are.
 const HUES: u8 = 12;
 /// How many of the hues, from 0 on, are all had before a bot gets another.
@@ -19,12 +22,17 @@ pub struct Face {
 impl Face {
     /// The face of a new bot `id` beside those the others have: the shape
     /// and the hue its id gives it, each moved on to the next that no other
-    /// has. The hue is one of the first six while one of those is free. Once
+    /// has. The shape is one of the first twelve and the hue one of the first
+    /// six while one of those is free. Once
     /// all are had, it's the one its id gives.
     pub fn pick(id: &str, others: &[Self]) -> Self {
         let hash = hash(id);
-        let by_hue = hash / usize::from(SHAPES);
-        let shapes = around(hash, 0..SHAPES);
+        let by_hue = hash / usize::from(FIRST_SHAPES);
+        let shapes = [
+            around(hash, 0..FIRST_SHAPES),
+            around(hash, FIRST_SHAPES..SHAPES),
+        ]
+        .concat();
         let hues = [
             around(by_hue, 0..FIRST_HUES),
             around(by_hue, FIRST_HUES..HUES),
@@ -107,10 +115,13 @@ mod tests {
             hues.sort_unstable();
             assert_eq!(hues, expected.collect::<Vec<_>>());
         }
-        // With none free, a bot has what it would have alone.
+        // Those after them have a shape of the rest, and with no hue free, the
+        // one they would have alone.
         for (id, face) in ids.iter().zip(&team).skip(12) {
-            assert_eq!([*face], faces(&[id])[..], "{id}");
+            assert!(face.0 >= 12, "{id}");
+            assert_eq!(face.1, faces(&[id])[0].1, "{id}");
         }
+        assert_ne!(team[12].0, team[13].0);
     }
 
     #[test]

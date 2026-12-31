@@ -1,0 +1,420 @@
+#if os(macOS)
+import AppKit
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// The Mac app's window: the factory at the side, and what's chosen there
+/// beside it. The screens are the iPhone app's own.
+public struct DeskView: View {
+    let session: Session
+    private let first: DeskPlace
+
+    @State private var whereabouts = Whereabouts()
+    @State private var chosen: DeskPlace?
+    @State private var enlarged: Enlarged?
+    @State private var firstBots: FirstBots?
+    @State private var aside: DeskAside?
+    /// A card shown over the first place, for a script that takes pictures.
+    private let pushed: Place?
+    private let beside: Int?
+    private let ask: Int?
+    /// `chat:/new`: what's in the prompt then.
+    private let draft: String?
+    @State private var columns = NavigationSplitViewVisibility.all
+
+    /// `opening` is what's shown first, as `DeskPlace` reads it.
+    public init(session: Session, opening: String? = nil) {
+        self.session = session
+        ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
+        first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
+        draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
+        pushed = opening.flatMap(Place.init(written:))
+        beside = CommandLine.arguments.last.flatMap(Int.init)
+    }
+
+    public var body: some View {
+        // Its column can't be put away by accident: what waits is there.
+        NavigationSplitView(columnVisibility: $columns) {
+            DeskSidebar(session: session, chosen: $chosen)
+                .navigationSplitViewColumnWidth(
+                    min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
+        } detail: {
+            NavigationStack(path: path) {
+                if let store = session.shown, let chosen {
+                    DeskRoot(session: session, store: store, place: chosen, card: beside)
+                        .id(chosen)
+                        .navigationDestination(for: Place.self) { place in
+                            if case .card(let number) = place {
+                                DeskCardPage(session: session, store: store, number: number)
+                            } else {
+                                PushedScreen(session: session, place: place, tab: whereabouts.tab)
+                                    .onDesk(title(of: place))
+                            }
+                        }
+                } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
+                    DeskFirst(session: session)
+                } else if session.isHere, session.reach?.kind == .macAway {
+                    DeskAsleep(session: session)
+                } else {
+                    DeskWaits(session: session)
+                }
+            }
+        }
+        .monospacedDigit()
+        .tint(Paint.accentFill)
+        .environment(whereabouts)
+        .environment(\.isDesk, true)
+        .environment(\.device, session.isHere ? .here : .away)
+        .environment(\.reached, session.reach.map { Reached(reach: $0, calendar: session.clock.calendar) })
+        .environment(\.run) { run($0, in: $1) }
+        .environment(\.enlarge) { enlarged = $0 }
+        .environment(
+            \.sidebar,
+            Binding(get: { columns != .detailOnly }, set: { columns = $0 ? .all : .detailOnly }))
+        .overlay { EnlargedView(shown: $enlarged) }
+        .animation(Motion.fade, value: enlarged)
+        .frame(minWidth: Desk.leastWindow.width, minHeight: Desk.leastWindow.height)
+        .onChange(of: session.shown?.id, initial: true) { _, shown in
+            whereabouts.show(shown)
+            chosen = first
+            whereabouts.ask = ask
+            if let draft, let store = session.shown {
+                store.chat(.lead).draft = draft
+                whereabouts.writeHere(on: .lead)
+            }
+        }
+        .onChange(of: chosen) { before, _ in
+            whereabouts.open = [:]
+            // Once the first place is there: the stack forgets what's pushed
+            // while it's made.
+            if before == nil, let pushed {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    whereabouts.push(pushed)
+                }
+            }
+        }
+        .task { session.start() }
+        // The Dock says it while the window is behind others.
+        .onChange(of: session.waitingInAll, initial: true) { _, waits in
+            NSApp?.dockTile.badgeLabel = waits == 0 ? nil : String(waits)
+        }
+        .onChange(of: session.shown?.isNew == true, initial: true) { _, isNew in
+            if isNew { firstBots = session.shown?.firstBots() }
+        }
+        .sheet(item: $aside) { aside in
+            if let store = session.shown {
+                switch aside {
+                case .putBack: DeskPutBack(session: session, store: store) { self.aside = nil }
+                case .about: DeskAbout(session: session, store: store) { self.aside = nil }
+                }
+            }
+        }
+        .sheet(item: $firstBots) { first in
+            DeskFirstBots(first: first) { firstBots = nil }
+        }
+    }
+
+    /// Goes where a command says, or has it done. Gives why it can't be.
+    private func run(_ called: Called, in store: FactoryStore) -> String? {
+        if !store.isHere, called.command.isForThisMac {
+            return "/\(called.command.rawValue) works on the Mac that runs Forge."
+        }
+        switch called.command {
+        case .chat: go(to: .chat)
+        case .waiting: go(to: .waiting)
+        case .activity: go(to: .activity)
+        case .results: go(to: .results)
+        case .knowledge: go(to: .knowledge)
+        case .used: go(to: .used)
+        case .settings: go(to: .settings)
+        case .board: go(to: .board(called.words))
+        case .files: go(to: .files(called.words))
+        case .memory: go(to: .memory(called.words))
+        case .newProject, .newBot:
+            let asks = called.asks(bots: store.bots.value ?? [], lead: store.lead?.id)
+            switch asks {
+            case .success(let asks):
+                go(to: .chat)
+                Task { _ = await store.send(asks, to: .lead) }
+            case .failure(let why): return why.said
+            case nil: break
+            }
+        case .starter: firstBots = store.firstBots()
+        case .putBack: aside = .putBack
+        case .about: aside = .about
+        case .pause, .resume:
+            go(to: .settings)
+            Task { _ = await store.set(routinesPaused: called.command == .pause) }
+        }
+        return nil
+    }
+
+    /// What's in its head too is said there in other words.
+    private func title(of place: Place) -> String {
+        switch place {
+        case .run(let number): "Run #\(number)"
+        case .routine: "Routine"
+        default: barTitle(place, factory: session.shownFactory?.name ?? "") ?? ""
+        }
+    }
+
+    private func go(to place: DeskPlace) {
+        whereabouts.open = [:]
+        chosen = place
+    }
+
+    private var path: Binding<[Place]> {
+        Binding(
+            get: { whereabouts.open[whereabouts.tab] ?? [] },
+            set: { whereabouts.open[whereabouts.tab] = $0 })
+    }
+}
+
+extension Place {
+    /// `card:85`, `run:145`: one a script that takes pictures opens at once.
+    fileprivate init?(written: String) {
+        let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first, parts.dropFirst().first) {
+        case ("card", let number?): self = Int(number).map(Place.card) ?? .runs
+        case ("run", let number?): self = Int(number).map(Place.run) ?? .runs
+        case ("routine", let name?): self = .routine(name)
+        case ("runs", nil): self = .runs
+        case ("routines", nil): self = .routines
+        default: return nil
+        }
+    }
+}
+
+/// What the sidebar opens.
+enum DeskPlace: Hashable {
+    /// The factory's chat, where the lead answers.
+    case chat
+    case waiting
+    case activity
+    case used
+    /// What the bots finished, to look at.
+    case results
+    /// The documents all projects share.
+    case knowledge
+    case settings
+    case project(String)
+    case board(String)
+    case files(String)
+    case bot(String)
+    case memory(String)
+
+    /// `waiting`, `board:shop`, `bot:qa`: how a script that takes pictures
+    /// names one.
+    init?(_ written: String) {
+        let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first, parts.dropFirst().first) {
+        case ("chat", nil): self = .chat
+        case ("waiting", nil): self = .waiting
+        case ("activity", nil): self = .activity
+        case ("used", nil): self = .used
+        case ("results", nil): self = .results
+        case ("knowledge", nil): self = .knowledge
+        case ("settings", nil): self = .settings
+        case ("files", let name?): self = .files(name)
+        case ("memory", let name?): self = .memory(name)
+        case ("project", let name?): self = .project(name)
+        case ("board", let name?): self = .board(name)
+        case ("bot", let name?): self = .bot(name)
+        default: return nil
+        }
+    }
+}
+
+/// The first screen of what's chosen at the side.
+private struct DeskRoot: View {
+    let session: Session
+    let store: FactoryStore
+    let place: DeskPlace
+    /// Beside a board, for a script that takes pictures.
+    let card: Int?
+
+    var body: some View {
+        switch place {
+        case .chat:
+            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
+        case .waiting:
+            DeskWaiting(session: session, store: store)
+        case .activity:
+            ActivityScreen(session: session, store: store, tab: .bots)
+                .onDesk("Activity", hasRail: true)
+        case .used:
+            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
+        case .results: DeskResults(store: store)
+        case .project(let name): DeskProject(session: session, store: store, name: name)
+        case .board(let name):
+            DeskProject(session: session, store: store, name: name, opensWith: card, side: .board)
+        case .files(let name):
+            DeskProject(session: session, store: store, name: name, side: .files)
+        case .knowledge: DeskKnowledge(session: session, store: store)
+        case .settings: DeskSettings(session: session, store: store)
+        case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
+        case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
+        }
+    }
+}
+
+/// Before the Mac said which factories it has.
+private struct DeskWaits: View {
+    let session: Session
+
+    @Environment(\.chooseForge) private var chooseForge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            if let reach = session.reach {
+                ReachLine(reach: reach, calendar: session.clock.calendar)
+                    .frame(maxWidth: Desk.page)
+            } else if session.factories.value != nil {
+                EmptyLine("No factory yet.")
+            }
+            if let chooseForge, session.reach != nil || session.factories.value != nil {
+                Button("Choose another Forge", action: chooseForge).buttonStyle(AnswerStyle())
+            }
+        }
+        .frame(maxWidth: Desk.page, alignment: .leading)
+        .padding(Space.xxxl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Paint.canvas)
+    }
+}
+
+extension View {
+    /// A phone's screen in the window: no wider than is easy to read, on the
+    /// same ground from side to side.
+    @ViewBuilder
+    func onDesk(
+        _ title: String, wide: CGFloat = Desk.page, hasRail: Bool = false, saysName: Bool = true,
+        @ViewBuilder beside: () -> some View = { EmptyView() }
+    ) -> some View {
+        if hasRail {
+            deskColumn(wide).besideRail().underDeskHead(title, saysName: saysName, beside: beside)
+        } else {
+            deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
+        }
+    }
+
+    /// In the middle of the window, and all of it scrolls.
+    func deskColumn(_ wide: CGFloat = Desk.page) -> some View {
+        // A bar would stand at the column's edge, in the middle of the window
+        // and over a timeline's rail.
+        scrollIndicators(.never).frame(maxWidth: wide).frame(maxWidth: .infinity)
+    }
+
+    /// The page's own head over it, in place of the window's bar: that one
+    /// cuts the sidebar off, and in full screen it's grey.
+    /// A page that says its name itself doesn't have it here too.
+    func underDeskHead(
+        _ title: String, saysName: Bool = true, @ViewBuilder beside: () -> some View
+    ) -> some View {
+        let beside = beside()
+        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "") { beside } }
+            .background(Paint.canvas)
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarBackButtonHidden()
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // Up beside the window's own three buttons.
+            .ignoresSafeArea(.container, edges: .top)
+    }
+}
+
+/// Where you are, the way back, and what the page has beside its name.
+private struct DeskHead<Beside: View>: View {
+    let title: String
+    @ViewBuilder let beside: Beside
+
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.sidebar) private var sidebar
+    @Environment(\.reached) private var reached
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line
+            if let reached {
+                ReachLine(reach: reached.reach, calendar: reached.calendar)
+                    .padding(.horizontal, Space.l)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.bottom, Space.m)
+        .background(Paint.canvas)
+        .animation(isStill ? nil : Motion.fade, value: reached == nil)
+        .contentShape(.rect)
+        .gesture(WindowDragGesture())
+    }
+
+    private var line: some View {
+        ZStack {
+            HStack(spacing: Space.s) {
+                if !sidebar.wrappedValue {
+                    SidebarButton().padding(.leading, Desk.lights)
+                }
+                if whereabouts.open[whereabouts.tab]?.isEmpty == false {
+                    DeskButton(symbol: "chevron.left", spoken: "Back") {
+                        whereabouts.open[whereabouts.tab]?.removeLast()
+                    }
+                    .keyboardShortcut("[")
+                }
+                Text(verbatim: title)
+                    .type(.headline)
+                    .foregroundStyle(Paint.text)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            beside
+        }
+        .padding(.horizontal, Space.l)
+        .frame(height: Desk.head)
+    }
+}
+
+extension Session {
+    /// This moment, as this Mac's clock and calendar have it.
+    var moment: Moment { Moment(clock.now(), calendar: clock.calendar) }
+}
+
+/// A button of a head: a symbol, as large as is easy to hit.
+struct DeskButton: View {
+    let symbol: String
+    let spoken: LocalizedStringKey
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .foregroundStyle(Paint.muted)
+                .frame(width: Desk.button, height: Desk.button)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hovered(Desk.rowCorner, wider: 0)
+        .help(Text(spoken))
+        .accessibilityLabel(Text(spoken))
+    }
+}
+
+struct SidebarButton: View {
+    @Environment(\.sidebar) private var sidebar
+
+    var body: some View {
+        DeskButton(symbol: "sidebar.left", spoken: "Show or hide the sidebar") {
+            withAnimation { sidebar.wrappedValue.toggle() }
+        }
+        .keyboardShortcut("s", modifiers: [.command, .control])
+    }
+}
+
+extension EnvironmentValues {
+    /// Whether the sidebar shows.
+    @Entry var sidebar = Binding.constant(true)
+}
+#endif

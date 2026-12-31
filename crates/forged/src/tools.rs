@@ -23,6 +23,7 @@ pub mod project_files;
 pub mod projects;
 pub mod proposals;
 pub mod questions;
+pub mod results;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
@@ -78,6 +79,7 @@ pub enum Tool {
     ReadKeptFile,
     WriteKeptFile,
     RemoveKeptFile,
+    ShowResult,
     AskBot,
     AskYou,
     FactoryOverview,
@@ -135,7 +137,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -162,6 +164,7 @@ impl Tool {
         Self::ReadKeptFile,
         Self::WriteKeptFile,
         Self::RemoveKeptFile,
+        Self::ShowResult,
         Self::AskBot,
         Self::AskYou,
         Self::FactoryOverview,
@@ -214,6 +217,7 @@ impl Tool {
             Self::ReadKeptFile => ("read_kept_file", ProjectFiles, Reads),
             Self::WriteKeptFile => ("write_kept_file", ProjectFiles, Changes),
             Self::RemoveKeptFile => ("remove_kept_file", ProjectFiles, Changes),
+            Self::ShowResult => ("show_result", CurrentCard, Changes),
             Self::AskBot => ("ask_bot", Ask, Changes),
             Self::AskYou => ("ask_you", You, Changes),
             Self::FactoryOverview => ("factory_overview", Lead, Reads),
@@ -284,6 +288,7 @@ impl Tool {
             Self::ReadKeptFile => project_files::read_spec(),
             Self::WriteKeptFile => project_files::write_spec(),
             Self::RemoveKeptFile => project_files::remove_spec(),
+            Self::ShowResult => results::spec(),
             Self::AskBot => questions::spec(),
             Self::AskYou => questions::you::spec(),
             Self::FactoryOverview => overview::spec(),
@@ -367,6 +372,7 @@ pub enum OwnCall {
     ProjectFile(ProjectFileCall),
     Overview(OverviewArgs),
     CardComments(card_comments::ReadCardCommentsArgs),
+    Result(results::ShowResultArgs),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -443,6 +449,7 @@ impl Call {
             Tool::AskYou => Self::AskYou(args(name, arguments)?),
             Tool::FactoryOverview => Self::Own(OwnCall::Overview(args(name, arguments)?)),
             Tool::ReadCardComments => Self::Own(OwnCall::CardComments(args(name, arguments)?)),
+            Tool::ShowResult => Self::Own(OwnCall::Result(args(name, arguments)?)),
             Tool::ProposeProject => Self::Projects(ProjectsCall::Propose(args(name, arguments)?)),
             Tool::ChangeProject => Self::Projects(ProjectsCall::Change(args(name, arguments)?)),
             Tool::ReadBot => Self::Bots(BotsCall::Read(args(name, arguments)?)),
@@ -500,6 +507,7 @@ impl Call {
             },
             Self::Own(OwnCall::Overview(_)) => Tool::FactoryOverview,
             Self::Own(OwnCall::CardComments(_)) => Tool::ReadCardComments,
+            Self::Own(OwnCall::Result(_)) => Tool::ShowResult,
             Self::Ask(_) => Tool::AskBot,
             Self::AskYou(_) => Tool::AskYou,
             Self::Projects(ProjectsCall::Propose(_)) => Tool::ProposeProject,
@@ -553,6 +561,7 @@ impl Call {
             },
             Self::Own(OwnCall::LeaveNote(n)) => Cow::Owned(format!("for {}: {}", n.bot, n.text)),
             Self::Own(OwnCall::ProjectFile(f)) => Cow::Borrowed(f.target()),
+            Self::Own(OwnCall::Result(a)) => Cow::Borrowed(a.words.as_str()),
             Self::Own(OwnCall::CardComments(a)) => {
                 Cow::Owned(format!("#{} part {}", a.card, a.part))
             }
@@ -655,6 +664,8 @@ pub enum Write {
     /// A version of a project's file, or one removed; boxed, as it carries
     /// its text.
     ProjectFile(Box<project_files::FileWrite>),
+    /// What a card's work came to; boxed, as it carries pictures.
+    Result(Box<forge_store::results::NewResult>),
     /// The answer to a question, from the run (its id) it started.
     Answer(String),
 }

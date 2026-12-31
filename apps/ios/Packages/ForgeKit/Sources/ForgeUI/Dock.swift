@@ -139,6 +139,8 @@ struct Dock: View {
     @State private var cameBack = 0
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.run) private var run
 
     init(
         hint: Hint?, writer: Writer?, canSend: Bool, room: CGFloat, head: CGFloat,
@@ -158,11 +160,12 @@ struct Dock: View {
             if let hint {
                 if canSend { prompt(hint) } else { ReadOnlyPrompt().padding(.horizontal, Space.l) }
             }
-            if !isRaised {
+            // The Mac app has its sidebar for them.
+            if !isRaised, !isDesk {
                 TabRow().transition(.opacity.animation(Motion.fade))
             }
         }
-        .padding(.bottom, isRaised || !hasSafeFoot ? Space.s : 0)
+        .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
@@ -176,7 +179,7 @@ struct Dock: View {
             isRaisedThere = isWriting
         }
         .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
-        .task {
+        .onChange(of: whereabouts.writesOn, initial: true) {
             if canSend, let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
                 isWriting = true
             }
@@ -194,6 +197,8 @@ struct Dock: View {
                 if let writer {
                     Over(writer: writer, text: text, preview: preview, landed: landed) {
                         landed = nil
+                    } send: {
+                        send()
                     }
                 }
             }
@@ -222,6 +227,21 @@ struct Dock: View {
         guard let writer else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if isDesk, let called = Called.read(
+            text, bots: (writer.store.bots.value ?? []).map(\.id),
+            projects: (writer.store.projects.value ?? []).map(\.name))
+        {
+            switch called {
+            case .success(let called):
+                if let why = run(called, writer.store) {
+                    landed = Landed(refused: why)
+                } else {
+                    draft = ""
+                }
+            case .failure(let refusal): landed = Landed(refused: refusal.said)
+            }
+            return
+        }
         draft = ""
         // The chat you're in shows it: you may go on writing.
         if writer.isPage { isWriting = false }
@@ -236,6 +256,11 @@ struct Dock: View {
             landed = Landed(sent, of: writer)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Does a command of the Mac app, or says why it can't.
+    @Entry var run: @MainActor (Called, FactoryStore) -> String? = { _, _ in nil }
 }
 
 // MARK: The prompt
@@ -253,6 +278,7 @@ struct Prompt: View {
     /// None where nobody would get it.
     let send: (() -> Void)?
 
+    @Environment(\.isDesk) private var isDesk
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
@@ -271,7 +297,7 @@ struct Prompt: View {
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
         PromptLayout(isStacked: isStacked, isCentered: isLarge) {
-            Disc(symbol: .add, spoken: "Add a picture")
+            leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
                     Text(verbatim: hint.drawn(isLarge: isLarge))
@@ -303,17 +329,25 @@ struct Prompt: View {
         .padding(Self.inset)
         // Behind the words and the buttons, so a drag that starts on one of
         // them is theirs.
-        .background {
-            RoundedRectangle(cornerRadius: Corner.field, style: .circular)
-                .fill(Paint.field)
-                .gesture(dragDown)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: Corner.field, style: .circular)
-                .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-        }
+        .modifier(PromptGround())
+        .gesture(dragDown)
         .contentShape(.rect(cornerRadius: Corner.field, style: .circular))
         .onTapGesture { isWriting.wrappedValue = true }
+        // A Mac's Return sends, and with Option it's a new line.
+        .onSubmit { if canSend { send?() } }
+    }
+
+    /// The Mac app's is for talking. Nothing takes a picture yet.
+    @ViewBuilder private var leading: some View {
+        #if os(macOS)
+            if isDesk {
+                HoldToTalk(text: $text)
+            } else {
+                Disc(symbol: .add, spoken: "Add a picture")
+            }
+        #else
+            Disc(symbol: .add, spoken: "Add a picture")
+        #endif
     }
 
     private var canSend: Bool {
@@ -342,14 +376,37 @@ struct Prompt: View {
     }
 }
 
+/// The ground of the prompt, and of every other field in the Mac app: the
+/// system's glass, so that what's written passes under it. The tests'
+/// pictures have none, as it's drawn by the screen.
+struct PromptGround: ViewModifier {
+    var corner = Corner.field
+
+    @Environment(\.isDesk) private var isDesk
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .circular)
+        if isDesk || isPhone {
+            content
+                .glassEffect(.regular.interactive(), in: shape)
+                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        } else {
+            content
+                .background(Paint.field, in: shape)
+                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        }
+    }
+}
+
 /// Stands in the prompt's place, as high and as wide, while the app can't
 /// send (apps/ios/DESIGN.md, Before the app can send).
 private struct ReadOnlyPrompt: View {
+    @Environment(\.device) private var device
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Corner.field, style: .circular)
         PromptLayout(isStacked: false, isCentered: false) {
             off(.add, "Add a picture")
-            Text("Write on your Mac for now")
+            Text(device == .phone ? "Write on your Mac for now" : "Write on the Mac that runs Forge for now")
                 .type(.body)
                 .foregroundStyle(Paint.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,8 +414,7 @@ private struct ReadOnlyPrompt: View {
             off(.send, "Send")
         }
         .padding(Prompt.inset)
-        .background(Paint.field, in: shape)
-        .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .modifier(PromptGround())
     }
 
     private func off(_ symbol: Symbol, _ spoken: LocalizedStringKey) -> some View {
@@ -435,14 +491,17 @@ struct Disc: View {
     let spoken: LocalizedStringKey
     var act: (() -> Void)?
 
+    private var ink: Paint { act == nil ? .muted : .onAccent }
+
     var body: some View {
         Button {
             act?()
         } label: {
             symbol.drawn(Fixed.discSymbol)
-                .foregroundStyle(act == nil ? Paint.muted : .onAccent)
+                .foregroundStyle(ink)
                 .frame(width: Fixed.disc, height: Fixed.disc)
                 .background(act == nil ? Paint.raised : .accentFill, in: .circle)
+                .lighterWhenOver(ink)
                 .frame(width: Space.tap, height: Space.tap)
         }
         .buttonStyle(AsDrawn())
@@ -454,7 +513,7 @@ struct Disc: View {
 /// The system's own styles dim a button that's off.
 struct AsDrawn: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        configuration.label.environment(\.isPressed, configuration.isPressed)
     }
 }
 
@@ -464,6 +523,7 @@ struct FaintWhenOff: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .environment(\.isPressed, configuration.isPressed)
             .opacity(isEnabled ? 1 : Fixed.off)
     }
 }

@@ -19,6 +19,7 @@ mod project_files;
 mod projects;
 mod questions;
 mod reading;
+mod results;
 mod steering;
 pub(super) use questions::last_reply;
 
@@ -546,6 +547,7 @@ impl Agent {
                     Some(Write::DropMemory(m)) => tools::memory::put_drop(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
+                    Some(Write::Result(r)) => tools::results::put(tx, r)?,
                     Some(Write::Answer(child)) => {
                         tools::questions::put(tx, &run_id, child)?;
                         (said, worked)
@@ -719,6 +721,7 @@ impl Agent {
                 return tools::notes::leave(&args, &by, &secrets);
             }
             OwnCall::ProjectFile(call) => return self.project_file(call).await,
+            OwnCall::Result(args) => return self.show_result(args).await,
             OwnCall::Overview(args) => return self.overview(args).await,
             OwnCall::CardComments(args) => {
                 let secrets = self.factory_secrets().await;

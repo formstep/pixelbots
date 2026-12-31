@@ -123,6 +123,11 @@ pub mod method {
         pub const FILE_LIST: &str = "file.list";
         pub const FILE_GET: &str = "file.get";
 
+        /// What the bots' work came to (ADR 70).
+        pub const RESULT_LIST: &str = "result.list";
+        /// Answered with a `ToolImage`.
+        pub const RESULT_PICTURE: &str = "result.picture";
+
         /// Only for a bot's session, on a connection that said hello with its
         /// token.
         pub const TOOL_LIST: &str = "tool.list";
@@ -411,7 +416,9 @@ pub struct MeSetParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Face {
     /// 0 to 11: robot, hound, mouse, cat, block, squid, bear, fox, chick,
-    /// dome, bug, beetle.
+    /// dome, bug, beetle. Then, for a factory with more than twelve bots, 12 to
+    /// 23, which have no names; a client that has only twelve takes them modulo
+    /// that.
     pub shape: u8,
     /// 0 to 11: sky, violet, teal, rose, lime, orchid, indigo, ice, straw,
     /// plum, moss, lilac.

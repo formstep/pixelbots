@@ -23,6 +23,8 @@ public final class Session {
     public var macConnected: Bool { isOpen }
     /// Whether this app can write to the Mac, connected or not.
     public var canSend: Bool { link.canSend }
+    /// As `FactoryStore.isHere`.
+    public var isHere: Bool { link is any DeskLink }
 
     /// How long the Mac may be gone before a screen says so.
     private static let grace: Duration = .seconds(2)
@@ -140,6 +142,9 @@ public final class Session {
     public var waitsElsewhere: Bool {
         stores.values.contains { $0.id != shown?.id && $0.waiting > 0 }
     }
+
+    /// How many asks wait, in all factories.
+    public var waitingInAll: Int { stores.values.reduce(0) { $0 + $1.waiting } }
 
     /// Shows another factory on all three tabs.
     public func choose(_ factory: String) {
@@ -310,6 +315,20 @@ public final class Session {
         } catch {
             if let words = FactoryStore.words(for: error) { factories.problem = words }
         }
+    }
+
+    /// Has forged make a factory, and shows it. Gives what to say if it
+    /// didn't.
+    func make(_ factory: NewFactoryParams) async -> String? {
+        guard let link = link as? any DeskLink else { return Unanswered.noWay.said }
+        do {
+            _ = try await link.call(.factoryInit, Wire.encode(factory))
+        } catch {
+            return FactoryStore.words(for: error) ?? FactoryStore.notReached
+        }
+        await loadFactories()
+        open()
+        return nil
     }
 
     private func isLoaded(_ factory: String) -> Bool {

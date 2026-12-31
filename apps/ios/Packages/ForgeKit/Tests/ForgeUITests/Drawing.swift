@@ -49,6 +49,25 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return pixels.contains { Self.isNear($0, hex) }
     }
 
+    /// Whether a mark is filled with it: 6 points wide and 3 high of nothing
+    /// else. The accent is a near black or white, which the edges of letters
+    /// go through too.
+    func hasMark(_ paint: Paint, _ scheme: ColorScheme) -> Bool {
+        let hex = scheme == .dark ? paint.values.dark : paint.values.light
+        let (wide, high) = (6 * Self.scale, 3 * Self.scale)
+        // How many rows of it end at each column.
+        var deep = [Int](repeating: 0, count: image.width)
+        for row in 0..<image.height {
+            var run = 0
+            for (column, pixel) in pixels[row * image.width..<(row + 1) * image.width].enumerated() {
+                deep[column] = Self.isNear(pixel, hex) ? deep[column] + 1 : 0
+                run = deep[column] >= high ? run + 1 : 0
+                if run >= wide { return true }
+            }
+        }
+        return false
+    }
+
     /// The same of an area.
     func has(_ paint: Paint, in area: CGRect, _ scheme: ColorScheme = .dark) -> Bool {
         let hex = scheme == .dark ? paint.values.dark : paint.values.light
@@ -71,13 +90,39 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         pixels(area).elementsEqual(other.pixels(area), by: Self.isNear)
     }
 
-    /// How high the prompt is, with its outline. It's read between the plus
-    /// and the words, where only its ground is drawn.
+    /// How high the prompt is, with its outline; 0 where there's none.
     func promptHeight(_ scheme: ColorScheme) -> CGFloat {
-        let column = 68 * Self.scale
-        let hex = scheme == .dark ? Paint.field.values.dark : Paint.field.values.light
-        let rows = (0..<image.height).count { Self.isNear(pixels[$0 * image.width + column], hex) }
-        return CGFloat(rows) / CGFloat(Self.scale) + 2 * Space.hair
+        guard let rows = promptRows(scheme) else { return 0 }
+        return CGFloat(rows.count) / CGFloat(Self.scale)
+    }
+
+    /// Its rows, by its outline: the two lowest hairlines that go straight
+    /// from side to side, with a ground over and under them. Its fill is
+    /// nearly the canvas, which says nothing.
+    func promptRows(_ scheme: ColorScheme) -> ClosedRange<Int>? {
+        let grounds = [Paint.canvas, .field].map {
+            scheme == .dark ? $0.values.dark : $0.values.light
+        }
+        let side = 68 * Self.scale
+        let across = { (row: Int) in
+            pixels[row * image.width + side..<(row + 1) * image.width - side]
+        }
+        let isGround = { (row: Int) in
+            guard (0..<image.height).contains(row) else { return false }
+            return across(row).allSatisfy { pixel in grounds.contains { Self.isNear($0, pixel) } }
+        }
+        let isLine = { (row: Int) in
+            guard let first = across(row).first,
+                !grounds.contains(where: { Self.isNear($0, first) }),
+                across(row).allSatisfy({ Self.isNear($0, first) })
+            else { return false }
+            return isGround(row - 2 * Self.scale) && isGround(row + 2 * Self.scale)
+        }
+        let rows = (0..<image.height).reversed()
+        guard let foot = rows.first(where: isLine),
+            let top = rows.first(where: { $0 < foot - side / 2 && isLine($0) })
+        else { return nil }
+        return top...foot
     }
 
     /// From the first to the last row a color is in, in points.

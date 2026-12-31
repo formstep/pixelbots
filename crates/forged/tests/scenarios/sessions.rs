@@ -153,6 +153,12 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
         (method::ARTIFACT_LIST, Value::Null),
         (method::ARTIFACT_GET, json!({ "id": 1 })),
         (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),
+        // What bots show you is yours to look at.
+        (method::RESULT_LIST, Value::Null),
+        (
+            method::RESULT_PICTURE,
+            json!({ "card": 1, "side": "after" }),
+        ),
         // Another project's files are none of its own.
         (method::FILE_LIST, json!({ "project": MAIN })),
         (

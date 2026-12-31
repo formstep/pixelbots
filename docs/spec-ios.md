@@ -784,8 +784,8 @@ Mac doesn't run this factory's routines. `studio-mac` does."
 | **History:** each time it fired, newest first: what came of it and when | `routine.history { name, limit: 50 }` → `outcome`, `run.status`, `fired_at_ms`. For `started`, the run's state, and for a run that failed its `error` when `run.list` has that run; else the outcome's words: "over its budget", "too deep", "the factory's budget is used", "no project", "refused" |
 | **Ask lead about it,** with the lead's id | goes to the factory's chat, with "About the routine `heal-incident`: " in the field |
 
-There's no switch and no "run now": a phone changes no routine. The last row is the way to change
-one: you tell a bot.
+There's no switch and no "run now" on a phone: it changes no routine, and you tell a bot. The Mac app
+has both, on the same page.
 
 - **Empty list:** "This factory has no routines. Ask a bot for one."
 
@@ -810,7 +810,7 @@ and under it the bot, its state and when.
 | `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
 | "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
 | `error`, for a run that failed | `run.error` |
-| **Steps,** newest first: its number, a verb and what it acted on; "model" for a call of the model; `×` before one that failed | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
+| **Steps,** newest first: a verb and what it acted on, and "failed" after one that did. A call of the model isn't one | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
 
 ### 5.13 Settings
 
@@ -1088,8 +1088,11 @@ Some cases say less:
 
 - **A kind it doesn't know:** the head "Something new waits for you", and "Answer this on your
   Mac" with the line "This version of the app can't show it. Updating the app may."
-  ([ask-unknown.html](design/ios/ask-unknown.html)). A project a bot proposes (`plan`) and a change
-  to one (`project_change`) are such asks until they have a screen.
+  ([ask-unknown.html](design/ios/ask-unknown.html)).
+- **A project a bot proposes** (`plan`) and **a change to one** (`project_change`): shown whole, with
+  each card, its bot and what starts, and each bot a plan makes with what it may do and is told.
+  A phone has no answer to them: "Answer this on your Mac". The same goes for **a bot a bot
+  proposes** (`new_bot`) and **new instructions for one** (`bot_change`).
 - **A target it doesn't know,** or **a field it doesn't know inside an ask of a kind it knows:**
   what it does know is shown, and the answers give way to the last row of
   [§6.3](#63-a-signed-ask). The app never signs for what it can't show: the wire types of an ask
@@ -1238,12 +1241,18 @@ started with `-demo` (UI tests, App Review, a look without a Mac), and hands it 
 public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
     var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
-    var canSend: Bool { get }                    // false for LastingLink until milestone I7
+    var canSend: Bool { get }                    // false where the app only reads
+    var writesOnce: Bool { get }                 // by its request_id: LastingLink alone
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
 }
 ```
+
+A call that didn't work says which it was: refused in forged's words, no answer in time, the connection
+gone before the answer (`cut`: it may have been done), never sent (`notConnected`), or too long to send.
+Only a write that may have been done is "not confirmed" ([§10.2](#102-what-you-send)). Lines go in the
+order they were asked in, and a connection that doesn't take one is ended, unless the line was only too long.
 
 A link carries the JSON and doesn't look into it. An extension over `call` takes params and gives a result
 of `ForgeWire`'s types, and says so when the app can't read one.

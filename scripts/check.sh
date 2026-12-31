@@ -121,6 +121,16 @@ ios_app() {
   bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone
 }
 
+# The Mac app: what only it asks of forged, against this commit's forged over
+# its socket, and that it builds. `ios_app` makes the framework it needs.
+mac_app() {
+  cargo build --workspace --bins --locked && bash apps/mac/scripts/live.sh || return 1
+  command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
+  (cd apps/mac && xcodegen generate --quiet &&
+    xcodebuild -quiet -project ForgeMac.xcodeproj -scheme ForgeMac -configuration Debug \
+      -derivedDataPath build -jobs 4 build)
+}
+
 # forge-phone for the app: a workspace of its own, which `--workspace`
 # doesn't see. Building it for an iPhone is `ios_app`'s.
 phone_package() {
@@ -139,6 +149,7 @@ step "relay" relay
 step "phone package" phone_package
 step "ios package" ios_package
 step "ios app" ios_app
+step "mac app" mac_app
 step "Forge extension" extension
 step "oldest Rust" oldest_rust
 step "dependencies (cargo-deny)" dependencies

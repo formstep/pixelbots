@@ -22,18 +22,19 @@
 
 :root {
   /* color, dark */
-  --canvas: #181818;
-  --panel: #232323;
-  --raised: #2E2E2E;
-  --field: #101010;           /* the message field: darker than the page in dark, white in light */
+  --canvas: #000000;
+  --panel: #16171A;
+  --raised: #26282D;
+  --field: #0C0D10;           /* the message field: darker than the page in dark, white in light */
   --field-edge: rgba(255, 255, 255, 0.24);
-  --rule: #2E2E2E;
-  --edge: #707070;
-  --text: #EDEDED;
-  --muted: #9C9C9C;
-  --accent: #D9A55B;
-  --accent-fill: #D9A55B;
-  --on-accent: #181818;
+  --rule: #26282D;
+  --edge: #6E727B;
+  --text: #F5F6F8;
+  --muted: #A0A4AD;
+  --accent: #FFFFFF;
+  --accent-fill: #FFFFFF;
+  --on-accent: #000000;
+  --shade: #5F8FC4;
   --good: #86C79A;
   --bad: #E39187;
   --bad-soft: #C79A94;
@@ -60,8 +61,8 @@
   --on-stage: #F6F6F8;
   --knob: #F6F6F8;
   /* stand-ins for the system's materials */
-  --glass: rgba(50, 50, 50, 0.80);
-  --glass-edge: rgba(255, 255, 255, 0.12);
+  --glass: rgba(44, 48, 56, 0.62);
+  --glass-edge: rgba(255, 255, 255, 0.16);
   --scrim: rgba(0, 0, 0, 0.55);
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
 
@@ -117,18 +118,19 @@
 [data-device="se"]  { --w: 375px; --h: 667px; --top: 20px; --foot: 8px; }
 
 [data-theme="light"] {
-  --canvas: #F6F6F6;
-  --panel: #EBEBEB;
-  --raised: #DFDFDF;
+  --canvas: #FFFFFF;
+  --panel: #F0F2F5;
+  --raised: #E2E5EA;
   --field: #FFFFFF;
   --field-edge: rgba(0, 0, 0, 0.18);
-  --rule: #DFDFDF;
-  --edge: #7A7A7A;
-  --text: #1A1A1A;
-  --muted: #5C5C5C;
-  --accent: #85530E;
-  --accent-fill: #B8791F;
-  --on-accent: #1A1A1A;
+  --rule: #E2E5EA;
+  --edge: #747982;
+  --text: #0B0C0E;
+  --muted: #555A63;
+  --accent: #1F2126;
+  --accent-fill: #1F2126;
+  --on-accent: #FFFFFF;
+  --shade: #7FA8DA;
   --good: #1B6E3F;
   --bad: #AD3527;
   --bad-soft: #854F49;

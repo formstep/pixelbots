@@ -69,10 +69,17 @@ public struct Outgoing: Identifiable, Hashable, Sendable {
         case refused(String)
     }
 
-    /// Also what tells the Mac one try from another message.
     public let id: UUID
     public let text: String
     public internal(set) var state: State
+    /// What tells the Mac another try from another message.
+    var request: UUID
+    /// When it was first sent by that.
+    var firstSent: Int?
+
+    init(id: UUID, text: String, state: State) {
+        (self.id, self.text, self.state, request) = (id, text, state, id)
+    }
 }
 
 /// What came of sending a message.
@@ -126,6 +133,8 @@ public final class ChatStore {
 
     /// Whether the first read is over, however it went.
     public var isSettled: Bool { wasRead || problem != nil }
+    /// Whether what's here came from the Mac.
+    var isRead: Bool { wasRead }
 
     /// Them and the replies being written, in the order they're shown.
     public var words: ChatWords {
@@ -204,6 +213,19 @@ public final class ChatStore {
     func change(_ id: Outgoing.ID, to state: Outgoing.State) {
         guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return }
         outgoing[at].state = state
+    }
+
+    /// It's being sent: by what the Mac knows it.
+    func sends(_ id: Outgoing.ID, at now: Int) -> UUID? {
+        guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return nil }
+        if outgoing[at].firstSent == nil { outgoing[at].firstSent = now }
+        return outgoing[at].request
+    }
+
+    /// The next try is another message to the Mac.
+    func renew(_ id: Outgoing.ID) {
+        guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        (outgoing[at].request, outgoing[at].firstSent) = (UUID(), nil)
     }
 
     /// Takes back one that isn't on its way.

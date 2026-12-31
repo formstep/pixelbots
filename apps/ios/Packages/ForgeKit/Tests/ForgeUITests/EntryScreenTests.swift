@@ -252,8 +252,8 @@ private final class StagedKeeper: MacKeeper {
             let (locked, update) = (try await stage(stopped, setting), try await stage(old, setting))
             #expect(try await locked.heard().first?.frame.minY == update.heard().first?.frame.minY)
             let picture = try update.picture()
-            #expect(!picture.has(.accentFill, setting.scheme) && picture.has(.raised, setting.scheme))
-            #expect(try await stage(wrong, setting).picture().has(.accentFill, setting.scheme))
+            #expect(!picture.hasMark(.accentFill, setting.scheme) && picture.has(.raised, setting.scheme))
+            #expect(try await stage(wrong, setting).picture().hasMark(.accentFill, setting.scheme))
             let top = Stage.statusBar + Fixed.aloneTop * setting.screen.height
             let symbol = CGRect(
                 x: 0, y: top, width: setting.screen.width, height: Fixed.aloneSymbol)

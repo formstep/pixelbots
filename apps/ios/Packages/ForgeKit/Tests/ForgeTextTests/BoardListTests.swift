@@ -71,6 +71,15 @@ func aCardThatWaitsForYouIsNeverFoldedAway(column: CardColumn, standing: Stands)
     #expect(shown.cards.count == 9)
 }
 
+/// The Mac app shows a few and more at each click.
+@Test func aColumnsFirstCardsKeepWhatWaitsForYou() throws {
+    let cards = (1...9).map { card($0, .inProgress, standing: $0 == 8 ? .asksYou : nil) }
+    let list = BoardList(BoardInfo(columns: columns(.inProgress), cards: cards))
+    let column = try #require(list.columns.first)
+    #expect(column.first(3).map(\.number) == [1, 2, 3, 8])
+    #expect(column.first(20).count == 9)
+}
+
 @Test func noCardIsLostWithItsColumn() {
     let list = BoardList(
         BoardInfo(columns: columns(.ready), cards: [card(1, .review)]))
@@ -82,4 +91,22 @@ func aCardThatWaitsForYouIsNeverFoldedAway(column: CardColumn, standing: Stands)
     #expect(card(1, .ready, priority: .known(.urgent)).notes == ["urgent"])
     #expect(card(1, .ready, priority: .known(.low)).notes == [])
     #expect(card(1, .ready, priority: .other("someday")).notes == ["someday"])
+}
+
+@Test func onlyWhatsOnItsWayIsHeldBack() {
+    let held = { (standing: Stands?, status: CardWorkflowRun.Status?, youPaused: Bool) in
+        var its = card(85, .review, standing: standing)
+        its.workflowRun = status.map {
+            CardWorkflowRun(number: 7, status: .known($0), youPaused: youPaused)
+        }
+        return CardHold(its).map { $0.question == nil ? $0.words : "\($0.words)?" }
+    }
+    #expect(held(.comingIn, nil, false) == "Take back your yes")
+    #expect(held(.working, .running, false) == "Pause")
+    #expect(held(.paused, .paused, true) == "Go on")
+    #expect(held(.asksYou, .paused, false) == "Try again?", "it costs something, so it's asked first")
+    for status in [CardWorkflowRun.Status.waitingGate, .completed, .failed, .cancelled] {
+        #expect(held(.asksYou, status, false) == nil)
+    }
+    #expect(held(.working, nil, false) == nil)
 }

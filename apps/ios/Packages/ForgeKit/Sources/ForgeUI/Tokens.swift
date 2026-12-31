@@ -1,3 +1,4 @@
+import ForgeStore
 import SwiftUI
 
 // The text styles, spaces and shapes of apps/ios/DESIGN.md, by its names. A
@@ -182,6 +183,112 @@ enum Fixed {
     static let finderInset: CGFloat = 30
 }
 
+/// What the Mac app's window has of its own: its text is smaller than a
+/// phone's, and a line that's read is no wider than is easy to read.
+enum Desk {
+    /// The widest a chat and a page are, with the margins at both sides: a
+    /// line of text is then as long as is easy to read.
+    static let page: CGFloat = 720
+    /// Two pictures beside each other need more.
+    static let results: CGFloat = 1_200
+    /// How wide a picture that isn't there yet is for its height.
+    static let picture: CGFloat = 1.6
+    /// The least a lane of a board gets before the board scrolls sideways.
+    static let lane: CGFloat = 200
+    /// How many cards of a column show at first, and how many more each time.
+    static let cards = 10
+    /// How a card stands, beside it, and from how wide a page on.
+    static let facts: CGFloat = 200
+    static let factsFrom: CGFloat = 760
+    /// The least room of something that was tried, beside the next one.
+    static let check: CGFloat = 240
+    /// The head over a page and the sidebar, a button in it, and the room of
+    /// the window's own three.
+    static let head: CGFloat = 34
+    static let button: CGFloat = 28
+    static let lights: CGFloat = 68
+    /// A list with what's chosen in it beside it: what waits, documents, files.
+    /// In a small window the list has that share of the page and no less than
+    /// a lane.
+    static let asks: CGFloat = 260
+    static let asksShare: CGFloat = 0.38
+    /// A creature's pixel in the sidebar's rows, and in a line of words.
+    static let facePixel: CGFloat = 3
+    static let wordPixel: CGFloat = 1
+    /// A sheet with rows of its own.
+    static let sheet: CGFloat = 560
+    /// The one thing in a window that has no factory yet.
+    static let alone: CGFloat = 420
+    /// The most the list of bots to pick from takes before it scrolls.
+    static let picks: CGFloat = 380
+    /// A code that a phone scans, and the light around it.
+    static let code: CGFloat = 220
+    static let codeRoom: CGFloat = 14
+    /// How faint what's paused is.
+    static let off: Double = 0.45
+    /// The most of the list over the prompt that shows at once.
+    static let offers: CGFloat = 320
+    /// The words of a glossary, beside what they mean, and the letter before
+    /// those that begin with it.
+    static let term: CGFloat = 170
+    static let letter: CGFloat = 28
+    /// A bot's face in the sidebar, whole.
+    static let face: CGFloat = 30
+    /// The models to choose from, over the settings.
+    static let models: CGFloat = 320
+    /// An answer's height, and the sheet a text is changed in.
+    static let answer: CGFloat = 32
+    /// No click answers the ask that took another's place for that long.
+    static let rest: Duration = .milliseconds(600)
+    static let editor = CGSize(width: 720, height: 560)
+    /// Cards of a bot that show at first, of each kind.
+    static let few = 5
+    /// A card beside its board.
+    static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
+    /// How much of a limit is used, as a ring, and a day's bar.
+    static let ring: CGFloat = 96
+    static let ringLine: CGFloat = 5
+    static let bar: CGFloat = 4
+    static let fills = Animation.smooth(duration: 0.6)
+    /// The room of a timeline's rail, its marks (at the day, at a thing of
+    /// it, and where you are), and how high each stands.
+    static let rail: CGFloat = 60
+    static let tick: (
+        day: CGFloat, small: CGFloat, here: CGFloat, high: CGFloat, apart: CGFloat, dayApart: CGFloat
+    ) = (12, 6, 20, 2, 9, 22)
+    /// A time at a timeline's side.
+    static let clock: CGFloat = 38
+    static let moves = Animation.smooth(duration: 0.2)
+    static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
+    static let window = CGSize(width: 1_120, height: 760)
+    static let leastWindow = CGSize(width: 760, height: 480)
+    /// The line between before and after, and the knob on it.
+    static let divide: CGFloat = 2
+    static let knob: CGFloat = 36
+    /// How much of the shade there is from the sidebar's top to its foot,
+    /// and how much of the canvas is under it.
+    static let shades: [Double] = [0.17, 0.05]
+    static let held: Double = 0.7
+    /// What stands before a sidebar's row, how round it is, and how much of a
+    /// bot's hue is behind its face.
+    static let tile: CGFloat = 22
+    static let tileCorner: CGFloat = 6
+    /// A sidebar's row: how far its ground is from the sides, what's in it
+    /// from the ground's edge, and how much of the text's color is in the chosen one's.
+    static let rowSides: CGFloat = 8
+    static let rowIn: CGFloat = 6
+    static let rowCorner: CGFloat = 8
+    static let chosen: Double = 0.18
+    static let hue: Double = 0.18
+    /// Forge's mark over the sidebar.
+    static let mark: CGFloat = 11
+    /// What shows that the pointer is over something: how much of the text's
+    /// color, how much wider than the thing, and how fast it comes and goes.
+    static let over: Double = 0.1
+    static let halo: CGFloat = 8
+    static let quick = Animation.easeOut(duration: 0.12)
+}
+
 /// How large one pixel of a face is. It's a whole number of points, so that
 /// its edges are sharp.
 enum Pixel {
@@ -218,6 +325,24 @@ struct Measures: Equatable {
 
     /// Whether Bold Text is on: each face is then the next heavier one.
     let isBold: Bool
+    /// Whether it's the Mac app's window: the system's sans at a Mac's sizes.
+    var isDesk = false
+
+    /// In the Mac app's window, where no text size is set.
+    static func desk(isBold: Bool) -> Measures { Measures(deskIsBold: isBold) }
+
+    private init(deskIsBold isBold: Bool) {
+        (self.isBold, isDesk) = (isBold, true)
+        leadSize = 22
+        largeTitle = Scale(size: 28, line: 34)
+        title1 = Scale(size: 24, line: 30)
+        title2 = Scale(size: 20, line: 26)
+        body = Scale(size: 14, line: 20)
+        callout = Scale(size: 13, line: 19)
+        subheadline = Scale(size: 12.5, line: 17)
+        footnote = Scale(size: 12, line: 16)
+        caption = Scale(size: 11, line: 14)
+    }
 
     /// The height of a line of Body, which a row's lead is centered on.
     var line: CGFloat { body.line }
@@ -272,6 +397,7 @@ struct Measures: Equatable {
     }
 
     private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
+        if isDesk { return .system(size: scale(face).size, weight: weight) }
         if face.isSerif {
             let font =
                 isPhone
@@ -321,8 +447,12 @@ struct Measures: Equatable {
 }
 
 extension EnvironmentValues {
+    /// Whether it's in the Mac app's window, and not on a phone.
+    @Entry var isDesk = false
+    @Entry var device = Device.phone
+
     var measures: Measures {
-        Measures(dynamicTypeSize, isBold: legibilityWeight == .bold)
+        isDesk ? .desk(isBold: legibilityWeight == .bold) : Measures(dynamicTypeSize, isBold: legibilityWeight == .bold)
     }
 }
 

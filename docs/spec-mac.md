@@ -1,0 +1,130 @@
+# Forge for the Mac: specification
+
+Status: proposed, 2026-12-31. Built on `operator/mac-app`, not in `main`. It stands under
+[ADR 69](../forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md), beside
+[docs/spec.md](spec.md) (Forge itself; a number such as §10.5 without a link points there),
+[docs/spec-ios.md](spec-ios.md) (the screens it shares with the iPhone app; I§5.3 below) and
+[docs/spec-relay.md](spec-relay.md) (how one Mac reaches another; R§5.4).
+
+This file says what the Mac app does that the iPhone app doesn't, or does otherwise. What isn't here
+is as I§ has it. How it looks is in [apps/ios/DESIGN.md](../apps/ios/DESIGN.md).
+
+## 1. What it is for
+
+One window in which somebody who may never have opened a terminal makes a factory, talks to its lead,
+answers what the bots ask and sees what came of the work. It takes the place of the terminal's
+screens. The `forge` command stays, for scripts and for what §9 lists.
+
+## 2. Which Forge
+
+The first time, the window asks where your Forge is, and remembers the answer:
+
+- **On this Mac.** The app talks to `forged` over its socket (in `FORGE_HOME`, else in `~/Library/Application Support/forge`) and may
+  call everything the terminal may.
+- **On another Mac.** This Mac is paired with that one as an iPhone is (§8).
+- **Just look around.** A made-up factory. Nothing is connected to, and it isn't remembered.
+
+"Settings" has the way back to the question. Without `forged` running the window says so and has one
+button that starts it, if the app has a Forge inside: `forge daemon start`, which makes `forged` a login
+item as in the terminal.
+
+## 3. From nothing to a factory
+
+Without a factory the window asks for three things and no more: the folder with your code, if there is
+one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
+it's about. Then the lead is there, and the app offers bots that fit what's in the folder, one question
+at a time, each with its job and what it may do (`starter.suggest`, `starter.add`). `/starter` opens that
+again. Nothing is added without your yes.
+
+## 4. The window
+
+- **The side** has the factory's name (and the others, to change to), then its chat, what waits with how
+  many, results, activity, knowledge and what's used; the projects, each with how many cards are left;
+  the bots; and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
+  the command begun. Projects nothing goes on in are one row that opens in place.
+- **A page** has its own head with its name and the way back. A card opened from a board stands beside
+  it, and can be opened as a page.
+- **Only what a phone may see** is there for a Forge on another Mac: no results, knowledge, files,
+  memories, secrets or routine switches.
+
+## 5. Talking
+
+The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
+
+- `/` lists what Forge can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
+  `/starter`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
+  yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
+  kept, and never sent to a bot.
+- `@` lists the bots.
+- **Hold to talk:** while the button is held, Apple's recognizer turns what you say into text in the
+  prompt, on this Mac. Nothing is sent until you send it.
+
+There are no shell commands (`!`) in the app.
+
+## 6. Answering
+
+An ask stands whole, on the page of what waits and in the chat it came from (I§6.1). On this Mac you can
+give every answer the terminal has:
+
+- **Allow once,** or **deny,** with words to the bot if you like.
+- **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
+  for this bot on this Mac, for the whole team.
+- **Another command** in place of the bot's: Forge checks it again before it runs.
+- **A proposal's text** (a skill, a term, a decision, a brief, a bot's instructions) can be changed before
+  the yes.
+- **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
+  no with words.
+
+Nothing an ask covers is cut, and no answer is given by a key alone. An ask that changed while it was open
+says so and takes no answer until you've seen it as it is.
+
+## 7. What only this Mac has
+
+| Page | What it does | Calls |
+|---|---|---|
+| Results | What each card's work came to: before and after, beside each other or with a line you move, and what was tried (§10.5) | `result.list`, `result.picture` |
+| Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
+| A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
+| A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
+| Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
+| `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
+| `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
+
+**A secret** is typed into a field that never shows it, goes to the Keychain, and isn't shown again. **A
+service** that needs a sign-in opens its own page in your browser.
+
+A card's workflow can be chosen on its page, until work on it has started. Everything else about a card, a
+bot or a project is changed by asking a bot (ADR 38).
+
+## 8. A Forge on another Mac
+
+**Letting one in.** Settings, "Phones and other Macs", shows a code. The other device reads it, both show
+six digits, and you say on this Mac whether they're the same. This is R§4.5, with the window in the place
+of the terminal.
+
+**Being let in.** The app takes the code by paste, shows the digits, and keeps its keys in this Mac's
+Secure Enclave, which never gives them out (R§4.1). What it may do is what R§5.4 gives a phone, by the same
+list on the other Mac: this app being a Mac opens nothing more. Removed over there, it says so and goes back
+to the first question.
+
+Both need a relay. There's none for everybody yet (R§3.9).
+
+## 9. What the terminal has and the app doesn't
+
+- `!` and what a shell printed, shared with a chat.
+- The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
+  terminal's screens do.
+- Looking at a template before it's installed, and installing or updating one (`forge template`).
+- Making a suggested bot's rules narrower before it's added: afterwards a bot or `bot.toml` does it.
+- A bot's instructions and skills, to read.
+
+## 10. How it's built
+
+`apps/mac` holds the window and the engine that starts `forged`. Its screens are in
+`apps/ios/Packages/ForgeKit`: those both apps have, told apart by `isDesk`, and the Mac's own in
+`ForgeUI/Desk/`. What only this Mac's `forged` answers is in `DeskMethod`, and only a `DeskLink` can carry
+it. The link to another Mac isn't one, so such a call can't be written for it, and `forged` would refuse it
+too.
+
+`apps/mac/scripts/build.sh` makes the app with `forge` and `forged` inside. `live.sh` tries it against a
+throwaway `forged`. Both are for this Mac alone until there's a signing team.

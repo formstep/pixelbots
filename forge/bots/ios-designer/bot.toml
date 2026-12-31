@@ -1,7 +1,7 @@
 [bot]
 id = "ios-designer"
 name = "iOS designer"
-description = "Decides how Forge's iPhone app looks and works: sketches its screens, and checks what ios-developer builds"
+description = "Decides how Forge's Mac and iPhone apps look and work: sketches their screens, and checks what ios-developer builds"
 
 [context]
 skills = ["ios-design", "ios-design-review"]

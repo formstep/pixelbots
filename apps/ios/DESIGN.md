@@ -21,13 +21,13 @@ and the tabs under it are ours, and are built as drawn.
 
 ## The idea
 
-**A quiet page you can write from, with an amber mark where you're needed.**
+**A quiet black page you can write from, with one bright mark where you're needed.**
 
-1. **One ground, three greys, one accent.** A screen is near-white and grey text on a neutral
-   ground. Amber is yours: what waits for you, and the send button when it's ready.
+1. **One ground, three greys, one accent.** A screen is near-white and grey text on black,
+   or near-black on white. The accent, white on black and black on white, is yours: what waits for you, and the send button when it's ready.
 2. **You write from where you are.** A prompt stands at the foot of every screen, over the tabs.
    The app is a team to talk to, not a list to read.
-3. **The color is in the mark, not in the word.** An amber tray, then "asks you" in near
+3. **The color is in the mark, not in the word.** A bright tray, then "asks you" in near
    white. A green dot, then "working" in grey.
 4. **iOS decides the structure.** The navigation stack, sheets, menus, swipe back, the keyboard,
    text styles and the system's own buttons are the system's. The app draws only what iOS has no part for, and
@@ -50,23 +50,25 @@ what's read. Not taken: its mark, its orange, its own typefaces, its icons, its 
 
 ## Color
 
-A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys
-and the text are this app's own: the terminal's blue black isn't used here. The accent, the bots'
-hues and what each color means are the terminal's. The light values keep each role's hue and pass
+A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
+the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2026-12-31: black, high contrast, glass
+for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a light blue shade (`shade`). The bots' hues and what each other color means are the
+terminal's. The light values keep each role's hue and pass
 the contrast below.
 
 | Role | Dark | Light | What it's for |
 |---|---|---|---|
-| `canvas` | `#181818` | `#F6F6F6` | The ground of every screen. The box inside an ask |
-| `panel` | `#232323` | `#EBEBEB` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
-| `raised` | `#2E2E2E` | `#DFDFDF` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
-| `field` | `#101010` | `#FFFFFF` | The prompt |
+| `canvas` | `#000000` | `#FFFFFF` | The ground of every screen. The box inside an ask |
+| `panel` | `#16171A` | `#F0F2F5` | A sheet, your bubble, an ask's notice, a code block, the chip behind code in a line |
+| `raised` | `#26282D` | `#E2E5EA` | The capsule of the chosen tab, the prompt's discs, a button or a choice, a picture's ground, a skeleton |
+| `field` | `#0C0D10` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
-| `edge` | `#707070` | `#7A7A7A` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
-| `text` | `#EDEDED` | `#1A1A1A` | Names, titles, what a bot or you wrote, a button's label, "asks you", the chosen tab, an unread dot |
-| `muted` | `#9C9C9C` | `#5C5C5C` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
-| `accent-fill` | `#D9A55B` | `#B8791F` | Amber: the tray, the count on the Waiting tab, the send button when it's ready, a first-run button |
-| `on-accent` | `#181818` | `#1A1A1A` | Text and symbols on `accent-fill` |
+| `edge` | `#6E727B` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
+| `text` | `#F5F6F8` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "asks you", the chosen tab, an unread dot |
+| `muted` | `#A0A4AD` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
+| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the tray, the count on the Waiting tab, the send button when it's ready, a first-run button |
+| `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
+| `shade` | `#5F8FC4` | `#7FA8DA` | The light blue over the Mac app's sidebar, never more than a sixth of it |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
 | `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: the mark of what failed or was refused, wherever it stands |
@@ -88,16 +90,16 @@ the contrast below.
 
 **What a color means, and it means only that:**
 
-- **Amber is the person's.** The tray of what waits for you, how many wait on its tab, and the send
+- **The accent is the person's.** The tray of what waits for you, how many wait on its tab, and the send
   button when there's something to send. Besides those it has two places, as the spec's §2 lists
   them: the one forward button of a first-run screen, and a switch that's on (the system's switch,
   tinted `accent-fill`). It never colors a word, a tab's symbol, a link, a title, the cursor or a
-  decoration. **An answer of an ask is never amber.**
+  decoration. **An answer of an ask never has it.**
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
   always stands beside a word. In a status only the mark has the color.
 - **A bot's hue belongs to its face and to its name over a message or over a card's text.** Never to its
-  words, a row's background or a button. No bot's hue is close to amber.
+  words, a row's background or a button. No hue is near the accent, which has none.
   On `stage` it has its dark value, in light too.
 - **The link and code colors belong to Markdown content, never to Forge's status words.** They never appear in an ask: an ask's text is drawn as it is. In your bubble code stands on raised, so only text and muted are used there; the syntax roles remain for code on panel.
 
@@ -108,43 +110,43 @@ must be seen needs 3 to 1.
 
 | Role | Dark on canvas | Dark on panel | Light on canvas | Light on panel |
 |---|---|---|---|---|
-| `text` | 15.17 | 13.42 | 16.10 | 14.60 |
-| `muted` | 6.47 | 5.72 | 6.19 | 5.61 |
-| `good` | 9.00 | 7.97 | 5.80 | 5.26 |
-| `bad` | 7.33 | 6.49 | 5.86 | 5.31 |
-| `bad-soft` | 7.17 | 6.35 | 6.05 | 5.48 |
-| `bot-sky` | 8.04 | 7.12 | 5.70 | 5.17 |
-| `bot-violet` | 7.50 | 6.64 | 6.14 | 5.56 |
-| `bot-teal` | 8.98 | 7.94 | 5.39 | 4.89 |
-| `bot-rose` | 8.27 | 7.32 | 5.66 | 5.13 |
-| `bot-lime` | 9.67 | 8.56 | 5.74 | 5.21 |
-| `bot-orchid` | 6.75 | 5.98 | 6.13 | 5.56 |
-| `bot-indigo` | 5.72 | 5.06 | 12.29 | 11.14 |
-| `bot-ice` | 13.54 | 11.99 | 9.15 | 8.30 |
-| `bot-straw` | 14.77 | 13.07 | 9.21 | 8.35 |
-| `bot-plum` | 5.42 | 4.80 | 12.58 | 11.41 |
-| `bot-moss` | 5.49 | 4.86 | 12.47 | 11.31 |
-| `bot-lilac` | 11.05 | 9.78 | 9.05 | 8.20 |
-| `mark-link` | 8.04 | 7.12 | 5.70 | 5.17 |
-| `code-keyword` | 7.74 | 6.85 | 6.07 | 5.50 |
-| `code-name` | 8.69 | 7.70 | 6.08 | 5.51 |
-| `code-string` | 10.77 | 9.54 | 5.97 | 5.41 |
-| `code-number` | 8.97 | 7.94 | 5.62 | 5.09 |
-| `edge` (needs 3) | 3.59 | 3.17 | 3.97 | 3.60 |
-| `accent-fill` as a mark (needs 3) | 8.02 | 7.10 | 3.35 | 3.04 |
+| `text` | 19.42 | 16.58 | 19.57 | 17.45 |
+| `muted` | 8.41 | 7.18 | 6.93 | 6.18 |
+| `good` | 10.65 | 9.09 | 6.27 | 5.59 |
+| `bad` | 8.67 | 7.40 | 6.33 | 5.65 |
+| `bad-soft` | 8.48 | 7.24 | 6.54 | 5.83 |
+| `bot-sky` | 9.51 | 8.11 | 6.16 | 5.49 |
+| `bot-violet` | 8.87 | 7.57 | 6.63 | 5.91 |
+| `bot-teal` | 10.62 | 9.06 | 5.83 | 5.20 |
+| `bot-rose` | 9.78 | 8.35 | 6.12 | 5.46 |
+| `bot-lime` | 11.43 | 9.76 | 6.21 | 5.53 |
+| `bot-orchid` | 7.99 | 6.82 | 6.63 | 5.91 |
+| `bot-indigo` | 6.76 | 5.77 | 13.28 | 11.84 |
+| `bot-ice` | 16.01 | 13.67 | 9.89 | 8.82 |
+| `bot-straw` | 17.46 | 14.91 | 9.95 | 8.88 |
+| `bot-plum` | 6.41 | 5.47 | 13.60 | 12.12 |
+| `bot-moss` | 6.50 | 5.55 | 13.48 | 12.02 |
+| `bot-lilac` | 13.07 | 11.16 | 9.78 | 8.72 |
+| `mark-link` | 9.51 | 8.11 | 6.16 | 5.49 |
+| `code-keyword` | 9.16 | 7.82 | 6.56 | 5.85 |
+| `code-name` | 10.28 | 8.78 | 6.57 | 5.86 |
+| `code-string` | 12.74 | 10.88 | 6.45 | 5.75 |
+| `code-number` | 10.61 | 9.06 | 6.07 | 5.41 |
+| `edge` (needs 3) | 4.36 | 3.72 | 4.38 | 3.90 |
+| `accent-fill` as a mark (needs 3) | 21.00 | 17.92 | 16.11 | 14.36 |
 
 | On another ground | Dark | Light |
 |---|---|---|
-| `text` on `raised` | 11.60 | 13.06 |
-| `muted` on `raised` | 4.95 | 5.02 |
-| `text` on `field` | 16.25 | 17.40 |
-| `muted` on `field` | 6.93 | 6.69 |
-| `on-accent` on `accent-fill` | 8.02 | 4.80 |
+| `text` on `raised` | 13.64 | 15.50 |
+| `muted` on `raised` | 5.91 | 5.49 |
+| `text` on `field` | 17.97 | 19.57 |
+| `muted` on `field` | 7.78 | 6.93 |
+| `on-accent` on `accent-fill` | 21.00 | 16.11 |
 | `on-stage` on `stage` | 19.46 | 19.46 |
 
 - **Only `text` and `muted` go on `raised`.** `bot-teal` falls to 4.37 there in light. "Forget"
   and the like stand on the canvas or a panel.
-- **`accent-fill` is for marks and fills, never for a word:** in light it measures 3.35.
+- **`accent-fill` is for marks and fills, never for a word:** in light it is nearly `text`, so it would say nothing.
 - **`field-edge` isn't needed to find the prompt:** its hint and its two discs are seen without it.
 - **A control that's off** is the same control at 40% and is exempt, as a disabled control is. The
   send button with nothing to send isn't dimmed: its arrow is `muted` on `raised`.
@@ -285,7 +287,7 @@ under the top bar's buttons, sheets and menus. The app adds none of its own.
   screen that has the tabs, so the bar doesn't say it again.
 - **Asks in another factory** are a small grey `tray` after the factory's name (`.elsewhere`), 13 points
   wide, in `muted`. It's the sign of an ask, and grey as it isn't about what's shown. Not a
-  dot, which says "something new" everywhere else in the app, and not amber: the amber count
+  dot, which says "something new" everywhere else in the app, and not in the accent: its count
   is this factory's. It has to be there, as the Mac sends no notification while the app is in front.
 
 **The dock** (`.dock`) stands at the foot of every screen but a sheet, first run, the lock and a
@@ -293,7 +295,7 @@ whole picture: [the prompt](#the-prompt-dock-field), `space-m` under it the thre
 
 - **The tabs** (`.tabs`) are three symbols without words, bar, glass or line: Waiting, Projects, Bots.
   Each is 64 by 44, `space-l` apart, centered. The chosen one is in `text` on a capsule of `raised`, and
-  filled if its symbol has a filled form; the others are in `muted`. No symbol is amber.
+  filled if its symbol has a filled form; the others are in `muted`. No symbol has the accent.
 - **Waiting is `tray` with how many wait** (`.tab .count`): `accent-fill` with `on-accent`, 18 high and
   at least as wide, at the tray's upper right corner. With nothing waiting it isn't there. Three digits
   widen it; it never says "9+". It counts what stands on the Waiting tab, one for each ask.
@@ -454,6 +456,13 @@ doesn't grow with the text, except beside a name, where it's the nearest whole n
 | The list of bots | 5 | 40 by 35 |
 | A bot's own page | 8 | 64 by 56 |
 
+**In the Mac app the same face is twice as fine:** sixteen pixels wide with the outline it has here, a
+lighter edge at the top, a darker one at the foot, dark eyes with a glint, and a mouth. Its hues are
+livelier (`CreatureTones`), the same in light and dark, and there are twelve more shapes, for a factory
+with more than twelve bots. **It never leaves its place.** Now and then it blinks, looks aside or twitches
+an ear, each at times of its own. While its bot works it does so more often and opens its mouth.
+With Reduce Motion, and in a line of words, it's still.
+
 - **In a row it begins `space-xs` under the row's top line** and ends with the second line, so it
   belongs to both. It doesn't move when the title wraps.
 - **The face says who, the second line says what.** No state changes its shape or its color, and no
@@ -520,7 +529,7 @@ or a `Button` in a `LazyVStack`.
   line, 46 high.
 - **Before the lead's name is known** the prompt says "Write to the lead · @ another bot". In a
   factory without a lead it says "Name a bot with @".
-- **Unread** is an 8 point dot in `text` at the trailing edge. It isn't amber: unread isn't "waits
+- **Unread** is an 8 point dot in `text` at the trailing edge. It hasn't the accent: unread isn't "waits
   for you".
 - **Without leads** (`.no-lead`, for a whole group) the text starts at `margin`.
 - **States:** pressed is the system's highlight. Not connected changes nothing in a row but the
@@ -643,7 +652,7 @@ anchored at the bottom.
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
 | To the newest | `.to-newest` | A round glass button with `arrow-down`, centered, `space-m` over the prompt, only when you've scrolled up |
 
-- **Your bubble is `panel`, not amber.** Amber is what you're about to send, not what you sent.
+- **Your bubble is `panel`, not the accent.** The accent is what you're about to send, not what you sent.
 - **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
   wrote stands without one, as it isn't said to anyone: [a card's text](#a-cards-text-card-text).
 
@@ -812,7 +821,8 @@ sent yet".
 
 ### Before the app can send (`.field.off`)
 
-Until milestone I7 the real factory can only be read. I7 removes this section and its two mockups.
+The app sends since 2026-12-31. The rest of I7 removes this section, its two mockups and their code; the
+signed answers stay off until I9.
 
 - **The prompt** keeps its shape, height and place, and says "Write on your Mac for now" in Body, `muted`,
   on every screen that has one. Its two discs are at 40%, its words aren't, as they're the reason. It takes
@@ -1138,7 +1148,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 **Don't**
 
-- Don't use amber for anything but the mark and the count of what waits for you and what you send, and
+- Don't use the accent for anything but the mark and the count of what waits for you and what you send, and
   never for a word.
 - Don't make one answer of an ask bigger, brighter, nearer or earlier than it has to be, and
   never give it the accent or a swipe.
@@ -1147,7 +1157,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
   name, a label before a value that explains itself.
 - Don't box rows into cards, draw a line under a row or a border around a group, or put a color
   stripe at a side. An ask on Waiting has a panel as you answer in it; a row never has one.
-- Don't use a gradient, a glow, a shadow or glass of our own. The fades at the top and over the
+- Don't use a gradient, a glow or a shadow, nor glass but the system's, on the prompt. The fades at the top and over the
   dock are the canvas, not a decoration.
 - Don't use the system's large title, a centered paragraph outside first run, or all capitals.
 - Don't put a word or a fourth symbol in the tabs. The count is Waiting's, the one dot is Bots'.
@@ -1159,7 +1169,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | Settled by Onur: the amber diamond on `canvas`, nothing else (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
+| The app's icon | Settled by Onur before the colors changed: the amber diamond on `canvas`, nothing else. The app draws it in the accent, so it's white there now: to be asked (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`), and the face that looks while a bot's page loads | Built as in this file | Onur, from the pictures of card #214 |
@@ -1204,7 +1214,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
 | `chat-read-only`, `waiting-read-only` | The newest words, the first ask | Until I7. The prompt can't be taken for one that sends. No Stop. Every answer is off, with the reason |
-| `project`, `project-long`, `project-end` | The Chat row, then the amber trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
+| `project`, `project-long`, `project-end` | The Chat row, then the bright trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The Chat row is there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |
 | `project-chat`, `project-lines`, `project-chat-empty` | The newest line | Forge's lines are muted with a mark. A bot's words under one are how its message begins |
@@ -1232,7 +1242,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `knowledge-document`, `knowledge-document-gone` | Shared Markdown read faithfully; missing document | See the component rules above. |
 | `picture`, `picture-outside` | The picture, whole | The line under it says a bot made it, and that Forge never asks anything inside one |
 | `ask-question`, `ask-question-words` | The question in its box | Every choice whole. The warning about content from outside stands above the choices |
-| `ask-command`, `ask-command-light` | The command | Whole, wrapped at spaces. Both answers alike, both with Face ID's symbol, neither amber |
+| `ask-command`, `ask-command-light` | The command | Whole, wrapped at spaces. Both answers alike, both with Face ID's symbol, neither in the accent |
 | `ask-command-long` | The command, all of it | Nothing folded or cut. A hidden character is marked. The answers come after it |
 | `ask-command-away` | The reach line | Answers off, "Connect to answer" under them |
 | `ask-command-refused` | The Mac's refusal under the answers | The Mac's words. The answers are on again |
@@ -1252,7 +1262,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `card-text-long` | The newest words | The page opens at its newest line, however long the text is. Who wrote it is over its first piece alone |
 | `card-asks`, `card-finished` | The ask's notice | It opens the ask: no answer is given from the chat |
 | `card-not-done`, `card-failed`, `card-mac-away` | Your words, the failure, the reach line | Says what sending starts. A failure's words are the Mac's |
-| `bots`, `bots-new`, `bots-states` | The faces, then the amber trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |
+| `bots`, `bots-new`, `bots-states` | The faces, then the bright trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |
 | `bots-loading`, `bots-failed`, `bots-mac-away` | The skeleton, the failure, the reach line | What's known stays. The prompt is on |
 | `bot`, `bot-end`, `bot-empty` | The face and name, then what it works on | It's no chat. What goes on is before what waits, and that before what's done |
 | `bot-writing`, `bot-sent` | Your words, then the line over the prompt | It says that this bot starts and that the answer comes in the factory's chat. You're still on its page |

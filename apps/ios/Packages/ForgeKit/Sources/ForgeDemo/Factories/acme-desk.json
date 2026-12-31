@@ -1,0 +1,829 @@
+{
+ "phones": {
+  "relay": "relay.acme.example",
+  "connection": {
+   "state": "connected",
+   "since_ms": 1798101800000
+  },
+  "another_mac_ms": null,
+  "signed_answers": true,
+  "phones": [
+   {
+    "number": 1,
+    "name": "Kim's iPhone",
+    "paired_ms": 1797583400000,
+    "seen_ms": 1798101800000,
+    "is_here": true
+   },
+   {
+    "number": 2,
+    "name": "Laptop",
+    "paired_ms": 1797929000000,
+    "seen_ms": 1798015400000,
+    "is_here": false
+   }
+  ],
+  "failed": [],
+  "unfinished": []
+ },
+ "documents": [
+  {
+   "artifact": {
+    "id": 1,
+    "kind": "glossary",
+    "title": "Glossary",
+    "path": "knowledge/GLOSSARY.md",
+    "pinned": true,
+    "by": "lead",
+    "run": null,
+    "at_ms": 1798101800000
+   },
+   "text": "# Glossary\n\nWhat our words mean, for the people and the bots here.\n\n| Term | Meaning | In code |\n|---|---|---|\n| Order | What a customer buys at once. It has lines, a customer and one payment. | `orders::Order` |\n| Refund | Money that goes back for an order, whole or for some of its lines. It never changes the order. | `refunds::Refund` |\n| Till | Where a shop takes payments: a tablet at the counter, or a phone at a market. | `till` |\n| Pairing | How a phone becomes a till: it finds the till on the network and shows a code. | `till::pair` |\n| Export | A file with orders for Excel, with semicolons between its columns. | `exports` |\n| Receipt | What the customer gets after paying: on paper, or by mail. | `receipts` |\n| Gift card | Paid now, spent later. It counts as a payment, not as a discount. | planned |\n| Day's close | The count of the cash at the end of a day, and what's off by how much. | `till::close` |\n| Customer | Somebody who bought once. Only a name and a mail address are kept. | `customers` |\n| Payment provider | Who moves the money: Stripe today. | `payments::Provider` |\n"
+  },
+  {
+   "artifact": {
+    "id": 2,
+    "kind": "product",
+    "title": "Product",
+    "path": "shop/PRODUCT.md",
+    "pinned": false,
+    "by": "designer",
+    "run": null,
+    "at_ms": 1797849800000
+   },
+   "text": "# Product\n\nSmall shops sell with it: at a counter, at a market, and on the web.\n\n## Who uses it\n\n- **The owner** looks at it in the evening: what sold, what's left, what goes to the bookkeeper.\n- **Whoever stands at the till** has a queue. Nothing there may need more than two taps.\n\n## What we don't do\n\n1. No stock for warehouses. A shop counts by hand.\n2. No accounts for customers. A mail address is enough.\n\n> If a step can't be explained to a new helper in one sentence, it goes.\n"
+  },
+  {
+   "artifact": {
+    "id": 3,
+    "kind": "design",
+    "title": "Design",
+    "path": "shop/DESIGN.md",
+    "pinned": false,
+    "by": "designer",
+    "run": null,
+    "at_ms": 1797677000000
+   },
+   "text": "# Design\n\n- One thing to do on each page of the till.\n- Amounts are the largest text there is.\n- Red is only for money that goes back.\n"
+  },
+  {
+   "artifact": {
+    "id": 4,
+    "kind": "decision",
+    "title": "1. Payments go through one provider",
+    "path": "knowledge/decisions/0001-one-provider.md",
+    "pinned": false,
+    "by": "lead",
+    "run": null,
+    "at_ms": 1794653000000
+   },
+   "text": "# 1. Payments go through one provider\n\n**Decided:** Stripe, for cards and for Apple Pay.\n\nTwo would mean two ways to refund, and every report twice. When a second one is needed, it goes behind `payments::Provider`.\n"
+  },
+  {
+   "artifact": {
+    "id": 5,
+    "kind": "decision",
+    "title": "2. A refund is a payment back",
+    "path": "knowledge/decisions/0002-refunds.md",
+    "pinned": false,
+    "by": "reviewer",
+    "run": null,
+    "at_ms": 1797331400000
+   },
+   "text": "# 2. A refund is a payment back\n\n**Decided:** a refund never changes the order. It's a record of its own that points at the lines it's for.\n\nSo last month's numbers stay as they were sent to the bookkeeper.\n"
+  },
+  {
+   "artifact": {
+    "id": 6,
+    "kind": "decision",
+    "title": "3. Semicolons in exports",
+    "path": "knowledge/decisions/0003-semicolons.md",
+    "pinned": false,
+    "by": "developer",
+    "run": null,
+    "at_ms": 1798098200000
+   },
+   "text": "# 3. Semicolons in exports\n\n**Decided:** exports have semicolons between the columns.\n\nExcel in Europe reads a comma as part of a number. The import takes both.\n"
+  },
+  {
+   "artifact": {
+    "id": 7,
+    "kind": "brief",
+    "title": "Gift cards",
+    "path": "knowledge/specs/gift-cards.md",
+    "pinned": false,
+    "by": "designer",
+    "run": null,
+    "at_ms": 1798022600000
+   },
+   "text": "# Gift cards\n\nA customer pays 50 € today, and somebody else spends it in March.\n\n- Sold at the till and on the web\n- A code of 12 letters, on paper or by mail\n- What's left on it shows on each receipt\n"
+  }
+ ],
+ "files": [
+  {
+   "file": {
+    "number": 9,
+    "project": "shop",
+    "name": "refunds-explained.md",
+    "yours": false,
+    "removed_at_ms": null,
+    "newest": {
+     "version": 2,
+     "bytes": 214,
+     "tainted": false,
+     "at_ms": 1798105400000,
+     "by": "reviewer",
+     "run": null,
+     "card": 80
+    }
+   },
+   "texts": {
+    "2": "# How a refund works\n\nFor whoever stands at the till.\n\n1. Open the order.\n2. Tap the lines that come back.\n3. **Refund** shows what goes back, and how.\n\nThe money is back within five days. The receipt says so too.\n",
+    "1": "# How a refund works\n\n1. Open the order.\n2. Tap **Refund**.\n"
+   },
+   "versions": [
+    {
+     "version": 2,
+     "bytes": 214,
+     "tainted": false,
+     "at_ms": 1798105400000,
+     "by": "reviewer",
+     "run": null,
+     "card": 80
+    },
+    {
+     "version": 1,
+     "bytes": 60,
+     "tainted": false,
+     "at_ms": 1798091000000,
+     "by": "reviewer",
+     "run": null,
+     "card": 80
+    }
+   ]
+  },
+  {
+   "file": {
+    "number": 8,
+    "project": "shop",
+    "name": "export-sample.csv",
+    "yours": false,
+    "removed_at_ms": null,
+    "newest": {
+     "version": 1,
+     "bytes": 114,
+     "tainted": false,
+     "at_ms": 1798101800000,
+     "by": "developer",
+     "run": null,
+     "card": 83
+    }
+   },
+   "texts": {
+    "1": "order;date;customer;total\n10441;2026-12-22;Meyer;24,90\n10442;2026-12-22;Yilmaz;8,00\n10443;2026-12-23;Olsen;119,50\n"
+   },
+   "versions": [
+    {
+     "version": 1,
+     "bytes": 114,
+     "tainted": false,
+     "at_ms": 1798101800000,
+     "by": "developer",
+     "run": null,
+     "card": 83
+    }
+   ]
+  },
+  {
+   "file": {
+    "number": 6,
+    "project": "shop",
+    "name": "tax-rates-2026.md",
+    "yours": false,
+    "removed_at_ms": null,
+    "newest": {
+     "version": 1,
+     "bytes": 183,
+     "tainted": true,
+     "at_ms": 1798022600000,
+     "by": "developer",
+     "run": null,
+     "card": 88
+    }
+   },
+   "texts": {
+    "1": "# Tax rates from 1 January\n\n| Country | Now | From January |\n|---|---|---|\n| Germany | 19 % | 19 % |\n| Finland | 25.5 % | 25.5 % |\n| Estonia | 22 % | 24 % |\n| Romania | 19 % | 21 % |\n"
+   },
+   "versions": [
+    {
+     "version": 1,
+     "bytes": 183,
+     "tainted": true,
+     "at_ms": 1798022600000,
+     "by": "developer",
+     "run": null,
+     "card": 88
+    }
+   ]
+  },
+  {
+   "file": {
+    "number": 3,
+    "project": "shop",
+    "name": "brand-words.md",
+    "yours": true,
+    "removed_at_ms": null,
+    "newest": {
+     "version": 1,
+     "bytes": 66,
+     "tainted": false,
+     "at_ms": 1796381000000,
+     "by": null,
+     "run": null,
+     "card": null
+    }
+   },
+   "texts": {
+    "1": "We say *shop*, never *merchant*. We say *pay*, never *check out*.\n"
+   },
+   "versions": [
+    {
+     "version": 1,
+     "bytes": 66,
+     "tainted": false,
+     "at_ms": 1796381000000,
+     "by": null,
+     "run": null,
+     "card": null
+    }
+   ]
+  },
+  {
+   "file": {
+    "number": 7,
+    "project": "mobile till",
+    "name": "pairing-steps.md",
+    "yours": false,
+    "removed_at_ms": null,
+    "newest": {
+     "version": 1,
+     "bytes": 127,
+     "tainted": false,
+     "at_ms": 1798094600000,
+     "by": "mobile",
+     "run": null,
+     "card": 86
+    }
+   },
+   "texts": {
+    "1": "# Pairing, step by step\n\n1. Open the till on the tablet.\n2. Choose **Pair a phone**.\n3. Hold the phone's camera over the code.\n"
+   },
+   "versions": [
+    {
+     "version": 1,
+     "bytes": 127,
+     "tainted": false,
+     "at_ms": 1798094600000,
+     "by": "mobile",
+     "run": null,
+     "card": 86
+    }
+   ]
+  }
+ ],
+ "memories": {
+  "developer": [
+   {
+    "id": 31,
+    "bot": "",
+    "text": "Excel here needs semicolons between columns. Commas break the amounts.",
+    "tags": [
+     "exports"
+    ],
+    "whose": {
+     "project": "shop"
+    },
+    "why": "Excel put every amount in one column",
+    "place": "#85",
+    "tainted": false,
+    "by_you": false,
+    "updated_at_ms": 1798101800000,
+    "last_used_at_ms": null
+   },
+   {
+    "id": 27,
+    "bot": "",
+    "text": "The tests need Postgres up first: `docker compose up -d db`.",
+    "tags": [
+     "tests"
+    ],
+    "whose": "every_project",
+    "why": "12 tests failed until it was up",
+    "place": "#83",
+    "tainted": false,
+    "by_you": false,
+    "updated_at_ms": 1797936200000,
+    "last_used_at_ms": null
+   },
+   {
+    "id": 22,
+    "bot": "",
+    "text": "Never round before the last step. Tax is off by a cent otherwise.",
+    "tags": [
+     "money"
+    ],
+    "whose": "every_project",
+    "why": null,
+    "place": null,
+    "tainted": false,
+    "by_you": true,
+    "updated_at_ms": 1797590600000,
+    "last_used_at_ms": null
+   },
+   {
+    "id": 18,
+    "bot": "",
+    "text": "Stripe sends the same event twice now and then, so each is kept by its id.",
+    "tags": [
+     "payments"
+    ],
+    "whose": {
+     "project": "shop"
+    },
+    "why": "an order was paid twice",
+    "place": "#78",
+    "tainted": true,
+    "by_you": false,
+    "updated_at_ms": 1797072200000,
+    "last_used_at_ms": null
+   }
+  ],
+  "designer": [
+   {
+    "id": 30,
+    "bot": "",
+    "text": "Onur wants one thing to do on a page, and no summary over a list.",
+    "tags": [
+     "taste"
+    ],
+    "whose": "every_project",
+    "why": null,
+    "place": null,
+    "tainted": false,
+    "by_you": true,
+    "updated_at_ms": 1798022600000,
+    "last_used_at_ms": null
+   },
+   {
+    "id": 12,
+    "bot": "",
+    "text": "The till's tablets are 10 inches wide at most.",
+    "tags": [
+     "till"
+    ],
+    "whose": {
+     "project": "mobile till"
+    },
+    "why": "the owner sent a picture of one",
+    "place": "#86",
+    "tainted": false,
+    "by_you": false,
+    "updated_at_ms": 1796813000000,
+    "last_used_at_ms": null
+   }
+  ],
+  "qa": [
+   {
+    "id": 29,
+    "bot": "",
+    "text": "Check exports in Numbers and in Excel: they read dates differently.",
+    "tags": [
+     "exports"
+    ],
+    "whose": {
+     "project": "shop"
+    },
+    "why": "Numbers read 03/04 as April",
+    "place": "#77",
+    "tainted": false,
+    "by_you": false,
+    "updated_at_ms": 1798022600000,
+    "last_used_at_ms": null
+   }
+  ]
+ },
+ "gone": {
+  "developer": [
+   {
+    "memory": {
+     "id": 9,
+     "bot": "",
+     "text": "Exports are separated by commas.",
+     "tags": [
+      "exports"
+     ],
+     "whose": {
+      "project": "shop"
+     },
+     "why": "the spec said so",
+     "place": "#77",
+     "tainted": false,
+     "by_you": false,
+     "updated_at_ms": 1796813000000,
+     "last_used_at_ms": null
+    },
+    "gone": {
+     "at_ms": 1798101800000,
+     "how": "replaced",
+     "why": "Excel here needs semicolons",
+     "place": "#85",
+     "now": "Excel here needs semicolons between columns. Commas break the amounts."
+    }
+   }
+  ]
+ },
+ "asks": [
+  {
+   "id": 45,
+   "status": "pending",
+   "run": 153,
+   "requested_by": "lead",
+   "channel": "all",
+   "ask": {
+    "kind": "plan",
+    "by": "lead",
+    "project": "gift-cards",
+    "instructions": "Customers buy a gift card in the web shop and spend it at the till. Amounts are in kroner, and a card is never worth less than zero.",
+    "new_bots": [],
+    "bots": [
+     "developer",
+     "mobile",
+     "qa"
+    ],
+    "folder": "shop",
+    "path": "~/code/shop",
+    "cards": [
+     {
+      "title": "Sell a gift card in the web shop",
+      "text": "One amount to choose, 100 to 5,000 kr. The customer gets a code by mail.",
+      "bot": "developer",
+      "after": [],
+      "then": "starts",
+      "work": "a run of developer"
+     },
+     {
+      "title": "Pay with a gift card at the till",
+      "text": "Scan the code or type it. What's left on the card stands on the receipt.",
+      "bot": "mobile",
+      "after": [
+       1
+      ],
+      "then": "waits",
+      "work": "a run of mobile"
+     },
+     {
+      "title": "Try to spend a card twice",
+      "text": "From two tills at once.",
+      "bot": "qa",
+      "after": [
+       1,
+       2
+      ],
+      "then": "waits",
+      "work": "a run of qa"
+     }
+    ],
+    "sets_off": [],
+    "tainted": false,
+    "stale": null
+   },
+   "answer": null,
+   "created_at_ms": 1798108780000
+  },
+  {
+   "id": 48,
+   "status": "pending",
+   "run": 153,
+   "requested_by": "lead",
+   "channel": "all",
+   "ask": {
+    "kind": "new_bot",
+    "by": "lead",
+    "bot": {
+     "id": "writer",
+     "name": "Writer",
+     "job": "Writes the help pages customers read",
+     "may": "read your files and their history, comment on cards",
+     "asks": "before it changes a file, commits, runs a command or does anything else",
+     "never": "deletes a file or pushes",
+     "instructions": "You write the help pages of the shop and the till.\n\n- Say what to press, step by step.\n- Open the page you describe before you write about it.\n- One picture for each step that has one."
+    },
+    "stale": null
+   },
+   "answer": null,
+   "created_at_ms": 1798109020000
+  },
+  {
+   "id": 46,
+   "status": "pending",
+   "run": null,
+   "requested_by": "forge",
+   "channel": null,
+   "ask": {
+    "kind": "trust",
+    "path": "bots/qa/bot.toml",
+    "change": "changed",
+    "sha256": "9f2c",
+    "more": 0,
+    "stale": false,
+    "diff": [
+     {
+      "kind": "gap",
+      "line": 11,
+      "text": ""
+     },
+     {
+      "kind": "kept",
+      "line": 12,
+      "text": "[permissions.commands]"
+     },
+     {
+      "kind": "removed",
+      "line": 13,
+      "text": "\"cargo test …\" = \"ask\""
+     },
+     {
+      "kind": "added",
+      "line": 13,
+      "text": "\"cargo test …\" = \"always\""
+     }
+    ]
+   },
+   "answer": null,
+   "created_at_ms": 1798108800000
+  }
+ ],
+ "secrets": [
+  {
+   "name": "STRIPE_TEST_KEY",
+   "set": true,
+   "store": "keychain",
+   "used_by": [
+    {
+     "bot": "qa",
+     "commands": [
+      "npm run e2e"
+     ]
+    }
+   ],
+   "last_used_ms": 1798101800000
+  },
+  {
+   "name": "NPM_TOKEN",
+   "set": false,
+   "store": "keychain",
+   "used_by": [
+    {
+     "bot": "developer",
+     "commands": [
+      "npm publish …"
+     ]
+    }
+   ],
+   "last_used_ms": null
+  }
+ ],
+ "servers": [
+  {
+   "id": "browser",
+   "reach": "npx @playwright/mcp",
+   "instances": "per-run",
+   "running": false,
+   "tools": 21,
+   "last_error": null,
+   "connect": {
+    "kind": "nothing"
+   },
+   "connected": true
+  },
+  {
+   "id": "calendar",
+   "reach": "https://calendar.example/mcp",
+   "instances": "shared",
+   "running": false,
+   "tools": null,
+   "last_error": null,
+   "connect": {
+    "kind": "sign_in"
+   },
+   "connected": false
+  },
+  {
+   "id": "weather",
+   "reach": "npx weather-mcp",
+   "instances": "shared",
+   "running": false,
+   "tools": 4,
+   "last_error": "it stopped before it answered: the key is out of date",
+   "connect": {
+    "kind": "values",
+    "names": [
+     "WEATHER_KEY"
+    ]
+   },
+   "connected": true
+  }
+ ],
+ "starters": {
+  "folder": "~/code/shop",
+  "found": "a Rust project with cargo test, and CI on GitHub Actions",
+  "bots": [
+   {
+    "id": "scout",
+    "name": "Scout",
+    "job": "Looks for what customers ask for",
+    "permissions": "reads the web, comments on cards; asks before anything else",
+    "ticked": false,
+    "why": "for finding what to build"
+   },
+   {
+    "id": "tester",
+    "name": "Tester",
+    "job": "Runs the tests and tries what's new",
+    "permissions": "reads files, runs cargo test; asks before other commands",
+    "ticked": true
+   },
+   {
+    "id": "writer",
+    "name": "Writer",
+    "job": "Keeps the documentation right",
+    "permissions": "reads files, changes docs/; asks before it commits",
+    "ticked": true
+   }
+  ]
+ },
+ "snapshots": [
+  {
+   "id": 3,
+   "kind": "reset_hard",
+   "command": "git reset --hard HEAD~1",
+   "repo": "/Users/you/shop",
+   "branch": "main",
+   "git_ref": "refs/forge/snapshots/3",
+   "run": 145,
+   "created_at_ms": 1798105400000,
+   "restored": false
+  },
+  {
+   "id": 2,
+   "kind": "clean",
+   "command": "git clean -fd",
+   "repo": "/Users/you/shop",
+   "branch": "main",
+   "git_ref": "refs/forge/snapshots/2",
+   "run": null,
+   "created_at_ms": 1798019000000,
+   "restored": true
+  }
+ ],
+ "workflows": [
+  {
+   "id": "build-and-review",
+   "version": 1,
+   "input": "card",
+   "workspace": "branch",
+   "steps": [
+    "build",
+    "test",
+    "review"
+   ]
+  },
+  {
+   "id": "bug-fix",
+   "version": 2,
+   "input": "card",
+   "workspace": "branch",
+   "steps": [
+    "reproduce",
+    "fix",
+    "review"
+   ]
+  },
+  {
+   "id": "incident",
+   "version": 1,
+   "input": "incident",
+   "workspace": "branch",
+   "steps": [
+    "look"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "data folder",
+   "status": "ok",
+   "detail": "/Users/you/Library/Application Support/Forge (700)"
+  },
+  {
+   "name": "claude",
+   "status": "ok",
+   "detail": "2.4.1, signed in"
+  },
+  {
+   "name": "git",
+   "status": "ok",
+   "detail": "2.51.0"
+  },
+  {
+   "name": "launchd",
+   "status": "warn",
+   "detail": "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up"
+  }
+ ],
+ "status": {
+  "version": "0.1.0",
+  "protocol": 40,
+  "pid": 1,
+  "started_at_ms": 1798101800000,
+  "data_dir": "/Users/you/Library/Application Support/Forge",
+  "socket": "/s",
+  "factories": [],
+  "active_runs": 2
+ },
+  "results": [
+    {
+      "card": 80,
+      "title": "Refund a part of an order",
+      "project": "shop",
+      "bot": "developer",
+      "run": 147,
+      "words": "You can now refund single things of an order, not only all of it.",
+      "tried": [
+        {
+          "words": "Refunded one bowl of three things",
+          "worked": true
+        },
+        {
+          "words": "The customer's mail says which one",
+          "worked": true
+        }
+      ],
+      "tainted": false,
+      "at_ms": 1798106100000,
+      "pictures": [
+        "before",
+        "after"
+      ]
+    },
+    {
+      "card": 97,
+      "title": "Gift cards",
+      "project": "shop",
+      "bot": "developer",
+      "run": 148,
+      "words": "You can now buy a gift card on the shop's first page.",
+      "tried": [
+        {
+          "words": "Bought a €25 card",
+          "worked": true
+        },
+        {
+          "words": "Paid with it at the checkout",
+          "worked": true
+        },
+        {
+          "words": "It arrived by email",
+          "worked": true
+        }
+      ],
+      "tainted": false,
+      "at_ms": 1798106400000,
+      "pictures": [
+        "before",
+        "after"
+      ]
+    },
+    {
+      "card": 75,
+      "title": "A receipt by mail",
+      "project": "shop",
+      "bot": "developer",
+      "run": 121,
+      "words": "Everybody who leaves an address gets the receipt by mail.",
+      "tried": [
+        {
+          "words": "Bought something and got the mail",
+          "worked": true
+        },
+        {
+          "words": "An address with a typo is asked for again",
+          "worked": false
+        }
+      ],
+      "tainted": false,
+      "at_ms": 1797875100000,
+      "pictures": []
+    }
+  ]
+}

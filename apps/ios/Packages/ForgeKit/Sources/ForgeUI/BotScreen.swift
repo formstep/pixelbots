@@ -12,6 +12,7 @@ struct BotScreen: View {
     let bot: String
     let tab: Tabs
 
+    @Environment(\.isDesk) private var isDesk
     /// The projects whose done cards all show, once "Show all 12" was tapped.
     @State private var whole: Set<String> = []
 
@@ -27,12 +28,20 @@ struct BotScreen: View {
             writer: isGone ? nil : Writer(store, .bot(bot)), problems: problems, isRead: isRead,
             hasLead: false
         ) { seen in
-            if let known {
+            if let known, isDesk {
+                #if os(macOS)
+                    DeskBotHead(bot: known, look: seen.looks[bot], works: store.works(known))
+                #endif
+            } else if let known {
                 BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
             }
         } content: { seen in
             if isGone {
                 EmptyLine("\(inALine(bot)) isn't there any more.")
+            } else if isDesk {
+                #if os(macOS)
+                    DeskWork(work: store.work(of: bot), seen: seen, bot: bot)
+                #endif
             } else {
                 cards(seen)
             }
@@ -56,6 +65,7 @@ struct BotScreen: View {
                     ShowMore(words: "Show all \(project.done)", hasLead: false)
                 }
                 .buttonStyle(.plain)
+                .hovered()
             }
         }
     }
@@ -87,7 +97,7 @@ private struct BotHead: View {
 
     var body: some View {
         HStack(spacing: Space.l) {
-            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate)
+            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate, isAwake: true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: inALine(bot.id))
                     .type(.title2)
@@ -129,7 +139,7 @@ struct BotsWork: Hashable, Identifiable {
 }
 
 extension CardInfo {
-    fileprivate var isDone: Bool { column == .known(.done) }
+    var isDone: Bool { column == .known(.done) }
 }
 
 extension FactoryStore {

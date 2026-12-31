@@ -18,8 +18,8 @@ public final class LastingLink: Link {
 
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
-    /// Until milestone I7, which brings what a write needs.
-    public let canSend = false
+    public let canSend = true
+    public let writesOnce = true
 
     private let happen: AsyncStream<Life.Event>.Continuation
     private let calls = OpenCalls()
@@ -62,6 +62,12 @@ public final class LastingLink: Link {
     public func close() { happen.yield(.close) }
 
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        guard let calls = calls.now else { throw LinkError.notConnected }
+        return try await calls.call(method, params)
+    }
+
+    /// For `LocalLink` alone.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
         guard let calls = calls.now else { throw LinkError.notConnected }
         return try await calls.call(method, params)
     }

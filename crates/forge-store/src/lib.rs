@@ -37,6 +37,7 @@ pub mod proposals;
 pub mod pulls;
 pub mod questions;
 pub mod reports;
+pub mod results;
 pub mod routines;
 pub mod run_grants;
 pub mod run_messages;

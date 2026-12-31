@@ -1,0 +1,147 @@
+#if os(macOS)
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// A list and what's chosen in it, side by side: how what waits, documents
+/// and files are read. Each scrolls by itself.
+struct DeskReading<Items: View, Shown: View>: View {
+    /// Whether there's nothing to list, and what's said then in place of both.
+    var isEmpty = false
+    let empty: LocalizedStringKey
+    @ViewBuilder let list: Items
+    @ViewBuilder let shown: Shown
+
+    @State private var wide = Desk.asks
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            if !isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Desk.divide) { list }
+                        // The words of its rows begin where the page's name does.
+                        .padding(.leading, Space.l - Desk.rowIn)
+                        .padding(.trailing, Space.s)
+                        .padding(.bottom, Space.xl)
+                }
+                .frame(width: wide)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if isEmpty { EmptyLine(empty) } else { shown }
+                }
+                .padding(.horizontal, Space.margin)
+                .padding(.bottom, Space.xxxl)
+                .frame(maxWidth: Desk.page, alignment: .leading)
+                // Beside its list, however wide the window is.
+                .frame(maxWidth: .infinity, alignment: isEmpty ? .center : .leading)
+            }
+        }
+        .scrollIndicators(.never)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) {
+            min(Desk.asks, max(Desk.lane, $0.size.width * Desk.asksShare))
+        } action: { wide = $0 }
+        .background(Paint.canvas)
+    }
+}
+
+/// The name of a group in the list.
+struct DeskGroupName: View {
+    let words: String
+
+    var body: some View {
+        Text(verbatim: words)
+            .type(.caption)
+            .foregroundStyle(Paint.muted)
+            .padding(.horizontal, Desk.rowIn)
+            .padding(.top, Space.l)
+            .padding(.bottom, Space.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A row of the list: what it is, and under it who made it and when.
+struct DeskReadingRow: View {
+    let title: String
+    /// What kind of thing it is.
+    var symbol: String?
+    var under: String?
+    var by: Look?
+    let isChosen: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .imageScale(.small)
+                        .foregroundStyle(isChosen ? Paint.text : .muted)
+                        .frame(width: Desk.tile)
+                }
+                words
+            }
+        }
+        .buttonStyle(DeskRowStyle(isChosen: isChosen))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(verbatim: title)
+                .type(.callout)
+                .foregroundStyle(Paint.text)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let under {
+                HStack(spacing: Space.xs) {
+                    if by != nil { FaceView(look: by, pixel: Pixel.name) }
+                    Text(verbatim: under).lineLimit(1)
+                }
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
+            }
+        }
+    }
+}
+
+/// A text, whole: its Markdown, or as it is in the colors of its language.
+/// Only the parts in view are laid out.
+struct DeskText: View {
+    let text: String
+    /// Its name says what it is: `prices.csv`.
+    let name: String
+
+    var body: some View {
+        let reading = Reading(isMarkdown ? text.unwrapped : Self.fenced(text, as: kind))
+        ForEach(0..<reading.parts.count, id: \.self) { at in
+            MarkdownPiece(reading: reading, parts: at..<(at + 1))
+        }
+    }
+
+    private var kind: String { name.split(separator: ".").last.map(String.init) ?? "" }
+    private var isMarkdown: Bool { ["md", "markdown", "txt"].contains(kind.lowercased()) }
+
+    /// As a block of code, whose fence is longer than any in it.
+    private static func fenced(_ text: String, as kind: String) -> String {
+        let longest = text.split { $0 != "`" }.map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        return "\(fence)\(kind)\n\(text)\n\(fence)"
+    }
+}
+
+/// What a bot read outside may have found its way into this.
+struct DeskOutside: View {
+    var body: some View {
+        Label {
+            Text("Written after reading something from outside. Check it before you rely on it.")
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+        }
+        .type(.footnote)
+        .foregroundStyle(Paint.text)
+        .padding(.bottom, Space.m)
+    }
+}
+#endif

@@ -37,7 +37,7 @@ import Testing
             let within = finder.insetBy(dx: Space.l, dy: Space.l)
             #expect(drawn.has(.onStage, in: within, setting.scheme) == camera.hasPicture)
             #expect(drawn.has(.canvas, in: finder, setting.scheme), "its corners are round")
-            #expect(!drawn.has(.accentFill, setting.scheme))
+            #expect(!drawn.hasMark(.accentFill, setting.scheme))
         }
         return heard
     }
@@ -64,6 +64,9 @@ import Testing
         let words = "That isn't a Forge pairing code."
         let heard = try await draw("pair-scan-wrong", .on, problem: words)
         #expect(heard.map(\.label) == ["Camera", words, Self.paste])
+        // Without a picture there's no code in view.
+        let gone = try await draw("pair-scan-wrong-off", .missing, problem: words)
+        #expect(gone.map(\.label) == ["No camera", Self.missing, Self.paste])
     }
 
     @Test func aFailureStandsOverTheWayOn() async throws {

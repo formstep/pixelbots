@@ -104,12 +104,14 @@ struct SectionLabel: View {
     /// Whether it's the first thing under the page's name.
     var isFirst = false
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
         Text(verbatim: name)
-            .type(.body)
-            .foregroundStyle(Paint.muted)
-            .padding(.top, isFirst ? Space.m : Space.xxl)
-            .padding(.bottom, Space.xs)
+            .type(isDesk ? .headline : .body)
+            .foregroundStyle(isDesk ? Paint.text : .muted)
+            .padding(.top, isFirst ? isDesk ? 0 : Space.m : isDesk ? Space.xxxl : Space.xxl)
+            .padding(.bottom, isDesk ? Space.s : Space.xs)
             .accessibilityAddTraits(.isHeader)
     }
 }

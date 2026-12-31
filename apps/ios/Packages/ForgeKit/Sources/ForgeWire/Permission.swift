@@ -4,6 +4,8 @@ extension Ask {
         public var target: Target
         /// The bot's words for why.
         public var reason: String?
+        /// Only the Mac app keeps any.
+        public var keep: Keep?
     }
 
     public enum Target: Hashable, Sendable {

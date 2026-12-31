@@ -116,8 +116,10 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
 
 @MainActor
 @Suite struct Writing {
-    private func world(on talk: Talk = .lead) async throws -> (World, FactoryStore) {
-        let world = try await World.open()
+    private func world(
+        on talk: Talk = .lead, writesOnce: Bool = true
+    ) async throws -> (World, FactoryStore) {
+        let world = try await World.open(writesOnce: writesOnce)
         let store = try world.acme
         store.show([.runs, .chat(talk)])
         await world.session.settled()
@@ -172,11 +174,63 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
         #expect(chat.outgoing == [])
     }
 
-    /// forged doesn't tell one try from another yet, so a second could be a
-    /// second message.
-    @Test(arguments: [LinkError.noAnswer, .unreadable])
-    func aMessageWithoutAnAnswerIsNeverSentAgainByItself(error: LinkError) async throws {
+    /// The Mac does it once by its id, so a second try is no second message.
+    /// You needn't look at the chat.
+    @Test(arguments: [LinkError.noAnswer, .unreadable, .cut])
+    func aMessageWithoutAnAnswerGoesAgainWithItsId(error: LinkError) async throws {
         let (world, store) = try await world()
+        world.link.fail(.channelPost, error)
+        #expect(await store.send("Go", to: .lead) == .unconfirmed)
+        world.link.fail(.channelPost, nil)
+        store.show([.runs])
+        world.pass(9 * 60)
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        try await world.connect()
+        try await world.until { store.chat(.lead).outgoing.isEmpty }
+        let posts = world.link.requests()
+        #expect(posts.count == 2 && posts[0] == posts[1])
+    }
+
+    /// Later it would surprise.
+    @Test func aMessageThatWasntConfirmedForLongWaitsForYou() async throws {
+        let (world, store) = try await world()
+        world.link.fail(.channelPost, .cut)
+        _ = await store.send("Go", to: .lead)
+        world.link.fail(.channelPost, nil)
+        world.pass(10 * 60)
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        try await world.connect()
+        #expect(store.chat(.lead).outgoing.map(\.state) == [.unconfirmed])
+        #expect(world.link.requests().count == 1)
+    }
+
+    /// Once you've looked it's another message, or the Mac would refuse it
+    /// for ever.
+    @Test func oneTheMacStoppedInGetsANewIdWhenYouSendItAgain() async throws {
+        let (world, store) = try await world()
+        let why = "Forge stopped or failed while it did this; look whether it was done before you send it again"
+        world.link.fail(.channelPost, .refused(RpcError(code: RpcError.conflict, message: why)))
+        #expect(await store.send("Go", to: .lead) == .refused(why))
+        world.link.fail(.channelPost, nil)
+        let id = try #require(store.chat(.lead).outgoing.first?.id)
+        _ = await store.sendAgain(id, in: .lead)
+        let posts = world.link.requests()
+        #expect(posts.count == 2 && posts[0] != posts[1])
+    }
+
+    @Test func aMessageThatsTooLongSaysSo() async throws {
+        let (world, store) = try await world()
+        world.link.fail(.channelPost, .tooLong)
+        #expect(await store.send("Go", to: .lead) == .refused("That's too long to send to your Mac."))
+    }
+
+    /// The forged on this Mac doesn't tell one try from another, so a second
+    /// could be a second message.
+    @Test(arguments: [LinkError.noAnswer, .unreadable, .cut])
+    func aMessageWithoutAnAnswerIsNeverSentAgainByItselfOnThisMac(error: LinkError) async throws {
+        let (world, store) = try await world(writesOnce: false)
         world.link.fail(.channelPost, error)
         #expect(await store.send("Go", to: .lead) == .unconfirmed)
         world.link.fail(.channelPost, nil)

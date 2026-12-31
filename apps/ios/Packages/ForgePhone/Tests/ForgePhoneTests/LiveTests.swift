@@ -1,9 +1,12 @@
+import CryptoKit
 import ForgeLink
 import ForgeWire
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ForgePhone
+@testable import ForgeStore
 
 /// The made-up Mac of apps/ios/scripts/live.mjs: a throwaway forged with the
 /// fake `claude`, and the relay in workerd.
@@ -178,7 +181,7 @@ struct LiveTests {
         #expect(try await question.mac.ended())
 
         try await reads(link)
-        try await cannotWrite(link)
+        try await writesOnce(link)
 
         // The app is left, and opened again straight away.
         link.close()
@@ -236,6 +239,147 @@ struct LiveTests {
         link.close()
     }
 
+    #if os(macOS)
+        /// As the Mac app does it: this Mac's Enclave, files of its own, and
+        /// the other Mac read by what's kept there, also after a restart.
+        @Test(.enabled(if: SecureEnclave.isAvailable))
+        func anotherMacPairsIsReadAndForgets() async throws {
+            let studio = try #require(Studio.here)
+            let mac = try studio.forge("phone", "pair", "--relay", studio.relay)
+            let keeps = URL(filePath: studio.home).appending(path: "secrets/phone/relay-pass")
+            if !FileManager.default.fileExists(atPath: keeps.path) { try mac.type(studio.pass) }
+            let text = try await mac.firstLine() + "\n"
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "forge-live-\(UUID().uuidString)", directoryHint: .isDirectory)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            // Without the key for answers: while the screen is locked, as at
+            // night, none that needs Touch ID can be made.
+            let open: @Sendable () async throws -> Pairings = {
+                try Pairings(
+                    in: SealedVault(folder: folder, isBiometrySetUp: { false }), folder: folder)
+            }
+            let keeper = PhoneKeeper(client: "forge-mac/test", open: open) {
+                Pairer($0, name: "Laptop", client: "forge-mac/test")
+            }
+            #expect(try await keeper.current() == nil)
+            #expect(keeper.reading(of: text) == .code)
+            var tries = 0
+            while true {
+                do {
+                    try await keeper.pair(with: text) { digits in
+                        let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+                        let asks = try? await mac.says(until: "[y/N] ")
+                        #expect(
+                            asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ")
+                                == true)
+                        try? mac.type("y")
+                    }
+                    break
+                } catch PairingEnd.ranOut where tries < 50 {
+                    // The relay hears of a code's door a moment after it's shown.
+                    tries += 1
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+
+            let kept = try #require(try await keeper.current())
+            let link = try #require(kept.link as? LastingLink)
+            link.connect()
+            guard case .open(let hello) = try await next(link) else {
+                Issue.record("this Mac isn't let in")
+                return
+            }
+            #expect(hello.mac == kept.name)
+            #expect(try await mac.ended())
+            try await reads(link)
+            try await writesOnce(link)
+            link.close()
+
+            // The app is quit and opened again.
+            let again = PhoneKeeper(client: "forge-mac/test", open: open) {
+                Pairer($0, name: "Laptop", client: "forge-mac/test")
+            }
+            let later = try #require(try await again.current())
+            #expect(later.number == kept.number)
+            let second = try #require(later.link as? LastingLink)
+            second.connect()
+            guard case .open = try await next(second) else {
+                Issue.record("this Mac isn't let in again")
+                return
+            }
+            second.close()
+            try await again.forget()
+            #expect(try await again.current() == nil)
+            #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
+        }
+    #endif
+
+    /// Both sides as the Mac app has them: one lets the other in over its
+    /// forged's socket, sees it in its list, and shuts it out again.
+    @MainActor
+    @Test func theMacAppLetsAnotherIn() async throws {
+        let studio = try #require(Studio.here)
+        let socket = URL(filePath: studio.home).appending(path: "forged.sock").path
+        let session = Session(
+            link: LocalLink(socket: socket, client: "forge-mac/test", mac: "studio"), clock: .phone)
+        session.start()
+        defer { session.end() }
+        while session.shown == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let store = try #require(session.shown)
+        let door = try #require(store.openDoor())
+        door.open(relay: studio.relay, pass: studio.pass)
+        var code: String?
+        while code == nil {
+            if case .shows(let shown) = door.stage { code = shown }
+            if case .failed(let why) = door.stage { Issue.record("\(why)"); return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let text = try #require(code)
+
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "forge-live-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let keeper = PhoneKeeper(
+            client: "forge-mac/test", open: { try Pairings(in: FakeVault(), folder: folder) }
+        ) { Pairer($0, name: "Laptop", client: "forge-mac/test") }
+        let digits = Mutex("")
+        for left in (0..<50).reversed() {
+            do {
+                try await keeper.pair(with: text) { shown in
+                    digits.withLock { $0 = shown }
+                    while true {
+                        if case .asks(let asks) = await door.stage {
+                            #expect(asks.name == "Laptop" && asks.digits == shown)
+                            break
+                        }
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                    await door.answer(true)
+                }
+                break
+            } catch PairingEnd.ranOut where left > 0 {
+                // The relay hears of a code's door a moment after it's shown.
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        let kept = try #require(try await keeper.current())
+        kept.link.connect()
+        let link = try #require(kept.link as? LastingLink)
+        guard case .open = try await next(link) else {
+            Issue.record("it isn't let in")
+            return
+        }
+        await door.settled()
+        #expect(door.stage == .paired(PairAsks(name: "Laptop", digits: digits.withLock(\.self))))
+
+        store.show([.phones])
+        while store.shelf.phones.value == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let its = try #require(store.shelf.phones.value?.phones.first { $0.number == kept.number })
+        #expect(its.name == "Laptop" && its.isHere)
+        #expect(await store.remove(phone: kept.number) == nil)
+        #expect(try await next(link) == .closed(.notLetIn))
+    }
+
     /// As the app does it: from a pasted text to a connection by what's kept.
     @Test func aPastedCodePairsAndIsKept() async throws {
         let studio = try #require(Studio.here)
@@ -291,7 +435,8 @@ struct LiveTests {
         let factory = try #require(factories.first?.id)
         let history = HistoryParams(factory: factory, channel: "all", limit: 50)
         let said: [MessageInfo] = try await link.call(.channelHistory, history)
-        #expect(said.map(\.author) == ["you", "developer"])
+        // Another test may have written after them.
+        #expect(said.prefix(2).map(\.author) == ["you", "developer"])
         #expect(said.first?.text == "@developer hi")
 
         let its = FactoryParams(factory: factory)
@@ -324,16 +469,48 @@ struct LiveTests {
         #expect(newest <= subscribed.lastSeq)
     }
 
-    /// Until milestone I7.
-    private func cannotWrite(_ link: LastingLink) async throws {
+    /// A message goes once, however often it's sent, and never without the id
+    /// that says which it is (docs/spec-relay.md §5.5).
+    private func writesOnce(_ link: LastingLink) async throws {
         let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
         let factory = try #require(factories.first?.id)
-        let post = PostParams(factory: factory, channel: "all", text: "x", requestId: UUID())
-        await #expect {
-            try await link.call(.channelPost, try Wire.encode(post))
-        } throws: { error in
+        let id = UUID()
+        let words = "Sent twice as \(id.uuidString)"
+        let post = try Wire.encode(PostParams(factory: factory, channel: "all", text: words, requestId: id))
+        let first = try await link.call(.channelPost, post)
+        #expect(try await link.call(.channelPost, post) == first)
+        let history = HistoryParams(factory: factory, channel: "all", limit: 50)
+        let said: [MessageInfo] = try await link.call(.channelHistory, history)
+        #expect(said.filter { $0.text == words }.count == 1)
+
+        // One to a bot starts it, and its answer comes back.
+        let asks = PostParams(
+            factory: factory, channel: "all", text: "@developer hi \(id.uuidString)", requestId: UUID())
+        let posted: PostResult = try await link.call(.channelPost, asks)
+        let run = try #require(posted.runs.first)
+        #expect(run.bot == "developer")
+        var answer: MessageInfo?
+        for _ in 0..<200 where answer == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            let now: [MessageInfo] = try await link.call(.channelHistory, history)
+            answer = now.first { $0.runId == run.id && $0.author == "developer" }
+        }
+        #expect(answer?.text.isEmpty == false)
+
+        let nameless = PostParams(factory: factory, channel: "all", text: words)
+        await refused("a phone's write needs a request_id") {
+            try await link.call(.channelPost, try Wire.encode(nameless))
+        }
+        let other = PostParams(factory: factory, channel: "all", text: "Another", requestId: id)
+        await refused("this request_id was used for another request") {
+            try await link.call(.channelPost, try Wire.encode(other))
+        }
+    }
+
+    private func refused(_ words: String, _ call: () async throws -> Data) async {
+        await #expect { try await call() } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
-            return refusal.message == "a phone can't call `channel.post`"
+            return refusal.message == words
         }
     }
 }

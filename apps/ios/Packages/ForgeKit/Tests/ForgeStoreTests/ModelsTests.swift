@@ -50,6 +50,30 @@ import Testing
         #expect(link.posts.isEmpty)
     }
 
+    @Test func aClickSetsAModelAtOnce() async {
+        let link = ModelsLink()
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        await store.choose(.selected(.claude, "haiku"))
+        #expect(store.current == .selected(.claude, "haiku") && link.posts.count == 1)
+        await store.choose(.selected(.claude, "haiku"))
+        #expect(link.posts.count == 1, "it's set already")
+        // One that isn't its provider's is no choice.
+        await store.choose(.selected(.claude, "gpt-6.1-sol"))
+        #expect(link.posts.count == 1)
+        await store.choose(.defaults)
+        #expect(store.current == .defaults)
+    }
+
+    @Test func aModelOfYourOwnStaysAmongThoseToChooseFrom() async {
+        let link = ModelsLink()
+        link.note = ":model claude claude-own-1"
+        let store = ModelsStore(factory: "acme", link: link, connected: true)
+        await store.reload()
+        #expect(store.models(of: .claude).last == "claude-own-1")
+        #expect(store.models(of: .codex) == ModelSetting.Provider.codex.models)
+    }
+
     @Test(arguments: [2, 3])
     func refusedPostDiffersFromRefusedConfirmation(call: Int) async {
         let link = ModelsLink()

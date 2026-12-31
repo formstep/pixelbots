@@ -1,0 +1,57 @@
+# The Mac app's Xcode project, as text: `xcodegen generate` in this folder
+# writes ForgeMac.xcodeproj, which git ignores. Its screens are the iPhone
+# app's package, ../ios/Packages/ForgeKit.
+name: ForgeMac
+
+options:
+  deploymentTarget:
+    macOS: "27.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  ForgeKit:
+    path: ../ios/Packages/ForgeKit
+  # The way to a Forge on another Mac. It needs the framework that
+  # ../ios/scripts/build-phone.sh makes.
+  ForgePhone:
+    path: ../ios/Packages/ForgePhone
+
+targets:
+  ForgeMac:
+    type: application
+    platform: macOS
+    sources:
+      - App
+    dependencies:
+      - package: ForgeKit
+      - package: ForgePhone
+    settings:
+      base:
+        PRODUCT_NAME: Forge
+        # A placeholder, as the iPhone app's is, and signed for this Mac alone.
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.forge.mac
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        # What the system draws in the accent itself (the ring around what has
+        # the keyboard, a menu's chosen row) is gray and not the Mac's blue. A
+        # Mac whose owner chose a color for all apps keeps that one.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Forge
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Forge listens while you hold the microphone in the prompt, and turns what you say into text on this Mac.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Forge turns what you say into text on this Mac.
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+
+schemes:
+  ForgeMac:
+    build:
+      targets:
+        ForgeMac: all
+    run:
+      config: Debug

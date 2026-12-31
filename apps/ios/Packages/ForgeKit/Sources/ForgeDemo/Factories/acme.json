@@ -2,7 +2,8 @@
   "bot.list": [
     {
       "id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
-      "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0
+      "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0,
+      "proposes_projects": true, "proposes_bots": true
     },
     {
       "id": "developer", "name": "developer", "description": "Writes the code and its tests",
@@ -215,6 +216,14 @@
     "97": { "description_by": { "person": "kim" } }
   },
   "run.get": {
+    "145": [
+      {"n": 1, "kind": "tool_call", "tool": "read_file", "summary": "read_file src/pay/retry.rs", "status": "finished", "started_at_ms": 1798105800000, "finished_at_ms": 1798105806000, "secrets": []},
+      {"n": 2, "kind": "tool_call", "tool": "search_files", "summary": "search_files \"503\" in src/pay", "status": "finished", "started_at_ms": 1798105809000, "finished_at_ms": 1798105815000, "secrets": []},
+      {"n": 3, "kind": "tool_call", "tool": "edit_file", "summary": "edit_file src/pay/retry.rs", "status": "finished", "started_at_ms": 1798105818000, "finished_at_ms": 1798105824000, "secrets": []},
+      {"n": 4, "kind": "tool_call", "tool": "run_command", "summary": "run_command cargo test pay", "status": "finished", "started_at_ms": 1798105827000, "finished_at_ms": 1798105833000, "secrets": []},
+      {"n": 5, "kind": "tool_call", "tool": "edit_file", "summary": "edit_file tests/pay.rs", "status": "finished", "started_at_ms": 1798105836000, "finished_at_ms": 1798105842000, "secrets": []},
+      {"n": 6, "kind": "tool_call", "tool": "run_command", "summary": "run_command cargo test pay -- --ignored sandbox", "status": "failed", "started_at_ms": 1798105845000, "finished_at_ms": 1798105851000, "secrets": []}
+    ],
     "152": [
       {
         "n": 1, "kind": "tool_call", "tool": "read_file", "summary": "read_file till/pairing.toml",
@@ -774,7 +783,11 @@
           "number": 151, "bot": "developer", "status": "running", "wait_reason": null,
           "standing": "working"
         },
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": "feature",
+        "workflow_run": {
+          "number": 7, "workflow": "feature", "status": "running", "you_paused": false,
+          "standing": "working"
+        }, "coming": null,
         "standing": "working", "on_no_branch": null
       },
       {
@@ -1131,6 +1144,131 @@
         "created_by": { "bot": "lead" }, "created_at_ms": 1797930000000,
         "updated_at_ms": 1798041900000, "run": null, "waits_for": [], "workflow": null,
         "workflow_run": null, "coming": null, "standing": null, "on_no_branch": null
+      }
+    ]
+  },
+  "routine.history": {
+    "board-summary": [
+      {
+        "event": "17:45",
+        "outcome": "started",
+        "run": {
+          "number": 142,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1798047900000
+      },
+      {
+        "event": "17:45",
+        "outcome": "started",
+        "run": {
+          "number": 133,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797961500000
+      },
+      {
+        "event": "17:45",
+        "outcome": "started",
+        "run": {
+          "number": 121,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797875100000
+      },
+      {
+        "event": "17:45",
+        "outcome": "factory_over_budget",
+        "run": null,
+        "workflow_run": null,
+        "fired_at_ms": 1797788700000
+      },
+      {
+        "event": "17:45",
+        "outcome": "started",
+        "run": {
+          "number": 108,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797702300000
+      }
+    ],
+    "nightly-e2e": [
+      {
+        "event": "02:00",
+        "outcome": "started",
+        "run": {
+          "number": 144,
+          "status": "failed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1798077600000
+      },
+      {
+        "event": "02:00",
+        "outcome": "started",
+        "run": {
+          "number": 131,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797991200000
+      },
+      {
+        "event": "02:00",
+        "outcome": "started",
+        "run": {
+          "number": 118,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797904800000
+      }
+    ],
+    "heal-incident": [
+      {
+        "event": "incident 31 opened",
+        "outcome": "started",
+        "run": {
+          "number": 146,
+          "status": "failed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1798100000000
+      },
+      {
+        "event": "incident 31 opened",
+        "outcome": "started",
+        "run": {
+          "number": 143,
+          "status": "failed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1798096400000
+      },
+      {
+        "event": "incident 30 opened",
+        "outcome": "started",
+        "run": {
+          "number": 140,
+          "status": "failed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1798092800000
+      },
+      {
+        "event": "incident 29 opened",
+        "outcome": "started",
+        "run": {
+          "number": 117,
+          "status": "completed"
+        },
+        "workflow_run": null,
+        "fired_at_ms": 1797840800000
       }
     ]
   },

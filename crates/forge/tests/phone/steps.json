@@ -156,6 +156,12 @@
     "verb": "remove"
   },
   {
+    "on": "result: docs/A.md: a b",
+    "summary": "show_result docs/A.md: a b ",
+    "tool": "show_result",
+    "verb": "show"
+  },
+  {
     "on": "docs/A.md: a b",
     "summary": "ask_bot docs/A.md: a b ",
     "tool": "ask_bot",

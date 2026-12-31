@@ -8,8 +8,12 @@ public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }
     var notes: AsyncStream<Note> { get }
     /// Whether anything can be written by it. Where it can't, no screen
-    /// offers to: the relay's only reads until milestone I7.
+    /// offers to.
     var canSend: Bool { get }
+    /// Whether the Mac does a write once, by its `request_id`, however often
+    /// it's sent (docs/spec-relay.md §5.5). Only then does one whose answer
+    /// was lost go again by itself.
+    var writesOnce: Bool { get }
     /// Gives the result in JSON, not byte for byte as the Mac sent it. Throws
     /// a `LinkError`.
     func call(_ method: Method, _ params: Data) async throws -> Data
@@ -20,9 +24,31 @@ public protocol Link: Sendable {
 }
 
 extension Link {
+    public var writesOnce: Bool { false }
+
     /// Throws a `LinkError`.
     public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
         _ method: Method, _ params: P
+    ) async throws -> R {
+        let result: Data = try await call(method, Wire.encode(params))
+        do {
+            return try Wire.decode(R.self, from: result)
+        } catch {
+            throw LinkError.unreadable
+        }
+    }
+}
+
+/// A link to the forged on this Mac, which takes more than a phone may ask.
+public protocol DeskLink: Link {
+    /// As `call` for the methods both have.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data
+}
+
+extension DeskLink {
+    /// Throws a `LinkError`.
+    public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: DeskMethod, _ params: P
     ) async throws -> R {
         let result: Data = try await call(method, Wire.encode(params))
         do {
@@ -79,5 +105,10 @@ public enum LinkError: Error, Hashable, Sendable {
     case noAnswer
     /// The answer came, and this app can't read it: the Mac may be newer.
     case unreadable
+    /// Nothing was sent.
     case notConnected
+    /// The connection ended before the answer: the Mac may have done it.
+    case cut
+    /// It's longer than the connection takes, and wasn't sent.
+    case tooLong
 }

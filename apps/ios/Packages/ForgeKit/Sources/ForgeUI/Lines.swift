@@ -1,4 +1,5 @@
 import ForgeStore
+import ForgeText
 import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
@@ -8,24 +9,33 @@ import SwiftUI
 struct PageName: View {
     let tab: Tabs
 
+    @Environment(\.isDesk) private var isDesk
+
     init(_ tab: Tabs) {
         self.tab = tab
     }
 
     var body: some View {
-        Text(tab.name)
-            .type(.title2)
-            .foregroundStyle(Paint.text)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.top, Space.m)
-            .padding(.bottom, Space.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // The Mac app's window says it over the page.
+        if isDesk {
+            Color.clear.frame(height: Space.s)
+        } else {
+            Text(tab.name)
+                .type(.title2)
+                .foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, Space.m)
+                .padding(.bottom, Space.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
 /// One sentence that says what would be here.
 struct EmptyLine: View {
     let words: LocalizedStringKey
+
+    @Environment(\.isDesk) private var isDesk
 
     init(_ words: LocalizedStringKey) {
         self.words = words
@@ -35,7 +45,8 @@ struct EmptyLine: View {
         Text(words)
             .type(.body)
             .foregroundStyle(Paint.muted)
-            .padding(.vertical, Space.m)
+            // In the Mac app it stands where the first row would.
+            .padding(.vertical, isDesk ? 0 : Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -52,12 +63,22 @@ struct FailureLine: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.device) private var device
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let line = measures.subheadline.line
-        HStack(alignment: .top, spacing: Space.m) {
-            LeadSymbol(symbol: .failed, paint: .failed)
-                .frame(height: line)
+        HStack(alignment: .top, spacing: isDesk ? Space.s : Space.m) {
+            if isDesk {
+                // Where the words of the page begin, and not in a lead's middle.
+                Symbol.failed.drawn(measures.leadSize * Fixed.skeletonLead)
+                    .foregroundStyle(Paint.failed)
+                    .frame(height: line)
+                    .accessibilityHidden(true)
+            } else {
+                LeadSymbol(symbol: .failed, paint: .failed)
+                    .frame(height: line)
+            }
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {
                     said
@@ -75,7 +96,8 @@ struct FailureLine: View {
     }
 
     private var said: some View {
-        (isCoded ? Text.coded(words, measures, in: .subheadline) : Text(verbatim: words))
+        let words = device.said(failure: words)
+        return (isCoded ? Text.coded(words, measures, in: .subheadline) : Text(verbatim: words))
             .type(.subheadline)
             .foregroundStyle(Paint.text)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,6 +112,7 @@ struct FailureLine: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hovered()
         .accessibilityLabel(retryLabel)
     }
 }
@@ -99,15 +122,30 @@ struct ReachLine: View {
     let reach: Reach
     let calendar: Calendar
 
+    @Environment(\.device) private var device
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.measures) private var measures
+
     var body: some View {
-        let words = reach.words(in: calendar)
-        Row {
-            LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
-        } main: {
-            RowText(
-                title: Text(verbatim: reach.head),
-                second: words.isEmpty ? nil : SecondLine(.words(words)))
-        } tail: {
+        let words = reach.words(in: calendar, on: device)
+        let text = RowText(
+            title: Text(verbatim: reach.head(on: device)),
+            second: words.isEmpty ? nil : SecondLine(.words(words)))
+        Group {
+            if isDesk {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Symbol(reach.kind).drawn(beside: .body, measures).foregroundStyle(Paint.text)
+                    VStack(alignment: .leading, spacing: Space.xs) { text }
+                }
+                .padding(.vertical, Space.s)
+            } else {
+                Row {
+                    LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
+                } main: {
+                    text
+                } tail: {
+                }
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -210,6 +248,20 @@ enum Motion {
     static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
     /// How long a looking face stays as it is, in seconds.
     static let look: TimeInterval = 0.44
+    /// What a bot's face in the Mac app does, one after the other: little,
+    /// and seldom. While its bot works it does so more often.
+    static let awake: [(Creature.Moment, TimeInterval)] = [
+        (.still, 4.6), (.shut, 0.15), (.still, 6.2), (.shut, 0.15), (.still, 3.1), (.right, 0.9),
+        (.still, 5.4), (.shut, 0.15), (.still, 2.7), (.ear, 0.18),
+    ]
+    static let atWork: [(Creature.Moment, TimeInterval)] = [
+        (.still, 1.9), (.left, 0.8), (.still, 1.4), (.shut, 0.15), (.still, 1.7), (.mouth, 0.35),
+        (.still, 0.3), (.mouth, 0.35), (.still, 1.6), (.right, 0.8), (.still, 0.9), (.ear, 0.18),
+        (.still, 0.25), (.ear, 0.18), (.still, 1.2), (.shut, 0.15),
+    ]
+    /// How far one does it from the next.
+    static let apart: TimeInterval = 1.37
+    static let late: TimeInterval = 0.002
     /// How long a measured height must stand still before it counts.
     static let layout = Duration.milliseconds(100)
     /// How often what the camera sees is looked at again.

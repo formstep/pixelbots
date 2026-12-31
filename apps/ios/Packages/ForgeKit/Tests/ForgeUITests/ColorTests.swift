@@ -48,7 +48,7 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
 }
 
 /// WCAG's contrast of what the code has.
-private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     let light = { (hex: UInt32) -> Double in
         let part = { (shift: UInt32) -> Double in
             let c = Double(hex >> shift & 0xFF) / 255
@@ -90,7 +90,7 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     }
     // Grounds have none of their own, and the prompt is found without its
     // outline.
-    let without: Set<Paint> = [.canvas, .panel, .raised, .field, .fieldEdge, .stage]
+    let without: Set<Paint> = [.canvas, .panel, .raised, .field, .fieldEdge, .stage, .shade]
     #expect(checked == Set(Paint.allCases).subtracting(without))
 }
 
@@ -100,10 +100,10 @@ private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         environment.colorScheme = scheme
         return paint.resolve(in: environment).resolve(in: environment)
     }
-    let dark = drawn(.accentFill, .dark)
-    #expect(abs(dark.red - 0xD9 / 255) < 0.002 && abs(dark.blue - 0x5B / 255) < 0.002)
-    let light = drawn(.accentFill, .light)
-    #expect(abs(light.red - 0xB8 / 255) < 0.002 && abs(light.green - 0x79 / 255) < 0.002)
+    let dark = drawn(.shade, .dark)
+    #expect(abs(dark.red - 0x5F / 255) < 0.002 && abs(dark.blue - 0xC4 / 255) < 0.002)
+    let light = drawn(.shade, .light)
+    #expect(abs(light.red - 0x7F / 255) < 0.002 && abs(light.green - 0xA8 / 255) < 0.002)
     #expect(dark.opacity == 1)
     #expect(abs(drawn(.fieldEdge, .dark).opacity - 0.24) < 0.002)
     #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)

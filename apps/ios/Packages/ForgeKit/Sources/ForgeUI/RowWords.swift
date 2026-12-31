@@ -30,7 +30,7 @@ struct Seen {
     private static let asks = SecondLine.Part.status(.asksYou)
 
     /// A bot's face, or a ring for one the factory no longer has.
-    private func face(_ bot: String) -> Lead {
+    func face(_ bot: String) -> Lead {
         Lead(looks[bot])
     }
 
@@ -69,7 +69,7 @@ struct Seen {
         return line
     }
 
-    private func assignee(_ actor: Actor?) -> String {
+    func assignee(_ actor: Actor?) -> String {
         switch actor {
         case nil: "no bot yet"
         case .bot(let bot): inALine(bot)
@@ -77,6 +77,12 @@ struct Seen {
         case .forge: "Forge"
         case .other(let word): inALine(word)
         }
+    }
+
+    /// The title of another card of the project, or its number.
+    func title(ofCard number: Int, in project: String?) -> String {
+        let cards = project.flatMap { store[board: $0].value?.cards } ?? []
+        return cards.first { $0.number == number }.map { inALine($0.title) } ?? "#\(number)"
     }
 
     /// Its bot's face, or a dashed ring for a card that's no bot's.
@@ -176,7 +182,7 @@ struct Seen {
         }
     }
 
-    private func starter(of routine: RoutineInfo) -> Lead {
+    func starter(of routine: RoutineInfo) -> Lead {
         if case .bot(let bot) = routine.action { face(bot) } else { .none }
     }
 }

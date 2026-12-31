@@ -34,9 +34,17 @@ struct FaceView: View {
     let look: Look?
     let pixel: CGFloat
     var isLooking = false
+    /// Whether it stands for the bot itself, and blinks now and then.
+    var isAwake = false
+
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
-        if let look {
+        if let look, isDesk {
+            CreatureView(
+                look: look, width: CGFloat(Pixels.width) * pixel,
+                life: isLooking ? .working : isAwake ? .awake : .still)
+        } else if let look {
             Looking(isLooking: isLooking) { eyes in
                 FacePixels(pixels: look.shape.pixels(eyes), pixel: pixel)
                     .fill(Paint(look.hue))
@@ -81,6 +89,18 @@ extension Text {
     ) -> Text {
         guard let look else {
             return Symbol.noBot.drawn(beside: face, measures).foregroundStyle(Paint.muted)
+        }
+        if measures.isDesk {
+            let pixel = Desk.wordPixel
+            let side = CGFloat(Creature.side) * pixel
+            let moment: Creature.Moment =
+                switch eyes {
+                case .open: .still
+                case .leftClosed: .left
+                case .rightClosed: .right
+                }
+            let image = Image(size: CGSize(width: side, height: side)) { look.draw(moment, in: $0, pixel: pixel) }
+            return Text(image).baselineOffset(-measures.scale(face).size * Fixed.faceDrop)
         }
         let shape = FacePixels(
             pixels: look.shape.pixels(eyes), pixel: measures.pixel(beside: face))

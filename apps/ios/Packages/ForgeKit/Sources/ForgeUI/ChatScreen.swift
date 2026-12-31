@@ -25,6 +25,7 @@ struct ChatScreen: View {
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
 
@@ -207,7 +208,8 @@ struct ChatScreen: View {
     @ViewBuilder
     private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let reach = session.reach {
+            // The Mac app says it once, in the page's head.
+            if !isDesk, let reach = session.reach {
                 ChatReach(reach: reach, calendar: session.clock.calendar)
             }
             if let problem, !isGone {
@@ -220,6 +222,7 @@ struct ChatScreen: View {
             if isPinned, !isWriting, let card, !isGone {
                 Button(action: toTop) { cardHead(card, seen) }
                     .buttonStyle(.plain)
+                    .hovered()
             }
             if previous.hasLane {
                 let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
@@ -273,7 +276,7 @@ struct ChatScreen: View {
                     view(row, lines, messages, seen)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                        AskNotice(what: ask.notice(store.leader)).apart()
+                        AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen).apart()
                     }
                 }
             }
@@ -434,7 +437,7 @@ struct ChatScreen: View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
-                time: seen.moment.when(message.tsMs), wide: wide
+                time: time(message.tsMs, seen), wide: wide
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
@@ -455,14 +458,14 @@ struct ChatScreen: View {
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                AskNotice(what: ask.notice(store.leader))
+                AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen)
             }
             if ask == nil || session.canSend {
                 live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
             }
         case .day(let day): DayLine(day: day)
         case .forges(let message): ForgeLine(words: flowing(message.text))
-        case .asks(_, _, let what): AskNotice(what: what)
+        case .asks(_, let id, let what): AskInChat(id: id, what: what, store: store, seen: seen)
         case .ended(let run):
             ForgeLine(
                 standing: run.state,
@@ -473,20 +476,25 @@ struct ChatScreen: View {
         }
     }
 
+    /// The Mac app has room for the day over its messages, and says it there.
+    private func time(_ ms: Int, _ seen: Seen) -> String {
+        isDesk ? seen.moment.clock(ms) : seen.moment.when(ms)
+    }
+
     /// Who wrote it and when, and what it did before.
     @ViewBuilder
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
             Who(
                 name: inALine(message.author), look: seen.looks[message.author],
-                time: seen.moment.when(message.tsMs))
+                time: time(message.tsMs, seen))
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
             Who(
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
-                time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
+                time: run(of: reply).map { time($0.createdAtMs, seen) },
                 // Nobody knows how a run stands that isn't listed yet.
                 isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
@@ -527,9 +535,13 @@ struct ChatScreen: View {
         _ steps: [Step], _ earlier: [MessageInfo], id: String,
         ofEarlier: @escaping (MessageInfo) -> [Step]
     ) -> some View {
+        // The Mac app shows what came of it, and not how: no command, no
+        // file that was read.
+        let steps = isDesk ? [] : steps
         if !steps.isEmpty || !earlier.isEmpty {
             Fold(
-                steps: steps, earlier: earlier, stepsOfEarlier: ofEarlier, cards: cards,
+                steps: steps, earlier: earlier,
+                stepsOfEarlier: isDesk ? { _ in [] } : ofEarlier, cards: cards,
                 isOpen: opened.contains(id)
             ) {
                 withAnimation(isStill ? Motion.fade : .snappy) {
@@ -653,6 +665,7 @@ private struct NewestButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        .hovered()
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("To the newest message")
     }

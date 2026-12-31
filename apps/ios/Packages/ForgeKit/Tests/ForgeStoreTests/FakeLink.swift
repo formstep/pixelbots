@@ -14,6 +14,8 @@ final class FakeLink: Link {
     let states: AsyncStream<LinkState>
     let notes: AsyncStream<Note>
     let canSend = true
+    /// As the relay's link, or as the one to this Mac's forged.
+    let writesOnce: Bool
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation
     private let demo = DemoLink()
@@ -31,7 +33,8 @@ final class FakeLink: Link {
     }
     private let hand = Mutex(Hand())
 
-    init() {
+    init(writesOnce: Bool = true) {
+        self.writesOnce = writesOnce
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
     }
@@ -141,7 +144,7 @@ final class FakeLink: Link {
 /// A session on a `FakeLink`, at the mockups' time until a test moves it.
 @MainActor
 final class World {
-    let link = FakeLink()
+    let link: FakeLink
     let session: Session
     private let time = Time()
     private var seq = 900
@@ -151,15 +154,16 @@ final class World {
     }
 
     /// The phone is new for as long as `newFor` says, if it does.
-    init(grace: Duration = .zero, newFor: Duration? = nil) {
+    init(grace: Duration = .zero, newFor: Duration? = nil, writesOnce: Bool = true) {
+        link = FakeLink(writesOnce: writesOnce)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let clock = WallClock(calendar: calendar) { [time] in time.now.withLock { $0 } }
         session = Session(link: link, clock: clock, grace: grace, newFor: newFor)
     }
 
-    static func open() async throws -> World {
-        let world = World()
+    static func open(writesOnce: Bool = true) async throws -> World {
+        let world = World(writesOnce: writesOnce)
         world.session.start()
         try await world.connect()
         _ = world.link.asked()

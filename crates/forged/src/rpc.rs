@@ -21,6 +21,7 @@ mod phone;
 mod project_files;
 mod projects;
 mod reader;
+mod results;
 mod routines;
 mod runs;
 mod secrets;
@@ -177,6 +178,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
         method::FILE_LIST => ok(project_files::list(daemon, params(p)?).await?),
         method::FILE_GET => ok(project_files::get(daemon, params(p)?).await?),
+        method::RESULT_LIST => ok(results::list(daemon, params(p)?).await?),
+        method::RESULT_PICTURE => ok(results::picture(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),

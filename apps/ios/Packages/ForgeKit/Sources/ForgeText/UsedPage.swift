@@ -153,8 +153,11 @@ public struct UsedDays: Hashable, Sendable {
         public var words: String
         /// `Today, 412 thousand of 2 million tokens`
         public var spoken: String
+        public var tokens: Int
     }
 
+    /// How many tokens a day may use.
+    public var most: Int
     /// The newest first.
     public var days: [Day]
     /// How often bots needed you, and what went wrong. Only of today.
@@ -170,12 +173,13 @@ public struct UsedDays: Hashable, Sendable {
             // By its noon, so that it's the Mac's day in another time zone.
             Day(
                 name: moment.weekday(day.fromMs + 12 * Self.hour), words: shortCount(day.tokens),
-                spoken: "\(countAloud(day.tokens)) tokens")
+                spoken: "\(countAloud(day.tokens)) tokens", tokens: day.tokens)
         }
         let (used, daily) = (usage.today.tokens, usage.dailyTokens)
         let today = Day(
             name: "Today", words: "\(shortCount(used)) of \(shortCount(daily)) tokens",
-            spoken: "\(countAloud(used)) of \(countAloud(daily)) tokens")
+            spoken: "\(countAloud(used)) of \(countAloud(daily)) tokens", tokens: used)
+        most = daily
         days = (isOfToday ? [today] : []) + past
         for index in days.indices {
             days[index].spoken = "\(days[index].name), \(days[index].spoken)"

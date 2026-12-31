@@ -144,26 +144,13 @@ private func inOrder(_ json: Data) throws -> String {
         Set(Fixture.all.map(\.folder)) == ["ask", "delta", "error", "event", "params", "result"])
 }
 
-/// The asks no screen shows yet, which only the Mac answers. One that gets a
-/// screen comes off here.
-private let onTheMacOnly: Set<String> = ["ask/plan", "ask/project_change"]
-
 /// One of a word or a kind the app doesn't know, or that it has no type for,
 /// is one to add to ForgeWire.
-@Test(arguments: Fixture.all.filter { !onTheMacOnly.contains($0.testDescription) })
+@Test(arguments: Fixture.all)
 func everyFixtureIsReadWhole(fixture: Fixture) throws {
     var seen = Seen()
     seen.take(try fixture.read(), at: fixture.name)
     #expect(seen.unknown == [])
-}
-
-/// Nothing of it is read halfway: ForgeTextTests/AskPageTests.swift has what
-/// its page says.
-@Test(arguments: onTheMacOnly.sorted())
-func anAskWithoutAScreenIsOneTheAppDoesntKnow(name: String) throws {
-    let fixture = try #require(Fixture.all.first { $0.testDescription == name })
-    let info = try #require(try fixture.read() as? ApprovalInfo)
-    #expect(info.ask == .other(fixture.of) && info.holdsMore)
 }
 
 @Test(arguments: Fixture.all.filter { $0.folder == "params" })
@@ -175,15 +162,17 @@ func paramsAreWrittenAsTheyWereRead(fixture: Fixture) throws {
 }
 
 /// A field that may be missing is missing, too, if its name is misspelt here
-/// or Forge has another for it. So each is in some fixture, but for two that
-/// no fixture has set. One that does takes it off here.
+/// or Forge has another for it. So each is in some fixture, but for these,
+/// which no fixture has set. One that does takes it off here.
 @Test func everyFieldThatMayBeMissingIsInAFixture() throws {
     var seen = Seen()
     for fixture in Fixture.all { seen.take(try fixture.read(), at: fixture.name) }
     #expect(seen.optional.count > 50)
     #expect(
         seen.optional.subtracting(seen.found) == [
-            "PostResult.note", "Was<Optional<Actor>>.now",
+            "PostResult.note", "Was<Optional<Actor>>.now", "Plan.stale", "ProjectChange.stale",
+            "BotInfo.proposesProjects", "BotInfo.proposesBots", "RoutineFire.run",
+            "NewBotAsk.stale", "BotChange.stale", "RpcError.needsPassFor",
         ])
 }
 

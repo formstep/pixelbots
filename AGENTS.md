@@ -48,7 +48,9 @@ relay/            Forge Relay: a Cloudflare Worker (TypeScript), also run on wor
 apps/ios/         the iPhone app: SwiftUI over the Swift packages ForgeKit and ForgePhone (the
                   way to the Mac); PRODUCT.md and DESIGN.md are `ios-designer`'s; phone/ is
                   forge-phone for Swift, a Cargo workspace of its own
-docs/             spec.md, spec-ios.md (the iPhone app), HANDOFF.md, PROGRESS.md, design/ (mockups
+apps/mac/         the Mac app: a window over the same ForgeKit, its own screens in ForgeUI/Desk; it takes the
+                  terminal screens' place (ADR 69)
+docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md, design/ (mockups
                   of the TUI, and of the iPhone app in design/ios/)
 scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
                   drive_tui.py (drive the TUI in a pseudo-terminal), tui_shots.sh (screenshots of
@@ -73,6 +75,7 @@ bash scripts/check.sh            # all of these, the Forge extension in Google C
 bash apps/ios/scripts/test.sh    # the iPhone app's ForgeKit, on this Mac: no Xcode project, no simulator
 cargo test --manifest-path apps/ios/phone/Cargo.toml --locked    # forge-phone for Swift: `--workspace` doesn't see it
 bash apps/ios/scripts/build-phone.sh   # the framework of it that ForgePhone needs (`mac`: for this Mac alone)
+bash apps/mac/scripts/live.sh          # the Mac app's calls against a throwaway forged
 bash apps/ios/scripts/test.sh phone    # the app's ForgePhone; `live` pairs it with a throwaway forged
 
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:

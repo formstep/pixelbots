@@ -39,6 +39,7 @@ struct ChatReach: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hovered()
             .accessibilityLabel(Text(verbatim: "\(reach.head). \(words)"))
         } else {
             ReachLine(reach: reach, calendar: calendar)

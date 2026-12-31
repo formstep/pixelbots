@@ -15,17 +15,43 @@ public enum Need: Hashable, Sendable {
     case card(Int)
     /// What a run did.
     case run(Int)
+    /// What last happened to a routine, by its name.
+    case fires(of: String)
+    // What only the Mac app asks for.
+    case documents
+    case document(Int)
+    case files(project: String)
+    case file(project: String, name: String, version: Int?)
+    case memories(of: String)
+    case settings, atOnce, phones, secrets, servers
+    case snapshots, workflows, checks, status
+    case results
+    case picture(ofCard: Int, PictureSide)
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
-    var goesStale: Bool { self == .usage || saysHowCardsStand }
+    var goesStale: Bool {
+        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self) || saysHowCardsStand || isDocument
+    }
+
+    /// A document changes with a commit, which is no event.
+    private var isDocument: Bool {
+        switch self {
+        case .documents, .document: true
+        default: false
+        }
+    }
 
     /// Whether how a card stands is in it.
     var saysHowCardsStand: Bool {
         switch self {
         case .board, .card: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run: false
+        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
+            .documents, .document, .files, .file, .memories, .settings,
+            .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status,
+            .results, .picture:
+            false
         }
     }
 }
@@ -53,6 +79,14 @@ public final class FactoryStore: Identifiable {
     /// By number.
     private var cards: [Int: Loaded<CardDetail>] = [:]
     private var runsWhole: [Int: Loaded<RunDetail>] = [:]
+    private var firesOf: [String: Loaded<[RoutineFire]>] = [:]
+    /// What only the Mac app shows.
+    public private(set) var shelf = Shelf()
+    /// Whether forged is on this Mac, or made up: then the Mac app does
+    /// everything. From another Mac it does what a paired phone may.
+    public var isHere: Bool { link is any DeskLink }
+    public var canSend: Bool { link.canSend }
+
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
     public internal(set) var isConnected = false {
@@ -140,6 +174,12 @@ public final class FactoryStore: Identifiable {
     public private(set) subscript(run number: Int) -> Loaded<RunDetail> {
         get { runsWhole[number] ?? Loaded() }
         set { runsWhole[number] = newValue }
+    }
+
+    /// The newest first.
+    public private(set) subscript(fires routine: String) -> Loaded<[RoutineFire]> {
+        get { firesOf[routine] ?? Loaded() }
+        set { firesOf[routine] = newValue }
     }
 
     public func project(_ name: String) -> ProjectInfo? {
@@ -308,8 +348,26 @@ public final class FactoryStore: Identifiable {
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
-        case "routine": [.routines]
+        case "routine": Set([.routines]).union(firesOf.keys.map(Need.fires))
+        // Neither event says of which project or bot.
+        case "file", "memory", "artifact": onShelf(kind)
+        case "result": Set([.results]).union(pictures(ofCard: event.about("card").flatMap { Int($0) }))
         default: []
+        }
+    }
+
+    private func pictures(ofCard number: Int?) -> [Need] {
+        number.map { number in PictureSide.allCases.map { .picture(ofCard: number, $0) } } ?? []
+    }
+
+    private func onShelf(_ kind: Substring) -> Set<Need> {
+        front.union(readAt.keys).filter { need in
+            switch need {
+            case .files, .file: kind == "file"
+            case .memories: kind == "memory"
+            case .documents, .document: kind == "artifact"
+            default: false
+            }
         }
     }
 
@@ -409,6 +467,39 @@ public final class FactoryStore: Identifiable {
         case .run(let number):
             let run = RunParams(factory: id, run: number)
             await load(need, \.[run: number]) { try await $0.call(.runGet, run) }
+        case .fires(let routine):
+            let its = RoutineParams(factory: id, name: routine, limit: Self.most)
+            await load(need, \.[fires: routine]) { try await $0.call(.routineHistory, its) }
+        case .documents:
+            await take(need, \.documents) { try await $0.call(.documentList, factory) }
+        case .document(let number):
+            let one = DocumentParams(factory: id, id: number)
+            await take(need, \.[document: number]) { try await $0.call(.documentGet, one) }
+        case .files(let project):
+            let its = FilesParams(factory: id, project: project)
+            await take(need, \.[files: project]) { try await $0.call(.fileList, its) }
+        case .file(let project, let name, let version):
+            let one = FileParams(factory: id, project: project, name: name, version: version)
+            await take(need, \.[file: one]) { try await $0.call(.fileGet, one) }
+        case .memories(let bot):
+            let its = MemoriesParams(factory: id, bot: bot)
+            await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
+        case .results:
+            let its = ResultsParams(factory: id, limit: Self.most)
+            await take(need, \.results) { try await $0.call(.resultList, its) }
+        case .picture(let card, let side):
+            let one = ResultPictureParams(factory: id, card: card, side: side)
+            await take(need, \.[picture: one]) { try await $0.call(.resultPicture, one) }
+        case .settings:
+            await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
+        case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }
+        case .servers: await take(need, \.servers) { try await $0.call(.servers, factory) }
+        case .snapshots: await take(need, \.snapshots) { try await $0.call(.snapshots, factory) }
+        case .workflows: await take(need, \.workflows) { try await $0.call(.workflows, factory) }
+        case .checks: await take(need, \.checks) { try await $0.call(.doctor, NoParams()) }
+        case .status: await take(need, \.status) { try await $0.call(.status, NoParams()) }
+        case .phones: await take(need, \.phones) { try await $0.call(.phoneStatus, NoParams()) }
+        case .atOnce: await take(need, \.atOnce) { try await $0.call(.atOnceGet, factory) }
         }
     }
 
@@ -424,16 +515,57 @@ public final class FactoryStore: Identifiable {
         }
     }
 
+    /// Changes something only the Mac app may, and reads it again. Gives what
+    /// to say if it didn't work.
+    func change(
+        _ method: DeskMethod, _ params: some Encodable & Sendable, then need: Need
+    ) async -> String? {
+        guard let link = link as? any DeskLink else { return Unanswered.noWay.said }
+        do {
+            _ = try await link.call(method, Wire.encode(params))
+            ask(need)
+            return nil
+        } catch {
+            ask(need)
+            return Self.words(for: error) ?? Self.notReached
+        }
+    }
+
+    /// Something for the shelf, which only a link to this Mac's forged gives.
+    private func take<Value: Sendable>(
+        _ need: Need, _ path: WritableKeyPath<Shelf, Loaded<Value>>,
+        _ call: @Sendable (any DeskLink) async throws -> Value
+    ) async {
+        guard let link = link as? any DeskLink else {
+            shelf[keyPath: path].problem = Unanswered.noWay.said
+            return
+        }
+        do {
+            shelf[keyPath: path] = Loaded(value: try await call(link))
+            readAt[need] = clock.now()
+        } catch {
+            if let words = Self.words(for: error) { shelf[keyPath: path].problem = words }
+        }
+    }
+
     /// What a screen says of a call that failed. Without a connection the
     /// reach line says so, and the next one reads it again.
     static func words(for error: any Error) -> String? {
         switch error {
         case LinkError.refused(let refusal): refusal.message
-        case LinkError.notConnected: nil
-        case LinkError.unreadable: "This app can't read what your Mac answered."
-        default: "Your Mac didn't answer."
+        case LinkError.notConnected, LinkError.cut: nil
+        case LinkError.tooLong: tooLong
+        case LinkError.unreadable: cantRead
+        default: noAnswer
         }
     }
+
+    nonisolated static let notReached = "Your Mac isn't reached."
+    nonisolated static let cantRead = "This app can't read what your Mac answered."
+    nonisolated static let tooLong = "That's too long to send to your Mac."
+    nonisolated static let noAnswer = "Your Mac didn't answer."
+    /// Those that are the app's own, not forged's.
+    nonisolated static let ownFailures: Set = [notReached, cantRead, noAnswer]
 
     func wasRead(_ need: Need) { readAt[need] = clock.now() }
 

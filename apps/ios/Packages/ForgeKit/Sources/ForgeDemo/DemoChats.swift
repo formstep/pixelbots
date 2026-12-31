@@ -124,6 +124,8 @@ struct DemoScript: Sendable {
 
 /// One factory's chats and runs.
 struct DemoChats: Sendable {
+    /// The factory's, as the command that sets it.
+    var model = ":model claude opus"
     var messages: [String: [DemoMessage]] = [:]
     var runs: [DemoRun] = []
     var steps: [Int: [DemoStep]] = [:]
@@ -236,6 +238,12 @@ struct DemoChats: Sendable {
 
     /// What `text` would start, as forged plans it.
     func plan(_ text: String, in channel: String, cards: [CardInfo]) -> DemoPreview {
+        // `:model` alone asks which one it is.
+        if text.hasPrefix(":model") {
+            return DemoPreview(
+                mentioned: false, channel: channel, runs: [], note: text == ":model" ? model : text,
+                unknownMentions: [])
+        }
         let names = text.matches(of: /(?:^|[\s(])@([a-z0-9-]+)/).map { String($0.1) }
         let known = names.filter(bots.contains)
         let unknown = names.filter { !bots.contains($0) }

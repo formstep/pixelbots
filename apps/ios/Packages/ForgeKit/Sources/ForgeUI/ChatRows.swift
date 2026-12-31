@@ -193,6 +193,7 @@ struct TextButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .hovered()
     }
 }
 
@@ -259,6 +260,7 @@ struct Fold: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .hovered()
             .accessibilityValue(isOpen ? "open" : "closed")
             if isOpen {
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -369,6 +371,29 @@ struct AskNotice: View {
         .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: what.spoken))
+    }
+}
+
+/// What waits for you, in the chat it arose in: whole and with its answers on
+/// the Mac, a line on the phone.
+struct AskInChat: View {
+    let id: Int
+    let what: String
+    let store: FactoryStore
+    let seen: Seen
+
+    @Environment(\.isDesk) private var isDesk
+
+    var body: some View {
+        #if os(macOS)
+            if isDesk, let info = store.asks.value?.first(where: { $0.id == id }) {
+                DeskAsk(info: info, store: store, seen: seen, isInChat: true)
+            } else {
+                AskNotice(what: what)
+            }
+        #else
+            AskNotice(what: what)
+        #endif
     }
 }
 

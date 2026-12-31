@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 20] = [
+pub(super) const STEPS: [&str; 21] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -394,5 +394,23 @@ pub(super) const STEPS: [&str; 20] = [
         PRIMARY KEY (phone, request_id)
     ) WITHOUT ROWID;
     ALTER TABLE approvals ADD COLUMN via INTEGER;
+    ",
+    // 60: what a card's work came to, as its bot shows it (ADR 70).
+    r"
+    CREATE TABLE results (
+        card       INTEGER PRIMARY KEY REFERENCES cards(number),
+        run_id     TEXT NOT NULL REFERENCES runs(id),
+        words      TEXT NOT NULL,             -- what's different now
+        tried      TEXT NOT NULL,             -- JSON array of {words, worked}
+        tainted    INTEGER NOT NULL CHECK (tainted IN (0, 1)),
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE result_pictures (
+        card      INTEGER NOT NULL REFERENCES results(card) ON DELETE CASCADE,
+        side      TEXT NOT NULL CHECK (side IN ('before', 'after')),
+        mime_type TEXT NOT NULL,
+        bytes     BLOB NOT NULL,
+        PRIMARY KEY (card, side)
+    );
     ",
 ];

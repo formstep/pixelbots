@@ -7,6 +7,10 @@ public struct Patience: Sendable {
     public var hello: Duration = .seconds(10)
     /// Somebody has to compare digits on the Mac, which has 120 seconds.
     public var pairing: Duration = .seconds(130)
+    /// A service has 60 seconds to start.
+    public var start: Duration = .seconds(70)
+    /// You have ten minutes to sign in to one.
+    public var signIn: Duration = .seconds(610)
     public var read: Duration = .seconds(15)
     public var write: Duration = .seconds(30)
     /// Between two questions whether the Mac is still there.

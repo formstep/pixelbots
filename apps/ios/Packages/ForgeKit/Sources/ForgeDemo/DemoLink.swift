@@ -9,7 +9,7 @@ import Synchronization
 /// `Factories/`, in the wire's shape and read by the wire's types. The
 /// boards are made here, each of the factory's one list of cards, and its
 /// chats go on: what you write is there, and a bot answers it from a script.
-public final class DemoLink: Link {
+public final class DemoLink: DeskLink {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
     public let canSend = true
@@ -20,17 +20,27 @@ public final class DemoLink: Link {
     /// By factory and method, each answer as it is on the wire. The Mac's own
     /// have no factory.
     private let answers: [String: [String: Data]]
+    private let desks: [String: DemoDesk]
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
     private let clock: WallClock
+    /// The asks you answered, by factory.
+    private let answered = Mutex<[String: Set<Int>]>([:])
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
     /// The newest event before the phone first came.
     private static let before = 900
 
-    public init(pace: Duration = .milliseconds(70), clock: WallClock = .demo()) {
+    /// Whether what its bots did before yesterday is there too: the mockups
+    /// are of a factory without it.
+    private let hasPast: Bool
+
+    public init(
+        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false
+    ) {
+        self.hasPast = hasPast
         (self.pace, self.clock) = (pace, clock)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
@@ -41,6 +51,8 @@ public final class DemoLink: Link {
             .merging([Method.factoryList.rawValue: list ?? Data()]) { $1 }
         answers = Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.answers(of: $0)) })
             .merging(["": macs]) { $1 }
+        desks = Dictionary(
+            uniqueKeysWithValues: ids.map { ($0, DemoDesk(Self.file("\($0)-desk"))) })
         chats = Mutex(Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.chats(of: $0)) }))
     }
 
@@ -63,6 +75,30 @@ public final class DemoLink: Link {
         }
     }
 
+    public func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        guard let asked = try? Wire.decode(DemoDesk.Asked.self, from: params),
+            let desk = desks[asked.factory ?? factories.first?.id ?? ""]
+        else { throw LinkError.unreadable }
+        // Long enough to see the code.
+        if [.phonePairWait, .serverConnectWait].contains(method) { try await Task.sleep(for: .seconds(6)) }
+        if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
+        return try desk.answer(to: method, asked)
+    }
+
+    /// What still waits for you.
+    private func asks(in factory: String) throws -> [Any] {
+        let all = try JSONSerialization.jsonObject(with: known(factory, Method.approvalList.rawValue))
+        let gone = answered.withLock { $0[factory] ?? [] }
+        return ((all as? [Any] ?? []) + (hasPast ? desks[factory]?.asks ?? [] : []))
+            .filter { ask in ((ask as? [String: Any])?["id"] as? Int).map { !gone.contains($0) } ?? true }
+    }
+
+    private func take(_ ask: Int?, in factory: String) {
+        guard let ask else { return }
+        answered.withLock { _ = $0[factory, default: []].insert(ask) }
+        say("approval.resolved", "approval:\(ask)", in: factory, seq: its(factory) { $0.happened() })
+    }
+
     /// The params any method may have that change the answer.
     private struct Asked: Decodable {
         var factory: String?
@@ -75,6 +111,8 @@ public final class DemoLink: Link {
         var text: String?
         var run: Int?
         var number: Int?
+        var id: Int?
+        var name: String?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -106,13 +144,16 @@ public final class DemoLink: Link {
         case .channelPost:
             return try Wire.encode(post(asked.text ?? "", to: asked.channel ?? "", in: id))
         case .runList:
-            return try Wire.encode(its(id, \.runs))
+            return try Wire.encode(its(id, \.runs) + (hasPast ? past(of: id) : []))
         case .runGet:
-            guard let run = its(id, { $0.runs.first { $0.number == asked.run } }) else {
+            let all = its(id, \.runs) + (hasPast ? past(of: id) : [])
+            guard let run = all.first(where: { $0.number == asked.run }) else {
                 throw refused("there's no run #\(asked.run ?? 0)")
             }
             return try Wire.encode(
                 DemoDetail(run: run, steps: its(id) { $0.steps[run.number] ?? [] }))
+        case .routineHistory:
+            return try known(id, Self.fires(asked.name ?? ""))
         case .runCancel:
             return try Wire.encode(stop(asked.run ?? 0, in: id))
         case .cardShow:
@@ -120,6 +161,11 @@ public final class DemoLink: Link {
                 throw refused("there's no card #\(asked.number ?? 0)")
             }
             return card
+        case .approvalList:
+            return try JSONSerialization.data(withJSONObject: asks(in: id))
+        case .approvalResolve:
+            take(asked.id, in: id)
+            return Data("{}".utf8)
         default:
             return try known(id, method.rawValue)
         }
@@ -167,6 +213,20 @@ public final class DemoLink: Link {
         return file.flatMap { try? Wire.decode(Cards.self, from: $0).cards } ?? []
     }
 
+    /// A run for each card that's done and has none among the newest.
+    private func past(of factory: String) -> [DemoRun] {
+        let newest = its(factory, \.runs)
+        return cards(of: factory).compactMap { card in
+            guard card.column == .known(.done), case .bot(let bot) = card.assignee,
+                !newest.contains(where: { $0.card == card.number })
+            else { return nil }
+            return DemoRun(
+                number: card.number, id: "past-\(card.number)", bot: bot, channel: "#\(card.number)",
+                status: "completed", standing: "finished", createdAtMs: card.updatedAtMs,
+                updatedAtMs: card.updatedAtMs, card: card.number, cardTitle: card.title)
+        }
+    }
+
     private func say(_ kind: String, _ subject: String, in factory: String, seq: Int) {
         note.yield(.event(EventRecord(seq: seq, factory: factory, kind: kind, subject: subject)))
     }
@@ -206,6 +266,7 @@ public final class DemoLink: Link {
         let (cards, now) = (cards(of: factory), now)
         let posted = its(factory) { its in
             let plan = its.plan(text, in: channel, cards: cards)
+            if text.hasPrefix(":model ") { its.model = text }
             let message = its.write(text, by: "you", kind: "you", in: channel, at: now)
             let runs = plan.runs.map { run in
                 let card = cards.first { $0.number == run.card }
@@ -285,6 +346,10 @@ public final class DemoLink: Link {
         "card.show/\(number)"
     }
 
+    private static func fires(_ routine: String) -> String {
+        "routine.history/\(routine)"
+    }
+
     private static func chats(of factory: String) -> DemoChats {
         struct File: Decodable {
             var bots: [BotInfo]
@@ -323,6 +388,9 @@ public final class DemoLink: Link {
             let its = cards.filter { $0["project"] as? String == name }
             let shown = boards.merging(["project": name, "cards": its]) { $1 }
             answers[board(name)] = try? JSONSerialization.data(withJSONObject: shown)
+        }
+        for (name, its) in file[Method.routineHistory.rawValue] as? [String: Any] ?? [:] {
+            answers[fires(name)] = try? JSONSerialization.data(withJSONObject: its)
         }
         // What a few of them say otherwise.
         let said = file[Method.cardShow.rawValue] as? [String: [String: Any]] ?? [:]

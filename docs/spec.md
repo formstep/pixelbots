@@ -748,6 +748,7 @@ A card you move to Done yourself, or that a bot moves there for you (§8.1), is 
 | Tool | Access | Effect |
 |---|---|---|
 | `read_card_comments` | `CurrentCard` (trusted working card only; no permission ask) | `Reads` |
+| `show_result` (§10.5) | `CurrentCard` | `Changes` |
 
 A bot writes on the board as itself, only on the board of its run's project (§4.4), also when that project has no folder; one that carries your words writes on every board (below). `create_card` makes a card from a title, description, labels and priority only: the card lands in Backlog (the board's first column as `backlog`) with no assignee, due date or blockers. `move_card` moves a card to another column, named by its `id` on the run's board (another is refused before anything is asked, with the board's columns named), and `edit_card` changes the title, description, labels, priority or assignee (a bot of the factory, you or nobody) it's given; not what a card waits for, its workflow or its due date. In Ready, a card's title, description and assignee are yours alone to change, so what starts there is what you put there. A move into Ready, which starts work, or to Done, which says that the card is done and starts what waited for it, is `ready_card`'s (§8.1): only in a run you started with your own message, that no routine, workflow, card or other run led to, checked before you're asked and again as it's written. If that run has read something untrusted, as one that reads a card written from outside content has, it makes no card in Ready and puts none in Done, and moves a card into Ready only by your yes to that very move, whatever its rule. The ask names what starts: the card's bot or workflow, and each routine that's on and that the move sets off, or that Forge's own move of a started card to In progress does, with what it starts. It marks a card written from outside content, and one with a message on it written from such content when the card's own work or a routine starts, since that run reads what's said on the card. An ask to move a card into any other column names the routines too; with a rule that allows the move, there's no ask, and they start. One that's switched on or off while you're asked makes it another move, which isn't made. What it starts is in that run's chain (§9.1). A bot is told the reason for each refusal, and what it can do instead. A move or an edit that changes nothing writes nothing.
 
@@ -813,6 +814,16 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 - **`used`,** another view, is what the work used each day this week against the daily budget (with how many asks waited for you today and how long, and what failed), under how much of your subscription's limits is used (§12). A budget that's used up has a line under *needs a look* that opens it.
 - **Runs** and **log** are pages it opens: today's runs, a run's steps, what changed since an interruption, resume or discard; and one searchable timeline of every event (runs, tool calls, permission decisions, grants, memory saves, config reloads, restarts). On Runs, `r go on now` starts a run still waiting for Claude's limit to reset; after the reset, `r go on` lets one that asks go on. Both stand before `^c stop`; interrupted runs keep `r resume` and `d discard`. Opened cards keep `y` after the reset and gain no key before it.
 - **Waiting** has everything that needs you, oldest first: one ask open, whole with its source, context and exactly what would be allowed, and a row for each of the others that says who, on which card and what it asks.
+
+### 10.5 Results
+
+**What a card's work came to** (ADR 70), for somebody who doesn't read code: one sentence on what's different now, a picture of it, one of how it was before, and what the bot tried in the product, each with whether it worked. The Mac app has them on a page of their own, the last first.
+- **The bot shows it** with `show_result`, which a run on a card has and no other: not one in a chat, a roll call, an answer to another bot or a setup. It asks for no permission. Only a bot whose rules let it read files without asking can give pictures; another's call is refused before a file is opened.
+- **A picture** is a PNG or a JPEG by its first bytes, at most 2 MB, in the folder the run works in, read as `read_file` reads: never through a link that leads out, from `.git`, or from where the factory keeps its secrets. Forge keeps a copy, so it stays as it was when the bot's copy of the folder goes. A picture of before needs one of after.
+- **Words** are one line of at most 200 characters, and there are at most eight things it tried. A secret or a hidden character in one refuses the call; what's shown is cleared of the secrets known then.
+- **What it says is the bot's word.** Forge doesn't look at whether a picture shows what the words say. If the run had read untrusted content, the result is marked.
+- **One a card:** shown again, the new one takes its place. When all pictures of a factory pass 40 MB the oldest results go, never the one just shown.
+- **`result.list` and `result.picture`** are yours on this Mac. A bot's session can't call them, nor can a phone.
 
 ---
 
@@ -979,7 +990,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 - One SQLite database per factory, opened only by forged (exclusive lock). WAL mode, foreign keys on, `busy_timeout` 5 s.
 - **One writer:** each database has a single write connection owned by a store actor on its own thread; every change is a transaction (`BEGIN IMMEDIATE`). Reads use a small pool of read-only connections.
 - **Events are the outbox and the audit log.** Every state change appends to `events` in the same transaction. Consumers (dispatcher, routine matcher, workflow engine, notifier, retro detector) keep their own offset and advance it in the same transaction as their own changes, so internal effects happen exactly once. External effects use idempotency keys (§16.4).
-- Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly. A project's files are the exception (§10.2, ADR 55): their texts are rows, so a write is saved in one transaction with the call's result and the daily backup has them. That's at most 20 MB a project, in the database and in each of its daily copies.
+- Large content goes to the blob store, never into SQLite. Unreferenced blobs are swept weekly. A project's files are the exception (§10.2, ADR 55): their texts are rows, so a write is saved in one transaction with the call's result and the daily backup has them. That's at most 20 MB a project, in the database and in each of its daily copies. So are the pictures of results (§10.5, ADR 70): at most 40 MB a factory, the oldest go first.
 - Migrations run with a backup first (`VACUUM INTO`); a daily backup is kept for 7 days. Events are kept 180 days.
 - Timestamps are UTC milliseconds; ids are UUIDv7; human-readable numbers (run #152, card #61, INC-7, PR numbers come from GitHub) come from counters.
 
@@ -992,7 +1003,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 | Runs | `runs` (authorization, workspace, root id, depth, tainted, budgets, usage), `run_messages`, `run_steps` (started/finished/unknown), `file_changes`, `permission_decisions`, `run_grants` |
 | Things waiting on you | `approvals`, `proposals` |
 | Bots together | `bot_faces`, `notes`, `memories` (+ full-text index) |
-| Workspace | `projects` (each with its board's columns), `cards`, `card_copies`, `card_checkouts`, `card_arrivals`, `cards_held`, `artifacts`, `project_files`, `project_file_versions` |
+| Workspace | `projects` (each with its board's columns), `cards`, `card_copies`, `card_checkouts`, `card_arrivals`, `cards_held`, `artifacts`, `project_files`, `project_file_versions`, `results`, `result_pictures` |
 | Routines and workflows | `routine_state`, `routine_fires` (unique per routine and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
 | Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
 

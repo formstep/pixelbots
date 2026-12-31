@@ -13,6 +13,8 @@ public actor Calls {
     }
 
     private struct Open {
+        /// Whether its line was given to the connection.
+        var isSent = false
         var answer: CheckedContinuation<Data, any Error>
         var timer: Task<Void, Never>
     }
@@ -26,6 +28,9 @@ public actor Calls {
     private var open: [Int: Open] = [:]
     /// More than may be open at once.
     private var queue: [Request] = []
+    /// The line that's being sent: the next waits for it, so that they go in
+    /// the order they were asked in.
+    private var sending: Task<Void, Never>?
     private var pinging: Task<Void, Never>?
     private var isSilent = false
     private var isOver = false
@@ -50,7 +55,7 @@ public actor Calls {
             await lines.close()
             let end = await reading.value
             // Without an answer, how the connection ended says more.
-            throw error as? LinkError == .notConnected ? end : error
+            throw [.notConnected, .cut].contains(error as? LinkError) ? end : error
         }
     }
 
@@ -65,16 +70,19 @@ public actor Calls {
         }
         isOver = true
         pinging?.cancel()
-        for id in open.keys { end(id, .failure(LinkError.notConnected)) }
+        for (id, its) in open { end(id, .failure(its.isSent ? LinkError.cut : .notConnected)) }
         queue.forEach { $0.answer.resume(throwing: LinkError.notConnected) }
         queue = []
         return isSilent ? LinkError.noAnswer : why
     }
 
+    /// Ends the connection.
+    func end() async { await lines.close() }
+
     /// Says hello, with what pairs the phone the first time.
     func hello(_ params: HelloParams) async throws -> Hello {
         let limit = params.pair == nil ? patience.hello : patience.pairing
-        let result = try await call(.hello, Wire.encode(params), within: limit)
+        let result = try await call(ForgeWire.Method.hello.rawValue, Wire.encode(params), within: limit)
         do {
             return try Wire.decode(Hello.self, from: result)
         } catch {
@@ -105,11 +113,23 @@ public actor Calls {
     /// Gives the result in JSON: what the Mac sent, but parsed and written
     /// again, so not byte for byte. Throws a `LinkError`.
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
-        try await call(method, params, within: patience.answer(to: method))
+        try await call(method.rawValue, params, within: patience.answer(to: method))
+    }
+
+    /// What a phone may not ask, for the link to the forged on this Mac.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        let limit =
+            switch method.waitsFor {
+            case .aPhone: patience.pairing
+            case .aStart: patience.start
+            case .aSignIn: patience.signIn
+            case .nothing: method.isWrite ? patience.write : patience.read
+            }
+        return try await call(method.rawValue, params, within: limit)
     }
 
     private func call(
-        _ method: ForgeWire.Method, _ params: Data, within limit: Duration
+        _ method: String, _ params: Data, within limit: Duration
     ) async throws -> Data {
         try await withCheckedThrowingContinuation { answer in
             guard !isOver else {
@@ -128,18 +148,18 @@ public actor Calls {
                 answer.resume(throwing: LinkError.notConnected)
                 return
             }
-            send(request(.ping, Data("{}".utf8), within: patience.pong, answer))
+            send(request(ForgeWire.Method.ping.rawValue, Data("{}".utf8), within: patience.pong, answer))
         }
     }
 
     private func request(
-        _ method: ForgeWire.Method, _ params: Data, within limit: Duration,
+        _ method: String, _ params: Data, within limit: Duration,
         _ answer: CheckedContinuation<Data, any Error>
     ) -> Request {
         last += 1
         let params = String(decoding: params, as: UTF8.self)
         let line =
-            #"{"jsonrpc":"2.0","id":\#(last),"method":"\#(method.rawValue)","params":\#(params)}"#
+            #"{"jsonrpc":"2.0","id":\#(last),"method":"\#(method)","params":\#(params)}"#
         return Request(id: last, line: line, limit: limit, answer: answer)
     }
 
@@ -156,12 +176,28 @@ public actor Calls {
             end(request.id, .failure(LinkError.noAnswer))
         }
         open[request.id] = Open(answer: request.answer, timer: timer)
-        Task {
-            do {
-                try await lines.send(request.line)
-            } catch {
-                end(request.id, .failure(LinkError.notConnected))
-            }
+        let before = sending
+        sending = Task {
+            await before?.value
+            await put(request)
+        }
+    }
+
+    /// Gives its line to the connection. One that doesn't take it for
+    /// another reason than its length is over: what waits hears so, and the
+    /// next connection starts anew.
+    private func put(_ request: Request) async {
+        // It gave up while it waited for those before it.
+        guard open[request.id] != nil else { return }
+        open[request.id]?.isSent = true
+        do {
+            try await lines.send(request.line)
+        } catch is LineIsTooLong {
+            end(request.id, .failure(LinkError.tooLong))
+        } catch {
+            open[request.id]?.isSent = false
+            end(request.id, .failure(LinkError.notConnected))
+            await lines.close()
         }
     }
 

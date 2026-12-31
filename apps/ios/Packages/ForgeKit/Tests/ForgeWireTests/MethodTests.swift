@@ -14,13 +14,13 @@ struct Methods {
     init() throws {
         phones = Set(Fixture.all.filter { $0.folder == "result" }.map(\.of))
         let proto = try Repository.text("crates/forge-proto/src/methods.rs")
-        forgeds = Set(proto.matches(of: /: &str = "([a-z_]+\.[a-z_]+)"/).map { String($0.1) })
+        forgeds = Set(proto.matches(of: /: &str = "([a-z_]+(?:\.[a-z_]+)+)"/).map { String($0.1) })
             .subtracting(["run.delta"])
     }
 
     /// The methods `source` names that a phone may not call.
     func refused(in source: String) -> [String] {
-        let quoted = source.matches(of: /"([a-z_]+\.[a-z_]+)"/).map { String($0.1) }
+        let quoted = source.matches(of: /"([a-z_]+(?:\.[a-z_]+)+)"/).map { String($0.1) }
         return quoted.filter { forgeds.contains($0) && !phones.contains($0) }
     }
 }
@@ -37,7 +37,9 @@ struct Methods {
     for method in Method.allCases {
         #expect(methods.phones.contains(method.rawValue), "\(method)")
     }
+    // The Mac app's own are in one file, which `theMacAppsOwnMethods` is for.
     let package = try Repository.swift(under: "apps/ios/Packages/ForgeKit/Sources")
+        .filter { $0.path != "DeskMethod.swift" }
     let phone = try Repository.swift(under: "apps/ios/Packages/ForgePhone/Sources")
     let app = try Repository.swift(under: "apps/ios/App")
     #expect(package.contains { $0.path == "Method.swift" })
@@ -47,11 +49,54 @@ struct Methods {
     }
 }
 
+/// What only the Mac app calls is refused to a phone by forged, and a phone's
+/// link can't even ask: `RelayConnector` and the iPhone app name none of it.
+@Test func theMacAppsOwnMethodsAreForgedsAndNoPhones() throws {
+    let methods = try Methods()
+    for method in DeskMethod.allCases {
+        #expect(methods.forgeds.contains(method.rawValue), "\(method)")
+        #expect(!methods.phones.contains(method.rawValue), "\(method) belongs in Method")
+    }
+    for file in try Repository.swift(under: "apps/ios/Packages/ForgePhone/Sources")
+        + Repository.swift(under: "apps/ios/App")
+    {
+        #expect(!file.text.contains("DeskLink"), "\(file.path)")
+        #expect(!file.text.contains("DeskMethod"), "\(file.path)")
+        #expect(!file.text.contains("DeskAnswerParams"), "\(file.path)")
+    }
+}
+
 @Test func aMethodAPhoneMayNotCallIsFound() throws {
     let methods = try Methods()
     let source = #"case move = "card.move"; let a = "project.list"; let b = "factory.loaded""#
     #expect(methods.refused(in: source) == ["card.move"])
+    #expect(methods.refused(in: #""phone.pair.start""#) == ["phone.pair.start"])
     #expect(methods.refused(in: #""project.new" "card.comment""#).first == "project.new")
+}
+
+/// As crates/forge-proto/src/status.rs has them, and what each call is.
+@Test func theMacAppAnswersInForgedsWords() throws {
+    #expect(DeskAnswerParams.Answer.allCases.map(\.rawValue) == ["once", "run", "mac", "team", "deny"])
+    #expect(DeskAnswerParams.Answer.allCases.filter(\.keeps) == [.run, .mac, .team])
+    let sent = { (its: any Encodable & Sendable) in
+        try #require(JSONSerialization.jsonObject(with: Wire.encode(its)) as? [String: AnyHashable])
+    }
+    // forged refuses a field it doesn't know, so none is there without need.
+    #expect(
+        try sent(DeskAnswerParams(factory: "acme", id: 3, answer: .mac))
+            == ["factory": "acme", "id": 3, "answer": "mac"])
+    #expect(
+        try sent(DeskAnswerParams(factory: "acme", id: 3, answer: .once, command: "ls"))
+            == ["factory": "acme", "id": 3, "answer": "once", "command": "ls"])
+    #expect(
+        try sent(ReplyParams(factory: "acme", id: 3, choice: 2))
+            == ["factory": "acme", "id": 3, "choice": 2])
+    #expect(
+        try sent(ReplyParams(factory: "acme", id: 3, text: "both"))
+            == ["factory": "acme", "id": 3, "text": "both"])
+    #expect(
+        try sent(ProposalEditParams(factory: "acme", id: 3, content: "x"))
+            == ["factory": "acme", "id": 3, "content": "x"])
 }
 
 @Test func thePhoneCanOnlyAllowOnceOrDeny() {

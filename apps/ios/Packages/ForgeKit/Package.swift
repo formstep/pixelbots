@@ -2,14 +2,14 @@
 import PackageDescription
 
 // Everything of the iPhone app that needs no iPhone (docs/spec-ios.md §8.3).
-// It has no package from outside. macOS is here only so `swift test` runs on
-// a Mac: the app is for iPhone.
+// It has no package from outside. The Mac app (apps/mac) is built on it too:
+// what only that has is in the folders Desk and Local.
 let package = Package(
     name: "ForgeKit",
     defaultLocalization: "en",
     platforms: [.iOS(.v27), .macOS(.v27)],
     products: [
-        .library(name: "ForgeKit", targets: ["ForgeStore", "ForgeUI", "ForgeDemo"]),
+        .library(name: "ForgeKit", targets: ["ForgeStore", "ForgeUI", "ForgeDemo", "ForgeText"]),
         // What the package ForgePhone is written against.
         .library(name: "ForgeLink", targets: ["ForgeLink", "ForgeWire"]),
     ],
@@ -20,7 +20,7 @@ let package = Package(
         .target(name: "ForgeStore", dependencies: ["ForgeLink", "ForgeText"]),
         .target(
             name: "ForgeDemo", dependencies: ["ForgeLink", "ForgeText"],
-            resources: [.process("Factories")]),
+            resources: [.process("Factories"), .process("Pictures")]),
         .target(
             name: "ForgeUI", dependencies: ["ForgeStore", "ForgeText"],
             // The typeface and its license, as they came.
@@ -32,7 +32,7 @@ let package = Package(
         .target(name: "AskSamples", dependencies: ["ForgeWire"], path: "Tests/AskSamples"),
         .testTarget(
             name: "ForgeWireTests", dependencies: ["ForgeWire", "Repository", "AskSamples"]),
-        .testTarget(name: "ForgeLinkTests", dependencies: ["ForgeLink"]),
+        .testTarget(name: "ForgeLinkTests", dependencies: ["ForgeLink", "Repository"]),
         .testTarget(
             name: "ForgeTextTests", dependencies: ["ForgeText", "Repository", "AskSamples"]),
         .testTarget(name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo"]),

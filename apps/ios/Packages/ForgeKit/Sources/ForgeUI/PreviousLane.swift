@@ -57,6 +57,7 @@ struct PreviousLane: View {
             .padding(.vertical, Space.m)
             .frame(minWidth: Space.tap, minHeight: Space.tap)
             .background(Paint.raised, in: .capsule)
+            .lighterWhenOver()
             .contentShape(.capsule)
         }
         .buttonStyle(FaintWhenOff())

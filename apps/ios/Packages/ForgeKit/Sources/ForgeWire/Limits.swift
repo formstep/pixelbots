@@ -35,6 +35,8 @@ public struct UsageLimit: Decodable, Hashable, Sendable {
 
 /// Of the Mac's own settings, which `settings.get` gives a phone, the one that says what becomes of a run that
 /// waits for a limit: it goes on by itself, or Forge asks you.
-public struct MacSettings: Decodable, Hashable, Sendable {
+public struct MacSettings: Codable, Hashable, Sendable {
     public var goOnAfterLimit: Bool
+
+    public init(goOnAfterLimit: Bool) { self.goOnAfterLimit = goOnAfterLimit }
 }

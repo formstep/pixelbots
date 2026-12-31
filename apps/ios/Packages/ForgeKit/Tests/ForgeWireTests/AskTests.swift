@@ -30,7 +30,8 @@ func anAskWithAFieldTheAppDoesntKnowSaysSo(kind: String) throws {
     #expect(try Asks.info(rename).holdsMore)
     let robot = try Asks.info(Asks.permission(#"{"kind": "robot"}"#))
     #expect(robot.holdsMore)
-    #expect(robot.ask == .permission(.init(target: .other("robot"), reason: "why")))
+    guard case .permission(let asked) = robot.ask else { return #expect(Bool(false)) }
+    #expect(asked.target == .other("robot") && asked.reason == "why")
 }
 
 /// Where a value is one of several shapes, one it doesn't know is more, and

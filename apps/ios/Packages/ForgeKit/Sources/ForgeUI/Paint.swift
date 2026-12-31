@@ -9,6 +9,8 @@ enum Paint: String, CaseIterable, ShapeStyle {
     case edge, text, muted
     case accentFill = "accent-fill"
     case onAccent = "on-accent"
+    /// Over the Mac app's sidebar.
+    case shade
     case good, bad
     case badSoft = "bad-soft"
     case botSky = "bot-sky"
@@ -34,16 +36,17 @@ enum Paint: String, CaseIterable, ShapeStyle {
     /// `0xRRGGBB` in the dark and in the light.
     var values: (dark: UInt32, light: UInt32) {
         switch self {
-        case .canvas: (0x181818, 0xF6F6F6)
-        case .panel: (0x232323, 0xEBEBEB)
-        case .raised: (0x2E2E2E, 0xDFDFDF)
-        case .field: (0x101010, 0xFFFFFF)
+        case .canvas: (0x000000, 0xFFFFFF)
+        case .panel: (0x16171A, 0xF0F2F5)
+        case .raised: (0x26282D, 0xE2E5EA)
+        case .field: (0x0C0D10, 0xFFFFFF)
         case .fieldEdge: (0xFFFFFF, 0x000000)
-        case .edge: (0x707070, 0x7A7A7A)
-        case .text: (0xEDEDED, 0x1A1A1A)
-        case .muted: (0x9C9C9C, 0x5C5C5C)
-        case .accentFill: (0xD9A55B, 0xB8791F)
-        case .onAccent: (0x181818, 0x1A1A1A)
+        case .edge: (0x6E727B, 0x747982)
+        case .text: (0xF5F6F8, 0x0B0C0E)
+        case .muted: (0xA0A4AD, 0x555A63)
+        case .accentFill: (0xFFFFFF, 0x1F2126)
+        case .onAccent: (0x000000, 0xFFFFFF)
+        case .shade: (0x5F8FC4, 0x7FA8DA)
         case .good: (0x86C79A, 0x1B6E3F)
         case .bad: (0xE39187, 0xAD3527)
         case .badSoft: (0xC79A94, 0x854F49)
@@ -141,5 +144,45 @@ enum Paint: String, CaseIterable, ShapeStyle {
             case .accent, .bad: .text
             case .good, .muted: .muted
             }
+    }
+}
+
+/// The colors of a bot's face in the Mac app, the same in light and dark: its
+/// hue, livelier than its name's, with the tones made of it.
+struct CreatureTones {
+    private let body: UInt32
+
+    init(_ hue: Hue) {
+        body =
+            switch hue {
+            case .sky: 0x5AA7F0
+            case .violet: 0xA184F2
+            case .teal: 0x3CC9B8
+            case .rose: 0xF284B4
+            case .lime: 0xA9D155
+            case .orchid: 0xD97BE4
+            case .indigo: 0x7484F5
+            case .ice: 0x8FDDF2
+            case .straw: 0xF0D75E
+            case .plum: 0xBE6A9E
+            case .moss: 0x7FB457
+            case .lilac: 0xBDB3F5
+            }
+    }
+
+    subscript(ink: Creature.Ink) -> Color {
+        switch ink {
+        case .body: Self.color(body)
+        case .light: Self.color(body).mix(with: .white, by: 0.34)
+        case .shade: Self.color(body).mix(with: Self.color(0x0D0833), by: 0.26)
+        case .dark: Self.color(0x14141E)
+        case .glint: .white
+        }
+    }
+
+    private static func color(_ value: UInt32) -> Color {
+        Color(
+            .sRGB, red: Double(value >> 16 & 0xFF) / 0xFF, green: Double(value >> 8 & 0xFF) / 0xFF,
+            blue: Double(value & 0xFF) / 0xFF)
     }
 }

@@ -765,6 +765,14 @@ mod tests {
         }
     }
 
+    /// A picture is bigger than what a phone's answer may hold (ADR 70).
+    #[test]
+    fn results_never_reach_a_phone() {
+        for kind in ["result.shown", "result.", "result", "results.shown"] {
+            assert!(!event(kind), "{kind}");
+        }
+    }
+
     #[test]
     fn permission_decisions_never_reach_a_phone() {
         assert!(!event("permission.decided"));

@@ -19,6 +19,8 @@ struct Page<Name: View, Content: View>: View {
     let isRead: Bool
     /// Whether the list's rows have a lead.
     let hasLead: Bool
+    /// Off where the page has fields of its own.
+    let hasPrompt: Bool
     /// What the screen shows beside its needs, read again with them when the
     /// list is pulled down or what failed is tried again.
     let alsoReads: (@MainActor () async -> Void)?
@@ -37,6 +39,7 @@ struct Page<Name: View, Content: View>: View {
     init(
         _ session: Session, _ store: FactoryStore, _ tab: Tabs, needs: Set<Need>,
         writer: Writer? = nil, problems: [String?], isRead: Bool, hasLead: Bool = true,
+        hasPrompt: Bool = true,
         alsoReads: (@MainActor () async -> Void)? = nil,
         isWriting: Binding<Bool> = .constant(false), isAtEnd: Binding<Bool>? = nil,
         @ViewBuilder name: @escaping (Seen) -> Name,
@@ -47,6 +50,7 @@ struct Page<Name: View, Content: View>: View {
         problem = problems.compactMap(\.self).first.map(flowing)
         self.isRead = isRead
         self.hasLead = hasLead
+        self.hasPrompt = hasPrompt
         self.alsoReads = alsoReads
         _isWriting = isWriting
         self.isAtEnd = isAtEnd
@@ -83,6 +87,7 @@ struct Page<Name: View, Content: View>: View {
     }
 
     private var hint: Hint? {
+        guard hasPrompt else { return nil }
         let hint = Hint(store.leader, bots: store.bots.value)
         if hint != nil, let bot = writer.bot.map(inALine) {
             return writer.about.map { .about(bot, card: $0) } ?? .bot(bot)
@@ -143,6 +148,7 @@ struct Scrolling<Content: View>: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         // At the accessibility sizes the reach line would take half the
@@ -191,7 +197,8 @@ struct Scrolling<Content: View>: View {
     }
 
     @ViewBuilder private var reach: some View {
-        if let reach = session.reach {
+        // The Mac app says it once, in the page's head.
+        if !isDesk, let reach = session.reach {
             ReachLine(reach: reach, calendar: session.clock.calendar)
         }
     }
@@ -219,6 +226,7 @@ struct Opening<Label: View>: View {
                 label
             }
             .buttonStyle(.plain)
+            .hovered()
             // The button is the one element: another round it would be met
             // as a second.
             .accessibilityLabel(Text(verbatim: spoken))

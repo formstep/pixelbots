@@ -17,10 +17,12 @@ public enum Method: String, Sendable, CaseIterable {
     case runGet = "run.get"
     case runCancel = "run.cancel"
     case approvalList = "approval.list"
+    case approvalResolve = "approval.resolve"
     case boardList = "board.list"
     case boardShow = "board.show"
     case cardShow = "card.show"
     case routineList = "routine.list"
+    case routineHistory = "routine.history"
     case usageSummary = "usage.summary"
     case usageLimits = "usage.limits"
     case settingsGet = "settings.get"
@@ -28,10 +30,10 @@ public enum Method: String, Sendable, CaseIterable {
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .channelPost, .runCancel: true
+        case .channelPost, .runCancel, .approvalResolve: true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
-            .routineList, .usageSummary, .usageLimits, .settingsGet:
+            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet:
             false
         }
     }
@@ -58,6 +60,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     public var update: Word<End>?
     /// Only of a pairing that's `forbidden`.
     public var why: Word<Unpaired>?
+    /// The relay whose pass `phone.pair.start` needs.
+    public var needsPassFor: String?
 
     public init(
         code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil
@@ -72,6 +76,7 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         // What else an error holds is its own, in a shape of its own.
         let details = try? fields.decode(Details.self, forKey: .data)
         (update, why) = (details?.update, details?.why)
+        needsPassFor = details?.needsPassFor
     }
 
     private enum CodingKeys: CodingKey {
@@ -81,8 +86,11 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     private struct Details: Decodable {
         var update: Word<End>?
         var why: Word<Unpaired>?
+        var needsPassFor: String?
     }
 
+    /// It's done already, or nobody knows whether it was.
+    public static let conflict = 4
     public static let versionMismatch = 1
     public static let invalidFactory = 3
     public static let forbidden = 7

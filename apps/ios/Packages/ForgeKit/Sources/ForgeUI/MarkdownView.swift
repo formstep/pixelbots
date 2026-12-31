@@ -27,6 +27,10 @@ struct MarkdownStyle: Hashable {
     /// What a bot is for, beside its face.
     static let muted = MarkdownStyle(face: .subheadline, paint: .muted)
 
+    /// A note or a meaning in the Mac app.
+    static let desk = MarkdownStyle(face: .body)
+    static let deskMuted = MarkdownStyle(face: .body, paint: .muted)
+
     static func yours(naming bots: Set<String>, hasMenu: Bool) -> MarkdownStyle {
         MarkdownStyle(
             face: .body, code: .raised, isColored: false, bots: bots, hasChatLeading: true,
@@ -329,6 +333,7 @@ struct CodeBlock: View {
                     ShowAll(words: "Show all \(count) lines")
                 }
                 .buttonStyle(.plain)
+                .hovered()
             }
         }
     }

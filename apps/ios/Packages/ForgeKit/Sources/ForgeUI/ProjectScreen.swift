@@ -88,6 +88,7 @@ struct ProjectScreen: View {
                 ShowMore(words: "Show all \(count)")
             }
             .buttonStyle(.plain)
+            .hovered()
         }
     }
 
@@ -129,6 +130,7 @@ private struct AboutRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .hovered()
             .accessibilityLabel(Text(verbatim: spoken))
             .padding(.top, Space.xxxl)
         }
