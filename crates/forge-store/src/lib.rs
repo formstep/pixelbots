@@ -299,6 +299,18 @@ pub(crate) mod testing {
         (dir, store)
     }
 
+    /// Make the project `name`, about nothing and with no bots or folder.
+    pub fn project(tx: &mut Tx<'_>, name: &str) -> Result<()> {
+        let new = projects::NewProject {
+            name: forge_core::Slug::new(name).unwrap(),
+            about: String::new(),
+            folder: None,
+            columns: None,
+            bots: Vec::new(),
+        };
+        projects::make(tx, &new).map(drop)
+    }
+
     /// Insert a queued interactive run `id` working in `/p`.
     pub fn insert_run(tx: &mut Tx<'_>, id: &str) -> Result<runs::Run> {
         use forge_core::authz::Authorization;

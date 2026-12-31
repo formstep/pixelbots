@@ -56,7 +56,7 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
 
     /// What keeps a project from being deleted (ADR 71).
     public enum InTheWay: String, Sendable, CaseIterable {
-        case main, workflow, run, asks
+        case main, workflow, run, asks, uncommitted
         case comesIn = "comes_in"
     }
 
@@ -71,7 +71,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     public var needsPassFor: String?
     /// Only of a project that can't be deleted.
     public var inTheWay: Word<InTheWay>?
-    /// The card whose work comes in, where that's in the way.
+    /// The card whose work comes in, or can't be committed, where that's in
+    /// the way.
     public var card: Int?
 
     /// Whether the answer would be longer than a phone may be sent

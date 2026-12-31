@@ -1644,6 +1644,9 @@ while that's anything but "sent":
 - **An id is used for at most 6 days** from its first try; forged keeps results for 7 (R§5.5). An older
   item offers only Delete: "Not confirmed, and too old to send again. Look on your Mac whether it arrived."
   The phone's clock may have been set back, so a first try that far ahead counts as old too.
+- **What's for a deleted project goes from the disk too** (ADR 71), with what's for its cards: when
+  `project.deleted` comes, and when `project.list` or `board.list` was read and doesn't have it any
+  more. A list that couldn't be read removes nothing. Kept, it would go to a new project of the same name.
 - **What can't be written to disk isn't sent:** "This couldn't be saved here, so it wasn't sent.", with
   **Send again** and **Delete**.
 

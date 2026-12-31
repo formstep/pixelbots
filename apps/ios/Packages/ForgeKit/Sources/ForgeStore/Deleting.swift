@@ -13,13 +13,30 @@ extension FactoryStore {
             let its = ProjectDeleteParams(factory: id, name: project)
             return .goes(try await link.call(.projectDeletion, its))
         } catch {
-            return .refused(project: project, why: Self.words(for: error) ?? Self.notReached)
+            return .refused(project: project, why: Self.whyItStays(error))
         }
     }
 
-    /// Deletes a project for good. Gives what to say if it didn't work.
-    func delete(project: String) async -> String? {
-        await change(.projectDelete, ProjectDeleteParams(factory: id, name: project), then: .projects)
+    /// Deletes a project for good, and reads the projects again whatever came
+    /// of it. Gives what to say unless it's gone.
+    func delete(project: String) async -> Deletion? {
+        guard let link = link as? any DeskLink else { return .failed(Unanswered.noWay.said) }
+        defer { ask(.projects) }
+        do {
+            let its = ProjectDeleteParams(factory: id, name: project)
+            _ = try await link.call(.projectDelete, Wire.encode(its))
+            return nil
+        } catch LinkError.noAnswer, LinkError.cut, LinkError.unreadable {
+            // forged has it, and commits what's in every card's copy first.
+            return .unknown(project: project)
+        } catch {
+            return .failed(Self.whyItStays(error))
+        }
+    }
+
+    private static func whyItStays(_ error: any Error) -> String {
+        if case LinkError.refused(let refusal) = error, let why = refusal.whyAProjectStays { return why }
+        return words(for: error) ?? notReached
     }
 }
 
@@ -48,6 +65,6 @@ public final class Deleting {
         guard !isBusy, let store else { return }
         isBusy = true
         defer { isBusy = false }
-        if let why = await store.delete(project: what.name) { asked = .failed(why) }
+        if let said = await store.delete(project: what.name) { asked = said }
     }
 }

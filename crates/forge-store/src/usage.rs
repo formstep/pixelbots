@@ -162,6 +162,7 @@ mod tests {
         let (_dir, store) = store().await;
         let (read, _) = store
             .write(DAY, |tx| {
+                crate::testing::project(tx, "site")?;
                 crate::runs::insert(tx, run("a"))?;
                 let site = crate::runs::NewRun {
                     project: "site",

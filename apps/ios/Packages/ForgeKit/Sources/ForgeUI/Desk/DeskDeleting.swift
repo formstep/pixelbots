@@ -24,7 +24,7 @@ struct DeskDeleting: ViewModifier {
                 case .goes(let what):
                     Button("Delete", role: .destructive) { Task { await deleting.delete(what) } }
                     Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
-                case .refused, .failed:
+                case .refused, .failed, .unknown:
                     Button("Close", role: .cancel) {}.keyboardShortcut(.defaultAction)
                 }
             } message: { asked in

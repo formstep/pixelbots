@@ -163,6 +163,7 @@ async fn a_bot_without_other_runs_here_is_told_nothing() {
     let scene = scene().await;
     scene
         .at(MINUTE, |tx| {
+            crate::testing::project(tx, "shop")?;
             runs::insert(tx, new_run("leads", "lead", "all"))?;
             for (id, mode) in [
                 ("called", RunMode::RollCall),

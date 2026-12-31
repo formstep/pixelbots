@@ -24,16 +24,19 @@ memories go with it.
    folder that its cards worked in.
 5. **What's never touched:** your folder, its branches and commits, the bots, other projects and general memories.
    What a card's copy holds that isn't committed is committed on that card's branch first, as when a card is done.
-   Where Git can't do that, it goes with the copy, and Forge's log says so.
+   Where Git can't do that, nothing is deleted: the refusal names the card, so its work is never lost with the copy.
 6. **Refused, with the reason and what to do:** the main project, and one that has a run or a workflow run that isn't
-   over, a card whose work is coming in, or an open ask. A delete stops nothing. forged checks it in the transaction
-   that deletes, so nothing can start in between.
+   over, a card whose work is coming in, a card with work that Git can't commit, or an open ask, one that would move a
+   card into it among them. A delete stops nothing. forged checks all but the commits in the transaction that deletes,
+   so nothing can start in between; the commits are made just before it.
 7. **Gone at once, and really erased.** All rows go in one transaction, and the search index is made anew. Right after
    it forged rewrites the database file, so the words aren't left in its free pages or its write-ahead log, and
-   removes the folders. A table says what's left to do, so forged goes on with it after a crash, and each hour if
-   something couldn't be removed.
+   removes the folders. A table says which of the two is left to do, so forged goes on with it after a crash, and each
+   hour if something couldn't be done. Neither waits for the other: a folder that can't be removed is tried again
+   alone.
 8. **Forge's older copies of the database go too:** the daily ones, and those from before an upgrade. They hold the
-   project whole. One new copy is made first, without it. A copy you made yourself under another name stays.
+   project whole. One new copy is made first, without it. A copy you made yourself under another name stays. This is
+   done once for each delete, so a copy made after it is never removed for a folder that's still there.
 9. **What still names it says so without its words.** The event `project.deleted` has the name and nothing else. A run
    keeps its row with its bot, times and tokens, since what was used is counted from it, and a memory keeps its number,
    which is never given again.
@@ -51,9 +54,14 @@ memories go with it.
 
 - After a delete there's one copy of the database, from that moment. You can't go back to an earlier day, nor to the
   build from before an upgrade by the copy made then. The question in the shell says so.
-- **What isn't erased:** what was written in another chat, such as the lead's report of a finished card; what the
-  bots' Claude Code sessions wrote in `~/.claude/projects`, which is Claude Code's and which it removes itself, after 30
-  days unless you set that otherwise; Forge's log; Time Machine and any other backup of the Mac.
+- **What isn't erased:** what was written in another chat, such as the lead's report of a finished card; memories of
+  which Forge doesn't know the project, as those from before it noted one; the list of Git snapshots
+  (`forge git snapshots`), which has the command line a bot ran and which run moved a branch, and is what brings a
+  branch in your folder back; what the bots' Claude Code sessions wrote in `~/.claude/projects`, which is Claude Code's
+  and which it removes itself, after 30 days unless you set that otherwise; Forge's log; Time Machine and any other
+  backup of the Mac.
+- An iPhone removes what you wrote there to the project or its cards and it hadn't sent, once it's connected and finds
+  the project gone. If one of the same name was made before it was connected again, it can't tell the two apart.
 - The branches of its cards stay in your repository. They're yours to delete.
 - A routine that names the project starts nothing, and says that there's no such project.
 - A phone is sent `project.deleted`, so that it doesn't show a project that's gone.
