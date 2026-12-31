@@ -6,6 +6,7 @@
 
 use super::{COLUMNS, FROM, Memory, query};
 use crate::Result;
+use forge_core::words::telling;
 use rusqlite::{Connection, Params, params};
 
 /// The most of its project's memories a run is given.
@@ -142,7 +143,7 @@ fn fitting(
 /// Up to 3 of `bot`'s memories, of any project, whose text has at least half
 /// the words of `body`, the most first.
 pub fn alike(conn: &Connection, bot: &str, body: &str) -> Result<Vec<Memory>> {
-    let words = words(body);
+    let words = telling(body);
     // Each looked for by itself, in the text and not the tags.
     let each: Vec<String> = words.iter().map(|w| format!("body : \"{w}\"")).collect();
     query(
@@ -161,37 +162,10 @@ pub fn alike(conn: &Connection, bot: &str, body: &str) -> Result<Vec<Memory>> {
     )
 }
 
-/// Words too common to say what a text is about.
-const STOP_WORDS: &[&str] = &[
-    "a", "about", "after", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be",
-    "been", "before", "but", "by", "can", "could", "did", "do", "does", "for", "from", "had",
-    "has", "have", "he", "her", "here", "his", "how", "if", "in", "into", "is", "it", "its",
-    "just", "me", "my", "no", "not", "now", "of", "on", "or", "our", "out", "please", "she", "so",
-    "some", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
-    "those", "to", "up", "us", "was", "we", "were", "what", "when", "where", "which", "who", "why",
-    "will", "with", "would", "you", "your",
-];
-
-/// The distinct words of `text` that aren't too common, in lowercase and in
-/// order. Letters and digits alone, so none is read as query syntax.
-fn words(text: &str) -> Vec<String> {
-    let mut words: Vec<String> = Vec::new();
-    for word in text.split(|c: char| !c.is_alphanumeric()) {
-        let word = word.to_lowercase();
-        if word.chars().count() >= 2
-            && !STOP_WORDS.contains(&word.as_str())
-            && !words.contains(&word)
-        {
-            words.push(word);
-        }
-    }
-    words
-}
-
 /// What full-text search looks for in `text`: any of its first words, each
 /// quoted. `None` if it has none.
 fn any_of(text: &str) -> Option<String> {
-    let words = words(text).into_iter().take(REQUEST_WORDS);
+    let words = telling(text).into_iter().take(REQUEST_WORDS);
     let quoted: Vec<String> = words.map(|w| format!("\"{w}\"")).collect();
     (!quoted.is_empty()).then(|| quoted.join(" OR "))
 }

@@ -2,8 +2,8 @@
 //! changes something, and what the model is told about it.
 
 use super::{
-    board, bots, card_comments, files, memory, notes, overview, project_files, projects, questions,
-    results, skills,
+    board, bots, card_comments, files, knowledge, memory, notes, overview, project_files, projects,
+    questions, results, skills,
 };
 use forge_core::board::BoardAction;
 use forge_core::board::columns::Columns;
@@ -28,6 +28,7 @@ pub enum Tool {
     MoveCard,
     EditCard,
     ReadSkill,
+    ReadKnowledge,
     ProposeSkillChange,
     ProposeBrief,
     ProposeGlossaryTerm,
@@ -64,6 +65,9 @@ pub enum Access {
     Board(BoardAction),
     /// None: the bot's own skills, offered when it lists some.
     Skills,
+    /// None: what the factory's bots share, which every run may read
+    /// (ADR 67).
+    Knowledge,
     /// None: the bot's own memory, saved freely (spec §5.4), and its
     /// notes to other bots (§5.5).
     Own,
@@ -98,7 +102,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -113,6 +117,7 @@ impl Tool {
         Self::MoveCard,
         Self::EditCard,
         Self::ReadSkill,
+        Self::ReadKnowledge,
         Self::ProposeSkillChange,
         Self::ProposeBrief,
         Self::ProposeGlossaryTerm,
@@ -142,8 +147,8 @@ impl Tool {
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
         use Access::{
-            AnyBoard, Ask, Board, Bots, Command, CurrentCard, Files, Lead, Own, ProjectFiles,
-            Projects, Skills, You,
+            AnyBoard, Ask, Board, Bots, Command, CurrentCard, Files, Knowledge, Lead, Own,
+            ProjectFiles, Projects, Skills, You,
         };
         use Effect::{Changes, Reads};
         match self {
@@ -161,6 +166,7 @@ impl Tool {
             Self::MoveCard => ("move_card", Board(BoardAction::MoveCard), Changes),
             Self::EditCard => ("edit_card", Board(BoardAction::EditCard), Changes),
             Self::ReadSkill => ("read_skill", Skills, Reads),
+            Self::ReadKnowledge => ("read_knowledge", Knowledge, Reads),
             Self::ProposeSkillChange => ("propose_skill_change", Skills, Changes),
             // Offered by its rule; the proposal is itself the ask.
             Self::ProposeBrief => ("propose_brief", Board(BoardAction::ProposeBrief), Changes),
@@ -237,6 +243,7 @@ impl Tool {
             Self::MoveCard => return on_the_board(BoardAction::MoveCard),
             Self::EditCard => return on_the_board(BoardAction::EditCard),
             Self::ReadSkill => skills::spec(),
+            Self::ReadKnowledge => knowledge::reading::spec(),
             Self::ProposeSkillChange => skills::propose_spec(),
             Self::ProposeBrief => return on_the_board(BoardAction::ProposeBrief),
             Self::ProposeGlossaryTerm => return on_the_board(BoardAction::ProposeGlossaryTerm),
@@ -358,6 +365,7 @@ mod tests {
                 Tool::SearchFiles,
                 Tool::ReadCardComments,
                 Tool::ReadSkill,
+                Tool::ReadKnowledge,
                 Tool::FindMemories,
                 Tool::ListKeptFiles,
                 Tool::ReadKeptFile,

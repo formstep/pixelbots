@@ -2,7 +2,9 @@
 //! installed template's `bots/`, its `bot.toml` checked, its skills and
 //! system prompt read. Not the rest of the factory (`load.rs`).
 
-use super::{Files, Issues, check_model, is_contained_relative, read_toml, resolves_inside};
+use super::{
+    Files, Issues, check_model, is_contained_relative, is_linked, read_toml, resolves_inside,
+};
 use crate::config::guarded::MAX_GUARDED;
 use crate::config::read::read_text;
 use crate::config::schema::{BotBudgets, BotToml, PermissionsSection};
@@ -77,10 +79,12 @@ fn one(
     let before = issues.0.len();
     check_bot(folder, &rel, &config, issues);
     let system_prompt = read_system_prompt(root, &rel_dir, &rel, &config, issues);
+    let instructions = format!("{rel_dir}/{}", config.context.system_prompt);
     let skills = read_skills(root, template, &rel, &config, issues);
     (issues.0.len() == before).then_some(Bot {
         config,
         system_prompt,
+        instructions_linked: is_linked(root, &instructions),
         skills,
         template: template.cloned(),
     })
@@ -129,13 +133,11 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
         }
     }
     for k in &config.context.knowledge {
-        if !KNOWLEDGE_KINDS.contains(&k.as_str()) {
+        let kinds = KNOWLEDGE_KINDS.map(|(name, _)| name);
+        if !kinds.contains(&k.as_str()) {
             issues.push(
                 rel,
-                format!(
-                    "context.knowledge: `{k}` isn't one of {}",
-                    KNOWLEDGE_KINDS.join(", ")
-                ),
+                format!("context.knowledge: `{k}` isn't one of {}", kinds.join(", ")),
             );
         }
     }

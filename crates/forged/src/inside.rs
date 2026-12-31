@@ -30,7 +30,15 @@ pub enum ReadError {
 /// The text of the file `rel` in `root`, if it's a plain file really
 /// inside `root` and no larger than `max` bytes.
 pub fn read(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
-    let file = open(root, rel)?;
+    text(open(root, rel)?, max)
+}
+
+/// [`read`], for a file that [`open_unlinked`] opens.
+pub fn read_unlinked(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
+    text(open_unlinked(root, rel)?, max)
+}
+
+fn text(file: File, max: u64) -> Result<String, ReadError> {
     if file.metadata()?.len() > max {
         return Err(ReadError::TooBig(max));
     }
@@ -45,6 +53,18 @@ pub fn read(root: &Path, rel: &str, max: u64) -> Result<String, ReadError> {
 pub fn open(root: &Path, rel: &str) -> Result<File, ReadError> {
     let file = held(root, &root.join(rel))?;
     if !file.metadata()?.is_file() {
+        return Err(ReadError::NotPlain);
+    }
+    Ok(file)
+}
+
+/// [`open`], for a file whose name says what it is: no part of `rel` is a
+/// link, not even to a folder inside `root`, which would show a file under
+/// another's name. A name in other letters than the disk has it (`A.md` for
+/// `a.md`) is refused too.
+pub fn open_unlinked(root: &Path, rel: &str) -> Result<File, ReadError> {
+    let file = open(root, rel)?;
+    if realpath::of(&file)? != real(root)?.join(rel) {
         return Err(ReadError::NotPlain);
     }
     Ok(file)
@@ -69,16 +89,6 @@ fn held(root: &Path, path: &Path) -> Result<File, ReadError> {
         return Err(ReadError::NotPlain);
     }
     Ok(file)
-}
-
-/// Whether `folder` is really inside `root` (or is `root`); a link in
-/// its place isn't.
-pub fn holds(root: &Path, folder: &Path) -> io::Result<bool> {
-    match real(folder) {
-        Ok(folder) => Ok(folder.starts_with(real(root)?)),
-        Err(e) if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32) => Ok(false),
-        Err(e) => Err(e),
-    }
 }
 
 /// The real path of a folder.
@@ -127,7 +137,38 @@ mod tests {
             read(root.path(), "skills/a.md", 3),
             Err(ReadError::TooBig(3))
         ));
-        assert!(holds(root.path(), &root.path().join("skills")).unwrap());
-        assert!(!holds(root.path(), &root.path().join("away")).unwrap());
+    }
+
+    #[test]
+    fn an_unlinked_file_has_no_link_on_the_way_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        forge_testkit::write(root, "skills/deep/a.md", "plain");
+        symlink("skills", root.join("near")).unwrap();
+        symlink("deep", root.join("skills/also")).unwrap();
+
+        let unlinked = |rel| read_unlinked(root, rel, 64);
+        for rel in ["skills/deep/a.md", "skills/./deep/a.md"] {
+            assert_eq!(unlinked(rel).unwrap(), "plain", "{rel}");
+        }
+        for rel in [
+            "near/deep/a.md",
+            "skills/also/a.md",
+            "skills/../near/deep/a.md",
+        ] {
+            assert_eq!(read(root, rel, 64).unwrap(), "plain", "{rel}");
+            let refused = unlinked(rel);
+            assert!(matches!(refused, Err(ReadError::NotPlain)), "{rel}");
+        }
+        // Whether or not the disk tells the two apart.
+        unlinked("skills/deep/A.md").unwrap_err();
+        assert!(matches!(
+            unlinked("skills/deep/none.md"),
+            Err(ReadError::NotFound)
+        ));
+        assert!(matches!(
+            read_unlinked(root, "skills/deep/a.md", 3),
+            Err(ReadError::TooBig(3))
+        ));
     }
 }

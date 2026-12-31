@@ -5,9 +5,11 @@
 //! written until you accept it (`rpc/approvals/proposed.rs`); the run goes
 //! on meanwhile. The tool for each is offered only by the bot's own rule
 //! for it, which decides it as a board call's does (`runs/agent/board.rs`),
-//! and the proposal is itself the ask.
+//! and the proposal is itself the ask. Looking knowledge up is
+//! [`reading`]'s, and every run may.
 
 pub mod decisions;
+pub mod reading;
 pub mod terms;
 
 use super::Outcome;

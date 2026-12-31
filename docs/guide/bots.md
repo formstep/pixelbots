@@ -103,7 +103,9 @@ description: Write release notes from the commits since the last tag. Use when a
 List the commits since the last tag with `git log`, then group them as Added, Changed and Fixed.
 ```
 
-`knowledge` may list `glossary`, `adr` and `briefs`, from `knowledge/`. Then check and load it:
+`knowledge` may list `glossary`, `adr` and `briefs`, from `knowledge/`: the bot is then told which
+terms, decisions and specs fit what you ask. Every bot can look up all of them, the factory's skills
+and what the other bots are told, whatever it lists. Then check and load it:
 
 ```sh
 forge factory validate ~/factories/acme

@@ -60,6 +60,11 @@ public struct Step: Hashable, Sendable {
         case "propose_bot": return ("propose", "bot \(on)")
         case "change_bot": return ("propose", "instructions for \(on)")
         case "read_skill": return ("read", "skill \(on)")
+        // Forged says a path in the factory or a term, and nothing of the
+        // list.
+        case "read_knowledge" where on.isEmpty: return ("list", "the factory's knowledge")
+        case "read_knowledge" where on.contains("/"): return ("read", on)
+        case "read_knowledge": return ("read", "term \(on)")
         case "propose_skill_change": return ("propose", "change to skill \(on)")
         case "propose_brief": return ("propose", "brief \(on)")
         case "propose_glossary_term":

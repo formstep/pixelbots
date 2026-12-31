@@ -100,6 +100,8 @@ mod ignored_setup;
 mod installing;
 #[path = "scenarios/knowledge.rs"]
 mod knowledge;
+#[path = "scenarios/knowledge_looked_up.rs"]
+mod knowledge_looked_up;
 #[path = "scenarios/knowledge_proposals.rs"]
 mod knowledge_proposals;
 #[path = "scenarios/late_starts.rs"]

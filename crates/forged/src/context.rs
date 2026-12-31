@@ -1,14 +1,16 @@
 //! What a bot sees (spec §5.2): its instructions, the skills it uses and
-//! what its project is about, the memories found for the request, then the
-//! recent conversation of its chat, or the card it works on. A run's journal starts from
-//! these seed messages; its session gets the first as its system prompt
-//! and the rest as its first message. Each skill is named with its
-//! description; the bot reads one with `read_skill` when it's relevant.
+//! what its project is about, which knowledge fits the request, the memories
+//! found for it, then the recent conversation of its chat, or the card it
+//! works on. A run's journal starts from these seed messages; its session
+//! gets the first as its system prompt and the rest as its first message.
+//! Each skill is named with its description; the bot reads one with
+//! `read_skill` when it's relevant.
 
 mod asked;
 mod at_work;
 mod came_back;
 mod cards;
+mod known;
 mod leading;
 pub mod overview;
 mod recalled;
@@ -20,6 +22,7 @@ pub use asked::{Failed, Step, automated, pull_given, question, requested, roll_c
 pub use at_work::at_work;
 pub use came_back::came_back;
 pub use cards::{card_given, card_task, cards_about, cards_given, names_cards, task_refs};
+pub use known::known;
 pub use recalled::{Recalled, files_there, memory_named, memory_told, notes_given, recalled};
 
 use forge_core::chat::Place;
