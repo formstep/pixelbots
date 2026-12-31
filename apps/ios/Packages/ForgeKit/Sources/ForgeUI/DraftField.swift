@@ -60,7 +60,7 @@ struct DraftField: View {
 
 /// A Mac selects a field's whole text when it's given the keyboard, and the
 /// next key would replace what's there: a command, or your own draft.
-private struct WritesOn: ViewModifier {
+struct WritesOn: ViewModifier {
     let isWriting: Bool
 
     func body(content: Content) -> some View {

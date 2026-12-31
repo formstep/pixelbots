@@ -12,12 +12,16 @@ public struct ApprovalInfo: Hashable, Sendable {
     /// or a word a newer Forge sends. It's answered on the Mac then
     /// (docs/spec-ios.md §6.7).
     public var holdsMore = false
+    /// What a phone signs its answer for: forged's hash of the ask as it sent
+    /// it. None for one that takes no signed answer from a phone, or that
+    /// isn't sent whole (docs/spec-relay.md §6.2).
+    public var shown: String?
     public var createdAtMs: Int
 }
 
 extension ApprovalInfo: Decodable {
     private enum Keys: String, CodingKey {
-        case id, run, requestedBy, channel, ask, createdAtMs
+        case id, run, requestedBy, channel, ask, shown, createdAtMs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -30,6 +34,7 @@ extension ApprovalInfo: Decodable {
         // Never throws: one that can't be checked would take the others in the
         // list with it.
         holdsMore = (try? container.superDecoder(forKey: .ask)).map(Known.ask.isAll) != true
+        shown = try container.decodeIfPresent(String.self, forKey: .shown)
         createdAtMs = try container.decode(Int.self, forKey: .createdAtMs)
     }
 }

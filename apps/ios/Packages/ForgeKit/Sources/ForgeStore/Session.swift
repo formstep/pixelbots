@@ -19,6 +19,8 @@ public final class Session {
     /// no factory's.
     public private(set) var limits = Loaded<KnownLimits>()
     public let clock: WallClock
+    /// Your answers from here, to any factory of the Mac.
+    public let answers: PhoneAnswers
     /// Connection availability is distinct from a factory's load state.
     public var macConnected: Bool { isOpen }
     /// Whether this app can write to the Mac, connected or not.
@@ -66,6 +68,7 @@ public final class Session {
     init(link: any Link, clock: WallClock, grace: Duration, newFor: Duration? = nil) {
         self.link = link
         self.clock = clock
+        answers = PhoneAnswers(link)
         self.grace = grace
         self.newFor = newFor
         isNew = newFor != nil
@@ -217,7 +220,8 @@ public final class Session {
         case .connecting:
             stop?.isTrying = true
             stop?.reach = nil
-        case .open:
+        case .open(let hello):
+            answers.opened(hello)
             (isNew, stop) = (false, nil)
             guard !isAway else { return link.close() }
             isOpen = true
@@ -302,7 +306,8 @@ public final class Session {
             guard isOpen, !Task.isCancelled else { return }
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
-                stores[factory.id] = FactoryStore(id: factory.id, link: link, clock: clock)
+                stores[factory.id] = FactoryStore(
+                    id: factory.id, link: link, clock: clock, answers: answers)
             }
             for (id, store) in stores where !isLoaded(id) {
                 store.isConnected = false

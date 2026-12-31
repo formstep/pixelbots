@@ -18,6 +18,7 @@ public enum Device: Sendable {
         return
             words
             .replacing("from a phone", with: "from another Mac")
+            .replacing("Face ID", with: "Touch ID")
             .replacing("This phone", with: "This Mac")
             .replacing("this phone", with: "this Mac")
             .replacing("Your Mac", with: mac.prefix(1).uppercased() + mac.dropFirst())

@@ -31,7 +31,10 @@ public final class DemoLink: DeskLink {
     private let answered = Mutex<[String: Set<Int>]>([:])
 
     /// What the mockups' Mac is called.
-    private static let mac = Hello(mac: "studio-mac")
+    private static let mac = Hello(mac: "studio-mac", signedAnswers: true)
+    /// It signs without Face ID, as no Mac hears of it.
+    private let key = DemoKey()
+    public var answerMeans: AnswerMeans { .signed(by: key) }
     /// The newest event before the phone first came.
     private static let before = 900
 
@@ -96,6 +99,31 @@ public final class DemoLink: DeskLink {
             .filter { ask in ((ask as? [String: Any])?["id"] as? Int).map { !gone.contains($0) } ?? true }
     }
 
+    /// As forged does it, for an answer that's signed. The Mac app beside its
+    /// forged signs none.
+    private func check(_ asked: Asked, in factory: String) throws {
+        guard let signed = asked.signed else { return }
+        let refused = { (code: Int, words: String) in
+            LinkError.refused(RpcError(code: code, message: words))
+        }
+        let ask = try asks(in: factory).compactMap { $0 as? [String: Any] }
+            .first { $0["id"] as? Int == asked.id }
+        guard let ask, let id = asked.id else {
+            throw refused(RpcError.conflict, "approval \(asked.id ?? 0) is already answered")
+        }
+        guard signed.shown == ask["shown"] as? String else {
+            throw refused(RpcError.conflict, "the ask changed since it was shown; look again")
+        }
+        guard let answer = asked.answer.flatMap(AnswerParams.Answer.init(rawValue:)),
+            let request = asked.requestId.flatMap(UUID.init(uuidString:)),
+            key.signed(
+                signed.signature,
+                for: ToSign(
+                    factory: factory, ask: id, answer: answer, shown: signed.shown,
+                    requestId: request))
+        else { throw refused(RpcError.forbidden, "the answer's signature doesn't match") }
+    }
+
     private func take(_ ask: Int?, in factory: String) {
         guard let ask else { return }
         answered.withLock { _ = $0[factory, default: []].insert(ask) }
@@ -116,6 +144,10 @@ public final class DemoLink: DeskLink {
         var number: Int?
         var id: Int?
         var name: String?
+        /// The Mac app's are more than a phone's.
+        var answer: String?
+        var requestId: String?
+        var signed: AnswerParams.Signed?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -167,6 +199,7 @@ public final class DemoLink: DeskLink {
         case .approvalList:
             return try JSONSerialization.data(withJSONObject: asks(in: id))
         case .approvalResolve:
+            try check(asked, in: id)
             take(asked.id, in: id)
             return Data("{}".utf8)
         default:

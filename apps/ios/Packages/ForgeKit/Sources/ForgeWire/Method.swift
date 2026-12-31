@@ -155,10 +155,26 @@ public struct AnswerParams: Codable, Hashable, Sendable {
     /// Why not, or what's missing.
     public var words: String?
     public var requestId: String
+    /// None for an answer that needs no Face ID.
+    public var signed: Signed?
 
-    public init(factory: String, id: Int, answer: Answer, words: String? = nil, requestId: UUID) {
+    public init(
+        factory: String, id: Int, answer: Answer, words: String? = nil, requestId: UUID,
+        signed: Signed? = nil
+    ) {
         (self.factory, self.id, self.answer) = (factory, id, answer)
-        (self.words, self.requestId) = (words, requestId.onTheWire)
+        (self.words, self.requestId, self.signed) = (words, requestId.onTheWire, signed)
+    }
+
+    /// What was on the screen, and the signature of the answer to it.
+    public struct Signed: Codable, Hashable, Sendable {
+        public var shown: String
+        /// Base64 of the DER.
+        public var signature: String
+
+        public init(shown: String, signature: Data) {
+            (self.shown, self.signature) = (shown, signature.base64EncodedString())
+        }
     }
 }
 
@@ -232,7 +248,7 @@ public struct RunParams: Codable, Hashable, Sendable {
 
 extension UUID {
     /// As the Mac wants the id of a write: in lower case.
-    fileprivate var onTheWire: String { uuidString.lowercased() }
+    public var onTheWire: String { uuidString.lowercased() }
 }
 
 public struct CardParams: Codable, Hashable, Sendable {

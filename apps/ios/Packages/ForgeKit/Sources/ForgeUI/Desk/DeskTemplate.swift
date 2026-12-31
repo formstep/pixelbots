@@ -170,6 +170,9 @@ private struct TemplatePage: View {
                         .type(.callout).foregroundStyle(Paint.bad)
                     lines(bot.grants)
                 }
+                if let forgets = bot.forgets {
+                    Text(verbatim: forgets).type(.callout).foregroundStyle(Paint.bad)
+                }
             }
             .padding(.top, Space.xl)
         }
@@ -224,6 +227,14 @@ private struct TemplatePage: View {
             .type(.callout)
             .accessibilityElement(children: .combine)
         }
+    }
+}
+
+private extension Template.Bot {
+    var forgets: String? {
+        guard let memories, memories > 0 else { return nil }
+        let left = memories == 1 ? "1 memory, which goes" : "\(memories) memories, which go"
+        return "An earlier bot of this name left \(left) when you add this one."
     }
 }
 
