@@ -2,9 +2,11 @@
 //! suggested from what your project's folder holds, read only with your OK,
 //! and the ones you pick are written into the factory as its own.
 
+use crate::bot_refusals::keeps_a_rule_for;
 use crate::harness::{Daemon, approvals, git, history, post, rpc};
+use crate::memories::{list, written_by_you};
 use forge_proto::{
-    Ask, BotInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
+    Ask, BotInfo, FactoryParams, MemoryWent, StarterAddParams, StarterAdded, StarterSuggestParams,
     StarterSuggestions, code, method,
 };
 use std::collections::BTreeMap;
@@ -173,6 +175,93 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
         later.files,
         ["bots/architect/bot.toml", "bots/architect/system.md"]
     );
+}
+
+/// Memories are kept by a bot's id: what an earlier `developer` learned isn't
+/// the new one's, and you still see it for 30 days. One that can't be added
+/// takes nothing away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_you_add_starts_without_an_earlier_ones_memories() {
+    let d = only_a_lead().await;
+    let client = d.client().await;
+    written_by_you(&d, "Use npm.").await;
+    let kept = async || {
+        let list = list(&client, "developer").await;
+        let gone: Vec<_> = list.gone.into_iter().map(|m| m.gone.how).collect();
+        (list.count, gone)
+    };
+    client
+        .call::<_, StarterAdded>(method::STARTER_ADD, add(&["developer", "ghost"], &[]))
+        .await
+        .map_err(rpc)
+        .expect_err("there's no ghost");
+    assert_eq!(kept().await, (1, vec![]));
+
+    let _: StarterAdded = client
+        .call(method::STARTER_ADD, add(&["developer"], &[]))
+        .await
+        .expect("starter.add");
+    assert_eq!(kept().await, (0, vec![MemoryWent::EarlierBot]));
+}
+
+/// "Always on this Mac" is kept by a bot's id too: the new `developer` has
+/// only the rules you were shown. Another bot's stay, and so do all while a
+/// pick is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_you_add_doesnt_get_the_rules_kept_for_an_earlier_one() {
+    for mode in ["always", "never"] {
+        let mut d = only_a_lead().await;
+        for bot in ["developer", "lead"] {
+            keeps_a_rule_for(&mut d, bot, mode).await;
+        }
+        let kept = || {
+            let local = d.factory_data().join("local.toml");
+            let text = std::fs::read_to_string(local).expect("local.toml");
+            ["developer", "lead"].map(|bot| text.contains(&format!("[[grants.{bot}]]")))
+        };
+        let client = d.client().await;
+        client
+            .call::<_, StarterAdded>(method::STARTER_ADD, add(&["developer", "ghost"], &[]))
+            .await
+            .map_err(rpc)
+            .expect_err("there's no ghost");
+        assert_eq!(kept(), [true, true]);
+
+        let _: StarterAdded = client
+            .call(method::STARTER_ADD, add(&["developer"], &[]))
+            .await
+            .expect("starter.add");
+        assert_eq!(kept(), [false, true]);
+    }
+}
+
+/// The rules can't be dropped: the bot isn't added, and its files go again,
+/// so nobody is asked to trust one that would have them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_whose_kept_rules_cant_go_isnt_added() {
+    let mut d = only_a_lead().await;
+    keeps_a_rule_for(&mut d, "developer", "always").await;
+    // Forge writes the file beside it first.
+    let in_the_way = d.factory_data().join("local.toml.tmp");
+    std::fs::create_dir(&in_the_way).expect("a folder");
+    let client = d.client().await;
+    let refused = client
+        .call::<_, StarterAdded>(method::STARTER_ADD, add(&["developer"], &[]))
+        .await
+        .map_err(rpc)
+        .expect_err("they can't go");
+    assert!(
+        refused.message.contains("nothing was added"),
+        "{}",
+        refused.message
+    );
+    assert!(!d.factory_path().join("bots/developer").exists());
+
+    std::fs::remove_dir(&in_the_way).expect("removed");
+    let _: StarterAdded = client
+        .call(method::STARTER_ADD, add(&["developer"], &[]))
+        .await
+        .expect("nothing is in the way");
 }
 
 /// Nothing is read unless you name the folder, and never the factory's,

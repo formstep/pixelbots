@@ -71,6 +71,8 @@ pub enum MemoryWent {
     MadeRoom,
     /// You deleted it, when you still could.
     Deleted,
+    /// Forge made a new bot with the id of the one that kept it.
+    EarlierBot,
 }
 
 /// `memory.list`: a bot's memories, the last written first.
@@ -166,6 +168,7 @@ mod tests {
         );
         on_the_wire(&MemoryWhose::EveryProject, &json!("every_project"));
         on_the_wire(&MemoryWhose::NotKnown, &json!("not_known"));
+        on_the_wire(&MemoryWent::EarlierBot, &json!("earlier_bot"));
     }
 
     #[test]

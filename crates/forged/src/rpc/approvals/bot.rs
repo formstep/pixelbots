@@ -26,6 +26,7 @@ use forge_core::redact::Redactor;
 use forge_core::text::{Lines, listed};
 use forge_proto::ApprovalInfo;
 use forge_store::approvals::{self, Approval, NewApproval};
+use forge_store::memories::gone;
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx};
 use std::sync::Arc;
@@ -64,8 +65,9 @@ impl<'a> Written<'a> {
     }
 
     /// What makes them yours, in the transaction that has your yes to
-    /// `asked`: they're trusted, `loaded` is kept for a run that begins at
-    /// once, and a notice says what's new on disk.
+    /// `asked`: what earlier bots with their ids remembered goes, they're
+    /// trusted, `loaded` is kept for a run that begins at once, and a notice
+    /// says what's new on disk.
     pub(super) fn trusted(
         &self,
         daemon: &Daemon,
@@ -73,8 +75,12 @@ impl<'a> Written<'a> {
         loaded: Arc<Loaded>,
     ) -> impl FnOnce(&mut Tx<'_>) -> Result<(), StoreError> + Send + 'static {
         let wrote: Vec<(String, String)> = self.bots.iter().flat_map(BotFiles::by_path).collect();
+        let ids: Vec<String> = self.bots.iter().map(|bot| bot.id.clone()).collect();
         let tells = tells(daemon, asked, new_on_disk(&self.bots));
         move |tx| {
+            for id in &ids {
+                gone::earlier_bots(tx, id)?;
+            }
             trust_yours(tx, &wrote, &[])?;
             loaded.keep(tx)?;
             tells(tx)

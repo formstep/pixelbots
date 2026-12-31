@@ -70,8 +70,8 @@ A bot's `memory`, read-only. The groups, the last one and the missing score are 
 - **`⏎` or a click on the number** opens that card. Without one the footer doesn't name the key.
 - **`yours`** stands at the right of what Onur once wrote or edited. On a gone row it moves under the list.
 - **Gone rows** are `muted`, and lit like any row. Under one stand what took its place, why it went and its project.
-  One that lost its score says `dropped: not needed for a while`, and one that made room `dropped: made room`, in
-  Forge's words.
+  One that lost its score says `dropped: not needed for a while`, one that made room `dropped: made room`, and one
+  kept by an earlier bot with this one's id `dropped: an earlier bot's`, in Forge's words.
 - **A marked one** keeps its `!` and the explanation under it, also once it's gone.
 - **What goes:** the keys that write, edit, delete and sort by least used.
 - **Empty:** `developer saves what it learns as it works.` Loading and a failed read stay as they are.

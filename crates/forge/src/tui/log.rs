@@ -175,6 +175,7 @@ fn memory_line(e: &EventRecord) -> String {
             Some("replaced") => format!("{bot} replaced a memory{}", in_run("gone_run")),
             Some("dropped") => format!("{bot} dropped a memory{}", in_run("gone_run")),
             Some("made_room") => format!("{bot}'s least used memory made room for a new one"),
+            Some("earlier_bot") => format!("a memory of an earlier {bot} went for the new one"),
             _ => format!("you deleted {bot}'s memory"),
         },
     }
@@ -304,6 +305,10 @@ mod tests {
                 "qa's least used memory made room for a new one",
             ),
             ("deleted", "you deleted qa's memory"),
+            (
+                "earlier_bot",
+                "a memory of an earlier qa went for the new one",
+            ),
         ] {
             let went = json!({ "bot": "qa", "run": 12, "gone": gone, "gone_run": 14 });
             assert_eq!(said("memory.deleted", went), says);

@@ -308,14 +308,14 @@ async fn a_bot_isnt_proposed_over_a_folder_that_is_there() {
     assert_eq!(on_disk(&d)["docs/notes.md"], "Mine.");
 }
 
-/// Have this Mac keep a rule for `docs`, as "always on this Mac" did for an
+/// Have this Mac keep a rule for `bot`, as "always on this Mac" did for an
 /// earlier bot of that name: forged restarts to read it.
-pub(crate) async fn keeps_a_rule_for_docs(d: &mut Daemon, mode: &str) {
+pub(crate) async fn keeps_a_rule_for(d: &mut Daemon, bot: &str, mode: &str) {
     d.stop().await;
     let local = d.factory_data().join("local.toml");
     let text = std::fs::read_to_string(&local).unwrap_or_default();
     let rule = format!(
-        "\n[[grants.docs]]\nkind = \"command\"\nrule = \"git push …\"\nmode = \"{mode}\"\n"
+        "\n[[grants.{bot}]]\nkind = \"command\"\nrule = \"git push …\"\nmode = \"{mode}\"\n"
     );
     std::fs::write(&local, text + &rule).expect("local.toml");
     d.boot().await;
@@ -334,7 +334,7 @@ async fn a_new_bot_never_gets_the_rules_kept_for_an_earlier_one_of_its_name() {
             done(),
         ];
         let (mut d, _dir) = in_a_repository(turns, lead).await;
-        keeps_a_rule_for_docs(&mut d, mode).await;
+        keeps_a_rule_for(&mut d, "docs", mode).await;
         let (client, mut notes) = d.watcher().await;
         let before = on_disk(&d);
         told(&d, &client, &mut notes, "someone for the docs").await;
