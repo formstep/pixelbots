@@ -21,7 +21,6 @@ struct DeskWork: View {
         }
         if now.isEmpty {
             EmptyLine("Free. Write below to give \(inALine(bot)) something to do.")
-                .padding(.top, -Space.m)
         }
         DeskTasks(name: "Now", tasks: now, seen: seen, isFirst: true)
         DeskTasks(name: "Next", tasks: next, seen: seen)

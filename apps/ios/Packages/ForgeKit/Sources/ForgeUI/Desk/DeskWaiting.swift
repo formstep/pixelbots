@@ -21,7 +21,7 @@ struct DeskWaiting: View {
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
             DeskReading(isEmpty: store.asks.value?.isEmpty == true, empty: "Nothing waits for you.") {
-                DeskLoaded(store.asks) { session.retry(needs) } content: { _ in
+                DeskLoaded(store.asks, from: Desk.rowIn) { session.retry(needs) } content: { _ in
                     ForEach(asks, id: \.id) { ask in
                         let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
                         AskRow(

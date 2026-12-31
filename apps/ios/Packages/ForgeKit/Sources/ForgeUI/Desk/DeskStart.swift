@@ -104,13 +104,9 @@ private struct DeskWhere: View {
     var body: some View {
         DeskAlone {
             AppMark()
-            Text("Where is your Forge?")
-                .type(.title1)
-                .foregroundStyle(Paint.text)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, Space.l)
+            AloneTitle("Where is your Forge?")
         } foot: {
-            VStack(spacing: Space.s) {
+            Ruled(from: Desk.tile + Space.m) {
                 DeskWay(
                     symbol: "desktopcomputer", name: "On this Mac",
                     why: "Your bots work here, beside this window."
@@ -131,7 +127,7 @@ private struct DeskWhere: View {
     }
 }
 
-/// One of the ways to go, as wide as the others.
+/// One of the ways to go.
 private struct DeskWay: View {
     let symbol: String
     let name: LocalizedStringKey
@@ -141,24 +137,18 @@ private struct DeskWay: View {
     var body: some View {
         Button(action: act) {
             HStack(spacing: Space.m) {
-                Image(systemName: symbol)
-                    .foregroundStyle(Paint.muted)
-                    .frame(width: Desk.button)
+                DeskTile { Image(systemName: symbol).imageScale(.small) }
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Space.xs) {
                     Text(name).type(.headline).foregroundStyle(Paint.text)
                     Text(why).type(.subheadline).foregroundStyle(Paint.muted)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, Space.m)
-            .padding(.horizontal, Space.l)
-            .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
-            .contentShape(.rect)
+            .padding(.vertical, Space.s)
         }
-        .buttonStyle(.plain)
-        .hovered(Corner.box, wider: 0)
+        .buttonStyle(DeskRowStyle(hangs: true))
         .accessibilityElement(children: .combine)
     }
 }

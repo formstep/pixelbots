@@ -35,6 +35,8 @@ struct PageName: View {
 struct EmptyLine: View {
     let words: LocalizedStringKey
 
+    @Environment(\.isDesk) private var isDesk
+
     init(_ words: LocalizedStringKey) {
         self.words = words
     }
@@ -43,7 +45,8 @@ struct EmptyLine: View {
         Text(words)
             .type(.body)
             .foregroundStyle(Paint.muted)
-            .padding(.vertical, Space.m)
+            // In the Mac app it stands where the first row would.
+            .padding(.vertical, isDesk ? 0 : Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -120,16 +123,29 @@ struct ReachLine: View {
     let calendar: Calendar
 
     @Environment(\.device) private var device
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.measures) private var measures
 
     var body: some View {
         let words = reach.words(in: calendar, on: device)
-        Row {
-            LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
-        } main: {
-            RowText(
-                title: Text(verbatim: reach.head(on: device)),
-                second: words.isEmpty ? nil : SecondLine(.words(words)))
-        } tail: {
+        let text = RowText(
+            title: Text(verbatim: reach.head(on: device)),
+            second: words.isEmpty ? nil : SecondLine(.words(words)))
+        Group {
+            if isDesk {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Symbol(reach.kind).drawn(beside: .body, measures).foregroundStyle(Paint.text)
+                    VStack(alignment: .leading, spacing: Space.xs) { text }
+                }
+                .padding(.vertical, Space.s)
+            } else {
+                Row {
+                    LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
+                } main: {
+                    text
+                } tail: {
+                }
+            }
         }
         .accessibilityElement(children: .combine)
     }

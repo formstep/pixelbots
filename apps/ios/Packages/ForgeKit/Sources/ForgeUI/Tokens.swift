@@ -206,7 +206,10 @@ enum Desk {
     static let button: CGFloat = 28
     static let lights: CGFloat = 68
     /// A list with what's chosen in it beside it: what waits, documents, files.
+    /// In a small window the list has that share of the page and no less than
+    /// a lane.
     static let asks: CGFloat = 260
+    static let asksShare: CGFloat = 0.38
     /// A creature's pixel in the sidebar's rows, and in a line of words.
     static let facePixel: CGFloat = 3
     static let wordPixel: CGFloat = 1

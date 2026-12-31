@@ -12,6 +12,8 @@ struct DeskReading<Items: View, Shown: View>: View {
     @ViewBuilder let list: Items
     @ViewBuilder let shown: Shown
 
+    @State private var wide = Desk.asks
+
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             if !isEmpty {
@@ -22,7 +24,7 @@ struct DeskReading<Items: View, Shown: View>: View {
                         .padding(.trailing, Space.s)
                         .padding(.bottom, Space.xl)
                 }
-                .frame(width: Desk.asks)
+                .frame(width: wide)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -31,11 +33,15 @@ struct DeskReading<Items: View, Shown: View>: View {
                 .padding(.horizontal, Space.margin)
                 .padding(.bottom, Space.xxxl)
                 .frame(maxWidth: Desk.page, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                // Beside its list, however wide the window is.
+                .frame(maxWidth: .infinity, alignment: isEmpty ? .center : .leading)
             }
         }
         .scrollIndicators(.never)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) {
+            min(Desk.asks, max(Desk.lane, $0.size.width * Desk.asksShare))
+        } action: { wide = $0 }
         .background(Paint.canvas)
     }
 }

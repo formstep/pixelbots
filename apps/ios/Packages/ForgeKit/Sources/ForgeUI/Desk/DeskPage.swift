@@ -72,24 +72,28 @@ struct Ruled<Rows: View>: View {
 /// words once it takes long enough to be seen.
 struct DeskLoaded<Value: Sendable, Content: View>: View {
     let read: Loaded<Value>
+    /// How far in the words of its rows begin.
+    let from: CGFloat
     let retry: () -> Void
     @ViewBuilder let content: (Value) -> Content
 
     @Environment(\.reached) private var reached
 
     init(
-        _ read: Loaded<Value>, retry: @escaping () -> Void,
+        _ read: Loaded<Value>, from: CGFloat = 0, retry: @escaping () -> Void,
         @ViewBuilder content: @escaping (Value) -> Content
     ) {
-        (self.read, self.retry, self.content) = (read, retry, content)
+        (self.read, self.from, self.retry, self.content) = (read, from, retry, content)
     }
 
     var body: some View {
-        if let problem = read.problem { FailureLine(words: flowing(problem), retry: retry) }
+        if let problem = read.problem {
+            FailureLine(words: flowing(problem), retry: retry).padding(.horizontal, from)
+        }
         if let value = read.value {
             content(value)
         } else if read.problem == nil, reached == nil {
-            Skeleton(hasLead: false)
+            Skeleton(hasLead: false).padding(.horizontal, from)
         }
     }
 }

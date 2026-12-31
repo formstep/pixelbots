@@ -1,0 +1,156 @@
+#if os(macOS)
+import ForgeDemo
+import Foundation
+import SwiftUI
+import Synchronization
+import Testing
+
+@testable import ForgeLink
+@testable import ForgeStore
+@testable import ForgeUI
+@testable import ForgeWire
+
+/// The Mac app's pages while they have nothing, can't be read, or while
+/// Forge isn't reached: each says it once, and the same way as the others.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(5))) struct DeskStates {
+    /// The made-up factory of this Mac with some answers changed or refused.
+    private final class Changed: DeskLink {
+        typealias Method = ForgeWire.Method
+
+        let states: AsyncStream<LinkState>
+        let notes: AsyncStream<Note>
+        let canSend = true
+        private let state: AsyncStream<LinkState>.Continuation
+        private let demo = DemoLink()
+        private let answers: [String: String]
+        private let refused: Mutex<Set<String>>
+
+        init(answers: [String: String] = [:], refused: Set<String> = []) {
+            (states, state) = AsyncStream.makeStream()
+            notes = AsyncStream { _ in }
+            self.answers = answers
+            self.refused = Mutex(refused)
+        }
+
+        func connect() { state.yield(.open(Hello(mac: "studio-mac"))) }
+        func close() { state.yield(.closed(.left)) }
+        func lose() { state.yield(.closed(.macAway)) }
+        func answersAgain() { refused.withLock { $0 = [] } }
+
+        func call(_ method: Method, _ params: Data) async throws -> Data {
+            if let data = try changed(method.rawValue) { return data }
+            return try await demo.call(method, params)
+        }
+
+        func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+            if let data = try changed(method.rawValue) { return data }
+            return try await demo.call(method, params)
+        }
+
+        private func changed(_ name: String) throws -> Data? {
+            if refused.withLock({ $0.contains(name) }) {
+                throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: "the disk is full"))
+            }
+            return answers[name].map { Data($0.utf8) }
+        }
+    }
+
+    private nonisolated static let window = Setting(
+        name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+    private nonisolated static let places = [
+        "chat", "waiting", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
+        "bot:developer", "memory:developer", "routine:nightly-e2e",
+    ]
+
+    private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
+        -> (Stage, Session)
+    {
+        let session = Session(link: link, clock: .demo(), grace: .zero)
+        let stage = try await Stage(DeskView(session: session, opening: place), of: session, setting)
+        try await until { session.shown?.bots.value != nil && session.shown?.asks.isSettled == true }
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        return (stage, session)
+    }
+
+    private func keep(_ stage: Stage, _ state: String, _ place: String) throws {
+        try stage.picture().keep("e-\(state)-\(place.replacing(":", with: "-"))")
+    }
+
+    @Test(arguments: places) func thatForgeIsntReachedIsSaidOnce(_ place: String) async throws {
+        let link = Changed()
+        let (stage, session) = try await stage(place, link)
+        link.lose()
+        try await until { session.reach != nil }
+        try await stage.settle()
+        try keep(stage, "away", place)
+        let says = try await stage.heard().filter { $0.label.contains("Forge isn't") || $0.label.contains("isn't connected") }
+        #expect(says.count == 1, "\(says.map(\.label))")
+    }
+
+    /// What a page is made of, by its place.
+    private nonisolated static let reads = [
+        "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
+        "memory:developer": "memory.list", "board:shop": "board.show", "settings": "settings.get",
+        "activity": "run.list",
+    ]
+
+    @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
+        let link = Changed(refused: [try #require(Self.reads[place])])
+        let (stage, _) = try await stage(place, link)
+        try keep(stage, "failed", place)
+        #expect(try await stage.heard().contains { $0.label.contains("disk is full") })
+        let again = try #require(try await stage.heard().first { $0.label == "Try again" })
+        link.answersAgain()
+        again.press()
+        try await Task.sleep(for: .milliseconds(300))
+        try await stage.settle()
+        #expect(try await !stage.heard().contains { $0.label.contains("disk is full") })
+    }
+
+    private nonisolated static let empties = [
+        "waiting": ("approval.list", "[]", "Nothing waits for you"),
+        "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
+        "files:shop": ("file.list", "[]", "What the bots write for this project"),
+        "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "activity": ("run.list", "[]", "Nothing has happened yet"),
+    ]
+
+    @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
+        let (method, answer, words) = try #require(Self.empties[place])
+        let (stage, _) = try await stage(place, Changed(answers: [method: answer]))
+        try keep(stage, "empty", place)
+        #expect(try await stage.heard().contains { $0.label.contains(words) })
+    }
+
+    /// What stands beside a board, which only a window on the screen shows.
+    @Test func aCardBesideItsBoardGoesAwayOrOpensWhole() async throws {
+        let demo = try await Demo()
+        let whereabouts = Whereabouts()
+        var closed = 0
+        let stage = try await Stage(
+            DeskCardBeside(session: demo.session, store: demo.store, number: 83) { closed += 1 }
+                .environment(\.isDesk, true),
+            of: demo.session,
+            Self.window.with { $0.screen = CGSize(width: Desk.beside.ideal, height: 780) }, whereabouts)
+        try await until { demo.store[card: 83].value != nil }
+        try await stage.settle()
+        try keep(stage, "beside", "card:83")
+        let heard = try await stage.heard()
+        try #require(heard.first { $0.label == "Open as a page" }).press()
+        #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
+        try #require(heard.first { $0.label == "Close" }).press()
+        #expect(closed == 1)
+    }
+
+    /// The smallest window, and one as wide as a large screen.
+    @Test(
+        .enabled(if: ProcessInfo.processInfo.environment["FORGE_SHOTS"] != nil), arguments: places + ["waiting:48", "card:83"],
+        [Desk.leastWindow, CGSize(width: 1_900, height: 1_000)])
+    func aWindowOfAnySize(_ place: String, _ size: CGSize) async throws {
+        let (stage, _) = try await stage(place, Changed(), Self.window.with { $0.screen = size })
+        try keep(stage, "\(Int(size.width))", place)
+    }
+}
+#endif

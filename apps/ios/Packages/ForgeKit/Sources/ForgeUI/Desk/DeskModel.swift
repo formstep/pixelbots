@@ -55,7 +55,6 @@ struct DeskModel: View {
             }
             .padding(Space.s)
             .frame(width: Desk.models)
-            .background(Paint.panel)
         }
     }
 

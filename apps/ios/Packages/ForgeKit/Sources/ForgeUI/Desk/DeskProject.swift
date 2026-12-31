@@ -83,15 +83,15 @@ private struct DeskBoard: View {
                             }
                         }
                         .padding(.horizontal, Space.l)
-                        .padding(.top, Space.s)
                     }
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 }
             } else if let problem = store[board: name].problem {
                 FailureLine(words: flowing(problem)) { store.retry([.board(project: name)]) }
                     .padding(.horizontal, Space.l)
+                    .frame(maxWidth: Desk.page)
             } else if session.reach == nil {
-                Skeleton(hasLead: false).padding(.horizontal, Space.l)
+                Skeleton(hasLead: false).padding(.horizontal, Space.l).frame(maxWidth: Desk.page)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

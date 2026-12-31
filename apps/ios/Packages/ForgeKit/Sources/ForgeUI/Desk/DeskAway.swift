@@ -87,10 +87,7 @@ private struct DeskCode: View {
         let reading = entry.reading(of: draft.text)
         DeskAlone {
             AppMark()
-            Text("Pair with your other Mac")
-                .type(.title1)
-                .foregroundStyle(Paint.text)
-                .accessibilityAddTraits(.isHeader)
+            AloneTitle("Pair with your other Mac")
             AloneWords("On the Mac that runs Forge, open Settings and press Pair, or run `forge phone pair`. Paste the code from there.")
         } foot: {
             VStack(spacing: Space.m) {
