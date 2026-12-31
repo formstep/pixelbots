@@ -5,7 +5,7 @@
 use super::untrusted;
 use crate::asks;
 use crate::runs::trust;
-use forge_core::approval::Ask;
+use forge_core::approval::{Ask, TrustChange};
 use forge_core::board::Who;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, WaitReason};
@@ -19,6 +19,10 @@ const MAX_TEXT: usize = 160;
 
 /// What stands in the place of words that were left out.
 pub(super) const LEFT_OUT: &str = "; its words are left out: it read outside content";
+
+/// What stands in the place of a new factory file's name.
+pub(super) const NAMELESS: &str =
+    "; it's about a new file, whose name is left out: Forge doesn't know who chose it";
 
 /// What becomes of words written after reading untrusted content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,8 +75,11 @@ impl<'a> Telling<'a> {
     /// them: a name in them, such as a column's, may be one. That words were
     /// left out stays said, whatever a `.env` file has.
     pub fn clear_facts(&mut self) {
-        let facts = self.facts.split(LEFT_OUT);
-        let facts: Vec<_> = facts.map(|text| self.secrets.redact(text)).collect();
+        let clear = |facts: &str| {
+            let facts = facts.split(NAMELESS).map(|text| self.secrets.redact(text));
+            facts.collect::<Vec<_>>().join(NAMELESS)
+        };
+        let facts: Vec<_> = self.facts.split(LEFT_OUT).map(clear).collect();
         self.facts = facts.join(LEFT_OUT);
     }
 
@@ -162,7 +169,13 @@ impl<'a> Telling<'a> {
 
     /// What ask `id` of `by` asks, `tainted` if that was written after
     /// reading untrusted content.
+    ///
+    /// Of a factory file that no version you trusted has, not even the name
+    /// is told: whoever made it chose that, and may have read such content.
     pub fn ask(&mut self, id: i64, by: &str, ask: &Ask, tainted: bool) -> &'static str {
+        if matches!(ask, Ask::Trust(file) if file.change == TrustChange::New) {
+            return NAMELESS;
+        }
         let what = what_is_asked(by, ask, self.secrets);
         let tainted = tainted.then(|| format!("ask {id}, written after reading untrusted content"));
         self.wrote(&format!("ask {id}"), &what, tainted)
@@ -294,14 +307,21 @@ mod tests {
 
     #[test]
     fn facts_are_cleared_but_say_still_that_words_were_left_out() {
-        let found = ["developer", "outside content", "words are left out"];
+        let found = [
+            "developer",
+            "outside content",
+            "words are left out",
+            "name is left out",
+        ];
         let secrets = Redactor::default().and_found(found.map(String::from));
         let mut telling = Telling::new(0, &secrets, Outside::LeftOut);
         telling.line(&format!("- run #1 of developer failed{LEFT_OUT}"));
+        telling.line(&format!("- ask 3 of developer{NAMELESS}"));
         telling.line("- card #2; its bot is developer");
         telling.clear_facts();
         let told = "- run #1 of [redacted] failed; its words are left out: it read outside \
-                    content\n- card #2; its bot is [redacted]";
+                    content\n- ask 3 of [redacted]; it's about a new file, whose name is left \
+                    out: Forge doesn't know who chose it\n- card #2; its bot is [redacted]";
         assert_eq!(telling.told().0, told);
     }
 }
