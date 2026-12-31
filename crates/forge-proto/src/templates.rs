@@ -72,6 +72,10 @@ pub struct TemplateBot {
     /// once), which it would have too.
     #[serde(default)]
     pub grants: Vec<String>,
+    /// How many memories an earlier bot of its id left, which go as it's
+    /// installed.
+    #[serde(default)]
+    pub memories: u32,
 }
 
 /// An MCP server a template's bots use.
@@ -420,6 +424,7 @@ mod tests {
                 permissions: "standard".into(),
                 narrowed_from: None,
                 grants: vec!["network".into()],
+                memories: 3,
             }],
             skills: vec!["testing".into()],
             routines: vec!["nightly".into()],
@@ -441,7 +446,7 @@ mod tests {
                 "commit": "4f2a91c", "digest": "sha256:ab",
                 "bots": [{
                     "id": "qa", "name": "QA", "description": "Tests.",
-                    "permissions": "standard", "grants": ["network"],
+                    "permissions": "standard", "grants": ["network"], "memories": 3,
                 }],
                 "skills": ["testing"], "routines": ["nightly"],
                 "mcp": [{ "server": "github", "in_factory": false }],

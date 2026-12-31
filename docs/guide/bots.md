@@ -190,10 +190,11 @@ the memory you mean, in any project, and drops it, replaces it or says what it l
 on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
 another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
 replaced or dropped can still be read for 30 days, and then its text is deleted. At 500 the least used one
-makes room. A bot you add from the starter, or say yes to when a bot proposes it, begins with no memories,
-also if an earlier bot had its id: that one's are listed with what's gone. What you answered "always on this
-Mac" for the earlier one is dropped as you add a bot from the starter. One marked `!` was saved after its bot read something from outside: later runs are told its number
-and not its words.
+makes room. A bot you add from the starter or a template, or say yes to when a bot proposes it, begins with
+no memories, also if an earlier bot had its id: that one's are listed with what's gone. What you answered
+"always on this Mac" for the earlier one is dropped as you add a bot from the starter; a template's preview
+shows it, and the new bot has it too. One marked `!` was saved after its bot read something from outside:
+later runs are told its number and not its words.
 
 You see everything a bot keeps and change none of it by hand. `/memory docs-writer` opens its page: its
 memories by project, what went lately, and under the list why the bot believes the one you're on. `⏎` opens
