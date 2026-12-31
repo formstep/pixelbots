@@ -175,6 +175,12 @@ enum Fixed {
     /// lines it grows to.
     static let codeField: CGFloat = 96
     static let codeLines = 6
+    /// The square the camera looks through, the mark in each of its corners,
+    /// how thick that is, and how far in it stands.
+    static let finder: CGFloat = 264
+    static let finderMark: CGFloat = 40
+    static let finderLine: CGFloat = 4
+    static let finderInset: CGFloat = 30
 }
 
 /// What the Mac app's window has of its own: its text is smaller than a

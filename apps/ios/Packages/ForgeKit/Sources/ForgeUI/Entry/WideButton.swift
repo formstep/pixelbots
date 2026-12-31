@@ -13,23 +13,36 @@ struct WideButton: View {
 
     let words: LocalizedStringKey
     var kind = Kind.standard
+    /// Before the words. VoiceOver passes over it.
+    let symbol: Symbol?
     let act: () -> Void
 
-    init(_ words: LocalizedStringKey, _ kind: Kind = .standard, act: @escaping () -> Void) {
-        (self.words, self.kind, self.act) = (words, kind, act)
+    @Environment(\.measures) private var measures
+
+    init(
+        _ words: LocalizedStringKey, _ kind: Kind = .standard, symbol: Symbol? = nil,
+        act: @escaping () -> Void
+    ) {
+        (self.words, self.kind, self.symbol, self.act) = (words, kind, symbol, act)
     }
 
     var body: some View {
+        let face = kind == .plain ? Typeface.body : .headline
         Button(action: act) {
-            Text(words)
-                .type(kind == .plain ? .body : .headline)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(ink)
-                .padding(.vertical, Space.m)
-                .padding(.horizontal, Space.xl)
-                .frame(maxWidth: .infinity, minHeight: Space.control)
-                .background { if let ground { shape.fill(ground) } }
-                .contentShape(shape)
+            HStack(spacing: Space.s) {
+                if let symbol {
+                    symbol.drawn(beside: face, measures).accessibilityHidden(true)
+                }
+                Text(words)
+            }
+            .type(face)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(ink)
+            .padding(.vertical, Space.m)
+            .padding(.horizontal, Space.xl)
+            .frame(maxWidth: .infinity, minHeight: Space.control)
+            .background { if let ground { shape.fill(ground) } }
+            .contentShape(shape)
         }
         .buttonStyle(FaintWhenOff())
     }

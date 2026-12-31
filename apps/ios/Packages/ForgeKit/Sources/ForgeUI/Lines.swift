@@ -239,4 +239,6 @@ enum Motion {
     static let late: TimeInterval = 0.002
     /// How long a measured height must stand still before it counts.
     static let layout = Duration.milliseconds(100)
+    /// How often what the camera sees is looked at again.
+    static let scan = Duration.milliseconds(200)
 }

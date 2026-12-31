@@ -5,6 +5,7 @@ import SwiftUI
 struct Welcome: View {
     /// How the last pairing failed.
     let ended: PairingEnd?
+    let scan: () -> Void
     let paste: () -> Void
 
     @Environment(\.measures) private var measures
@@ -16,10 +17,11 @@ struct Welcome: View {
                 .type(.title1)
                 .foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            AloneWords("On your Mac, run `forge phone pair` and paste the code it shows.")
+            AloneWords("On your Mac, run `forge phone pair` and scan the code it shows.")
         } foot: {
             EntryFailure(ended)
-            WideButton("Paste the code", .main, act: paste)
+            WideButton("Scan the code", .main, symbol: .scan, act: scan)
+            WideButton("Paste the code", .plain, act: paste)
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Symbol.locked.drawn(beside: .footnote, measures)
                     .accessibilityHidden(true)

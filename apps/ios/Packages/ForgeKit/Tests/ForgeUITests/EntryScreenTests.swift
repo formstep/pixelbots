@@ -96,9 +96,10 @@ private final class StagedKeeper: MacKeeper {
     }
 
     private func stage(
-        _ entry: Entry, _ setting: Setting, paste: @escaping () -> Void = {}
+        _ entry: Entry, _ setting: Setting, scan: @escaping () -> Void = {},
+        paste: @escaping () -> Void = {}
     ) async throws -> Stage {
-        try await Stage(EntryScreen(entry: entry, paste: paste), of: none, setting)
+        try await Stage(EntryScreen(entry: entry, scan: scan, paste: paste), of: none, setting)
     }
 
     /// Draws it in dark and light, keeps the pictures, and gives what's heard.
@@ -124,21 +125,39 @@ private final class StagedKeeper: MacKeeper {
 
     // MARK: Welcome, and how a pairing failed
 
-    @Test func welcomeHasOneWayIn() async throws {
+    @Test func welcomeHasTwoWaysIn() async throws {
         let entry = try await entry(StagedKeeper())
-        let heard = try await draw(entry, "welcome-paste-only")
+        let heard = try await draw(entry, "welcome")
         #expect(
             heard.map(\.label) == [
                 "Forge", "Your bots, from your phone",
-                "On your Mac, run forge phone pair and paste the code it shows.",
-                "Paste the code", Self.fine,
+                "On your Mac, run forge phone pair and scan the code it shows.",
+                "Scan the code", "Paste the code", Self.fine,
             ])
         // The mark's top, as far down as the mockup's.
         #expect(abs(heard[0].frame.minY - (Stage.statusBar + 0.18 * 874)) <= 1)
-        var pastes = 0
-        let stage = try await stage(entry, .dark) { pastes += 1 }
-        try await stage.heard().first { $0.label == "Paste the code" }?.press()
-        #expect(pastes == 1)
+        var asked: [String] = []
+        let stage = try await stage(entry, .dark) { asked.append("scan") } paste: { asked.append("paste") }
+        for way in try await stage.heard().filter({ $0.role == "AXButton" }) { way.press() }
+        #expect(asked == ["scan", "paste"])
+    }
+
+    /// Every "Pair again" scans.
+    @Test func pairingAgainScans() async throws {
+        let link = StagedLink()
+        let stopped = try await entry(paired(link))
+        link.lose(.notLetIn)
+        try await until { stopped.paired?.session.stop != nil }
+        let unreadable = try await entry(StagedKeeper(.end(.unreadable)))
+        let wrong = try await entry(StagedKeeper(.nothing, .ends(.wrongMac)))
+        wrong.pair(with: Self.code)
+        await wrong.settled()
+        for entry in [stopped, unreadable, wrong] {
+            var asked: [String] = []
+            let stage = try await stage(entry, .dark) { asked.append("scan") } paste: { asked.append("paste") }
+            try await stage.heard().first { $0.label == "Pair again" }?.press()
+            #expect(asked == ["scan"])
+        }
     }
 
     nonisolated private static let words: [(PairingEnd, String)] = [
@@ -148,13 +167,13 @@ private final class StagedKeeper: MacKeeper {
         (.said("the factory\nis being loaded"), "the factory is being loaded"),
         (.ranOut, "The code ran out, or your Mac went away. Run forge phone pair again."),
         (.relayAway("relay.example.org"), "The relay at relay.example.org isn't answering."),
-        (.offline, "This phone is offline. Connect it, then paste the code again."),
+        (.offline, "This phone is offline. Connect it, then pair again."),
         (.tooMany, "The relay had too many tries. Wait a minute, then run forge phone pair again."),
         (.noAnswer, "Your Mac didn't answer. Run forge phone pair again."),
         (.unreadable, "This app can't read what your Mac answered. Run forge phone pair again."),
         (
             .faceIDOff,
-            "Face ID is off for Forge on this phone. Turn it on in Settings, then paste the code again."
+            "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
         ),
         (.notKept, "This phone couldn't save the pairing. Run forge phone pair again."),
         (.left, "Pairing stopped because you left the app. Run forge phone pair again."),
@@ -171,7 +190,8 @@ private final class StagedKeeper: MacKeeper {
             : try await stage(entry, Self.settings[0]).heard()
         let settings = end == .faceIDOff ? ["Open Settings"] : []
         #expect(
-            heard.dropFirst(3).map(\.label) == [says] + settings + ["Paste the code", Self.fine])
+            heard.dropFirst(3).map(\.label)
+                == [says] + settings + ["Scan the code", "Paste the code", Self.fine])
     }
 
     // MARK: Pairing
@@ -382,7 +402,7 @@ private final class StagedKeeper: MacKeeper {
         await entry.forget()
         #expect(keeper.asked.withLock(\.self) == ["forget"])
         let heard = try await stage(entry, Self.settings[0]).heard()
-        #expect(buttons(heard) == ["Paste the code"])
+        #expect(buttons(heard) == ["Scan the code", "Paste the code"])
     }
 
     // MARK: Pairing again from the factory
@@ -401,7 +421,7 @@ private final class StagedKeeper: MacKeeper {
         #expect(FactoryMenu.offers(nil, reach(.macAway)) == nil, "the made-up factory has none")
     }
 
-    /// The factory stays, and so does its pairing: the sheet alone says it.
+    /// The factory stays, and so does its pairing: the scanner alone says it.
     @Test func aPairingThatFailsOverTheFactoryLeavesItAsItWas() async throws {
         let link = StagedLink()
         let keeper = paired(link)
@@ -427,43 +447,6 @@ private final class StagedKeeper: MacKeeper {
         link.lose(.notLetIn)
         try await until { session.stop != nil }
         #expect(entry.ended == .badCode && entry.endedOverFactory == nil)
-    }
-
-    @Test func theSheetComesAgainOnlyOnceItsGone() {
-        var pasting = Pasting()
-        pasting.open()
-        #expect(pasting.isShown)
-        // The code is taken, and the pairing fails before the sheet is gone.
-        pasting.take()
-        pasting.failed()
-        #expect(!pasting.isShown)
-        #expect(!pasting.wentAway(hasFailed: true) && pasting.isShown)
-        // It fails after that.
-        pasting.take()
-        #expect(!pasting.wentAway(hasFailed: false) && !pasting.isShown)
-        pasting.failed()
-        #expect(pasting.isShown)
-        // You close it, and it stays closed.
-        pasting.isShown = false
-        #expect(pasting.wentAway(hasFailed: true) && !pasting.isShown)
-    }
-
-    @Test func theSheetSaysHowThePairingFailed() async throws {
-        for (end, name) in [
-            (nil, "empty"), (.badCode, "failed"), (.faceIDOff, "face-id-off"),
-        ] as [(PairingEnd?, String)] {
-            for setting in Self.settings {
-                let sheet = PasteSheet(ended: end, read: StagedKeeper().reading) { _ in }
-                let stage = try await Stage(sheet.background(Paint.panel), of: none, setting)
-                let heard = try await stage.heard()
-                try stage.picture().keep("pair-again-\(name)-\(setting.name)")
-                let said = Self.words.first { $0.0 == end }?.1
-                #expect(heard.contains { $0.label == said } == (end != nil), "\(name)")
-                #expect(
-                    heard.contains { $0.label == "Open Settings" } == (end == .faceIDOff), "\(name)")
-                #expect(heard.first { $0.label == "Pair" }?.isOn == false, "\(name)")
-            }
-        }
     }
 
     // MARK: The app comes and goes

@@ -9,7 +9,7 @@ struct StopScreen: View {
     let entry: Entry
     let paired: Entry.Paired
     let stop: Stop
-    let paste: () -> Void
+    let scan: () -> Void
 
     @State private var asks = false
 
@@ -50,7 +50,7 @@ struct StopScreen: View {
             EntryFailure(words: entry.couldntForget ? Self.couldntForget : reach)
         }
         again
-        WideButton("Pair again", .plain, act: paste)
+        WideButton("Pair again", .plain, act: scan)
         WideButton("Forget this Mac", .destructive) { asks = true }
             .confirmationDialog(
                 Text(verbatim: "Forget \(inALine(paired.mac))?"), isPresented: $asks,
