@@ -7,7 +7,6 @@ use super::{FactoryHost, post_notice};
 use crate::daemon::Daemon;
 use crate::{at_once, trust};
 use forge_core::Slug;
-use forge_core::chat::LEAD_CHAT;
 use forge_core::config::{
     Bot, Factory, Issue, Made, left_boards, left_channels, load_factory_with,
 };
@@ -158,7 +157,7 @@ impl FactoryHost {
                 }
                 let new = last_loaded(tx.conn())?.as_ref() != Some(&snap);
                 let loaded = new.then_some(snap.as_str());
-                channels::ensure_in(tx, LEAD_CHAT, "factory", loaded)?;
+                channels::of_lead(tx, loaded)?;
                 channels::join_leads(tx, &lead)?;
                 if new {
                     let data = json!({ "snapshot": snap, "bots": bots.len() });
