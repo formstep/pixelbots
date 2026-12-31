@@ -7,9 +7,10 @@ tracked in [PROGRESS.md](PROGRESS.md). Keep both files current and short: what g
 
 ## 1. What Forge is
 
-A terminal app where a team of AI bots builds, tests, reviews, documents and repairs software,
-controlled from a chat. A daemon (`forged`) on the Mac runs the bots and keeps everything in
-SQLite; clients (`forge`: TUI and CLI) talk to it over a Unix socket. Bots, skills, routines
+An app where a team of AI bots builds, tests, reviews, documents and repairs software, controlled
+from a chat. A daemon (`forged`) on the Mac runs the bots and keeps everything in SQLite; the Mac
+app and `forge` (CLI and, until card #255, the terminal's screens) talk to it over a Unix socket, the
+iPhone app and a Mac app elsewhere through a relay. Bots, skills, routines
 and workflows are files in a Git repository called a *factory*; projects, with their chat and
 board, are in SQLite (ADR 46).
 
@@ -24,62 +25,24 @@ board, are in SQLite (ADR 46).
 4. [docs/design/](design/): HTML mockups of the TUI's screens. The spec decides where they
    differ.
 
-## 2. Pick up here (2026-12-30)
+## 2. Pick up here (2026-12-31)
+
+**The Mac app takes the terminal screens' place** (ADR 69, Onur's goal of 2026-12-31): a window over the
+same ForgeKit as the iPhone app, [spec-mac.md](spec-mac.md), in `apps/mac/`. It's built and does what the
+screens do but for the list in its §9. The order Onur gave: port everything, take the screens out
+(card #255, by Onur's yes once they've tried the app), then go on with the cards that fit the app.
 
 **Branches.** Work goes on in `dogfood-run`, checked out in `.dogfood/forge`: each card's branch
-`forge/card-N` is merged there once its work is reviewed. `main` on Onur's Mac follows it, at commits on
-which the whole `scripts/check.sh` passed ([AGENTS.md](../AGENTS.md), "Before a merge into main"). GitHub's
-`main` is 9d880efa; pushing stays Onur's to ask for each time. How the bots' Forge is run is below, from
-"A new build for the dogfood" on.
+`forge/card-N` is merged there once its work is reviewed. The operator's own work is on
+`operator/mac-app`, in `.dogfood/integrate`, and `dogfood-run` follows it. `main` on Onur's Mac follows at
+commits on which the whole `scripts/check.sh` passed ([AGENTS.md](../AGENTS.md), "Before a merge into
+main"); it's at 01183c3c, as is the bots' own Forge, because what came since changes the code that
+limits bots or lets a phone in ("Needs you" in PROGRESS.md lists it). GitHub's `main` is 9d880efa; pushing
+stays Onur's to ask for each time.
 
-The branches below are from before that, on Onur's Mac only, and each entry says how things stood on its day:
-
-- `draft/m6`: work went on here then, in the worktree `.claude/worktrees/m4` (named before the branch
-  moved). It started again from `main` on 2026-12-22, bots' search and edit tools included, and held
-  the review and cleanup of the whole codebase, which went into `main` on 2026-12-23 by Onur's yes
-  ("Needs you" in PROGRESS.md has its open questions). What watching the bots found went in the same
-  day by another (725a6083, then 53645172 with cards #88 and #91), two changes to the code that
-  limits bots with it (1bf6c851, d200058e). `draft/m7` will conflict with it. Since 4db8966e, which
-  `main` has on Onur's Mac, it holds the Forge extension (ADR 37) and fixes to unlinking a project,
-  both waiting for Onur's yes; most of it is code that limits bots.
-- `feat/reader-acts`: **bots click and type on the sites you switch on in the Forge extension** (ADR
-  43, 2026-12-24), from `main` at 9d880efa, in the worktree `.claude/worktrees/reader-acts`. It
-  waits for Onur's yes ("Needs you" in PROGRESS.md) and changes the code that limits bots.
-  `scripts/try_reader.py` and its `--steer` try the extension in a throwaway Chrome.
-- `feat/bots-change-you-ask`: **read-only Forge, built for the board** (ADR 38; in `main` on
-  Onur's Mac since 2026-12-23, by his yes to merging it; its worktree is
-  `.claude/worktrees/autonomy`). Bots move and edit cards (`move_card`, `edit_card`,
-  protocol 19); one prompt sits at the foot of every screen, the chat's own included, and `⇧tab`
-  hides it; the board's `<`/`>`, `a`, `e`, `@` and `/new-card`, `/move`, `/assign` are gone. It
-  holds `feat/tui-polish` (the footer and the mouse), `design/read-only-forge` (ADR 38,
-  `PRODUCT.md`, the mockups) and `feat/page-prompt`, so those three need no merge of their own.
-  It changes the code that limits bots; "Needs you" in PROGRESS.md has the points Onur hasn't
-  answered one by one. A factory made before it has none of the three rules in lead's
-  `bot.toml`: without `move_card` and `edit_card` each move or edit asks, and without `ready_card`
-  a move that starts work is refused, not asked (both driven with the fake `claude`). This
-  factory's own lead (`forge/bots/lead/bot.toml`) has none of them and wasn't changed.
-- `feat/board-columns`: **each board's own columns** (ADR 39, accepted 2026-12-24; protocol 20),
-  in the worktree `.claude/worktrees/working-once`. The project names them (ADR 46), `move_card` and
-  routines go by their ids, the board screen shows as many as fit. With it: the arrows go on
-  navigating when Waiting opens, `#7` in a chat is a link whichever linked project's board has the
-  card, and the bar beside the prompt is gone. It changes the code that limits bots, so it waits for
-  Onur's yes to `main` ("Needs you" in PROGRESS.md). A bot can't propose other columns yet:
-  `docs/design/board-columns/AskColumns.html` draws how it would.
-- `feat/forge-folder`: this factory's folder is `forge/`, no longer `forge-dev/` (ADR 36; its id
-  stays). In `main` since 2026-12-23, and the dogfood follows it.
-- `docs/relay-and-ios-spec`: **the iPhone app and Forge Relay** (ADR 42, accepted 2026-12-24): both
-  specs, the design and its 73 mockups, and two bots, `ios-designer` and `ios-developer`. In `main`
-  by Onur's yes of that day. What's built and what comes next is in PROGRESS.md, "Forge on the
-  iPhone". The factory that serves this folder asks to trust the changed bots.
-- `cleanup/*`: the branches that work was done on, all in `main`; their worktrees are gone.
-- `draft/m7`: M7 so far (a Sentry error opens an incident), in `.claude/worktrees/m7`. It merges
-  `draft/m6` now and then (last at 3ff1316) and keeps M7's entries in its own copies of this file
-  and PROGRESS.md: in a conflict on them, take `draft/m6`'s and add M7's entries back. Its
-  ADR 32 is still in `forge-dev/`: a merge with `forge/` puts it there and asks you to confirm.
-- In `main` already, kept until Onur says to delete them: `draft/m4-3`, `draft/m5`, `candidate/0.1`,
-  `feat/bot-search-edit`, `feat/budgets-skip-cached`, `fix/inherited-descriptors`. And
-  `feat/unshared-descriptors`, whose change is in as 28e129e.
-- Set aside: `feat/update-form` (words for `/update` in the TUI, one work-in-progress commit).
+Two branches from before hold work that isn't in: `draft/m7` (a Sentry error opens an incident, in
+`.claude/worktrees/m7`; it keeps M7's entries in its own copies of this file and PROGRESS.md, and its
+ADR 32 is still in `forge-dev/`), and `feat/update-form` (words for `/update`, one commit).
 
 **Forge building Forge.** With Onur's OK (no token cap since 2026-12-19), forge-dev's bots run
 in the real Claude Code on cards from forge-dev's board, in a Forge apart from Onur's: `.dogfood/`

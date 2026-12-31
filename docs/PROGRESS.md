@@ -879,6 +879,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **The Mac app and all that came with it, into `main`** (2026-12-31; on `operator/mac-app` and
+  `dogfood-run`). Most of it is code that limits bots or lets a phone in, so it goes in by your yes, and into
+  the bots' Forge after that:
+  - The Mac app (ADR 69): it answers asks, lets phones in, sets secrets, connects to a Forge on another Mac,
+    makes a factory and installs a template. The bots' `show_result` tool feeds its Results.
+  - From the iPhone: sending with the app lock (#209), answering with Face ID (#210, #212, #292), Forge's
+    side of both (#287). Which asks a phone may answer is in spec-relay §6.
+  - What bots may do: #131, #249, #256, #259, #278, #285, #288, #290, #291 and #293.
+- **The relay on Cloudflare.** Nothing outside this Mac's network works before it: the steps, what they cost
+  and how to take each back are in [guide/phone.md](guide/phone.md). The Forge that runs has to be the new
+  build too.
+- **The terminal's screens go** (card #255), once you've tried the Mac app.
+- **The event log**: only the terminal's screens show it. A page in the app, a `forge` command, or let it go?
+
 - **Automatic backlog picks** ([ADR 61](../forge/knowledge/adr/0061-backlog-picks.md)).
   Local implementation only. Review the standing policy before installation and
   choose the first project, participating bots and label before offering work.
