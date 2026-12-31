@@ -60,6 +60,9 @@ A question from a bot isn't in the timeline: it's a row under Now with "needs yo
 Everything that's finished, the newest first: one sentence on what a person can do now, the project and the day, and before and after side by side if there are pictures.
 On the Mac the pictures are 332 wide, so that two results fit in the window. What still waits for your yes isn't here.
 
+**A click or tap on a picture shows it large,** wherever it stands: in Results, on a piece of work, in "Is it done?" and in the chat. Before and After are then one step apart:
+arrow keys on the Mac, a swipe on the iPhone, with the word "Before" or "After" over it. Escape, a click beside it or a swipe down closes it, and you're where you were. A question stays open behind it.
+
 ## A piece of work
 
 One page for a card, whether it's under way or finished, and the same one from Projects, Bots, Results and a link.
