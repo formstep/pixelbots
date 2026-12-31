@@ -1,5 +1,4 @@
-//! `routine.*`: what starts bots without you typing (spec §9.1), as the
-//! factory page and `forge routine` show it, and
+//! `routine.*`: what starts bots without you typing (spec §9.1), and
 //! switching it on and off on this Mac. Yours alone: a bot's session can't
 //! call them.
 

@@ -1,6 +1,5 @@
-//! A bot's ask to move or edit a card in words (spec §8.4, §10.1), the same
-//! in the TUI and the CLI: what a move starts, and each field an edit
-//! changes with what it was.
+//! A bot's ask to move or edit a card in words (spec §8.4, §10.1): what a
+//! move starts, and each field an edit changes with what it was.
 
 use crate::text::one_line;
 use forge_proto::{
@@ -86,7 +85,7 @@ pub(super) fn by_routine(starts: &str, routine: &str) -> String {
 }
 
 /// Whether a move starts no work: neither a card's bot nor a routine.
-pub fn starts_nothing(m: &MoveAsk) -> bool {
+fn starts_nothing(m: &MoveAsk) -> bool {
     m.starts.is_empty() && m.sets_off.is_empty()
 }
 

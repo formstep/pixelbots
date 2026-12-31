@@ -1,4 +1,4 @@
-//! Putting a snapshot back (spec §8.6, `/git restore`). Everything it puts
+//! Putting a snapshot back (spec §8.6, `forge git restore`). Everything it puts
 //! back is checked before anything is touched; what is there is saved
 //! first as another snapshot, which the caller records before the restore
 //! goes on, so a restore that fails halfway can be undone too. Then the

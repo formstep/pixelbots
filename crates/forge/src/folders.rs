@@ -12,10 +12,8 @@ const LONGEST: usize = 63;
 /// Where you are, which a folder you write is read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Here {
-    pub folder: PathBuf,
-    pub home: Option<PathBuf>,
-    /// The Git checkout it's in, if it's in one: its top folder.
-    pub checkout: Option<PathBuf>,
+    folder: PathBuf,
+    home: Option<PathBuf>,
 }
 
 impl Here {
@@ -23,18 +21,9 @@ impl Here {
     pub fn now() -> Self {
         let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
         let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
-        Self::at(folder, home.map(PathBuf::from))
-    }
-
-    /// In `folder`. Your home folder isn't taken for a project, even if
-    /// it's in Git.
-    fn at(folder: PathBuf, home: Option<PathBuf>) -> Self {
-        let top = folder.ancestors().find(|f| f.join(".git").exists());
-        let checkout = top.filter(|top| Some(*top) != home.as_deref());
         Self {
-            checkout: checkout.map(Path::to_path_buf),
             folder,
-            home,
+            home: home.map(PathBuf::from),
         }
     }
 
@@ -62,16 +51,6 @@ impl Here {
         }
         whole
     }
-
-    /// `path` as you'd write it, your home folder as `~`.
-    pub fn written(&self, path: &Path) -> String {
-        let home = self.home.as_deref();
-        match home.and_then(|home| path.strip_prefix(home).ok()) {
-            Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-            Some(rest) => format!("~/{}", rest.display()),
-            None => path.display().to_string(),
-        }
-    }
 }
 
 /// The id a folder's name gives: lowercase letters and digits, from the
@@ -95,17 +74,12 @@ pub fn id_of(folder: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn here(folder: &str) -> Here {
-        Here {
-            folder: folder.into(),
-            home: Some("/Users/erik".into()),
-            checkout: None,
-        }
-    }
-
     #[test]
     fn a_folder_is_read_from_home_from_here_or_as_it_is() {
-        let here = here("/Users/erik/code/shop");
+        let here = Here {
+            folder: "/Users/erik/code/shop".into(),
+            home: Some("/Users/erik".into()),
+        };
         for (written, whole) in [
             ("~/factories/shop", "/Users/erik/factories/shop"),
             (" ~/a/ ", "/Users/erik/a"),
@@ -119,26 +93,6 @@ mod tests {
         ] {
             assert_eq!(here.whole(written), Path::new(whole), "{written:?}");
         }
-        assert_eq!(
-            here.written(Path::new("/Users/erik/factories/shop")),
-            "~/factories/shop"
-        );
-        assert_eq!(here.written(Path::new("/Users/erik")), "~");
-        assert_eq!(here.written(Path::new("/Users/erika/x")), "/Users/erika/x");
-    }
-
-    #[test]
-    fn the_checkout_youre_in_is_found_from_a_folder_inside_it() {
-        let dir = tempfile::tempdir().expect("a folder");
-        let home = dir.path().join("home");
-        let shop = home.join("code/shop");
-        std::fs::create_dir_all(shop.join("src")).expect("folders");
-        let checkout = |folder: PathBuf| Here::at(folder, Some(home.clone())).checkout;
-        assert_eq!(checkout(shop.join("src")), None);
-        std::fs::create_dir(shop.join(".git")).expect("a repo");
-        assert_eq!(checkout(shop.join("src")), Some(shop));
-        std::fs::create_dir(home.join(".git")).expect("dotfiles in Git");
-        assert_eq!(checkout(home.join("code")), None, "not all of home");
     }
 
     #[test]

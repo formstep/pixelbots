@@ -1,7 +1,7 @@
 //! Days and times in words, on this Mac's clock.
 //!
-//! The TUI and the CLI say them the same. What's said of a time as seen from
-//! now is given the now: only [`now_ms`] reads the clock.
+//! What's said of a time as seen from now is given the now: only [`now_ms`]
+//! reads the clock.
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -29,23 +29,12 @@ pub fn clock(at_ms: i64) -> String {
     said(at_ms, "%H:%M")
 }
 
-/// A time of day to the second: `14:12:07`.
-pub fn clock_seconds(at_ms: i64) -> String {
-    said(at_ms, "%H:%M:%S")
-}
-
 /// A time whole, however long ago: `2026-12-16 14:03`.
 pub fn date_and_clock(at_ms: i64) -> String {
     said(at_ms, "%Y-%m-%d %H:%M")
 }
 
-/// A day of the week that's shown: `wed dec 16`.
-pub fn weekday(at_ms: i64) -> String {
-    said(at_ms, "%a %b %-d")
-}
-
-/// The day a time is on, to tell whether two are on the same one.
-pub fn date(at_ms: i64) -> Option<Date> {
+fn date(at_ms: i64) -> Option<Date> {
     here(at_ms).map(|at| at.date())
 }
 
@@ -74,15 +63,6 @@ pub fn near(at_ms: i64, now_ms: i64) -> String {
 /// How many days after today a time is, fewer than 0 for those before.
 fn away(at_ms: i64, now_ms: i64) -> Option<i32> {
     Some((date(at_ms)? - date(now_ms)?).get_days())
-}
-
-/// A length of time in its biggest unit: `40 s`, `4 min`, `3 h`.
-pub fn lasted(ms: i64) -> String {
-    match ms / 1_000 {
-        s @ ..60 => format!("{} s", s.max(0)),
-        s @ 60..3_600 => format!("{} min", s / 60),
-        s => format!("{} h", s / 3_600),
-    }
 }
 
 #[cfg(test)]
@@ -120,15 +100,7 @@ mod tests {
     fn a_time_is_said_without_a_now_by_its_clock_or_its_date() {
         let time = at(date(2026, 12, 16), 14, 3);
         assert_eq!(clock(time), "14:03");
-        assert_eq!(clock_seconds(time), "14:03:07");
         assert_eq!(date_and_clock(time), "2026-12-16 14:03");
-        assert_eq!(weekday(time), "wed dec 16");
         assert_eq!(clock(i64::MAX), "", "no time at all");
-    }
-
-    #[test]
-    fn a_length_of_time_is_said_in_its_biggest_unit() {
-        let said = [-5_000, 40_999, 60_000, 3_599_000, 10_800_000].map(lasted);
-        assert_eq!(said, ["0 s", "40 s", "1 min", "59 min", "3 h"]);
     }
 }

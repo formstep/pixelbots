@@ -13,7 +13,7 @@ pub struct GitSnapshotsParams {
     pub limit: u32,
 }
 
-/// Restore a snapshot (spec §8.6, `/git restore`).
+/// Restore a snapshot (spec §8.6, `forge git restore`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GitRestoreParams {

@@ -236,7 +236,7 @@ fn reviewed_block_boundaries_have_an_additive_phone_fixture() {
     forge_testkit::phone::fixture(file.as_ref(), &cases.into());
 }
 
-/// The examples the terminal and forged are tested with, for the app's test.
+/// The examples forged's reading is tested with, for the app's test.
 #[test]
 fn the_iphone_app_finds_the_same_first_sentence() {
     let cases = forge_testkit::overview::FIRST_SENTENCES
@@ -267,7 +267,7 @@ fn the_iphone_app_reads_a_message_the_same() {
     forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
 }
 
-/// How many of the texts the terminal and forged compare are the app's too.
+/// How many of the texts this crate is tested with are the app's too.
 const ADDRESSED: usize = 900;
 
 /// What's written on a bot's page is for that bot unless it names another,

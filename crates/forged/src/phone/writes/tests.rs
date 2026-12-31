@@ -286,7 +286,7 @@ fn the_same_params_are_the_same_request_in_any_order() {
     assert_ne!(digest(&one), digest(&one.replace("channel.post", "x")));
 }
 
-/// Slash commands and the shell are the TUI's own.
+/// No text runs a command, whatever it begins with.
 #[tokio::test]
 async fn text_that_looks_like_a_command_is_text_from_a_phone() {
     let mac = Mac::new().await;

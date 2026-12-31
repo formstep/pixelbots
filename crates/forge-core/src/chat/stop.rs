@@ -82,8 +82,8 @@ fn is_punctuation(c: char) -> bool {
     c.is_ascii_punctuation() || "…–—‘’“”«»¡¿、。，！？".contains(c)
 }
 
-/// `text` without the last line the TUI adds to what you write under a page
-/// (spec §17.3), such as `from projects · #61`: you didn't write it.
+/// `text` without the last line an app adds to what you write under a page
+/// (spec §6.2), such as `from factory`: you didn't write it.
 fn without_page_line(text: &str) -> &str {
     match text.trim_end().rsplit_once('\n') {
         Some((yours, last)) if is_page_line(last) => yours,
@@ -97,7 +97,7 @@ fn is_page_line(line: &str) -> bool {
         return false;
     };
     match page.split_once(" · ") {
-        // `board` and `files` are an older TUI's.
+        // Only `factory` is written now; an older Forge wrote the others.
         None => [
             "projects",
             "board",
@@ -227,7 +227,7 @@ mod tests {
         }
     }
 
-    /// The TUI's own last line isn't yours; the same words anywhere else
+    /// An app's own last line isn't yours; the same words anywhere else
     /// are.
     #[test]
     fn a_stop_written_under_a_page_is_one() {
@@ -238,7 +238,7 @@ mod tests {
             assert_eq!(told(&asks), None, "{line}");
             assert_eq!(told(line), None, "{line}");
         }
-        // A TUI from before a project was one page (ADR 54) writes these, and
+        // A Forge from before a project was one page (ADR 54) wrote these, and
         // one from before the tab was `knowledge` (ADR 55) the last.
         for line in ["from board", "from board · #61", "from files"] {
             let stop = format!("@all stop\n{line}");

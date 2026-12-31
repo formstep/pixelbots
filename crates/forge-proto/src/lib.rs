@@ -262,8 +262,7 @@ pub const PROTOCOL_VERSION: u32 = 45;
 /// client can't read; `proposal.get` and `proposal.edit` are new.
 /// 8: an approval may be a `run_start` (a bot asked another bot for work),
 /// which an older client can't read.
-/// 7: a bot has no `avatar` any more (the TUI makes a spark from its id),
-/// which an older client requires.
+/// 7: a bot has no `avatar` any more, which an older client requires.
 /// 6: an approval may be a `mention` (a bot mentioned you), which an older
 /// client can't read; `me.get` and `me.set` are new.
 /// 5: a permission ask's target may be a card or a comment a bot would

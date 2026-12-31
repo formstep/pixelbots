@@ -1,5 +1,5 @@
 //! `mcp.*` (spec §11): the factory's MCP servers, how each is now, their
-//! tools, and connecting them (`/connect`).
+//! tools, and connecting them.
 
 use super::{Failure, host, loaded};
 use crate::daemon::Daemon;
@@ -110,7 +110,7 @@ pub async fn test(daemon: &Daemon, p: McpServerParams) -> Result<McpTestReport, 
     })
 }
 
-/// `/connect`: keep what a server needs on this Mac; for a sign-in, the
+/// Keep what a server needs on this Mac; for a sign-in, the
 /// page to sign in on.
 pub async fn connect(
     daemon: &Arc<Daemon>,
@@ -135,7 +135,7 @@ pub async fn connect_wait(daemon: &Daemon, p: McpServerParams) -> Result<(), Fai
             Lines::Many,
         ))),
         None => Err(Failure::not_found(format!(
-            "no sign-in to `{}` is under way: `/connect {}`",
+            "no sign-in to `{}` is under way: `forge mcp connect {}`",
             server.id, server.id
         ))),
     }

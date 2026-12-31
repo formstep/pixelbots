@@ -68,10 +68,11 @@ async fn run(
     number
 }
 
-/// The TUI resolves a name to the bot forged asks, on every case either
-/// refuses. Resolution stays separate from reading mentions in text.
+/// A name calls the bot whose id or only name it is, and nobody in every
+/// case that could mean two. Resolution stays separate from reading mentions
+/// in text.
 #[test]
-fn the_tui_reads_whom_a_name_calls_as_forged_does() {
+fn a_name_calls_one_bot_or_nobody() {
     let named = [
         ("lead", "Travis"),
         ("qa", "QA"),
@@ -94,19 +95,6 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         forge_testkit::write(dir.path(), &format!("bots/{id}/system.md"), "Work.");
     }
     let factory = forge_core::config::load_factory(dir.path()).expect("a factory");
-    let bots = named.map(|(id, name)| forge_proto::BotInfo {
-        id: id.into(),
-        name: name.into(),
-        description: String::new(),
-        face: forge_proto::Face { shape: 0, hue: 0 },
-        status: forge_proto::BotStatus::Idle,
-        standing: None,
-        run: None,
-        card: None,
-        notes: 0,
-        proposes_projects: false,
-        proposes_bots: false,
-    });
     for (word, calls) in [
         ("lead", Some("lead")),
         ("Lead", None),
@@ -125,13 +113,11 @@ fn the_tui_reads_whom_a_name_calls_as_forged_does() {
         ("nobody", None),
     ] {
         let you = |name: &str| ["you", "onur"].contains(&name);
-        let forged = factory
+        let called = factory
             .team()
             .called(word, you)
             .map(forge_core::Slug::as_str);
-        assert_eq!(forged, calls, "{word}");
-        let tui = forge::mentions::called(word, &bots, Some("onur"));
-        assert_eq!(tui, calls, "{word}");
+        assert_eq!(called, calls, "{word}");
     }
 }
 

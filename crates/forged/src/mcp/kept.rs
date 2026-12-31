@@ -1,4 +1,4 @@
-//! What `/connect` gives a server, kept on this Mac: in the Keychain for
+//! What connecting gives a server, kept on this Mac: in the Keychain for
 //! your installed Forge, one item a server (`<factory>/mcp/<server>`).
 //!
 //! It's bound to where the server was when you gave it: its address, or
@@ -134,11 +134,11 @@ fn remember(store: &Store, given: &Given) {
 #[derive(Debug)]
 pub enum Keeping {
     /// You're signing in: what comes is kept, unless the sign-in was given
-    /// up by then (the token), by `/disconnect` or another `/connect`.
+    /// up by then (the token), by a disconnect or another connect.
     SignIn(CancellationToken),
     /// It's used, and refreshed as it runs out: what comes only replaces,
     /// or removes, the sign-in it was read from, so a refresh that runs into
-    /// `/disconnect` keeps nothing, and whatever `/connect` keeps meanwhile
+    /// a disconnect keeps nothing, and whatever a connect keeps meanwhile
     /// stays.
     Refresh(Read),
 }
@@ -327,8 +327,8 @@ mod tests {
     }
 
     /// A refresh replaces the sign-in it read, and the SDK takes back one
-    /// made where the server no longer signs you in; once `/disconnect` or
-    /// `/connect` came between, neither does anything.
+    /// made where the server no longer signs you in; once a disconnect or a
+    /// connect came between, neither does anything.
     #[test]
     fn a_refresh_after_a_disconnect_or_another_connect_changes_nothing() {
         let home = tempfile::tempdir().expect("a home");

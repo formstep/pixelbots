@@ -1,24 +1,10 @@
 //! A bot a bot proposes, and new instructions it proposes for one, in words
-//! (spec §8.4, ADR 51): the same in the TUI and the CLI. What the new bot may
-//! do is in Forge's words, made of the rules a yes would write.
+//! (spec §8.4, ADR 51). What the new bot may do is in Forge's words, made of
+//! the rules a yes would write.
 
 use super::{Act, Answer};
 use crate::text::clean;
 use forge_proto::{BotChangeAsk, GrantScope, NewBot, NewBotAsk};
-
-/// What `ask` is, with who proposes it.
-pub fn new_bot_title(ask: &NewBotAsk) -> String {
-    format!("{} proposes a new bot", clean(&ask.by))
-}
-
-/// The same of new instructions.
-pub fn bot_change_title(ask: &BotChangeAsk) -> String {
-    format!(
-        "{} proposes new instructions for {}",
-        clean(&ask.by),
-        clean(&ask.bot)
-    )
-}
 
 pub(super) fn new_bot_words(ask: &NewBotAsk) -> String {
     format!("proposes the new bot {}", ask.bot.id)
@@ -62,8 +48,8 @@ pub fn retold_warning(ask: &BotChangeAsk) -> Option<String> {
 
 /// A yes, unless it's `stale`, and a no.
 fn yes_or_no(stale: Option<&str>, yes: String, no: &'static str) -> Vec<Answer> {
-    let once = Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes);
-    let no = Answer::new(&['n'], Act::Answer(GrantScope::Deny), no);
+    let once = Answer::new(Act::Answer(GrantScope::Once), yes);
+    let no = Answer::new(Act::Answer(GrantScope::Deny), no);
     let yes = stale.is_none().then_some(once);
     yes.into_iter().chain([no]).collect()
 }

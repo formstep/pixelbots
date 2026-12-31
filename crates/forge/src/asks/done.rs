@@ -1,8 +1,7 @@
-//! `#80 is finished: done?` in words (spec §8.4, §10.1), the same in the TUI
-//! and the CLI: what a yes does, by the branch the work comes into, what
-//! becomes of your files, and every bot and card it starts; and who works
-//! on if it isn't done. Why its work didn't come in the last time is
-//! [`crate::arrivals`]'s.
+//! `#80 is finished: done?` in words (spec §8.4, §10.1): what a yes does, by
+//! the branch the work comes into, what becomes of your files, and every bot
+//! and card it starts; and who works on if it isn't done. Why its work didn't
+//! come in the last time is [`crate::arrivals`]'s.
 
 use super::cards::set_off_words;
 use crate::arrivals::{named, your_folder};
@@ -20,16 +19,6 @@ pub fn finished(d: &DoneAsk) -> String {
     match &d.workflow {
         Some(workflow) => format!("#{} has gone through {}: done?", d.card, one_line(workflow)),
         None => format!("#{} is finished: done?", d.card),
-    }
-}
-
-/// The same where which card it is stands over it: `Is it done?`, or `Try
-/// again?`.
-pub fn question(d: &DoneAsk) -> &'static str {
-    if is_another_try(d) {
-        "Try again?"
-    } else {
-        "Is it done?"
     }
 }
 
@@ -156,9 +145,10 @@ pub fn changed_words(d: &DoneAsk) -> Option<String> {
 pub fn since_words(d: &DoneAsk, clock: impl Fn(i64) -> String) -> Option<String> {
     let at = clock(d.agreed_at_ms.filter(|_| has_new(d))?);
     let new = d.branch.as_ref().map_or(0, |branch| branch.new.len());
-    let have = if new == 1 { "has" } else { "have" };
-    let new = count(new, "file");
-    Some(format!("{new} {have} changed since your yes at {at}."))
+    let files_have = if new == 1 { "file has" } else { "files have" };
+    Some(format!(
+        "{new} {files_have} changed since your yes at {at}."
+    ))
 }
 
 /// Whether the ask knows which files are other than when you said yes.
@@ -204,34 +194,6 @@ pub fn untested_words(branch: &DoneBranch) -> Option<String> {
     Some(format!("not tested{}", with.unwrap_or_default()))
 }
 
-/// How many files its work changed, and how many of those the branch it goes
-/// back to changed as well: `12 files changed, 1 of them in main too`.
-pub fn files_words(d: &DoneAsk) -> String {
-    let Some(branch) = &d.branch else {
-        return format!("{} edited", count(d.edited.len(), "file"));
-    };
-    let Some(files) = &branch.files else {
-        return "what changed can't be read".into();
-    };
-    let all = count(files.len(), "file");
-    let both = files.iter().filter(|file| file.both).count();
-    let of_them = match (both, files.len()) {
-        (0, _) => return format!("{all} changed"),
-        (1, 1) => String::new(),
-        _ => format!("{both} of them "),
-    };
-    format!("{all} changed, {of_them}in {} too", one_line(&branch.onto))
-}
-
-/// `no files`, `1 file`, `12 files`.
-fn count(n: usize, what: &str) -> String {
-    match n {
-        0 => format!("no {what}s"),
-        1 => format!("1 {what}"),
-        _ => format!("{n} {what}s"),
-    }
-}
-
 /// `main changed it too`: said of a file that the branch the work goes back
 /// to changed as well.
 pub fn both_words(branch: &DoneBranch) -> String {
@@ -252,20 +214,8 @@ pub fn edited_words(file: &EditedFile) -> String {
     format!("{path}  {}", facts.join(" · "))
 }
 
-/// All the lines put in `files` and taken out, as far as they're known.
-pub fn lines_words<'a>(files: impl IntoIterator<Item = &'a EditedFile>) -> String {
-    let lines = files.into_iter().filter_map(|file| file.lines);
-    let (added, removed) = lines.fold((0u64, 0u64), |(added, removed), lines| {
-        (
-            added + u64::from(lines.added),
-            removed + u64::from(lines.removed),
-        )
-    });
-    format!("+{added} -{removed}")
-}
-
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use forge_proto::{BranchFile, DidntComeIn, LineCount, NotInWhy, SetsOff};
 
@@ -339,7 +289,6 @@ pub(crate) mod tests {
     fn a_yes_names_every_bot_and_card_it_starts() {
         let mut ask = asked();
         assert_eq!(finished(&ask), "#80 is finished: done?");
-        assert_eq!(question(&ask), "Is it done?");
         assert_eq!(yes(&ask), Some(("yes".into(), vec![])));
         ask.starts = vec![
             start(83, "developer", "a run of developer"),
@@ -438,7 +387,6 @@ pub(crate) mod tests {
             finished(&ask),
             "#80 didn't come in, twice in a row: try again?"
         );
-        assert_eq!(question(&ask), "Try again?");
         let (does, _) = yes(&ask).expect("a yes");
         assert_eq!(does, "try again, and merge it into main");
         assert_eq!(no(&ask), Some("not yet, say what to do"));
@@ -461,8 +409,6 @@ pub(crate) mod tests {
         for (file, says) in &files {
             assert_eq!(edited_words(file), *says);
         }
-        let all = files.iter().map(|(file, _)| file);
-        assert_eq!(lines_words(all), "+84 -34");
     }
 
     #[test]
@@ -505,39 +451,6 @@ pub(crate) mod tests {
         for branch in [branch(Some(gone)), nothing, branch(None)] {
             assert_eq!(untested_words(&branch), None);
         }
-    }
-
-    #[test]
-    fn its_files_are_counted_with_those_changed_on_both_sides() {
-        let mut ask = asked();
-        assert_eq!(files_words(&ask), "no files edited");
-        ask.edited = vec![file("a.rs"), file("b.rs")];
-        assert_eq!(files_words(&ask), "2 files edited");
-        let of = |both: &[bool]| {
-            let files = both.iter().map(|both| BranchFile {
-                file: file("a.rs"),
-                both: *both,
-            });
-            DoneBranch {
-                files: Some(files.collect()),
-                ..branch(None)
-            }
-        };
-        for (both, says) in [
-            (&[][..], "no files changed"),
-            (&[false], "1 file changed"),
-            (&[true], "1 file changed, in main too"),
-            (&[false, false], "2 files changed"),
-            (&[true, false], "2 files changed, 1 of them in main too"),
-        ] {
-            ask.branch = Some(of(both));
-            assert_eq!(files_words(&ask), says);
-        }
-        ask.branch = Some(DoneBranch {
-            files: None,
-            ..branch(None)
-        });
-        assert_eq!(files_words(&ask), "what changed can't be read");
     }
 
     #[test]

@@ -158,7 +158,7 @@ pub async fn snapshots(client: &Client) -> Vec<SnapshotInfo> {
         .expect("the snapshots")
 }
 
-/// Put snapshot `id` back, as `/git restore` does.
+/// Put snapshot `id` back, as `forge git restore` does.
 pub async fn restore(client: &Client, id: u64) -> Result<RestoreResult, ClientError> {
     let params = GitRestoreParams { factory: None, id };
     client.call(method::GIT_RESTORE, params).await

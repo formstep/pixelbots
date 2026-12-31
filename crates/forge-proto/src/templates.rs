@@ -83,8 +83,7 @@ pub struct TemplateBot {
 #[serde(deny_unknown_fields)]
 pub struct TemplateMcp {
     pub server: String,
-    /// Whether the factory has a server of that name; if not, `/connect`
-    /// one.
+    /// Whether the factory has a server of that name; if not, connect one.
     pub in_factory: bool,
 }
 

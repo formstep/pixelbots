@@ -154,16 +154,5 @@ incremental = false
 opt-level = 1
 
 [profile.dev.package.forge-text]
-# Reads every message those tests draw, and has tests of its own that read
-# very long ones.
-opt-level = 1
-
-[profile.dev.package.forge]
-# The client's tests draw every screen many times over, and unoptimized that is
-# nearly all of their time: its test program runs in 5 s instead of 34 s (19 s
-# of CPU instead of 100 s). It costs compile time. Building the crate's tests
-# from clean takes 29 s instead of 16 s, so the cold-build figures above are
-# from before this. After an edit to one function, one test starts 0 to 2.5 s
-# later (most where much is inlined from, as tui/app.rs's `update`), and
-# `cargo build --bins` ends 0.2 to 2.3 s later.
+# Has tests that read many messages, some very long.
 opt-level = 1

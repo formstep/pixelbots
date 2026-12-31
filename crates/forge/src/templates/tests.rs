@@ -44,7 +44,7 @@ fn text(lines: &[Line]) -> String {
 
 #[test]
 fn a_preview_says_everything_installing_writes() {
-    let all = text(&shown(&preview(), Shown::InFull));
+    let all = text(&shown(&preview()));
     for said in [
         "Template retro 1.0.0, by Forge",
         "from https://example.com/t.git, folder retro, commit aaaa",
@@ -71,9 +71,9 @@ fn an_earlier_bots_memories_are_said_to_go_after_all_else_of_the_bot() {
     let last = |p: &TemplatePreview| {
         let mut lines = bots(p);
         let last = lines.pop().expect("a line");
-        (last.indent, last.tone, last.text)
+        (last.indent, last.whose, last.text)
     };
-    let warned = |text: &str| (4, Tone::Warn, text.to_string());
+    let warned = |text: &str| (4, Whose::Forge, text.to_string());
     let several = "3 memories of an earlier bot named retro-bot go when you install: the new one \
                    starts with none";
     assert_eq!(last(&p), warned(several));
@@ -90,9 +90,9 @@ fn an_earlier_bots_memories_are_said_to_go_after_all_else_of_the_bot() {
 fn why_it_cant_be_installed_comes_last() {
     let mut p = preview();
     p.refused = vec!["bot `developer` is also bots/developer: rename this one".into()];
-    let lines = shown(&p, Shown::Paths);
+    let lines = shown(&p);
     let last = lines.last().expect("a line");
-    assert_eq!(last.tone, Tone::Warn);
+    assert_eq!(last.whose, Whose::Forge);
     assert!(last.text.contains("bot `developer`"), "{last:?}");
 }
 
@@ -134,8 +134,8 @@ fn forges_lines_hold_the_templates_words_one_space_apart() {
     let mut p = preview();
     p.description = format!("a{}b\u{3000}\u{3000}c\u{2800}\u{2800}d", " ".repeat(50));
     p.bots[0].name = "Retro    bot".into();
-    for l in shown(&p, Shown::Paths) {
-        if l.tone != Tone::File {
+    for l in shown(&p) {
+        if l.whose == Whose::Forge {
             assert!(!l.text.contains("  "), "{l:?}");
             assert!(!l.text.contains(['\u{3000}', '\u{2800}']), "{l:?}");
         }
@@ -148,8 +148,8 @@ fn a_bot_you_narrowed_shows_what_you_took_and_what_stays() {
     p.bots[0].narrowed_from =
         Some("env = [\"HOME\"]\n\n[files]\nread = \"always\"\nwrite = \"ask\"\n".into());
     p.bots[0].permissions = "env = []\n\n[files]\nread = \"always\"\nwrite = \"never\"\n".into();
-    let lines = shown(&p, Shown::Paths);
-    let said: Vec<(Tone, &str)> = lines.iter().map(|l| (l.tone, l.text.as_str())).collect();
+    let lines = shown(&p);
+    let said: Vec<(Whose, &str)> = lines.iter().map(|l| (l.whose, l.text.as_str())).collect();
     let at = said
         .iter()
         .position(|l| {
@@ -165,8 +165,8 @@ fn a_bot_you_narrowed_shows_what_you_took_and_what_stays() {
         "− write = \"ask\"",
         "+ write = \"never\"",
     ];
-    let got: Vec<(Tone, &str)> = said[at + 1..at + 8].to_vec();
-    let want: Vec<(Tone, &str)> = want.iter().map(|w| (Tone::File, *w)).collect();
+    let got: Vec<(Whose, &str)> = said[at + 1..at + 8].to_vec();
+    let want: Vec<(Whose, &str)> = want.iter().map(|w| (Whose::File, *w)).collect();
     assert_eq!(got, want, "{said:?}");
 }
 
@@ -180,7 +180,7 @@ fn permissions_too_long_to_set_side_by_side_are_both_shown_in_full() {
     p.bots[0].grants.clear();
     p.bots[0].narrowed_from = Some(rules("always"));
     p.bots[0].permissions = rules("ask");
-    let text = text(&shown(&p, Shown::Paths));
+    let text = text(&shown(&p));
     let yours = text
         .find("its permissions, as you narrowed them:")
         .expect("yours");
@@ -195,7 +195,7 @@ fn permissions_too_long_to_set_side_by_side_are_both_shown_in_full() {
 #[test]
 fn several_bots_are_numbered_and_one_is_not() {
     let mut p = preview();
-    let one = text(&shown(&p, Shown::Paths));
+    let one = text(&shown(&p));
     assert!(
         one.contains("  retro-bot (Retro bot)") && !one.contains("1. "),
         "{one}"
@@ -203,7 +203,7 @@ fn several_bots_are_numbered_and_one_is_not() {
     let mut other = p.bots[0].clone();
     other.id = "other".into();
     p.bots.push(other);
-    let text = text(&shown(&p, Shown::Paths));
+    let text = text(&shown(&p));
     assert!(
         text.contains("1. retro-bot (Retro bot)") && text.contains("2. other"),
         "{text}"
@@ -282,7 +282,7 @@ fn an_update_says_what_it_does_with_each_file_and_each_bot() {
         .iter()
         .find(|l| l.text.contains("Theirs."))
         .expect("shown");
-    assert_eq!(theirs.tone, Tone::File);
+    assert_eq!(theirs.whose, Whose::File);
 }
 
 #[test]

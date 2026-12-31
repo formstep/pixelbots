@@ -6,7 +6,7 @@
 
 use clap::Subcommand;
 use forge::Client;
-use forge::templates::{GUTTER, Line, Shown, Tone, installed, shown, source, updated};
+use forge::templates::{GUTTER, Line, Whose, installed, shown, source, updated};
 use forge::text::{one_line, quoted, short};
 use forge_proto::{
     TemplateInfo, TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplatePreview,
@@ -83,7 +83,7 @@ pub async fn template(
                 narrowed: BTreeMap::new(),
             };
             let p: TemplatePreview = client.call(method::TEMPLATE_PREVIEW, params).await?;
-            for l in shown(&p, Shown::InFull) {
+            for l in shown(&p) {
                 println!("{}", text(&l));
             }
             if !p.refused.is_empty() {
@@ -163,10 +163,10 @@ pub async fn template(
 /// `l` as printed: a file's line after the gutter, even a blank one.
 fn text(l: &Line) -> String {
     let indent = " ".repeat(usize::from(l.indent));
-    match l.tone {
-        Tone::File => format!("{indent}{GUTTER}{}", l.text),
-        _ if l.text.is_empty() => String::new(),
-        _ => format!("{indent}{}", l.text),
+    match l.whose {
+        Whose::File => format!("{indent}{GUTTER}{}", l.text),
+        Whose::Forge if l.text.is_empty() => String::new(),
+        Whose::Forge => format!("{indent}{}", l.text),
     }
 }
 
@@ -287,7 +287,7 @@ mod tests {
             }],
             refused: Vec::new(),
         };
-        let printed: Vec<String> = shown(&p, Shown::InFull).iter().map(text).collect();
+        let printed: Vec<String> = shown(&p).iter().map(text).collect();
         for line in printed
             .iter()
             .filter(|l| l.contains("forge template") || l.contains("To install"))

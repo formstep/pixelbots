@@ -154,8 +154,8 @@ pub mod method {
         pub const MCP_TOOLS: &str = "mcp.tools";
         /// Start a server and list its tools, to see that it works.
         pub const MCP_TEST: &str = "mcp.test";
-        /// Give a server what it needs to let forged in (`/connect`), kept on
-        /// this Mac; for a sign-in, the page to sign in on.
+        /// Give a server what it needs to let forged in, kept on this Mac;
+        /// for a sign-in, the page to sign in on.
         pub const MCP_CONNECT: &str = "mcp.connect";
         /// Wait for a sign-in `mcp.connect` started to finish.
         pub const MCP_CONNECT_WAIT: &str = "mcp.connect_wait";

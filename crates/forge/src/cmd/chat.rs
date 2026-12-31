@@ -1,4 +1,4 @@
-//! `forge say` and `forge watch`: chat for scripts and logs. People use the TUI.
+//! `forge say` and `forge watch`: chat in a shell, for scripts and logs.
 //!
 //! Output that goes to a closed pipe (`forge watch | head -n 3`) ends the
 //! command, quietly; any other write error is the command's.

@@ -253,7 +253,9 @@ async fn a_card_starts_the_workflow_you_name_on_it() {
     let (code, why) = refusal(&client, method::CARD_MOVE, to).await;
     assert_eq!(code, code::CONFLICT);
     assert!(
-        why.contains("more than one workflow for cards; name one with /workflow"),
+        why.contains(
+            "more than one workflow for cards; name one with `forge card edit --workflow`"
+        ),
         "{why}"
     );
 

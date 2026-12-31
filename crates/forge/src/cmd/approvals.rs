@@ -1,5 +1,5 @@
-//! `forge approval <list|show|resolve|text|edit>`: what waits on you, from
-//! a script. People answer in the TUI, where the ask appears in place.
+//! `forge approval <list|show|resolve|text|edit>`: what waits on you, in a
+//! shell or a script. In the Mac app the ask appears in place.
 //! A skill change's text is printed by `text` and replaced by `edit`.
 
 mod done;
@@ -517,7 +517,6 @@ fn answers_line(id: u64, ask: &Ask) -> String {
     let all = answers(ask);
     let offered: Vec<String> = all
         .iter()
-        .filter(|a| a.offered())
         .filter_map(|a| match a.act {
             Act::Answer(scope) if permission => Some(scope.as_str().to_string()),
             Act::Answer(scope) => {

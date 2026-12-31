@@ -2,7 +2,7 @@
 //! for the factory, without secrets (spec §11).
 //!
 //! What a server needs to let forged in (a token, a sign-in, a local
-//! server's keys) is given on each Mac with `/connect`, and kept there.
+//! server's keys) is given on each Mac by connecting it, and kept there.
 
 use super::{Issues, read_toml};
 use crate::config::{Bot, McpRuleToml, is_credential_name};
@@ -33,8 +33,8 @@ pub struct ServerToml {
     /// else of it is passed on.
     #[serde(default)]
     pub env: Vec<String>,
-    /// Variables a local server gets with values `/connect` asks you for,
-    /// such as its API key.
+    /// Variables a local server gets with values you're asked for when you
+    /// connect it, such as its API key.
     #[serde(default)]
     pub secrets: Vec<String>,
     /// How a remote server lets forged in.
@@ -51,9 +51,9 @@ pub enum Auth {
     /// It needs nothing.
     #[default]
     None,
-    /// A bearer token, which `/connect` asks you for.
+    /// A bearer token, which you're asked for when you connect it.
     Token,
-    /// OAuth: `/connect` signs you in, in your browser.
+    /// OAuth: connecting it signs you in, in your browser.
     OAuth,
 }
 
@@ -79,10 +79,10 @@ pub struct McpServer {
     pub instances: Instances,
 }
 
-/// Where a server is, and what `/connect` gives it.
+/// Where a server is, and what connecting gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum Reach {
-    /// A local server, and the variables it gets from `/connect`.
+    /// A local server, and the variables it gets when you connect it.
     Command {
         command: Vec<String>,
         secrets: Vec<String>,
@@ -135,7 +135,7 @@ impl McpServer {
         ]
     }
 
-    /// Whether `/connect` has anything to give it.
+    /// Whether connecting has anything to give it.
     pub fn connects(&self) -> bool {
         match &self.reach {
             Reach::Command { secrets, .. } => !secrets.is_empty(),
@@ -525,6 +525,6 @@ mcp = [{ server = \"github\", tools = [\"\"], mode = \"always\" }]",
         let token = toml::from_str::<ServersToml>(
             "[[server]]\nid = \"a\"\nurl = \"https://a\"\ntoken = \"A_TOKEN\"",
         );
-        token.expect_err("a token is given with /connect, never written here");
+        token.expect_err("a token is given when you connect it, never written here");
     }
 }
