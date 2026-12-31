@@ -20,17 +20,28 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case cardTakeBack = "card.take_back"
     case workflowPause = "workflow.pause"
     case workflowResume = "workflow.resume"
+    case phoneStatus = "phone.status"
+    case phonePairStart = "phone.pair.start"
+    case phonePairWait = "phone.pair.wait"
+    case phonePairConfirm = "phone.pair.confirm"
+    case phonePairCancel = "phone.pair.cancel"
+    case phoneRemove = "phone.remove"
     case proposalGet = "proposal.get"
     case proposalEdit = "proposal.edit"
+
+    /// Whether somebody with a phone in their hand is waited for.
+    public var waitsForAPhone: Bool { self == .phonePairWait || self == .phonePairConfirm }
 
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
         case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume,
             .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
-            .workflowPause, .workflowResume:
+            .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
+            .phonePairCancel, .phoneRemove:
             true
-        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet:
+        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
+            .phoneStatus:
             false
         }
     }

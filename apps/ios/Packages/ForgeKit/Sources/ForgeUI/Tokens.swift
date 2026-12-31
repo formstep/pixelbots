@@ -208,6 +208,9 @@ enum Desk {
     static let settings: CGFloat = 620
     /// The one thing in a window that has no factory yet.
     static let alone: CGFloat = 420
+    /// A code that a phone scans, and the light around it.
+    static let code: CGFloat = 220
+    static let codeRoom: CGFloat = 14
     static let off: Double = 0.45
     /// The most of the list over the prompt that shows at once.
     static let offers: CGFloat = 320

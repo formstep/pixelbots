@@ -79,6 +79,8 @@ public final class DemoLink: DeskLink {
         guard let asked = try? Wire.decode(DemoDesk.Asked.self, from: params),
             let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
+        // Long enough to see the code.
+        if method == .phonePairWait { try await Task.sleep(for: .seconds(6)) }
         if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
         return try desk.answer(to: method, asked)
     }

@@ -113,8 +113,10 @@ public actor Calls {
 
     /// What a phone may not ask, for the link to the forged on this Mac.
     func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
-        try await call(
-            method.rawValue, params, within: method.isWrite ? patience.write : patience.read)
+        let limit =
+            method.waitsForAPhone ? patience.pairing
+            : method.isWrite ? patience.write : patience.read
+        return try await call(method.rawValue, params, within: limit)
     }
 
     private func call(

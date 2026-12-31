@@ -60,6 +60,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     public var update: Word<End>?
     /// Only of a pairing that's `forbidden`.
     public var why: Word<Unpaired>?
+    /// The relay whose pass `phone.pair.start` needs.
+    public var needsPassFor: String?
 
     public init(
         code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil
@@ -74,6 +76,7 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         // What else an error holds is its own, in a shape of its own.
         let details = try? fields.decode(Details.self, forKey: .data)
         (update, why) = (details?.update, details?.why)
+        needsPassFor = details?.needsPassFor
     }
 
     private enum CodingKeys: CodingKey {
@@ -83,6 +86,7 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     private struct Details: Decodable {
         var update: Word<End>?
         var why: Word<Unpaired>?
+        var needsPassFor: String?
     }
 
     public static let versionMismatch = 1

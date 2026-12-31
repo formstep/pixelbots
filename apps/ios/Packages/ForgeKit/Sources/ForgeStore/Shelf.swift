@@ -8,6 +8,7 @@ public struct Shelf {
     public internal(set) var documents = Loaded<[DocumentInfo]>()
     public internal(set) var settings = Loaded<MacSettings>()
     public internal(set) var atOnce = Loaded<AtOnce>()
+    public internal(set) var phones = Loaded<PhoneStatus>()
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
     private var files: [FileParams: Loaded<FileDetail>] = [:]

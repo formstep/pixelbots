@@ -21,6 +21,7 @@ struct DeskSettings: View {
                 if let problem { FailureLine(words: flowing(problem)) }
                 bots
                 routines
+                if store.isHere { DeskPhones(session: session, store: store) }
                 if let entry, let paired = entry.paired { away(entry, paired) }
             }
             .padding(.horizontal, Space.xl)
@@ -30,7 +31,7 @@ struct DeskSettings: View {
         }
         .scrollIndicators(.never)
         .underDeskHead("Settings") {}
-        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines] : [.bots, .routines]))
+        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines, .phones] : [.bots, .routines]))
     }
 
     @ViewBuilder
@@ -145,7 +146,7 @@ struct DeskSettings: View {
     }
 }
 
-private struct SettingsHead: View {
+struct SettingsHead: View {
     let name: LocalizedStringKey
 
     var body: some View {
@@ -158,7 +159,7 @@ private struct SettingsHead: View {
 }
 
 /// What's set, one line on what it does, and its control at the right.
-private struct SettingsRow<Control: View>: View {
+struct SettingsRow<Control: View>: View {
     let symbol: String
     let name: LocalizedStringKey
     let why: LocalizedStringKey
@@ -201,7 +202,7 @@ private struct SettingsRow<Control: View>: View {
 }
 
 /// It shows what holds on the Mac, and moves at once when you click it.
-private struct SettingsSwitch: View {
+struct SettingsSwitch: View {
     let isOn: Bool
     let set: (Bool) -> Void
 

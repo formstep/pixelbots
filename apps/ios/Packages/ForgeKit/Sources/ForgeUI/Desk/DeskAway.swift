@@ -91,7 +91,7 @@ private struct DeskCode: View {
                 .type(.title1)
                 .foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            AloneWords("On the Mac that runs Forge, run `forge phone pair` and paste the code it shows.")
+            AloneWords("On the Mac that runs Forge, open Settings and press Pair, or run `forge phone pair`. Paste the code from there.")
         } foot: {
             VStack(spacing: Space.m) {
                 if let words = failure { FailureLine(words: flowing(words), isCoded: true) }

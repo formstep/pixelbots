@@ -2,9 +2,11 @@ import CryptoKit
 import ForgeLink
 import ForgeWire
 import Foundation
+import Synchronization
 import Testing
 
 @testable import ForgePhone
+@testable import ForgeStore
 
 /// The made-up Mac of apps/ios/scripts/live.mjs: a throwaway forged with the
 /// fake `claude`, and the relay in workerd.
@@ -311,6 +313,72 @@ struct LiveTests {
             #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
         }
     #endif
+
+    /// Both sides as the Mac app has them: one lets the other in over its
+    /// forged's socket, sees it in its list, and shuts it out again.
+    @MainActor
+    @Test func theMacAppLetsAnotherIn() async throws {
+        let studio = try #require(Studio.here)
+        let socket = URL(filePath: studio.home).appending(path: "forged.sock").path
+        let session = Session(
+            link: LocalLink(socket: socket, client: "forge-mac/test", mac: "studio"), clock: .phone)
+        session.start()
+        defer { session.end() }
+        while session.shown == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let store = try #require(session.shown)
+        let door = try #require(store.openDoor())
+        door.open(relay: studio.relay, pass: studio.pass)
+        var code: String?
+        while code == nil {
+            if case .shows(let shown) = door.stage { code = shown }
+            if case .failed(let why) = door.stage { Issue.record("\(why)"); return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let text = try #require(code)
+
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "forge-live-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let keeper = PhoneKeeper(
+            client: "forge-mac/test", open: { try Pairings(in: FakeVault(), folder: folder) }
+        ) { Pairer($0, name: "Laptop", client: "forge-mac/test") }
+        let digits = Mutex("")
+        for left in (0..<50).reversed() {
+            do {
+                try await keeper.pair(with: text) { shown in
+                    digits.withLock { $0 = shown }
+                    while true {
+                        if case .asks(let asks) = await door.stage {
+                            #expect(asks.name == "Laptop" && asks.digits == shown)
+                            break
+                        }
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                    await door.answer(true)
+                }
+                break
+            } catch PairingEnd.ranOut where left > 0 {
+                // The relay hears of a code's door a moment after it's shown.
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        let kept = try #require(try await keeper.current())
+        kept.link.connect()
+        let link = try #require(kept.link as? LastingLink)
+        guard case .open = try await next(link) else {
+            Issue.record("it isn't let in")
+            return
+        }
+        await door.settled()
+        #expect(door.stage == .paired(PairAsks(name: "Laptop", digits: digits.withLock(\.self))))
+
+        store.show([.phones])
+        while store.shelf.phones.value == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let its = try #require(store.shelf.phones.value?.phones.first { $0.number == kept.number })
+        #expect(its.name == "Laptop" && its.isHere)
+        #expect(await store.remove(phone: kept.number) == nil)
+        #expect(try await next(link) == .closed(.notLetIn))
+    }
 
     /// As the app does it: from a pasted text to a connection by what's kept.
     @Test func aPastedCodePairsAndIsKept() async throws {

@@ -20,7 +20,7 @@ let package = Package(
         .target(
             name: "ForgePhone",
             dependencies: ["ForgePhoneFFI", .product(name: "ForgeLink", package: "ForgeKit")]),
-        .testTarget(name: "ForgePhoneTests", dependencies: ["ForgePhone"]),
+        .testTarget(name: "ForgePhoneTests", dependencies: ["ForgePhone", .product(name: "ForgeKit", package: "ForgeKit")]),
     ],
     swiftLanguageModes: [.v6]
 )

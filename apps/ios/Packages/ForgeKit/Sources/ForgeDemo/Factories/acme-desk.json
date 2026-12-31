@@ -1,4 +1,5 @@
 {
+ "phones": {"relay": "relay.acme.example", "connection": {"state": "connected", "since_ms": 1798101800000}, "another_mac_ms": null, "signed_answers": true, "phones": [{"number": 1, "name": "Kim's iPhone", "paired_ms": 1797583400000, "seen_ms": 1798101800000, "is_here": true}, {"number": 2, "name": "Laptop", "paired_ms": 1797929000000, "seen_ms": 1798015400000, "is_here": false}], "failed": [], "unfinished": []},
  "documents": [
   {
    "artifact": {

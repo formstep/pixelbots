@@ -41,11 +41,16 @@ struct DemoDesk {
             // Nothing is kept: the demo says yes, and stays as it is.
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
+            case .phoneStatus: file["phones"]
+            case .phonePairStart:
+                ["pairing": "1d", "code": "FORGE1:MADEUP", "expires_ms": 1_800_000_000_000]
+            case .phonePairWait: ["name": "Another iPhone", "digits": "482913"]
+            case .phonePairConfirm: ["number": 2]
             case .questionAnswer: [String: Any]()
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
             case .runResume, .routineRunNow, .routineOn, .routineOff, .routinesPause, .routinesResume,
-                .cardTakeBack, .workflowPause, .workflowResume:
+                .cardTakeBack, .workflowPause, .workflowResume, .phonePairCancel, .phoneRemove:
                 [String: Any]()
             }
         guard let given else { throw LinkError.noAnswer }
