@@ -372,6 +372,11 @@ fn change_status(
     by: Caller,
 ) -> Result<Run> {
     let run = must_get(tx.conn(), id)?;
+    // Every claim, including a live session going on after an answer,
+    // uses the same durable gate in this transaction.
+    if to == RunStatus::Running && !crate::pause::may_start(tx.conn(), &run.project)? {
+        return Err(StoreError::Paused);
+    }
     if !run.status.can_transition_to(to) {
         return Err(StoreError::Conflict(format!(
             "run #{} is {} and can't become {to}",

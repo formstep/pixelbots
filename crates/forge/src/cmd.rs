@@ -14,6 +14,7 @@ pub mod git;
 pub mod github;
 pub mod mcp;
 pub mod memory;
+pub mod pause;
 pub mod phone;
 pub mod project_files;
 pub mod projects;

@@ -39,6 +39,7 @@ pub const READS: &[&str] = &[
     method::SUBSCRIBE,
     method::PING,
     method::FACTORY_LIST,
+    method::FACTORY_WORK_STATE,
     method::BOT_LIST,
     method::PROJECT_LIST,
     method::CHANNEL_HISTORY,
@@ -62,6 +63,8 @@ pub const READS: &[&str] = &[
 
 /// The methods a phone may call that change something.
 pub const WRITES: &[&str] = &[
+    method::FACTORY_PAUSE,
+    method::FACTORY_RESUME,
     method::CHANNEL_POST,
     method::RUN_CANCEL,
     // Which asks, and which of them signed, is forged's to say.
@@ -94,6 +97,7 @@ mod tests {
             "session.subscribe",
             "session.ping",
             "factory.list",
+            "factory.work_state",
             "bot.list",
             "project.list",
             "channel.history",
@@ -114,6 +118,8 @@ mod tests {
             "result.picture",
         ];
         let writes = [
+            "factory.pause",
+            "factory.resume",
             "channel.post",
             "run.cancel",
             "approval.resolve",

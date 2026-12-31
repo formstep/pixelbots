@@ -11,6 +11,7 @@ pub mod claude;
 pub mod codex;
 mod control;
 mod conversation;
+mod deferred;
 mod journal;
 pub mod opening;
 mod replies;
@@ -194,7 +195,9 @@ impl Planned {
 /// of taking the daemon down (M-PANIC-CONTINUATION, at the task boundary).
 pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
     let control = Arc::new(RunControl::default());
-    host.track(&run.id, Arc::clone(&control));
+    if !host.track(&run.id, Arc::clone(&control)) {
+        return;
+    }
     // Owned through `control`: the host can stop it, and it untracks itself.
     tokio::spawn(async move {
         let id = run.id.clone();
@@ -207,6 +210,10 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
         ));
         let failure = match driving.await {
             Ok(Ok(())) => None,
+            Ok(Err(StoreError::Paused)) => deferred::keep(&host, daemon.now_ms(), &id)
+                .await
+                .err()
+                .map(|e| e.to_string()),
             Ok(Err(e)) => Some(e.to_string()),
             Err(e) if e.is_panic() => {
                 Some("Forge hit a bug while running this; see the daemon log".into())
@@ -227,9 +234,11 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
                 Err(e) => tracing::error!(run = number, error = %e, "the run isn't kept as failed"),
             }
         }
-        host.untrack(&id, &control);
-        // What fails in it is logged there.
+        // Cleanup stays under this task's ownership, so a resume cannot
+        // start a session while the old task removes its resources.
         let _ = run_ended(&daemon, &host, &id).await;
+        host.untrack(&id, &control);
+        deferred::take_up(&daemon, &host, &id).await;
     });
 }
 
@@ -349,6 +358,10 @@ async fn drive(
     run: Run,
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
+    deferred::check(&host, &run.project).await?;
+    if run.status == RunStatus::Suspended {
+        queue_again(&daemon, &host, &run.id).await?;
+    }
     let line = Line::of(&host, &run).await?;
     let is_answered = |why| !matches!(why, WaitReason::Question);
     if run.status == RunStatus::Waiting && run.wait_reason.is_some_and(is_answered) {
@@ -374,6 +387,7 @@ async fn drive(
         if run.status.is_terminal() {
             return Ok(());
         }
+        deferred::check(&host, &run.project).await?;
         match prepare(&daemon, &host, &run, &control, (line, slots)).await? {
             Prepared::Ready(agent) => break (run, agent),
             Prepared::NotItsTurn => {}
@@ -664,7 +678,8 @@ async fn stop_before_start(
 async fn queue_again(daemon: &Daemon, host: &FactoryHost, id: &str) -> Result<(), StoreError> {
     let id = id.to_string();
     host.write(daemon.now_ms(), move |tx| {
-        let waits = runs::get(tx.conn(), &id)?.is_some_and(|run| run.status == RunStatus::Waiting);
+        let waits = runs::get(tx.conn(), &id)?
+            .is_some_and(|run| matches!(run.status, RunStatus::Waiting | RunStatus::Suspended));
         if waits && !approvals::has_pending(tx.conn(), &id)? {
             runs::set_status(tx, &id, RunStatus::Queued, None, None)?;
         }

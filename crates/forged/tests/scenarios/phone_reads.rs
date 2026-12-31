@@ -23,6 +23,7 @@ const REPLY: &str = "The orders are in orders.csv.";
 fn reads() -> Vec<(&'static str, Value)> {
     let reads = vec![
         (method::FACTORY_LIST, json!({})),
+        (method::FACTORY_WORK_STATE, json!({"factory": MAIN})),
         (method::BOT_LIST, json!({})),
         (method::PROJECT_LIST, json!({})),
         (

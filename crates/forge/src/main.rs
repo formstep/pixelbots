@@ -36,6 +36,10 @@ enum Command {
     Status,
     /// Check the setup and say what to fix.
     Doctor,
+    /// Pause all work in the factory, including runs already at work.
+    Pause,
+    /// Let the factory's paused and queued work go on.
+    Resume,
     /// Your handle on this Mac: bots mention you by it, and by @you.
     Me {
         /// The handle to set: lowercase letters, digits and `-`.
@@ -195,6 +199,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             match command {
                 Command::Status => cmd::admin::status(&client).await,
                 Command::Doctor => cmd::admin::doctor(&client).await,
+                Command::Pause => cmd::pause::pause(&client, factory).await,
+                Command::Resume => cmd::pause::resume(&client, factory).await,
                 Command::Me { handle, clear } => cmd::admin::me(&client, handle, clear).await,
                 Command::Say { chat, card, text } => {
                     let place = card.map_or(chat, |number| format!("#{number}"));

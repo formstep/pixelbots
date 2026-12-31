@@ -272,6 +272,10 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
 /// its bots, and your Chrome.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
+        // The whole factory's pause belongs only to a person.
+        (method::FACTORY_WORK_STATE, json!({"factory": MAIN})),
+        (method::FACTORY_PAUSE, json!({"factory": MAIN})),
+        (method::FACTORY_RESUME, json!({"factory": MAIN})),
         // What starts bots without you.
         (method::ROUTINE_LIST, Value::Null),
         (method::ROUTINE_GET, json!({ "name": "review" })),

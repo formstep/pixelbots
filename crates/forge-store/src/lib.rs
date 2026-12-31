@@ -30,6 +30,7 @@ pub mod memories;
 pub mod messages;
 mod migrations;
 pub mod notes;
+pub mod pause;
 pub mod permission_decisions;
 pub mod phone_requests;
 pub mod project_files;
@@ -66,6 +67,9 @@ pub enum StoreError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// Admission was deferred, not a failed run or a refused message.
+    #[error("all work is paused; resume the factory to let it go on")]
+    Paused,
     #[error("the store has stopped")]
     Closed,
     #[error("{0}")]

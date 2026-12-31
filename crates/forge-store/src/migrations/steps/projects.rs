@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 25] = [
+pub(super) const STEPS: [&str; 26] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -471,5 +471,12 @@ pub(super) const STEPS: [&str; 25] = [
         bot    TEXT PRIMARY KEY,
         folder TEXT NOT NULL              -- in the factory: `bots/reviewer`
     ) WITHOUT ROWID;
+    ",
+    // 65: a person's factory-wide pause survives daemon restarts.
+    r"
+    CREATE TABLE factory_pause (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused_at INTEGER NOT NULL
+    );
     ",
 ];

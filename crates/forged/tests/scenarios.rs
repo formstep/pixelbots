@@ -166,6 +166,8 @@ mod old_channels;
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
+#[path = "scenarios/pause.rs"]
+mod pause;
 #[path = "scenarios/phone_answers.rs"]
 mod phone_answers;
 #[path = "scenarios/phone_pairing.rs"]

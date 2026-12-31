@@ -1165,6 +1165,14 @@ by itself after one and nothing else. `image.get`, `image.put` and `phone.push` 
 that builds each ([§12](#12-milestones)), and any other method with the card that shows it on the
 phone. Whoever adds one adds it to the test beside the list too.
 
+**Factory pause (card #330).** A paired phone or Mac may read `factory.work_state` and write
+`factory.pause` or `factory.resume`, before the apps add their menu items. All three require an
+explicit nonempty `factory`, refuse unknown fields, and return `{ paused_at_ms }` (null while
+not paused). Writes take the usual `request_id`; retrying an old pause after a newer resume
+returns its saved answer and never pauses again. No signed approval is needed: this is the
+person's work switch, not an answer to a bot's ask. A bot's session is always refused. The
+pause is durable, applies to every run-start path, and never discards a message (spec §7.3.1).
+
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
 1. Before a hello was answered, only `session.hello` is read (`HELLO_REQUIRED` else, as today).
@@ -1227,7 +1235,7 @@ yours: the bot then does what it may do when you ask.
 ### 5.5 A write is done once
 
 Each write carries `request_id` in its params: a UUID as 36 lowercase characters. That's
-`channel.post`, `run.cancel`, `approval.resolve` and `question.answer` now, and `image.put` and
+`factory.pause`, `factory.resume`, `channel.post`, `run.cancel`, `approval.resolve` and `question.answer` now, and `image.put` and
 `phone.push` with the steps that build them. The app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a
@@ -1254,7 +1262,7 @@ Each write carries `request_id` in its params: a UUID as 36 lowercase characters
 `session.subscribe { factory, since_seq, deltas }` works as on the Mac: what was missed is
 replayed, then events come as they happen. A phone is sent the `event` notifications whose kind
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
-`factory.loaded`, `project.made`, `project.changed` and `project.deleted`: what the methods of the list let it read
+`factory.loaded`, `factory.paused`, `factory.resumed`, `project.made`, `project.changed` and `project.deleted`: what the methods of the list let it read
 anyway. It isn't sent `memory.`, `git.`, `mcp.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, any
 other kind of `project.`, or any kind outside those seven groups, a later one included. Each is as a
 client on the Mac gets it. A second subscription to a factory takes the place of the first.
@@ -2065,7 +2073,7 @@ and none is ever removed or weakened.
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; `words` with a signed answer; the switch off; `:model` in `channel.post`; `approval.resolve` of a phone that isn't a write with a `request_id`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, one that isn't paired, one that's removed, also while the file can't be written, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a write without one), a changed ask, the Mac's key not at hand, a signature by another key, one for another ask, factory, Mac, answer or `request_id`, the same line twice |
-| forged, events | every kind outside the seven groups and the four whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
+| forged, events | every kind outside the seven groups and the six whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
 | Notifications | each "not sent when" of [§9.3](#93-when-one-is-sent) |
