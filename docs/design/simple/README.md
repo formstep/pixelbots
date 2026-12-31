@@ -23,8 +23,8 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 | | iPhone | Mac |
 |---|---|---|
-| Places | Four tabs: Chat, Projects, Bots, Results | The sidebar: Chat, Results, then the projects and the bots by name |
-| Pause all work, Used today, Settings | "…" at the top right of the four tabs | The factory's name at the top of the sidebar |
+| Places | Three tabs: Chat, Projects, Bots | The sidebar: Chat, then the projects and the bots by name |
+| Pause all work, Used today, Settings | "…" at the top right of the three tabs | The factory's name at the top of the sidebar |
 | How many questions wait | A white count on the Chat tab, on every screen | The same count beside Chat |
 
 The lead isn't among the bots: it's the chat. `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
@@ -43,11 +43,34 @@ The lead isn't among the bots: it's the chat. `+` beside Projects and Bots on th
 - **An answer leaves one quiet line** in the chat: "You said yes to the project gift cards".
 - What a person must see to but isn't a question, such as a run that can go on, comes up in the same place, with its buttons.
 
+## The way around
+
+The chat is home: whatever a bot names or finishes there opens with one click, and one step back leads to where you were.
+
+- **What's finished comes into the chat** (`mac-chat-result`, `iphone-chat`) as a bubble under the face of the bot that did it: a small picture of how it is now, whole and never cut, the sentence on what
+  a person can do now, a check, the project, and an arrow. All of it is one link to its page, the picture too. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
+  of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
+- **Names in a message are links,** underlined and semibold: a project, a piece of work by its name (where a bot wrote `#83`, its name is shown), a file. A bot's name after `@` opens its page.
+  Only what exists is a link, and a link goes to a page of the app, never out of it. What you wrote yourself reads the same way.
+- **Back names the page you came from** ("‹ Chat", "‹ shop"), and it's as you left it: the chat at the same message with your words still in the prompt, the project as far down as you were.
+  Escape or ⌘[ on the Mac and a swipe from the edge on the iPhone do the same. On the iPhone the page opens within the tab you're in, so its tab stays lit.
+- **The Mac's sidebar marks where the page belongs:** a result opened from the chat has its project marked.
+- **A page's second line leads on:** a piece of work names its project and its bot, both links.
+- **Two steps at most** from the chat to anything a message names.
+
 ## Projects
 
-On the iPhone one page: each project has its name and one sentence on where it stands, and unfolds in place to its work: what's going on now, what needs you, what got stuck, then "14 more to come",
-which opens the rest there too. Only one is unfolded. On the Mac a project is a page with the same: Now, Next, and Files as the last row. What's finished isn't here, it's in Results.
-Projects nothing goes on in are one row, "4 quiet projects".
+A project is one page with everything of it, the same on both apps (`mac-project`, `iphone-project`), from top to bottom:
+
+1. Its name, the faces of its bots (each opens its bot), and one sentence on where it stands.
+2. **Now:** what's going on, what needs you, what got stuck.
+3. **Done:** the three newest results beside each other, each with its picture as it is now, its sentence and the day; one without a picture has the sentence in the picture's place. "All 23" at the end of the
+   line opens every result of the project, the newest first, with before and after side by side (332 wide each on the Mac).
+4. **Next:** the first two or three, and "All 14" at the end of the line.
+5. **Files:** one line with "All 6". The project's documents, such as a spec or a design, are among them; what holds for the whole factory, such as the glossary, stays in Knowledge.
+
+A part with nothing in it isn't there. On the iPhone the tab lists the projects (`iphone-projects`): name, that sentence, and the mark of what matters most in it; the results in Done are pushed sideways.
+Projects nothing goes on in are one row, "4 quiet projects". There's no page of all results: the chat tells what's new.
 
 ## Bots
 
@@ -55,22 +78,19 @@ On the iPhone one page: the faces in a row, each with its mark, then one timelin
 On the Mac the sidebar's faces are that row: a bot's page has its face, its name, that line and its timeline; a click on the word "Bots" shows everybody's.
 **The Mac's sidebar shows every bot, and the ones that matter now large.** Large, with its name and what it does: the open project's bots, any bot at work, and any that needs you or got stuck.
 The others are small faces next to each other under them, on as many lines as it takes. A small face shows its name when the pointer is on it, has it for VoiceOver, and opens the bot's page with a click.
-In Chat and Results no project is open, so only the bots at work, needing you or stuck are large. Opening a bot's page changes nothing in the list, so nothing jumps under the pointer.
+In Chat no project is open, so only the bots at work, needing you or stuck are large. Opening a bot's page changes nothing in the list, so nothing jumps under the pointer.
 A bot grows or shrinks in place with a short movement, none with Reduce Motion.
 
 A question from a bot isn't in the timeline: it's a row under Now with "needs you", and a tap opens the chat with that question up.
 
-## Results
+## Pictures
 
-Everything that's finished, the newest first: one sentence on what a person can do now, the project and the day, and before and after side by side if there are pictures.
-On the Mac the pictures are 332 wide, so that two results fit in the window. What still waits for your yes isn't here.
-
-**A click or tap on a picture shows it large,** wherever it stands: in Results, on a piece of work, in "Is it done?" and in the chat. Before and After are then one step apart:
+**A click or tap on a picture shows it large,** wherever it stands: on a piece of work, in "Is it done?" and among all results of a project. In a bubble of the chat and in a project's Done a click opens the page instead. Before and After are then one step apart:
 arrow keys on the Mac, a swipe on the iPhone, with the word "Before" or "After" over it. Escape, a click beside it or a swipe down closes it, and you're where you were. A question stays open behind it.
 
 ## A piece of work
 
-One page for a card, whether it's under way or finished, and the same one from Projects, Bots, Results and a link.
+One page for a card, whether it's under way or finished, and the same one from the chat, a project and a bot.
 Under way: its name, what was asked, and Now with the bot's last word and "Stop". Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
 
 ## What goes from view
