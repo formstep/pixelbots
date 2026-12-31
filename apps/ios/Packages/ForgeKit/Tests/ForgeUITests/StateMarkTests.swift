@@ -74,17 +74,12 @@ import Testing
     /// with Reduce Motion: in the sidebar, on a card, in a chat's line.
     @MainActor @Test(arguments: [("board:shop", 4), ("bot:developer", 3)])
     func theyMoveWhereTheyRest(_ place: String, _ count: Int) async throws {
-        let setting = Setting(
-            name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0, isStill: false,
-            held: [.awake: .still, .working: .still])
+        var setting = Self.window
+        setting.isStill = false
+        setting.held = [.awake: .still, .working: .still]
         var pictures: [Drawn] = []
         for isInFront in [true, false] {
-            let session = Session(link: DemoLink(hasPast: true), clock: .demo())
-            let page = DeskView(session: session, opening: place).environment(\.appearsActive, isInFront)
-            let stage = try await Stage(page, of: session, setting)
-            try await until { session.shown?.bots.value != nil && session.shown?.asks.value != nil }
-            try await Task.sleep(for: .milliseconds(700))
-            try await stage.settle()
+            let stage = try await desk(place, setting, isInFront: isInFront)
             _ = try stage.picture()
             #expect((stage.movingTiles > 0) == isInFront)
             try pictures.append(stage.picture())
@@ -106,6 +101,30 @@ import Testing
         try await Task.sleep(for: .milliseconds(130))
         let rounds = try (begins().0 - first) / round
         #expect(abs(rounds - rounds.rounded()) < 0.001)
+    }
+
+    /// Where only the tiles are seen, VoiceOver says the word.
+    @MainActor @Test func whatOnlyMovesIsHeard() async throws {
+        let heard = try await desk("board:shop", Self.window, isInFront: true).heard()
+        for name in ["developer", "Semicolons, not commas"] {
+            let its = heard.filter { $0.label.contains(name) && $0.label.contains("working") }
+            #expect(!its.isEmpty, "\(name): \(heard.map(\.label).filter { $0.contains(name) })")
+        }
+    }
+
+    private static let window = Setting(
+        name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+
+    @MainActor
+    private func desk(_ place: String, _ setting: Setting, isInFront: Bool) async throws -> Stage {
+        let session = Session(link: DemoLink(hasPast: true), clock: .demo())
+        let page = DeskView(session: session, opening: place).environment(\.appearsActive, isInFront)
+        let stage = try await Stage(page, of: session, setting)
+        try await until { session.shown?.bots.value != nil && session.shown?.asks.value != nil }
+        // What's pushed comes half a second after its first place.
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        return stage
     }
 
     // MARK: How they're drawn
