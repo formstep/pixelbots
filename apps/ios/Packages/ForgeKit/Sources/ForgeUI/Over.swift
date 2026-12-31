@@ -198,10 +198,12 @@ struct Over: View {
         #endif
     }
 
-    @ViewBuilder private var phoneLine: some View {
-        if let offers, offers.isReference {
-            ReferenceChips(offers: offers, text: $text)
-        } else {
+    private var phoneLine: some View {
+        // Who starts stays in sight: a card's number belongs to the message.
+        VStack(spacing: 0) {
+            if let offers, offers.isReference {
+                ReferenceChips(offers: offers, text: $text)
+            }
             line
         }
     }
