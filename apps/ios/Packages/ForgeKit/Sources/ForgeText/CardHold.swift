@@ -21,6 +21,12 @@ public enum CardHold: Hashable, Sendable {
         }
     }
 
+    /// What to ask first, if one click would cost something.
+    public var question: String? {
+        guard case .goOn(let flow) = self, flow.youPaused != true else { return nil }
+        return "Its steps have used up their tries. Trying again gives them as many once more, and uses your plan."
+    }
+
     public var words: String {
         switch self {
         case .yes: "Take back your yes"

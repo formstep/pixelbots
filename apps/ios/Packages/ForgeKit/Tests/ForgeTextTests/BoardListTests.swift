@@ -99,12 +99,12 @@ func aCardThatWaitsForYouIsNeverFoldedAway(column: CardColumn, standing: Stands)
         its.workflowRun = status.map {
             CardWorkflowRun(number: 7, status: .known($0), youPaused: youPaused)
         }
-        return CardHold(its)?.words
+        return CardHold(its).map { $0.question == nil ? $0.words : "\($0.words)?" }
     }
     #expect(held(.comingIn, nil, false) == "Take back your yes")
     #expect(held(.working, .running, false) == "Pause")
     #expect(held(.paused, .paused, true) == "Go on")
-    #expect(held(.asksYou, .paused, false) == "Try again")
+    #expect(held(.asksYou, .paused, false) == "Try again?", "it costs something, so it's asked first")
     for status in [CardWorkflowRun.Status.waitingGate, .completed, .failed, .cancelled] {
         #expect(held(.asksYou, status, false) == nil)
     }

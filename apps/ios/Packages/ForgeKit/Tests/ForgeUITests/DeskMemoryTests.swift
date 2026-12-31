@@ -1,0 +1,38 @@
+#if os(macOS)
+import ForgeDemo
+import ForgeWire
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+/// A bot's notes in the Mac app.
+@MainActor
+@Suite(.serialized) struct DeskMemories {
+    @Test func theOnesThatWentComeWhenYouAsk() async throws {
+        let session = Session(link: DemoLink(hasPast: true), clock: .demo())
+        session.start()
+        try await until { session.shown != nil }
+        let store = try #require(session.shown)
+        let stage = try await Stage(
+            DeskBot(session: session, store: store, bot: "developer", side: .memory)
+                .environment(\.isDesk, true).environment(Whereabouts()),
+            of: session)
+        try await until { store.shelf[memories: "developer"].value != nil }
+        let heard = { try await stage.heard().map(\.label) }
+        #expect(try await heard().contains { $0.contains("learned on #85") })
+        #expect(try await !heard().contains { $0.contains("separated by commas") })
+        try #require(try await stage.heard().first { $0.label == "1 gone lately" }).press()
+        try await Task.sleep(for: .milliseconds(200))
+        let after = try await heard()
+        #expect(after.contains("Gone lately"))
+        #expect(
+            after.contains {
+                $0.contains("separated by commas") && $0.contains("replaced on #85")
+                    && $0.contains("Now: Excel here needs semicolons")
+            }, "\(after)")
+        try stage.picture().keep("desk-gone-lately")
+    }
+}
+#endif

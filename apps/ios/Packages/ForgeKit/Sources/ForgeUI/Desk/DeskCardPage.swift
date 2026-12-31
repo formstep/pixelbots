@@ -85,6 +85,8 @@ private struct CardFacts: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @State private var problem: String?
+    @State private var asks = false
+    @State private var isGoing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -96,9 +98,18 @@ private struct CardFacts: View {
                 }
             }
             if let hold = CardHold(card) {
-                Button(hold.words) { Task { problem = await act(hold) } }
+                Button(hold.words) { if hold.question == nil { start(hold) } else { asks = true } }
                     .buttonStyle(AnswerStyle())
-                    .disabled(!store.isConnected)
+                    .disabled(!store.isConnected || isGoing)
+                    .confirmationDialog(
+                        Text(verbatim: "\(hold.words)?"), isPresented: $asks,
+                        titleVisibility: .visible
+                    ) {
+                        Button(hold.words) { start(hold) }
+                        Button("Not now", role: .cancel) {}
+                    } message: {
+                        if let question = hold.question { Text(verbatim: question) }
+                    }
             }
             if let problem {
                 Text(verbatim: problem).type(.footnote).foregroundStyle(Paint.bad)
@@ -127,6 +138,14 @@ private struct CardFacts: View {
             }
         }
         .type(.subheadline)
+    }
+
+    private func start(_ hold: CardHold) {
+        isGoing = true
+        Task {
+            problem = await act(hold)
+            isGoing = false
+        }
     }
 
     private func act(_ hold: CardHold) async -> String? {

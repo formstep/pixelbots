@@ -150,7 +150,9 @@ private struct DeskGlossary: View {
                 .textSelection(.enabled)
             }
             .padding(.top, at == 0 ? 0 : isFirst ? Space.xl : Space.m)
-            .accessibilityElement(children: .combine)
+            // What can be selected would go unheard in a combined one.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(inALine(term.name)): \(inALine(term.meaning))"))
         }
     }
 }

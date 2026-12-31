@@ -783,7 +783,11 @@
           "number": 151, "bot": "developer", "status": "running", "wait_reason": null,
           "standing": "working"
         },
-        "waits_for": [], "workflow": null, "workflow_run": null, "coming": null,
+        "waits_for": [], "workflow": "feature",
+        "workflow_run": {
+          "number": 7, "workflow": "feature", "status": "running", "you_paused": false,
+          "standing": "working"
+        }, "coming": null,
         "standing": "working", "on_no_branch": null
       },
       {

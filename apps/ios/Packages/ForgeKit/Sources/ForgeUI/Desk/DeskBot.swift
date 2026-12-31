@@ -141,7 +141,9 @@ private struct Note: View {
         }
         .textSelection(.enabled)
         .padding(.vertical, Space.m)
-        .accessibilityElement(children: .combine)
+        // Text that can be selected isn't combined: it would go unheard.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(inALine(text)) \(under)"))
     }
 }
 #endif

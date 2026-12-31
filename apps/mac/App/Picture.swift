@@ -4,8 +4,8 @@ import SwiftUI
 
 /// `-picture <file>`: the app draws its window into a file and quits, so that
 /// a script can look at a page while the screen is locked. It's a window of
-/// its own, as none opens then. What the window server adds, as the glass's
-/// blur, isn't in it.
+/// its own, as none opens then. The sidebar is white in it and the
+/// glass has no blur: the window server draws those.
 enum Picture {
     @MainActor
     static func take(of page: some View, into file: String, after seconds: Double) async {

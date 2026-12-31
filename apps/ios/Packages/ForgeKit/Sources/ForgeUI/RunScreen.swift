@@ -153,7 +153,10 @@ private struct StepRow: View {
             if step.isFailed { Text("failed").foregroundStyle(Paint.bad) }
         }
         .type(.subheadline)
-        .accessibilityElement(children: .combine)
+        // What can be selected would go unheard in a combined one.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            Text(verbatim: "\(step.verb) \(step.on)\(step.isFailed ? ", failed" : "")"))
     }
 }
 
