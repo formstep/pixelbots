@@ -16,7 +16,7 @@ struct ScanScreen: View {
     var body: some View {
         Alone(isHigh: true) {
             Finder(camera: camera, isLooking: isLooking, seen: seen, failed: failed)
-            if let problem { Refusal(words: problem) } else { AloneWords(camera.words) }
+            if let problem, camera.hasPicture { Refusal(words: problem) } else { AloneWords(camera.words) }
         } foot: {
             EntryFailure(ended)
             // One is enough: the failure's opens the same page.
