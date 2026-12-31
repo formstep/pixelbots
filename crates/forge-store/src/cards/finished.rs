@@ -526,7 +526,7 @@ mod tests {
                 if to == Column::InProgress {
                     let asked = ask(tx, card)?;
                     let yes = Resolution::yes_no(YesNo::Yes);
-                    approvals::answer_from(tx, asked, &yes, Caller::Mac)?;
+                    approvals::answer_from(tx, asked, &yes, None)?;
                 } else {
                     moves(tx, card, to)?;
                 }
