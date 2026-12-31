@@ -1,0 +1,23 @@
+{
+  "id": 818,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "bot_change",
+    "by": "lead",
+    "bot": "qa",
+    "file": "bots/qa/system.md",
+    "instructions": [
+      { "kind": "kept", "line": 1, "text": "Run the tests of what a card changed." },
+      { "kind": "removed", "line": 3, "text": "Use the files in tests/fixtures." },
+      { "kind": "added", "line": 3, "text": "Use the files in tests/fixtures, and always one that is empty." }
+    ],
+    "again": true,
+    "changed": false,
+    "stale": null
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

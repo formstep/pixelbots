@@ -36,12 +36,12 @@ mod workflows;
 
 pub use approvals::{
     Answered, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
-    AskTarget, AskedFolder, AskedWrite, BranchFile, BriefAsk, BudgetAsk, ComesIn, DecisionAsk,
-    DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile, FilesChanged,
-    GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, PermissionAsk, PlanAsk,
-    PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk, ProposalAsk, ProposalEditParams,
-    ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk, RunStartAsk, Said, SetsOff,
-    SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    AskTarget, AskedFolder, AskedWrite, BotChangeAsk, BranchFile, BriefAsk, BudgetAsk, ComesIn,
+    DecisionAsk, DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile,
+    FilesChanged, GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, NewBot,
+    NewBotAsk, PermissionAsk, PlanAsk, PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk,
+    ProposalAsk, ProposalEditParams, ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk,
+    RunStartAsk, Said, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
 };
 pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
@@ -125,9 +125,12 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
+/// bot, or what one is told), which an older client can't read, and a `plan`
+/// has the bots it makes (`new_bots`), which one would pass over.
 /// 39: a memory says whose it is, what it was learned from and where, and
 /// how it went, which an older client can't read; `memory.list` has those
 /// that are gone and no order of its own (`least_used`), and `memory.create`,
@@ -253,7 +256,7 @@ pub const PROTOCOL_VERSION: u32 = 39;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 39;
+pub const MIN_PROTOCOL_VERSION: u32 = 40;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

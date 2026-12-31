@@ -11,8 +11,6 @@ struct EntryFailure: View {
     /// Whether iOS's Settings put it right.
     var opensSettings = false
 
-    @Environment(\.openURL) private var openURL
-
     /// How a pairing ended.
     init(_ end: PairingEnd?) {
         // forged's words and a relay's address may be anything.
@@ -29,14 +27,10 @@ struct EntryFailure: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
-            if opensSettings { WideButton("Open Settings", act: openSettings) }
+            if opensSettings { SettingsButton() }
         }
         .onChange(of: words, initial: true) { _, words in
             if let words { AccessibilityNotification.Announcement(words.spoken).post() }
         }
-    }
-
-    private func openSettings() {
-        if let settingsPage { openURL(settingsPage) }
     }
 }

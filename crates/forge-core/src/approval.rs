@@ -4,6 +4,7 @@
 //! budget that ran out, a factory file that changed outside Forge. Its ask
 //! says what is asked; your answer says what is allowed and for how long.
 
+mod bot;
 mod cards;
 mod done;
 mod ending;
@@ -11,6 +12,7 @@ mod permission;
 pub mod plan;
 mod question;
 
+pub use bot::{BotChangeAsk, NewBotAsk};
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
 pub use done::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, EditedFile, LastSaid, StaysAsk,
@@ -71,6 +73,10 @@ str_enum!(
         Plan => "plan",
         /// A change a bot proposes to a project's bots or instructions.
         ProjectChange => "project_change",
+        /// A new bot a bot proposes, by itself (ADR 51).
+        NewBot => "new_bot",
+        /// New instructions a bot proposes for a bot there is.
+        BotChange => "bot_change",
     }
 );
 
@@ -143,6 +149,10 @@ pub enum Ask {
     Plan(Box<PlanAsk>),
     /// A change a bot proposes to a project.
     ProjectChange(Box<ProjectChangeAsk>),
+    /// A new bot a bot proposes: your yes writes its files.
+    NewBot(Box<NewBotAsk>),
+    /// New instructions a bot proposes for a bot there is.
+    BotChange(Box<BotChangeAsk>),
 }
 
 impl Ask {
@@ -164,6 +174,8 @@ impl Ask {
             Self::Question(_) => ApprovalKind::Question,
             Self::Plan(_) => ApprovalKind::Plan,
             Self::ProjectChange(_) => ApprovalKind::ProjectChange,
+            Self::NewBot(_) => ApprovalKind::NewBot,
+            Self::BotChange(_) => ApprovalKind::BotChange,
         }
     }
 }
@@ -629,8 +641,8 @@ impl Closed {
 impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
     /// it ends: a proposal, a skill change, a brief, a term or a decision is
-    /// about a file, not the run, a plan or a change is about a project, and
-    /// whether a card is done is asked because its run ended.
+    /// about a file, not the run, a plan or a change is about a project or a
+    /// bot, and whether a card is done is asked because its run ended.
     pub fn outlives_its_run(self) -> bool {
         matches!(
             self,
@@ -642,6 +654,8 @@ impl ApprovalKind {
                 | Self::Done
                 | Self::Plan
                 | Self::ProjectChange
+                | Self::NewBot
+                | Self::BotChange
         )
     }
 }

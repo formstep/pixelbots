@@ -1,0 +1,23 @@
+{
+  "id": 818,
+  "status": "pending",
+  "run": 150,
+  "requested_by": "lead",
+  "channel": "all",
+  "ask": {
+    "kind": "new_bot",
+    "by": "lead",
+    "bot": {
+      "id": "docs",
+      "name": "Docs",
+      "job": "Writes the documentation",
+      "may": "read your files and their history, comment on cards",
+      "asks": "before it changes a file, commits, runs a command or does anything else",
+      "never": "deletes a file or pushes",
+      "instructions": "You write the documentation of shop.\n\nShow what to press, step by step."
+    },
+    "stale": null
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

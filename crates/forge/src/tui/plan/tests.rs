@@ -1,3 +1,5 @@
+pub(crate) mod bot;
+
 use crate::tui::app::{App, Effect, Msg, Request, Screen};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{hint_line, in_shop, press, with_bots};
@@ -28,6 +30,7 @@ pub(crate) fn plan() -> PlanAsk {
         instructions: "Customers can export their orders as CSV, so that their bookkeeping opens \
                        them without work by hand."
             .into(),
+        new_bots: Vec::new(),
         bots: ["developer", "qa", "designer"].map(String::from).to_vec(),
         folder: Some("shop".into()),
         path: Some("/src/shop".into()),

@@ -420,7 +420,12 @@ pub(super) fn rewrite(root: &Path, rel: &str, text: &str) -> Result<(), Failure>
 /// [`rewrite`] the file `rel`, read as `was`, with `text`. Yours, made
 /// outside Forge since it was read, isn't written over: it was never asked
 /// about.
-fn rewrite_from(root: &Path, rel: &str, was: Option<&str>, text: &str) -> Result<(), Failure> {
+pub(super) fn rewrite_from(
+    root: &Path,
+    rel: &str,
+    was: Option<&str>,
+    text: &str,
+) -> Result<(), Failure> {
     if read(root, rel)?.as_deref() != was {
         return Err(Failure::conflict(format!(
             "{rel} was changed outside Forge just now; try again"

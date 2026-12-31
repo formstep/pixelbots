@@ -3,8 +3,8 @@
 //! in force now before it's stored; the grants it gives are stored with it,
 //! and the Mac's once the answer is taken.
 
-use super::super::Failure;
-use super::{info, kept_words, redactor_for};
+use super::super::{Failure, board, file_op, wire};
+use super::{as_shown, asked_write, cards, info, kept_words, name_shown, redactor_for};
 use crate::asks::{self, Asking, Gives, Told, shown};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
@@ -14,9 +14,10 @@ use forge_core::Slug;
 use forge_core::approval::{
     Ask, AskTarget, GrantScope, Keep, Notice, PermissionAsk, ProposalAsk, Resolution,
 };
-use forge_core::command::{CommandLine, parse};
+use forge_core::command::{CommandLine, Shown, parse};
 use forge_core::permissions::{Action, Grant, Mode, RuleSet};
 use forge_core::redact::{MARK, Redactor};
+use forge_core::text::{Lines, marked};
 use forge_proto::{ApprovalInfo, ApprovalResolveParams, code};
 use forge_store::approvals::{self, Approval, NewApproval};
 use forge_store::{StoreError, run_grants, runs};
@@ -454,6 +455,111 @@ pub(super) fn grants(ask: &PermissionAsk, resolution: &Resolution) -> Vec<Grant>
             tool: tool.clone(),
             mode: Mode::Always,
         }],
+    }
+}
+
+/// Why nothing of a line a secret runs across can be kept.
+pub(super) const CROSSES: &str = "a secret runs across this command's `;`, `|`, `&&`, `||`, a \
+                                  redirect or a program's name, so it can't run, and no rule can \
+                                  be kept from it";
+
+/// Each of `rules` as an ask shows it.
+pub(super) fn rules_shown(rules: &[String], secrets: &Redactor) -> Vec<String> {
+    let each = rules.iter().map(|rule| shown::line(rule, secrets));
+    each.map(|rule| marked(&rule, Lines::One).into_owned())
+        .collect()
+}
+
+/// A permission ask, with every text in it [`as_shown`], and a command, a
+/// rule, a call's arguments and what it acts on as [`shown`] has them.
+/// Forge's reason there's no rule to keep is only marked. A command keeps
+/// its own line breaks and tabs, since your edit starts from it; clients
+/// mark them where they show it.
+pub(super) fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
+    let one = |text: &str| as_shown(text, Lines::One, secrets);
+    let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
+    let prose = |text: &str| as_shown(text, Lines::Many, secrets);
+    let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
+    let named = |name: &str| name_shown(name, secrets);
+    let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
+    // A command line is read once for all that's shown of it.
+    let all = match &p.target {
+        AskTarget::Command { line, .. } => shown::all(line, secrets),
+        _ => Shown::default(),
+    };
+    let target = match &p.target {
+        AskTarget::Command {
+            line, asking, cwd, ..
+        } => forge_proto::AskTarget::Command {
+            line: in_many(&all.line),
+            asking: shown::asking(line, &all, asking, secrets)
+                .iter()
+                .map(|part| in_one(part))
+                .collect(),
+            cwd: named(cwd),
+            given: Told::by(&p.target)
+                .given()
+                .map(|(i, _, names)| forge_proto::GivenTo {
+                    command: in_many(all.commands.get(i).map_or(MARK, String::as_str)),
+                    secrets: names.iter().map(ToString::to_string).collect(),
+                })
+                .collect(),
+        },
+        AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
+            op: file_op(*op),
+            path: named(path),
+            write: write.as_ref().map(asked_write),
+        },
+        AskTarget::Card {
+            project,
+            title,
+            description,
+            labels,
+            priority,
+            ready,
+        } => forge_proto::AskTarget::Card {
+            project: named(project),
+            title: one(title),
+            description: prose(description),
+            labels: many(labels),
+            priority: priority.map(board::card_priority),
+            ready: ready.as_ref().map(|r| forge_proto::ReadyAsk {
+                assignee: named(&r.assignee),
+                starts: one(&r.starts),
+            }),
+        },
+        AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
+            card: wire(*card),
+            text: prose(text),
+        },
+        AskTarget::Move(asked) => {
+            forge_proto::AskTarget::Move(Box::new(cards::moved(asked, secrets)))
+        }
+        AskTarget::Edit(asked) => {
+            forge_proto::AskTarget::Edit(Box::new(cards::edited(asked, secrets)))
+        }
+        AskTarget::Tool {
+            server,
+            tool,
+            arguments,
+        } => forge_proto::AskTarget::Tool {
+            server: named(server),
+            tool: named(tool),
+            arguments: in_one(&shown::arguments(arguments, secrets)),
+        },
+    };
+    let keep = match &p.keep {
+        // No rule can be kept from a line a secret runs across, nor shown:
+        // it would tell a part of it. Nor is it run once: why is said.
+        _ if all.crosses => forge_proto::Keep::OnlyOnce(CROSSES.into()),
+        Keep::Rules(rules) => forge_proto::Keep::Rules(rules_shown(rules, secrets)),
+        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(in_one(why)),
+    };
+    forge_proto::PermissionAsk {
+        tool: named(&p.tool),
+        target,
+        reason: p.reason.as_deref().map(one),
+        keep,
     }
 }
 

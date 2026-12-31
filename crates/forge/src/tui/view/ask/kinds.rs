@@ -37,6 +37,8 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
         (Ask::Question(q), _) => question::question(card, &a.requested_by, q),
         (Ask::Plan(p), _) => plan::plan(card, app, a, p),
         (Ask::ProjectChange(c), _) => plan::change(card, app, a, c),
+        (Ask::NewBot(b), _) => plan::new_bot(card, app, a, b),
+        (Ask::BotChange(c), _) => plan::bot_change(card, app, a, c),
     }
 }
 

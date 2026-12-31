@@ -174,6 +174,12 @@ enum Fixed {
     /// lines it grows to.
     static let codeField: CGFloat = 96
     static let codeLines = 6
+    /// The square the camera looks through, the mark in each of its corners,
+    /// how thick that is, and how far in it stands.
+    static let finder: CGFloat = 264
+    static let finderMark: CGFloat = 40
+    static let finderLine: CGFloat = 4
+    static let finderInset: CGFloat = 30
 }
 
 /// How large one pixel of a face is. It's a whole number of points, so that

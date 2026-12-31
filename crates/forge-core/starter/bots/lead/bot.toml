@@ -8,3 +8,4 @@ files = { read = "always", write = "ask", delete = "never" }
 git = { read = "always", write = "never", push = "never" }
 board = { create_card = "always", comment = "always", move_card = "always", edit_card = "always", ready_card = "ask" }
 projects = "ask"
+bots = "ask"

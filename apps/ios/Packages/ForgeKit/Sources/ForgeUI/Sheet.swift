@@ -10,7 +10,6 @@ struct Sheet<Content: View>: View {
     let title: Text
     @ViewBuilder let content: Content
 
-    @Environment(\.dismiss) private var dismiss
     /// The bar's height over the content, and the content's own.
     @State private var bar: CGFloat = 0
     @State private var needs: CGFloat = 0
@@ -43,14 +42,7 @@ struct Sheet<Content: View>: View {
                 // In the app's face, as a pushed screen's title is. The
                 // system's own would be San Francisco.
                 ToolbarItem(placement: .principal) { SheetTitle(title: title) }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        SystemSymbol.close.image
-                    }
-                    .accessibilityLabel("Close")
-                }
+                ToolbarItem(placement: .cancellationAction) { CloseButton() }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in

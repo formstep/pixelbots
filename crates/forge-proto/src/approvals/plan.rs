@@ -1,7 +1,7 @@
 //! A project a bot proposes, with its first cards, and a change it proposes
 //! to one (spec §8.4, ADR 50).
 
-use super::{DiffLine, Was};
+use super::{DiffLine, NewBot, Was};
 use serde::{Deserialize, Serialize};
 
 /// A project a bot proposes: `once` makes all of it, `deny` nothing.
@@ -14,6 +14,9 @@ pub struct PlanAsk {
     pub project: String,
     /// What every bot in it is told.
     pub instructions: String,
+    /// The bots `once` makes with it, which are among `bots`. Always there,
+    /// so a plan that makes some doesn't pass for one that makes none.
+    pub new_bots: Vec<NewBot>,
     pub bots: Vec<String>,
     /// The folder it works in, by name; `None` works without files.
     #[serde(default)]
@@ -111,6 +114,7 @@ mod tests {
             by: "lead".into(),
             project: "csv-export".into(),
             instructions: "Orders as CSV.".into(),
+            new_bots: Vec::new(),
             bots: vec!["developer".into()],
             folder: Some("shop".into()),
             path: Some("/src/shop".into()),
@@ -131,17 +135,20 @@ mod tests {
             stale: None,
         }));
         let wire = json!({ "kind": "plan", "by": "lead", "project": "csv-export",
-            "instructions": "Orders as CSV.", "bots": ["developer"], "folder": "shop",
+            "instructions": "Orders as CSV.", "new_bots": [], "bots": ["developer"],
+            "folder": "shop",
             "path": "/src/shop",
             "cards": [{ "title": "Endpoint", "text": "GET /orders.csv", "bot": "developer",
                 "after": [2], "then": "waits", "work": "a run of developer" }],
             "sets_off": [{ "routine": "sort-new", "starts": "triage", "cards": [1] }],
             "tainted": false, "stale": null });
         on_the_wire(&plan, &wire);
-        let mut unsaid = wire.clone();
-        let plan = unsaid.as_object_mut().expect("a plan");
-        plan.remove("sets_off").expect("what it sets off");
-        refused::<Ask>(unsaid);
+        for field in ["sets_off", "new_bots"] {
+            let mut unsaid = wire.clone();
+            let plan = unsaid.as_object_mut().expect("a plan");
+            plan.remove(field).expect(field);
+            refused::<Ask>(unsaid);
+        }
         // What a client can't show, it doesn't pass over.
         let mut more = wire.clone();
         more["cards"][0]["merges"] = true.into();

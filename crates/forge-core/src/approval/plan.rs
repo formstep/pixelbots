@@ -10,6 +10,7 @@
 use super::Was;
 use crate::Slug;
 use crate::board::Column;
+use crate::new_bot::NewBot;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -28,6 +29,8 @@ pub struct Proposed {
     pub by: String,
     pub project: Slug,
     pub instructions: String,
+    /// The bots it brings with it, which are among `bots`.
+    pub new_bots: Vec<NewBot>,
     pub bots: Vec<Slug>,
     /// The folder it works in, by its name on this Mac, if in one.
     pub folder: Option<Slug>,
@@ -54,6 +57,10 @@ pub struct PlanAsk {
     pub project: Slug,
     /// What every bot in it is told.
     pub instructions: String,
+    /// The bots your yes makes with it. A plan from before a bot could
+    /// propose one says none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_bots: Vec<NewBot>,
     pub bots: Vec<Slug>,
     /// The folder it works in, if in one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +291,7 @@ impl PlanAsk {
             by: self.by.clone(),
             project: self.project.clone(),
             instructions: self.instructions.clone(),
+            new_bots: self.new_bots.clone(),
             bots: self.bots.clone(),
             folder: self.folder.as_ref().map(|folder| folder.name.clone()),
             cards: cards.collect(),
@@ -309,9 +317,14 @@ impl PlanAsk {
     }
 
     /// What's asked, as a notice begins: `lead proposes the project
-    /// csv-export`.
+    /// csv-export`, `… and a new bot`, `… and 3 new bots`.
     pub fn what(&self) -> String {
-        format!("{} proposes the project {}", self.by, self.project)
+        let with = match self.new_bots.len() {
+            0 => String::new(),
+            1 => " and a new bot".into(),
+            more => format!(" and {more} new bots"),
+        };
+        format!("{} proposes the project {}{with}", self.by, self.project)
     }
 }
 
@@ -442,6 +455,7 @@ mod tests {
             by: "lead".into(),
             project: slug("shop"),
             instructions: String::new(),
+            new_bots: Vec::new(),
             bots: Vec::new(),
             folder: None,
             cards: [&[4][..], &[], &[1, 2], &[]].map(planned).to_vec(),

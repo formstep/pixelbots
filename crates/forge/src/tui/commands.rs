@@ -17,6 +17,7 @@ pub use says::WORKFLOW;
 use super::app::{App, Effect, Focus, Part, Request};
 use super::completion::{self, Offers};
 use super::places::{Place, View};
+use super::wanted::Wanted;
 use args::{one, word, written};
 use forge_proto::LEAD_CHAT;
 
@@ -25,6 +26,7 @@ use forge_proto::LEAD_CHAT;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
     Projects,
+    Bots,
     Runs,
     Git,
     Forge,
@@ -34,6 +36,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::Projects => "projects",
+            Self::Bots => "bots",
             Self::Runs => "runs and routines",
             Self::Git => "git",
             Self::Forge => "forge",
@@ -152,7 +155,7 @@ pub const COMMANDS: &[Command] = &[
         about: "tell lead what you want; it proposes a project",
         group: Group::Projects,
         offers: None,
-        run: |app, args| app.ask_for_project(args.first().copied()),
+        run: |app, args| app.ask_for_new(Wanted::Project, args.first().copied()),
     },
     Command {
         name: "projects",
@@ -171,6 +174,15 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Projects,
         offers: Some(crate::tui::board::workflow_words),
         run: App::name_workflow,
+    },
+    Command {
+        name: "new-bot",
+        also: &[],
+        args: Args::Text("job"),
+        about: "tell lead what it should do; it proposes a bot",
+        group: Group::Bots,
+        offers: None,
+        run: |app, args| app.ask_for_new(Wanted::Bot, args.first().copied()),
     },
     Command {
         name: "factory",
@@ -416,7 +428,7 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 /// What `/help` says: the few keys everything else is reached with.
-const HELP: [&str; 12] = [
+const HELP: [&str; 13] = [
     "at the left is what waits on you, the factory, your projects and the bots: ↑/↓ go through \
      them, ←/→ through the views of one, ⏎ goes into the page and esc back out · the factory has \
      its chat, its activity, what was used, knowledge and settings · ^o goes to what waits on you \
@@ -450,6 +462,8 @@ const HELP: [&str; 12] = [
      + new project at the left puts that command in the prompt · \
      `forge project` makes and changes projects, `forge folder` says where their code is on \
      this Mac",
+    "/new-bot tells the lead what a new bot should do: it proposes the bot, Forge shows you what \
+     that may do, and your yes makes it · to have a bot told something else, tell the lead",
     "^q leaves forge; the bots keep working",
 ];
 
@@ -643,6 +657,7 @@ mod tests {
             "+ new project at the left puts that command in the prompt",
             "`forge project` makes and changes projects",
             "`forge folder` says where their code is on this Mac",
+            "/new-bot tells the lead what a new bot should do",
         ] {
             assert!(all.contains(said), "{said}");
         }
@@ -688,7 +703,7 @@ mod tests {
         for typed in ["setup", "setup qa"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
-        for typed in ["new-bot qa", "status", "approve 3", "Quit", "x"] {
+        for typed in ["edit-bot qa", "status", "approve 3", "Quit", "x"] {
             assert!(run(&mut app, typed).is_empty(), "{typed}");
         }
         assert_eq!(
@@ -733,6 +748,7 @@ mod tests {
             ("workflow", "card workflow", "/workflow <card> <workflow>"),
             ("git", "[restore snapshot]", "/git [restore snapshot]"),
             ("new-project", "[what for]", "/new-project [what for]"),
+            ("new-bot", "[job]", "/new-bot [job]"),
             (
                 "install",
                 "url [folder] [--at ref]",

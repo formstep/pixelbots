@@ -30,6 +30,10 @@ mod board;
 mod board_columns;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
+#[path = "scenarios/bot_proposals.rs"]
+mod bot_proposals;
+#[path = "scenarios/bot_refusals.rs"]
+mod bot_refusals;
 #[path = "scenarios/brief_proposals.rs"]
 mod brief_proposals;
 #[path = "scenarios/browser.rs"]

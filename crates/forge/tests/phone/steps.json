@@ -186,6 +186,24 @@
     "verb": "propose"
   },
   {
+    "on": "bot docs/A.md: a b",
+    "summary": "read_bot docs/A.md: a b ",
+    "tool": "read_bot",
+    "verb": "read"
+  },
+  {
+    "on": "bot docs/A.md: a b",
+    "summary": "propose_bot docs/A.md: a b ",
+    "tool": "propose_bot",
+    "verb": "propose"
+  },
+  {
+    "on": "instructions for docs/A.md: a b",
+    "summary": "change_bot docs/A.md: a b ",
+    "tool": "change_bot",
+    "verb": "propose"
+  },
+  {
     "on": "card docs/A.md: a b",
     "summary": "create_card_in_project docs/A.md: a b ",
     "tool": "create_card_in_project",

@@ -21,6 +21,7 @@ use super::text::{wrap_styled, wrap_whole};
 use crate::tui::app::{App, Screen};
 use crate::tui::asks::answers_shown;
 use crate::tui::focus::KeysOn;
+use crate::tui::plan::is_read_in;
 use crate::tui::spots::Broken;
 use crate::tui::waiting::Item;
 pub(super) use done::InWaiting;
@@ -28,11 +29,11 @@ use fit::Part;
 use forge::asks::{Act, Answer};
 use forge::columns::{cut, wide};
 use forge::text::{Stretch, clean, closed_up, exactly};
-use forge_proto::{ApprovalInfo, Ask, DiffKind, DiffLine, DoneAsk};
+use forge_proto::{ApprovalInfo, DiffKind, DiffLine, DoneAsk};
 pub use plan::Shows;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use std::ops::Range;
 
 /// Blank columns inside the card's edge.
@@ -61,6 +62,10 @@ const BESIDE: usize = 24;
 /// bot's words, however they wrap, starts a row as a label of Forge's
 /// (`rule`, `in`) does.
 const GOES_ON: &str = "  ";
+
+/// How a line that isn't Forge's is put in rows so wide, in that style: each
+/// row, and how it goes on from the one above.
+type Wraps = fn(&str, Style, usize) -> Vec<(Line<'static>, Option<Broken>)>;
 
 /// How much room the card has: with blank lines around its parts, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -579,8 +584,8 @@ impl<'t> Card<'t> {
     }
 
     /// A line of a diff, in the box: its number, `+`, `-` or a space, then
-    /// the line with its spaces kept, on as many rows as it takes.
-    fn diff_line(&mut self, line: &DiffLine) {
+    /// the line with its spaces kept, on as many rows as `wraps` makes of it.
+    fn diff_line(&mut self, line: &DiffLine, wraps: Wraps) {
         let t = self.t;
         let (sign, style) = match line.kind {
             DiffKind::Added => ('+', t.good),
@@ -596,22 +601,40 @@ impl<'t> Card<'t> {
         let lead = format!("{:>4} {sign} ", line.line);
         let text = clean(&line.text).replace('\t', "    ");
         let room = self.inner().saturating_sub(lead.len()).max(2);
-        for (i, piece) in cut(&text, room).into_iter().enumerate() {
-            let (lead, goes_on) = match i {
-                0 => (lead.clone(), None),
-                _ => (" ".repeat(lead.len()), Some((Broken::Word, lead.len()))),
-            };
-            let words = Span::styled(piece.to_string(), style);
-            self.inset_row(vec![Span::styled(lead, t.muted), words], goes_on);
+        let mut before = lead.clone();
+        for (words, broken) in wraps(&text, style, room) {
+            let before = std::mem::replace(&mut before, " ".repeat(lead.len()));
+            let mut spans = words.spans;
+            spans.insert(0, Span::styled(before, t.muted));
+            self.inset_row(spans, broken.map(|how| (how, lead.len())));
         }
     }
 
-    /// What changes in a file, in the box.
+    /// What changes in a file, in the box. A row of it is as full as it can
+    /// be: it's code, where a blank says something.
     fn diff(&mut self, lines: &[DiffLine]) {
+        self.diffed(lines, |text, style, room| {
+            let pieces = cut(text, room).into_iter().enumerate();
+            let row = |(i, piece): (usize, &str)| {
+                let row = Line::styled(piece.to_string(), style);
+                (row, (i > 0).then_some(Broken::Word))
+            };
+            pieces.map(row).collect()
+        });
+    }
+
+    /// What changes in sentences, in the box: a row ends between two words.
+    fn diff_of_words(&mut self, lines: &[DiffLine]) {
+        self.diffed(lines, |text, style, room| {
+            wrap_whole(&[(text, style)], room)
+        });
+    }
+
+    fn diffed(&mut self, lines: &[DiffLine], wraps: Wraps) {
         if !lines.is_empty() {
             self.apart(Last::Diff);
             for line in lines {
-                self.diff_line(line);
+                self.diff_line(line, wraps);
             }
             self.last = Last::Diff;
         }
@@ -740,7 +763,7 @@ pub(super) fn shows(
     room: Room,
     most: usize,
 ) -> Option<Shows> {
-    if !matches!(a.ask, Ask::Plan(_) | Ask::ProjectChange(_)) {
+    if !is_read_in(&a.ask) {
         return None;
     }
     // Its words are the same wherever it stands but for who asks.

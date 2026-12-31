@@ -438,6 +438,8 @@ fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::Approval
         D::Question => W::Question,
         D::Plan => W::Plan,
         D::ProjectChange => W::ProjectChange,
+        D::NewBot => W::NewBot,
+        D::BotChange => W::BotChange,
     }
 }
 

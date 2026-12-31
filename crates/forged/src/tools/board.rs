@@ -584,7 +584,7 @@ pub fn board_name(project: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::yours::cause;
     use super::*;
     use crate::testing::{FACTORY, new_run};
@@ -653,7 +653,7 @@ mod tests {
 
     /// A store with the lead's chat, a message you typed and one shell output, and
     /// the run `r` your message started.
-    async fn store() -> (tempfile::TempDir, forge_store::Store) {
+    pub(in crate::tools) async fn store() -> (tempfile::TempDir, forge_store::Store) {
         let dir = tempfile::tempdir().expect("a folder");
         let store = forge_store::Store::open(&dir.path().join("forge.db")).expect("a store");
         store
