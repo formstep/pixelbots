@@ -235,6 +235,15 @@ impl Sandbox {
             .unwrap_or_else(|| Arc::new(Plants::before(&self.work, &self.quarantine, self.made)))
     }
 
+    /// What was in its folder before the commands of the run `run`: as Forge
+    /// made it, or in a folder of yours, as the run's first command found it.
+    pub fn plants_of(&self, run: &str) -> Arc<Plants> {
+        if self.made {
+            return self.plants();
+        }
+        Arc::new(Plants::of_run(&self.work, &self.quarantine, run))
+    }
+
     /// The temporary folder its commands can write to, for their `TMPDIR`.
     pub fn temp(&self) -> &Path {
         &self.temp

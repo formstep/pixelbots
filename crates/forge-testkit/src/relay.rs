@@ -339,6 +339,9 @@ impl Open {
             to: Count::default(),
         };
         mac.phones.insert(ch, phone);
+        // It may have to close this one, and how many phones come isn't up
+        // to the Mac.
+        mac.said.allow_one_more();
         mac.hear(&ToMac::Open { ch, door });
         Some(End {
             place,
@@ -469,12 +472,24 @@ impl Mac {
 #[derive(Debug, Default)]
 struct Count {
     since: Option<Instant>,
-    n: u32,
+    /// Less than none, once it was allowed more than it said.
+    n: i64,
 }
 
 impl Count {
     /// Count one more: whether that's more than `most`.
     fn is_over(&mut self, most: u32) -> bool {
+        self.start_over_after_a_minute();
+        self.n += 1;
+        self.n > i64::from(most)
+    }
+
+    fn allow_one_more(&mut self) {
+        self.start_over_after_a_minute();
+        self.n -= 1;
+    }
+
+    fn start_over_after_a_minute(&mut self) {
         let fresh = self
             .since
             .is_some_and(|since| since.elapsed() < Duration::from_secs(60));
@@ -484,7 +499,5 @@ impl Count {
                 n: 0,
             };
         }
-        self.n += 1;
-        self.n > most
     }
 }

@@ -280,7 +280,7 @@ impl Near {
             match timeout(SOON, next).await.expect("a task ends") {
                 Err(out) => queued.push(out),
                 Ok(over) => {
-                    self.connection.over(&over).await;
+                    self.connection.over(over).await;
                     break;
                 }
             }

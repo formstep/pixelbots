@@ -44,7 +44,8 @@ pub const CONTROL: usize = 4_096;
 pub const DOORS: usize = 9;
 /// Binary messages on one channel in a minute, each way.
 pub const PIECES_A_MINUTE: u32 = 12_000;
-/// Control messages from a Mac in a minute.
+/// Control messages from a Mac in a minute, besides one for each channel it
+/// was told of.
 pub const CONTROLS_A_MINUTE: u32 = 600;
 
 /// `N` bytes, written as lowercase hex and in no other way.

@@ -267,7 +267,7 @@ pub(crate) mod tests {
     /// The names of Forge's tools are forged's, which this crate can't use:
     /// they're read from its source, so a new tool can't be forgotten here.
     fn forges_tools() -> Vec<String> {
-        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools.rs");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools/named.rs");
         let source = std::fs::read_to_string(source).expect("forged's tools");
         let many: usize = source
             .split_once("pub const ALL: [Self; ")

@@ -15,10 +15,11 @@ async fn a_stranger_tries(phone: &FakePhone) {
     refused.expect_err("without the key nobody gets in");
 }
 
-/// Onur decided so (#206): nobody who has a door can lock its phone out.
+/// Onur decided so (#206): nobody who has a door can lock its phone out, nor
+/// have the relay cut the Mac off for all it closes (#259).
 #[tokio::test]
 async fn a_phone_gets_in_after_hundreds_of_failures_by_its_own_door() {
-    const TRIES: u32 = 300;
+    const TRIES: u32 = 620;
     let mac = Mac::new().await;
     let phone = mac.paired().await;
     for _ in 0..TRIES {

@@ -243,9 +243,9 @@ pub fn answered(
              (in {bot}'s bot.toml); it applies to other runs once you accept the proposal."
         ),
         GrantScope::Deny => match &resolution.words {
-            None => format!("You denied {what}; {bot} is told nothing ran."),
+            None => format!("You denied {what}."),
             Some(words) => format!(
-                "You denied {what}, and {bot} is told why: {}.",
+                "You denied {what}, and {bot} reads why when it goes on: {}.",
                 quoted(words, secrets)
             ),
         },
@@ -325,7 +325,7 @@ mod tests {
         };
         assert_eq!(
             answered("qa", &comment, &deny, &none()),
-            "You denied the comment on card #7; qa is told nothing ran."
+            "You denied the comment on card #7."
         );
         let why = Resolution {
             words: Some("say \"what\"\nyou  tried, not s3cret-word".into()),
@@ -334,8 +334,8 @@ mod tests {
         let secrets = Redactor::default().and_found(["s3cret-word".to_string()]);
         assert_eq!(
             answered("qa", &comment, &why, &secrets),
-            "You denied the comment on card #7, and qa is told why: \"say 'what' you tried, not \
-             [redacted]\"."
+            "You denied the comment on card #7, and qa reads why when it goes on: \"say 'what' \
+             you tried, not [redacted]\"."
         );
     }
 

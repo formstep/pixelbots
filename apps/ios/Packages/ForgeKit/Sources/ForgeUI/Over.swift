@@ -78,27 +78,23 @@ struct Writer {
         if case .ask(let asker) = target { asker.card } else { nil }
     }
 
-    /// The text as it's sent. A bot you named yourself isn't named twice, a
-    /// card's own bot gets your words unnamed, and what the Mac wouldn't take
-    /// as words stays as it's written.
-    func whole(_ text: String) -> String {
-        let isBare = text.hasPrefix("/") || text.hasPrefix("!")
-        switch target {
-        case .page(let from?): return "\(text)\n\(from)"
-        case .bot(let bot) where !isBare && !Self.names(bot, in: text): return "@\(bot) \(text)"
-        case .ask(let asker) where !asker.isItsOwn && !isBare && !Self.names(asker.bot, in: text):
-            return "@\(asker.bot) \(text)"
-        case .chat, .page, .project, .bot, .ask: return text
-        }
+    /// The text as it's sent, and as the Mac is asked about it before. A
+    /// page's bot is named only where you name none outside code, a card's own
+    /// bot gets your words unnamed, and what the Mac wouldn't take as words
+    /// stays as it's written.
+    func whole(_ draft: String) -> String {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if case .page(let from?) = target { return "\(text)\n\(from)" }
+        guard let bot = named, !text.hasPrefix("/"), !text.hasPrefix("!") else { return text }
+        return addressed(text, to: bot)
     }
 
-    /// Whether `@qa` stands in it as a word: `@qa-two` is another bot.
-    private static func names(_ bot: String, in text: String) -> Bool {
-        text.ranges(of: "@\(bot)").contains { at in
-            let before = text[..<at.lowerBound].last
-            let after = text[at.upperBound...].first
-            return before.map { !$0.isLetter && !$0.isNumber } ?? true
-                && after.map { !$0.isLetter && !$0.isNumber && $0 != "-" } ?? true
+    /// The bot whose name your words need to reach it.
+    private var named: String? {
+        switch target {
+        case .bot(let bot): bot
+        case .ask(let asker) where !asker.isItsOwn: asker.bot
+        case .chat, .page, .project, .ask: nil
         }
     }
 }

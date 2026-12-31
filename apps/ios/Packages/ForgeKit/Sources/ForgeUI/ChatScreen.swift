@@ -587,11 +587,12 @@ struct ChatScreen: View {
             case .lead, .card: general
             }
         }
-        guard let card = card?.card, let bot = ownBot else { return general }
-        switch state {
-        case .finished: return .missing
-        case .missed: return .whatToDo
-        case .open: return (card.waitsFor ?? []).isEmpty ? .bot(inALine(bot)) : .note
+        if state == .note { return general.map { _ in .note } }
+        guard let bot = ownBot else { return general }
+        return switch state {
+        case .finished: .missing
+        case .missed: .whatToDo
+        case .open, .note: .bot(inALine(bot))
         }
     }
 }

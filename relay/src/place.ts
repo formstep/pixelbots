@@ -82,6 +82,8 @@ export class Place extends DurableObject<Env> {
     attach(mac.socket, { ...mac.end, next: ch + 1 });
     this.ctx.acceptWebSocket(socket, [`ch:${ch}`]);
     attach(socket, { v: 1, side: "phone", door, ch });
+    // It may have to close this one, and how many phones come isn't up to the Mac.
+    this.#count("mac").n -= 1;
     this.#tell({ t: "open", ch, door });
   }
 
@@ -171,14 +173,20 @@ export class Place extends DurableObject<Env> {
 
   /** Count one more message for `whose`: whether that's more than `most` in this minute. */
   #tooMany(whose: string, most: number): boolean {
+    const count = this.#count(whose);
+    count.n += 1;
+    return count.n > most;
+  }
+
+  /** The count for `whose` in this minute. */
+  #count(whose: string): { since: number; n: number } {
     const now = Date.now();
     let count = this.#counts.get(whose);
     if (!count || now - count.since >= MINUTE) {
       count = { since: now, n: 0 };
       this.#counts.set(whose, count);
     }
-    count.n += 1;
-    return count.n > most;
+    return count;
   }
 
   #mac(): { socket: WebSocket; end: Mac } | null {

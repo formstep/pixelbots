@@ -32,6 +32,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+/// How the name of a list of what was in a folder ends.
+const LISTED: &str = ".before";
+
 /// What was in a run's folder before its commands: what's there now and
 /// wasn't is a plant. A thing is known by its place and its inode, so one
 /// moved away and another moved to its place is new.
@@ -42,6 +45,9 @@ pub struct Plants {
     /// for later runs: only in a worktree Forge made, whose first list it
     /// took as it made it.
     kept: bool,
+    /// The run whose list is kept in Forge's data until it ends, in a folder
+    /// of yours.
+    run: Option<String>,
     /// Forge's quarantine folder, where plants go.
     quarantine: PathBuf,
     before: HashSet<Found>,
@@ -85,6 +91,39 @@ impl Plants {
         plants
     }
 
+    /// The folder of yours `work` as it was when the first command of the run
+    /// `run` ran, also once the run is taken up again: what was planted
+    /// while a forged started anew, or while the run waited, is still new.
+    pub fn of_run(work: &Path, quarantine: &Path, run: &str) -> Self {
+        let mut plants = Self {
+            run: Some(run.to_string()),
+            ..Self::new(work, quarantine, false)
+        };
+        match fs::read_to_string(plants.list_file()) {
+            Ok(listed) => plants.before = parse_list(work, &listed),
+            Err(why) if why.kind() == ErrorKind::NotFound => plants.keep(),
+            Err(why) => {
+                plants.stop(&format!(
+                    "forge: couldn't read what was in the folder before ({why})"
+                ));
+            }
+        }
+        plants
+    }
+
+    /// The run `run` ended: no list is kept for it.
+    pub fn forget_run(quarantine: &Path, run: &str) {
+        let of_run = format!("{run}-");
+        let kept = fs::read_dir(quarantine).into_iter().flatten().flatten();
+        for file in kept {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(&of_run) && name.ends_with(LISTED) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
+
     /// Forge has just made the worktree `work`: what's in it now was there
     /// before, for this run and later ones.
     pub fn made(work: &Path, quarantine: &Path) {
@@ -111,6 +150,7 @@ impl Plants {
         Self {
             work: work.to_path_buf(),
             kept,
+            run: None,
             quarantine: quarantine.to_path_buf(),
             before: HashSet::new(),
             stuck: Mutex::new(None),
@@ -200,7 +240,12 @@ impl Plants {
     }
 
     fn list_file(&self) -> PathBuf {
-        self.quarantine.join(format!("{}.before", key(&self.work)))
+        let folder = key(&self.work);
+        let name = match &self.run {
+            Some(run) => format!("{run}-{folder}{LISTED}"),
+            None => format!("{folder}{LISTED}"),
+        };
+        self.quarantine.join(name)
     }
 
     /// Move `found` into the quarantine folder: its folder reached from the
@@ -257,17 +302,21 @@ fn key(work: &Path) -> String {
     format!("{hash:016x}")
 }
 
+/// One entry after another, each ended by a NUL: a path may hold a line's
+/// end, and one read as another would be moved out though it was there.
 fn list(work: &Path, found: &HashSet<Found>) -> String {
     let mut text = String::new();
     for f in found {
         let rel = f.path.strip_prefix(work).unwrap_or(&f.path);
-        let _ = writeln!(text, "{} {} {}", f.dev, f.ino, rel.display());
+        let _ = write!(text, "{} {} {}\0", f.dev, f.ino, rel.display());
     }
     text
 }
 
 fn parse_list(work: &Path, text: &str) -> HashSet<Found> {
-    text.lines()
+    // Until 2026-12-31 a line each.
+    let end = if text.contains('\0') { '\0' } else { '\n' };
+    text.split(end)
         .filter_map(|line| {
             let mut parts = line.splitn(3, ' ');
             let dev = parts.next()?.parse().ok()?;

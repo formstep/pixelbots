@@ -269,7 +269,7 @@ connects while the Mac is away is closed with 4404, and what it missed it gets f
 | A binary message | 65,536 bytes of TLS, plus the Mac's 4 | the object | the sender's socket is closed, 4413 |
 | A control message | 4,096 bytes | the object | 4400 |
 | Binary messages on one channel, each way | 12,000 a minute, about 13 MB a second | the object, in memory (a flood keeps it awake, so the count holds when it matters) | that phone's socket is closed, 4429, and the Mac is told `closed`. The Mac's socket and its other phones stay |
-| Control messages from a Mac | 600 a minute | the object | the Mac's socket is closed, 4429 |
+| Control messages from a Mac | 600 a minute, and one more for each channel opened in it: the Mac may have to close that one, and how many phones come isn't up to it | the object | the Mac's socket is closed, 4429 |
 | Doors open at a place | 9: 8 phones and a pairing | the object | the `doors` message is refused, 4400 |
 | Phone sockets at a place | one for each open door | the object | the older one by that door is closed, 4409 |
 | Upgrades and `push` requests from one IP address | 30 a minute | the Worker, with Cloudflare's [rate limit binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) | HTTP 429 |
@@ -1276,7 +1276,9 @@ code, the digits, or the text of a message, a question or an answer.
 Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
 when their number has doubled, with the number: whoever has a copied door can't fill the log. Those at
 the pairing door have the same limit and a count of their own, which goes on from one pairing to the
-next.
+next. Any key counts as proven there, so a channel by it that breaks after its handshake (broken TLS,
+10 seconds passed, too much sent) has that limit too, with a third count. A paired phone's channel
+that breaks once its key is proven has a line each time: nobody else can prove it.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `run.cancelled`, `approval.resolved`) carry

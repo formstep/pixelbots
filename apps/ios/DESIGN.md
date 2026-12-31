@@ -666,7 +666,7 @@ anchored at the bottom.
 
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone and has real column headers. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
-- **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high. In that room the address can also be hit over the text's first line and under its last, never where another line stands. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
+- **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high, and the address can be hit in all of that room, never where another line stands. Every link, a card's number too, can be hit over its line's whole height, also where the line under it is right below; a long press that begins on a link selects nothing, one beside it does. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
 - **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar, or "#83" for a card's text. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
 - **What a bot is for** is drawn as Markdown on its page, all of it in Subheadline, muted, code and bold words too. Code keeps its chip of `panel`, and a link is `mark-link` and asks first. In the list of bots it has no marks.
 - **A table is as wide as its columns,** not as the page. Columns are `space-l` apart, and a cell has half of `space-xs` over and under it. The line under the head is `hair`, muted, as wide as the columns, with `space-xs` over and under it. A cell is one line until it's wider than the text around the table, then it wraps at that width. A wider table scrolls: a bot's runs to the screen's edge, but in a quote, a list or your bubble it stays inside that.
@@ -770,8 +770,8 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
 - **The hint** says who gets it, by name, with "Write to". On the pages of the factory it's the lead:
   "Write to lead · @ another bot". On Waiting it's the bot of the ask at the top: "Write to qa about
   #85". In a project it's the project: "Write to shop · @ a bot". On a bot's page and on its card it's
-  the bot: "Write to developer". On a card nobody works on yet, "Leave a note"; once the card is
-  finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
+  the bot: "Write to developer". On a card in Backlog, Ready or Done and while its work comes
+  in, "Leave a note", with a bot or without: what names nobody starts nobody there. Once the card is finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
   the accessibility sizes what follows the first name goes, and the line over the prompt says it once
   you write. VoiceOver always reads it whole: "Write to lead, or to another bot with @". A hint is
   never cut: it wraps. At rest all its lines show.
