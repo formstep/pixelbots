@@ -1,0 +1,54 @@
+#if os(macOS)
+import ForgeDemo
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+/// The Mac app's window whole, as sharp as a Mac draws it: its sidebar beside
+/// each place of the made-up factory. `FORGE_SHOTS=<folder>` keeps them, and
+/// `FORGE_PLACES` says which, as `-open` names them.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(5))) struct DeskWindow {
+    private nonisolated static let window = Setting(
+        name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+    private nonisolated static let said = ProcessInfo.processInfo.environment
+    private nonisolated static let places =
+        said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
+        ?? [
+            "chat", "waiting", "activity", "knowledge", "used", "settings", "project:shop",
+            "board:shop", "files:shop", "bot:developer", "memory:developer", "card:83", "run:145",
+            "routine:nightly-e2e",
+        ]
+
+    @Test(.enabled(if: said["FORGE_SHOTS"] != nil), arguments: places, [ColorScheme.dark, .light])
+    func aPlaceIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
+        let stage = try await stage(place) { $0.scheme = scheme }
+        let name = place.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
+        try stage.picture().keep("w-\(name)-\(scheme)")
+    }
+
+    @Test func everyPlaceIsAClickAway() async throws {
+        let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
+        for place in [
+            "Chat", "Waiting for you", "Activity", "Knowledge", "Used", "Settings", "New project",
+            "New bot",
+        ] {
+            #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")
+        }
+    }
+
+    private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {
+        let session = Session(link: DemoLink(hasPast: true), clock: .demo())
+        let stage = try await Stage(
+            DeskView(session: session, opening: place), of: session, Self.window.with(change))
+        try await until { session.shown?.bots.value != nil && session.shown?.asks.value != nil }
+        // What's pushed comes half a second after its first place.
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        return stage
+    }
+}
+#endif
