@@ -417,19 +417,21 @@ struct AskInChat: View {
     let seen: Seen
 
     @Environment(\.isDesk) private var isDesk
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.run) private var run
 
     var body: some View {
-        #if os(macOS)
-            if isDesk, let info = store.asks.value?.first(where: { $0.id == id }) {
-                DeskAsk(info: info, store: store, seen: seen, isInChat: true)
-            } else if isDesk {
-                AskNotice(what: what)
-            } else {
-                card
-            }
-        #else
+        if isDesk {
+            Button {
+                whereabouts.ask = id
+                whereabouts.questions(in: store).open(.ask(id))
+                _ = run.does(Called(.waiting), store)
+            } label: { AskNotice(what: what) }
+            .buttonStyle(.plain)
+            .hovered()
+        } else {
             card
-        #endif
+        }
     }
 }
 

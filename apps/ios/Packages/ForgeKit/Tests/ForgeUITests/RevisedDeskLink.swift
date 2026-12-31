@@ -35,14 +35,6 @@ final class RevisedDeskLink: DeskLink {
             }
             answer = try JSONSerialization.data(withJSONObject: list)
         }
-        if lead != "lead", let text = String(data: answer, encoding: .utf8) {
-            answer = Data(text.replacingOccurrences(of: "\"lead\"", with: "\"\(lead)\"").utf8)
-        }
-        return answer
-    }
-
-    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
-        let answer = try await demo.call(method, params)
         if method == .resultList {
             let asked = try Wire.decode(ResultsParams.self, from: params)
             requestedLimit.withLock { $0 = asked.limit }
@@ -59,7 +51,14 @@ final class RevisedDeskLink: DeskLink {
                 return try JSONSerialization.data(withJSONObject: results)
             }
         }
+        if lead != "lead", let text = String(data: answer, encoding: .utf8) {
+            answer = Data(text.replacingOccurrences(of: "\"lead\"", with: "\"\(lead)\"").utf8)
+        }
         return answer
+    }
+
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        try await demo.call(method, params)
     }
 }
 #endif

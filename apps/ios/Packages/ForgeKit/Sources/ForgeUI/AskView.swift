@@ -36,34 +36,49 @@ struct AskView: View {
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
             if !hasAnswersUnder {
-                // A Mac that's paired with another shows none it can't take.
-                if let answers = page.answers, device == .phone || !page.isOff(giving.way) {
-                    AskAnswers(
-                        answers: answers, giving: giving,
-                        isOn: isOn && giving.standing.takesAnswers && !page.isOff(giving.way)
-                    )
-                    .allowsHitTesting(takesTaps)
-                }
-                if !isAway, let problem = giving.standing.problem {
-                    NotTaken(words: device.said(problem))
-                }
-                ForEach(under, id: \.self) { words in
-                    Text(verbatim: device.said(words))
-                        .type(.footnote)
-                        .foregroundStyle(Paint.muted)
-                }
+                AskReplies(page: page, giving: giving, isOn: isOn, takesTaps: takesTaps, isAway: isAway)
             }
             if case .mention(let chat) = page.answers, let talk {
                 OpensChat(name: chat, talk: talk)
             }
-            if !hasAnswersUnder, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+}
+
+/// The same remote answers below an ask or below its scrolling prompt panel.
+/// Their eligibility and signing still belong to PhoneAnswers.
+struct AskReplies: View {
+    let page: AskPage
+    let giving: Giving
+    let isOn: Bool
+    var takesTaps = true
+    var isAway = false
+
+    @Environment(\.device) private var device
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            if let answers = page.answers, device == .phone || !page.isOff(giving.way) {
+                AskAnswers(
+                    answers: answers, giving: giving,
+                    isOn: isOn && giving.standing.takesAnswers && !page.isOff(giving.way)
+                )
+                .allowsHitTesting(takesTaps)
+            }
+            if !isAway, let problem = giving.standing.problem {
+                NotTaken(words: device.said(problem))
+            }
+            ForEach(under, id: \.self) { words in
+                Text(verbatim: device.said(words)).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            if let onMac = page.onMac { OnMacView(onMac: onMac) }
+        }
+    }
+
     private var under: [String] {
         [giving.standing.note].compactMap(\.self)
-            // One that's on its way needs nothing of you.
             + page.under(giving.way, isAway: isAway && giving.standing.going == nil)
     }
 }
@@ -75,6 +90,8 @@ struct Giving {
     var way = AskPage.Way.notYet
     var standing = PhoneAnswers.Standing()
     var give: @MainActor (PhoneAnswers.Given) -> Void = { _ in }
+    var wordsChanged: @MainActor (Bool) -> Void = { _ in }
+    var isInPrompt = false
 
     init() {}
 
@@ -315,7 +332,7 @@ private struct AskAnswers: View {
                         giving.give(.choice(at + 1))
                     }
                 }
-                InWords(isField: choices.isEmpty, giving: giving, isOn: isOn)
+                InWords(isField: choices.isEmpty || giving.isInPrompt, giving: giving, isOn: isOn)
             case .notYet(let card):
                 AnswerButton(words: "Not yet") { whereabouts.write(on: .card(card)) }
             case .mention:
@@ -458,6 +475,7 @@ private struct InWords: View {
         // Before it's there, a phone gives it no keyboard.
         .onAppear { if isOpen { isWriting = true } }
         .onChange(of: isWriting) { tell(isWriting) }
+        .onChange(of: text.isEmpty, initial: true) { giving.wordsChanged(text.isEmpty) }
         .onDisappear { tell(false) }
     }
 

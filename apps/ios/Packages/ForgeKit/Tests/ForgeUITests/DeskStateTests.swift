@@ -148,7 +148,7 @@ import Testing
     }
 
     private nonisolated static let empties = [
-        "waiting": ("approval.list", "[]", "Nothing waits for you"),
+        "waiting": ("approval.list", "[]", "Shall I make it"),
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
@@ -185,7 +185,7 @@ import Testing
         for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
         }
-        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("developer can go on") }).press()
+        try #require(heard.first { $0.role == "AXButton" && $0.label == "Next question" }).press()
         try await stage.settle()
         #expect(try await stage.heard().contains { $0.label.contains("The limit has reset") })
     }
@@ -314,6 +314,8 @@ import Testing
         try await stage.settle()
         try keep(stage, "waits-opened", bot)
         #expect(try await stage.heard().contains { $0.label.hasPrefix("lead, chat,") && $0.role == "AXButton" && $0.isSelected })
+        #expect(try await stage.heard().contains { $0.label.contains(head.spoken) && $0.role != "AXButton" })
+        #expect(try await stage.heard().contains { $0.label == "Later" })
     }
 
     /// Before and after are beside each other, with nothing to choose, and a
