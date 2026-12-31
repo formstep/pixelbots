@@ -19,7 +19,7 @@ use super::{Outcome, Write};
 use crate::inside::{self, ReadError};
 use forge_core::Slug;
 use forge_core::approval::SkillChangeAsk;
-use forge_core::config::{MAX_SKILL, Skill, read_skill};
+use forge_core::config::{Factory, MAX_SKILL, Skill, read_skill};
 use forge_core::redact::Redactor;
 use forge_core::template;
 use forge_core::text::{Lines, unseen};
@@ -225,12 +225,14 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
 }
 
 /// The text of `file` in the folder of `skill`, in the factory at `root`: a
-/// plain file inside that folder, which is itself no link. The error is what
-/// the model is told. Blocking: file system work.
+/// plain file inside that folder, which is itself no link, and not a hidden
+/// one: `.env` and `.git` are no part of a skill. The error is what the
+/// model is told. Blocking: file system work.
 pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String> {
     if !is_plain_relative(file) {
         return Err(format!(
-            "`{file}` must be a path inside the skill's folder, like `references/a.md`."
+            "`{file}` must be a path inside the skill's folder, like `references/a.md`, with \
+             nothing hidden in it."
         ));
     }
     let folder = root.join(skill.dir());
@@ -242,19 +244,19 @@ pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String>
     text.map_err(|e| format!("{}/{file} can't be read: {e}.", skill.dir()))
 }
 
-/// Every skill in the factory at `root`, whichever bot lists it: its own,
-/// then each installed template's, by name. One that couldn't be used is
-/// left out. Blocking: file system work.
-pub fn all(root: &Path) -> Vec<Skill> {
-    let templates = folders(&root.join(template::FOLDER));
+/// Every skill in `factory`, whichever bot lists it: its own, then each
+/// installed template's, by name. One that couldn't be used is left out.
+/// Blocking: file system work.
+pub fn all(factory: &Factory) -> Vec<Skill> {
+    let root = factory.root.as_path();
     let mut found = Vec::new();
-    for template in std::iter::once(None).chain(templates.into_iter().map(Some)) {
-        let top = template::top(template.as_ref());
+    for template in std::iter::once(None).chain(factory.templates.iter().map(Some)) {
+        let top = template::top(template);
         for id in folders(&root.join(format!("{top}skills"))) {
             let named = Skill {
                 id,
                 description: String::new(),
-                template: template.clone(),
+                template: template.cloned(),
             };
             let Ok(text) = text_of(root, &named, SKILL_MD) else {
                 continue;
@@ -270,7 +272,7 @@ pub fn all(root: &Path) -> Vec<Skill> {
     found
 }
 
-/// The names in `dir` that a skill's or a template's folder can have, sorted.
+/// The names in `dir` that a skill's folder can have, sorted.
 fn folders(dir: &Path) -> Vec<Slug> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
@@ -286,12 +288,14 @@ fn is_builtin(root: &Path, skill: &Skill) -> bool {
         && !root.join(skill.dir()).exists()
 }
 
-/// A relative path that stays where it starts: no `..`, no root.
+/// A relative path that stays where it starts and has no hidden part: no
+/// `..`, no root, nothing that starts with a `.`.
 fn is_plain_relative(path: &str) -> bool {
-    !path.is_empty()
-        && Path::new(path)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
+    let plain = |part: Component<'_>| match part {
+        Component::Normal(name) => !name.as_encoded_bytes().starts_with(b"."),
+        _ => false,
+    };
+    !path.is_empty() && Path::new(path).components().all(plain)
 }
 
 #[cfg(test)]
@@ -328,6 +332,9 @@ mod tests {
             "---\nname: tests\n---\nUse token sk-live-1.\n",
         );
         write("skills/tests/references/a.md", "More.");
+        for hidden in [".env", ".git/config", "references/.env"] {
+            write(&format!("skills/tests/{hidden}"), "PASSWORD=hunter2");
+        }
         write("skills/other/SKILL.md", "Not yours.");
         write("forge.toml", "[factory]");
         std::fs::write(outside.path().join("SKILL.md"), "outside").unwrap();
@@ -364,6 +371,15 @@ mod tests {
             (
                 args("tests", Some("/etc/passwd")),
                 "`/etc/passwd` must be a path inside the skill's folder",
+            ),
+            (args("tests", Some(".env")), "with nothing hidden in it"),
+            (
+                args("tests", Some(".git/config")),
+                "with nothing hidden in it",
+            ),
+            (
+                args("tests", Some("references/.env")),
+                "with nothing hidden in it",
             ),
             (
                 args("tests", Some("away.md")),

@@ -38,7 +38,7 @@ pub fn telling(text: &str) -> Vec<String> {
 /// given. A number is no word here: dates would match.
 pub fn sharing<T>(text: &str, items: impl IntoIterator<Item = (T, String)>, most: usize) -> Vec<T> {
     let asked = singulars(text);
-    let shared: Vec<(T, Vec<String>)> = items
+    let mut shared: Vec<(T, Vec<String>)> = items
         .into_iter()
         .map(|(item, name)| {
             (
@@ -48,23 +48,17 @@ pub fn sharing<T>(text: &str, items: impl IntoIterator<Item = (T, String)>, most
         })
         .filter(|(_, words): &(T, Vec<String>)| !words.is_empty())
         .collect();
-    let mut names_with: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut names_with: BTreeMap<String, usize> = BTreeMap::new();
     for word in shared.iter().flat_map(|(_, words)| words) {
-        *names_with.entry(word).or_default() += 1;
+        *names_with.entry(word.clone()).or_default() += 1;
     }
-    let says = |words: &[String]| -> usize {
-        let each = words.iter().map(|word| 1000 / names_with[word.as_str()]);
-        each.sum()
-    };
-    let mut ranked: Vec<(usize, usize)> = shared
-        .iter()
-        .enumerate()
-        .map(|(at, (_, words))| (says(words), at))
-        .collect();
-    ranked.sort_by_key(|&(says, at)| (Reverse(says), at));
-    let mut items: Vec<Option<T>> = shared.into_iter().map(|(item, _)| Some(item)).collect();
-    let best = ranked.into_iter().take(most);
-    best.filter_map(|(_, at)| items[at].take()).collect()
+    // Stable, so equals stay in order.
+    shared.sort_by_key(|(_, words)| {
+        let says = words.iter().map(|word| 1000 / names_with[word]);
+        Reverse(says.sum::<usize>())
+    });
+    let best = shared.into_iter().take(most);
+    best.map(|(item, _)| item).collect()
 }
 
 /// The telling words of `text` that aren't numbers, each in the singular.

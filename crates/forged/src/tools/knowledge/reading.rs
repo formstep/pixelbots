@@ -108,11 +108,11 @@ fn list(factory: &Factory) -> Read {
         .iter()
         .map(|&(kind, called)| (called, of_kind(kind).collect()))
         .collect();
-    let skills = skills::all(&factory.root).into_iter();
+    let skills = skills::all(factory).into_iter();
     let skills = skills.map(|skill| (format!("{}/SKILL.md", skill.dir()), skill.description));
     groups.push(("Skills", skills.collect()));
-    let bots = factory.bots.values();
-    let bots = bots.map(|bot| (bot.instructions_path(), bot.config.bot.description.clone()));
+    let bots = instructed(factory)
+        .map(|bot| (bot.instructions_path(), bot.config.bot.description.clone()));
     groups.push(("What each bot is told", bots.collect()));
 
     let mut text = String::new();
@@ -144,11 +144,10 @@ fn find(factory: &Factory, name: &str) -> Result<Read, String> {
         let head = name.to_string();
         return Ok(Read { head, text });
     }
-    let mut bots = factory.bots.values();
-    if let Some(bot) = bots.find(|bot| bot.instructions_path() == name) {
+    if let Some(bot) = instructed(factory).find(|bot| bot.instructions_path() == name) {
         return Ok(told(bot));
     }
-    let in_a_skill = skills::all(root).into_iter().find_map(|skill| {
+    let in_a_skill = skills::all(factory).into_iter().find_map(|skill| {
         let file = name.strip_prefix(&skill.dir())?.strip_prefix('/')?;
         Some(skills::text_of(root, &skill, file))
     });
@@ -164,6 +163,16 @@ fn find(factory: &Factory, name: &str) -> Result<Read, String> {
             "Nothing the factory's bots share is called `{name}`. `read_knowledge` without a name \
              lists what there is."
         )
+    })
+}
+
+/// The bots whose instructions are read: those in a plain file of their own.
+/// One whose `bot.toml` names a file of settings, or a link, which may lead
+/// to one, is left out.
+fn instructed(factory: &Factory) -> impl Iterator<Item = &Bot> {
+    factory.bots.values().filter(|bot| {
+        !bot.instructions_are_settings()
+            && inside::open(&factory.root, &bot.instructions_path()).is_ok()
     })
 }
 

@@ -29,27 +29,19 @@ pub struct Avoided {
 /// list can't be read.
 pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
     let mut list = Vec::new();
-    let mut lines = glossary.lines().enumerate().peekable();
-    while let Some((_, line)) = lines.next() {
-        let Some(header) = row(line) else { continue };
-        let column = |name: &str| header.iter().position(|c| c.eq_ignore_ascii_case(name));
-        let (Some(term), Some(avoid)) = (column("term"), column("avoid")) else {
-            continue;
-        };
-        // The line under a header sets its columns apart.
-        if lines.next_if(|(_, l)| is_rule(l)).is_none() {
-            continue;
-        }
-        while let Some((at, line)) = lines.next_if(|(_, l)| !l.trim().is_empty()) {
+    for Table {
+        header,
+        columns: [term, avoid],
+        rows,
+    } in tables(glossary, ["term", "avoid"])
+    {
+        for (line, cells) in rows {
             // A row of another count has its cells under other columns:
-            // an unescaped `|` in its meaning would make words avoided,
-            // and a line read as no row would end the table early.
-            let cells = row(line).unwrap_or_default();
+            // an unescaped `|` in its meaning would make words avoided.
             if cells.len() != header.len() {
                 return Err(format!(
-                    "line {}: its row has {} cells where its table's header has {}; a table \
+                    "line {line}: its row has {} cells where its table's header has {}; a table \
                      ends at an empty line",
-                    at + 1,
                     cells.len(),
                     header.len()
                 ));
@@ -83,19 +75,14 @@ pub struct Defined {
 /// stand under other columns.
 pub fn terms(glossary: &str) -> Vec<Defined> {
     let mut found = Vec::new();
-    let mut lines = glossary.lines().peekable();
-    while let Some(line) = lines.next() {
-        let Some(header) = row(line) else { continue };
-        let Some(at) = header.iter().position(|c| c.eq_ignore_ascii_case("term")) else {
-            continue;
-        };
-        if lines.next_if(|l| is_rule(l)).is_none() {
-            continue;
-        }
-        while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
-            let Some(cells) = row(line).filter(|cells| cells.len() == header.len()) else {
-                continue;
-            };
+    for Table {
+        header,
+        columns: [at],
+        rows,
+    } in tables(glossary, ["term"])
+    {
+        let rows = rows.into_iter().map(|(_, cells)| cells);
+        for cells in rows.filter(|cells| cells.len() == header.len()) {
             let term = entry::unescaped(cells[at].trim_matches('*').trim());
             let says = header.iter().zip(&cells).enumerate();
             let says = says.filter(|(n, (_, cell))| *n != at && !cell.is_empty());
@@ -107,6 +94,48 @@ pub fn terms(glossary: &str) -> Vec<Defined> {
         }
     }
     found
+}
+
+/// A table of the glossary that has the columns asked for.
+struct Table<const N: usize> {
+    header: Vec<String>,
+    /// Where in `header` the columns asked for are, in the order asked.
+    columns: [usize; N],
+    /// The lines under it up to the first empty one, each with its number
+    /// from 1 and its cells: none if it's no row, and maybe not as many as
+    /// `header` has.
+    rows: Vec<(usize, Vec<String>)>,
+}
+
+/// The tables of `glossary` whose header has all of the columns `named`, in
+/// any case.
+fn tables<const N: usize>(glossary: &str, named: [&str; N]) -> Vec<Table<N>> {
+    let mut tables = Vec::new();
+    let mut lines = (1..).zip(glossary.lines()).peekable();
+    while let Some((_, line)) = lines.next() {
+        let Some(header) = row(line) else { continue };
+        let found = named.map(|name| header.iter().position(|c| c.eq_ignore_ascii_case(name)));
+        if found.contains(&None) {
+            continue;
+        }
+        let columns = found.map(Option::unwrap_or_default);
+        // The line under a header sets its columns apart.
+        if lines.next_if(|(_, l)| is_rule(l)).is_none() {
+            continue;
+        }
+        let mut rows = Vec::new();
+        while let Some((at, line)) = lines.next_if(|(_, l)| !l.trim().is_empty()) {
+            // A line that's no row doesn't end the table: the rows under it
+            // would go unread.
+            rows.push((at, row(line).unwrap_or_default()));
+        }
+        tables.push(Table {
+            header,
+            columns,
+            rows,
+        });
+    }
+    tables
 }
 
 /// The cells of a Markdown table row, trimmed, if `line` is one: it has a

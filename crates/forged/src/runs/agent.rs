@@ -701,8 +701,8 @@ impl Agent {
 
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, look up the
-    /// factory's knowledge, save, drop or find a memory, read or write its project's files, or look over the
-    /// factory it leads.
+    /// factory's knowledge, save, drop or find a memory, read or write its
+    /// project's files, or look over the factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,

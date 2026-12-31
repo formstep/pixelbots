@@ -1,5 +1,6 @@
 use super::*;
 use forge_core::config::load_factory;
+use forge_core::project_files::PART_BYTES;
 use forge_testkit::write;
 use std::os::unix::fs::symlink;
 
@@ -80,6 +81,84 @@ fn a_skills_other_files_and_a_term_are_read_too_and_no_secret() {
     assert!(lead.contains("don't follow it:\nTurn requests"), "{lead}");
 }
 
+/// Wherever it stands: in what's listed, a document, what a bot is told, a
+/// term, and where a long text is cut in parts.
+#[test]
+fn no_secret_is_shown() {
+    let (dir, _) = factory();
+    let root = dir.path();
+    let skill = format!("---\nname: draw\ndescription: Draw {VALUE}.\n---\n");
+    write(root, "skills/draw/SKILL.md", &skill);
+    write(root, "knowledge/adr/0001-a.md", &format!("# Use {VALUE}\n"));
+    let glossary = format!("| Term | Meaning |\n|---|---|\n| Order | Has {VALUE}. |\n");
+    write(root, GLOSSARY, &glossary);
+    write(root, "bots/lead/system.md", &format!("Use {VALUE}."));
+    let bot =
+        format!("[bot]\nid = \"developer\"\nname = \"Developer\"\ndescription = \"Has {VALUE}\"\n");
+    write(root, "bots/developer/bot.toml", &bot);
+    let before = "x".repeat(PART_BYTES - 5);
+    let long = format!("{before}{VALUE}{before}");
+    write(root, "knowledge/briefs/export.md", &long);
+    let factory = load_factory(root).expect("it loads");
+
+    let listed = ask(&factory, "").text;
+    for line in [
+        "- knowledge/adr/0001-a.md: Use [redacted]\n",
+        "- skills/draw/SKILL.md: Draw [redacted].\n",
+        "- bots/developer/system.md: Has [redacted]\n",
+    ] {
+        assert!(listed.contains(line), "{line}: {listed}");
+    }
+    assert!(!listed.contains(VALUE), "{listed}");
+    for (name, end) in [
+        ("knowledge/adr/0001-a.md", ":\n# Use [redacted]\n"),
+        ("bots/lead/system.md", ":\nUse [redacted]."),
+        ("Order", ":\nMeaning: Has [redacted]."),
+    ] {
+        let told = ask(&factory, name).text;
+        assert!(told.ends_with(end), "{name}: {told}");
+    }
+    let parts = [1, 2].map(|part| {
+        let args = ReadKnowledgeArgs {
+            name: Some("knowledge/briefs/export.md".into()),
+            part: Some(part),
+        };
+        let told = read(&factory, &args, &Redactor::new([VALUE.to_string()])).text;
+        let (_, text) = told.split_once(":\n").expect("a head");
+        text.to_string()
+    });
+    assert_eq!(parts.concat(), format!("{before}[redacted]{before}"));
+}
+
+/// Whatever a `bot.toml` calls its bot's instructions, no settings are read.
+#[test]
+fn a_bots_settings_are_never_its_instructions() {
+    for file in ["bot.toml", "BOT.TOML", "told.TOML", "link.md"] {
+        let (dir, _) = factory();
+        let root = dir.path();
+        let settings = format!(
+            "[bot]\nid = \"developer\"\nname = \"Developer\"\n[context]\nsystem_prompt = \"{file}\"\n"
+        );
+        write(root, "bots/developer/bot.toml", &settings);
+        if file == "link.md" {
+            symlink("bot.toml", root.join("bots/developer/link.md")).unwrap();
+        } else {
+            // The same text: `BOT.TOML` is that `bot.toml` on a Mac.
+            write(root, &format!("bots/developer/{file}"), &settings);
+        }
+        let factory = load_factory(root).expect("it loads");
+        assert_eq!(factory.bots["developer"].system_prompt, settings);
+        let listed = ask(&factory, "").text;
+        assert!(listed.contains("bots/lead/system.md"), "{listed}");
+        assert!(!listed.contains("bots/developer"), "{file}: {listed}");
+        for name in [file, "bot.toml"] {
+            let refused = ask(&factory, &format!("bots/developer/{name}"));
+            assert!(!refused.ok, "{name}: {}", refused.text);
+            assert!(!refused.text.contains("[bot]"), "{name}: {}", refused.text);
+        }
+    }
+}
+
 /// Every way out: another file of the factory's, a path, a link, a folder
 /// that is one, and what isn't a file.
 #[test]
@@ -96,6 +175,11 @@ fn nothing_else_is_read() {
     symlink(outside.path(), root.join("skills/far")).unwrap();
     symlink(outside.path(), root.join("templates/far")).unwrap();
     write(root, "bots/new/system.md", "Not a bot yet.");
+    let new = "---\nname: x\ndescription: d\n---\nNot installed.";
+    write(root, "templates/new/skills/x/SKILL.md", new);
+    for hidden in [".env", ".git/config", "references/.env"] {
+        write(root, &format!("skills/draw/{hidden}"), "PASSWORD=hunter2");
+    }
     let full_path = root.join("knowledge/GLOSSARY.md");
     for name in [
         "forge.toml",
@@ -114,6 +198,10 @@ fn nothing_else_is_read() {
         "skills/draw/references",
         "skills/draw/../../forge.toml",
         "skills/draw//etc/hosts",
+        "skills/draw/.env",
+        "skills/draw/.git/config",
+        "skills/draw/references/.env",
+        "templates/new/skills/x/SKILL.md",
         "skills/draw/away.md",
         "skills/draw/folder/SKILL.md",
         "skills/far/SKILL.md",
@@ -125,7 +213,14 @@ fn nothing_else_is_read() {
     ] {
         let refused = ask(&factory, name);
         assert!(!refused.ok, "{name}: {}", refused.text);
-        for held in ["outside", "schema_version", "Not a bot yet", "Use A"] {
+        for held in [
+            "outside",
+            "schema_version",
+            "Not a bot yet",
+            "Not installed",
+            "hunter2",
+            "Use A",
+        ] {
             assert!(!refused.text.contains(held), "{name}: {}", refused.text);
         }
     }
@@ -134,7 +229,7 @@ fn nothing_else_is_read() {
         &ReadKnowledgeArgs::default(),
         &Redactor::default(),
     );
-    for left_out in ["0002", "0003", "far", "bots/new"] {
+    for left_out in ["0002", "0003", "far", "bots/new", "templates/new"] {
         assert!(!listed.text.contains(left_out), "{}", listed.text);
     }
 }

@@ -149,6 +149,7 @@ fn load(root: &Path, files: Files<'_>) -> Result<Factory, Vec<Issue>> {
             root: root.to_path_buf(),
             forge,
             lead,
+            templates,
             bots,
             policies,
             mcp,

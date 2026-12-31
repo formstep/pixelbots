@@ -1,9 +1,10 @@
 //! What a bot sees (spec §5.2): its instructions, the skills it uses and
 //! what its project is about, which knowledge fits the request, the memories
-//! found for it, then the recent conversation of its chat, or the card it works on. A run's journal starts from
-//! these seed messages; its session gets the first as its system prompt
-//! and the rest as its first message. Each skill is named with its
-//! description; the bot reads one with `read_skill` when it's relevant.
+//! found for it, then the recent conversation of its chat, or the card it
+//! works on. A run's journal starts from these seed messages; its session
+//! gets the first as its system prompt and the rest as its first message.
+//! Each skill is named with its description; the bot reads one with
+//! `read_skill` when it's relevant.
 
 mod asked;
 mod at_work;

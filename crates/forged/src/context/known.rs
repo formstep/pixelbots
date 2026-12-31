@@ -104,6 +104,31 @@ mod tests {
     }
 
     #[test]
+    fn it_is_told_no_secret() {
+        const VALUE: &str = "tok-4f9a2c7e1b";
+        let dir = forge_testkit::temp_factory();
+        let root = dir.path();
+        let toml = "[bot]\nid = \"developer\"\nname = \"Developer\"\n[context]\n\
+                    knowledge = [\"glossary\", \"adr\"]\n";
+        write(root, "bots/developer/bot.toml", toml);
+        let glossary = format!("| Term | Meaning |\n|---|---|\n| Refund {VALUE} | Money. |\n");
+        write(root, "knowledge/GLOSSARY.md", &glossary);
+        let decision = format!("# Refunds use {VALUE}\n");
+        write(root, "knowledge/adr/0001-r.md", &decision);
+        let factory = forge_core::config::load_factory(root).expect("it loads");
+        let secrets = Redactor::new([VALUE.to_string()]);
+        let bot = &factory.bots["developer"];
+        let text = known(&factory, bot, "a refund", &secrets).expect("both fit");
+        for name in [
+            "Refund [redacted] (a term of the glossary)\n",
+            "knowledge/adr/0001-r.md: Refunds use [redacted]\n",
+        ] {
+            assert!(text.contains(name), "{name}: {text}");
+        }
+        assert!(!text.contains(VALUE), "{text}");
+    }
+
+    #[test]
     fn it_is_told_of_5_at_most() {
         assert_eq!(told("[\"adr\"]", "the orders").len(), MOST);
     }

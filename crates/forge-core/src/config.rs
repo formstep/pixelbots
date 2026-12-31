@@ -97,6 +97,9 @@ pub struct Factory {
     /// Which of `bots` leads them, as `forge` and they say.
     #[serde(skip)]
     lead: Slug,
+    /// The installed templates, by name, sorted.
+    #[serde(skip)]
+    pub templates: Vec<Slug>,
     pub bots: BTreeMap<Slug, Bot>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
@@ -136,6 +139,14 @@ impl Bot {
     /// The file with its instructions, by factory path.
     pub fn instructions_path(&self) -> String {
         format!("{}/{}", self.dir(), self.config.context.system_prompt)
+    }
+
+    /// Whether the file its `bot.toml` calls its instructions is one that
+    /// holds settings, such as that `bot.toml` itself: what it says is what
+    /// a bot may do, which isn't shown or changed as its instructions are.
+    pub fn instructions_are_settings(&self) -> bool {
+        // In any case: a Mac's disk takes `BOT.TOML` for `bot.toml`.
+        self.instructions_path().to_lowercase().ends_with(".toml")
     }
 
     /// Whether it lists `kind` as knowledge its runs are told of.

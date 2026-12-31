@@ -41,8 +41,7 @@ fn file(bot: &Bot) -> Result<String, String> {
         ));
     }
     let file = bot.instructions_path();
-    // In any case: a Mac's disk takes `BOT.TOML` for `bot.toml`.
-    if file.to_lowercase().ends_with(".toml") {
+    if bot.instructions_are_settings() {
         return Err(format!(
             "what `{id}` is told is in {file}, which holds settings"
         ));

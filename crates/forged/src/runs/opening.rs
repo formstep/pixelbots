@@ -1,10 +1,10 @@
 //! What a new run starts from (spec §5.2, §5.5, §6.2), in this order:
 //! - its instructions;
 //! - what it's given: the names of the knowledge that fits what it's asked,
-//!   its bot's memories, of its project and for every project, the notes other bots left it, which files its project has, for
-//!   the factory's lead how the factory is, and what other runs its bot has
-//!   under way (a run queued with its opening is told these two last, as it
-//!   starts);
+//!   its bot's memories, of its project and for every project, the notes
+//!   other bots left it, which files its project has, for the factory's lead
+//!   how the factory is, and what other runs its bot has under way (a run
+//!   queued with its opening is told these two last, as it starts);
 //! - what it reads of its chat;
 //! - its task.
 //!
@@ -60,9 +60,10 @@ pub struct Opening {
 
 impl Opening {
     /// Its bot's instructions and what it reads of its chat. Between them
-    /// go the names of the knowledge that fits, its bot's memories of its project and for every project and, unless
-    /// the run only answers, the notes waiting for the bot, each without the
-    /// secrets known now, and the names of its project's files.
+    /// go the names of the knowledge that fits, its bot's memories of its
+    /// project and for every project and, unless the run only answers, the
+    /// notes waiting for the bot, each without the secrets known now, and the
+    /// names of its project's files.
     pub fn of(conn: &Connection, basis: &Basis<'_>) -> Result<Self, StoreError> {
         let Basis {
             factory,
