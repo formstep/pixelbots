@@ -31,7 +31,7 @@ struct ForgeMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { page }
+        WindowGroup { page.environment(\.startForge, Engine.start) }
             .defaultSize(width: 1_180, height: 780)
             .windowStyle(.hiddenTitleBar)
     }

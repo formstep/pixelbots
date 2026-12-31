@@ -15,6 +15,7 @@ public struct DeskView: View {
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
+    @State private var firstBots: FirstBots?
     /// A card shown over the first place, for a script that takes pictures.
     private let pushed: Place?
     private let beside: Int?
@@ -53,6 +54,10 @@ public struct DeskView: View {
                                     .onDesk(barTitle(place, factory: session.shownFactory?.name ?? "") ?? "")
                             }
                         }
+                } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
+                    DeskFirst(session: session)
+                } else if session.isHere, session.reach?.kind == .macAway {
+                    DeskAsleep(session: session)
                 } else {
                     DeskWaits(session: session)
                 }
@@ -92,6 +97,16 @@ public struct DeskView: View {
             }
         }
         .task { session.start() }
+        // The Dock says it while the window is behind others.
+        .onChange(of: session.waitingInAll, initial: true) { _, waits in
+            NSApp?.dockTile.badgeLabel = waits == 0 ? nil : String(waits)
+        }
+        .onChange(of: session.shown?.isNew == true, initial: true) { _, isNew in
+            if isNew { firstBots = session.shown?.firstBots() }
+        }
+        .sheet(item: $firstBots) { first in
+            DeskFirstBots(first: first) { firstBots = nil }
+        }
     }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
@@ -119,6 +134,7 @@ public struct DeskView: View {
             case .failure(let why): return why.said
             case nil: break
             }
+        case .starter: firstBots = store.firstBots()
         case .pause, .resume:
             go(to: .settings)
             Task { _ = await store.set(routinesPaused: called.command == .pause) }

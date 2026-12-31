@@ -633,5 +633,33 @@
    },
    "connected": true
   }
- ]
+ ],
+ "starters": {
+  "folder": "~/code/shop",
+  "found": "a Rust project with cargo test, and CI on GitHub Actions",
+  "bots": [
+   {
+    "id": "scout",
+    "name": "Scout",
+    "job": "Looks for what customers ask for",
+    "permissions": "reads the web, comments on cards; asks before anything else",
+    "ticked": false,
+    "why": "for finding what to build"
+   },
+   {
+    "id": "tester",
+    "name": "Tester",
+    "job": "Runs the tests and tries what's new",
+    "permissions": "reads files, runs cargo test; asks before other commands",
+    "ticked": true
+   },
+   {
+    "id": "writer",
+    "name": "Writer",
+    "job": "Keeps the documentation right",
+    "permissions": "reads files, changes docs/; asks before it commits",
+    "ticked": true
+   }
+  ]
+ }
 }

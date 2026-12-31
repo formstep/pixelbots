@@ -126,6 +126,8 @@ public final class ChatStore {
 
     /// Whether the first read is over, however it went.
     public var isSettled: Bool { wasRead || problem != nil }
+    /// Whether what's here came from the Mac.
+    var isRead: Bool { wasRead }
 
     /// Them and the replies being written, in the order they're shown.
     public var words: ChatWords {

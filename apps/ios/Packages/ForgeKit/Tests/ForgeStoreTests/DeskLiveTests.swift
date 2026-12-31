@@ -58,6 +58,49 @@ struct DeskLiveTests {
         #expect(store.shelf[document: glossary.id].value?.text.isEmpty == false)
     }
 
+    /// From nothing to a factory whose bots have your code. It goes beside
+    /// the socket, in the throwaway folder.
+    @Test func aFactoryIsMadeAndGetsItsFirstBots() async throws {
+        let (session, _) = try await open()
+        defer { session.end() }
+        let home = URL(filePath: try #require(socket)).deletingLastPathComponent().deletingLastPathComponent()
+        let new = NewFactory(home: home)
+        new.code = home.appending(path: "shop")
+        #expect(await new.make(in: session), "\(new.problem ?? "")")
+        let store = try #require(session.stores["shop"])
+        session.choose("shop")
+        try await until { store.isConnected && store.bots.value?.map(\.id) == ["lead"] }
+        try await until { store.isNew }
+        let first = try #require(store.firstBots())
+        first.begin()
+        await first.settled()
+        guard case .asks = first.stage else { Issue.record("\(first.stage)"); return }
+        first.mayRead(true)
+        await first.settled()
+        first.answer = "find bugs"
+        first.suggestBots()
+        await first.settled()
+        #expect(first.picks.contains(where: \.isTicked) && !first.picks.contains { $0.id == "lead" })
+        first.add()
+        await first.settled()
+        guard case .added(let bots) = first.stage else { Issue.record("\(first.stage)"); return }
+        store.retry([.bots])
+        try await until { Set(store.bots.value?.map(\.id) ?? []) == Set(bots + ["lead"]) }
+        // The same folder isn't taken twice.
+        #expect(await new.make(in: session) == false)
+    }
+
+    @Test func servicesAndSecretsAreRead() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.secrets, .servers, .phones])
+        await store.settled()
+        #expect(store.shelf.secrets.value != nil && store.shelf.secrets.problem == nil)
+        #expect(store.shelf.servers.value != nil && store.shelf.servers.problem == nil)
+        // A secret no bot is given isn't kept.
+        #expect(await store.set(secret: "NOT_NAMED", to: "a-long-value") != nil)
+    }
+
     @Test func whatYouSetIsSet() async throws {
         let (session, store) = try await open()
         defer { session.end() }

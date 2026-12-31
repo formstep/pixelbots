@@ -25,6 +25,8 @@ struct DemoDesk {
         var bot: String?
         var content: String?
         var server: String?
+        var read: Bool?
+        var bots: [String]?
     }
 
     /// What waits for you besides what the mockups have.
@@ -43,6 +45,9 @@ struct DemoDesk {
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
             case .phoneStatus: file["phones"]
+            case .factoryInit: ["id": "shop", "name": "shop", "state": "ok"]
+            case .starterSuggest: starters(asked.read == true)
+            case .starterAdd: ["bots": asked.bots ?? []]
             case .secretList: file["secrets"]
             case .servers: file["servers"]
             case .serverConnect:
@@ -61,6 +66,12 @@ struct DemoDesk {
             }
         guard let given else { throw LinkError.noAnswer }
         return try JSONSerialization.data(withJSONObject: given)
+    }
+
+    private func starters(_ read: Bool) -> [String: Any] {
+        var its = file.info("starters")
+        if !read { its["found"] = nil }
+        return its
     }
 
     private var documents: [[String: Any]] { file["documents"] as? [[String: Any]] ?? [] }

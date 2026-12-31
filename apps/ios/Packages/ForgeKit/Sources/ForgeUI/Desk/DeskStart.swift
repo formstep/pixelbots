@@ -88,6 +88,9 @@ public struct DeskStart: View {
 extension EnvironmentValues {
     /// Leaves this Forge for another. None where the app was started with one.
     @Entry var chooseForge: (() -> Void)?
+    /// Starts the forged on this Mac. Gives what to say if it didn't start.
+    /// None where the app has no forged to start.
+    @Entry public var startForge: (@Sendable () async -> String?)?
     /// The pairing with the Mac that's shown, where it's another one.
     @Entry var pairedForge: Entry?
 }
