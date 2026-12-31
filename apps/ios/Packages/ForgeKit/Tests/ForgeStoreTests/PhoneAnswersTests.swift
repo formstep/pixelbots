@@ -166,11 +166,23 @@ private final class HeldKey: AnswerKey {
         #expect(world.link.written.isEmpty && world.session.answers.way == .keyGone)
     }
 
+    /// It may sign the next time: the answers are on again, and say so.
+    @Test func aKeyThatDidntSignSendsNothingAndSaysSo() async throws {
+        let world = try await world()
+        let (store, answers) = (try world.acme, world.session.answers)
+        key.fail(.failed)
+        await answers.give(.once, to: try ask(41, world), in: store)
+        let standing = answers.standing(of: 41, in: store)
+        #expect(world.link.written.isEmpty && standing.takesAnswers)
+        #expect(standing.problem == PhoneAnswers.notSigned && answers.way == .all)
+    }
+
     // MARK: The ways
 
     @Test func theWayIsTheLinksAndTheMacs() async throws {
         #expect(try await world(AnswerMeans.none).session.answers.way == .notYet)
         #expect(try await world(.unsigned).session.answers.way == .noKey)
+        #expect(try await world(.keyGone).session.answers.way == .keyGone)
         let world = try await world()
         #expect(world.session.answers.way == .all)
         world.link.open(signedAnswers: false)

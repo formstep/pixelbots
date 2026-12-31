@@ -10,6 +10,14 @@ enum Biometry {
         return try isSetUp(can: can, why, kind: context.biometryType)
     }
 
+    /// What stands for the faces or fingers that are set up. It's another once
+    /// one is added or removed, and may be with a new version of iOS.
+    static func faces() -> Data? {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.domainState.biometry.stateHash
+    }
+
     /// Only an answer that means "there's none" pairs a phone without a key
     /// for answers. Any other stops the pairing.
     static func isSetUp(can: Bool, _ why: NSError?, kind: LABiometryType) throws -> Bool {

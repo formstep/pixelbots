@@ -57,6 +57,8 @@ public final class PhoneAnswers {
 
     nonisolated static let changed = "This ask changed. Read it again."
     static let lost = "Your answer didn't reach your Mac. Answer again."
+    static let notSigned =
+        "Your answer wasn't signed, so nothing was sent. Try again, or answer on your Mac."
     static let notAccepted =
         "Your Mac didn't accept this phone's answer. Answer on your Mac, or pair this phone again."
     /// forged's own words, by which it says which refusal it is
@@ -73,6 +75,7 @@ public final class PhoneAnswers {
         case .none: .notYet
         case _ where !isTaken: .off(mac: mac)
         case .unsigned: .noKey
+        case .keyGone: .keyGone
         case .signed: isKeyGone ? .keyGone : .all
         }
     }
@@ -129,6 +132,9 @@ public final class PhoneAnswers {
         } catch SigningEnd.gone {
             isKeyGone = true
             standings[key]?.going = nil
+        } catch SigningEnd.failed {
+            standings[key]?.going = nil
+            standings[key]?.problem = Self.notSigned
         } catch {
             await failed(error, ask, key, in: factory)
         }

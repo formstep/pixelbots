@@ -1,3 +1,4 @@
+import ForgeLink
 import Foundation
 
 /// The one pairing this phone has, with its keys: what's kept, and what's
@@ -40,6 +41,25 @@ public actor Pairings {
         return signer
     }
 
+    /// How a pairing's link brings your answers.
+    public func answerMeans(of pairing: Pairing) -> AnswerMeans {
+        if pairing.isAnswerKeyGone { return .keyGone }
+        guard let key = pairing.answerKey else { return .unsigned }
+        return .signed(
+            by: PairingsKey(mac: pairing.way.mac, name: key, faces: pairing.faces, vault: vault) {
+                await self.answerKeyIsGone(from: pairing)
+            })
+    }
+
+    /// Keeps that with the pairing, so that the next start knows. Should iOS
+    /// not let it be written, the next answer finds out again.
+    private func answerKeyIsGone(from pairing: Pairing) {
+        guard let current = try? Self.pairing(in: vault), current == pairing,
+            let item = try? current.withoutAnswerKey().item(), (try? vault.put(item)) != nil
+        else { return }
+        for key in [pairing.answerKey].compactMap(\.self) { try? vault.delete(key) }
+    }
+
     /// Makes the keys to pair with the Mac at this place. Then either `keep`
     /// or `drop` them; the pairing before stays as it is until `keep`.
     ///
@@ -52,7 +72,9 @@ public actor Pairings {
             let answers =
                 try vault.hasBiometry()
                 ? vault.makeKey(.answer, tag: KeyUse.answer.tag(at: place)) : nil
-            keys = NewKeys(place: place, made: connection, madeForAnswers: answers)
+            keys = NewKeys(
+                place: place, made: connection, madeForAnswers: answers,
+                faces: answers == nil ? nil : vault.faces())
         } catch {
             try? vault.delete(connection.name)
             throw error

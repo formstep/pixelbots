@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 /// A Mac's Secure Enclave, and files in a folder of the app's own: what the
@@ -26,6 +27,8 @@ struct SealedVault: Vault {
     private var seal: URL { folder.appending(path: "seal") }
 
     func hasBiometry() throws -> Bool { try isBiometrySetUp() }
+
+    func faces() -> Data? { Biometry.faces() }
 
     /// Without its owner's password since it started, this Mac opens none.
     /// After that one for connections also works while the screen is locked,
@@ -65,6 +68,17 @@ struct SealedVault: Vault {
             key: try Self.asKept {
                 try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: kept)
             })
+    }
+
+    func signAnswer(_ message: Data, with name: KeyName) throws(NotSigned) -> Data? {
+        do {
+            guard let kept = try read(file(of: name)) else { return nil }
+            let key = try SecureEnclave.P256.Signing.PrivateKey(
+                dataRepresentation: kept, authenticationContext: .forAnAnswer())
+            return try key.signature(for: message).derRepresentation
+        } catch {
+            throw NotSigned(error)
+        }
     }
 
     func delete(_ name: KeyName) throws { try remove(file(of: name)) }
@@ -208,20 +222,6 @@ extension KeepError {
             return
         }
         self.init(refusal: why.takeRetainedValue() as Error as NSError)
-    }
-}
-
-extension Data {
-    /// None for what `hex` doesn't write.
-    fileprivate init?(hex: some StringProtocol) {
-        let digits = Array(hex.utf8)
-        guard digits.count.isMultiple(of: 2) else { return nil }
-        self.init()
-        for at in stride(from: 0, to: digits.count, by: 2) {
-            guard let byte = UInt8(String(decoding: digits[at..<(at + 2)], as: UTF8.self), radix: 16)
-            else { return nil }
-            append(byte)
-        }
     }
 }
 

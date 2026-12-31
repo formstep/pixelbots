@@ -6,6 +6,8 @@ public struct NewKeys: Sendable {
     let place: Data
     let made: MadeKey
     let madeForAnswers: MadeKey?
+    /// The faces that key was made for.
+    var faces: Data?
 
     /// Signs the connections.
     public var connection: any PhoneSigner { made.signer }
