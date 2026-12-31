@@ -55,15 +55,11 @@ fn walking_over_new_project_opens_nothing_and_leaves_the_page() {
         app.go_to_view(&in_project("checkout"), Some(View::Chat), focus);
         let from_above = at(&app);
         assert_eq!(press(&mut app, KeyCode::Down), []);
-        assert_eq!(app.stop_lit(), Stop::New(Wanted::Project), "at {width}");
+        assert_eq!(app.stop_lit(), Stop::NewProject, "at {width}");
         assert_eq!((at(&app), app.focus()), (from_above.clone(), focus));
         for key in [KeyCode::Left, KeyCode::Right, KeyCode::Esc] {
             press(&mut app, key);
-            assert_eq!(
-                app.stop_lit(),
-                Stop::New(Wanted::Project),
-                "{key} at {width}"
-            );
+            assert_eq!(app.stop_lit(), Stop::NewProject, "{key} at {width}");
             assert_eq!((at(&app), app.focus()), (from_above.clone(), focus));
         }
         assert!(app.composer.is_empty());
@@ -76,7 +72,7 @@ fn walking_over_new_project_opens_nothing_and_leaves_the_page() {
         let lead = Place::Bot("lead".into());
         assert_eq!(app.stop_lit(), Stop::Place(lead.clone()));
         press(&mut app, KeyCode::Up);
-        assert_eq!(app.stop_lit(), Stop::New(Wanted::Project));
+        assert_eq!(app.stop_lit(), Stop::NewProject);
         assert_eq!(app.place_lit(), lead, "whose page stays");
     }
 }
@@ -87,7 +83,7 @@ fn new_project_is_left_with_the_keys_and_by_going_anywhere_else() {
         let mut app = on_shop(width);
         app.go_to_place(&in_project("checkout"), Focus::Places);
         press(&mut app, KeyCode::Down);
-        assert_eq!(app.stop_lit(), Stop::New(Wanted::Project));
+        assert_eq!(app.stop_lit(), Stop::NewProject);
         app
     };
     let mut app = on_it(120);
@@ -111,7 +107,7 @@ fn new_project_is_left_with_the_keys_and_by_going_anywhere_else() {
         app.update(Msg::Resized { width, height: 32 });
         assert_eq!(
             (app.stop_lit(), app.focus()),
-            (Stop::New(Wanted::Project), focus),
+            (Stop::NewProject, focus),
             "{width}"
         );
     }

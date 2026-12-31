@@ -6,13 +6,15 @@ use crate::tui::app::{App, Connection, Screen};
 use crate::tui::keys::hint::{self, Goes, Hint};
 use crate::tui::screens::Part;
 use crate::tui::view;
-use crate::tui::wanted::Wanted;
 
 /// The keys out of the page, by the step they're on.
 pub(in crate::tui::keys) fn hints(app: &App) -> Vec<Hint> {
-    let on_new = app.on_new();
-    if !app.page_on_screen() || on_new.is_some() {
-        let opens = on_new.map_or("open", Wanted::name);
+    if !app.page_on_screen() || app.on_new_project() {
+        let opens = if app.on_new_project() {
+            "new project"
+        } else {
+            "open"
+        };
         let mut keys = vec![places(app), Hint::new("⏎", opens)];
         // Forge's state gives way to it here.
         keys.extend(waits(app).map(|hint| hint.going(Goes::Next)));

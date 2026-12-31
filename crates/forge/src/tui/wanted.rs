@@ -1,8 +1,8 @@
 //! `/new-project` and `/new-bot` (spec §6.4, ADR 38): what you want goes to
 //! the lead in the factory's chat, as a message you typed. Neither makes
 //! anything: the lead proposes the project or the bot, and your yes to that
-//! makes it (ADR 50, ADR 51). A `+` row of the sidebar is its command
-//! without words.
+//! makes it (ADR 50, ADR 51). The sidebar's `+ new project` is the first
+//! command without words; a bot has no such row.
 
 use super::app::{App, Effect, Focus};
 use super::commands::{Ran, Refusal};
@@ -17,16 +17,8 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// What the sidebar and the footer call it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Project => "new project",
-            Self::Bot => "new bot",
-        }
-    }
-
     /// Its command as it waits in the prompt for your words.
-    pub fn command(self) -> &'static str {
+    fn command(self) -> &'static str {
         match self {
             Self::Project => "/new-project ",
             Self::Bot => "/new-bot ",
@@ -66,14 +58,15 @@ impl Wanted {
 }
 
 impl App {
-    /// `⏎` or a click on the sidebar's row for it.
-    pub(super) fn open_wanted(&mut self, wanted: Wanted) -> Vec<Effect> {
-        super::commands::run(self, wanted.command().trim_start_matches('/'))
+    /// `⏎` or a click on the sidebar's `+ new project`.
+    pub(super) fn open_new_project(&mut self) -> Vec<Effect> {
+        super::commands::run(self, Wanted::Project.command().trim_start_matches('/'))
     }
 
-    /// Whether there's a bot to ask for it, so that the sidebar has a row.
-    pub(super) fn may_ask_for(&self, wanted: Wanted) -> bool {
-        self.proposer(wanted).is_ok()
+    /// Whether there's a bot to ask for a project, so that the sidebar has a
+    /// row for it.
+    pub(super) fn may_ask_for_project(&self) -> bool {
+        self.proposer(Wanted::Project).is_ok()
     }
 
     /// Tell the bot that proposes it what you want: `words`, or the command
@@ -188,19 +181,16 @@ mod tests {
         }
     }
 
-    /// The sidebar's row for it, by `⏎` and by a click.
-    fn opened_by(app: &mut App, wanted: Wanted, width: u16, click: bool) -> Vec<Effect> {
+    /// `+ new project` in the sidebar, by `⏎` and by a click.
+    fn opened_by(app: &mut App, width: u16, click: bool) -> Vec<Effect> {
         use crate::tui::places::{Place, Stop};
         app.update(Msg::Resized { width, height: 32 });
         app.go_to_place(&Place::Project("shop".into()), Focus::Places);
         if click {
-            return crate::tui::mouse::tests::click_on(app, wanted.name());
+            return crate::tui::mouse::tests::click_on(app, "new project");
         }
-        while app.stop_lit() != Stop::New(wanted) {
-            let was = app.stop_lit();
-            press(app, KeyCode::Down);
-            assert_ne!(app.stop_lit(), was, "no row for a {}", wanted.name());
-        }
+        press(app, KeyCode::Down);
+        assert_eq!(app.stop_lit(), Stop::NewProject);
         press(app, KeyCode::Enter)
     }
 
@@ -218,7 +208,7 @@ mod tests {
             let mut app = with_bots();
             // A second time the command is there already, and that's no draft.
             for _ in 0..2 {
-                let effects = opened_by(&mut app, wanted, width, click);
+                let effects = opened_by(&mut app, width, click);
                 assert!(!effects.iter().any(sends), "{effects:?}");
                 assert_eq!((app.screen, &*app.current), (Screen::Chat, LEAD_CHAT));
                 assert_eq!(app.focus(), Focus::Typing);
@@ -237,7 +227,7 @@ mod tests {
             let mut app = with_bots();
             app.go_to_chat(LEAD_CHAT, Focus::Typing);
             type_text(&mut app, "Half a thought");
-            let effects = opened_by(&mut app, Wanted::Project, 120, click);
+            let effects = opened_by(&mut app, 120, click);
             assert!(!effects.iter().any(sends), "{effects:?}");
             assert_eq!(app.composer.text(), "Half a thought");
             let said = &app.entries().last().expect("a note").text;

@@ -6,7 +6,6 @@
 //! and `view::sidebar` and `view::chrome` draw them.
 
 use super::app::{App, Connection, Part, Screen};
-use super::wanted::Wanted;
 use forge_proto::{LEAD_CHAT, ProjectInfo};
 use std::cmp::Reverse;
 
@@ -28,7 +27,7 @@ pub enum Stop {
     Place(Place),
     /// `+ new project`, which asks the lead for one (`wanted`). It's no
     /// place: beside it the page of the place you came from stays.
-    New(Wanted),
+    NewProject,
 }
 
 /// One view of a place, as the header names it.
@@ -82,14 +81,14 @@ impl App {
         }
         let projects = self.projects_in_order().into_iter();
         let projects = projects.map(|project| Place::Project(project.name.clone()));
-        let row = |wanted| self.may_ask_for(wanted).then_some(Stop::New(wanted));
+        let new_project = self.may_ask_for_project().then_some(Stop::NewProject);
         let bots = self.team().into_iter();
         let bots = bots.map(|bot| Place::Bot(bot.to_string()));
         [Place::Waiting, Place::Factory]
             .into_iter()
             .chain(projects)
             .map(Stop::Place)
-            .chain(row(Wanted::Project))
+            .chain(new_project)
             .chain(bots.map(Stop::Place))
             .collect()
     }
@@ -104,7 +103,7 @@ impl App {
     pub fn places(&self) -> Vec<Place> {
         let places = self.stops().into_iter().filter_map(|stop| match stop {
             Stop::Place(place) => Some(place),
-            Stop::New(_) => None,
+            Stop::NewProject => None,
         });
         places.collect()
     }
@@ -112,15 +111,16 @@ impl App {
     /// The row of the sidebar you're on: the place you're in, unless you
     /// went on to one that's no place.
     pub fn stop_lit(&self) -> Stop {
-        match self.on_new() {
-            Some(wanted) => Stop::New(wanted),
-            None => Stop::Place(self.place_lit()),
+        if self.on_new_project() {
+            Stop::NewProject
+        } else {
+            Stop::Place(self.place_lit())
         }
     }
 
-    /// The `+` row the keys are on, if they are and it's there.
-    pub fn on_new(&self) -> Option<Wanted> {
-        self.moves.on_new.filter(|wanted| self.may_ask_for(*wanted))
+    /// Whether the keys are on `+ new project`, and it's there.
+    pub fn on_new_project(&self) -> bool {
+        self.moves.on_new_project && self.may_ask_for_project()
     }
 
     /// The projects as the sidebar lists them: the main one, then the

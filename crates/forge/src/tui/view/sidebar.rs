@@ -11,7 +11,6 @@ use crate::tui::app::{App, Connection};
 use crate::tui::focus::KeysOn;
 use crate::tui::places::{Place, Stop};
 use crate::tui::spots::{List, Pane, Target};
-use crate::tui::wanted::Wanted;
 use forge::columns::wide;
 use forge::text::{clean, one_line};
 use ratatui::Frame;
@@ -158,8 +157,8 @@ fn groups(app: &App, t: &Theme) -> Vec<Vec<Line>> {
     for stop in app.stops() {
         let group = match &stop {
             Stop::Place(Place::Waiting | Place::Factory) => &mut first,
-            Stop::Place(Place::Project(_)) | Stop::New(Wanted::Project) => &mut projects,
-            Stop::Place(Place::Bot(_)) | Stop::New(Wanted::Bot) => &mut bots,
+            Stop::Place(Place::Project(_)) | Stop::NewProject => &mut projects,
+            Stop::Place(Place::Bot(_)) => &mut bots,
         };
         group.push(line(app, t, stop));
     }
@@ -181,14 +180,14 @@ fn line(app: &App, t: &Theme, stop: Stop) -> Line {
             place_words(app, t, place, lit),
             Target::Place(place.clone()),
         ),
-        Stop::New(wanted) => {
+        Stop::NewProject => {
             let says = if lit { t.strong } else { t.muted };
             let words = vec![
                 Span::styled(NEW, t.muted),
                 Span::raw(" "),
-                Span::styled(wanted.name(), says),
+                Span::styled("new project", says),
             ];
-            (words, Target::New(*wanted))
+            (words, Target::NewProject)
         }
     };
     let mut row = Row::new(MARGIN, spans).on(target);

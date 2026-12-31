@@ -101,8 +101,8 @@ fn name(place: &Place) -> String {
 /// and the cell they end before. The current one has the mark before it, as
 /// the row a list is on, and is lit where the keys are on the views alone.
 /// Among the places `←` and `→` change it too, so there its mark is in the
-/// accent, beside the place that's lit; not on a `+` row, whose views they
-/// aren't.
+/// accent, beside the place that's lit; not on `+ new project`, whose views
+/// they aren't.
 fn views(
     frame: &mut Frame<'_>,
     app: &App,
@@ -114,7 +114,7 @@ fn views(
     let both = line.union(rule);
     let cursor = Cursor::of(app, KeysOn::Views);
     let mark = match app.keys_on() {
-        KeysOn::Places if app.on_new().is_none() => t.accent,
+        KeysOn::Places if !app.on_new_project() => t.accent,
         KeysOn::Places | KeysOn::Views | KeysOn::Page | KeysOn::Over => cursor.mark(t),
     };
     let current = app.view_lit();

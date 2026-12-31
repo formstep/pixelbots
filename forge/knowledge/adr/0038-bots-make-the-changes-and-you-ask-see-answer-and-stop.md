@@ -57,7 +57,8 @@ puts `/new-project ` in the prompt of the factory's chat, and sends nothing.
 
 **`/new-bot` is the same exception** (Onur, 2026-12-30: "same with + bot"), and for the same reason. It
 no longer opens a form: it asks the lead for a bot, and your yes to what the lead proposes makes it
-(ADR 51).
+(ADR 51). The terminal's sidebar has no `+ new bot` (Onur, 2026-12-31): the Mac app takes the terminal's
+place, and has it.
 
 **A prompt under every page.** Any screen takes a message. It goes to the bot it names, in that
 bot's own chat, with what's picked on the page attached. The page shows one muted line and changes

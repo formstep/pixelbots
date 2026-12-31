@@ -47,9 +47,7 @@ fn new_project_is_the_last_row_under_the_projects() {
     let mut app = three_projects();
     let after = |app: &App| {
         let stops = app.stops();
-        let at = stops
-            .iter()
-            .position(|stop| *stop == Stop::New(Wanted::Project))?;
+        let at = stops.iter().position(|stop| *stop == Stop::NewProject)?;
         Some(stops[at - 1].clone())
     };
     assert_eq!(after(&app), Some(Stop::Place(in_project("old"))));
