@@ -3,6 +3,9 @@
 // has answered, and the relay in workerd. All of it is on this machine, in a folder of its own that
 // is its home too: nothing of your Forge, your Keychain, or Cloudflare.
 //
+// With FORGE_LIVE_RELAY=<its address> and FORGE_LIVE_PASS=<your pass> set, it goes through the relay
+// you deployed instead: the throwaway Mac takes a place of its own there.
+//
 // The command finds it by what stands in its environment as FORGE_LIVE_…, below.
 //
 // It needs target/debug (`cargo build --workspace --bins`) and relay/node_modules (`pnpm install
@@ -35,7 +38,11 @@ if (!existsSync(wrangler)) stop("the relay has no packages: pnpm install --froze
 const home = mkdtempSync(join(tmpdir(), "forge-live-"));
 // Where its bots work, which mustn't be in Forge's own folder.
 const code = mkdtempSync(join(tmpdir(), "forge-live-code-"));
-const pass = hex(crypto.getRandomValues(new Uint8Array(SECRET)));
+const deployed = process.env.FORGE_LIVE_RELAY;
+if (deployed && !process.env.FORGE_LIVE_PASS) stop("the deployed relay wants FORGE_LIVE_PASS");
+const pass = deployed
+  ? process.env.FORGE_LIVE_PASS
+  : hex(crypto.getRandomValues(new Uint8Array(SECRET)));
 // Only what programs need to start: no FORGE_…, no token of yours.
 const plain = { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), LANG: "en_US.UTF-8" };
 const forge = {
@@ -129,7 +136,7 @@ for (const name of ["SIGINT", "SIGTERM"]) {
   });
 }
 
-try {
+async function startRelay() {
   const relay = `127.0.0.1:${await freePort()}`;
   start(
     wrangler,
@@ -149,9 +156,14 @@ try {
       },
     },
   );
+  return relay;
+}
+
+try {
+  const relay = deployed ?? (await startRelay());
   await serveBots(forge.FORGE_FAKE_MODEL);
   start(join(built, "forged"), [], { env: forge, stdio: ["ignore", "ignore", "inherit"] });
-  await until("the relay", async () => (await fetch(`http://${relay}/v1/health`).catch(() => null))?.ok);
+  await until("the relay", async () => (await fetch(`${deployed ? "https" : "http"}://${relay}/v1/health`).catch(() => null))?.ok);
   await until("forged", () => existsSync(join(home, "forged.sock")));
 
   const cli = join(built, "forge");
