@@ -1,8 +1,9 @@
 import SwiftUI
 
-// Where a list scrolls under the bar and the dock it's gone before it
-// reaches them. These fades are the canvas, drawn by the app: the system's
-// own scroll edge effect is off on the tabs' first screens.
+// Where a list of the Mac app scrolls under the head and the dock it's gone
+// before it reaches them. These fades are the canvas, drawn by the app. A
+// phone has none of them: its lists run to the screen's edges behind the bar,
+// the prompt and the tabs, with the system's soft blur alone.
 
 /// The canvas from the top of the screen down to the bar's lower edge, or to
 /// the lower edge of what stands under the bar, and a fade below it once the
@@ -86,5 +87,23 @@ private struct Fade: View {
         } else {
             Color.clear
         }
+    }
+}
+
+/// Ends the messages of a chat in the Mac app before the separate To newest
+/// slot.
+struct ChatFade: View {
+    @Environment(\.accessibilityReduceTransparency) private var isSolid
+
+    var body: some View {
+        Rectangle()
+            .fill(Paint.canvas)
+            .mask {
+                if isSolid { Color.black }
+                else { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom) }
+            }
+            .frame(height: Space.xxl)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

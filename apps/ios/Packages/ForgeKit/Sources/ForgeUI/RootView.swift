@@ -3,29 +3,34 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The app: three tabs, each with its own place, and the factory's menu over
-/// them (docs/spec-ios.md §2).
+/// The app: five places, each kept as it was left, with the tabs at the foot
+/// of their first screens and the factory's menu over them
+/// (docs/spec-ios.md §2).
 public struct RootView: View {
     let session: Session
     /// None on the made-up factory, which nothing is paired with.
     let pairAgain: PairAgain?
+
+    /// What a script asked to see first, as `StartsAt` reads it.
+    let opening: StartsAt?
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
     /// The screen's width.
     @State private var wide: CGFloat = 0
 
-    public init(session: Session) {
-        self.init(session: session, pairAgain: nil)
+    /// `opening` is what shows first, for a script that takes pictures.
+    public init(session: Session, opening: String? = nil) {
+        self.init(session: session, pairAgain: nil, opening: opening.flatMap(StartsAt.init))
     }
 
-    init(session: Session, pairAgain: PairAgain?) {
-        (self.session, self.pairAgain) = (session, pairAgain)
+    init(session: Session, pairAgain: PairAgain?, opening: StartsAt? = nil) {
+        (self.session, self.pairAgain, self.opening) = (session, pairAgain, opening)
     }
 
     public var body: some View {
         // It keeps each tab as it was left. Its own bar never shows: the
-        // dock on each screen has the tabs.
+        // tabs are drawn at the foot of each first screen (`PhoneTabs`).
         let tab = Binding(get: { whereabouts.tab }, set: { whereabouts.tap($0) })
         TabView(selection: tab) {
             ForEach(Tabs.allCases, id: \.self) { tab in
@@ -38,7 +43,13 @@ public struct RootView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         .environment(whereabouts)
         .environment(\.tabMarks, TabMarks(session.shown))
-        .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
+        .onChange(of: session.shown?.id, initial: true) { old, shown in
+            whereabouts.show(shown)
+            if old == nil, shown != nil, let opening {
+                whereabouts.start(at: opening)
+                showsSettings = opening.isSettings
+            }
+        }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
     }
@@ -55,33 +66,56 @@ public struct RootView: View {
             get: { whereabouts.open[tab] ?? [] }, set: { whereabouts.open[tab] = $0 })
         return NavigationStack(path: path) {
             FirstScreen(session: session, tab: tab)
+                // Not for what's pushed: that inherits from the stack.
+                .environment(\.hasTabs, true)
+                .hidesSystemTabs()
+                .navigationTitle(Text(tab.name))
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
+                    // The tab says where you are: the bar has the factory alone.
+                    ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                     ToolbarItem(placement: .navigation) {
                         FactoryMenu(
                             session: session, pairAgain: pairAgain,
                             most: BarRoom.mostFactory(wide: wide)
                         ) {
-                            whereabouts.push($0)
-                        } openSettings: {
                             showsSettings = true
                         }
                     }
                 }
-                .hidesSystemTabs()
                 .navigationDestination(for: Place.self) { place in
-                    let title = barTitle(place, factory: session.shownFactory?.name ?? "")
                     PushedScreen(session: session, place: place, tab: tab)
-                        // What the back button's own menu calls it.
-                        .navigationTitle(Text(verbatim: title ?? ""))
-                        .toolbarTitleDisplayMode(.inline)
-                        .toolbar {
-                            if let title {
-                                ToolbarItem(placement: .principal) { BarTitleView(title: title) }
-                            }
-                        }
-                        .hidesSystemTabs()
+                        .pushed(place, in: session)
                 }
+        }
+    }
+}
+
+extension View {
+    /// A pushed screen's bar, with the system's back button. It has no tabs:
+    /// a chat's prompt and an ask's answers have the foot.
+    fileprivate func pushed(_ place: Place, in session: Session) -> some View {
+        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+        return self
+            // What the back button's own menu calls it.
+            .navigationTitle(Text(verbatim: title ?? ""))
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                if let title, !place.hasItsOwnHead {
+                    ToolbarItem(placement: .principal) { BarTitleView(title: title) }
+                }
+            }
+            .hidesSystemTabs()
+    }
+}
+
+extension Place {
+    /// Whether the screen puts something of its own in the middle of the bar:
+    /// a chat has the face of who answers there.
+    var hasItsOwnHead: Bool {
+        switch self {
+        case .chat, .factorysChat, .card: true
+        default: false
         }
     }
 }
@@ -94,9 +128,11 @@ struct FirstScreen: View {
     var body: some View {
         if let store = session.shown {
             switch tab {
+            case .chats: ChatsScreen(session: session, store: store)
             case .waiting: WaitingScreen(session: session, store: store)
-            case .projects: ProjectsScreen(session: session, store: store)
-            case .bots: BotsScreen(session: session, store: store)
+            case .results: ResultsScreen(session: session, store: store)
+            case .activity: ActivityScreen(session: session, store: store, tab: tab)
+            case .used: UsedScreen(session: session, store: store, tab: tab)
             }
         } else {
             BeforeFactories(session: session, tab: tab)
@@ -119,6 +155,7 @@ struct PushedScreen: View {
             case .chat(let name): chat(.project(name), store)
             case .factorysChat: chat(.lead, store)
             case .card(let number): chat(.card(number), store)
+            case .ask(let id): AskScreen(session: session, store: store, id: id, tab: tab)
             case .old(let bot): chat(.bot(bot), store)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .message(let talk, let id):
@@ -155,9 +192,8 @@ private struct BeforeFactories: View {
 
     var body: some View {
         // Once it's known that there's no factory, nobody would get it.
-        let hint = session.factories.value == nil ? Hint(.unknown, bots: nil) : nil
+        let hint: Hint? = nil
         Scrolling(session: session, tab: tab, hint: hint) {
-            PageName(tab)
             if let problem = session.factories.problem {
                 FailureLine(words: flowing(problem)) { session.retry([]) }
             } else if session.factories.value != nil {
@@ -195,19 +231,8 @@ struct SettingsSheet: View {
             if let lock {
                 SectionLabel(name: "This phone", isFirst: true)
                 LockSwitch(lock: lock)
-            }
-            if let factory = session.shownFactory, let store = session.shown {
-                SectionLabel(name: factory.name, isFirst: lock == nil)
-                NavigationLink {
-                    ModelsDestination(session: session, store: store, name: factory.name)
-                } label: {
-                    Row(hasLead: false) {} main: {
-                        RowText(title: Text("Models"), second: SecondLine(.words("Default provider and model")))
-                    } tail: {}
-                }
-                .buttonStyle(.plain)
-                .hovered()
-                .accessibilityLabel(Text("Models, default provider and model for this factory, button"))
+            } else {
+                EmptyLine("Nothing to set here. A factory's settings are on your Mac.")
             }
         }
     }

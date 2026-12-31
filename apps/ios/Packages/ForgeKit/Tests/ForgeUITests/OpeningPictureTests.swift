@@ -14,9 +14,9 @@ struct OpeningPictures {
         let link = HistoryLink(total: 100, yours: [seq], unbroken: (seq, 11_900))
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.bots)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .factorysChat, tab: .bots),
+            PushedScreen(session: demo.session, place: .factorysChat, tab: .chats),
             of: demo.session, .narrow, whereabouts, at: .factorysChat)
         // The first time, SwiftUI has been seen to tell of only some of it.
         _ = try await stage.heard()

@@ -28,13 +28,12 @@ struct Bubble: View {
     let bots: Set<String>
     /// When it was written. None before the Mac has it.
     var time: String?
-    /// How wide the screen's text is.
-    let wide: CGFloat
     /// Opens the whole of one that's cut.
     let showAll: () -> Void
 
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         // Code and tables need the room.
@@ -64,10 +63,11 @@ struct Bubble: View {
     }
 
     private func bubble(isWide: Bool) -> some View {
-        Narrowed(width: isWide ? wide : wide * Fixed.bubbleShare) {
+        Narrowed(share: isWide ? 1 : Fixed.bubbleShare) {
             VStack(alignment: .leading, spacing: 0) {
                 MarkdownPiece(
-                    reading: reading, parts: parts, style: .yours(naming: bots, hasMenu: true),
+                    reading: reading, parts: parts,
+                    style: .yours(naming: bots, hasMenu: true, code: isDesk ? .raised : .canvas),
                     // The pieces of a high one are all as wide.
                     isWide: isWide || reading.isHigh
                 )
@@ -85,7 +85,8 @@ struct Bubble: View {
             // Between two pixels their edges would let the canvas through, so
             // each reaches under the next.
             .background {
-                shape.fill(Paint.panel).padding(.bottom, isLast ? 0 : -Space.hair)
+                // On a phone a bot's words have the panel: yours are a step lighter.
+                shape.fill(isDesk ? Paint.panel : .raised).padding(.bottom, isLast ? 0 : -Space.hair)
             }
             .lifts(as: shape)
             .contextMenu {
@@ -126,7 +127,6 @@ struct OutgoingView: View {
     /// Its words.
     let reading: Reading
     let bots: Set<String>
-    let wide: CGFloat
     /// With the Mac away nothing can be sent.
     let isConnected: Bool
     /// Then it can only be deleted.
@@ -144,8 +144,7 @@ struct OutgoingView: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
-                reading: reading, parts: reading.parts.indices, bots: bots, wide: wide,
-                showAll: showAll)
+                reading: reading, parts: reading.parts.indices, bots: bots, showAll: showAll)
             switch message.state {
             case .going: EmptyView()
             case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)
@@ -377,10 +376,24 @@ struct ForgeLine: View {
 /// milestone I3.
 struct AskNotice: View {
     let what: String
+    /// Whether it stands in a card of its own, which has the ground.
+    var isBare = false
 
     @Environment(\.measures) private var measures
 
     var body: some View {
+        if isBare { line } else { boxed }
+    }
+
+    private var boxed: some View {
+        line
+            .padding(.vertical, Space.m)
+            .padding(.horizontal, Space.l)
+            .frame(minHeight: Space.control)
+            .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
+    }
+
+    private var line: some View {
         HStack(spacing: Space.m) {
             Symbol.waits.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
@@ -390,17 +403,13 @@ struct AskNotice: View {
                 .foregroundStyle(Paint.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, Space.m)
-        .padding(.horizontal, Space.l)
-        .frame(minHeight: Space.control)
-        .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: what.spoken))
     }
 }
 
 /// What waits for you, in the chat it arose in: whole and with its answers on
-/// the Mac, a line on the phone.
+/// the Mac, a card that opens its page on the phone.
 struct AskInChat: View {
     let id: Int
     let what: String
@@ -413,12 +422,20 @@ struct AskInChat: View {
         #if os(macOS)
             if isDesk, let info = store.asks.value?.first(where: { $0.id == id }) {
                 DeskAsk(info: info, store: store, seen: seen, isInChat: true)
-            } else {
+            } else if isDesk {
                 AskNotice(what: what)
+            } else {
+                card
             }
         #else
-            AskNotice(what: what)
+            card
         #endif
+    }
+}
+
+extension AskInChat {
+    fileprivate var card: some View {
+        AskCard(id: id, what: what, waits: store.asks.value?.contains { $0.id == id } ?? false)
     }
 }
 
@@ -485,6 +502,7 @@ struct LiveLine: View {
     @State private var stopped = 0
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
@@ -539,11 +557,13 @@ struct LiveLine: View {
         .buttonStyle(AsDrawn())
         .hovered(taller: -Space.s)
         .disabled(!canStop)
-        .accessibilityLabel(Text(verbatim: "Stop \(bot)'s run"))
+        // A phone says what a bot does, and not how: it has no runs.
+        .accessibilityLabel(Text(verbatim: isDesk ? "Stop \(bot)'s run" : "Stop \(bot)"))
         .confirmationDialog(
-            Text(verbatim: "Stop \(bot)'s run?"), isPresented: $asks, titleVisibility: .visible
+            Text(verbatim: isDesk ? "Stop \(bot)'s run?" : "Stop \(bot)?"), isPresented: $asks,
+            titleVisibility: .visible
         ) {
-            Button("Stop run", role: .destructive) {
+            Button(isDesk ? "Stop run" : "Stop", role: .destructive) {
                 stopped += 1
                 Task { await stop() }
             }

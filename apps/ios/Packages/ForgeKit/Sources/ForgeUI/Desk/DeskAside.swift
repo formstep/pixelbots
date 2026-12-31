@@ -105,13 +105,13 @@ enum CheckRows {
     }
 
     static func mark(_ check: Check) -> some View {
-        let (symbol, paint, words): (String, Paint, LocalizedStringKey) =
+        let (symbol, paint, words): (Symbol, Paint, LocalizedStringKey) =
             switch check.status {
-            case .known(.ok): ("checkmark", .muted, "Fine")
-            case .known(.fail): ("xmark", .bad, "Needs fixing")
-            case .known(.warn), .other: ("exclamationmark", .text, "Worth a look")
+            case .known(.ok): (.done, .muted, "Fine")
+            case .known(.fail): (.failed, .bad, "Needs fixing")
+            case .known(.warn), .other: (.warns, .text, "Worth a look")
             }
-        return Image(systemName: symbol).foregroundStyle(paint).frame(width: Space.l)
+        return symbol.drawn(Desk.icon).foregroundStyle(paint).frame(width: Space.l)
             .accessibilityLabel(Text(words))
             .help(Text(words))
     }

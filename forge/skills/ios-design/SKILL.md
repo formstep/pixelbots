@@ -69,7 +69,7 @@ Take the system's part without changing it:
 | A short list of choices from a button | A menu | [Menus](https://developer.apple.com/design/human-interface-guidelines/menus) |
 | "Are you sure" before something that can't be undone | A confirmation dialog | [Action sheets](https://developer.apple.com/design/human-interface-guidelines/action-sheets) |
 | Every size of text | The text styles and Dynamic Type | [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) |
-| An icon the system draws: back, a sheet's close button, a menu's rows, Face ID | SF Symbols. The app's own icons are Phosphor's, one weight (DESIGN.md, Symbols) | [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) |
+| An icon the system draws: back, a sheet's close button, a menu's rows, Face ID | SF Symbols. The app's own icons are Fluent System Icons, regular and filled (DESIGN.md, Symbols) | [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) |
 | Glass, blur, what floats | The system's materials, on the top bar's buttons, sheets and menus only | [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) |
 | Light and dark, contrast | Color roles in both appearances | [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) |
 

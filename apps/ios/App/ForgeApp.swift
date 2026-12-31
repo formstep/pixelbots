@@ -7,6 +7,10 @@ import SwiftUI
 /// The entry, and nothing else: it makes the way to a Mac and hands it to
 /// the screens. With `-demo` that's the made-up factory, which needs no Mac
 /// and reads no key (docs/spec-ios.md §8.3).
+///
+/// For a script that takes pictures of it: `-open <place>` is what shows
+/// first, `-light` draws it in light whatever the phone is set to, and
+/// `-talks` shows the button to talk where the device knows no speech.
 @main
 struct ForgeApp: App {
     private enum Way {
@@ -20,12 +24,21 @@ struct ForgeApp: App {
         WindowGroup {
             Group {
                 switch way {
-                case .demo(let session): RootView(session: session)
+                case .demo(let session):
+                    RootView(session: session, opening: Self.said(after: "-open"))
+                        .preferredColorScheme(
+                            CommandLine.arguments.contains("-light") ? .light : nil)
                 case .mac(let entry): EntryView(entry: entry)
                 }
             }
-            .listens()
+            .listens(always: CommandLine.arguments.contains("-talks"))
         }
+    }
+
+    private static func said(after name: String) -> String? {
+        let said = CommandLine.arguments
+        guard let at = said.firstIndex(of: name), said.indices.contains(at + 1) else { return nil }
+        return said[at + 1]
     }
 
     private static func way() -> Way {

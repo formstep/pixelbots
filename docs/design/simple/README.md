@@ -23,12 +23,12 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 | | iPhone | Mac |
 |---|---|---|
-| Places | Three tabs: Chat, Projects, Bots | The sidebar: the lead, then the projects and the bots by name |
+| Places | Three tabs: Chat, Projects, Bots | The sidebar: the bots, the lead first, then the projects |
 | Pause all work, Used today, Settings | "…" at the top right of the three tabs | The factory's name at the top of the sidebar |
 | How many questions wait | A white count on the Chat tab, on every screen | The same count beside the lead |
 
-**The lead is the first spot in the Mac's sidebar and always in sight** (Onur, 2026-12-31): its face, its name and the count of what waits, in the place of a row "Chat". It stays where it is while the projects
-and bots under it scroll. Its mark is a bot's: the moving tiles while it works. It shows the name the lead has, and it isn't listed again among the bots. There's no chat of the whole factory beside it: `@developer` is answered
+**In the Mac's sidebar the bots stand over the projects, and the lead is the first of them** (Onur, 2026-12-31). There's no row "Chat": the lead's row opens the talk with it, and has its face, its present name, a bot's
+marks and the count of what waits. It's always large and stays in sight at the top while everything under it scrolls. There's no chat of the whole factory beside it: `@developer` is answered
 by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's face stands over the talk.
  `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
 

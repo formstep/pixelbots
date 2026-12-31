@@ -2,56 +2,67 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// What the tabs say of what's behind them, on every screen that has them.
+/// What the tabs say of what's behind them.
 struct TabMarks: Equatable {
     /// How many asks stand on the Waiting tab.
     var waiting = 0
-    /// Whether something you haven't seen was said in the factory's chat.
-    var isNew = false
 }
 
 extension TabMarks {
     @MainActor
     init(_ store: FactoryStore?) {
-        self.init(
-            waiting: store?.waiting ?? 0, isNew: store?.hasNewsInFactorysChat ?? false)
+        self.init(waiting: store?.waiting ?? 0)
     }
 }
 
 extension EnvironmentValues {
     @Entry var tabMarks = TabMarks()
+    /// Whether a screen is a tab's first: the tabs stand at its foot. A
+    /// pushed screen has none, and the way back instead.
+    @Entry var hasTabs = false
 }
 
 extension Tabs {
-    /// What its page calls it.
+    /// What VoiceOver and the large label call it: the bar shows no words.
     var name: LocalizedStringKey {
         switch self {
+        case .chats: "Chats"
         case .waiting: "Waiting"
-        case .projects: "Projects"
-        case .bots: "Bots"
+        case .results: "Results"
+        case .activity: "Activity"
+        case .used: "Used"
         }
     }
 
-    /// Filled when it's the one in front. The bots' is a face, and no symbol.
-    func symbol(isChosen: Bool) -> Symbol? {
+    /// An outline, and the same shape filled when it's the one in front.
+    func symbol(isChosen: Bool) -> Symbol {
         switch self {
+        case .chats: isChosen ? .chatChosen : .chat
         case .waiting: isChosen ? .asksChosen : .asks
-        case .projects: isChosen ? .projectsChosen : .projects
-        case .bots: nil
+        case .results: isChosen ? .resultsChosen : .results
+        case .activity: isChosen ? .activityChosen : .activity
+        case .used: isChosen ? .usedChosen : .used
         }
     }
 }
 
-struct TabRow: View {
+/// The five places, at the foot of each one's first screen: symbols alone,
+/// with no bar behind them. The one in front is filled and stands on a quiet
+/// capsule; the others are grey outlines. It's drawn, so it brings what the
+/// system's bar would: a name for VoiceOver, the large label on a long
+/// press, 44 points to tap, and a tap on the chosen one goes to its top.
+struct PhoneTabs: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.tabMarks) private var marks
 
     var body: some View {
-        HStack(spacing: Space.l) {
+        HStack(spacing: 0) {
             ForEach(Tabs.allCases, id: \.self) { tab in
                 button(tab, isChosen: tab == whereabouts.tab)
+                    .frame(maxWidth: .infinity)
             }
         }
+        .padding(.horizontal, Space.l)
         // The capsule doesn't slide, and the count changes at once.
         .animation(nil, value: whereabouts.tab)
         .animation(nil, value: marks)
@@ -60,49 +71,29 @@ struct TabRow: View {
     }
 
     private func button(_ tab: Tabs, isChosen: Bool) -> some View {
-        // On its own tab the chat's row has the dot.
-        let isNew = tab == .bots && marks.isNew && !isChosen
         let count = tab == .waiting ? marks.waiting : 0
         return Button {
             whereabouts.tap(tab)
         } label: {
-            mark(tab, isChosen: isChosen)
+            tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
+                .fixedSize()
                 .foregroundStyle(isChosen ? Paint.text : .muted)
                 .frame(width: Fixed.tab, height: Space.tap)
                 .background(isChosen ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .capsule)
                 .overlay(alignment: .topLeading) {
-                    if isNew { Unread().offset(Fixed.tabDot) }
                     if count > 0 { Count(count: count).offset(Fixed.tabCount) }
                 }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .hovered()
-        .accessibilityLabel(spoken(tab, count: count, isNew: isNew))
+        .accessibilityLabel(count > 0 ? Text("\(Text(tab.name)), \(count)") : Text(tab.name))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityShowsLargeContentViewer {
             Label {
                 Text(tab.name)
             } icon: {
-                mark(tab, isChosen: isChosen)
+                tab.symbol(isChosen: isChosen).drawn(Fixed.tabSymbol)
             }
-        }
-    }
-
-    private func spoken(_ tab: Tabs, count: Int, isNew: Bool) -> Text {
-        let name = Text(tab.name)
-        if count > 0 { return Text("\(name), \(count)") }
-        return isNew ? Text("\(name), new messages") : name
-    }
-
-    /// In the tabs' greys, the face too, and as large at every text size.
-    @ViewBuilder
-    private func mark(_ tab: Tabs, isChosen: Bool) -> some View {
-        if let symbol = tab.symbol(isChosen: isChosen) {
-            symbol.drawn(Fixed.tabSymbol).fixedSize()
-        } else {
-            // The same in every factory, whoever has it there.
-            FacePixels(pixels: FaceShape.cat.pixels, pixel: Pixel.tab).fixedSize()
         }
     }
 }
@@ -121,14 +112,5 @@ private struct Count: View {
             .background(Paint.accentFill, in: .capsule)
             .fixedSize()
             .dynamicTypeSize(.large)
-    }
-}
-
-/// Something new in a chat. It isn't amber: it doesn't wait for you.
-struct Unread: View {
-    var body: some View {
-        Circle()
-            .fill(Paint.text)
-            .frame(width: Fixed.unread, height: Fixed.unread)
     }
 }

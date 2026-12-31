@@ -18,7 +18,7 @@ struct DeskSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             list
-            pick(.settings) { DeskRow(name: "Settings", symbol: "gearshape.fill") }
+            pick(.settings) { DeskRow(name: "Settings", symbol: .settings) }
                 .keyboardShortcut(",")
                 .padding(.horizontal, Desk.rowSides)
                 .padding(.vertical, Space.s)
@@ -61,19 +61,19 @@ struct DeskSidebar: View {
     private func rows(_ store: FactoryStore) -> some View {
         let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
         pick(.chat) {
-            DeskRow(name: "Chat", symbol: "bubble.left.fill", isNew: store.hasNewsInFactorysChat)
+            DeskRow(name: "Chat", symbol: .chat, isNew: store.hasNewsInFactorysChat)
         }
         pick(.waiting) {
-            DeskRow(name: "Waiting for you", symbol: "tray.fill", count: store.waiting)
+            DeskRow(name: "Waiting for you", symbol: .asks, count: store.waiting)
         }
         if store.isHere {
-            pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }
+            pick(.results) { DeskRow(name: "Results", symbol: .results) }
         }
-        pick(.activity) { DeskRow(name: "Activity", symbol: "waveform.path.ecg") }
+        pick(.activity) { DeskRow(name: "Activity", symbol: .activity) }
         if store.isHere {
-            pick(.knowledge) { DeskRow(name: "Knowledge", symbol: "book.closed.fill") }
+            pick(.knowledge) { DeskRow(name: "Knowledge", symbol: .book) }
         }
-        pick(.used) { DeskRow(name: "Used", symbol: "chart.bar.fill") }
+        pick(.used) { DeskRow(name: "Used", symbol: .used) }
 
         DeskHeader(words: "Projects")
         projects(store.busyProjects, in: store)
@@ -150,17 +150,13 @@ private struct DeskFactory: View {
                 }
             } label: {
                 HStack(spacing: Space.m) {
-                    RoundedRectangle(cornerRadius: Fixed.diamondCorner)
-                        .fill(Paint.accentFill)
-                        .frame(width: Desk.mark, height: Desk.mark)
-                        .rotationEffect(.degrees(45))
+                    AppLetter(pixel: Desk.mark)
                         .frame(width: Space.lead, height: Desk.tile)
                     Text(verbatim: inALine(shown.name)).type(.headline).foregroundStyle(Paint.text)
                         .lineLimit(1)
                     Spacer(minLength: Space.s)
                     if (session.factories.value?.count ?? 0) > 1 || chooseForge != nil {
-                        Image(systemName: "chevron.up.chevron.down")
-                            .imageScale(.small)
+                        Symbol.choices.drawn(Desk.icon)
                             .foregroundStyle(Paint.muted)
                     }
                 }
@@ -178,15 +174,14 @@ private struct DeskFactory: View {
 /// One of the factory's own pages, its symbol on a tile.
 private struct DeskRow: View {
     let name: LocalizedStringKey
-    let symbol: String
+    let symbol: Symbol
     var count = 0
     var isNew = false
 
     var body: some View {
         HStack(spacing: Space.m) {
             DeskTile {
-                Image(systemName: symbol)
-                    .imageScale(.small)
+                symbol.drawn(Desk.icon)
             }
             .frame(width: Space.lead)
             Text(name).type(.callout).foregroundStyle(Paint.text)
@@ -244,8 +239,7 @@ private struct DeskNew: View {
     var body: some View {
         Button(action: act) {
             HStack(spacing: Space.m) {
-                Image(systemName: "plus")
-                    .imageScale(.small)
+                Symbol.add.drawn(Desk.icon)
                     .frame(width: Space.lead, height: Desk.tile)
                 Text(name).type(.callout)
                 Spacer(minLength: 0)
@@ -268,8 +262,7 @@ private struct DeskQuiet: View {
             withAnimation(isStill ? nil : Desk.quick) { isOpen.toggle() }
         } label: {
             HStack(spacing: Space.m) {
-                Image(systemName: "chevron.right")
-                    .imageScale(.small)
+                Symbol.opens.drawn(Desk.icon)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
                     .frame(width: Space.lead, height: Desk.tile)
                 Text(verbatim: "\(count) quiet").type(.callout)

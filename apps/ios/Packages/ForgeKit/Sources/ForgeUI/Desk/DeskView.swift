@@ -285,10 +285,10 @@ private struct DeskRoot: View {
         case .waiting:
             DeskWaiting(session: session, store: store)
         case .activity:
-            ActivityScreen(session: session, store: store, tab: .bots)
+            ActivityScreen(session: session, store: store, tab: .chats)
                 .onDesk("Activity", hasRail: true)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
+            UsedScreen(session: session, store: store, tab: .chats).onDesk("Used")
         case .results: DeskResults(store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
@@ -433,7 +433,7 @@ private struct DeskHead<Beside: View>: View {
                     SidebarButton().padding(.leading, Desk.lights)
                 }
                 if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                    DeskButton(symbol: "chevron.left", spoken: "Back") {
+                    DeskButton(symbol: .back, spoken: "Back") {
                         whereabouts.open[whereabouts.tab]?.removeLast()
                     }
                     .keyboardShortcut("[")
@@ -459,13 +459,13 @@ extension Session {
 
 /// A button of a head: a symbol, as large as is easy to hit.
 struct DeskButton: View {
-    let symbol: String
+    let symbol: Symbol
     let spoken: LocalizedStringKey
     let act: () -> Void
 
     var body: some View {
         Button(action: act) {
-            Image(systemName: symbol)
+            symbol.drawn(Desk.icon)
                 .foregroundStyle(Paint.muted)
                 .frame(width: Desk.button, height: Desk.button)
                 .contentShape(.rect)
@@ -482,7 +482,7 @@ struct SidebarButton: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        DeskButton(symbol: "sidebar.left", spoken: "Show or hide the sidebar") {
+        DeskButton(symbol: .sidebar, spoken: "Show or hide the sidebar") {
             withAnimation(isStill ? nil : .default) { sidebar.wrappedValue.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])

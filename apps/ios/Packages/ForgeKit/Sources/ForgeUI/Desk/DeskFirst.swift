@@ -72,10 +72,10 @@ struct DeskFirst: View {
             VStack(spacing: Space.xl) {
                 SettingsRows {
                     row(
-                        "folder", "Your code",
+                        .folder, "Your code",
                         factory.code.map { NewFactory.written($0) } ?? "None yet. You can add it later.",
                         factory.code == nil ? "Choose…" : "Change…", .code)
-                    row("shippingbox", "The factory goes in", NewFactory.written(factory.place), "Change…", .place)
+                    row(.product, "The factory goes in", NewFactory.written(factory.place), "Change…", .place)
                 }
                 if let problem = factory.problem { FailureLine(words: flowing(problem)) }
                 HStack(spacing: Space.s) {
@@ -100,7 +100,7 @@ struct DeskFirst: View {
     }
 
     private func row(
-        _ symbol: String, _ name: LocalizedStringKey, _ folder: String, _ change: LocalizedStringKey,
+        _ symbol: Symbol, _ name: LocalizedStringKey, _ folder: String, _ change: LocalizedStringKey,
         _ which: Folder
     ) -> some View {
         SettingsRow(symbol: symbol, name: name, why: "\(inALine(folder))") {
