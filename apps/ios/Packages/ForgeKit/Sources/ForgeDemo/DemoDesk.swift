@@ -52,6 +52,8 @@ struct DemoDesk {
             case .factoryInit: ["id": "shop", "name": "shop", "state": "ok"]
             case .starterSuggest: starters(asked.read == true)
             case .starterAdd: ["bots": asked.bots ?? []]
+            case .templatePreview: file["template"]
+            case .templateInstall: ["name": file.info("template")["name"] ?? "", "switched_off": ["weekly-speed"]]
             case .secretList: file["secrets"]
             case .servers: file["servers"]
             case .serverConnect:
@@ -60,7 +62,6 @@ struct DemoDesk {
                 ["pairing": "1d", "code": "FORGE1:MADEUP", "expires_ms": 1_800_000_000_000]
             case .phonePairWait: ["name": "Another iPhone", "digits": "482913"]
             case .phonePairConfirm: ["number": 2]
-            case .questionAnswer: [String: Any]()
             case .snapshots: file["snapshots"]
             case .workflows: file["workflows"]
             case .doctor: file["checks"]

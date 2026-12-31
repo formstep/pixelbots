@@ -276,6 +276,7 @@ mod tests {
                 permissions: said.into(),
                 narrowed_from: None,
                 grants: Vec::new(),
+                memories: 0,
             }],
             skills: Vec::new(),
             routines: Vec::new(),

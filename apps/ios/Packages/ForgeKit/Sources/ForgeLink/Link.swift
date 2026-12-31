@@ -11,6 +11,8 @@ public protocol Link: Sendable {
     /// it's sent (docs/spec-relay.md §5.5). Only then does one whose answer
     /// was lost go again by itself.
     var writesOnce: Bool { get }
+    /// How it brings the answers a phone may give.
+    var answerMeans: AnswerMeans { get }
     /// Gives the result in JSON, not byte for byte as the Mac sent it. Throws
     /// a `LinkError`.
     func call(_ method: Method, _ params: Data) async throws -> Data
@@ -22,6 +24,7 @@ public protocol Link: Sendable {
 
 extension Link {
     public var writesOnce: Bool { false }
+    public var answerMeans: AnswerMeans { .none }
 
     /// Throws a `LinkError`.
     public func call<P: Encodable & Sendable, R: Decodable & Sendable>(

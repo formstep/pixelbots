@@ -10,6 +10,7 @@
 
 use super::super::factory_edit::{self, Answering};
 use super::super::{Failure, admitting, grant_scope, host};
+use super::shown::described;
 use super::{find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -280,9 +281,7 @@ pub async fn edit(daemon: &Arc<Daemon>, p: ProposalEditParams) -> Result<Approva
     })
     .await?;
     let (edited, run) = find(&host, p.id).await?;
-    let mut shown = info(&edited, run.as_ref(), &secrets);
-    super::describe((daemon, &host), &mut shown, &edited.ask, &secrets).await;
-    Ok(shown)
+    Ok(described((daemon, &host), &edited, run.as_ref(), &secrets).await)
 }
 
 /// The text approval `id` proposes, as you last edited it.

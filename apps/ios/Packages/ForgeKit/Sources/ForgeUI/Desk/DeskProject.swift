@@ -196,7 +196,7 @@ private struct DeskCard: View {
         .accessibilityLabel(
             Text(verbatim: "#\(card.number) \(title), \(seen.second(of: card).spoken)"))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .onHover { isOver = $0 }
+        .pointed($isOver)
         .animation(Desk.quick, value: isOver)
     }
 

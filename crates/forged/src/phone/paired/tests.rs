@@ -93,6 +93,36 @@ fn what_is_kept_reads_back() {
     assert_eq!(again.phones()[1].answer_key, None);
 }
 
+#[test]
+fn the_switch_is_kept_and_no_phone_loses_anything_by_it() {
+    let (dir, mut paired) = with_phones(2);
+    let phones = paired.phones().to_vec();
+    for on in [false, false, true] {
+        paired.take_signed_answers(on).unwrap();
+        for kept in [&paired, &open(&dir)] {
+            assert_eq!(kept.signed_answers(), on);
+            assert_eq!(kept.phones(), phones);
+        }
+    }
+    // It's there for the next phone, too.
+    paired.take_signed_answers(false).unwrap();
+    add(&mut paired, phone(3)).unwrap();
+    assert!(!open(&dir).signed_answers());
+}
+
+#[test]
+fn before_a_phone_was_ever_paired_there_is_no_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paired = open(&dir);
+    for on in [false, true] {
+        let refused = paired.take_signed_answers(on).unwrap_err();
+        let why = "No phone is paired. Pair one with forge phone pair.";
+        assert_eq!(refused.to_string(), why);
+    }
+    assert!(paired.signed_answers());
+    assert!(!file(&dir).exists());
+}
+
 /// The file as spec-relay §5.1 shows it.
 #[test]
 fn the_file_is_as_the_spec_has_it() {

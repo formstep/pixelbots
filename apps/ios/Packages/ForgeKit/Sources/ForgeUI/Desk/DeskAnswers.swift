@@ -18,16 +18,17 @@ struct DeskAsk: View {
     @State private var isReady = false
 
     var body: some View {
-        let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        let whole = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        // Beside its forged the Mac app has answers of its own.
+        let giving = store.isHere ? Giving() : Giving(info, in: store)
+        let page = whole.on(giving.way)
         VStack(alignment: .leading, spacing: Space.xl) {
             AskView(
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
                 talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
-                takesTaps: isReady, isAway: seen.isAway, dismissal: store.dismissal(of: info.id),
+                takesTaps: isReady, isAway: seen.isAway, giving: giving,
                 hasAnswersUnder: store.isHere
-            ) { answer in
-                Task { await store.answer(mention: info.id, answer) }
-            }
+            )
             .task(id: info.id) {
                 isReady = false
                 try? await Task.sleep(for: Desk.rest)
@@ -44,6 +45,7 @@ struct DeskAsk: View {
         }
         .padding(Space.xl)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+        .onChange(of: info) { old, new in store.answers.look(at: [new], after: [old], in: store) }
     }
 }
 
@@ -63,6 +65,7 @@ private struct DeskAnswers: View {
     @State private var problem: String?
     @State private var isKeeping = false
     @State private var isWritingText = false
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
         let takes = Answering(info)
@@ -130,7 +133,7 @@ private struct DeskAnswers: View {
             switch takes.edits {
             case .command(let asked):
                 Button(command == nil ? "Edit" : "Don't edit") {
-                    withAnimation(Desk.moves) { command = command == nil ? asked : nil }
+                    withAnimation(isStill ? nil : Desk.moves) { command = command == nil ? asked : nil }
                 }
                 .buttonStyle(AnswerStyle(isQuiet: true))
             case .text:
@@ -192,7 +195,7 @@ private struct DeskKeeps: View {
             VStack(spacing: Desk.divide) {
                 row(.run, "For this run", "Until \(keeps.bot) is done with it")
                 row(.mac, "Always on this Mac", "For \(keeps.bot), whatever it works on")
-                row(.team, "Always, for the whole team", "Suggests it for \(keeps.bot)'s file in Git")
+                row(.team, "Always, on every Mac", "Suggests it for \(keeps.bot)'s file in Git")
             }
         }
         .padding(Space.m)
@@ -299,35 +302,12 @@ private struct DeskProposal: View {
     @State private var problem: String?
     @State private var isSaving = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.measures) private var measures
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            Text(verbatim: inALine(file)).type(.headline).foregroundStyle(Paint.text)
-            if let text {
-                TextEditor(text: Binding { text } set: { self.text = $0 })
-                    .font(measures.mono(.callout))
-                    .scrollContentBackground(.hidden)
-                    .padding(Space.m)
-                    .background(Paint.field, in: .rect(cornerRadius: Corner.box))
-            } else if problem == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if let problem { FailureLine(words: flowing(problem)) }
-            HStack(spacing: Space.s) {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(AnswerStyle())
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { save() }
-                    .buttonStyle(AnswerStyle(isFirst: true))
-                    .keyboardShortcut("s")
-                    .disabled(text == nil || isSaving)
-            }
+        DeskEditor(name: inALine(file), text: $text, problem: problem, isSaving: isSaving) {
+        } save: {
+            save()
         }
-        .padding(Space.xl)
-        .frame(width: Desk.editor.width, height: Desk.editor.height)
-        .background(Paint.panel)
         .task {
             switch await store.proposal(id) {
             case .success(let read): (file, text) = (read.file, read.content)
@@ -344,6 +324,48 @@ private struct DeskProposal: View {
             isSaving = false
             if problem == nil { dismiss() }
         }
+    }
+}
+
+/// A sheet with a text to change. There's no text until it was read.
+struct DeskEditor<Under: View>: View {
+    let name: String
+    @Binding var text: String?
+    let problem: String?
+    let isSaving: Bool
+    @ViewBuilder let under: Under
+    let save: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: name).type(.headline).foregroundStyle(Paint.text)
+                under
+            }
+            if let whole = Binding($text) {
+                TextEditor(text: whole)
+                    .font(measures.mono(.callout))
+                    .scrollContentBackground(.hidden)
+                    .padding(Space.m)
+                    .background(Paint.field, in: .rect(cornerRadius: Corner.box))
+            } else if problem == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let problem { FailureLine(words: flowing(problem)) }
+            SheetFoot {
+                DeskLeave("Cancel") { dismiss() }
+                Button("Save", action: save)
+                    .buttonStyle(AnswerStyle(isFirst: true))
+                    .keyboardShortcut("s")
+                    .disabled(text == nil || isSaving)
+            }
+        }
+        .padding(Space.xl)
+        .frame(width: Desk.editor.width, height: Desk.editor.height)
+        .background(Paint.panel)
     }
 }
 

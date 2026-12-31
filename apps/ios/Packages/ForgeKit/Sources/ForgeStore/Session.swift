@@ -19,6 +19,8 @@ public final class Session {
     /// no factory's.
     public private(set) var limits = Loaded<KnownLimits>()
     public let clock: WallClock
+    /// Your answers from here, to any factory of the Mac.
+    public let answers: PhoneAnswers
     /// Connection availability is distinct from a factory's load state.
     public var macConnected: Bool { isOpen }
     /// As `FactoryStore.isHere`.
@@ -75,6 +77,7 @@ public final class Session {
     ) {
         self.link = link
         self.clock = clock
+        answers = PhoneAnswers(link, writes: writes)
         self.grace = grace
         self.newFor = newFor
         self.patience = patience
@@ -259,7 +262,8 @@ public final class Session {
         case .connecting:
             stop?.isTrying = true
             stop?.reach = nil
-        case .open:
+        case .open(let hello):
+            answers.opened(hello)
             (isNew, stop) = (false, nil)
             guard !isAway else { return link.close() }
             isOpen = true
@@ -327,7 +331,7 @@ public final class Session {
                 store.isConnected = true
                 store.startOver(isShown: store.id == shown?.id)
                 store.sendWaiting(isShown: store === shown)
-                store.sendLostAnswers()
+                answers.goOn(in: store)
             }
             if let shown, !isLoaded(shown.id) {
                 shown.startOver(isShown: true)
@@ -346,7 +350,8 @@ public final class Session {
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
                 stores[factory.id] = FactoryStore(
-                    id: factory.id, link: link, clock: clock, writes: writes, in: folder)
+                    id: factory.id, link: link, clock: clock, answers: answers, writes: writes,
+                    in: folder)
             }
             for (id, store) in stores where !isLoaded(id) {
                 store.isConnected = false
@@ -413,7 +418,7 @@ public final class Session {
                         recovered.startOver(isShown: recovered.id == shown?.id)
                     }
                     recovered.sendWaiting(isShown: recovered === shown)
-                    recovered.sendLostAnswers()
+                    answers.goOn(in: recovered)
                 }
                 store.startOver(isShown: store.id == shown?.id)
             }

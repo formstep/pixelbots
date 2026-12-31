@@ -116,9 +116,14 @@ ios_package() {
 }
 
 # The app's way to the Mac: the Rust in it, built for an iPhone, the simulator
-# and this Mac, and the Swift around it. The app itself joins once it uses it.
+# and this Mac, and the Swift around it. Then the app itself, for no simulator in
+# particular: ForgeKit's tests run on this Mac, where what an iPhone lacks builds.
 ios_app() {
-  bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone
+  bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone || return 1
+  command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
+  (cd apps/ios && xcodegen generate --quiet &&
+    xcodebuild -quiet -project Forge.xcodeproj -scheme Forge -configuration Debug \
+      -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath build/check -jobs 4 build)
 }
 
 # The Mac app: what only it asks of forged, against this commit's forged over

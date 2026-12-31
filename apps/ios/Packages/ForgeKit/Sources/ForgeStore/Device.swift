@@ -18,6 +18,7 @@ public enum Device: Sendable {
         return
             words
             .replacing("from a phone", with: "from another Mac")
+            .replacing("Face ID", with: "Touch ID")
             .replacing("This phone", with: "This Mac")
             .replacing("this phone", with: "this Mac")
             .replacing("Your Mac", with: mac.prefix(1).uppercased() + mac.dropFirst())
@@ -26,7 +27,7 @@ public enum Device: Sendable {
 
     /// Why a call failed. forged's own words stay as they are.
     public func said(failure words: String) -> String {
-        FactoryStore.ownFailures.contains(words) || words == Dismissal.didntReach ? said(words) : words
+        FactoryStore.ownFailures.contains(words) ? said(words) : words
     }
 }
 

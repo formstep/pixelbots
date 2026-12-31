@@ -92,6 +92,43 @@ struct DeskLiveTests {
         #expect(await new.make(in: session) == false)
     }
 
+    /// Read from its repository, narrowed, and added as it was shown.
+    @Test func aTemplateIsLookedAtAndAdded() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        let shared = URL(filePath: try #require(socket)).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "shared").path
+        let none = try #require(store.installing(shared))
+        none.look()
+        await none.settled()
+        #expect(none.stage == .asks && none.problem?.contains("isn't a template") == true)
+        let its = try #require(store.installing(shared))
+        its.folder = "retro"
+        its.look()
+        await its.settled()
+        guard case .shown(let seen) = its.stage else { Issue.record("\(its.problem ?? "")"); return }
+        #expect(seen.refused == [])
+        #expect(seen.bots.map(\.id) == ["recap"] && seen.files.count == 4)
+        let rules = try #require(seen.rules(of: "recap"))
+        let more = rules.replacing(#"write = "ask""#, with: #"write = "always""#)
+        #expect(await its.narrow("recap", to: more) != nil)
+        #expect(its.stage == .shown(seen))
+        let less = rules.replacing(#"write = "ask""#, with: #"write = "never""#)
+        #expect(await its.narrow("recap", to: less) == nil)
+        its.install()
+        await its.settled()
+        guard case .installed(let installed) = its.stage else { Issue.record("\(its.problem ?? "")"); return }
+        #expect(installed.switchedOff == ["look-back"])
+        try await until { store.bots.value?.contains { $0.id == "recap" } == true }
+        // It's there now, so it isn't added twice.
+        let again = try #require(store.installing(shared))
+        again.folder = "retro"
+        again.look()
+        await again.settled()
+        guard case .shown(let there) = again.stage else { Issue.record("\(again.problem ?? "")"); return }
+        #expect(!there.refused.isEmpty)
+    }
+
     @Test func forgeLooksItselfOverAndACardGoesItsWay() async throws {
         let (session, store) = try await open()
         defer { session.end() }

@@ -61,6 +61,7 @@ struct Fixture: CustomTestStringConvertible {
         case "approval.list": ApprovalsParams.self
         case "approval.get": ApprovalParams.self
         case "approval.resolve": AnswerParams.self
+        case "question.answer": ReplyParams.self
         default: nil
         }
     }
@@ -89,6 +90,8 @@ struct Fixture: CustomTestStringConvertible {
         case "settings.get": MacSettings.self
         case "approval.list": [ApprovalInfo].self
         case "approval.get", "approval.resolve": ApprovalInfo.self
+        // `{}`: that it was taken.
+        case "question.answer": NoParams.self
         default: nil
         }
     }

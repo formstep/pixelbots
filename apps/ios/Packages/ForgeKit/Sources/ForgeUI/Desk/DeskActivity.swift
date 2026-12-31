@@ -11,6 +11,7 @@ struct DeskActivity: View {
     let seen: Seen
 
     @Environment(\.rail) private var rail
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         let runs = store.runs.value ?? []
@@ -34,7 +35,8 @@ struct DeskActivity: View {
                 }
             }
             if !runs.isEmpty {
-                Opening(place: .runs, spoken: "Every run") { ShowMore(words: "Every run", hasLead: false) }
+                Button { whereabouts.push(.runs) } label: { ShowMore(words: "Every run", hasLead: false) }
+                    .buttonStyle(DeskRowStyle(hangs: true))
                     .padding(.top, Space.xl)
             }
         }

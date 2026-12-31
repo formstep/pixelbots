@@ -1,4 +1,4 @@
-//! How much of your Claude subscription's limits is used (ADR 56): it's
+//! How much of your subscriptions' limits is used (ADR 56): it's
 //! read from a session that has nothing but Claude Code itself, which ends
 //! in time with all it started. What it says besides the limits goes
 //! nowhere, and an answer Forge can't read says so in Forge's own words.
@@ -371,4 +371,167 @@ async fn live_claude_code_says_your_limits() {
     eprintln!("{said:#?}");
     assert_eq!(said.unread, None);
     assert!(said.read.is_some_and(|read| !read.limits.is_empty()));
+}
+
+/// What the made-up `codex` answers, by request.
+const CODEX: &str = r#"#!/bin/sh
+here=$(dirname "$0")
+echo "$$ $(pwd) $*" >> "$here/asked"
+while read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+    *account/read*) cat "$here/account" ;;
+    *rateLimits/read*) cat "$here/limits" ;;
+  esac
+done
+"#;
+
+const SIGNED_IN: &str =
+    r#"{"id":2,"result":{"account":{"type":"chatgpt","email":"me@example.com","planType":"pro"}}}"#;
+const API_KEY: &str = r#"{"id":2,"result":{"account":{"type":"apiKey"}}}"#;
+const HALF_A_WEEK: &str = r#"{"id":3,"result":{"rateLimits":{"limitName":null,
+"primary":{"usedPercent":50,"windowDurationMins":10080,"resetsAt":1798243200},"secondary":null,
+"credits":{"hasCredits":true,"unlimited":false,"balance":"6789678967896789"}}}}"#;
+
+/// A daemon with a made-up `codex` beside the fake `claude`, and the
+/// folder of what it answers.
+async fn with_codex(account: &str, limits: &str) -> (Daemon, PathBuf) {
+    let (mut d, _script) = answering("!init\n!report", LONG).await;
+    let bin = d.home.path().join("bin");
+    answers(&bin, account, limits);
+    d.restart().await;
+    (d, bin)
+}
+
+/// The process that was asked first.
+async fn codexs_pid(bin: &Path) -> String {
+    eventually("codex is asked", async || {
+        let asked = std::fs::read_to_string(bin.join("asked")).ok()?;
+        Some(asked.split_once(' ')?.0.to_string())
+    })
+    .await
+}
+
+/// Put a `codex` in `bin` that answers so.
+fn answers(bin: &Path, account: &str, limits: &str) {
+    forge_testkit::write(bin, "codex", CODEX);
+    let runs = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(bin.join("codex"), runs).expect("it may run");
+    for (name, said) in [("account", account), ("limits", limits)] {
+        // Each on a line of its own, as an app-server says it.
+        let said = said.replace('\n', "") + "\n";
+        std::fs::write(bin.join(name), said).expect("written");
+    }
+}
+
+async fn all(client: &Client) -> Vec<ProviderLimits> {
+    let said: UsageLimits = client
+        .call(method::USAGE_LIMITS, Value::Null)
+        .await
+        .expect("answered");
+    said.providers
+}
+
+/// Codex's part, once `is` is true of it.
+async fn codexs(client: &Client, is: fn(&ProviderLimits) -> bool) -> ProviderLimits {
+    eventually("Codex's limits", async || {
+        let codex = all(client).await.into_iter().find(|p| p.name == "Codex")?;
+        is(&codex).then_some(codex)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn codexs_limits_stand_beside_claudes() {
+    let (d, bin) = with_codex(SIGNED_IN, HALF_A_WEEK).await;
+    let client = d.client().await;
+    let codex = codexs(&client, |codex| codex.read.is_some()).await;
+    let [week] = <[_; 1]>::try_from(codex.read.expect("read").limits).expect("one limit");
+    assert_eq!(
+        (week.name.as_str(), week.percent, week.resets_at_ms),
+        ("week", 50, Some(1_798_243_200_000))
+    );
+    let names = async || {
+        let all = all(&client).await;
+        all.into_iter().map(|p| p.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names().await, ["Claude", "Codex"]);
+    eventually("Claude's too", async || all(&client).await[0].read.clone()).await;
+
+    // It was asked once, on your ChatGPT login, in a folder of its own, and
+    // is gone.
+    let asked = std::fs::read_to_string(bin.join("asked")).expect("asked");
+    let [once] = <[_; 1]>::try_from(asked.lines().collect::<Vec<_>>()).expect("once");
+    let (pid, rest) = once.split_once(' ').expect("its pid");
+    assert!(
+        rest.ends_with("limits-codex app-server --forced-login-method chatgpt"),
+        "{rest}"
+    );
+    eventually("it's gone", async || (!alive(pid)).then_some(())).await;
+
+    // Signed out, it has no part any more, nor its older numbers.
+    answers(&bin, API_KEY, HALF_A_WEEK);
+    d.clock.sleep(Duration::from_secs(5 * 60));
+    eventually("Codex is gone", async || {
+        (names().await == ["Claude"]).then_some(())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_isnt_on_your_subscription_has_no_part() {
+    let (d, bin) = with_codex(API_KEY, HALF_A_WEEK).await;
+    let client = d.client().await;
+    let claude = eventually("Claude's", async || all(&client).await[0].read.clone());
+    claude.await;
+    let pid = codexs_pid(&bin).await;
+    eventually("it's gone", async || (!alive(&pid)).then_some(())).await;
+    let names: Vec<_> = all(&client).await.into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["Claude"]);
+}
+
+/// Codex's trouble is said in Forge's own words, and Claude's numbers stand.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_of_codex_that_fails_leaves_claudes_and_its_own_older_numbers() {
+    let refused = r#"{"id":3,"error":{"code":-32603,"message":"me@example.com"}}"#;
+    let odd = r#"{"id":3,"result":{"rateLimits":"me@example.com"}}"#;
+    let (d, bin) = with_codex(SIGNED_IN, refused).await;
+    let client = d.client().await;
+    let codex = codexs(&client, |codex| codex.unread.is_some()).await;
+    assert_eq!(
+        codex.unread.as_deref(),
+        Some("Codex stopped without an answer")
+    );
+    assert_eq!(codex.read, None);
+    eventually("Claude's", async || all(&client).await[0].read.clone()).await;
+
+    answers(&bin, SIGNED_IN, HALF_A_WEEK);
+    d.clock.sleep(Duration::from_secs(5 * 60));
+    let first = codexs(&client, |codex| {
+        codex.unread.is_none() && codex.read.is_some()
+    })
+    .await;
+    answers(&bin, SIGNED_IN, odd);
+    d.clock.sleep(Duration::from_secs(5 * 60));
+    let codex = codexs(&client, |codex| codex.unread.is_some()).await;
+    assert_eq!(
+        codex.unread.as_deref(),
+        Some("Codex gave an answer Forge doesn't know")
+    );
+    assert_eq!(codex.read, first.read);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_never_answers_is_ended_in_time() {
+    let (mut d, _script) = answering("!init\n!report", LONG).await;
+    let bin = d.home.path().join("bin");
+    // It says something, but not that.
+    answers(&bin, SIGNED_IN, r#"{"method":"account/updated"}"#);
+    d.limits_within = Duration::from_secs(3);
+    d.restart().await;
+    let client = d.client().await;
+    let codex = codexs(&client, |codex| codex.unread.is_some()).await;
+    assert_eq!(codex.unread.as_deref(), Some("Codex didn't answer in time"));
+    let pid = codexs_pid(&bin).await;
+    eventually("it's gone", async || (!alive(&pid)).then_some(())).await;
 }

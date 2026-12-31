@@ -7,7 +7,7 @@ use crate::harness::{not_done, run_detail};
 #[tokio::test(flavor = "multi_thread")]
 async fn not_yet_invalidates_queued_and_running_reports_and_new_completion_can_report() {
     for during in [true, false] {
-        let mut d = Daemon::start([]).await;
+        let mut d = Daemon::reporting([], |_| {}).await;
         d.session_env
             .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
         d.restart().await;
@@ -90,7 +90,7 @@ async fn not_yet_invalidates_queued_and_running_reports_and_new_completion_can_r
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_reopened_and_closed_by_hand_repeats_no_earlier_outcome() {
     for told_alone in [true, false] {
-        let d = Daemon::start([FakeTurn::text("The old outcome.")]).await;
+        let d = Daemon::reporting([FakeTurn::text("The old outcome.")], |_| {}).await;
         let (client, mut notes) = d.watcher().await;
         make_project(&client, "export", None).await;
         create(&client, "export", "ready", Some("developer")).await;
@@ -131,7 +131,7 @@ async fn a_card_reopened_and_closed_by_hand_repeats_no_earlier_outcome() {
 #[tokio::test(flavor = "multi_thread")]
 async fn automatic_follow_up_invalidates_an_earlier_outcome_before_and_during_reporting() {
     for during in [true, false] {
-        let mut d = Daemon::start([]).await;
+        let mut d = Daemon::reporting([], |_| {}).await;
         d.session_env
             .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
         d.restart().await;

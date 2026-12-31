@@ -205,8 +205,12 @@ pub(super) fn with_taint(
                 | Ask::RunStart(RunStartAsk { tainted, .. }),
             ) => *tainted,
             // Forge asks these itself. A bot's words that one holds don't
-            // count here: `Telling::ask` tells none of them.
-            (None, _) => false,
+            // count here: `Telling::ask` tells none of them, nor the name of
+            // a factory file that's new.
+            (None, Ask::Gate(_) | Ask::McpTools(_) | Ask::Trust(_) | Ask::Done(_)) => false,
+            // No other ask is without a run. One that is says not where its
+            // words are from.
+            (None, _) => true,
         };
         marked.push((ask, tainted));
     }

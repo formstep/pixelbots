@@ -19,6 +19,7 @@ public final class LastingLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
     public let writesOnce = true
+    public let answerMeans = AnswerMeans.mentions
 
     private let happen: AsyncStream<Life.Event>.Continuation
     private let calls = OpenCalls()

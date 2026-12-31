@@ -39,7 +39,11 @@ async fn move_to(client: &Client, number: u64, column: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn your_yes_to_the_last_card_replaces_its_factory_update_with_a_project_wrap_up() {
-    let d = Daemon::start([FakeTurn::text("The export is ready; tests weren't run.")]).await;
+    let d = Daemon::reporting(
+        [FakeTurn::text("The export is ready; tests weren't run.")],
+        |_| {},
+    )
+    .await;
     let (client, mut notes) = d.watcher().await;
     make_project(&client, "export", None).await;
     create(
@@ -68,7 +72,7 @@ async fn your_yes_to_the_last_card_replaces_its_factory_update_with_a_project_wr
 
 #[tokio::test(flavor = "multi_thread")]
 async fn your_board_move_records_only_the_last_open_card_and_ignores_backlog_ideas() {
-    let d = Daemon::start([]).await;
+    let d = Daemon::reporting([], |_| {}).await;
     let client = d.client().await;
     make_project(&client, "export", None).await;
     create(&client, "export", json!({ "column": "review" })).await;
@@ -94,7 +98,7 @@ async fn your_board_move_records_only_the_last_open_card_and_ignores_backlog_ide
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_leads_done_move_for_your_message_records_the_same_project_completion() {
-    let d = Daemon::start_with(
+    let d = Daemon::reporting(
         [moving(1, "done"), FakeTurn::text("The export is done.")],
         lead("move_card = \"always\"\nready_card = \"always\""),
     )
@@ -114,7 +118,11 @@ async fn the_leads_done_move_for_your_message_records_the_same_project_completio
 
 #[tokio::test(flavor = "multi_thread")]
 async fn close_finished_main_project_cards_share_a_factory_batch_and_never_a_wrap_up() {
-    let d = Daemon::start([FakeTurn::text("First."), FakeTurn::text("Second.")]).await;
+    let d = Daemon::reporting(
+        [FakeTurn::text("First."), FakeTurn::text("Second.")],
+        |_| {},
+    )
+    .await;
     let (client, mut notes) = d.watcher().await;
     for _ in 0..2 {
         create(

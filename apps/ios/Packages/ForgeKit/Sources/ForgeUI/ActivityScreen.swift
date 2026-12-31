@@ -60,7 +60,6 @@ struct ActivityScreen: View {
                     more(group)
                 }
             }
-            .deskPanel()
         }
         // It has no label: these list what the groups are made of.
         if let routines = store.routines.value {
@@ -68,7 +67,6 @@ struct ActivityScreen: View {
                 link("Routines", count: "\(routines.routines.count)", .routines)
                 link("Runs", count: nil, .runs)
             }
-            .deskPanel()
             .padding(.top, Space.xxxl)
         }
     }

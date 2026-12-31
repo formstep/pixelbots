@@ -224,12 +224,15 @@ enum Desk {
     /// A code that a phone scans, and the light around it.
     static let code: CGFloat = 220
     static let codeRoom: CGFloat = 14
+    /// A switch, and the room around its knob.
+    static let switching = CGSize(width: 38, height: 22)
+    static let switchRoom: CGFloat = 3
     /// How faint what's paused is.
     static let off: Double = 0.45
     /// The most of the list over the prompt that shows at once.
     static let offers: CGFloat = 320
-    /// The words of a glossary, beside what they mean, and the letter before
-    /// those that begin with it.
+    /// A command or a name in the list over the prompt, beside what it does,
+    /// and in the glossary the letter before the words that begin with it.
     static let term: CGFloat = 170
     static let letter: CGFloat = 28
     /// A bot's face in the sidebar, whole.
@@ -260,7 +263,6 @@ enum Desk {
     static let clock: CGFloat = 38
     static let moves = Animation.smooth(duration: 0.2)
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
-    static let window = CGSize(width: 1_120, height: 760)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// The line between before and after, and the knob on it.
     static let divide: CGFloat = 2
@@ -269,8 +271,7 @@ enum Desk {
     /// and how much of the canvas is under it.
     static let shades: [Double] = [0.17, 0.05]
     static let held: Double = 0.7
-    /// What stands before a sidebar's row, how round it is, and how much of a
-    /// bot's hue is behind its face.
+    /// What stands before a sidebar's row, and how round it is.
     static let tile: CGFloat = 22
     static let tileCorner: CGFloat = 6
     /// A sidebar's row: how far its ground is from the sides, what's in it
@@ -279,7 +280,6 @@ enum Desk {
     static let rowIn: CGFloat = 6
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
-    static let hue: Double = 0.18
     /// Forge's mark over the sidebar.
     static let mark: CGFloat = 11
     /// What shows that the pointer is over something: how much of the text's
@@ -465,8 +465,15 @@ private struct SetIn: ViewModifier {
         content
             .font(measures.font(face))
             .lineHeight(.exact(points: measures.scale(face).line + more))
+            .typesettingLanguage(.explicit(asWritten))
     }
 }
+
+/// No language at all. In one it knows, iOS puts a hyphen where a word is
+/// longer than its line, and a path or a command then shows a character
+/// that isn't in it. A sheet doesn't take this over from what's under it, so
+/// it goes with each text's style.
+private let asWritten = Locale.Language(identifier: "zxx")
 
 extension View {
     /// Sets text in a style, each line as high as DESIGN.md says.

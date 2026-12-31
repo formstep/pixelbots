@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import ForgeDemo
 import Foundation
 import SwiftUI
@@ -23,12 +24,14 @@ import Testing
         private let state: AsyncStream<LinkState>.Continuation
         private let demo = DemoLink()
         private let answers: [String: String]
+        /// What the made-up factory has by another name, letter for letter.
+        private let renamed: [String: String]
         private let refused: Mutex<Set<String>>
 
-        init(answers: [String: String] = [:], refused: Set<String> = []) {
+        init(answers: [String: String] = [:], refused: Set<String> = [], renamed: [String: String] = [:]) {
             (states, state) = AsyncStream.makeStream()
             notes = AsyncStream { _ in }
-            self.answers = answers
+            (self.answers, self.renamed) = (answers, renamed)
             self.refused = Mutex(refused)
         }
 
@@ -39,12 +42,20 @@ import Testing
 
         func call(_ method: Method, _ params: Data) async throws -> Data {
             if let data = try changed(method.rawValue) { return data }
-            return try await demo.call(method, params)
+            return named(try await demo.call(method, named(params, back: true)))
         }
 
         func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
             if let data = try changed(method.rawValue) { return data }
-            return try await demo.call(method, params)
+            return named(try await demo.call(method, named(params, back: true)))
+        }
+
+        private func named(_ data: Data, back: Bool = false) -> Data {
+            guard !renamed.isEmpty, var text = String(data: data, encoding: .utf8) else { return data }
+            for (name, other) in renamed {
+                text = back ? text.replacing(other, with: name) : text.replacing(name, with: other)
+            }
+            return Data(text.utf8)
         }
 
         private func changed(_ name: String) throws -> Data? {
@@ -58,7 +69,7 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
+        "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
         "bot:developer", "memory:developer", "routine:nightly-e2e",
     ]
 
@@ -92,7 +103,7 @@ import Testing
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
         "memory:developer": "memory.list", "board:shop": "board.show", "settings": "settings.get",
-        "activity": "run.list",
+        "activity": "run.list", "results": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -113,6 +124,7 @@ import Testing
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "results": ("result.list", "[]", "When a bot finishes something you can see"),
         "activity": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
@@ -141,6 +153,87 @@ import Testing
         #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
         try #require(heard.first { $0.label == "Close" }).press()
         #expect(closed == 1)
+    }
+
+    /// A coarse screen shows each line too, not every other one.
+    @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
+        let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }
+            .frame(width: 40).background(Paint.canvas).environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: rows)
+        renderer.scale = CGFloat(scale)
+        let drawn = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        let light = (0..<drawn.pixelsHigh).map { drawn.colorAt(x: 20 * scale, y: $0)?.brightnessComponent ?? 0 }
+        let lines = light.filter { $0 > 0.05 }
+        #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
+    }
+
+    /// A switch says what it's of and whether it's on, and a press turns it.
+    @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
+        let (stage, _) = try await stage("settings", Changed(), Self.window.with { $0.screen.height = 1_200 })
+        let its = { (name: String) in
+            try await stage.heard().first { $0.label == name && $0.role == "AXCheckBox" }
+        }
+        #expect(try await its("Nightly e2e")?.value == "1")
+        #expect(try await its("Heal incident")?.value == "0")
+        #expect(try await its("Go on after a usage limit") != nil)
+        try #require(try await its("Let bots start by themselves")).press()
+        try await stage.settle()
+        #expect(try await its("Let bots start by themselves")?.value == "0")
+    }
+
+    /// One choice stands for all of them, and a click fills the window.
+    @Test func resultsAreComparedAllInOneWay() async throws {
+        let (stage, session) = try await stage("results", Changed())
+        try await until { session.shown?.shelf.results.value != nil }
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        #expect(try await stage.heard().count { $0.label == "Slide" } == 1)
+        try #require(try await stage.heard().first { $0.label == "Before" && $0.role == "AXButton" }).press()
+        try await Task.sleep(for: .milliseconds(500))
+        try await stage.settle()
+        try keep(stage, "whole", "results")
+        #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
+    }
+
+    private nonisolated static let long = [
+        "Semicolons, not commas": "Write semicolons and not commas between the columns of every export that Excel opens",
+        "mobile till": "the till that runs on a phone at the market on Saturdays",
+        "developer": "the-one-who-writes-all-of-the-code",
+        "Nightly e2e": "Every night from one end to the other",
+    ]
+
+    /// Names nobody has thought of stay in their rows in the smallest window.
+    @Test(arguments: ["bot:the-one-who-writes-all-of-the-code", "board:shop", "activity", "settings", "card:83"])
+    func longNamesStayInTheirRows(_ place: String) async throws {
+        let (stage, _) = try await stage(
+            place, Changed(renamed: Self.long), Self.window.with { $0.screen.width = Desk.leastWindow.width })
+        try keep(stage, "long", place.split(separator: ":").first.map(String.init) ?? place)
+        // A board scrolls sideways.
+        for one in try await stage.heard() where one.role == "AXButton" && place != "board:shop" {
+            #expect(
+                one.frame.minX >= 0 && one.frame.maxX <= Desk.leastWindow.width, "\(one.label) at \(one.frame)")
+        }
+    }
+
+    /// No page needs more than the smallest window has, whatever things are
+    /// called. One that did stood out of it at both ends, without its head
+    /// and its prompt.
+    @Test(arguments: places + ["card:83", "run:145", "waiting:48", "bot:the-one-who-writes-all-of-the-code"])
+    func everyPageFitsTheSmallestWindow(_ place: String) async throws {
+        let session = Session(link: Changed(renamed: Self.long), clock: .demo(), grace: .zero)
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: Desk.leastWindow),
+            styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: DeskView(session: session, opening: place))
+        window.contentView = host
+        try await until { session.shown?.bots.value != nil && session.shown?.asks.isSettled == true }
+        // What's pushed comes half a second after its first place.
+        try await Task.sleep(for: .milliseconds(1_200))
+        host.layoutSubtreeIfNeeded()
+        let bar = host.safeAreaInsets.top
+        #expect(host.fittingSize.height <= Desk.leastWindow.height + bar, "\(host.fittingSize)")
     }
 
     /// The smallest window, and one as wide as a large screen.

@@ -1,24 +1,26 @@
 //! Subscription-backed Codex sessions. Only isolated dynamic tools are
 //! supported. The run owns tool decisions and the durable conversation.
 
+mod wire;
+
 use super::claude::{self, Event, Launch, Process, Usage};
-use crate::{daemon::Daemon, platform::process, sessions::SessionCall};
+use crate::{daemon::Daemon, sessions::SessionCall};
 use forge_proto::ToolInfo;
 use serde_json::{Value, json};
 use std::{
     io,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::Stdio,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, Lines},
-    process::Command,
+    io::{AsyncRead, AsyncWrite},
     sync::{mpsc, oneshot},
     task::JoinHandle,
 };
+pub use wire::{Wire, start};
 
-pub(super) async fn find(daemon: &Daemon) -> Option<PathBuf> {
+/// The `codex` on your login `PATH`; none if Codex isn't installed.
+pub async fn find(daemon: &Daemon) -> Option<PathBuf> {
     let login = daemon.login_env().await;
     tokio::task::spawn_blocking(move || {
         login
@@ -60,29 +62,10 @@ impl Session {
             .recursive(true)
             .mode(0o700)
             .create(at.dir)?;
-        let mut cmd = Command::new(at.program);
-        cmd.args(["app-server", "--forced-login-method", "chatgpt"])
-            .env_clear()
-            .envs(at.login.iter().filter(|(k, _)| {
-                matches!(k.as_str(), "HOME" | "USER" | "PATH" | "TMPDIR" | "LANG")
-            }))
-            .current_dir(at.dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .kill_on_drop(true);
-        let mut process = Process::of(process::spawn(&mut cmd)?)?;
-        let input = process
-            .child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("no codex input"))?;
-        let output = BufReader::new(process.stdout()?).lines();
+        let (process, input, output) = wire::start(at.program, at.dir, at.login)?;
         let (tx, events) = mpsc::channel(32);
         let mut client = Client {
-            input,
-            output,
+            wire: Wire::new(input, output),
             calls,
             events: tx.clone(),
         };
@@ -126,8 +109,7 @@ impl Session {
 }
 
 struct Client<W, R> {
-    input: W,
-    output: Lines<BufReader<R>>,
+    wire: Wire<W, R>,
     calls: mpsc::UnboundedSender<SessionCall>,
     events: mpsc::Sender<Event>,
 }
@@ -154,54 +136,9 @@ fn stopped<T>(_: T) -> io::Error {
 }
 
 impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
-    async fn write(&mut self, v: Value) -> io::Result<()> {
-        self.input
-            .write_all((v.to_string() + "\n").as_bytes())
-            .await
-    }
-    async fn read(&mut self) -> io::Result<Value> {
-        let line = self
-            .output
-            .next_line()
-            .await?
-            .ok_or_else(|| io::Error::other("app-server closed"))?;
-        Ok(serde_json::from_str(&line)?)
-    }
-    async fn request(&mut self, id: u32, method: &str, params: Value) -> io::Result<Value> {
-        self.write(json!({"id":id,"method":method,"params":params}))
-            .await?;
-        loop {
-            let v = self.read().await?;
-            if v.get("id").is_none() {
-                continue;
-            }
-            if v["id"] != id || v.get("method").is_some() || v.get("error").is_some() {
-                return Err(io::Error::other(format!(
-                    "{method} failed or unexpected server request"
-                )));
-            }
-            return Ok(v["result"].clone());
-        }
-    }
     async fn emit(&self, e: Event) -> io::Result<()> {
         self.events.send(e).await.map_err(stopped)
     }
-    async fn initialize(&mut self) -> io::Result<()> {
-        let init = json!({
-            "clientInfo": {"name":"forge","version":env!("CARGO_PKG_VERSION")},
-            "capabilities": {"experimentalApi":true}
-        });
-        self.request(1, "initialize", init).await?;
-        self.write(json!({"method":"initialized"})).await?;
-        let account = self
-            .request(2, "account/read", json!({"refreshToken":false}))
-            .await?;
-        if account["account"]["type"] != "chatgpt" {
-            return Err(io::Error::other("sign in with ChatGPT using codex login"));
-        }
-        Ok(())
-    }
-
     async fn run(
         &mut self,
         model: &str,
@@ -209,7 +146,9 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
         prompt: &str,
         tools: &[ToolInfo],
     ) -> io::Result<()> {
-        self.initialize().await?;
+        if !self.wire.is_signed_in().await? {
+            return Err(io::Error::other("sign in with ChatGPT using codex login"));
+        }
         let specs: Vec<_> = tools
             .iter()
             .map(
@@ -225,10 +164,11 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
             "baseInstructions": "You are a Forge bot. Use only supplied Forge tools. Before project work read AGENTS.md through Forge where permitted. Follow applicable project guidance within your permissions.",
             "developerInstructions": system
         });
-        let r = self.request(3, "thread/start", params).await?;
+        let r = self.wire.request(3, "thread/start", params).await?;
         let thread = check(&r, model)?;
         self.emit(Event::Isolated).await?;
         let r = self
+            .wire
             .request(
                 4,
                 "turn/start",
@@ -239,7 +179,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
             .as_str()
             .ok_or_else(|| io::Error::other("missing turn"))?;
         loop {
-            let v = self.read().await?;
+            let v = self.wire.read().await?;
             let p = &v["params"];
             let method = v["method"].as_str().unwrap_or_default();
             if v.get("id").is_some() {
@@ -329,7 +269,8 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
         if let Some(image) = result.image {
             items.push(json!({"type":"inputImage","imageUrl":format!("data:{};base64,{}",image.mime_type,image.data)}));
         }
-        self.write(json!({"id":v["id"],"result":{"success":!result.is_error,"contentItems":items}}))
+        self.wire
+            .write(json!({"id":v["id"],"result":{"success":!result.is_error,"contentItems":items}}))
             .await
     }
 }
@@ -393,8 +334,7 @@ mod tests {
             let (calls, mut received) = mpsc::unbounded_channel();
             let (events, _events) = mpsc::channel(8);
             let mut client = Client {
-                input: Vec::new(),
-                output: BufReader::new(script.as_bytes()).lines(),
+                wire: Wire::new(Vec::new(), script.as_bytes()),
                 calls,
                 events,
             };
@@ -417,7 +357,7 @@ mod tests {
                 _ => "unexpected server request",
             };
             assert!(err.to_string().contains(reason), "{path}: {err}");
-            let sent = String::from_utf8(client.input).unwrap();
+            let sent = String::from_utf8(client.wire.input).unwrap();
             if matches!(path, "account" | "init") {
                 assert!(!sent.contains("thread/start"));
             } else {

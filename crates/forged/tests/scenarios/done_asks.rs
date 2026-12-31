@@ -507,10 +507,14 @@ async fn the_lead_hears_whats_missing_on_a_card_without_a_bot() {
             asked.id
         };
         completed(&client, 2).await;
+        let anew = next_done(&client, &mut notes).await;
         let last = runs(&client).await.remove(0);
         assert_eq!((&*last.bot, &*last.channel), ("lead", "#1"));
         let answered = approval(&client, asked).await;
         assert_eq!(answered.status, ApprovalStatus::Rejected);
-        assert_eq!(approvals(&client).await, [], "it isn't the card's run");
+        // It's no run of the card's own, but it's what came of your no.
+        assert_eq!((whether(&anew).card, anew.run), (1, Some(2)));
+        let said = whether(&anew).said.as_ref().expect("its words");
+        assert_eq!((&*said.bot, &*said.text), ("lead", "I'll see to it."));
     }
 }

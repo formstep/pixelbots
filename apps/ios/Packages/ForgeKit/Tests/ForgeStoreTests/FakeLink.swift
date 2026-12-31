@@ -15,6 +15,8 @@ final class FakeLink: Link {
     let notes: AsyncStream<Note>
     /// As the relay's link, or as the one to this Mac's forged.
     let writesOnce: Bool
+    /// A phone's, once a test gives it some.
+    let answerMeans: AnswerMeans
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation
     private let demo = DemoLink()
@@ -28,13 +30,14 @@ final class FakeLink: Link {
         var errors: [ForgeWire.Method: LinkError] = [:]
         var answers: [ForgeWire.Method: String] = [:]
         var newest: Int?
+        var written: [Data] = []
         var held: ForgeWire.Method?
         var waiting: [CheckedContinuation<Void, Never>] = []
     }
     private let hand = Mutex(Hand())
 
-    init(writesOnce: Bool = true) {
-        self.writesOnce = writesOnce
+    init(writesOnce: Bool = true, answerMeans: AnswerMeans = .none) {
+        (self.writesOnce, self.answerMeans) = (writesOnce, answerMeans)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
     }
@@ -57,6 +60,7 @@ final class FakeLink: Link {
             hand.asked.append(line)
             hand.last[method] = params
             hand.requests += [request].compactMap(\.self)
+            if method.isWrite { hand.written.append(params) }
             return hand.errors[method]
         }
         await withCheckedContinuation { continuation in
@@ -111,6 +115,8 @@ final class FakeLink: Link {
 
     /// What it was last called with.
     func last(_ method: ForgeWire.Method) -> Data? { hand.withLock { $0.last[method] } }
+    /// The params of every write there was.
+    var written: [Data] { hand.withLock(\.written) }
 
     func fail(_ method: ForgeWire.Method, _ error: LinkError?) {
         hand.withLock { $0.errors[method] = error }
@@ -140,7 +146,9 @@ final class FakeLink: Link {
 
     var isHolding: Bool { hand.withLock { !$0.waiting.isEmpty } }
 
-    func open() { state.yield(.open(Hello(mac: "studio-mac"))) }
+    func open(signedAnswers: Bool? = nil) {
+        state.yield(.open(Hello(mac: "studio-mac", signedAnswers: signedAnswers)))
+    }
     func lose(_ why: Why) { state.yield(.closed(why)) }
     func happen(_ event: EventRecord) { note.yield(.event(event)) }
 }
@@ -160,9 +168,9 @@ final class World {
     /// The phone is new for as long as `newFor` says, if it does.
     init(
         grace: Duration = .zero, newFor: Duration? = nil, writesOnce: Bool = true,
-        patience: Duration = .seconds(3), in folder: URL? = nil
+        answerMeans: AnswerMeans = .none, patience: Duration = .seconds(3), in folder: URL? = nil
     ) {
-        link = FakeLink(writesOnce: writesOnce)
+        link = FakeLink(writesOnce: writesOnce, answerMeans: answerMeans)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let clock = WallClock(calendar: calendar) { [time] in time.now.withLock { $0 } }
@@ -171,9 +179,11 @@ final class World {
     }
 
     static func open(
-        writesOnce: Bool = true, patience: Duration = .seconds(3), in folder: URL? = nil
+        writesOnce: Bool = true, answerMeans: AnswerMeans = .none, patience: Duration = .seconds(3),
+        in folder: URL? = nil
     ) async throws -> World {
-        let world = World(writesOnce: writesOnce, patience: patience, in: folder)
+        let world = World(
+            writesOnce: writesOnce, answerMeans: answerMeans, patience: patience, in: folder)
         world.session.start()
         try await world.connect()
         _ = world.link.asked()

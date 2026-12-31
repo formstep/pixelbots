@@ -30,9 +30,15 @@ That shape is experimental: Anthropic may change it without a word.
 6. **It's read while somebody looks,** at most every 5 minutes, also after a failure. Whoever asks gets
    what's kept at once, with its time.
 7. **On the wire** it's `usage.limits`, for the whole Mac and not one factory, with a list of providers: each
-   has a name, its rows and when they were read. Claude is the only one. There's no other machinery for
-   providers until there's a second.
+   has a name, its rows and when they were read.
 8. **A paired phone may not call it** until the relay's spec lists it (card #160). A bot's session can't either.
+
+**Codex, since 2026-12-31** (card #286): bots run in Codex too, so its limits stand beside Claude's. They're
+asked of `codex app-server` (`account/rateLimits/read`), which Forge already starts for a run, on your ChatGPT
+login alone, in an empty folder of its own. No thread is started: without one there's no model, tool or MCP
+server to check for. What holds for Claude's answer holds for this one: whole or not at all, in memory only,
+nothing of your account, plan or credits. Codex has a part only once it said that it's signed in with ChatGPT,
+and loses it, with its older numbers, once it isn't. Each is read by itself: one that fails leaves the other's.
 
 ## Tests
 

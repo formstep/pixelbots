@@ -104,6 +104,8 @@ const AS_BEFORE: &str = "
     DROP TABLE result_pictures;
     DROP TABLE results;
     DROP TABLE phone_requests;
+    ALTER TABLE approvals DROP COLUMN via_signature;
+    ALTER TABLE approvals DROP COLUMN via_shown;
     ALTER TABLE approvals DROP COLUMN via;
     DROP TABLE finished_cards;
     DROP TABLE report_items;

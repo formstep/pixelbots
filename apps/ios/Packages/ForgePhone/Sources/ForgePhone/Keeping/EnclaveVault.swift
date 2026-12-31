@@ -1,6 +1,7 @@
 // Not on a Mac, not even for its tests: there it would be your own Keychain.
 #if os(iOS)
     import Foundation
+    import LocalAuthentication
     import Security
 
     /// This phone's Secure Enclave and Keychain. All of it is for this phone
@@ -26,6 +27,8 @@
         }
 
         func hasBiometry() throws -> Bool { try Biometry.isSetUp() }
+
+        func faces() -> Data? { Biometry.faces() }
 
         static func access(_ use: KeyUse) throws -> SecAccessControl {
             var why: Unmanaged<CFError>?
@@ -79,6 +82,25 @@
             guard let found = try copy(query) else { return nil }
             guard CFGetTypeID(found) == SecKeyGetTypeID() else { throw KeepError.noKey }
             return try EnclaveSigner(found as! SecKey)
+        }
+
+        func signAnswer(_ message: Data, with name: KeyName) throws(NotSigned) -> Data? {
+            var query = Self.query(name)
+            query[kSecReturnRef] = true
+            query[kSecUseAuthenticationContext] = LAContext.forAnAnswer()
+            do {
+                guard let found = try copy(query) else { return nil }
+                guard CFGetTypeID(found) == SecKeyGetTypeID() else { throw KeepError.noKey }
+                var why: Unmanaged<CFError>?
+                let signature = SecKeyCreateSignature(
+                    found as! SecKey, .ecdsaSignatureMessageX962SHA256, message as CFData, &why)
+                if let signature { return signature as Data }
+                throw why?.takeRetainedValue() as (any Error)? ?? KeepError.refused(0)
+            } catch let error as KeepError {
+                throw NotSigned(error)
+            } catch {
+                throw NotSigned(error)
+            }
         }
 
         func delete(_ name: KeyName) throws { try delete(Self.query(name)) }

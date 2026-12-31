@@ -6,7 +6,7 @@ use crate::harness::reload;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_leads_away_and_back_permanently_revokes_held_report_prose() {
-    let mut d = Daemon::start([]).await;
+    let mut d = Daemon::reporting([], |_| {}).await;
     d.session_env
         .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
     d.restart().await;

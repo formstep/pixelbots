@@ -72,6 +72,10 @@ pub struct TemplateBot {
     /// once), which it would have too.
     #[serde(default)]
     pub grants: Vec<String>,
+    /// How many memories an earlier bot of its id left, which go as it's
+    /// installed.
+    #[serde(default)]
+    pub memories: u32,
 }
 
 /// An MCP server a template's bots use.
@@ -169,6 +173,9 @@ pub struct TemplateUpdate {
     pub files: Vec<TemplateChange>,
     /// Its bots whose `[permissions]` the update changes.
     pub bots: Vec<TemplateBotChange>,
+    /// Its bots your copy hasn't yet, with what an earlier bot left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_bots: Vec<TemplateNewBot>,
     /// Its routines the update adds or changes, or whose bot's
     /// `bot.toml` or `system.md` it changes: switched off on this Mac.
     pub switched_off: Vec<String>,
@@ -227,6 +234,18 @@ pub struct TemplateBotChange {
     pub id: String,
     pub before: String,
     pub after: String,
+}
+
+/// A bot an update brings, and what an earlier one with its id left on this
+/// Mac.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateNewBot {
+    pub id: String,
+    /// The rules kept for that id, which it would have too.
+    pub grants: Vec<String>,
+    /// How many memories, which go as it's updated.
+    pub memories: u32,
 }
 
 /// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
@@ -420,6 +439,7 @@ mod tests {
                 permissions: "standard".into(),
                 narrowed_from: None,
                 grants: vec!["network".into()],
+                memories: 3,
             }],
             skills: vec!["testing".into()],
             routines: vec!["nightly".into()],
@@ -441,7 +461,7 @@ mod tests {
                 "commit": "4f2a91c", "digest": "sha256:ab",
                 "bots": [{
                     "id": "qa", "name": "QA", "description": "Tests.",
-                    "permissions": "standard", "grants": ["network"],
+                    "permissions": "standard", "grants": ["network"], "memories": 3,
                 }],
                 "skills": ["testing"], "routines": ["nightly"],
                 "mcp": [{ "server": "github", "in_factory": false }],
@@ -511,6 +531,11 @@ mod tests {
                 before: "standard".into(),
                 after: "full".into(),
             }],
+            new_bots: vec![TemplateNewBot {
+                id: "notes".into(),
+                grants: Vec::new(),
+                memories: 2,
+            }],
             switched_off: Vec::new(),
             base_unread: None,
             refused: Vec::new(),
@@ -528,6 +553,7 @@ mod tests {
                     "yours": "b",
                 }],
                 "bots": [{ "id": "qa", "before": "standard", "after": "full" }],
+                "new_bots": [{ "id": "notes", "grants": [], "memories": 2 }],
                 "switched_off": [], "refused": [], "applied": false,
             }),
         );

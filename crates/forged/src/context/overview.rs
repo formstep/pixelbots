@@ -21,7 +21,7 @@ use forge_core::board::{Column, Who};
 use forge_core::config::Factory;
 use forge_core::conversation::ChatMessage;
 use forge_core::redact::Redactor;
-use forge_core::routine::{Routine, Switch};
+use forge_core::routine::{Action, Routine, Switch};
 use forge_core::run::RunMode;
 use forge_store::StoreError;
 use forge_store::approvals::Approval;
@@ -202,17 +202,18 @@ async fn tell(
             .collect(),
     };
     let known = host.store.read(move |c| Known::read(c, &wanted)).await?;
+    let telling = Telling::new(now_ms, secrets, Outside::LeftOut);
     let mut servers = Vec::new();
     for server in factory.mcp.values() {
         if !mcp::connected(daemon, host, server) {
             servers.push(format!(
                 "the MCP server `{}` isn't connected on this Mac",
-                server.id
+                telling.name(server.id.as_str())
             ));
         } else if mcp::status(daemon, host, server).await.last_error.is_some() {
             servers.push(format!(
                 "the MCP server `{}` failed when it was last used",
-                server.id
+                telling.name(server.id.as_str())
             ));
         }
     }
@@ -223,7 +224,7 @@ async fn tell(
         here,
         shown,
         most: shown.most(),
-        telling: Telling::new(now_ms, secrets, Outside::LeftOut),
+        telling,
     };
     Ok(overview.told(&known, servers))
 }
@@ -267,9 +268,6 @@ impl Overview<'_> {
             self.due(known);
             self.switched_off(known);
         }
-        if self.shown != Shown::Short {
-            self.telling.clear_facts();
-        }
         self.telling.told().0
     }
 
@@ -278,6 +276,12 @@ impl Overview<'_> {
         let at = jiff::Timestamp::from_millisecond(ms).unwrap_or_default();
         let at = at.to_zoned(self.here.zone.clone());
         at.strftime("%Y-%m-%d %H:%M").to_string()
+    }
+
+    /// `run #12 of qa on card #3`.
+    fn named(&self, run: &Run) -> String {
+        let bot = self.telling.name(&run.bot);
+        format!("run #{} of {bot}{}", run.number, on(run.card))
     }
 
     fn is_spent(&self, known: &Known) -> bool {
@@ -299,8 +303,9 @@ impl Overview<'_> {
     fn moved(&mut self, (moved, by): &(Moved, Authors)) -> String {
         let (name, left_out) = self.telling.card(&moved.card, by);
         let columns = self.projects.columns(&moved.card.project);
-        let to = &columns.shown(&moved.card.spot()).name;
+        let to = self.telling.name(&columns.shown(&moved.card.spot()).name);
         let from = moved.from.as_ref().map(|from| &columns.shown(from).name);
+        let from = from.map(|from| self.telling.name(from));
         let from = from.map_or_else(String::new, |from| format!(" from {from}"));
         let when = self.telling.ago(moved.at_ms);
         format!("{name} moved{from} to {to} {when}{left_out}")
@@ -323,10 +328,11 @@ impl Overview<'_> {
         for run in &known.failed.shown {
             let left_out = self.telling.why(run, ended(run));
             let when = self.telling.ago(run.updated_at_ms);
-            lines.push(format!("{} failed {when}{left_out}", named(run)));
+            lines.push(format!("{} failed {when}{left_out}", self.named(run)));
         }
         let tripped = named_with(known, Switch::Tripped);
         let tripped = tripped.map(|name| {
+            let name = self.telling.name(name.as_str());
             format!("the routine `{name}` switched itself off, as its runs failed in a row")
         });
         for others in [tripped.collect(), servers] {
@@ -341,7 +347,7 @@ impl Overview<'_> {
             Going::Run(run, message) => {
                 let asked = message.as_ref().map(|m| self.asked(run, m));
                 let since = self.telling.ago(run.created_at_ms);
-                let (name, how) = (named(run), stands(run));
+                let (name, how) = (self.named(run), stands(run));
                 format!(
                     "{name} {how}; it was asked {since}{}",
                     asked.unwrap_or_default()
@@ -350,7 +356,7 @@ impl Overview<'_> {
             Going::Workflow(run) => format!(
                 "workflow run #{} of `{}`{} is running; it started {}",
                 run.number,
-                run.workflow,
+                self.telling.name(&run.workflow),
                 on(run.card),
                 self.telling.ago(run.started_at_ms)
             ),
@@ -372,11 +378,14 @@ impl Overview<'_> {
     fn waits(&mut self, waits: &Waits) -> String {
         match waits {
             Waits::Ask(ask, tainted) => self.ask(ask, *tainted),
-            Waits::CutOff(run) => self.telling.cut_off(run, &format!(" of {}", run.bot)),
+            Waits::CutOff(run) => {
+                let of = format!(" of {}", self.telling.name(&run.bot));
+                self.telling.cut_off(run, &of)
+            }
             Waits::Paused(run) => format!(
                 "workflow run #{} of `{}`{} was paused {}, and goes on once the person resumes it",
                 run.number,
-                run.workflow,
+                self.telling.name(&run.workflow),
                 on(run.card),
                 self.telling.ago(run.updated_at_ms)
             ),
@@ -387,6 +396,7 @@ impl Overview<'_> {
         let (id, by) = (asked.id, &asked.requested_by);
         let left_out = self.telling.ask(id, by, &asked.ask, tainted);
         let when = self.telling.ago(asked.created_at_ms);
+        let by = self.telling.name(by);
         format!("ask {id} of {by} ({}), made {when}{left_out}", asked.kind())
     }
 
@@ -413,7 +423,7 @@ impl Overview<'_> {
         };
         let when = run.finished_at_ms.unwrap_or(run.updated_at_ms);
         let when = self.telling.ago(when);
-        format!("{} {how} {when}{left_out}", named(run))
+        format!("{} {how} {when}{left_out}", self.named(run))
     }
 
     /// Each board that has open cards: the main project's, then the others'
@@ -462,8 +472,10 @@ impl Overview<'_> {
 
     fn counted(&self, board: &str, open: &[(Card, Authors)]) -> String {
         let columns = self.columns(board, open).into_iter();
-        let counts = columns.map(|(name, cards)| format!("{} in {name}", cards.len()));
+        let counts =
+            columns.map(|(name, cards)| format!("{} in {}", cards.len(), self.telling.name(&name)));
         let counts: Vec<_> = counts.collect();
+        let board = self.telling.name(board);
         format!("project `{board}`'s board: {}", counts.join(", "))
     }
 
@@ -473,13 +485,16 @@ impl Overview<'_> {
             let lines = shown.map(|(card, by)| {
                 let (name, left_out) = self.telling.card(card, by);
                 let whose = match &card.assignee {
-                    Some(Who::Bot(bot)) => format!("its bot is {bot}"),
+                    Some(Who::Bot(bot)) => {
+                        format!("its bot is {}", self.telling.name(bot.as_str()))
+                    }
                     Some(Who::You) => "it's the person's".into(),
                     Some(Who::Forge) | None => "nobody is assigned".into(),
                 };
                 format!("{name}; {whose}{left_out}")
             });
             let lines = lines.collect();
+            let (name, board) = (self.telling.name(&name), self.telling.name(board));
             let of = format!("In {name} on project `{board}`'s board");
             self.telling.newest(&of, lines, cards.len());
         }
@@ -505,7 +520,13 @@ impl Overview<'_> {
         due.sort_by_key(|(at, routine)| (*at, routine.name.clone()));
         let shown = due.iter().take(self.most.due).map(|(at, routine)| {
             let wait = lasted(at - now_ms).unwrap_or_else(|| "less than a minute".into());
-            let (name, starts) = (&routine.name, routine.action.words());
+            let name = self.telling.name(routine.name.as_str());
+            let starts = match &routine.action {
+                Action::Bot(bot) => self.telling.name(bot.as_str()),
+                Action::Workflow(workflow) => {
+                    format!("the workflow `{}`", self.telling.name(workflow.as_str()))
+                }
+            };
             format!(
                 "the routine `{name}` starts {starts} at {}, in {wait}",
                 self.at(*at)
@@ -534,17 +555,13 @@ impl Overview<'_> {
         }
         let off = named_with(known, Switch::Off);
         let off: Vec<String> = off
+            .map(|name| self.telling.name(name.as_str()))
             .map(|name| format!("the routine `{name}` is switched off"))
             .collect();
         let all = lines.len() + off.len();
         lines.extend(off.into_iter().take(self.most.off));
         self.telling.list("Paused or switched off", "", lines, all);
     }
-}
-
-/// `run #12 of qa on card #3`.
-fn named(run: &Run) -> String {
-    format!("run #{} of {}{}", run.number, run.bot, on(run.card))
 }
 
 /// The routines that are switched `to`, by name.

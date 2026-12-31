@@ -122,8 +122,8 @@ rules to hold (R§14, point 9). Where each is used here:
 `session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
 `channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
 `routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`; and
-the writes `channel.post`, `run.cancel`, `approval.resolve`. `image.get`, `image.put`,
-`question.answer` and `phone.push` join it with the step that builds each.
+the writes `channel.post`, `run.cancel`, `approval.resolve`, `question.answer`. `image.get`,
+`image.put` and `phone.push` join it with the step that builds each.
 `channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
 name, a card as `#62`, `all` for the factory's chat. A test reads every method name out of the app's sources and
 fails on one that isn't on the list ([§12.1](#121-what-runs-where)).
@@ -993,8 +993,9 @@ these lines, when:
 | forged sent the ask without `shown`, as it isn't whole: a change with lines left out, or a long card's text or comment of which only the start came (R§6.2) | "12 more changed lines aren't shown here. Your Mac shows the whole change." (`more`), or "This text goes on. Your Mac says more about it." |
 | The ask holds something this app can't show ([§6.7](#67-an-ask-the-app-doesnt-know)) | "This version of the app can't show all of it. Updating the app may." |
 
-The app learns that the key is gone when iOS refuses to find or use it; it then keeps "no answer
-key" with the pairing.
+The app learns that the key is gone when iOS refuses to find it, or refuses to use it while the faces
+or fingers set up are others than those it was made for; it then keeps "the answer key is gone" with
+the pairing. A cancel, a locked phone or too many wrong faces never count as that.
 
 ### 6.4 What each signed kind shows
 
@@ -1110,13 +1111,17 @@ Some cases say less:
 4. On the result a sheet goes back to where it was opened from. The ask is gone from Waiting, whose other
    answers are off for 2 seconds, and its notice in a chat is Forge's line.
 
-**Until the app can send answers** (I3, I9) they're drawn and off, under one line: "Answer this on your Mac.
-This version of the app can't yet." That goes for a signed ask, a question and a mention. "Not yet" works
-once the app can send messages (I7), and is off under the same line until then.
+**Over a link that brings no answers** they're drawn and off, under one line: "Answer this on your Mac.
+This version of the app can't yet." That's a phone paired with a Mac until I9; the made-up factory takes
+them since I3, signed by a key in memory. It goes for a signed ask, a question and a mention. "Not yet"
+works wherever a message can be sent.
+
+**While you answer in words** the dock is out of the way, and the answers of every other ask are off.
 
 | What comes instead | The app |
 |---|---|
 | Face ID is cancelled or fails | sends nothing; the answers are on again |
+| iOS doesn't let the key sign for another reason, such as too many wrong faces | sends nothing: "Your answer wasn't signed, so nothing was sent. Try again, or answer on your Mac." |
 | `CONFLICT`, "approval 812 is already approved" | reads the ask again and shows how it stands ([§6.1](#61-what-every-ask-keeps)) |
 | `CONFLICT`, "the ask changed since it was shown; look again" | reads it again and shows it as changed ([§6.1](#61-what-every-ask-keeps)) |
 | `FORBIDDEN`, "this Mac takes that answer on the Mac only" | takes the switch as off ([§6.3](#63-a-signed-ask)) |
@@ -1477,7 +1482,7 @@ one the app can't read.
 |---|---|---|
 | The connection key (R§4.1) | the Secure Enclave | P-256, `kSecAttrTokenIDSecureEnclave`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no Face ID. Tag `forge.phone.<place>.connection` |
 | The answer key (R§4.1) | the Secure Enclave | the same, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature asks for Face ID or Touch ID, and the key is gone once a face or finger is added or removed. Tag `forge.phone.<place>.answer` |
-| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one | the Keychain, one item | a generic password, service `forge`, account `pairing`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
+| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one, and what stood for the faces that one was made for | the Keychain, one item | a generic password, service `forge`, account `pairing`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
 | Small settings: the shown factory, the lock switch, whether notifications were asked for | `UserDefaults` | nothing of your factory's content |
 
 No key can be exported, none is in a backup or in iCloud Keychain, and nothing in the Keychain is

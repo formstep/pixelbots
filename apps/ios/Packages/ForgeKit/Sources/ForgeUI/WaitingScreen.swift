@@ -48,6 +48,9 @@ struct WaitingScreen: View {
             }
             .animation(isStill ? nil : Motion.fade, value: ids)
         }
+        .onChange(of: asks) { old, new in store.answers.look(at: new, after: old, in: store) }
+        .sensoryFeedback(.success, trigger: store.answers.taken)
+        .sensoryFeedback(.error, trigger: store.answers.refused)
         .onChange(of: ids) { old, new in
             guard !Set(old).isSubset(of: new) else { return }
             isResting = true
@@ -79,14 +82,15 @@ struct WaitingScreen: View {
     }
 
     private func panel(_ ask: ApprovalInfo, _ seen: Seen) -> some View {
-        let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
+        let giving = Giving(ask, in: store)
+        let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment).on(giving.way)
+        // While you answer one in words, a slip answers no other.
+        let isOther = whereabouts.answers.map { $0 != ask.id } ?? false
         return AskView(
             page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
-            isOn: !isWriting && !isResting && !seen.isAway, isAway: seen.isAway,
-            dismissal: store.dismissal(of: ask.id)
-        ) { answer in
-            Task { await store.answer(mention: ask.id, answer) }
-        }
+            isOn: !isWriting && !isResting && !isOther && !seen.isAway, isAway: seen.isAway,
+            giving: giving
+        )
         .padding(.vertical, Space.l)
         .padding(.horizontal, Space.m)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))

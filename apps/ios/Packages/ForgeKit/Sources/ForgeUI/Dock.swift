@@ -91,13 +91,17 @@ private struct Docked: ViewModifier {
     /// From the top bar down to the keyboard, or to the screen's safe foot.
     @State private var room = CGFloat.infinity
     @State private var hasSafeFoot = true
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.isDesk) private var isDesk
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Dock(
-                    hint: hint, writer: writer, room: room, head: head, fades: fades,
-                    hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
+                if isDesk || whereabouts.answers == nil {
+                    Dock(
+                        hint: hint, writer: writer, room: room, head: head, fades: fades,
+                        hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {

@@ -3,8 +3,10 @@
 //! a file you both changed kept unless you take it; shown first, applied
 //! only as shown.
 
+use crate::bot_refusals::keeps_a_rule_for;
 use crate::harness::{Daemon, approvals, git, rpc};
 use crate::installing::{install, preview, repository};
+use crate::memories::{kept_by, list};
 use crate::templates::{RETRO, switched};
 use forge::Client;
 use forge_core::template::ForgeLock;
@@ -669,4 +671,104 @@ async fn your_copy_is_read_only_as_plain_files() {
         .map_err(rpc)
         .expect_err("too many");
     assert!(e.message.contains("holds more than"), "{e:?}");
+}
+
+const NOTES: &[(&str, &str)] = &[
+    (
+        "bots/notes/bot.toml",
+        "[bot]\nid = \"notes\"\nname = \"Notes\"\n",
+    ),
+    ("bots/notes/system.md", "Keep notes."),
+];
+
+/// A newer commit brings a bot whose id an earlier one had: the preview says
+/// which rule it would have and that the memories go. They go as it's
+/// applied, and those of a bot the template had already stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_an_update_brings_starts_without_an_earlier_ones_memories() {
+    let repo = tempfile::tempdir().unwrap();
+    let (mut d, client) = installed(repo.path(), &[]).await;
+    drop(client);
+    keeps_a_rule_for(&mut d, "notes", "always").await;
+    kept_by(&d, "notes", "Notes are in Dutch.").await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    let client = d.client().await;
+    commit(repo.path(), NOTES, &[]);
+
+    let u = shown(&client, &[]).await;
+    assert_eq!(u.refused, Vec::<String>::new());
+    let [new] = &*u.new_bots else {
+        panic!("one is new: {:?}", u.new_bots)
+    };
+    assert_eq!(
+        (new.id.as_str(), new.grants.len(), new.memories),
+        ("notes", 1, 1)
+    );
+    assert_eq!(list(&client, "notes").await.count, 1);
+
+    let done = apply(&client, &u, &[]).await.expect("applied");
+    assert!(done.applied);
+    assert_eq!(list(&client, "notes").await.count, 0);
+    assert_eq!(list(&client, "retro-bot").await.count, 1);
+
+    // It's the template's now: what it learns stays at the next one.
+    kept_by(&d, "notes", "Mine.").await;
+    commit(
+        repo.path(),
+        &[("bots/notes/system.md", "Keep them short.")],
+        &[],
+    );
+    let u = shown(&client, &[]).await;
+    assert_eq!(u.new_bots, []);
+    apply(&client, &u, &[]).await.expect("applied");
+    assert_eq!(list(&client, "notes").await.count, 1);
+}
+
+/// The folder of a bot with a new one's id is back and waits for your trust.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_came_back_loses_nothing_to_one_an_update_brings() {
+    let repo = tempfile::tempdir().unwrap();
+    let (d, client) = installed(repo.path(), &[]).await;
+    kept_by(&d, "notes", "Notes are in Dutch.").await;
+    for (rel, text) in NOTES {
+        forge_testkit::write(d.factory_path(), rel, text);
+    }
+    commit(repo.path(), NOTES, &[]);
+    let u = shown(&client, &[]).await;
+    let said = "bots/notes is in the factory folder already";
+    assert!(
+        u.refused.iter().any(|why| why.contains(said)),
+        "{:?}",
+        u.refused
+    );
+    let refused = apply(&client, &u, &[]).await.expect_err("it came back");
+    assert!(refused.message.contains(said), "{}", refused.message);
+    assert_eq!(list(&client, "notes").await.count, 1);
+}
+
+/// A bot of the template that waits for your trust isn't loaded, and isn't
+/// new either: there's no update before you answered, and its memories stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_whose_bot_waits_for_your_trust_isnt_updated() {
+    let repo = tempfile::tempdir().unwrap();
+    let (mut d, client) = installed(repo.path(), &[]).await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    drop(client);
+    let mine = "[bot]\nid = \"retro-bot\"\nname = \"Mine\"\n[context]\nskills = [\"retro\"]\n";
+    forge_testkit::write(
+        d.factory_path(),
+        "templates/retro/bots/retro-bot/bot.toml",
+        mine,
+    );
+    d.restart().await;
+    let client = d.client().await;
+    commit(repo.path(), &[("skills/retro/more.md", "More.")], &[]);
+    let u = shown(&client, &[]).await;
+    let refused = apply(&client, &u, &[]).await.expect_err("it waits");
+    assert!(
+        refused.message.contains("waits for your answer"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(list(&client, "retro-bot").await.count, 1);
 }

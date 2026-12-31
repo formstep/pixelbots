@@ -182,6 +182,7 @@ enum SystemSymbol: String, CaseIterable {
     case warns = "exclamationmark"
     case close = "xmark"
     case faceId = "faceid"
+    case touchId = "touchid"
     case update = "arrow.down.circle"
 
     var image: Image {

@@ -12,6 +12,8 @@ private final class Empty: DeskLink {
     struct Hand {
         var made: String?
         var refuses: String?
+        /// Why what's narrowed isn't taken.
+        var widens: String?
         var folder: String? = "~/code/shop"
         var asked: [String] = []
     }
@@ -45,11 +47,12 @@ private final class Empty: DeskLink {
             return Data("{}".utf8)
         case .starterSuggest:
             let folder = hand.withLock(\.folder).map { "\"\($0)\"" } ?? "null"
+            let refused = hand.withLock(\.widens).map { "[\"\($0)\"]" } ?? "[]"
             return Data(
                 #"""
                 {"folder":\#(folder),"found":"a Rust project","bots":[
                  {"id":"lead","name":"Lead","job":"Leads","permissions":"asks","bot_toml":"","ticked":true},
-                 {"id":"qa","name":"QA","job":"Tests","permissions":"reads","bot_toml":"","ticked":true},
+                 {"id":"qa","name":"QA","job":"Tests","permissions":"reads","bot_toml":"","ticked":true,"refused":\#(refused)},
                  {"id":"scout","name":"Scout","job":"Looks","permissions":"reads","bot_toml":"","ticked":false,"why":"later"}]}
                 """#.utf8)
         case .starterAdd: return Data(#"{"bots":["qa"],"files":[]}"#.utf8)
@@ -162,10 +165,32 @@ private final class Empty: DeskLink {
         first.add()
         await first.settled()
         #expect(first.stage == .added(["qa"]))
-        #expect(link.asked.last == #"starter.add {"bots":["qa"],"factory":"shop"}"#)
+        #expect(link.asked.last == #"starter.add {"bots":["qa"],"factory":"shop","narrowed":{}}"#)
         let count = link.asked.count
         first.picks = first.picks.map { FirstBots.Pick(bot: $0.bot, isTicked: false) }
         first.add()
         #expect(link.asked.count == count)
+    }
+
+    /// Of the bots you add, those you let do less are added so.
+    @Test func aBotCanDoLessBeforeItsAdded() async {
+        let link = Empty()
+        link.hand.withLock { $0.folder = nil }
+        let first = FirstBots(link, factory: "shop", here: ["lead"])
+        first.begin()
+        await first.settled()
+        first.suggestBots()
+        await first.settled()
+        link.hand.withLock { $0.widens = "that's more" }
+        #expect(await first.narrow("qa", to: "more") == "that's more")
+        #expect(first.picks.first?.rules == "")
+        link.hand.withLock { $0.widens = nil }
+        #expect(await first.narrow("qa", to: "less") == nil)
+        #expect(await first.narrow("scout", to: "less") == nil)
+        #expect(first.picks.map(\.isTicked) == [true, false], "what you ticked stays")
+        first.add()
+        await first.settled()
+        #expect(link.asked.last == #"starter.add {"bots":["qa"],"factory":"shop","narrowed":{"qa":"less"}}"#)
+        #expect(await first.narrow("qa", to: "less") != nil, "it's added already")
     }
 }

@@ -23,12 +23,17 @@ public final class DemoLink: DeskLink {
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
+    /// Until a phone asks to be let in, and until you've signed in somewhere.
+    private let others: @Sendable () async throws -> Void
     private let clock: WallClock
     /// The asks you answered, by factory.
     private let answered = Mutex<[String: Set<Int>]>([:])
 
     /// What the mockups' Mac is called.
-    private static let mac = Hello(mac: "studio-mac")
+    private static let mac = Hello(mac: "studio-mac", signedAnswers: true)
+    /// It signs without Face ID, as no Mac hears of it.
+    private let key = DemoKey()
+    public var answerMeans: AnswerMeans { .signed(by: key) }
     /// The newest event before the phone first came.
     private static let before = 900
 
@@ -37,10 +42,11 @@ public final class DemoLink: DeskLink {
     private let hasPast: Bool
 
     public init(
-        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false
+        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false,
+        others: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(6)) }
     ) {
         self.hasPast = hasPast
-        (self.pace, self.clock) = (pace, clock)
+        (self.pace, self.clock, self.others) = (pace, clock, others)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
         let list = Self.file("factories")
@@ -79,8 +85,7 @@ public final class DemoLink: DeskLink {
             let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
         // Long enough to see the code.
-        if [.phonePairWait, .serverConnectWait].contains(method) { try await Task.sleep(for: .seconds(6)) }
-        if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
+        if [.phonePairWait, .serverConnectWait].contains(method) { try await others() }
         return try desk.answer(to: method, asked)
     }
 
@@ -90,6 +95,31 @@ public final class DemoLink: DeskLink {
         let gone = answered.withLock { $0[factory] ?? [] }
         return ((all as? [Any] ?? []) + (hasPast ? desks[factory]?.asks ?? [] : []))
             .filter { ask in ((ask as? [String: Any])?["id"] as? Int).map { !gone.contains($0) } ?? true }
+    }
+
+    /// As forged does it, for an answer that's signed. The Mac app beside its
+    /// forged signs none.
+    private func check(_ asked: Asked, in factory: String) throws {
+        guard let signed = asked.signed else { return }
+        let refused = { (code: Int, words: String) in
+            LinkError.refused(RpcError(code: code, message: words))
+        }
+        let ask = try asks(in: factory).compactMap { $0 as? [String: Any] }
+            .first { $0["id"] as? Int == asked.id }
+        guard let ask, let id = asked.id else {
+            throw refused(RpcError.conflict, "approval \(asked.id ?? 0) is already answered")
+        }
+        guard signed.shown == ask["shown"] as? String else {
+            throw refused(RpcError.conflict, "the ask changed since it was shown; look again")
+        }
+        guard let answer = asked.answer.flatMap(AnswerParams.Answer.init(rawValue:)),
+            let request = asked.requestId.flatMap(UUID.init(uuidString:)),
+            key.signed(
+                signed.signature,
+                for: ToSign(
+                    factory: factory, ask: id, answer: answer, shown: signed.shown,
+                    requestId: request))
+        else { throw refused(RpcError.forbidden, "the answer's signature doesn't match") }
     }
 
     private func take(_ ask: Int?, in factory: String) {
@@ -112,6 +142,10 @@ public final class DemoLink: DeskLink {
         var number: Int?
         var id: Int?
         var name: String?
+        /// The Mac app's are more than a phone's.
+        var answer: String?
+        var requestId: String?
+        var signed: AnswerParams.Signed?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -162,7 +196,8 @@ public final class DemoLink: DeskLink {
             return card
         case .approvalList:
             return try JSONSerialization.data(withJSONObject: asks(in: id))
-        case .approvalResolve:
+        case .approvalResolve, .questionAnswer:
+            try check(asked, in: id)
             take(asked.id, in: id)
             return Data("{}".utf8)
         default:

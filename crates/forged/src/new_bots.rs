@@ -14,7 +14,10 @@ use forge_core::approval::{ApprovalKind, ApprovalStatus, Ask};
 use forge_core::chat::YOU;
 use forge_core::config::MAX_GUARDED;
 use forge_core::new_bot::{MAX_NEW_BOTS, NewBot};
-use forge_store::{Connection, StoreError, approvals, factory_files};
+use forge_core::template;
+use forge_store::memories::gone;
+use forge_store::{Connection, StoreError, Tx, approvals, factory_files};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -77,8 +80,8 @@ pub fn joined(
             return Err(format!("two of the new bots would be called `{id}`"));
         }
         // One that isn't loaded: it waits for your trust, or isn't a bot.
-        if host.path.join(bot.dir()).symlink_metadata().is_ok() {
-            return Err(format!("the factory has a folder {} already", bot.dir()));
+        if let Some(folder) = folder_of(&host.path, id.as_str(), None)? {
+            return Err(format!("the factory has a folder {folder} already"));
         }
         // Your answers "always on this Mac" are kept by a bot's id and
         // outlive it: they'd be this one's too, and no ask says so.
@@ -92,18 +95,78 @@ pub fn joined(
     loaded.with_bots(new).map(Arc::new)
 }
 
+/// The folder of a bot `id` that the factory at `root` has, among its own or
+/// a template's other than `but`; the error is why it can't be known.
+fn folder_of(root: &Path, id: &str, but: Option<&str>) -> Result<Option<String>, String> {
+    let mut folders = vec![format!("bots/{id}")];
+    match std::fs::read_dir(root.join(template::FOLDER)) {
+        Ok(templates) => {
+            for template in templates {
+                let name = template
+                    .map_err(|e| format!("can't read {}: {e}", template::FOLDER))?
+                    .file_name();
+                // A bot is loaded from no other: a template's name is a slug.
+                let name = name.to_str().filter(|name| Some(*name) != but);
+                folders.extend(name.map(|name| format!("{}/{name}/bots/{id}", template::FOLDER)));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("can't read {}: {e}", template::FOLDER)),
+    }
+    let there = |folder: &String| root.join(folder).symlink_metadata().is_ok();
+    Ok(folders.into_iter().find(there))
+}
+
+/// Why bots `ids` can't be new in the factory at `root`, which loads
+/// without another of their ids: a folder of one, outside the template
+/// `but`, may be of a bot that came back and waits for your trust. It has
+/// its memories still.
+pub fn not_new(root: &Path, ids: &[String], but: Option<&str>) -> Result<(), String> {
+    for id in ids {
+        if let Some(folder) = folder_of(root, id, but)? {
+            return Err(format!(
+                "{folder} is in the factory folder already, and Forge doesn't use it: answer \
+                 the ask to trust it, or move it away, first"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn free(folder: &Folder, bots: &[BotFiles]) -> Result<(), String> {
+    match bots.iter().find(|bot| folder.has(&bot.id)) {
+        Some(there) => Err(format!(
+            "bots/{} is in the factory folder already; nothing was written",
+            there.id
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Drop the memories earlier bots left under `ids`, which bots about to be
+/// added have. Memories are kept by a bot's id and outlive it.
+///
+/// This is done before the new bots' files are there. If forged is killed
+/// once they are, the next load asks you to trust them, and a yes to that
+/// drops nothing: it can't tell a new bot from one whose folder came back.
+pub async fn forget_memories(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let all = move |tx: &mut Tx<'_>| ids.iter().try_for_each(|id| gone::earlier_bots(tx, id));
+    let dropped = host.write(daemon.now_ms(), all).await;
+    dropped
+        .map_err(|e| format!("can't drop the memories of an earlier bot: {e}; nothing was added"))
+}
+
 /// Write each of `bots` into the factory at `root` as `bots/<id>/`: all of
 /// them, or nothing. Half of it would wait for your trust, and be in the way
 /// of the next try. Nothing is written if a folder of one of their names is
 /// there now.
 pub fn write(root: &Path, bots: &[BotFiles]) -> Result<(), String> {
     let folder = in_bots(root)?;
-    if let Some(there) = bots.iter().find(|bot| folder.has(&bot.id)) {
-        return Err(format!(
-            "bots/{} is in the factory folder already; nothing was written",
-            there.id
-        ));
-    }
+    free(&folder, bots)?;
     for (at, bot) in bots.iter().enumerate() {
         let files = [("bot.toml", &*bot.toml), ("system.md", &*bot.system)];
         if let Err(e) = folder.put_whole(&bot.id, files) {

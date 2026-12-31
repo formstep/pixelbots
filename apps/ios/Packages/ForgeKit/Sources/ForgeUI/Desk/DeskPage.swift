@@ -53,12 +53,16 @@ struct Ruled<Rows: View>: View {
     var from: CGFloat = 0
     @ViewBuilder let rows: Rows
 
+    /// One of the screen's own, or a coarse screen shows some lines and not
+    /// others.
+    @Environment(\.pixelLength) private var hair
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group(subviews: rows) { rows in
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(Paint.raised).frame(height: Space.hair).padding(.leading, from)
+                        Rectangle().fill(Paint.raised).frame(height: hair).padding(.leading, from)
                     }
                     row
                 }

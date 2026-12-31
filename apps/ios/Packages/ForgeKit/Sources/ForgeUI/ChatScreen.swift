@@ -221,7 +221,7 @@ struct ChatScreen: View {
             if isPinned, !isWriting, let card, !isGone {
                 Button(action: toTop) { cardHead(card, seen) }
                     .buttonStyle(.plain)
-                    .hovered()
+                    .hovered(taller: 0)
             }
             if previous.hasLane {
                 let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
@@ -650,8 +650,8 @@ private struct NewestButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .hovered()
         .glassEffect(.regular.interactive(), in: .circle)
+        .lighterWhenOver(in: Circle())
         .accessibilityLabel("To the newest message")
     }
 }

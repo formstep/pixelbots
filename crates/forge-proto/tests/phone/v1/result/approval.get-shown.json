@@ -1,0 +1,23 @@
+{
+  "id": 814,
+  "status": "pending",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "permission",
+    "tool": "run_command",
+    "target": {
+      "kind": "command",
+      "line": "npm test",
+      "asking": ["npm test"],
+      "cwd": "/Users/you/shop",
+      "given": []
+    },
+    "reason": "to see that the export works",
+    "keep": { "rules": ["npm test"] }
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000,
+  "shown": "5f1d3a0c9b7e42688f20c1d4e6a7b3950d8c2f4e1a6b79c3d5e8f0a1b2c4d6e7"
+}

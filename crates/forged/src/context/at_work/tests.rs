@@ -307,6 +307,15 @@ async fn an_ask_of_a_run_taints_if_its_run_is_tainted() {
     }
 }
 
+/// Only the kinds that Forge asks itself are clean without a run: one that a
+/// bot's run should have asked doesn't say where its words are from.
+#[tokio::test]
+async fn an_ask_that_should_have_a_run_and_has_none_taints() {
+    let scene = after(|tx| asks(tx, "developer", None, &question("the export"))).await;
+    let known = scene.at_work("developer", LEAD_CHAT).await;
+    assert_eq!(known.sources.len(), 1, "{known:?}");
+}
+
 /// Whether a card is done is told by the card's number alone: none of the
 /// words the ask holds, which a tainted run before its last may have written.
 #[tokio::test]

@@ -8,7 +8,7 @@
 
 use super::{pause, say, work};
 use forge_core::IdGen;
-use forge_core::approval::{GateAsk, Resolution, YesNo};
+use forge_core::approval::{GateAsk, Resolution, Via, YesNo};
 use forge_core::workflow::{AttemptStatus, WorkflowStatus};
 use forge_store::approvals::{self, Approval};
 use forge_store::workflow_runs::{self, Attempt, Ended, WorkflowRun};
@@ -43,14 +43,15 @@ pub(super) fn ask(
     say(tx, ids, run, &text)
 }
 
-/// Your answer to `approval`, the gate `gate`'s ask: refused unless its run
-/// waits at that very attempt. The run goes on or pauses by it.
+/// Your answer to `approval`, the gate `gate`'s ask, on the phone `via` says
+/// or on this Mac: refused unless its run waits at that very attempt. The run
+/// goes on or pauses by it.
 pub fn answer(
     tx: &mut Tx<'_>,
     ids: &dyn IdGen,
     approval: &Approval,
     gate: &GateAsk,
-    yes: YesNo,
+    (yes, via): (YesNo, Option<&Via>),
 ) -> Result<Approval, StoreError> {
     let id = approval.workflow_run_id.as_deref().ok_or_else(|| {
         StoreError::Corrupt(format!("gate {} names no workflow run", approval.id))
@@ -73,7 +74,7 @@ pub fn answer(
             run.number, gate.step, gate.attempt
         )));
     }
-    let answered = approvals::answer(tx, approval.id, &Resolution::yes_no(yes), "you")?;
+    let answered = approvals::answer_from(tx, approval.id, &Resolution::yes_no(yes), via)?;
     let step = gate.step.as_str();
     match yes {
         YesNo::Yes => {

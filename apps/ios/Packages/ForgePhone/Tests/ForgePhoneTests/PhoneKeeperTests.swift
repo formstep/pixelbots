@@ -53,6 +53,7 @@ private final class Phone: Sendable {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct PhoneKeeperTests {
+    private struct Unexpected: Error {}
     private let phone = Phone()
 
     @Test func aPastedCodeMakesItsMacTheCurrentOne() async throws {
@@ -65,6 +66,9 @@ private final class Phone: Sendable {
         #expect(mac.name == "studio" && mac.number == 3)
         let kept = try #require(mac.folder, "what waits for this Mac needs a place")
         #expect(FileManager.default.fileExists(atPath: kept.path))
+        // Until I9 it brings a mention's answer, and none that lets a bot do
+        // something.
+        guard case .mentions = mac.link.answerMeans else { throw Unexpected() }
         #expect(phone.opens.withLock(\.self) == 1, "a second start deletes a try's keys")
         try await keeper.forget()
         #expect(try await keeper.current() == nil)

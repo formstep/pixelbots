@@ -64,6 +64,30 @@ pub(crate) fn ended(tx: &mut Tx<'_>, number: i64, workflow: Option<&str>) -> Res
     Ok(())
 }
 
+/// `run` ended by itself. If it's its card's own, that card's work ended. If
+/// a message on a card asked for it, it's work on that card once you said
+/// that the card isn't done, whichever bot did it: before that, it may be an
+/// answer about work that nobody began.
+pub(crate) fn run_ended(tx: &mut Tx<'_>, run: &Run) -> Result<()> {
+    if let Some(card) = run.card {
+        return ended(tx, card, None);
+    }
+    match Place::read(&run.channel) {
+        Some(Place::Card(card)) if goes_on(tx.conn(), card)? => ended(tx, card, None),
+        _ => Ok(()),
+    }
+}
+
+/// Whether what you said last of card `number` is that it isn't done, and
+/// you haven't put it back in Backlog.
+fn goes_on(conn: &Connection, number: i64) -> Result<bool> {
+    let Some(card) = get(conn, number)? else {
+        return Ok(false);
+    };
+    let is_put_off = card.spot().acts_as() == Column::Backlog;
+    Ok(!is_put_off && approvals::last_said_not_done(conn, number)?)
+}
+
 /// Your yes to card `number` came to nothing: it's due again, unless you
 /// put it in Done meanwhile.
 pub(crate) fn again(tx: &mut Tx<'_>, number: i64) -> Result<()> {
@@ -225,7 +249,7 @@ mod tests {
     use crate::runs::{NewRun, StartedBy};
     use crate::testing::{insert_run, store};
     use card_copies::{Left, LeftOut, Making, Unlanded};
-    use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
+    use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, Resolution, RunStartAsk, YesNo};
     use forge_core::arrival::{Arrived, Cause, YourFiles};
     use forge_core::board::columns::ColumnId;
     use forge_core::caller::Caller;
@@ -459,6 +483,60 @@ mod tests {
             Ok(())
         })
         .await;
+    }
+
+    /// The lead works on a card without a bot, or another bot does what the
+    /// card's own then fails at. Only a run that completed counts, and only
+    /// after your no.
+    #[tokio::test]
+    async fn after_your_no_any_bots_work_makes_the_card_due() {
+        with(|tx, card| {
+            run_on(tx, "comment", card, false)?;
+            ends(tx, "comment", RunStatus::Completed)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "nobody began its work");
+
+            run_on(tx, "own", card, true)?;
+            ends(tx, "own", RunStatus::Completed)?;
+            ask(tx, card)?;
+            approvals::not_done(tx, card, Caller::Mac)?;
+            run_on(tx, "broke", card, false)?;
+            ends(tx, "broke", RunStatus::Failed)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "it only failed");
+            run_on(tx, "lead", card, false)?;
+            run_on(tx, "again", card, true)?;
+            ends(tx, "lead", RunStatus::Completed)?;
+            assert!(to_ask(tx.conn())?.is_empty(), "its own run goes on");
+            ends(tx, "again", RunStatus::Failed)?;
+            assert_eq!(to_ask(tx.conn())?, [card]);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// What you said last counts, and a card that you put in Backlog or in
+    /// Done has nobody to go on with it.
+    #[tokio::test]
+    async fn another_bots_work_asks_nothing_after_a_yes_or_in_backlog_or_done() {
+        for to in [Column::InProgress, Column::Backlog, Column::Done] {
+            with(move |tx, card| {
+                run_on(tx, "own", card, true)?;
+                ends(tx, "own", RunStatus::Completed)?;
+                ask(tx, card)?;
+                approvals::not_done(tx, card, Caller::Mac)?;
+                if to == Column::InProgress {
+                    let asked = ask(tx, card)?;
+                    let yes = Resolution::yes_no(YesNo::Yes);
+                    approvals::answer_from(tx, asked, &yes, Caller::Mac)?;
+                } else {
+                    moves(tx, card, to)?;
+                }
+                run_on(tx, "comment", card, false)?;
+                ends(tx, "comment", RunStatus::Completed)?;
+                assert!(due(tx.conn())?.is_empty(), "{to:?}");
+                Ok(())
+            })
+            .await;
+        }
     }
 
     /// What a yes covers is all that was done since your last no, whichever

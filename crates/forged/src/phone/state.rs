@@ -11,10 +11,11 @@ pub(super) mod errands;
 mod removal;
 mod status;
 
+use super::answers::Signer;
 use super::away::Away;
 use super::here::Here;
 use super::leftover::Leftover;
-use super::paired::Paired;
+use super::paired::{Paired, Refused};
 use super::pairing::{Answer, AttemptId, NotOpen, Over, Pairing, Step, Who};
 use super::standing::Standing;
 use super::starting::{Begun, Start, Starts, Way, WontStart};
@@ -515,6 +516,24 @@ impl State {
     pub(super) fn is_paired(&self, number: u32) -> bool {
         let mut phones = self.paired.phones().iter();
         phones.any(|phone| phone.number == number) && !self.away.is_leaving(number)
+    }
+
+    /// What a signed answer of phone `number` is held against.
+    pub(super) fn signer(&self, number: u32) -> Signer {
+        let mut phones = self.paired.phones().iter();
+        let phone = phones.find(|phone| phone.number == number);
+        let phone = phone.filter(|_| self.is_paired(number));
+        let way = self.way.as_ref();
+        Signer {
+            is_taken: self.paired.signed_answers(),
+            key: phone.and_then(|phone| phone.answer_key).map(|key| key.0),
+            mac: way.map(|way| way.keys.mac.public_key().hash()),
+        }
+    }
+
+    /// Take signed answers from now on, or none.
+    pub(super) fn take_signed_answers(&mut self, are_taken: bool) -> Result<(), Refused> {
+        self.paired.take_signed_answers(are_taken)
     }
 
     /// The relay answers, and nobody is in yet.

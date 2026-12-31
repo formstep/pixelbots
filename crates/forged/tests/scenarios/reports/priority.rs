@@ -4,7 +4,7 @@
 use super::*;
 
 async fn prepared(allowance: u32) -> (Daemon, u64) {
-    let mut d = Daemon::start_with(
+    let mut d = Daemon::reporting(
         [
             FakeTurn::text("Export built."),
             FakeTurn::text("Small fix built."),

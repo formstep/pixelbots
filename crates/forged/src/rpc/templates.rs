@@ -13,9 +13,10 @@ use crate::daemon::Daemon;
 use crate::git::template as git;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
+use crate::new_bots;
 use crate::platform::login_env;
 use forge_core::Slug;
-use forge_core::config::{BotToml, Factory, narrowing_taken};
+use forge_core::config::{Bot, BotToml, Factory, narrowing_taken};
 use forge_core::routine::{Routine, Switch};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
@@ -24,7 +25,7 @@ use forge_proto::{
     TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
     TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
 };
-use forge_store::routines;
+use forge_store::{Connection, StoreError, memories, routines};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -80,7 +81,9 @@ pub async fn preview(
     let mut read = read(daemon, &p.url, &p.folder, p.at.as_deref()).await?;
     narrow(&mut read, &p.narrowed)?;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
-    Ok(shown(&read, &refused, loaded.as_ref(), &host))
+    let ids = loaded.as_ref().map_or_else(Vec::new, |f| ids(f, &read));
+    let left = left(&host, ids).await?;
+    Ok(shown(&read, &refused, loaded.as_ref(), &left, &host))
 }
 
 /// `template.install`.
@@ -108,6 +111,9 @@ pub async fn install(
     let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
         return Err(Failure::conflict(refused.join("\n")));
     };
+    // The preview said so. Rules kept for their ids stay: it showed those.
+    let dropped = new_bots::forget_memories(daemon, &host, ids(&loaded, &read)).await;
+    dropped.map_err(Failure::internal)?;
     let written = write(&host, &read).await?;
     let switched_off: Vec<String> = ours(&loaded.routines, &read)
         .map(ToString::to_string)
@@ -262,6 +268,11 @@ async fn tried(
         .collect();
     let (mut refused, loaded) = trial::tried(daemon, host, read.in_factory()).await?;
     refused.extend(secrets);
+    if let Some(factory) = &loaded {
+        let (root, ids) = (host.path.clone(), ids(factory, read));
+        let looked = blocking("bots", move || Ok(new_bots::not_new(&root, &ids, None)));
+        refused.extend(looked.await?.err());
+    }
     Ok((refused, loaded))
 }
 
@@ -339,19 +350,19 @@ async fn write(host: &FactoryHost, read: &Read) -> Result<Vec<String>, Failure> 
     Ok(written)
 }
 
-/// What installing `read` would write, as a preview shows it.
+/// What installing `read` would write, as a preview shows it. `left`: how
+/// many memories earlier bots with its bots' ids left.
 fn shown(
     read: &Read,
     refused: &[String],
     loaded: Option<&Factory>,
+    left: &BTreeMap<String, u32>,
     host: &FactoryHost,
 ) -> TemplatePreview {
     let about = &read.about;
     let in_force = host.loaded().ok();
     let bots = loaded.map_or_else(Vec::new, |f| {
-        f.bots
-            .values()
-            .filter(|b| b.template.as_ref() == Some(&about.template.name))
+        its_bots(f, read)
             .map(|b| TemplateBot {
                 id: b.config.bot.id.to_string(),
                 name: b.config.bot.name.clone(),
@@ -362,17 +373,8 @@ fn shown(
                         .map(|t| toml::to_string(&t.permissions).unwrap_or_default())
                         .unwrap_or_default()
                 }),
-                grants: host
-                    .local
-                    .grants(&b.config.bot.id)
-                    .iter()
-                    .map(|g| {
-                        toml::to_string(g)
-                            .unwrap_or_default()
-                            .trim()
-                            .replace('\n', ", ")
-                    })
-                    .collect(),
+                grants: kept_rules(host, &b.config.bot.id),
+                memories: left.get(b.config.bot.id.as_str()).copied().unwrap_or(0),
             })
             .collect()
     });
@@ -420,6 +422,38 @@ fn shown(
             .collect(),
         refused: refused.to_vec(),
     }
+}
+
+/// The rules this Mac keeps for a bot `id`, which a new one would have, each
+/// on a line.
+fn kept_rules(host: &FactoryHost, id: &Slug) -> Vec<String> {
+    let rules = host.local.grants(id);
+    let line = |rule| toml::to_string(rule).unwrap_or_default();
+    let lines = rules.iter().map(line);
+    lines.map(|l| l.trim().replace('\n', ", ")).collect()
+}
+
+/// How many memories earlier bots with each of `ids` left.
+async fn left(host: &FactoryHost, ids: Vec<String>) -> Result<BTreeMap<String, u32>, StoreError> {
+    let count = move |c: &Connection| {
+        let left = ids.into_iter().map(|id| {
+            let count = memories::count(c, &id)?;
+            Ok((id, u32::try_from(count).unwrap_or(u32::MAX)))
+        });
+        left.collect::<Result<BTreeMap<_, _>, StoreError>>()
+    };
+    host.store.read(count).await
+}
+
+/// The bots of `factory` that are `read`'s.
+fn its_bots<'a>(factory: &'a Factory, read: &'a Read) -> impl Iterator<Item = &'a Bot> {
+    let its = |b: &&Bot| b.template.as_ref() == Some(&read.about.template.name);
+    factory.bots.values().filter(its)
+}
+
+fn ids(factory: &Factory, read: &Read) -> Vec<String> {
+    let its = its_bots(factory, read);
+    its.map(|b| b.config.bot.id.to_string()).collect()
 }
 
 /// The routines in `all` that are `read`'s.

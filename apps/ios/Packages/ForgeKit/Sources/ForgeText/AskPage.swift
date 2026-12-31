@@ -54,20 +54,73 @@ public struct AskPage: Hashable, Sendable {
     public var under: [String] = []
     public var onMac: OnMac?
 
+    /// What the Mac can do that a phone's answer can't.
+    var onlyOnMac: String?
+    /// Whether forged sent what a signed answer is signed for.
+    var isWhole = false
+
+    /// Which answers can be given from here (docs/spec-ios.md §6.3).
+    public enum Way: Hashable, Sendable {
+        /// This version of the app gives none.
+        case notYet
+        /// This version of the app gives a mention's, and no other.
+        case mentions
+        case all
+        /// Not the signed ones: that Mac takes them on the Mac only.
+        case off(mac: String)
+        /// Not the signed ones: this phone was paired without a key for them.
+        case noKey
+        /// Not the signed ones: the key was there, and is gone.
+        case keyGone
+
+        /// Whether this version of the app answers more than a mention on it.
+        public var takesMore: Bool { self != .notYet && self != .mentions }
+    }
+
     /// What stands under answers that this version of the app can't give.
     public static let cantYet = "Answer this on your Mac. This version of the app can't yet."
+    static let connect = "Connect to answer."
 
-    /// Whether its answers are drawn and can't be given: a signed one and a
-    /// question's come with milestone I9.
-    public var isOff: Bool {
+    /// Whether its answers are drawn and can't be given. "Not yet" is a
+    /// message, which every way takes.
+    public func isOff(_ way: Way) -> Bool {
         switch answers {
-        case .signed, .choices: true
-        case .notYet, .mention, nil: false
+        case .signed, .choices: !way.takesMore
+        case .mention: way == .notYet
+        case .notYet, nil: false
         }
     }
 
     /// What stands under its answers, with why they're off.
-    public var underAnswers: [String] { isOff ? under + [Self.cantYet] : under }
+    public func under(_ way: Way, isAway: Bool = false) -> [String] {
+        guard isOff(way) else {
+            return under + (isAway && answers != nil ? [Self.connect] : [])
+        }
+        return under + [Self.cantYet]
+    }
+
+    /// The page as it's answered from here: where a signed answer can't be
+    /// given, it says why instead of offering it.
+    public func on(_ way: Way) -> AskPage {
+        guard case .signed = answers, way.takesMore else { return self }
+        let why: String? =
+            switch way {
+            case .off(let mac): "Allowing from a phone is off on \(inALine(mac))."
+            case .noKey: "This phone has no Face ID, so it can't answer this."
+            case .keyGone:
+                "Face ID changed since this phone was paired. Pair it again to answer from here."
+            case .all, .notYet, .mentions:
+                isWhole ? nil : "This text goes on. Your Mac says more about it."
+            }
+        var page = self
+        if let why {
+            (page.answers, page.under) = (nil, [])
+            page.onMac = OnMac(head: Self.answerThere, why: why)
+        } else {
+            page.under += [onlyOnMac].compactMap(\.self)
+        }
+        return page
+    }
 }
 
 /// One of the Mac's names, and what stands beside it.
@@ -118,6 +171,7 @@ extension AskPage {
         let who = Self.name(info.requestedBy)
         bot = info.requestedBy == Self.forge ? nil : info.requestedBy
         head = Self.head(info, leader)
+        isWhole = info.shown != nil
         self.place = place.words()
         switch info.ask {
         case .permission(let permission): ask(permission, who)

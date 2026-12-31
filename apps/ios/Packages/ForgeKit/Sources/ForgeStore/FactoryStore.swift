@@ -85,6 +85,8 @@ public final class FactoryStore: Identifiable {
     /// Whether forged is on this Mac, or made up: then the Mac app does
     /// everything. From another Mac it does what a paired phone may.
     public var isHere: Bool { link is any DeskLink }
+    /// Your answers from another device than the Mac.
+    public let answers: PhoneAnswers
 
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
@@ -115,8 +117,6 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored private let clock: WallClock
     @ObservationIgnored let writes: Writes
     @ObservationIgnored let outbox: Outbox
-    /// What became of your answers to mentions, by the ask, until it's gone.
-    var dismissals: [Int: Dismissal] = [:]
     /// Those that were opened, or that a bot writes in.
     @ObservationIgnored var chats: [Talk: ChatStore] = [:]
     /// The request to stop a run that has no answer yet, by the run's id.
@@ -133,9 +133,13 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var caughtUpAt = 0
 
     /// `folder` is what's kept of the Mac, if anything is.
-    init(id: String, link: any Link, clock: WallClock, writes: Writes = Writes(), in folder: URL? = nil) {
+    init(
+        id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil,
+        writes: Writes = Writes(), in folder: URL? = nil
+    ) {
         self.id = id
         self.link = link
+        self.answers = answers ?? PhoneAnswers(link, writes: writes)
         self.clock = clock
         self.writes = writes
         outbox = Outbox(of: id, in: folder)
@@ -455,9 +459,7 @@ public final class FactoryStore: Identifiable {
             runsWereRead()
         case .asks:
             let asks = ApprovalsParams(factory: id, limit: Self.most)
-            let wasRead = await load(need, \.asks) { try await $0.call(.approvalList, asks) }
-            // One that's asked for again may be from before your answer.
-            if wasRead, !again.contains(need) { asksWereRead() }
+            await load(need, \.asks) { try await $0.call(.approvalList, asks) }
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
@@ -514,19 +516,15 @@ public final class FactoryStore: Identifiable {
         }
     }
 
-    /// Gives whether it could be read.
-    @discardableResult
     private func load<Value: Sendable>(
         _ need: Need, _ path: ReferenceWritableKeyPath<FactoryStore, Loaded<Value>>,
         _ call: @Sendable (any Link) async throws -> Value
-    ) async -> Bool {
+    ) async {
         do {
             self[keyPath: path] = Loaded(value: try await call(link))
             readAt[need] = clock.now()
-            return true
         } catch {
             if let words = Self.words(for: error) { self[keyPath: path].problem = words }
-            return false
         }
     }
 

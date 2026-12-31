@@ -5,7 +5,7 @@
 use super::untrusted;
 use crate::asks;
 use crate::runs::trust;
-use forge_core::approval::Ask;
+use forge_core::approval::{Ask, TrustChange};
 use forge_core::board::Who;
 use forge_core::redact::Redactor;
 use forge_core::run::{RunStatus, WaitReason};
@@ -19,6 +19,10 @@ const MAX_TEXT: usize = 160;
 
 /// What stands in the place of words that were left out.
 pub(super) const LEFT_OUT: &str = "; its words are left out: it read outside content";
+
+/// What stands in the place of a new factory file's name.
+pub(super) const NAMELESS: &str =
+    "; it's about a new file, whose name is left out: Forge doesn't know who chose it";
 
 /// What becomes of words written after reading untrusted content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,13 +71,12 @@ impl<'a> Telling<'a> {
         (text.trim_end().to_string(), self.sources)
     }
 
-    /// Take the secrets out of Forge's facts too, as a tool's result has
-    /// them: a name in them, such as a column's, may be one. That words were
-    /// left out stays said, whatever a `.env` file has.
-    pub fn clear_facts(&mut self) {
-        let facts = self.facts.split(LEFT_OUT);
-        let facts: Vec<_> = facts.map(|text| self.secrets.redact(text)).collect();
-        self.facts = facts.join(LEFT_OUT);
+    /// The name of a bot, a column or whatever else a fact is about, as it
+    /// stands in the fact: without secrets, as it may be one. Forge's own
+    /// words around it aren't looked at, so nothing in a `.env` file takes
+    /// any of them away.
+    pub fn name(&self, name: &str) -> String {
+        self.secrets.redact(name).into_owned()
     }
 
     /// A line of Forge's by itself.
@@ -162,7 +165,13 @@ impl<'a> Telling<'a> {
 
     /// What ask `id` of `by` asks, `tainted` if that was written after
     /// reading untrusted content.
+    ///
+    /// Of a factory file that no version you trusted has, not even the name
+    /// is told: whoever made it chose that, and may have read such content.
     pub fn ask(&mut self, id: i64, by: &str, ask: &Ask, tainted: bool) -> &'static str {
+        if matches!(ask, Ask::Trust(file) if file.change == TrustChange::New) {
+            return NAMELESS;
+        }
         let what = what_is_asked(by, ask, self.secrets);
         let tainted = tainted.then(|| format!("ask {id}, written after reading untrusted content"));
         self.wrote(&format!("ask {id}"), &what, tainted)
@@ -290,18 +299,5 @@ mod tests {
             let text = format!("{before} correct{blanks}horse battery");
             assert_eq!(telling.one_line(&text), format!("{before} [redacted]"));
         }
-    }
-
-    #[test]
-    fn facts_are_cleared_but_say_still_that_words_were_left_out() {
-        let found = ["developer", "outside content", "words are left out"];
-        let secrets = Redactor::default().and_found(found.map(String::from));
-        let mut telling = Telling::new(0, &secrets, Outside::LeftOut);
-        telling.line(&format!("- run #1 of developer failed{LEFT_OUT}"));
-        telling.line("- card #2; its bot is developer");
-        telling.clear_facts();
-        let told = "- run #1 of [redacted] failed; its words are left out: it read outside \
-                    content\n- card #2; its bot is [redacted]";
-        assert_eq!(telling.told().0, told);
     }
 }

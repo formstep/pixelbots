@@ -415,7 +415,7 @@ diamond doesn't say that something waits.
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
-| An answer that's signed | `faceid` |
+| An answer that's signed, on the iPhone and on a Mac | `faceid`, `touchid` |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
   it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
@@ -869,7 +869,7 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
 | Ask | Answers | Look |
 |---|---|---|
 | Signed (permission, budget, run's start, gate) | Two | Two `.button`s, one above the other, the "once" answer first. Both `raised` with `text`, both the same size and weight, **both with `faceid`** before the label. Neither is amber, neither is red |
-| Question with choices | Each choice, then "Answer in words" | Each a `.choice`: `raised`, `r-box`, at least `control` high, the label at the leading edge, whole, wrapping. "Answer in words" is `.choice.in-words`: an `edge` outline, muted. Tapped, it's a text field with the send button (`.writing`) |
+| Question with choices | Each choice, then "Answer in words" | Each a `.choice`: `raised`, `r-box`, at least `control` high, the label at the leading edge, whole, wrapping. "Answer in words" is `.choice.in-words`: an `edge` outline, muted. Tapped, it's a text field with the send button (`.writing`), and the dock goes until you're done. From 3,500 characters on the count stands under it, in Footnote, `bad` past 4,000. It takes a tap in all of its outline |
 | Question without choices | The field at once | `.choice.writing` |
 | A finished card | "Not yet", then done on the Mac | "Not yet" is a `.button` without a symbol: it signs nothing, opens the card and puts the cursor in its prompt. Under it stands what that does (`.under-answers`): "Say what's missing, and reviewer works on." Then `.on-mac`: "Say it's done on your Mac", "That brings its changes into your files." What a yes does stands in the facts before it. The second line of `.on-mac` is there only when a yes does change your files. When its work didn't come in twice in a row, the first is "Answer this on your Mac". With nowhere to bring it there's no `.on-mac`, but "It takes no yes until there's a place to bring it." under the answer |
 | Mention | "Seen" and "Dismiss it", then a row that opens the chat | Two `.button`s without a symbol, and a `.row` with `caret-right` |
@@ -1018,6 +1018,45 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 The lock is the canvas with the app's mark and one standard button, "Unlock", with `faceid`. It
 shows nothing of the factory. A notification is the system's, with the app's icon and one of two
 sentences: "A bot needs you", "A bot answered you".
+
+## The Mac app
+
+It has the iPhone app's colors, type, faces, chat and asks, and this of its own. Its measures are `enum Desk`
+in `Tokens.swift`.
+
+**The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
+switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
+the page. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
+(what waits, knowledge, files) has the list at the left, 260 wide, and what you read right beside it. Results are as
+wide as 1,200, a board as wide as the window. What a page is about stands at its top in `title1` with one line
+under it, and a bot's face before it where it's a bot's.
+
+**Rows, not boxes.** What belongs together stands under a label in `headline` (in a narrow list, a small gray one), as
+rows whose words all begin at the page's edge. A line, one of the screen's pixels, is drawn only between two rows
+that have controls. Only an ask, a card on a board and your own words have a ground. A list shows its first few and
+then "Show 10 more".
+
+**Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
+and at 0.18 while it's pressed or chosen. A chosen row in the sidebar has its symbol in the accent. What has a ground
+of its own gets the same veil in the color of its words. Grounds never touch: a row that touches the next is no
+taller than itself. All of it takes 0.12 s. `FORGE_OVER=1` draws a page as if the pointer were over everything.
+
+**Buttons.** At most one in the accent (`AnswerStyle(isFirst:)`), the others gray, and what's rarely needed only its
+words. A menu shows what's chosen and two small arrows. A switch is the app's own, with the accent's track while it's
+on, so that it's told from one that's off at a glance. Fields stand on the prompt's glass.
+
+**Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
+yet asks one thing in a column of 420, in `title2`.
+
+**The sidebar** is the Mac's own material, made darker, with the blue shade from its top to its foot. Its symbols,
+letters and faces stand in one column. At the right is one word on how things stand, its color in the mark before it and not
+in the word. It fades out where it scrolls.
+
+**Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
+moves from its place: only colors and fades stay. A face only blinks.
+
+**Words.** They're "bots". A failure is said where the page would be, with "Try again". An empty page says what will
+stand there. A time under a day's name is only the time.
 
 ## Motion
 
@@ -1169,7 +1208,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | Settled by Onur before the colors changed: the amber diamond on `canvas`, nothing else. The app draws it in the accent, so it's white there now: to be asked (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
+| The app's icon | The diamond in white on black, with a little light from above so that its edge shows on a black ground; the same for both apps. `apps/mac/scripts/icon.swift` draws it. The shape is settled by Onur, from before the colors changed; the white isn't yet. Not a starburst, which would read as another company's mark | Onur |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`), and the face that looks while a bot's page loads | Built as in this file | Onur, from the pictures of card #214 |
