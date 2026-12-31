@@ -105,10 +105,13 @@ public struct DeskView: View {
         .onChange(of: projects) { before, now in
             if let open = chosen?.project, before.contains(open), !now.contains(open) { go(to: .chat) }
         }
+        .onChange(of: bots) { before, now in
+            if let open = chosen?.bot, before.contains(open), !now.contains(open) { go(to: .chat) }
+        }
         // Outside of the environment above, so it's told the device.
         .modifier(
             DeskDeleting(
-                deleting: deleting, store: session.shown, open: whereabouts.project(at: chosen), device: device))
+                deleting: deleting, store: session.shown, open: whereabouts.deletable(at: chosen), device: device))
         .task { session.start() }
         // The Dock says it while the window is behind others.
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
@@ -130,6 +133,7 @@ public struct DeskView: View {
     private var device: Device { session.isHere ? .here : .away }
 
     private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
+    private var bots: [String] { (session.shown?.bots.value ?? []).map(\.id) }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
@@ -225,6 +229,14 @@ enum DeskPlace: Hashable {
     var project: String? {
         switch self {
         case .project(let name), .board(let name), .files(let name): name
+        default: nil
+        }
+    }
+
+    /// The bot whose work, memories or rules it is.
+    var bot: String? {
+        switch self {
+        case .bot(let bot), .memory(let bot), .about(let bot): bot
         default: nil
         }
     }

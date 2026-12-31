@@ -31,15 +31,17 @@ public enum Hue: CaseIterable, Sendable {
     case sky, violet, teal, rose, lime, orchid, indigo, ice, straw, plum, moss, lilac
 }
 
-/// The looks of a factory's bots.
+/// The looks of a factory's bots, and of those you deleted: what one said and
+/// did keeps its face.
 public struct Looks: Hashable, Sendable {
     private let looks: [String: Look]
 
-    public init(_ bots: [BotInfo]) {
-        looks = Dictionary(bots.map { ($0.id, Look($0.face)) }) { first, _ in first }
+    public init(_ bots: [BotInfo], deleted: [DeletedBot] = []) {
+        let all = bots.map { ($0.id, Look($0.face)) } + deleted.map { ($0.id, Look($0.face)) }
+        looks = Dictionary(all) { first, _ in first }
     }
 
-    /// None for a bot the factory no longer has.
+    /// None for a bot that's gone some other way.
     public subscript(bot: String) -> Look? {
         looks[bot]
     }

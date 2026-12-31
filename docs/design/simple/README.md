@@ -1,0 +1,72 @@
+# The simpler apps
+
+Onur picked this design on 2026-12-31, for the Mac app and the iPhone app. The pictures beside this file are the
+drawings; where words here and a picture differ, the words count. It takes the place of the windows and screens in
+[spec-mac.md](../../spec-mac.md) §4 to §6 and [spec-ios.md](../../spec-ios.md) §2, §5 and §6 wherever they say otherwise. What isn't
+named here stays: pairing, first run, the lock, what a phone may do, "Your Mac can't be reached".
+
+The factory runs by itself under its lead. A person comes to talk to the lead, to answer it, and to see what came of the work.
+
+## Rules
+
+1. **You write and answer in one place, the chat with the lead.** No other page has a prompt. A bot, a project and a piece of
+   work have one button, "Talk to developer", "Talk about shop" or "Talk about this", which opens the chat with `@developer `, the project's
+   name or `#83 ` already in the prompt and the cursor after it. The lead passes on what's meant for a card.
+2. **One kind of row for work:** the bot's face, the work's name, and under it how it stands. Where the page is one bot's, no face.
+3. **Nothing is said twice.** The chat's messages from the lead carry no name, as the head has it; another bot's do.
+4. **No numbers of cards, no runs, no steps, no statuses** other than the ones below. A link still opens a card by its number.
+5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the empty field
+   for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
+   Never a tray, a ring or a dot.
+
+## Where things are
+
+| | iPhone | Mac |
+|---|---|---|
+| Places | Four tabs: Chat, Projects, Bots, Results | The sidebar: Chat, Results, then the projects and the bots by name |
+| Pause all work, Used today, Settings | "…" at the top right of the four tabs | The factory's name at the top of the sidebar |
+| How many questions wait | A white count on the Chat tab, on every screen | The same count beside Chat |
+
+The lead isn't among the bots: it's the chat. `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
+
+## Chat
+
+- **What waits for you comes up over the prompt** (`iphone-chat-question`, `-done`, `-permission`, `mac-chat-question`): one question at a time, the oldest first,
+  with "2 of 3", back and forward, and "Later". On top the face of the bot that asks and the question; the answers as buttons that look alike; a field for your own words.
+  It takes the prompt's place while it's up.
+- **"Later"** puts all of them away for as long as the app is open. Then the prompt is back, and a white button over it, "1 question waits", brings them up again.
+  A new question comes up by itself only when nothing is written in the prompt.
+- **A permission is shown whole:** the command, where it runs, what the yes covers, and the bot's reason in quotation marks as the bot's own words.
+  A long one scrolls inside its box, and the answers work once the end was seen. What makes an ask safe today stays as it is: the warnings, the marks for hidden
+  characters, the check of what was shown, two answers that look alike, Face ID on the iPhone. The Mac keeps "More" with what a yes can keep.
+- **"Is it done?"** has before and after when the work has a result.
+- **An answer leaves one quiet line** in the chat: "You said yes to the project gift cards".
+- What a person must see to but isn't a question, such as a run that can go on, comes up in the same place, with its buttons.
+
+## Projects
+
+On the iPhone one page: each project has its name and one sentence on where it stands, and unfolds in place to its work: what's going on now, what needs you, what got stuck, then "14 more to come",
+which opens the rest there too. Only one is unfolded. On the Mac a project is a page with the same: Now, Next, and Files as the last row. What's finished isn't here, it's in Results.
+Projects nothing goes on in are one row, "4 quiet projects".
+
+## Bots
+
+On the iPhone one page: the faces in a row, each with its mark, then one timeline: Now, Today, Yesterday. A tap on a face leaves only that bot's work and says in one line what the bot is for; a second tap brings all back.
+On the Mac the sidebar's faces are that row: a bot's page has its face, its name, that line and its timeline; a click on the word "Bots" shows everybody's.
+A question from a bot isn't in the timeline: it's a row under Now with "needs you", and a tap opens the chat with that question up.
+
+## Results
+
+Everything that's finished, the newest first: one sentence on what a person can do now, the project and the day, and before and after side by side if there are pictures.
+On the Mac the pictures are 332 wide, so that two results fit in the window. What still waits for your yes isn't here.
+
+## A piece of work
+
+One page for a card, whether it's under way or finished, and the same one from Projects, Bots, Results and a link.
+Under way: its name, what was asked, and Now with the bot's last word and "Stop". Finished: the sentence of its result as its title, before and after, what was tried, what was asked.
+
+## What goes from view
+
+The Waiting page and tab, a chat for each project and for each card, the list of chats, the board in columns, Activity as a page of its own, a card's facts, card numbers, runs and their steps, "Try again",
+routines and their history, what a bot is told, its skills, its model and its memory. What's needed to run a factory and isn't above stays in Settings on the Mac: Knowledge, services and keys, phones and other Macs, what bots may do, how many work at once,
+routines, usage, other factories. Nothing goes from forged or from the `forge` command.

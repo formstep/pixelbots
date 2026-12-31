@@ -352,6 +352,7 @@ public final class Session {
                     id: factory.id, link: link, clock: clock, answers: answers, writes: writes,
                     in: folder)
             }
+            for factory in list { stores[factory.id]?.deletedBots = factory.deletedBots ?? [] }
             for (id, store) in stores where !isLoaded(id) {
                 store.isConnected = false
             }

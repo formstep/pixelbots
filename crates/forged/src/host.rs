@@ -19,7 +19,7 @@ use crate::platform::lock::create_private_dir;
 use crate::runs::slots::FactorySlots;
 use crate::runs::{self, RunControl, StopKind};
 use crate::workplaces::Workplaces;
-use crate::{after_limit, at_once, new_bots};
+use crate::{after_limit, at_once, deleted_bots, new_bots};
 use forge_core::Slug;
 use forge_core::chat::Place;
 use forge_core::config::{Budgets, load_factory};
@@ -129,6 +129,7 @@ impl FactoryHost {
             factory_file: tokio::sync::Mutex::new(()),
         });
         // Before the load, which would ask you whether to trust them.
+        deleted_bots::finish(&host, daemon.now_ms()).await?;
         new_bots::clear_left(&host).await?;
         if host.reload(daemon).await.is_err() {
             tracing::warn!(factory = id, "factory is degraded");
@@ -285,6 +286,7 @@ impl FactoryHost {
                 state: FactoryState::Ok,
                 problem: None,
                 bots: u32::try_from(l.factory.bots.len()).unwrap_or(u32::MAX),
+                deleted_bots: l.deleted_bots(),
             },
             Config::Loading => FactorySummary {
                 id: self.id.clone(),
@@ -293,6 +295,7 @@ impl FactoryHost {
                 state: FactoryState::Degraded,
                 problem: Some("loading".into()),
                 bots: 0,
+                deleted_bots: Vec::new(),
             },
             Config::Degraded(why) => FactorySummary {
                 id: self.id.clone(),
@@ -301,6 +304,7 @@ impl FactoryHost {
                 state: FactoryState::Degraded,
                 problem: Some(why.clone()),
                 bots: 0,
+                deleted_bots: Vec::new(),
             },
         }
     }

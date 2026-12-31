@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import ForgeDemo
+import ForgeText
 import Foundation
 import SwiftUI
 import Synchronization
@@ -324,13 +325,33 @@ import Testing
         #expect(try await its("Let bots start by themselves")?.value == "0")
     }
 
-    /// One choice stands for all of them, and a click fills the window.
-    @Test func resultsAreComparedAllInOneWay() async throws {
+    /// A bot the sidebar marks as waiting for you says on its page with what,
+    /// and a click opens that.
+    @Test(arguments: [("qa", 41), ("reviewer", 42), ("designer", 43)])
+    func aBotThatNeedsYouSaysWithWhat(bot: String, ask: Int) async throws {
+        let (stage, session) = try await stage("bot:\(bot)", Changed())
+        let store = try #require(session.shown)
+        let info = try #require(store.asks.value?.first { $0.id == ask })
+        let head = AskPage(info, store.place(of: info), store.leader, session.moment).head
+        #expect(try await stage.heard().contains { $0.label == "Waits for you" })
+        #expect(try await !stage.heard().contains { $0.label.hasPrefix("Free.") })
+        try keep(stage, "waits", bot)
+        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(inALine(head).replacing("`", with: "")) }
+        try #require(row, "\(head)").press()
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        try keep(stage, "waits-opened", bot)
+        #expect(try await stage.heard().contains { $0.label == "Waiting for you" && $0.role != "AXButton" })
+    }
+
+    /// Before and after are beside each other, with nothing to choose, and a
+    /// click fills the window.
+    @Test func resultsShowBeforeAndAfter() async throws {
         let (stage, session) = try await stage("results", Changed())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
-        #expect(try await stage.heard().count { $0.label == "Slide" } == 1)
+        #expect(try await !stage.heard().contains { $0.role == "AXRadioButton" })
         try #require(try await stage.heard().first { $0.label == "Before" && $0.role == "AXButton" }).press()
         try await Task.sleep(for: .milliseconds(500))
         try await stage.settle()

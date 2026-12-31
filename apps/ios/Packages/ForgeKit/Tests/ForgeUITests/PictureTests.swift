@@ -235,7 +235,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
         demo.store.retry([.projects, .board(project: "shop"), .runs, .asks])
         await demo.session.settled()
         for (scene, stays) in [
-            (Scene.chats, "shop, asks you, 8 cards left, 10:31, new messages"),
+            (Scene.chats, "shop, needs you, 8 cards left, 10:31, new messages"),
             (.shop, "Semicolons, not commas, developer, working"),
             (.waiting, "qa wants to run a command, shop · Check the file in Excel, 10:31"),
             (.activity, "10:38, designer needs your answer on: Apple Pay on the web"),

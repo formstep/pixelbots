@@ -10,8 +10,8 @@ The numbers here are for the default text size, unless a line says otherwise.
 
 | Check | How to see it |
 |---|---|
-| The accent only where it's the person's | Find every thing in the accent. Each is the tray of what waits for you, the count on its tab, a send button that's ready or the one forward button of first run. In the Mac app also a chosen row's symbol, the first answer of an ask and a switch that's on. An accent word, tab, cursor or link is a finding |
-| Color in the mark only | In a status the tray is in the accent, the dot of "working" green, the mark of "failed" the soft red (`bad-soft`), the square red. "asks you", "failed", "interrupted" and "Stop" are `text`; "working", "queued" and "done" are `muted` |
+| The accent only where it's the person's | Find every thing in the accent. Each is the field of what waits for you, the count on its tab, a send button that's ready or the one forward button of first run. In the Mac app also a chosen row's symbol, the first answer of an ask and a switch that's on. An accent word, tab, cursor or link is a finding |
+| Color in the mark only | In a status the field is in the accent, the tiles of "working" green, the broken block of "failed" the soft red (`bad-soft`), the square red. "needs you", "failed", "interrupted" and "Stop" are `text`; "working", "queued" and "done" are `muted` |
 | No accent answer | In every ask picture, both answers are the neutral raised fill |
 | A bot's hue | On its face, and on its name over a message or a card's text. Its words are `text` |
 | Black | The ground is black in the dark and white in the light. Only the Mac app's sidebar has a shade of blue |

@@ -51,6 +51,9 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
   the bots (those at something in rows, the others as faces side by side; with four bots or fewer each has a
   row with its name); and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
   the command begun. Projects nothing goes on in are one row that opens in place.
+- **How something stands** is a mark and a word, "needs you" or "failed". While a bot works, the side and a board's
+  cards show the mark alone, five small tiles that move, and the word is its tooltip
+  ([DESIGN.md](../apps/ios/DESIGN.md#marks)).
 - **A page** has its own head with its name and the way back. A card opened from a board stands beside
   it, and can be opened as a page.
 - **Only what a phone may see** is there for a Forge on another Mac: no results, knowledge, files,
@@ -95,9 +98,10 @@ says so and takes no answer until you've seen it as it is.
 
 | Page | What it does | Calls |
 |---|---|---|
-| Results | What each card's work came to: before and after, beside each other or with a line you move, and what was tried (§10.5) | `result.list`, `result.picture` |
+| Results | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
+| A bot | What it waits for you with, first, and a click opens that in Waiting; then its cards: now, next, done | `bot.list`, `approval.list`, `board.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
 | About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
@@ -120,10 +124,14 @@ neither.
 iPhone stays where it is and says "shop isn't there any more.", or that of its card (I§4.4). Both hear it by the event
 `project.deleted`, or find it missing from the list when they're connected again, and let go of all they had read of it.
 
+**Deleting a bot** (§5.6, ADR 71) uses the same dialog and code as deleting a project. "Delete…" is in its sidebar row's context menu, and ⌘⌫ asks about the bot whose page is open, unless a card is open or the prompt has text. `bot.deletion` counts its memories and open cards, and names its folder and the projects that go on without it. The question begins "This can't be undone." It says that its folder and memories go, that committed files stay in Git and uncommitted changes are lost, and that Forge's older backups go too if they hold its memories. Its open cards stay without a bot; what it said and did stays. Cancel is the default, and Return and Esc delete nothing. A refusal says what needs it or which work or ask must end first; every routine, workflow and policy that names the bot is listed. For several references, it asks "Ask a bot to change these so they no longer name reviewer:" and groups the whole names under Routine(s), Workflow(s) and Policy/Policies, omitting empty groups and wrapping as needed. Close is its only button. Then `bot.delete` does it. Both are local `DeskMethod`s, absent on another Mac. An unanswered delete is "Not known yet", as for a project.
+
+When it goes here or elsewhere on this Mac, its page returns to the factory's chat. Clients read the team again on `bot.deleted` or reconnect, and keep historical authors' names and faces from `factory.list` even though they're no longer in the sidebar.
+
 **A secret** is typed into a field that never shows it, goes to the Keychain, and isn't shown again. **A
 service** that needs a sign-in opens its own page in your browser.
 
-A card's workflow can be chosen on its page, until work on it has started. But for deleting a project,
+A card's workflow can be chosen on its page, until work on it has started. But for deleting a project or a bot,
 everything else about a card, a bot or a project is changed by asking a bot (ADR 38).
 
 ## 8. A Forge on another Mac

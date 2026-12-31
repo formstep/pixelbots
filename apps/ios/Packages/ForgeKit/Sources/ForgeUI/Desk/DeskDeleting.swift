@@ -4,13 +4,13 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// The system's dialog before a project is deleted, and ⌘⌫ for the open one.
-/// Return and esc both keep it: only a click on "Delete" deletes.
+/// The system's dialog before a project or a bot is deleted, and ⌘⌫ for the
+/// open one. Return and esc both keep it: only a click on "Delete" deletes.
 struct DeskDeleting: ViewModifier {
     let deleting: Deleting
     let store: FactoryStore?
-    /// The project on screen, with nothing opened over it.
-    let open: String?
+    /// What's on screen, with nothing opened over it.
+    let open: Deletable?
     let device: Device
 
     func body(content: Content) -> some View {
@@ -21,11 +21,10 @@ struct DeskDeleting: ViewModifier {
                 isPresented: Binding(get: { deleting.asked != nil }, set: { if !$0 { deleting.asked = nil } }),
                 titleVisibility: .visible, presenting: deleting.asked
             ) { asked in
-                switch asked {
-                case .goes(let what):
-                    Button("Delete", role: .destructive) { Task { await deleting.delete(what) } }
+                if let it = asked.goes {
+                    Button("Delete", role: .destructive) { Task { await deleting.delete(it) } }
                     Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
-                case .refused, .failed, .unknown:
+                } else {
                     Button("Close", role: .cancel) {}.keyboardShortcut(.defaultAction)
                 }
             } message: { asked in
@@ -53,11 +52,27 @@ struct DeskDeleting: ViewModifier {
     }
 }
 
-extension Whereabouts {
-    /// The project you're at. A card or a run opened over it, or a card
-    /// beside its board, is what you're at then.
-    func project(at chosen: DeskPlace?) -> String? {
-        open[tab, default: []].isEmpty && beside == nil ? chosen?.project : nil
+extension View {
+    /// "Delete…" in its menu, on the Mac that has the factory.
+    func deletes(_ it: Deletable, by deleting: Deleting, in store: FactoryStore) -> some View {
+        contextMenu {
+            if store.isHere {
+                Button("Delete…", role: .destructive) { Task { await deleting.ask(it, in: store) } }
+            }
+        }
     }
+}
+
+extension Whereabouts {
+    /// The project or the bot you're at. A card or a run opened over it, or a
+    /// card beside its board, is what you're at then.
+    func deletable(at chosen: DeskPlace?) -> Deletable? {
+        open[tab, default: []].isEmpty && beside == nil ? chosen?.deletable : nil
+    }
+}
+
+extension DeskPlace {
+    /// Whose page it is.
+    var deletable: Deletable? { project.map(Deletable.project) ?? bot.map(Deletable.bot) }
 }
 #endif

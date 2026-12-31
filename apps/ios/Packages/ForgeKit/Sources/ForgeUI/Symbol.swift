@@ -6,7 +6,8 @@ import SwiftUI
 /// Microsoft's Fluent System Icons, regular for what rests and filled for
 /// the chosen tab and the small marks that need it. Each is a character of
 /// its font, so it stands in a line of text as a letter does. A case's value
-/// is Fluent's name for it, with `-filled` where it's the filled cut.
+/// is Fluent's name for it, with `-filled` where it's the filled cut. Four
+/// marks of a state are the app's own, in pixels (`pixels`).
 ///
 /// This file is the one place that says which icon a use has: another set
 /// is swapped in here, in `Faces` and in DESIGN.md's table.
@@ -30,9 +31,11 @@ enum Symbol: String, CaseIterable {
     case pinned = "pin-filled"
     case goes = "circle-filled"
     case done = "checkmark"
-    case failed = "error-circle"
+    case failed = "crack"
+    case works = "tiles"
+    case waits = "field"
     case stopped = "stop-filled"
-    case warns = "important-filled"
+    case warns = "warning"
     case opens = "chevron-right"
     /// With `opens`, the handle of the line between two pictures.
     case back = "chevron-left"
@@ -58,7 +61,8 @@ enum Symbol: String, CaseIterable {
     init(_ mark: Standing.Mark) {
         self =
             switch mark {
-            case .asks: .asks
+            case .asks: .waits
+            case .works: .works
             case .goes: .goes
             case .stopped: .stopped
             case .failed: .failed
@@ -98,11 +102,23 @@ enum Symbol: String, CaseIterable {
         }
     }
 
+    /// The pixels of one that's the app's own.
+    var pixels: PixelMark? {
+        switch self {
+        case .works: .tiles
+        case .failed: .crack
+        case .waits: .field
+        case .warns: .warning
+        default: nil
+        }
+    }
+
     /// Its character in its cut's font, as version 1.1.348 has them
     /// (`ic_fluent_<name>_<cut>_regular` or `_filled` in the fonts' lists).
-    /// The two fonts number their icons apart.
-    var glyph: Unicode.Scalar {
+    /// The two fonts number their icons apart. None for one of the app's own.
+    var glyph: Unicode.Scalar? {
         switch self {
+        case .works, .failed, .waits, .warns: nil
         case .chat: "\u{F8D3}"
         case .projects: "\u{F1E3}"
         case .asks: "\u{F515}"
@@ -117,9 +133,7 @@ enum Symbol: String, CaseIterable {
         case .pinned: "\u{F60A}"
         case .goes: "\u{F2BA}"
         case .done: "\u{E305}"
-        case .failed: "\u{F3F0}"
         case .stopped: "\u{F741}"
-        case .warns: "\u{F4A5}"
         case .opens: "\u{F2AF}"
         case .back: "\u{F2A9}"
         case .menu: "\u{F2A2}"
@@ -147,23 +161,32 @@ enum Symbol: String, CaseIterable {
     /// At a size of its own, which doesn't grow with the text. VoiceOver
     /// passes over it: a word beside it, or its button's label, says it.
     func drawn(_ size: CGFloat) -> Text {
-        text.font(Self.font(face, fixedSize: size))
+        if let pixels { return Text(pixels, pixel: Pixel.of(size)) }
+        return text.font(Self.font(face, fixedSize: size))
     }
 
     /// As it's drawn beside words of that style.
     func drawn(beside face: Typeface, _ measures: Measures) -> Text {
-        text.font(measures.icon(self.face, face, share: share))
+        if pixels != nil { return drawn(marking: face, measures) }
+        return text.font(measures.icon(self.face, face, share: share))
     }
 
     /// As the mark of a state is drawn, before its word: its middle in the
     /// middle of the small letters.
     func drawn(marking face: Typeface, _ measures: Measures) -> Text {
-        drawn(beside: face, measures).baselineOffset(measures.scale(face).size * rise)
+        let size = measures.scale(face).size
+        if let pixels {
+            let pixel = Pixel.of(size * share)
+            // Whole points, and the higher ones where two are as near.
+            let under = CGFloat(pixels.high) * pixel / 2 - size * Self.smallMiddle
+            return Text(pixels, pixel: pixel).baselineOffset(-(under - 0.5).rounded(.up))
+        }
+        return drawn(beside: face, measures).baselineOffset(size * rise)
     }
 
     private var text: Text {
         // Read as nothing: its character has no name.
-        let silent: Text = Text(verbatim: String(glyph)).accessibilityLabel(Text(verbatim: ""))
+        let silent: Text = Text(verbatim: glyph.map(String.init) ?? "").accessibilityLabel(Text(verbatim: ""))
         return silent
     }
 
@@ -181,7 +204,7 @@ enum Symbol: String, CaseIterable {
         case .onMac: 1.3
         case .locked: 1.1
         case .scan: Fixed.buttonSymbol
-        case .failed: 0.86
+        case .works, .failed, .waits, .warns: 0.9
         case .done: 0.8
         case .opens: 0.78
         case .stopped, .menu, .project: 0.66
@@ -194,8 +217,8 @@ enum Symbol: String, CaseIterable {
     /// picture fills the column, a mark is lighter.
     var leadShare: CGFloat {
         switch self {
-        case .done, .warns: 0.56
-        case .failed: 0.68
+        case .done: 0.56
+        case .works, .failed, .waits, .warns: 1
         case .noBot: 0.62
         case .project: 0.5
         default: 0.7

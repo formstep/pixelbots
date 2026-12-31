@@ -441,6 +441,7 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
             state: FactoryState::Degraded,
             problem: Some("bots/qa/bot.toml: no model".into()),
             bots: 3,
+            deleted_bots: Vec::new(),
         }],
         active_runs: 1,
         program: Some(ProgramFile {

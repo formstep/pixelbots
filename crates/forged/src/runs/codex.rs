@@ -5,6 +5,7 @@ mod wire;
 
 use super::claude::{self, Event, Launch, Process, Usage};
 use crate::{daemon::Daemon, sessions::SessionCall};
+use forge_core::config::Effort;
 use forge_proto::ToolInfo;
 use serde_json::{Value, json};
 use std::{
@@ -70,10 +71,11 @@ impl Session {
             events: tx.clone(),
         };
         let model = launch.model.unwrap_or_default().to_owned();
+        let effort = launch.effort;
         let prompt = launch.message.to_owned();
         let system = launch.system_prompt.to_owned();
         let reader = tokio::spawn(async move {
-            if let Err(e) = client.run(&model, &system, &prompt, &tools).await {
+            if let Err(e) = client.run(&model, effort, &system, &prompt, &tools).await {
                 // The run may already have stopped.
                 let _ = tx
                     .send(Event::Done {
@@ -142,6 +144,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
     async fn run(
         &mut self,
         model: &str,
+        effort: Option<Effort>,
         system: &str,
         prompt: &str,
         tools: &[ToolInfo],
@@ -172,7 +175,12 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
             .request(
                 4,
                 "turn/start",
-                json!({"threadId":thread,"input":[{"type":"text","text":prompt}]}),
+                // Without one, Codex takes your own config's.
+                json!({
+                    "threadId": thread,
+                    "input": [{"type":"text","text":prompt}],
+                    "effort": effort.map(Effort::as_str)
+                }),
             )
             .await?;
         let turn = r["turn"]["id"]
@@ -296,6 +304,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn thread_and_turn_refusals_stop_before_dispatch_with_codexs_reason() {
+        for id in [3, 4] {
+            let mut script = vec![
+                json!({"id":1,"result":{}}),
+                json!({"id":2,"result":{"account":{"type":"chatgpt"}}}),
+            ];
+            if id == 4 {
+                script.push(
+                    json!({"id":3,"result":{"thread":{"id":"t"},"isolatedDynamicTools":true,
+                    "modelProvider":"openai","model":"gpt-test","instructionSources":[]}}),
+                );
+            }
+            script.push(json!({"id":id,"error":{"code":-32600,"message":"input_too_large","data":"private request"}}));
+            let script = script
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+            let (calls, mut received) = mpsc::unbounded_channel();
+            let (events, _events) = mpsc::channel(8);
+            let mut client = Client {
+                wire: Wire::new(Vec::new(), script.as_bytes()),
+                calls,
+                events,
+            };
+            let err = client
+                .run("gpt-test", None, "private system", "private prompt", &[])
+                .await
+                .unwrap_err()
+                .to_string();
+            let method = if id == 3 {
+                "thread/start"
+            } else {
+                "turn/start"
+            };
+            assert_eq!(err, format!("{method} refused (-32600): input_too_large"));
+            assert!(matches!(
+                received.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+            let sent = String::from_utf8(client.wire.input).unwrap();
+            assert_eq!(sent.contains("turn/start"), id == 4);
+        }
+    }
+
+    #[tokio::test]
     async fn refuses_unexpected_server_requests_before_dispatch() {
         let request = json!({"id":5,"method":"item/tool/call","params":{
             "threadId":"t","turnId":"u","tool":"read","arguments":{},"callId":"call"
@@ -344,7 +399,7 @@ mod tests {
                 input_schema: json!({}),
             }];
             let err = client
-                .run("gpt-test", "system", "prompt", &tools)
+                .run("gpt-test", Some(Effort::High), "system", "prompt", &tools)
                 .await
                 .unwrap_err();
             assert!(matches!(
@@ -365,6 +420,9 @@ mod tests {
                 assert_eq!(start["params"]["isolatedDynamicTools"], true);
                 assert_eq!(start["params"]["environments"], json!([]));
                 assert_eq!(start["params"]["ephemeral"], true);
+                let turn: Value = serde_json::from_str(sent.lines().nth(4).unwrap()).unwrap();
+                assert_eq!(turn["method"], "turn/start");
+                assert_eq!(turn["params"]["effort"], "high");
             }
         }
     }

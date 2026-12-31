@@ -95,9 +95,10 @@ struct DeskSidebar: View {
                     bot: bot, look: seen.looks[bot.id], works: store.works(bot),
                     on: store.run(of: bot).flatMap { $0.cardTitle ?? $0.routine })
             }
+            .deletes(.bot(bot.id), by: deleting, in: store)
         }
         if !faces.isEmpty {
-            DeskFaces(bots: faces, looks: seen.looks, chosen: $chosen)
+            DeskFaces(bots: faces, looks: seen.looks, store: store, deleting: deleting, chosen: $chosen)
         }
         DeskNew(name: "New bot") { begin(.newBot, in: store) }
     }
@@ -107,16 +108,8 @@ struct DeskSidebar: View {
             pick(.project(project.name)) {
                 DeskProjectRow(project: project, isNew: store.hasNews(in: project.name))
             }
-            .contextMenu {
-                if store.isHere {
-                    Button("Delete…", role: .destructive) { delete(project, in: store) }
-                }
-            }
+            .deletes(.project(project.name), by: deleting, in: store)
         }
-    }
-
-    private func delete(_ project: ProjectInfo, in store: FactoryStore) {
-        Task { await deleting.ask(project.name, in: store) }
     }
 
     private func pick(_ place: DeskPlace, @ViewBuilder row: () -> some View) -> some View {
@@ -226,16 +219,18 @@ private struct DeskProjectRow: View {
                     .type(.subheadlineSemibold)
             }
             .frame(width: Space.lead)
-            Text(verbatim: name)
-                .type(.callout)
-                .foregroundStyle(Paint.text)
-                .fontWeight(isNew ? .semibold : .regular)
-                .lineLimit(1)
-            Spacer(minLength: Space.s)
-            if project.waits {
-                Text("needs you").type(.footnote).foregroundStyle(Paint.accentFill)
-            } else if let left = project.left {
-                Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
+            HStack(spacing: Space.s) {
+                Text(verbatim: name)
+                    .type(.callout)
+                    .foregroundStyle(Paint.text)
+                    .fontWeight(isNew ? .semibold : .regular)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if project.waits {
+                    StateMark(standing: .asksYou)
+                } else if let left = project.left {
+                    Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -302,11 +297,7 @@ private struct DeskBotRow: View {
                 HStack(spacing: Space.s) {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
                     Spacer(minLength: Space.s)
-                    if state == .asksYou {
-                        Text("needs you").type(.footnote).foregroundStyle(Paint.text)
-                    } else if let state {
-                        SecondLineView(line: SecondLine(.status(state)))
-                    }
+                    if let state { StateMark(standing: state) }
                 }
                 if let on {
                     Text(verbatim: inALine(on))
@@ -324,6 +315,8 @@ private struct DeskBotRow: View {
 private struct DeskFaces: View {
     let bots: [BotInfo]
     let looks: Looks
+    let store: FactoryStore
+    let deleting: Deleting
     @Binding var chosen: DeskPlace?
 
     var body: some View {
@@ -338,6 +331,7 @@ private struct DeskFaces: View {
                 }
                 .buttonStyle(.plain)
                 .hovered(wider: Space.xs)
+                .deletes(.bot(bot.id), by: deleting, in: store)
                 .help(Text(verbatim: name))
                 .accessibilityLabel(Text(verbatim: name))
             }

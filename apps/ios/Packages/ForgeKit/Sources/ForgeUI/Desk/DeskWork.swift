@@ -4,13 +4,16 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A bot's cards by how they stand, over all its projects: what's in its
-/// hands now with its last words on it, then what comes next and what it
-/// finished, a line each.
+/// What a bot waits for you with, and its cards by how they stand, over all
+/// its projects: what's in its hands now with its last words on it, then what
+/// comes next and what it finished, a line each.
 struct DeskWork: View {
+    let store: FactoryStore
     let work: [BotsWork]
     let seen: Seen
     let bot: String
+    /// Whether it's at work, on a card or in a chat.
+    let isBusy: Bool
 
     var body: some View {
         let all = work.flatMap { work in work.cards.map { DeskTask(card: $0, project: work.id) } }
@@ -19,12 +22,59 @@ struct DeskWork: View {
         let done = all.filter(\.card.isDone).sorted {
             ($0.card.updatedAtMs, $0.card.number) > ($1.card.updatedAtMs, $1.card.number)
         }
-        if now.isEmpty {
-            EmptyLine("Free. Write below to give \(inALine(bot)) something to do.")
+        let asks = store.waitingAsks
+            .map { (id: $0.id, page: AskPage($0, store.place(of: $0), store.leader, seen.moment)) }
+            .filter { $0.page.bot == bot }
+        if !asks.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionLabel(name: "Waits for you", isFirst: true)
+                ForEach(asks, id: \.id) { DeskBotsAsk(store: store, ask: $0.id, page: $0.page) }
+            }
+        } else if now.isEmpty {
+            EmptyLine(
+                isBusy
+                    ? "Works on what was asked in a chat."
+                    : "Free. Write below to give \(inALine(bot)) something to do.")
         }
-        DeskTasks(name: "Now", tasks: now, seen: seen, isFirst: true)
+        DeskTasks(name: "Now", tasks: now, seen: seen, isFirst: asks.isEmpty)
         DeskTasks(name: "Next", tasks: next, seen: seen)
         DeskTasks(name: "Done", tasks: done, seen: seen)
+    }
+}
+
+/// One thing it waits for you with. A click opens it whole, where it's
+/// answered.
+private struct DeskBotsAsk: View {
+    let store: FactoryStore
+    let ask: Int
+    let page: AskPage
+
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.run) private var run
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        Button {
+            (whereabouts.ask, whereabouts.leftRun) = (ask, nil)
+            _ = run.does(Called(.waiting), store)
+        } label: {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text.coded(page.head, measures, in: .body)
+                    .type(.body)
+                    .foregroundStyle(Paint.text)
+                if let place = page.place {
+                    Text(verbatim: place)
+                        .type(.subheadline)
+                        .foregroundStyle(Paint.muted)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Space.xs)
+            .accessibilityElement(children: .combine)
+        }
+        .buttonStyle(DeskRowStyle(hangs: true))
+        .help("Answer it")
     }
 }
 

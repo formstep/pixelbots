@@ -19,6 +19,7 @@ pub mod card_copies;
 pub mod cards;
 pub mod channels;
 pub mod counters;
+pub mod deleted_bots;
 pub mod events;
 pub mod faces;
 pub mod factory_files;

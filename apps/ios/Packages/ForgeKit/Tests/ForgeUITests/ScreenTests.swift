@@ -41,7 +41,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(TabMarks(store) == TabMarks(waiting: 3))
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
-                "mail-inbox asks you · 8 cards left", "mail-inbox asks you · 2 cards left", "2 cards left",
+                "field needs you · 8 cards left", "field needs you · 2 cards left", "2 cards left",
             ])
         #expect(["shop", "checkout", "mobile till"].map(store.hasNews) == [true, false, false])
         #expect(
@@ -64,11 +64,11 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             bots.map { drawn(seen.second(of: $0)) } == [
                 "Plans the work and writes the cards",
-                "#84 Retry a failed payment · error-circle failed",
-                "#86 Pair on the same network · circle-filled working",
-                "#85 Check the file in Excel · mail-inbox asks you",
-                "#80 Refund a part of an order · mail-inbox finished",
-                "#40 Apple Pay on the web · mail-inbox asks you",
+                "#84 Retry a failed payment · crack failed",
+                "#86 Pair on the same network · tiles working",
+                "#85 Check the file in Excel · field needs you",
+                "#80 Refund a part of an order · field finished",
+                "#40 Apple Pay on the web · field needs you",
             ])
         #expect(
             drawn(seen.second(ofChat: "all"))?.hasPrefix(
@@ -98,8 +98,8 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             cards.prefix(11).map { drawn(demo.seen().second(of: $0)) } == [
                 "developer · waits for #83", "mobile · waits for #86", "developer · waits for #83",
-                "developer · circle-filled working", "developer · error-circle failed",
-                "qa · mail-inbox asks you", "mobile · circle-filled working", "reviewer · mail-inbox finished",
+                "developer · tiles working", "developer · crack failed",
+                "qa · field needs you", "mobile · tiles working", "reviewer · field finished",
                 "designer", "designer", "no bot yet",
             ])
         let project = try #require(demo.store.project("shop"))
@@ -124,8 +124,8 @@ private func drawn(_ lead: Lead) -> String {
             return parts.compactMap(\.self).joined(separator: " | ")
         }
         let first: [String] = [
-            "#83 Semicolons, not commas | circle-filled working · 5 min | The export writes semicolons now. The tests for the import are next.",
-            "#84 Retry a failed payment | error-circle failed · 09:58 | The payment sandbox answered 503 three times. I stopped there, and nothing was charged.",
+            "#83 Semicolons, not commas | tiles working · 5 min | The export writes semicolons now. The tests for the import are next.",
+            "#84 Retry a failed payment | crack failed · 09:58 | The payment sandbox answered 503 three times. I stopped there, and nothing was charged.",
             "#88 Tax rates for 2026 | waits for #83",
             "#91 Faster search | waits for #83",
             "#101 Sort customers by name | backlog",
@@ -140,7 +140,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(told[0].opens == .card(83))
         #expect(demo.store.work(of: "lead").isEmpty)
         let away = demo.seen(isAway: true).told(ofBots: work[0].cards[0])
-        #expect(drawn(away.second) == "circle-filled working", "and no minutes")
+        #expect(drawn(away.second) == "tiles working", "and no minutes")
         // Where it's at work comes first, wherever the project stands.
         #expect(demo.store.work(of: "designer").map(\.id) == ["checkout", "shop"])
     }
@@ -175,13 +175,13 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             lines(false) == [
                 "Needs a look",
-                "error-circle bad-soft | developer failed: the payment sandbox answered 503 | #84 Retry a failed payment · 09:58",
-                "error-circle bad-soft | heal-incident is off after failing",
+                "crack bad-soft | developer failed: the payment sandbox answered 503 | #84 Retry a failed payment · 09:58",
+                "crack bad-soft | heal-incident is off after failing",
                 "Now",
-                "rose | #85 Check the file in Excel | qa · mail-inbox asks you · 13 min",
-                "violet | #40 Apple Pay on the web | designer · mail-inbox asks you · 6 min",
-                "lime | #83 Semicolons, not commas | developer · circle-filled working · 5 min",
-                "teal | #86 Pair on the same network | mobile · circle-filled working · 2 min",
+                "rose | #85 Check the file in Excel | qa · field needs you · 13 min",
+                "violet | #40 Apple Pay on the web | designer · field needs you · 6 min",
+                "lime | #83 Semicolons, not commas | developer · tiles working · 5 min",
+                "teal | #86 Pair on the same network | mobile · tiles working · 2 min",
                 "Next",
                 "sky | board-summary | lead · 17:45",
                 "rose | nightly-e2e | qa · tomorrow 02:00",
@@ -191,7 +191,7 @@ private func drawn(_ lead: Lead) -> String {
                 "sky | The board has 4 cards in progress and nothing blocked. | lead · board-summary · yesterday 17:45",
                 "lime | Paginated GET /orders, with 3 tests. | developer · yesterday 15:20",
             ])
-        #expect(lines(true)[4] == "rose | #85 Check the file in Excel | qa · mail-inbox asks you")
+        #expect(lines(true)[4] == "rose | #85 Check the file in Excel | qa · field needs you")
         #expect(demo.store.overview(at: demo.seen().moment).lookingFor == 2)
     }
 
@@ -212,7 +212,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(demo.store.waiting == 1)
         let writer = try #require(demo.store.bots.value?.first)
         #expect(
-            drawn(demo.seen().second(of: writer)) == "@writer · mail-inbox asks you",
+            drawn(demo.seen().second(of: writer)) == "@writer · field needs you",
             "it asks in a chat of its own")
         #expect(demo.store.leader == .nobody, "it has no lead")
         #expect(demo.seen().second(ofChat: "notes-app") == nil, "nothing was said yet")
@@ -243,7 +243,7 @@ private func drawn(_ lead: Lead) -> String {
             ])
             let demo = try await Demo(link: link)
             let said = drawn(demo.seen().second(ofChat: "shop"))
-            #expect(said == (isIts ? "mail-inbox asks you" : "You: Go on."), "\(channel)")
+            #expect(said == (isIts ? "field needs you" : "You: Go on."), "\(channel)")
         }
     }
 
@@ -252,9 +252,9 @@ private func drawn(_ lead: Lead) -> String {
         var project = try #require(demo.store.projects.value?.last)
         let says = { drawn(demo.seen().second(of: project)) }
         (project.waits, project.open) = (true, 1)
-        #expect(says() == "mail-inbox asks you · 1 card left")
+        #expect(says() == "field needs you · 1 card left")
         project.open = 0
-        #expect(says() == "mail-inbox asks you", "and not what it's about")
+        #expect(says() == "field needs you", "and not what it's about")
         project.waits = false
         #expect(says() == "Customers pay in as few steps as they can")
         project.about = " \n"
@@ -319,7 +319,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(drawn(demo.seen().second(of: bot)) == "Plans the work and writes the cards")
         for (standing, said) in [
             (Word<Stands>.known(.queued), "circle-filled queued"),
-            (.known(.working), "circle-filled working"), (.known(.asksYou), "mail-inbox asks you"),
+            (.known(.working), "tiles working"), (.known(.asksYou), "field needs you"),
             (.known(.interrupted), "stop-filled interrupted"), (.other("dreaming"), "dreaming"),
         ] {
             bot.standing = standing
@@ -336,7 +336,7 @@ private func drawn(_ lead: Lead) -> String {
                 """])
             (bot.standing, bot.run) = (.known(.working), run)
             let seen = try await Demo(link: link).seen()
-            #expect(drawn(seen.second(of: bot)) == "\(said) · circle-filled working")
+            #expect(drawn(seen.second(of: bot)) == "\(said) · tiles working")
         }
     }
 
@@ -355,11 +355,11 @@ private func drawn(_ lead: Lead) -> String {
             ("needs_a_bot", nil), ("waits_for_cards", nil), ("stopped", nil), ("not_started", nil),
             ("interrupted", "stop-filled interrupted"), ("paused", "stop-filled paused"),
             ("waits_for_claude", "waits for Claude"), ("queued", "circle-filled queued"),
-            ("coming_in", "circle-filled comes in"), ("working", "circle-filled working"),
-            ("failed", "error-circle failed"), ("on_no_branch", "important-filled can't start"),
-            ("not_starting", "error-circle Claude Code doesn't start"),
-            ("can_go_on", "mail-inbox can go on"), ("didnt_come_in", "mail-inbox didn't come in"),
-            ("finished", "mail-inbox finished"), ("asks_you", "mail-inbox asks you"),
+            ("coming_in", "circle-filled comes in"), ("working", "tiles working"),
+            ("failed", "crack failed"), ("on_no_branch", "warning can't start"),
+            ("not_starting", "crack Claude Code doesn't start"),
+            ("can_go_on", "field can go on"), ("didnt_come_in", "field didn't come in"),
+            ("finished", "field finished"), ("asks_you", "field needs you"),
         ].enumerated().map { (number: $0.offset + 1, standing: $0.element.0, said: $0.element.1) }
         #expect(Set(all.map(\.standing)) == Set(Stands.allCases.map(\.rawValue)))
         let link = StagedLink(answers: [.approvalList: "[]", .runList: "[]"])
@@ -394,7 +394,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(Paint(markOf: failed) == .badSoft && Paint.failed == .badSoft)
         #expect(Paint(wordOf: failed.tone) == .text, "the word is what's read")
         #expect(Paint(markOf: Standing(.stopped, "stopped", .bad)) == .bad)
-        #expect(Paint(markOf: Standing(.asks, "asks you", .accent)) == .accentFill)
+        #expect(Paint(markOf: Standing(.asks, "needs you", .accent)) == .accentFill)
     }
 
     /// What forged says of it stands there, whatever its run or an ask would
@@ -405,7 +405,7 @@ private func drawn(_ lead: Lead) -> String {
             number: 83, column: .known(.inProgress), title: "x", priority: .known(.normal),
             assignee: .bot("developer"), updatedAtMs: 0, standing: .known(.finished),
             run: CardRun(number: 1, bot: "developer", status: .known(.running)))
-        #expect(drawn(demo.seen().second(of: card)) == "developer · mail-inbox finished")
+        #expect(drawn(demo.seen().second(of: card)) == "developer · field finished")
         card.standing = nil
         #expect(drawn(demo.seen().second(of: card)) == "developer")
     }
@@ -446,7 +446,7 @@ private func drawn(_ lead: Lead) -> String {
         var run = try #require(demo.store.runs.value?.first { $0.bot == "developer" && $0.isActive })
         run.status = .known(.waiting)
         let told = demo.seen().told(.going(run))
-        #expect(drawn(told.second) == "developer · circle-filled working · 5 min")
+        #expect(drawn(told.second) == "developer · tiles working · 5 min")
     }
 
     @Test func aRunThatWasStoppedSaysSoUnderDoneLately() async throws {

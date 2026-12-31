@@ -84,6 +84,10 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
+    /// Delete one of the factory's bots; you make and change one by asking a
+    /// bot.
+    #[command(subcommand)]
+    Bot(cmd::bots::BotCommand),
     /// A bot's memories: see and search them, and those that went lately.
     #[command(subcommand)]
     Memory(cmd::memory::MemoryCommand),
@@ -202,6 +206,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Card(c) => cmd::cards::card(&client, factory, c).await,
                 Command::Approval(c) => cmd::approvals::approval(client, factory, c).await,
                 Command::Git(c) => cmd::git::git(&client, factory, c).await,
+                Command::Bot(c) => cmd::bots::bot(&client, factory, c).await,
                 Command::Memory(c) => cmd::memory::memory(&client, factory, c).await,
                 Command::Factory(c) => cmd::admin::factory(&client, factory, c).await,
                 Command::Project(c) => cmd::projects::project(&client, factory, c).await,

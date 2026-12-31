@@ -11,13 +11,15 @@ import Testing
 // doesn't have as an empty box, so these ask Core Text which file each icon
 // is drawn from and whether it has a shape there.
 
+private let icons = Symbol.allCases.filter { $0.pixels == nil }
+
 private func font(_ symbol: Symbol, _ size: CGFloat = 100) -> CTFont {
     Faces.register()
     return CTFontCreateWithName(symbol.face as CFString, size, nil)
 }
 
 private func glyph(_ symbol: Symbol, in font: CTFont) -> CGGlyph? {
-    var characters = Array(String(symbol.glyph).utf16)
+    var characters = symbol.glyph.map { Array(String($0).utf16) } ?? []
     var glyphs = [CGGlyph](repeating: 0, count: characters.count)
     guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) else { return nil }
     return glyphs[0]
@@ -35,7 +37,7 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     #expect(Faces.isRegistered)
     let files = Faces.iconFiles.map { $0.resolvingSymlinksInPath().path }
     #expect(files.count == 2)
-    for symbol in Symbol.allCases {
+    for symbol in icons {
         let font = font(symbol)
         #expect(CTFontCopyPostScriptName(font) as String == symbol.face, "\(symbol)")
         let url = try #require(CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL, "\(symbol)")
@@ -56,7 +58,7 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     #expect(
         Set(filled) == [
                 .chatChosen, .asksChosen, .resultsChosen, .activityChosen, .usedChosen, .pinned, .goes,
-                .stopped, .warns, .macAway, .locked,
+                .stopped, .macAway, .locked,
             ])
     for (plain, chosen) in [
             (Symbol.chat, Symbol.chatChosen), (.asks, .asksChosen), (.results, .resultsChosen),
@@ -68,25 +70,20 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 }
 
 /// A character's number says nothing of its shape, so the shapes are held
-/// to what they must be: a mark's box is as wide as high, an exclamation
-/// mark is thin, and what failed is a ring, not a cross.
-/// What asks you is an inbox, not the diamond it was, which said nothing of
-/// waiting.
+/// to what they must be: a mark's box is as wide as high.
+/// The place of what waits is an inbox, not the diamond it was, which said
+/// nothing of waiting.
 @Test func theMarksHaveTheirShapes() throws {
-    for symbol in [Symbol.asks, .goes, .stopped, .failed, .noBot, .tooMany] {
+    for symbol in [Symbol.asks, .goes, .stopped, .noBot, .tooMany] {
         let ink = try ink(symbol)
         #expect(abs(ink.width - ink.height) < 4, "\(symbol): \(ink)")
     }
-    #expect(try ink(.warns).width < ink(.warns).height / 2)
     #expect(try ink(.opens).width < ink(.opens).height * 0.7)
     #expect(try ink(.menu).height < ink(.menu).width * 0.7)
-    // A ring fills its box's sides; a cross of the same family doesn't.
     #expect(Symbol.asks.rawValue == "mail-inbox")
-    #expect(Symbol.failed.rawValue == "error-circle")
-    #expect(try ink(.failed).width > 80)
     // Each is one shape: no two uses of a cut share a character.
     for cut in [true, false] {
-        let its = Symbol.allCases.filter { $0.isFilled == cut }
+        let its = icons.filter { $0.isFilled == cut }
         #expect(Set(its.map(\.glyph)).count == its.count)
     }
 }
@@ -95,7 +92,7 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 /// height, which is what `Symbol.rise` counts on. What's drawn is in the
 /// middle of that square, whichever size it was drawn for.
 @Test func everyIconsSquareHasItsMiddleAtOneHeight() throws {
-    for symbol in Symbol.allCases {
+    for symbol in icons {
         let font = font(symbol)
         let middle = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
         #expect(abs(middle - 50) < 0.01, "\(symbol): \(middle)")
@@ -125,5 +122,5 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 @Test func whatFailedIsNotACross() {
     #expect(SystemSymbol.close.rawValue == "xmark", "a sheet still closes with the system's cross")
     #expect(!Symbol.allCases.contains { $0.rawValue == "x" || $0.rawValue == "xmark" })
-    #expect(Symbol.failed.glyph != Symbol.warns.glyph)
+    #expect(Symbol.failed.pixels == .crack && Symbol.warns.pixels == .warning)
 }

@@ -70,6 +70,13 @@ private func written(_ pixels: Pixels) -> [String] {
     #expect(looks["ghost"] == nil)
 }
 
+/// It's on what the bot said and did.
+@Test func aBotYouDeletedKeepsItsFace() {
+    let face = Face(shape: 3, hue: 4)
+    let looks = Looks([], deleted: [DeletedBot(id: "qa", face: face)])
+    #expect(looks["qa"] == Look(face))
+}
+
 /// The mockups show the faces the made-up factory sends.
 @Test func theMockupsHaveTheMadeUpFactorysFaces() throws {
     struct Factory: Decodable {

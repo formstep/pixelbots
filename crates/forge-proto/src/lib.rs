@@ -8,6 +8,7 @@ mod approvals;
 mod arrivals;
 mod board;
 mod columns;
+mod deleted_bots;
 mod events;
 mod files;
 mod git;
@@ -56,6 +57,7 @@ pub use board::{
     CardWorkflowRun, CardWorks, ColumnCount, CopyToCome, Set,
 };
 pub use columns::{BoardColumn, ColumnInfo, Starts};
+pub use deleted_bots::{BotDeleteParams, BotDeletion, DeletedBot};
 pub use events::{EventQueryParams, EventRecord, RunChanged, ToolCalled};
 pub use files::{
     ArtifactDetail, ArtifactInfo, ArtifactListParams, ArtifactParams, ArtifactPinParams,
@@ -129,9 +131,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 45;
+pub const PROTOCOL_VERSION: u32 = 46;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 46: `bot.deletion` and `bot.delete`, which an older client never calls, and
+/// a factory's `deleted_bots`, which one passes over.
 /// 45: a memory has its score, and may have gone with one, which an older
 /// client can't read.
 /// 44: an approval may be a `read_code` (whether a new factory's lead may

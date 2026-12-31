@@ -1,4 +1,5 @@
 import ForgeStore
+import ForgeText
 import SwiftUI
 
 // The text styles, spaces and shapes of apps/ios/DESIGN.md, by its names. A
@@ -198,6 +199,8 @@ enum Desk {
     static let results: CGFloat = 1_200
     /// How wide a picture that isn't there yet is for its height.
     static let picture: CGFloat = 1.6
+    /// The most a result's picture is high, so that a result fits in a window.
+    static let pictureHigh: CGFloat = 360
     /// The least a lane of a board gets before the board scrolls sideways.
     static let lane: CGFloat = 200
     /// How many cards of a column show at first, and how many more each time.
@@ -266,9 +269,8 @@ enum Desk {
     static let named = 4
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
-    /// The line between before and after, and the knob on it.
+    /// A line down a page, and the gap between rows that light up.
     static let divide: CGFloat = 2
-    static let knob: CGFloat = 36
     /// How much of the shade there is from the sidebar's top to its foot,
     /// and how much of the canvas is under it.
     static let shades: [Double] = [0.17, 0.05]
@@ -303,6 +305,14 @@ enum Pixel {
     static let list: CGFloat = 5
     /// A bot's own page.
     static let page: CGFloat = 8
+
+    /// What a state's mark has after it besides the space before its word.
+    static let afterMark: CGFloat = 2
+
+    /// One of a state's mark, whose widest is as wide as `size` or nearly.
+    static func of(_ size: CGFloat) -> CGFloat {
+        max(1, (size / CGFloat(PixelMark.across)).rounded())
+    }
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,

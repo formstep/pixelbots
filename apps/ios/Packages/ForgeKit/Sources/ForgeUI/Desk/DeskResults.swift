@@ -9,8 +9,6 @@ import SwiftUI
 struct DeskResults: View {
     let store: FactoryStore
 
-    @State private var way = Way.both
-
     var body: some View {
         let results = store.shelf.results
         ScrollView {
@@ -25,13 +23,7 @@ struct DeskResults: View {
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.xxl)
         }
-        .environment(\.way, way)
-        .onDesk("Results", wide: Desk.results) {
-            // Once for all of them.
-            if results.value?.contains(where: { $0.has(.before) && $0.has(.after) }) == true {
-                WayPicker(way: $way)
-            }
-        }
+        .onDesk("Results", wide: Desk.results)
         .modifier(KeptUp(store: store, needs: [.bots, .results]))
     }
 }
@@ -148,6 +140,7 @@ private struct ResultPictures: View {
                 RoundedRectangle(cornerRadius: Corner.box)
                     .fill(Paint.raised)
                     .aspectRatio(Desk.picture, contentMode: .fit)
+                    .frame(maxWidth: Desk.picture * Desk.pictureHigh)
                     .accessibilityLabel(Text("The picture is on its way"))
             }
         }
@@ -232,56 +225,19 @@ private struct Tried: View {
     }
 }
 
-/// How before and after stand to each other.
-private enum Way: LocalizedStringKey, CaseIterable {
-    case both = "Side by side"
-    case slide = "Slide"
-}
-
-extension EnvironmentValues {
-    /// None where each result has a choice of its own.
-    @Entry fileprivate var way: Way?
-}
-
-private struct WayPicker: View {
-    @Binding var way: Way
-
-    var body: some View {
-        Picker("Show", selection: $way) {
-            ForEach(Way.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-    }
-}
-
-/// Before and after: beside each other, or with a line you move between
-/// them. A click on either fills the window with it.
+/// Before and after, beside each other. A click on either fills the window
+/// with it.
 private struct Compared: View {
     let before: NSImage
     let after: NSImage
 
-    @State private var own = Way.both
-    @Environment(\.way) private var its
     @Environment(\.enlarge) private var enlarge
-    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        let way = its ?? own
-        VStack(alignment: .leading, spacing: Space.l) {
-            if its == nil { WayPicker(way: $own) }
-            switch way {
-            case .both:
-                HStack(alignment: .top, spacing: Space.l) {
-                    named("Before", before, isBefore: true)
-                    named("After", after, isBefore: false)
-                }
-            case .slide:
-                Slid(before: before, after: after)
-            }
+        HStack(alignment: .top, spacing: Space.l) {
+            named("Before", before, isBefore: true)
+            named("After", after, isBefore: false)
         }
-        .animation(isStill ? nil : Motion.fade, value: way)
     }
 
     private func named(
@@ -324,8 +280,9 @@ private struct Single: View {
     }
 }
 
-/// A picture as wide as it may be, with an edge, since it can be as dark as
-/// the page.
+/// A picture as large as there's room for, and never so high that a result
+/// doesn't fit in the window: a click shows it large. It has an edge, since it
+/// can be as dark as the page.
 private struct Framed: View {
     let picture: NSImage
 
@@ -333,6 +290,7 @@ private struct Framed: View {
         Image(nsImage: picture)
             .resizable()
             .scaledToFit()
+            .frame(maxWidth: picture.widest)
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)
@@ -341,65 +299,11 @@ private struct Framed: View {
     }
 }
 
-/// How it was on the left of a line and how it is on its right.
-private struct Slid: View {
-    let before: NSImage
-    let after: NSImage
-
-    /// How much of the width shows how it was.
-    @State private var share = 0.5
-    @State private var wide: CGFloat = 0
-
-    private static let step = 0.1
-
-    var body: some View {
-        VStack(spacing: Space.s) {
-            HStack {
-                Text("Before")
-                Spacer()
-                Text("After")
-            }
-            .type(.subheadlineSemibold)
-            .foregroundStyle(Paint.text)
-            Framed(picture: after)
-                .overlay {
-                    Framed(picture: before)
-                        .mask(alignment: .leading) { Rectangle().scale(x: share, anchor: .leading) }
-                }
-                .overlay(alignment: .leading) { line }
-                .contentShape(.rect)
-                .gesture(
-                    DragGesture(minimumDistance: 0).onChanged { drag in
-                        share = min(1, max(0, drag.location.x / max(wide, 1)))
-                    })
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(Text("Before and after"))
-        .accessibilityValue(Text(share, format: .percent.precision(.fractionLength(0))))
-        .accessibilityAdjustableAction { way in
-            share = min(1, max(0, share + (way == .increment ? Self.step : -Self.step)))
-        }
-    }
-
-    /// Dark in a light edge, so it shows on any picture.
-    private var line: some View {
-        Rectangle()
-            .fill(Paint.onAccent)
-            .frame(width: Desk.divide)
-            .padding(.horizontal, Space.hair)
-            .background(Paint.accentFill)
-            .overlay {
-                Image(systemName: "arrow.left.and.right")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Paint.onAccent)
-                    .frame(width: Desk.knob, height: Desk.knob)
-                    .background(Paint.accentFill, in: .circle)
-                    .shadow(radius: Desk.divide)
-                    .fixedSize()
-            }
-            .offset(x: wide * share - Desk.divide / 2 - Space.hair)
-            .pointerStyle(.columnResize)
+extension NSImage {
+    /// How wide it may be: no higher than a result's pictures are, and no
+    /// larger than it is.
+    fileprivate var widest: CGFloat {
+        size.height > 0 ? min(size.width, size.width / size.height * Desk.pictureHigh) : 0
     }
 }
 #endif

@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 24] = [
+pub(super) const STEPS: [&str; 25] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -461,5 +461,15 @@ pub(super) const STEPS: [&str; 24] = [
         CHECK (gone IN ('replaced', 'dropped', 'made_room', 'deleted', 'earlier_bot', 'faded'));
     UPDATE memories SET gone = gone_before;
     ALTER TABLE memories DROP COLUMN gone_before;
+    ",
+    // 64: a bot you deleted (ADR 71) keeps its face on what it said and did.
+    // One whose files forged is still to remove is in `bots_leaving`, so one
+    // that was killed before it had goes on when it's started.
+    r"
+    ALTER TABLE bot_faces ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1));
+    CREATE TABLE bots_leaving (
+        bot    TEXT PRIMARY KEY,
+        folder TEXT NOT NULL              -- in the factory: `bots/reviewer`
+    ) WITHOUT ROWID;
     ",
 ];

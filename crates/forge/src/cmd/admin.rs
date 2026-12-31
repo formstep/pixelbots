@@ -491,6 +491,7 @@ mod tests {
             state: forge_proto::FactoryState::Ok,
             problem: None,
             bots: 2,
+            deleted_bots: Vec::new(),
         };
         assert_eq!(factory_line(&f), "✓ acme · Acme · 2 bots · /factories/acme");
         f.bots = 1;

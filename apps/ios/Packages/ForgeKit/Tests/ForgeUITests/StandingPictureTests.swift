@@ -73,7 +73,7 @@ extension Pictures {
                     said.map(\.label) == [
                         "developer, card 83, Semicolons, not commas, working",
                         "mobile, card 86, Pair on the same network, queued",
-                        "qa, The factory's chat, asks you",
+                        "qa, The factory's chat, needs you",
                         "reviewer, card 80, Refund a part of an order, interrupted",
                         "designer, card 40, Apple Pay on the web, waits for Claude",
                         "writer, nightly-notes, working",
@@ -155,7 +155,7 @@ extension Pictures {
                 content: line.frame(width: width).background(Paint.canvas).environment(\.colorScheme, .dark))
             renderer.scale = CGFloat(Drawn.scale)
             let drawn = try Drawn(#require(renderer.cgImage))
-            // "asks you" is the only thing in `text`, at the line's end.
+            // "needs you" is the only thing in `text`, at the line's end.
             let end = CGRect(x: width - 20, y: 0, width: 20, height: Measures(.large).subheadline.line)
             #expect(drawn.has(.text, in: end))
             #expect(drawn.has(.accentFill, .dark))
@@ -178,7 +178,7 @@ extension Pictures {
     }
 
     /// At every width with room for it, a mark stands on the line its state
-    /// begins on, and "asks you" is on that line whole.
+    /// begins on, and "needs you" is on that line whole.
     @Test(arguments: [DynamicTypeSize.accessibility3, .accessibility5])
     func aMarkNeverPartsFromItsWord(size: DynamicTypeSize) throws {
         let line = Measures(size).subheadline.line
@@ -221,6 +221,7 @@ extension Pictures {
         for (mark, tone, paints) in [
             // In a tone that differs from its words, which the accent does not.
             (Standing.Mark.asks, Standing.Tone.good, (Paint.good, Paint.muted)),
+            (.works, .good, (.good, .muted)), (.warns, .bad, (.bad, .text)),
             (.goes, .good, (.good, .muted)), (.stopped, .bad, (.bad, .text)),
             (.failed, .bad, (.badSoft, .text)),
         ] {

@@ -36,7 +36,9 @@ struct BotScreen: View {
                 EmptyLine("\(inALine(bot)) isn't there any more.")
             } else if isDesk {
                 #if os(macOS)
-                    DeskWork(work: store.work(of: bot), seen: seen, bot: bot)
+                    DeskWork(
+                        store: store, work: store.work(of: bot), seen: seen, bot: bot,
+                        isBusy: known.map { store.works($0) } == true)
                 #endif
             } else {
                 cards(seen)

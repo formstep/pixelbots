@@ -102,13 +102,13 @@ import Testing
             "Yes. It touches the till and the checkout, so I'd make it a project of its own, gift cards: designer first, developer after."
         let wanted: [String] = [
             "lead, pinned, lead: \(says), 10:33",
-            "shop, asks you, 8 cards left, 10:31, new messages",
-            "checkout, asks you, 2 cards left, 10:38", "mobile till, 2 cards left, yesterday",
+            "shop, needs you, 8 cards left, 10:31, new messages",
+            "checkout, needs you, 2 cards left, 10:38", "mobile till, 2 cards left, yesterday",
             "4 quiet projects", "Bots", "developer, card 84, Retry a failed payment, failed",
             "mobile, card 86, Pair on the same network, working",
-            "qa, card 85, Check the file in Excel, asks you",
+            "qa, card 85, Check the file in Excel, needs you",
             "reviewer, card 80, Refund a part of an order, finished",
-            "designer, card 40, Apple Pay on the web, asks you",
+            "designer, card 40, Apple Pay on the web, needs you",
             "Write to lead, or to another bot with @", "Talk", "Send",
             "", "Chats", "Waiting, 3", "Results", "Activity", "Used",
         ]

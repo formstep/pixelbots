@@ -65,7 +65,7 @@ async fn describe(
         Ask::BotChange(c) if shown.status == forge_proto::ApprovalStatus::Pending => {
             bot::describe_change(host, shown, c, secrets).await;
         }
-        Ask::RunStart(r) => request::describe(host, shown, r).await,
+        Ask::RunStart(r) => request::describe(daemon, host, shown, r).await,
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
         Ask::Term(t) => term::describe(host, shown, t, secrets).await,

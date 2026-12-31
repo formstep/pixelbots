@@ -8,6 +8,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case fileGet = "file.get"
     case projectDeletion = "project.deletion"
     case projectDelete = "project.delete"
+    case botDeletion = "bot.deletion"
+    case botDelete = "bot.delete"
     case memoryList = "memory.list"
     case botAbout = "bot.about"
     case resultList = "result.list"
@@ -80,9 +82,9 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
             .serverConnectWait, .serverDisconnect, .factoryInit, .templateInstall,
-            .documentPin, .gitRestore, .cardEdit, .projectDelete:
+            .documentPin, .gitRestore, .cardEdit, .projectDelete, .botDelete:
             true
-        case .projectDeletion, .documentList, .documentGet, .fileList, .fileGet, .memoryList,
+        case .projectDeletion, .botDeletion, .documentList, .documentGet, .fileList, .fileGet, .memoryList,
             .botAbout, .atOnceGet, .proposalGet,
             .phoneStatus, .secretList, .servers, .templatePreview,
             .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
@@ -244,6 +246,36 @@ public struct ProjectDeletion: Decodable, Hashable, Sendable {
     /// Those of them in Ready or later that aren't done.
     public var open: Int
     public var files: Int
+}
+
+// MARK: Deleting a bot
+
+/// For `bot.deletion` and `bot.delete`.
+public struct BotDeleteParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var bot: String
+
+    public init(factory: String, bot: String) {
+        (self.factory, self.bot) = (factory, bot)
+    }
+}
+
+/// What goes with a bot, and what goes on without it.
+public struct BotDeletion: Decodable, Hashable, Sendable {
+    public var bot: String
+    /// Its folder in the factory's repository: `bots/reviewer`.
+    public var folder: String
+    /// Whether Git's history has something of the folder.
+    public var committed: Bool
+    /// Whether something in the folder isn't committed, and would be lost.
+    public var uncommitted: Bool
+    public var memories: Int
+    /// Whether Forge's older backups go, as they have words of its memories.
+    public var backups: Bool
+    /// Its open cards.
+    public var cards: Int
+    /// The projects that name it.
+    public var projects: [String]
 }
 
 // MARK: A project's files

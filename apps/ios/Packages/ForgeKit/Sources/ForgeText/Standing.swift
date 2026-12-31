@@ -4,13 +4,15 @@ import ForgeWire
 /// knows the word (docs/spec-ios.md §4.9).
 public struct Standing: Hashable, Sendable {
     public enum Mark: Hashable, Sendable {
-        /// A tray: it has come in and waits for you.
+        /// An empty field: you go on here.
         case asks
+        /// Tiles that move: a bot is at it.
+        case works
         /// `●`
         case goes
         /// `■`
         case stopped
-        /// `×`
+        /// A block broken in two.
         case failed
         /// `✓`
         case done
@@ -37,9 +39,8 @@ public struct Standing: Hashable, Sendable {
         Standing(nil, inALine(word), .muted)
     }
 
-    /// A bot's face looks left and right beside it.
-    public static let working = Standing(.goes, "working", .good)
-    public static let asksYou = Standing(.asks, "asks you", .accent)
+    public static let working = Standing(.works, "working", .good)
+    public static let asksYou = Standing(.asks, "needs you", .accent)
     /// A run that ended by itself, and a card in Done.
     public static let done = Standing(.done, "done", .muted)
     public static let failed = Standing(.failed, "failed", .bad)

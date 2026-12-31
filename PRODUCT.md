@@ -1,6 +1,8 @@
 # Product
 
-What Forge is and who it's for, for whoever designs its screens. A draft from the spec
+What Pixelbots is and who it's for, for whoever designs its screens. Until 2026-12-31 it was called
+Forge, and its commands, code and files still are until card #300 renames them; what people read
+says Pixelbots, and where its bots work is a factory. A draft from the spec
 ([docs/spec.md](docs/spec.md) §1, §2 and §17),
 [ADR 27](forge/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md) and
 [ADR 38](forge/knowledge/adr/0038-bots-make-the-changes-and-you-ask-see-answer-and-stop.md); where
@@ -8,14 +10,14 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
 ## Positioning
 
-**Forge is a Mac app where a team of AI bots builds, tests, reviews and repairs your software.**
+**Pixelbots is a Mac app where a team of AI bots builds, tests, reviews and repairs your software.**
 An iPhone app goes with it, and the terminal's screens go once the Mac app does all they do
 ([ADR 69](forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md)). You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
 projects they work on together. You follow what happens and step in where they need your yes.
 
 ## Where it's going
 
-**Forge is meant to run on its own: less input from people, more work by bots.** Every change to
+**Pixelbots is meant to run on its own: less input from people, more work by bots.** Every change to
 the product is judged by that. A person asks, sees how it's going, answers when a bot needs their
 yes, and stops what should stop. Everything else is a bot's job, and a change to the factory or
 the work is made by a bot that was asked in chat, from whatever screen the person is on (ADR 38).
@@ -24,7 +26,7 @@ So a screen shows; it doesn't edit. What stays a person's own key is short: writ
 answering an ask, the stops (a routine's on/off, pause all, cancel a run), a comment on a
 card, a secret's value, and this Mac's display.
 
-This is where Forge is going, not all of what's built. The board is there: no key moves, adds,
+This is where Pixelbots is going, not all of what's built. The board is there: no key moves, adds,
 edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. A
 project is still made and changed in the shell, and bots, their instructions and permissions still
 have their commands and forms; each stays until asking a bot does the same.
@@ -32,7 +34,7 @@ have their commands and forms; each stays until asking a bot does the same.
 ## Users
 
 One person on one Mac, who owns what the bots work on. They may never have opened a terminal or read
-code, so a word on a screen is one they'd use themselves. They have other work: they look in on Forge
+code, so a word on a screen is one they'd use themselves. They have other work: they look in on Pixelbots
 rather than sit in it. They come to it for one of four things:
 
 - **To ask for something**, in a sentence, from any screen, and get on with their day.
@@ -59,7 +61,7 @@ Every screen is in impeccable's **Operate** mode: the person completes a task.
 
 ## Personality
 
-Calm, plain, exact. Forge reads like a colleague who says what happened in one sentence and has the
+Calm, plain, exact. Pixelbots reads like a colleague who says what happened in one sentence and has the
 details ready when asked. It never cheers, never alarms without a reason, and never makes the
 person read machinery to find the work.
 
@@ -70,7 +72,7 @@ person read machinery to find the work.
 - **A control room.** Panels on every side, meters, borders around everything, color for its own
   sake.
 - **A chatbot in a terminal.** Raw `**bold**` and code fences, a wall of text, no difference between
-  what a bot says, what it did and what Forge says.
+  what a bot says, what it did and what Pixelbots says.
 - **A prompt you learn to wave through.** An approval that looks the same whatever it asks, or that
   hides a part of it.
 
@@ -84,7 +86,7 @@ person read machinery to find the work.
    and leaves the rest out. Only the steps of a run fold, in a chat and on a card, and with them
    a card's history. What went wrong never does.
 3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
-   each answer keeps, whole. What a bot says never passes for what Forge says or what you said, with
+   each answer keeps, whole. What a bot says never passes for what Pixelbots says or what you said, with
    color or without.
 4. **One glance, one answer.** The eye lands first on what needs the person, and the next key is
    in the footer.

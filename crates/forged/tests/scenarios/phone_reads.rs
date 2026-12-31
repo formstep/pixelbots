@@ -113,6 +113,8 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
         (method::BOTS_AT_ONCE_SET, json!({ "runs": 6 })),
         (method::PROJECT_DELETION, json!({ "name": "faq" })),
         (method::PROJECT_DELETE, json!({ "name": "faq" })),
+        (method::BOT_DELETION, json!({ "bot": "developer" })),
+        (method::BOT_DELETE, json!({ "bot": "developer" })),
         (method::EVENT_QUERY, json!({ "limit": 10 })),
     ] {
         let refused = phone.call(method, params).await;

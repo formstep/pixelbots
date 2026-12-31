@@ -135,6 +135,24 @@ forge factory reload
 you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the lead,
 or from a template (`/install <url>`).
 
+## Delete a bot
+
+On the Mac that has the factory, choose **Delete…** from the bot's sidebar row in the Mac app, or press **⌘⌫** while its page is open. From the shell:
+
+```sh
+forge bot delete docs-writer
+```
+
+Forge asks first. **This can't be undone.** The question names its folder, counts its memories and open cards, and lists the projects that go on without it. Cancel is the default in the app; Return deletes nothing. In the shell, only a yes deletes (`--yes` gives that yes in a script).
+
+Its folder in the factory's repository goes, as a change that's yours to commit: Forge neither commits nor pushes it. Committed files are still in Git's history; changes you haven't committed are lost. Its memories go at once, those already let go too. If any remain, Forge's older backups of the whole factory go too, replaced by one without those memories.
+
+What it said and did stays, with its name and face. Its open cards stay without an assignee and start nobody. Its name goes from projects' lists of bots, and what you always allowed it on this Mac is forgotten. A new bot with the same id gets none of its memories or those answers.
+
+Forge refuses while the bot leads the factory: make another the lead first (`default_bot` under `[chat]` in `forge.toml`). A routine, workflow or policy that names it must be changed first. A run that's queued, at work or waiting must end, and an open ask must be answered. The refusal says which and what to do. A delete stops no work. No bot can delete one or propose its deletion, and neither can a paired phone or Mac.
+
+Removing the folder by hand, or pulling a teammate's commit that removes it, works as before: the bot leaves the team, but this Mac's memories, grants, runs and card assignments stay. If its folder returns, it gets those memories and grants back. To erase them here, delete it through Forge here.
+
 ## Ask a bot
 
 You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is

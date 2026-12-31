@@ -1,6 +1,7 @@
 //! Method names, their params and results, and notifications.
 
 use crate::arrivals::CardNews;
+use crate::deleted_bots::DeletedBot;
 use crate::notices::{ApprovalNotice, AskEnded};
 use crate::status::{
     BotStatus, CheckStatus, FactoryState, RunStatus, Standing, StepKind, StepStatus, Visibility,
@@ -48,6 +49,13 @@ pub mod method {
 
         pub const BOT_LIST: &str = "bot.list";
         pub const BOT_ABOUT: &str = "bot.about";
+        /// What deleting a bot would take, or what's in the way of it (ADR
+        /// 71). Yours alone, at this Mac, as is the next: neither a bot's
+        /// session nor a phone can call them.
+        pub const BOT_DELETION: &str = "bot.deletion";
+        /// Delete a bot with its files in the factory and its memories, for
+        /// good. What it said and did stays.
+        pub const BOT_DELETE: &str = "bot.delete";
 
         pub const SHELL_RECORD: &str = "shell.record";
         pub const MESSAGE_SHARE: &str = "message.share";
@@ -349,6 +357,9 @@ pub struct FactorySummary {
     #[serde(default)]
     pub problem: Option<String>,
     pub bots: u32,
+    /// The bots you deleted, for their faces on what they said and did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deleted_bots: Vec<DeletedBot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

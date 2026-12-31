@@ -193,6 +193,7 @@ fn must_get(conn: &Connection, id: &str) -> Result<Run> {
 /// Create a run in `queued` with the next run number.
 pub fn insert(tx: &mut Tx<'_>, new: NewRun<'_>) -> Result<Run> {
     crate::projects::must_exist(tx.conn(), new.project)?;
+    crate::deleted_bots::must_stay(tx.conn(), new.bot)?;
     let number = counters::next(tx, "run")?;
     let by = new.started_by;
     let chain = by.chain(new.id);
