@@ -11,9 +11,9 @@ struct DeskSidebar: View {
     let deleting: Deleting
     let project: String?
     let chatIsOpen: Bool
+    let shownBot: String?
 
     @State private var showsQuiet = false
-    @Namespace private var faces
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.accessibilityReduceMotion) private var isStill
 
@@ -39,9 +39,10 @@ struct DeskSidebar: View {
                         DeskSidebarBot(
                             bot: lead, look: store.looks[lead.id], works: store.works(lead),
                             needsYou: store.waitingAsks.contains { $0.requestedBy == lead.id },
-                            count: store.waiting, faces: faces)
+                            count: store.waiting)
                     }
                     .buttonStyle(DeskRowStyle(isChosen: chatIsOpen))
+                    .accessibilityAddTraits(chatIsOpen ? .isSelected : [])
                     .keyboardShortcut("1")
                     .accessibilityLabel(Text(verbatim: "\(inALine(lead.id)), chat, \(store.waiting) waits for you"))
                     .padding(.horizontal, Desk.rowSides)
@@ -72,11 +73,12 @@ struct DeskSidebar: View {
                             DeskSidebarBot(
                                 bot: bot, look: store.looks[bot.id], works: working.contains(bot.id),
                                 needsYou: waiting.contains(bot.id) || bot.state?.mark == .asks,
-                                under: store.run(of: bot).flatMap { $0.cardTitle ?? $0.routine } ?? bot.description,
-                                faces: faces)
+                                under: store.run(of: bot).flatMap { $0.cardTitle ?? $0.routine } ?? bot.description)
                         }
-                        .buttonStyle(DeskRowStyle(isChosen: chosen == .bot(bot.id)))
+                        .buttonStyle(DeskRowStyle(isChosen: shownBot == bot.id))
+                        .accessibilityAddTraits(shownBot == bot.id ? .isSelected : [])
                         .deletes(.bot(bot.id), by: deleting, in: store)
+                        .transition(.opacity.combined(with: .scale))
                     }
                     if !team.small.isEmpty {
                         LazyVGrid(
@@ -86,14 +88,13 @@ struct DeskSidebar: View {
                             ForEach(team.small, id: \.id) { bot in
                                 Button { chosen = .bot(bot.id) } label: {
                                     FaceView(look: store.looks[bot.id], pixel: Pixel.name, isAwake: true)
-                                        .matchedGeometryEffect(id: bot.id, in: faces)
                                         .frame(width: Space.lead, height: Space.lead)
                                 }
                                 .buttonStyle(.plain)
                                 .hovered(wider: 0)
                                 .help(Text(verbatim: inALine(bot.id)))
                                 .accessibilityLabel(Text(verbatim: inALine(bot.id)))
-                                .accessibilityAddTraits(chosen == .bot(bot.id) ? .isSelected : [])
+                                .accessibilityAddTraits(shownBot == bot.id ? .isSelected : [])
                                 .deletes(.bot(bot.id), by: deleting, in: store)
                             }
                         }
@@ -121,7 +122,8 @@ struct DeskSidebar: View {
                 Text(verbatim: inALine(info.name)).type(.body).foregroundStyle(Paint.text)
                     .lineLimit(1).frame(height: Desk.tile, alignment: .leading)
             }
-            .buttonStyle(DeskRowStyle(isChosen: project == info.name && chosen?.bot == nil))
+            .buttonStyle(DeskRowStyle(isChosen: project == info.name && shownBot == nil))
+            .accessibilityAddTraits(project == info.name && shownBot == nil ? .isSelected : [])
             .deletes(.project(info.name), by: deleting, in: store)
         }
     }
@@ -184,13 +186,12 @@ private struct DeskSidebarBot: View {
     let needsYou: Bool
     var count = 0
     var under: String?
-    let faces: Namespace.ID
     @Environment(\.measures) private var measures
 
     var body: some View {
         HStack(spacing: Space.m) {
             FaceView(look: look, pixel: Pixel.row, works: works, isAwake: true)
-                .matchedGeometryEffect(id: bot.id, in: faces)
+                .frame(width: Space.lead, height: Space.lead)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: inALine(bot.id)).type(.body).foregroundStyle(Paint.text).lineLimit(1)
                 if let under, !under.isEmpty {
@@ -198,7 +199,7 @@ private struct DeskSidebarBot: View {
                 }
             }
             Spacer(minLength: Space.s)
-            if needsYou || works || bot.state?.mark == .failed {
+            if count == 0 && (needsYou || works || bot.state?.mark == .failed) {
                 (needsYou ? Symbol.waits : works ? .works : .failed).drawn(marking: .footnote, measures)
                     .foregroundStyle(needsYou ? Paint.accentFill : works ? .good : .failed)
                     .livingMarks(!needsYou && works)

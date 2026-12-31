@@ -7,5 +7,6 @@ extension EnvironmentValues {
     @Entry var deskDestination = Handed<@MainActor (DeskPlace) -> Void> { _ in }
     @Entry var isDeskSettingsChild = false
     @Entry var deskHeadFace: Look?
+    @Entry var deskBackName = ""
 }
 #endif

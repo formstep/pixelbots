@@ -16,8 +16,8 @@ struct DeskCardPage: View {
         Page(
             session, store, .chats,
             needs: store.isHere
-                ? [.card(number), .chat(.card(number)), .bots, .runs, .results]
-                : [.card(number), .chat(.card(number)), .bots, .runs],
+                ? [.card(number), .chat(.card(number)), .bots, .projects, .runs, .results]
+                : [.card(number), .chat(.card(number)), .bots, .projects, .runs],
             problems: [read.problem], isRead: read.value != nil, hasPrompt: false
         ) { _ in
         } content: { _ in

@@ -588,7 +588,7 @@ public final class FactoryStore: Identifiable {
             let its = MemoriesParams(factory: id, bot: bot)
             await take(need, \.[about: bot]) { try await $0.call(.botAbout, its) }
         case .results:
-            let its = ResultsParams(factory: id, limit: Self.most)
+            let its = ResultsParams(factory: id, limit: ResultsParams.maximum)
             await take(need, \.results) { try await $0.call(.resultList, its) }
         case .picture(let card, let side):
             let one = ResultPictureParams(factory: id, card: card, side: side)

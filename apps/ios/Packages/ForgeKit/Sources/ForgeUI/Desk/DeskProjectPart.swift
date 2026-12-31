@@ -12,15 +12,15 @@ struct DeskProjectPart: View {
         HStack {
             Text(verbatim: name).accessibilityAddTraits(.isHeader)
             Spacer()
-            if let count, let open {
+            if let open {
                 Button(action: open) {
                     HStack(spacing: Space.xs) {
-                        Text("All \(count)")
+                        if let count { Text("All \(count)") } else { Text("All") }
                         Symbol.opens.drawn(Desk.icon)
                     }
                 }
                 .buttonStyle(.plain).hovered()
-                .accessibilityLabel(Text(verbatim: "\(name), all \(count)"))
+                .accessibilityLabel(Text(verbatim: count.map { "\(name), all \($0)" } ?? "\(name), all"))
             }
         }
         .type(.footnote).foregroundStyle(Paint.muted)

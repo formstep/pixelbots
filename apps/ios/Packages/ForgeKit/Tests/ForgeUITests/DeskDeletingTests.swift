@@ -77,7 +77,7 @@ private final class FailingLink: DeskLink {
         try #require(buttons.first { $0.title == "Delete" }).performClick(nil)
         try await until { store.projects.value != nil && store.project("csv import") == nil }
         try await stage.settle()
-        #expect(try await isChosen("Chat", stage))
+        #expect(try await isChosen("lead, chat,", stage))
     }
 
     @Test(arguments: [enter, escape]) func returnAndEscKeepIt(_ key: UInt16) async throws {
@@ -166,7 +166,7 @@ private final class FailingLink: DeskLink {
         try stage.press(Self.backspace, .command)
         try await Task.sleep(for: .milliseconds(600))
         #expect(stage.dialog == nil)
-        try await press(leaves ? "checkout" : "Back")
+        try await press(leaves ? "checkout" : "mobile till")
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         // Something still goes on in checkout.
@@ -200,7 +200,7 @@ private final class FailingLink: DeskLink {
         try #require(buttons.first { $0.title == "Delete" }).performClick(nil)
         try await until { isThere() == false }
         try await stage.settle()
-        #expect(try await isChosen("Chat", stage))
+        #expect(try await isChosen("lead, chat,", stage))
         #expect(store.looks["reviewer"] == look, "what it did keeps its face")
     }
 
@@ -331,7 +331,7 @@ private final class FailingLink: DeskLink {
         #expect(await store.delete(.project("csv import")) == nil)
         try await until { store.project("csv import") == nil }
         try await stage.settle()
-        #expect(try await isChosen("Chat", stage))
+        #expect(try await isChosen("lead, chat,", stage))
         #expect(stage.dialog == nil)
     }
 

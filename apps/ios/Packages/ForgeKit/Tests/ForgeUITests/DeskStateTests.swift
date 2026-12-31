@@ -79,8 +79,8 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
-        "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
+        "chat", "waiting", "done:shop", "bots", "used", "knowledge", "settings", "project:shop", "files:shop",
+        "bot:developer", "memory:developer", "about:developer",
     ]
 
     private func stage(_ place: String, _ link: any DeskLink, _ setting: Setting = window) async throws
@@ -130,8 +130,8 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "about:developer": "bot.about", "board:shop": "board.show", "settings": "settings.get",
-        "activity": "run.list", "results": "result.list",
+        "memory:developer": "memory.list", "about:developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
+        "bots": "run.list", "done:shop": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -153,7 +153,7 @@ import Testing
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
         "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
-        "results": ("result.list", "[]", "When a bot finishes something you can see"),
+        "done:shop": ("result.list", "[]", "When a bot finishes something you can see"),
         "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
@@ -313,13 +313,13 @@ import Testing
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
         try keep(stage, "waits-opened", bot)
-        #expect(try await stage.heard().contains { $0.label.hasPrefix("Chat") && $0.role == "AXButton" && $0.isSelected })
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("lead, chat,") && $0.role == "AXButton" && $0.isSelected })
     }
 
     /// Before and after are beside each other, with nothing to choose, and a
     /// click fills the window.
     @Test func resultsShowBeforeAndAfter() async throws {
-        let (stage, session) = try await stage("results", FinishedDeskLink())
+        let (stage, session) = try await stage("done:shop", FinishedDeskLink())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
@@ -328,7 +328,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(500))
         try await stage.settle()
         try keep(stage, "whole", "results")
-        #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
+        #expect(try await stage.heard().contains { $0.label == "Before" && $0.role == "AXHeading" })
     }
 
     private nonisolated static let long = [

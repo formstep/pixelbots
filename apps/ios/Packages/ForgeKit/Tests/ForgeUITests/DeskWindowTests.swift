@@ -26,7 +26,8 @@ import Testing
     func aPlaceIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
         let stage = try await stage(place) { $0.scheme = scheme }
         let name = place.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
-        // The first one lacks some of the sidebar beside large pictures.
+        // Build the accessibility tree too, as the navigation tests do.
+        _ = try await stage.heard()
         _ = try stage.picture()
         try stage.picture().keep("w-\(name)-\(scheme)\(Self.isOver ? "-over" : "")")
         if place == "settings" {

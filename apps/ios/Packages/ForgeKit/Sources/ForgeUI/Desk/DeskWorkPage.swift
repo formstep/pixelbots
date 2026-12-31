@@ -24,8 +24,7 @@ struct DeskWorkPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DeskPageHead(title: result?.words ?? card.title) {
-                Text(verbatim: result?.caption(at: session.moment) ?? metadata)
-                    .type(.footnote).foregroundStyle(Paint.muted)
+                DeskWorkMetadata(session: session, store: store, card: card, result: result)
             }
             if let warning = detail.titleWarning { WarningLine(words: warning) }
             if card.isDone {
@@ -68,11 +67,6 @@ struct DeskWorkPage: View {
                 .equatable()
                 .textSelection(.enabled)
         }
-    }
-
-    private var metadata: String {
-        [card.project.map(inALine), session.moment.relativeDay(card.updatedAtMs)].compactMap(\.self)
-            .joined(separator: " · ")
     }
 
     @ContentBuilder private var now: some View {

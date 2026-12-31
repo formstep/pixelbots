@@ -42,6 +42,9 @@ struct Narrowed: Layout {
 func barTitle(_ place: Place, factory: String) -> String? {
     switch place {
     case .project(let name), .chat(let name): inALine(name)
+    #if os(macOS)
+        case .projectResults(let name): inALine(name)
+    #endif
     case .factorysChat: inALine(factory)
     case .card(let number), .asked(let number): "#\(number)"
     case .ask: nil

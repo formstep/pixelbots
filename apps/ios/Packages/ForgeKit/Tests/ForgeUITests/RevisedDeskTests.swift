@@ -45,7 +45,8 @@ import Testing
 
     @Test func theRenamedLeadStaysFixedWhileProjectsScroll() async throws {
         let (stage, _) = try await stage("chat", lead: "captain", projects: 40)
-        let before = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("captain, chat,") })
+        let heard = try await stage.heard()
+        let before = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("captain, chat,") }, "\(heard.map { "\($0.role) \($0.label)" })")
         #expect(try await stage.scroll(by: 500, narrowerThan: Desk.sidebar.most) > 0)
         let after = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("captain, chat,") })
         #expect(before.frame == after.frame)
@@ -68,6 +69,70 @@ import Testing
         try #require(heard.first { $0.label == "Done, all 3" }).press()
         try await until { session.shown?[card: 80].value != nil }
         #expect(try await stage.heard().contains { $0.label.contains("You can now refund single things") })
+    }
+
+    @Test func workNamesItsProjectAndBotAndBackNamesTheOrigin() async throws {
+        let (stage, _) = try await stage("project:shop")
+        try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("Semicolons, not commas") }).press()
+        var heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "shop" && $0.frame.minX >= Desk.sidebar.ideal })
+        let bot = try #require(heard.first {
+            $0.role == "AXButton" && $0.label == "developer" && $0.frame.minX >= Desk.sidebar.ideal
+        })
+        bot.press()
+        heard = try await stage.heard()
+        let back = try #require(heard.first {
+            $0.role == "AXButton" && $0.label == "Semicolons, not commas" && $0.frame.minY < Space.tap
+        })
+        back.press()
+        let returned = try await stage.heard()
+        #expect(returned.contains {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap && $0.frame.minX >= Desk.sidebar.ideal
+        }, "\(returned.map { "\($0.role) \($0.label) \($0.frame)" })")
+    }
+
+    @Test func allDoneReturnsToTheSameProjectPosition() async throws {
+        let (stage, _) = try await stage("project:shop")
+        try await stage.scroll(by: 80, widerThan: Desk.sidebar.most)
+        let before = try #require(try await stage.heard().first { $0.role == "AXHeading" && $0.label == "Done" })
+        try #require(try await stage.heard().first { $0.label == "Done, all 3" }).press()
+        let opened = try await stage.heard()
+        let back = try #require(opened.first {
+            $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap && $0.frame.minX >= Desk.sidebar.ideal
+        }, "\(opened.map { "\($0.role) \($0.label) \($0.frame)" })")
+        back.press()
+        let after = try #require(try await stage.heard().first { $0.role == "AXHeading" && $0.label == "Done" })
+        #expect(before.frame == after.frame)
+    }
+
+    @Test func aBackdropHitIsOutsideThePictureNotOnIt() {
+        let image = CGRect(x: 24, y: 48, width: 800, height: 500)
+        #expect(!EnlargedView.isOutside(CGPoint(x: 400, y: 300), image: image))
+        #expect(EnlargedView.isOutside(CGPoint(x: 4, y: 4), image: image))
+        #expect(EnlargedView.isOutside(CGPoint(x: 400, y: 890), image: image))
+    }
+
+    @Test func aPictureTurnsWithArrowsAndClosesWithoutLeavingTheWork() async throws {
+        let (stage, _) = try await stage("card:80")
+        let before = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "Before" })
+        before.press()
+        #expect(try await stage.heard().contains { $0.role == "AXHeading" && $0.label == "Before" })
+        try stage.press(124)
+        #expect(try await stage.heard().contains { $0.role == "AXHeading" && $0.label == "After" })
+        try stage.press(53, [], "\u{1B}")
+        #expect(try await !stage.heard().contains { $0.role == "AXHeading" && $0.label == "After" })
+        #expect(try await stage.heard().contains { $0.label.contains("You can now refund single things") })
+    }
+
+    @Test func aFullFactoryResultWindowHasAllWithoutAGuessedCount() async throws {
+        let link = RevisedDeskLink(fullResults: true)
+        let session = Session(link: link, clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: "project:shop"), of: session, window)
+        try await until { session.shown?.shelf.results.value?.count == 200 }
+        #expect(link.resultLimit == 200)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Done, all" })
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label.hasPrefix("Done, all ") })
     }
 
     @Test func onlyTheFirstSentenceOfTheBriefIsShown() {

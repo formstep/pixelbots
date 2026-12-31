@@ -13,21 +13,11 @@ struct DeskProject: View {
     @State private var showsNext = false
     @State private var showsFiles = false
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.deskDestination) private var destination
 
     var body: some View {
         Group {
             if showsFiles {
-                DeskFiles(session: session, store: store, project: name)
-                    .underDeskHead("") {
-                        HStack {
-                            Button { showsFiles = false } label: {
-                                Label { Text(verbatim: inALine(name)) } icon: { Symbol.back.drawn(Desk.icon) }
-                            }
-                            .buttonStyle(AnswerStyle(isQuiet: true))
-                            Spacer()
-                        }
-                    }
+                DeskFiles(session: session, store: store, project: name) { showsFiles = false }
             } else {
                 project.onDesk(inALine(name), saysName: false) {
                     DeskTalk(label: "Talk about \(inALine(name))", words: "\(name) ")
@@ -61,8 +51,10 @@ struct DeskProject: View {
                     ForEach(now, id: \.number) { card in work(card, isNext: false) }
                 }
                 if !done.isEmpty {
-                    DeskProjectPart(name: "Done", count: done.count, isFirst: now.isEmpty) {
-                        destination.does(.projectResults(name))
+                    DeskProjectPart(
+                        name: "Done", count: (store.shelf.results.value?.count ?? 0) < ResultsParams.maximum ? done.count : nil,
+                        isFirst: now.isEmpty) {
+                        whereabouts.push(.projectResults(name))
                     }
                     DeskProjectDone(store: store, results: done, moment: session.moment)
                 }

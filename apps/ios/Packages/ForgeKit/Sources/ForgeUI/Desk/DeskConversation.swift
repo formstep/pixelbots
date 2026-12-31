@@ -6,6 +6,7 @@ import SwiftUI
 struct DeskConversation: Hashable {
     var words = ""
     var question: Int?
+    var file: FileContext?
 }
 
 extension EnvironmentValues {

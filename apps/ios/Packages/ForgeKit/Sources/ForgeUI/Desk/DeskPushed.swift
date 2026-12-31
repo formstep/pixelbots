@@ -12,6 +12,8 @@ struct DeskPushed: View {
         switch place {
         case .card(let number), .asked(let number):
             DeskCardPage(session: session, store: store, number: number)
+        case .projectResults(let name):
+            DeskResults(session: session, store: store, project: name)
         case .project(let name), .chat(let name):
             DeskProject(session: session, store: store, name: name)
         case .bot(let bot), .old(let bot):

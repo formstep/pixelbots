@@ -39,7 +39,8 @@ public struct DeskView: View {
         NavigationSplitView(columnVisibility: $columns) {
             DeskSidebar(
                 session: session, chosen: $chosen, deleting: deleting, project: sidebarProject,
-                chatIsOpen: chosen == .chat && (whereabouts.open[whereabouts.tab]?.isEmpty ?? true))
+                chatIsOpen: chosen == .chat && (whereabouts.open[whereabouts.tab]?.isEmpty ?? true),
+                shownBot: sidebarBot)
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
@@ -69,6 +70,7 @@ public struct DeskView: View {
         .environment(\.run, Handed(does: run))
         .environment(\.deskConversation, Handed(does: talk))
         .environment(\.deskDestination, Handed(does: go))
+        .environment(\.deskBackName, backName)
         .environment(\.openReference, Handed { @MainActor reference in
             switch reference {
             case .project(let name): go(to: .project(name))
@@ -114,6 +116,11 @@ public struct DeskView: View {
         .modifier(
             DeskDeleting(
                 deleting: deleting, store: session.shown, open: whereabouts.deletable(at: chosen), device: device))
+        .onExitCommand {
+            if whereabouts.open[whereabouts.tab]?.isEmpty == false {
+                whereabouts.open[whereabouts.tab]?.removeLast()
+            }
+        }
         .task { session.start() }
         // The Dock says it while the window is behind others.
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
@@ -132,10 +139,44 @@ public struct DeskView: View {
         }
     }
 
+    private var backName: String {
+        let path = whereabouts.open[whereabouts.tab] ?? []
+        if path.count > 1 {
+            switch path[path.count - 2] {
+            case .project(let name), .chat(let name), .projectResults(let name): return inALine(name)
+            case .bot(let name), .old(let name): return inALine(name)
+            case .card(let number), .asked(let number):
+                return (session.shown?[card: number].value?.card.title).map(inALine) ?? "Work"
+            case .factorysChat: return session.shown?.lead?.id ?? "Chat"
+            default: return "Back"
+            }
+        }
+        switch chosen {
+        case .chat: return session.shown?.lead?.id ?? "Chat"
+        case .project(let name), .board(let name), .files(let name), .projectResults(let name): return inALine(name)
+        case .bot(let name): return inALine(name)
+        case .settings, .knowledge, .memory, .about: return "Settings"
+        case .used: return "Used today"
+        case .waiting: return "Waiting for you"
+        case .bots, .activity: return "Bots"
+        case nil: return "Back"
+        }
+    }
+
+    private var sidebarBot: String? {
+        if let last = whereabouts.open[whereabouts.tab]?.last {
+            switch last {
+            case .bot(let bot), .old(let bot): return bot
+            default: return nil
+            }
+        }
+        return chosen?.bot
+    }
+
     private var sidebarProject: String? {
         for place in (whereabouts.open[whereabouts.tab] ?? []).reversed() {
             switch place {
-            case .project(let name), .chat(let name): return name
+            case .project(let name), .chat(let name), .projectResults(let name): return name
             case .card(let number), .asked(let number):
                 if let project = session.shown?[card: number].value?.card.project { return project }
             default: break
@@ -152,6 +193,7 @@ public struct DeskView: View {
     private func talk(_ opening: DeskConversation) {
         go(to: .chat)
         whereabouts.ask = opening.question
+        whereabouts.deskFile = opening.file
         guard let store = session.shown else { return }
         let chat = store.chat(.lead)
         if !opening.words.isEmpty, !chat.draft.hasPrefix(opening.words) {
@@ -306,7 +348,7 @@ private struct DeskRoot: View {
         case .board(let name):
             DeskProject(session: session, store: store, name: name)
         case .files(let name):
-            DeskFiles(session: session, store: store, project: name).underDeskHead(inALine(name)) {}
+            DeskFiles(session: session, store: store, project: name)
         case .knowledge: DeskKnowledge(session: session, store: store).environment(\.isDeskSettingsChild, true)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
@@ -422,6 +464,7 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.isDeskSettingsChild) private var isSettingsChild
     @Environment(\.deskDestination) private var destination
     @Environment(\.deskHeadFace) private var face
+    @Environment(\.deskBackName) private var backName
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -446,14 +489,19 @@ private struct DeskHead<Beside: View>: View {
                     SidebarButton().padding(.leading, Desk.lights)
                 }
                 if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                    DeskButton(symbol: .back, spoken: "Back") {
+                    Button {
                         whereabouts.open[whereabouts.tab]?.removeLast()
+                    } label: {
+                        Label { Text(verbatim: backName) } icon: { Symbol.back.drawn(Desk.icon) }
                     }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
                     .keyboardShortcut("[")
                 }
                 if isSettingsChild {
-                    Button("Settings", systemImage: "chevron.left") { destination.does(.settings) }
-                        .buttonStyle(AnswerStyle(isQuiet: true))
+                    Button { destination.does(.settings) } label: {
+                        Label { Text("Settings") } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
                 }
                 if let face { FaceView(look: face, pixel: Pixel.name) }
                 Text(verbatim: title)

@@ -36,6 +36,11 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
+    #if os(macOS)
+        /// An explicitly loaded local file carried into the one Chat prompt.
+        var deskFile: FileContext?
+    #endif
+
     /// The ask shown beside the list of what waits, in the Mac app.
     var ask: Int?
     /// Or the run shown there, if you chose one.
@@ -88,6 +93,9 @@ final class Whereabouts {
     /// Another factory is shown: each tab is at its first screen.
     func show(_ shown: String?) {
         open = [:]
+        #if os(macOS)
+            deskFile = nil
+        #endif
         // What was written before the first one came goes on in it.
         if factory == nil, let before = drafts.removeValue(forKey: nil) {
             drafts[shown] = before
@@ -100,6 +108,10 @@ final class Whereabouts {
 enum Place: Hashable {
     /// A project's cards, by its name.
     case project(String)
+    #if os(macOS)
+        /// All finished work reached from one Mac project's Done section.
+        case projectResults(String)
+    #endif
     /// And its chat.
     case chat(String)
     case factorysChat

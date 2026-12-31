@@ -5,6 +5,7 @@ import SwiftUI
 struct DeskTalk: View {
     let label: LocalizedStringKey
     let words: String
+    var file: FileContext?
 
     @Environment(\.deskConversation) private var conversation
 
@@ -12,7 +13,7 @@ struct DeskTalk: View {
         HStack {
             Spacer()
             Button {
-                conversation.does(DeskConversation(words: words))
+                conversation.does(DeskConversation(words: words, file: file))
             } label: {
                 Label { Text(label) } icon: { Symbol.chat.drawn(Desk.icon) }
             }

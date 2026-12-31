@@ -12,6 +12,7 @@ struct DeskResults: View {
     let project: String
 
     @Environment(\.deskDestination) private var destination
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         let results = store.shelf.results
@@ -40,12 +41,14 @@ struct DeskResults: View {
             .padding(.bottom, Space.xxl)
         }
         .onDesk("", wide: Desk.results, saysName: false) {
-            HStack {
-                Button { destination.does(.project(project)) } label: {
-                    Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+            if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
+                HStack {
+                    Button { destination.does(.project(project)) } label: {
+                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
+                    Spacer()
                 }
-                .buttonStyle(AnswerStyle(isQuiet: true))
-                Spacer()
             }
         }
         .modifier(KeptUp(store: store, needs: Set((results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) }).union([.bots, .results])))
