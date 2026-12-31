@@ -268,9 +268,9 @@ fail:
 
 ### 4.9 States
 
-A state is always a mark and a word, never a color alone. The words are the Mac's
-(`crates/forge/src/glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs`). The marks here are the
-Mac's too: which symbol the app draws for each, and its color, is in
+A state is always a mark and a word, never a color alone. The apps share the words and marks
+in `apps/ios/Packages/ForgeKit/Sources/ForgeText/Standing.swift`. Which symbol the app draws
+for each, and its color, is in
 [DESIGN.md](../apps/ios/DESIGN.md).
 
 | What | On the wire | Mark and word |
@@ -1424,24 +1424,21 @@ Forge (R§4.3) and the first milestones run without Rust. Fixtures keep the two 
 ### 8.8 What the app works out as the Mac does
 
 forged sends shapes, and how a bot, a run and a card stands ([§4.9](#49-states)); the words are the
-client's. So that the phone says what the Mac says, each of these is a port of the Mac's function, checked against fixtures a Rust test writes:
+client's. The Mac and iPhone apps share `ForgeText` in ForgeKit, rather than porting a terminal
+screen. The remaining Rust counterparts are checked against fixtures (§8.9):
 
-| In `ForgeText` | The Mac's |
+| In `ForgeText` | Rust counterpart |
 |---|---|
 | `marked` | `forge_core::text` |
 | The Markdown reader, a text's words in a line and its first sentence | `crates/forge-text/src/markup.rs`, `markup/` |
 | Code colors | `crates/forge-text/src/syntax.rs` |
-| A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
-| What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
-| An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |
-| The answers' words | `asks.rs` (`answers`) |
-| A standing's mark and word; how a routine stands, which forged doesn't say | `glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs` |
-| Activity's groups and lines | `tui/factory/overview.rs`, `tui/view/factory/overview.rs` |
-| What Used says of the limits and the days | `tui/view/factory/limits.rs`, `tui/view/factory/usage.rs` |
-| Times in words: "2 min", "yesterday 15:20" | `tui/view.rs` (`day`) and its callers |
+| What each step did | `crates/forge-text/src/steps.rs` (`words`) |
 
-The app turns the Mac's fragments into its own layout (a head on one line, facts in rows) but
-never rewords them.
+The apps share their other words directly: `Steps.swift` folds a reply, `AskPage.swift` and
+`AskPermission.swift` describe asks, `Answering.swift` names answers, `Standing.swift` describes
+states, `Overview.swift` groups activity, `UsedPage.swift` describes usage, and `Times.swift`
+formats times. These live in `apps/ios/Packages/ForgeKit/Sources/ForgeText/`; they no longer
+have terminal-screen counterparts. Each app turns those shared words into its own layout.
 
 ### 8.9 Fixtures
 
@@ -1451,7 +1448,7 @@ Three sets, each written by Rust tests and read by Swift tests, so the two can't
 |---|---|---|---|
 | The wire | `crates/forge-proto/tests/phone/v1/` (R§5.3) | `forge-proto`'s tests | decodes every file into `ForgeWire`'s types and encodes every params file to the same JSON value; fails on a file it has no type for |
 | The package | `crates/forge-phone/tests/vectors.json` (R§11) | `forge-phone`'s tests | pairing codes, digits and answer bytes come out the same |
-| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `first-sentences.json`, `fold.json`, `asks.json`, `states.json`, `overview.json`, `times.json` | a test beside each function: it compares its output with the file, and writes the file anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
+| The words | `crates/forge-core/tests/phone/marked.json`; `crates/forge/tests/phone/` with `markup.json`, `markup-review.json`, `first-sentences.json`, `recipients.json`, `steps.json`, `syntax.json` | tests of the corresponding Rust functions (`forge-text` owns the step and syntax producers): they compare output with the unchanged files, and write them anew when `FORGE_WRITE_FIXTURES=1` | gives each input to its port and compares the output |
 
 The fixtures decide the wire's shape, not this file: where a field's name here differs from a
 fixture, the fixture is right. `ForgeWire`'s types are written by hand. They're lenient: an unknown field is skipped, and an

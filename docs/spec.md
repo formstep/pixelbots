@@ -25,7 +25,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 
 ## 2. Scope of v1
 
-**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with Mac app and CLI clients; any number of factories; bots with permissions, memory and skills; projects with a chat and a board; slash commands and `!` shell; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth), each server set up once and shared by the bots allowed to use it; a browser for bots (`forge browser`); GitHub and Sentry as built-in integrations; routines and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
+**In v1.0:** one user per daemon on macOS (teammates share the factory repo and run their own daemons); `forged` under launchd with Mac app and CLI clients; any number of factories; bots with permissions, memory and skills; projects with a chat and a board; slash commands; native Kanban board; Files, Git, Runs and Waiting screens; MCP (local stdio and remote with OAuth), each server set up once and shared by the bots allowed to use it; a browser for bots (`forge browser`); GitHub and Sentry as built-in integrations; routines and workflows including self-healing; templates; first-launch onboarding; models through Claude Code on your Claude subscription.
 
 **v1.1:** mail (inbox over MCP), Datadog, argument-level MCP rules.
 
@@ -317,7 +317,7 @@ A roll call and an answer to another bot can look memories up and change none.
 
 There are three places to write in: the factory's chat, a project's chat and a card (§3). The factory's chat, which is the lead's, and each project's chat are pages in the Mac app (§17.2). What you write on a bot's page goes to the factory's chat with that bot addressed, and is answered there (ADR 58). In the factory's chat is every bot; in a project's chat are the project's bots and the lead. A bot that's in a chat reads what's written there, and the bots you @mention answer; `@all` asks every bot that's in, and only those with something to say write (a roll call, §6.2). While it goes on, the chat shows one line that counts the bots that haven't finished and names none. What names no bot, the factory's lead answers (§6.2). What a project is about stands in its view `about` (§4.4). A project's chat goes with the project when you delete it, and so does what was said on its cards. A message that's only a stop ends the runs going on there (§6.2). A bot's work on a card is said on the card (§10.1).
 
-**Chats with single bots are over** (ADR 51, 58). Nothing new is written in one, by you, a bot or Forge. A message, a stop or a `!` line for `@qa`'s chat is refused, and the refusal says where to write instead. A bot you ask without a card or a project answers in the factory's chat, and asks you there too. Old ones are kept in the database, and no page shows them. What still waited in one as Forge was updated (an ask, a run that isn't over, a workflow run) has moved to the factory's chat with what its run had said, and is answered there.
+**Chats with single bots are over** (ADR 51, 58). Nothing new is written in one, by you, a bot or Forge. A message, a stop or a stored shell-output line for `@qa`'s chat is refused, and the refusal says where to write instead. A bot you ask without a card or a project answers in the factory's chat, and asks you there too. Old ones are kept in the database, and no page shows them. What still waited in one as Forge was updated (an ask, a run that isn't over, a workflow run) has moved to the factory's chat with what its run had said, and is answered there.
 
 **A chat has one name in Forge's words:** `shop's chat`, and `the factory's chat`. `#shop` is what you or a bot writes to name the project (§6.2).
 
@@ -411,7 +411,7 @@ none.
 `@bot <text>` asks a bot to do something. After the `@` comes the bot's id, or its name in upper or lower case: `@qa` and `@Tester` are one bot where qa's `name` is Tester. A name counts in your messages and in bots' alike. What Forge shows is the id, the lead's too: a name only finds a bot and calls it (ADR 58). An id always comes before a name, and a name is no mention if two bots have it, or if it's `all`, `you`, `forge`, your handle or another bot's id. A name with a space isn't one either.
 - **Where one counts** (ADR 33): at the beginning, or after a space or `(`. Marks for bold, italics and strikethrough (`*`, `_`, `~`) don't hide it: `**@qa**` asks qa where `@qa` would, and `a**@qa**` is text as `a@qa` is. **In code nothing counts,** whoever wrote it: no mention, no `@all`, no card's number, and a message with a word in code is no stop. Empty code or punctuation alone in code doesn't cancel a stop. Code is what stands between backticks in one line, closed by as many as opened it, and a block between lines of three or more backticks or tildes. A block ends only at a line of the same mark, at least as many as opened it; one that never ends goes on to the end of the message, or of the quote it's in. Backticks that never close hide nothing. A block can open after list markers, including nested ones. Quotes set in by four or more columns outside a list, and code marks inside a closed HTML comment, are literal as drawn, not code. Backticks in literal pipe rows and link definitions are literal too; a parsed table's cells do read code marks. The page's generated final card line (`from projects · #61`) is read separately: an open block above it cannot hide its card. Clients draw as a link, and mark as your name, exactly what counts.
 - Typed by you: the app's line over the prompt says whom the message starts and where it goes; Enter sends it. Bots asked by `@all` alone only read.
-- **A message that names no bot**, typed by you in the factory's chat or a project's, starts the lead (§6.1): an ordinary run (`you_confirmed`), at once and without a confirm line. Four things still start nothing: a message with an `@name` nobody has (`@desinger look`), so a slip isn't sent to someone else; one that names only you; what `!` printed, and sharing it (§6.5); and anything a bot or Forge wrote.
+- **A message that names no bot**, typed by you in the factory's chat or a project's, starts the lead (§6.1): an ordinary run (`you_confirmed`), at once and without a confirm line. Four things still start nothing: a message with an `@name` nobody has (`@desinger look`), so a slip isn't sent to someone else; one that names only you; stored shell output, and sharing it (§6.5); and anything a bot or Forge wrote.
 - Written by a bot, or found in untrusted content (an email, a file, an error message): goes to Waiting.
 - Several mentions in one message create one run each. `@all` in the factory's chat or a project's calls the roll of every bot in it (below); one you also mention by itself gets its ordinary run instead, and no bot gets two. No bot may have the id `all` and no handle may be `all`. Written by a bot, `@all` starts nothing, as any mention a bot writes.
 - On a card, what you write is a message there, and who answers goes by the card (**Writing on a card**, below).
@@ -431,7 +431,7 @@ none.
 - **Which moment:** the runs are those queued, running or waiting as the message is kept, read in one transaction with it. One queued by a message before it is ended and never starts; one a later message queues isn't touched.
 - **What came of it:** forge posts one line once they have ended, or after 10 seconds: `Stopped 3 runs: qa #158, ios-developer #153 and #156. developer's #159 had already ended.` It names a run that's still stopping, and in the factory's chat or a project's a workflow that goes on with the command that stops it. With none to stop it says `Nothing is running here.` and where the bots you meant are at work instead, five runs at most: `ios-developer's #137 is running in shop's chat.` In a chat the line always names the cards those bots are at work on, which only a stop on the card ends: `developer is still at work on #83.`
 - **On a card** it ends the runs that talk there, the card's workflow run too, whose name the line then says, and none follows.
-- **Only yours:** a bot's `stop` and one that `!` printed stop nothing.
+- **Only yours:** a bot's `stop` and one in stored shell output stop nothing.
 
 **Writing on a card.** A card is a place like a project's chat: its comments are messages in `#80`, yours, the bots' and Forge's lines, in the order they were written. You write there in the prompt of the open card or with `forge say --card 80 "…"`. A bot asked on a card is given the card and what was said on it, and answers there.
 
@@ -448,18 +448,18 @@ none.
 - **While its work comes in** (§10.1), what you write on a card starts nobody. Its bot reads it if the card comes back.
 - What a bot writes on a card starts nothing and makes nothing follow.
 - The app's line over the prompt says what naming nobody does, whom a message starts, and that they answer on the card.
-- What `!` prints can't be put on a card. A message a card has is listed on the other cards it names, never on its own.
+- Stored shell output can't be put on a card. A message a card has is listed on the other cards it names, never on its own.
 - A bot writes there with its `comment` action (§10.1). An `@bot` in that asks as any it writes: it waits for you, on the card (§5.5).
 
 **Naming a card.** `#62` in a message names card 62 (card numbers are unique in a factory, and a project's name starts with a letter, so `#shop` is a project and `#62` a card). It counts where a mention would (above), in bold too (`**#62, the export**`) and never in code, and only as a whole word, so `page#62` and `#62abc` are text, and a number after the word `run` is a run's (`run #5`); the first five a message names count, and the rest are text.
 - Typed by you, it gives each bot the message asks the cards it names, as they are when the run starts: column, board, bot, title and description, what a bot wrote there marked untrusted (§16.1). They're there to read; what to do is what the message says. The run is for its own place's project (§4.4), whichever project the named cards are in: to have a card of another one changed, ask on that card.
 - **One card and its own bot:** a message in the factory's chat or a project's that names one card and that card's bot, and no other bot and no other card, goes to the card when it starts or continues the work there. It's written on the card and not where you typed it, as if you had written it there (above): `@developer take #62` in the factory's chat or in any project. `channel.preview` says where it goes and the answer to `channel.post` where it went; `forge say` prints it. The app's preview says that it goes to the card, also when it only waits there. The bot has to be named by its `@`, the lead in the factory's chat too. When the card can't be worked, the message stays where it is: the bot answers there with the card to read, and a notice says why.
 - With another bot or another card in it, a message stays where it's written, and every bot it asks only reads the cards. So does one that names no bot, whoever answers it.
-- Written by a bot, or printed by a command (`!`, §6.5), `#62` starts nothing and gives no bot the card.
+- Written by a bot, or in stored shell output (§6.5), `#62` starts nothing and gives no bot the card.
 - Every message you or a bot writes for bots to read that names a card is listed in the card's activity (which chat, who); forge's notices and messages hidden from bots aren't.
 - A card number in a message links to the card by the same rule forged reads cards by. The Mac app's `#` completion and opening a card by number belong to its prompt ([spec-mac.md](spec-mac.md), card #296).
 
-Every message has a visibility: **everyone** (bots in the chat may read it) or **humans** (hidden from bots, e.g. your shell output until you share it).
+Every message has a visibility: **everyone** (bots in the chat may read it) or **humans** (hidden from bots, e.g. old shell output that was never shared).
 
 Every bot is in the factory's chat; a project's bots and the lead are in its chat. **A bot you tag in a project it isn't in** reads the chat as one that is in it does, for that run only (ADR 64): it doesn't become one of the project's bots, and `@all` doesn't ask it. Only your own message that names it does this. Whatever else starts a bot in a chat it isn't in, such as another bot's request you approved (§5.5), gives it only what asked it. A bot's question, a routine and a workflow's step give their bot nothing of the chat, in it or not.
 
@@ -555,7 +555,7 @@ Workflow runs: `running · waiting_gate · waiting_you · completed · failed ·
 
 ### 7.3 Budgets
 
-Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue; one of a roll call (§6.2) ends. Every run can be cancelled: with `^c` where it talks, `forge run cancel`, or a message that's only a stop (§6.2). When the context window fills up, Claude Code compacts the session's older turns into a summary.
+Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue; one of a roll call (§6.2) ends. Every run can be cancelled: with Stop in the app, `forge run cancel`, or a message that's only a stop (§6.2). When the context window fills up, Claude Code compacts the session's older turns into a summary.
 
 ### 7.4 Journal and resume
 
@@ -957,7 +957,7 @@ Method groups (`group.verb`, paginated lists):
 | project | list (each with what it's about, its bots, who answers there, how many cards are open (in Ready or later and not Done), whether something waits there, and when it was last written in or had a card come into Ready), new, change, deletion (what a delete would take, in numbers, or why it's refused), delete, env.refresh. The two for deleting are yours, on the Mac's socket only: no bot's session and no phone (§4.4) |
 | folder | list, link, unlink (this Mac's folders) |
 | channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`. `history` still reads an old chat with a bot (`@qa`); nothing is posted to one |
-| shell | record (your `!` command and output, run by the client) |
+| shell | stored record of a command and output from the former terminal client; no current client runs these |
 | run | propose, start, list, get, steps, cancel, resume, discard |
 | approval | list, get, resolve (with scope and an edited command, or words with a no) |
 | question | answer (a bot's question to you, with one of its choices or your words, §5.5) |
@@ -1099,7 +1099,7 @@ forged listens only on a Unix socket in your user's Application Support folder, 
 
 Text from outside (tool output, emails, model replies) is stripped of ANSI and OSC escape sequences before the CLI prints it, so it can't rewrite the screen, set the window title or create hidden links.
 
-What you're asked to OK is shown more strictly, since your answer covers all of it: a mark stands where something would be hidden (`␛` for an escape sequence, `⟨U+202E⟩` for a character that turns text around, `␊` for a line break in a command), and an ask with more to say than the screen holds says how many lines it leaves out and that `forge approval show` prints them. A terminal too short for that takes no answer.
+The apps show what you're asked to OK more strictly, since your answer covers all of it: a mark stands where something would be hidden (`␛` for an escape sequence, `⟨U+202E⟩` for a character that turns text around, `␊` for a line break in a command). Their specs define the readable ask and answer controls. The CLI's `forge approval show` prints the ask without a screen-height limit, with terminal escapes removed; where a file diff is shortened it says how much is left and `forge approval text` prints the full text. `forge approval resolve` answers by ask ID, independently of terminal height.
 
 ### 16.9 Accepted risks in v1
 

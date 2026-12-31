@@ -20,18 +20,25 @@ pub fn how_to_open() -> String {
 fn said(home: Option<&str>, apart: bool) -> String {
     const APP: &str = "Forge's window is the Mac app, for macOS 27";
     const MAKE: &str = "In Forge's repository, `bash apps/mac/scripts/build.sh` makes it.";
-    let Some(home) = home else {
+    if home.is_none() && !apart {
         return format!("{APP}: open Forge as you open any app.\n{MAKE}");
+    }
+    let opening = if home.is_some() {
+        "This terminal is set up for another Forge than your own; to open that one:"
+    } else {
+        "This terminal keeps Forge out of login items; to open it the same way:"
     };
-    let home = quoted(&format!("FORGE_HOME={home}"));
+    let home = home.map_or_else(String::new, |home| {
+        format!(" --env {}", quoted(&format!("FORGE_HOME={home}")))
+    });
     let alone = if apart {
         format!(" --env {}=1", crate::launch::NO_LAUNCHD)
     } else {
         String::new()
     };
     format!(
-        "{APP}. This terminal is set up for another Forge than your own; to open that one:\n\
-         \n  open -n --env {home}{alone} -a Forge\n\n{MAKE}"
+        "{APP}. {opening}\n\
+         \n  open -n{home}{alone} -a Forge\n\n{MAKE}"
     )
 }
 
