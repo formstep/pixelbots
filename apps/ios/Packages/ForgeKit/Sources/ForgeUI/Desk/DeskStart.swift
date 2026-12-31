@@ -58,7 +58,7 @@ public struct DeskStart: View {
             case nil: DeskWhere(choose: choose) { open = .demo(forges.demo()) }
             }
         }
-        .environment(\.chooseForge, chooseAgain)
+        .environment(\.chooseForge, Handed(does: chooseAgain))
         .onAppear {
             if open == nil, let kept { choose(kept) }
         }
@@ -85,10 +85,14 @@ public struct DeskStart: View {
 
 extension EnvironmentValues {
     /// Leaves this Forge for another. None where the app was started with one.
-    @Entry var chooseForge: (() -> Void)?
+    @Entry var chooseForge: Handed<() -> Void>?
     /// Starts the forged on this Mac. Gives what to say if it didn't start.
     /// None where the app has no forged to start.
-    @Entry public var startForge: (@Sendable () async -> String?)?
+    public var startForge: (@Sendable () async -> String?)? {
+        get { startsForge?.does }
+        set { startsForge = newValue.map(Handed.init) }
+    }
+    @Entry var startsForge: Handed<@Sendable () async -> String?>?
     /// The pairing with the Mac that's shown, where it's another one.
     @Entry var pairedForge: Entry?
 }

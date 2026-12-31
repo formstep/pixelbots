@@ -140,7 +140,7 @@ private struct DeskFactory: View {
                 }
                 if let chooseForge {
                     Divider()
-                    Button("Another Forge…", action: chooseForge)
+                    Button("Another Forge…", action: chooseForge.does)
                 }
             } label: {
                 HStack(spacing: Space.m) {

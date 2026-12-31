@@ -72,8 +72,8 @@ public struct DeskView: View {
         .environment(\.isDesk, true)
         .environment(\.device, session.isHere ? .here : .away)
         .environment(\.reached, session.reach.map { Reached(reach: $0, calendar: session.clock.calendar) })
-        .environment(\.run) { run($0, in: $1) }
-        .environment(\.enlarge) { enlarged = $0 }
+        .environment(\.run, Handed(does: run))
+        .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
             \.sidebar,
             Binding(get: { columns != .detailOnly }, set: { columns = $0 ? .all : .detailOnly }))
@@ -280,7 +280,7 @@ private struct DeskWaits: View {
                 EmptyLine("No factory yet.")
             }
             if let chooseForge, session.reach != nil || session.factories.value != nil {
-                Button("Choose another Forge", action: chooseForge).buttonStyle(AnswerStyle())
+                Button("Choose another Forge", action: chooseForge.does).buttonStyle(AnswerStyle())
             }
         }
         .frame(maxWidth: Desk.page, alignment: .leading)

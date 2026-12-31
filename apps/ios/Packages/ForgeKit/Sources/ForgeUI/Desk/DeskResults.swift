@@ -293,7 +293,7 @@ private struct Compared: View {
                 .foregroundStyle(Paint.text)
                 .accessibilityHidden(true)
             Button {
-                enlarge(Enlarged(before: before, after: after, isBefore: isBefore))
+                enlarge.does(Enlarged(before: before, after: after, isBefore: isBefore))
             } label: {
                 Framed(picture: picture)
             }
@@ -313,7 +313,7 @@ private struct Single: View {
     @Environment(\.enlarge) private var enlarge
 
     var body: some View {
-        Button { enlarge(Enlarged(before: nil, after: picture, isBefore: false)) } label: {
+        Button { enlarge.does(Enlarged(before: nil, after: picture, isBefore: false)) } label: {
             Framed(picture: picture)
         }
         .buttonStyle(.plain)

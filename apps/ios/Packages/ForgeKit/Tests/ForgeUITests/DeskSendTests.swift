@@ -29,10 +29,10 @@ struct DeskSendTests {
         )
         .environment(whereabouts)
         .environment(\.isDesk, onDesk)
-        .environment(\.run) { called, _ in
+        .environment(\.run, Handed { called, _ in
             ran.append(called)
             return why
-        }
+        })
         let window = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled],
             backing: .buffered, defer: false)

@@ -230,7 +230,7 @@ struct Dock: View {
         {
             switch called {
             case .success(let called):
-                if let why = run(called, writer.store) {
+                if let why = run.does(called, writer.store) {
                     landed = Landed(refused: why)
                 } else {
                     draft = ""
@@ -257,7 +257,7 @@ struct Dock: View {
 
 extension EnvironmentValues {
     /// Does a command of the Mac app, or says why it can't.
-    @Entry var run: @MainActor (Called, FactoryStore) -> String? = { _, _ in nil }
+    @Entry var run = Handed<@MainActor (Called, FactoryStore) -> String?> { _, _ in nil }
 }
 
 // MARK: The prompt

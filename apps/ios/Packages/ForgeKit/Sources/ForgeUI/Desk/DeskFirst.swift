@@ -11,7 +11,7 @@ struct DeskAsleep: View {
 
     @State private var isStarting = false
     @State private var problem: String?
-    @Environment(\.startForge) private var startForge
+    @Environment(\.startsForge) private var startForge
     @Environment(\.chooseForge) private var chooseForge
 
     var body: some View {
@@ -27,13 +27,13 @@ struct DeskAsleep: View {
             if let problem { FailureLine(words: flowing(problem)) }
             HStack(spacing: Space.s) {
                 if let chooseForge {
-                    Button("Another Forge", action: chooseForge).buttonStyle(AnswerStyle(isQuiet: true))
+                    Button("Another Forge", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                 }
                 if let startForge {
                     DeskGo("Start Forge", isOn: !isStarting) {
                         isStarting = true
                         Task {
-                            problem = await startForge()
+                            problem = await startForge.does()
                             isStarting = false
                             session.retry([])
                         }
@@ -72,7 +72,7 @@ struct DeskFirst: View {
                 if let problem = factory.problem { FailureLine(words: flowing(problem)) }
                 HStack(spacing: Space.s) {
                     if let chooseForge {
-                        Button("Another Forge", action: chooseForge).buttonStyle(AnswerStyle(isQuiet: true))
+                        Button("Another Forge", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                     }
                     DeskGo("Make it", isOn: !factory.isMaking) {
                         Task { await factory.make(in: session) }

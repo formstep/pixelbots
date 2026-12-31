@@ -16,7 +16,7 @@ import Testing
 
     @Test func aFactoryIsMadeHere() async throws {
         let stage = try await Stage(
-            DeskFirst(session: none).environment(\.chooseForge) {}, of: none, Self.window)
+            DeskFirst(session: none).environment(\.chooseForge, Handed {}), of: none, Self.window)
         let heard = try await stage.heard().map(\.label)
         for words in ["Make it", "Choose…", "Change…", "Another Forge"] { #expect(heard.contains(words)) }
         #expect(heard.contains { $0.contains("~/factories/my-factory") })

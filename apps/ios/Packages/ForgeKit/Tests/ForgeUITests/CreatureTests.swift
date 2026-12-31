@@ -39,7 +39,7 @@ func aFaceChangesWhenItShould(_ life: CreatureView.Life) {
     #expect(Array(CreatureTimes(life: .still, place: 0).entries(from: start, mode: .normal)) == [start])
 }
 
-@Test func aCreaturesPixelIsWholeOnTheScreen() {
+@MainActor @Test func aCreaturesPixelIsWholeOnTheScreen() {
     for scale in [1.0, 2, 3] {
         for width in [16.0, 24, 32, 40, 64] {
             let pixel = CreatureView.pixel(across: width, scale: scale)
@@ -51,7 +51,7 @@ func aFaceChangesWhenItShould(_ life: CreatureView.Life) {
 
 /// On every screen the same: rounded up, one of 24 points was 32 on a screen
 /// that isn't Retina, and stood on the words beside it.
-@Test func aFaceIsAsWideAsItsRoom() {
+@MainActor @Test func aFaceIsAsWideAsItsRoom() {
     for scale in [1.0, 2] {
         for pixel in [Pixel.name, Pixel.row, Pixel.page] {
             let width = CGFloat(Pixels.width) * pixel

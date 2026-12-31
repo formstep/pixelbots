@@ -11,7 +11,7 @@ struct Enlarged: Equatable {
 
 extension EnvironmentValues {
     /// Fills the window with a picture.
-    @Entry var enlarge: (Enlarged) -> Void = { _ in }
+    @Entry var enlarge = Handed<(Enlarged) -> Void> { _ in }
 }
 
 /// Over the whole window until you click or press Escape. Before and after

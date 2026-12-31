@@ -98,7 +98,7 @@ private struct DeskCode: View {
                     .lineLimit(1...Fixed.codeLines)
                 if let problem = draft.problem(reading) { FailureLine(words: problem) }
                 HStack(spacing: Space.s) {
-                    if let back = back ?? chooseForge {
+                    if let back = back ?? chooseForge?.does {
                         Button("Back", action: back).buttonStyle(AnswerStyle())
                     }
                     Button("Pair") {
@@ -202,7 +202,7 @@ private struct DeskStop: View {
                 DeskForget(entry: entry, paired: paired)
             }
             if let chooseForge {
-                Button("Choose another Forge", action: chooseForge)
+                Button("Choose another Forge", action: chooseForge.does)
                     .buttonStyle(AnswerStyle(isQuiet: true))
             }
         }
