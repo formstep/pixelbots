@@ -18,9 +18,12 @@ struct DeskFiles: View {
     var body: some View {
         let files = store.shelf[files: project]
         let shown = files.value?.first { $0.number == chosen } ?? files.value?.first
+        let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
             isEmpty: files.value?.isEmpty == true,
-            empty: "What the bots write for this project stands here."
+            empty: "What the bots write for this project stands here.",
+            writer: store.isHere ? loaded.map { Writer(store, .project(project), file: FileContext($0)) } : nil,
+            hint: .project(project)
         ) {
             DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { files in
                 ForEach(files, id: \.number) { file in

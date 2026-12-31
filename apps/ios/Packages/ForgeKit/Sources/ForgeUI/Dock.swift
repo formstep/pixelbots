@@ -142,6 +142,7 @@ struct Dock: View {
     @State private var went = 0
     @State private var cameBack = 0
     @State private var recall = Recall()
+    @State private var omittedFile: FileContext?
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
@@ -186,6 +187,7 @@ struct Dock: View {
             recall.edited(draft)
             if !draft.isEmpty { landed = nil }
         }
+        .onChange(of: writer?.file) { omittedFile = nil }
         .onChange(of: writer?.talk) { recall = Recall() }
         .onChange(of: writer?.store.id) { recall = Recall() }
         .onChange(of: whereabouts.writesOn, initial: true) {
@@ -203,7 +205,10 @@ struct Dock: View {
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
-                if let writer {
+                if let writer = writing {
+                    if let file = writer.file {
+                        FileContextLine(file: file) { omittedFile = file }
+                    }
                     Over(writer: writer, text: text, preview: preview, landed: landed) {
                         landed = nil
                     } send: {
@@ -223,7 +228,7 @@ struct Dock: View {
                 isAtRest: isAtRest, isWriting: $isWriting,
                 send: writer?.talk.place == nil ? nil : { send() }
             )
-            .modifier(Previewed(writer: writer, text: draft, preview: $preview))
+            .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
         .padding(.horizontal, Space.l)
     }
@@ -238,8 +243,15 @@ struct Dock: View {
         writer.flatMap { $0.isPage ? nil : $0.store.chat($0.talk) }
     }
 
+    /// Preview and send use the very same context. A phone never adds it.
+    private var writing: Writer? {
+        guard var writer else { return nil }
+        if !isDesk || !writer.store.isHere || writer.file == omittedFile { writer.file = nil }
+        return writer
+    }
+
     private func send() {
-        guard let writer else { return }
+        guard let writer = writing else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if isDesk, let reference = Reference.read(
@@ -275,6 +287,8 @@ struct Dock: View {
             if case .refused = sent {
                 cameBack += 1
                 if writer.isPage, draft.isEmpty { draft = text }
+            } else {
+                omittedFile = nil
             }
             landed = Landed(sent, of: writer)
         }

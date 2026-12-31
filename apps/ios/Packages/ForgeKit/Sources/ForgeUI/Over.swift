@@ -27,9 +27,11 @@ struct Writer {
 
     let store: FactoryStore
     let target: Target
+    /// Only the local Mac's loaded project-file reader supplies this.
+    var file: FileContext?
 
-    init(_ store: FactoryStore, _ target: Target = .page()) {
-        (self.store, self.target) = (store, target)
+    init(_ store: FactoryStore, _ target: Target = .page(), file: FileContext? = nil) {
+        (self.store, self.target, self.file) = (store, target, file)
     }
 
     var talk: Talk {
@@ -84,6 +86,7 @@ struct Writer {
     /// stays as it's written.
     func whole(_ draft: String) -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if case .project = target, store.isHere, let file { return "\(text)\n\(file.line)" }
         if case .page(let from?) = target { return "\(text)\n\(from)" }
         guard let bot = named, !text.hasPrefix("/"), !text.hasPrefix("!") else { return text }
         return addressed(text, to: bot)
@@ -328,7 +331,7 @@ struct Previewed: ViewModifier {
     private static let pause: Duration = .milliseconds(300)
 
     func body(content: Content) -> some View {
-        content.task(id: text) {
+        content.task(id: writer?.whole(text)) {
             // The Mac app does those itself.
             guard let writer, !text.allSatisfy(\.isWhitespace), !(isDesk && text.hasPrefix("/")) else {
                 preview = nil
