@@ -81,12 +81,24 @@ import Testing
         for isInFront in [true, false] {
             let stage = try await desk(place, setting, isInFront: isInFront)
             _ = try stage.picture()
-            #expect((stage.movingTiles > 0) == isInFront)
+            #expect((stage.movingTiles > 0) == isInFront && !stage.tilesTakeClicks)
             try pictures.append(stage.picture())
             try pictures.last?.keep("tiles-\(place.prefix(3))-\(isInFront)")
         }
         let found = pictures.map { $0.finds(.tiles, in: .good, .dark, scale: Drawn.scale) }
         #expect(found == [count, count])
+    }
+
+    /// The others on real pages: each as often as it's said there, and none
+    /// between two pixels.
+    @MainActor @Test(arguments: [
+        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 6), ("run:145", .crack, 3), ("waiting", .field, 4),
+    ])
+    func allAreSharpOnTheirPages(_ place: String, _ mark: PixelMark, _ count: Int) async throws {
+        let stage = try await desk(place, Self.window, isInFront: true)
+        _ = try stage.picture()
+        let paint = mark == .crack ? Paint.failed : .accentFill
+        #expect(try stage.picture().finds(mark, in: paint, .dark, scale: Drawn.scale) == count)
     }
 
     /// One that comes later is where the others are.

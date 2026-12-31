@@ -49,7 +49,8 @@ spacing:
 # Design System: Forge
 
 **For the Mac app and the iPhone app read [apps/ios/DESIGN.md](apps/ios/DESIGN.md) instead,** also when a skill
-names `DESIGN.md`: they have their own color, type and components, and take the place of these screens.
+names `DESIGN.md`: they have their own color, type, components and marks of a state, say "needs you" where a
+terminal says "asks you", and take the place of these screens.
 
 How Forge's terminal screens look today, for whoever changes them. A draft taken from the code, the
 spec ([docs/spec.md](docs/spec.md) §17) and the [mockups](docs/design/README.md). The spec decides

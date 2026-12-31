@@ -452,8 +452,8 @@ screen with one pixel a point. Onur chose the first three on 2026-12-31. Both ap
 - **On the Mac the tiles stand for the word** in the sidebar and on a board's cards, where they take the place of
   "working": VoiceOver says the word, and it's the tooltip. Everywhere else they stand before it.
 - **The tiles move calmly:** one slides on in 0.12 s, then all rest for 0.28 s. All on a screen move together, and the
-  system moves them, so ten cost no more than one. They rest with Reduce Motion, while the Mac is away, and on the Mac in a window that isn't in
-  front. No other mark moves.
+  system moves them while the app sleeps. They rest with Reduce Motion, while the Mac is away, and on the Mac in a
+  window that isn't in front. No other mark moves.
 - **A tray is a place, a field is a thing that waits:** the tray is on the Waiting tab, on the sidebar's "Waiting for
   you", and at the factory's name.
 - **The mockups** still draw what these replaced: a dot, a tray, a ring and a thin exclamation mark.
