@@ -176,8 +176,8 @@ func paramsAreWrittenAsTheyWereRead(fixture: Fixture) throws {
             "PostResult.note", "Was<Optional<Actor>>.now", "Plan.stale", "ProjectChange.stale",
             "BotInfo.proposesProjects", "BotInfo.proposesBots", "RoutineFire.run",
             "NewBotAsk.stale", "BotChange.stale", "RpcError.needsPassFor",
-            // Only the Mac app is told them: no phone deletes a project.
-            "RpcError.inTheWay", "RpcError.card",
+            // Only the Mac app is told them: no phone deletes a project or a bot.
+            "RpcError.inTheWay", "RpcError.card", "RpcError.name", "RpcError.references",
         ])
 }
 

@@ -63,8 +63,8 @@ struct DemoDesk {
             case .workflows: file["workflows"]
             case .doctor: file["checks"]
             case .status: file["status"]
-            // `DemoLink` has the projects.
-            case .projectDeletion, .projectDelete: nil
+            // `DemoLink` has the projects and the bots.
+            case .projectDeletion, .projectDelete, .botDeletion, .botDelete: nil
             case .documentPin, .gitRestore, .cardEdit: [String: Any]()
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
@@ -90,6 +90,10 @@ struct DemoDesk {
 
     func countFiles(of project: String) -> Int {
         files.count { $0.info("file")["project"] as? String == project }
+    }
+
+    func countMemories(of bot: String) -> Int {
+        (file.info("memories")[bot] as? [Any])?.count ?? 0
     }
 
     private func file(_ asked: Asked) -> [String: Any]? {

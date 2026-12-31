@@ -66,6 +66,8 @@ public final class FactoryStore: Identifiable {
     public nonisolated let id: String
 
     public private(set) var bots = Loaded<[BotInfo]>()
+    /// Those you deleted, as the list of factories has them.
+    var deletedBots: [DeletedBot] = []
     /// The oldest first, as forged lists them.
     public private(set) var projects = Loaded<[ProjectInfo]>()
     public private(set) var runs = Loaded<[RunSummary]>()
@@ -229,7 +231,7 @@ public final class FactoryStore: Identifiable {
 
     /// What its bots look like.
     public var looks: Looks {
-        Looks(bots.value ?? [])
+        Looks(bots.value ?? [], deleted: deletedBots)
     }
 
     /// Whether any run of a bot's works. Its own standing is its newest

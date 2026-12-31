@@ -291,6 +291,8 @@ A bot saves short notes for its later runs with `save_memory`, freely, and keeps
 
 A roll call and an answer to another bot can look memories up and change none.
 
+**Deleting a bot** (§5.6) erases all its memories at once, including those already let go and those for every project. None are kept under `gone lately`, and a new bot with its id gets none of them.
+
 ### 5.4 Getting better over time
 
 - **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why.
@@ -308,6 +310,17 @@ A roll call and an answer to another bot can look memories up and change none.
   - **It's tried once.** If the lead's run fails or is stopped, if the day's tokens are used up, or if another bot leads by then, the finding is an ordinary note again: the bot it was left for gets it in its next run. Nothing is said of it and nothing waits for you. What that later run passes on says which run and project of the lead's it's from, not who found it.
 - **Asking you:** a bot may ask you a question during a run (`ask_you`): what it's about, the question, up to four choices. It goes to Waiting and the run waits until you answer, with a choice or in your own words, on the Mac or on a paired phone (`docs/spec-relay.md` §7.3). At most 10 in a run, one at a time. A roll call and an answer to another bot ask you nothing. A question is no permission: `y` and `n` do nothing on it, only you answer it and only once, and your answer allows nothing. It holds no secret and neither does your answer, which is cleared of them first. A question from a run that read content from outside may be asked too, and says so where you answer.
 - **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow. A bot is told its teammates by name, without the `@`, and that writing `@name` asks for that bot's work and puts a request in front of you, so a plain name is how it only talks about one. Written on a card, the request is asked there and, once you approve it, answered there; it never makes the run the card's own. In a roll call (§6.2) a mention is text and asks for nothing.
+
+### 5.6 Deleting a bot
+
+Only you delete a bot, on the Mac that has the factory: in the Mac app ([docs/spec-mac.md](spec-mac.md) §7) or with `forge bot delete <id>`. No bot has a tool for it, the lead can't propose it, and forged refuses both `bot.deletion` and `bot.delete` from a bot's session or a paired phone or Mac (ADR 71).
+
+- **It asks first:** "This can't be undone." The question names its folder in the factory's repository, how many memories go, how many open cards become unassigned, and the projects that go on without it. It says that committed files remain in Git's history, and warns if changes in them aren't committed. Only a yes deletes; in a script, `--yes` is that yes.
+- **What goes:** its folder, its memories in every project and for every project (those already let go too), its name in the projects' lists of bots, and what you always allowed it on this Mac. Notes waiting for it expire. The folder's removal is a change in your checkout: Forge neither commits nor pushes it.
+- **What stays:** its messages, runs, cards and commits, under its name and face. Its open cards become unassigned and start nobody; finished cards keep their assignee. A new bot with its id has none of its memories or its "always" answers.
+- **Refused, with why and what to do:** the bot that leads until another does; one named by a routine, workflow or policy until that's changed; one with a run or workflow run that isn't over, or an open ask of it or about it. A delete stops nothing. forged reads the factory's files again before deleting, checks their trust, and checks work and asks again in the transaction that deletes.
+- **Really erased:** its memories go in that transaction, then from the database's free pages and log and Forge's older backups, as for a project (§4.4). A new backup is made without them. The transaction also records the folder and local grants still to remove. A forged killed in between finishes that on opening the factory, before loading its files. Removing them is tried once; if something stays, Forge says what and why, and doesn't later remove files you may have made there yourself.
+- **A folder deleted by hand, or by a teammate's commit,** works as before: only the bot goes from the loaded team. This Mac's memories, grants and card assignments stay, and the bot gets them back if its folder returns. A delete through Forge on one Mac doesn't erase another Mac's local data.
 
 ---
 
@@ -953,6 +966,8 @@ A bot's name that clashes with an existing one is refused with a suggestion to r
 
 ### 14.2 Protocol
 
+`bot.deletion` and `bot.delete`, like the two project-delete calls, are local `DeskMethod`s, never a phone's `Method`. The event `bot.deleted` has only its id. `factory.list` includes deleted bots' ids and faces so historical work keeps its author when clients reconnect.
+
 JSON-RPC 2.0, newline-delimited, over a Unix socket at `~/Library/Application Support/forge/forged.sock` (mode `0600`, peer UID checked). `session.hello` exchanges protocol versions; a client that's too old or too new is told to upgrade, and `daemon.restart { drain }` lets an upgraded binary take over. Clients subscribe with `session.subscribe { topics, since_seq }`: the daemon replays from its event log and then streams live, so reconnects never lose events. Model output streams as ephemeral `run.delta` notifications. Each piece carries the number of the reply it belongs to (a run's first reply is 0, each next one more), and the reply's stored message carries the same number: a client ends a reply's stream when its message arrives, drops pieces that come after it, and never matches replies by their text. A run driven again numbers on from its last stored reply, so a stored reply's number is never given again; one that wasn't stored (cut off, or only whitespace) may be, so a client forgets a run's streams when the run stops running, and ignores its pieces until it runs again (a piece may arrive after the event that stopped its run; forged writes that a run runs again before it streams).
 
 Method groups (`group.verb`, paginated lists):
@@ -969,7 +984,7 @@ Method groups (`group.verb`, paginated lists):
 | run | propose, start, list, get, steps, cancel, resume, discard |
 | approval | list, get, resolve (with scope and an edited command, or words with a no) |
 | question | answer (a bot's question to you, with one of its choices or your words, §5.5) |
-| bot | list, get, create, update, permissions.get, permissions.set |
+| bot | list, get, create, update, permissions.get, permissions.set, deletion (what goes and what stays without it, or why it's refused), delete. The two for deleting are yours, on the Mac's socket only: no bot's session and no paired phone or Mac (§5.6) |
 | memory | list (with those that went in the last 30 days), search |
 | card | create, update, move, show (without what's written on it: `channel.history`), assign, search (and board.list) |
 | artifact | list, get, pin (the documents of Knowledge, §10.2, each asked for by its id) |
@@ -1122,6 +1137,8 @@ What you're asked to OK is shown more strictly, since your answer covers all of 
 ---
 
 ## 17. The TUI
+
+Deleting a bot has no terminal-screen key or form: use the Mac app or `forge bot delete <id>` (§5.6). The Mac app takes these screens' place (ADR 69); its deletion shortcut and confirmation are in [docs/spec-mac.md](spec-mac.md) §7.
 
 ### 17.1 Layout
 

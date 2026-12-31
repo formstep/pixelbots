@@ -112,7 +112,7 @@ extension Pictures {
             let stage = try await stage(scene, demo.session, setting)
             if setting.scheme == .dark {
                 #expect(try await !stage.heard().contains { $0.label == words })
-                #expect(await demo.store.delete(project: "mobile till") == nil)
+                #expect(await demo.store.delete(.project("mobile till")) == nil)
                 try await until { demo.store.project("mobile till") == nil }
                 await demo.session.settled()
                 try await stage.settle()
@@ -135,7 +135,7 @@ extension Pictures {
     ])
     func whatYouWriteWhereAProjectWasIsntLost(_ scene: Scene) async throws {
         let demo = try await Demo()
-        #expect(await demo.store.delete(project: "mobile till") == nil)
+        #expect(await demo.store.delete(.project("mobile till")) == nil)
         try await until { demo.store.project("mobile till") == nil }
         await demo.session.settled()
         let whereabouts = at(scene.tab)

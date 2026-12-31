@@ -43,29 +43,29 @@ private final class NoAnswerLink: DeskLink {
     @Test func whatGoesIsSaidBeforeItGoes() async throws {
         let store = await mac()
         let deleting = Deleting()
-        await deleting.ask("csv import", in: store)
-        guard case .goes(let what) = deleting.asked else { Issue.record("\(deleting.asked as Any)"); return }
+        await deleting.ask(.project("csv import"), in: store)
+        guard case .project(let what) = deleting.asked else { Issue.record("\(deleting.asked as Any)"); return }
         #expect(what.name == "csv import")
         #expect(store.project("csv import") != nil)
         deleting.asked = nil
-        await deleting.delete(what)
+        await deleting.delete(.project(what.name))
         await store.settled()
         #expect(deleting.asked == nil)
         #expect(store.project("csv import") == nil && store.project("shop") != nil)
         // Said yes to twice, it says why there's nothing to delete.
-        await deleting.delete(what)
+        await deleting.delete(.project(what.name))
         #expect(deleting.asked == .failed("there's no project `csv import`"))
     }
 
     @Test func aRefusalNamesNoCommand() async throws {
         let store = await mac()
         let deleting = Deleting()
-        await deleting.ask("shop", in: store)
+        await deleting.ask(.project("shop"), in: store)
         let main = Deletion.refused(
-            project: "shop", why: "It's the main project, which takes the work that names no other.")
+            .project("shop"), why: "It's the main project, which takes the work that names no other.")
         #expect(deleting.asked == main)
         // The dialog that's open stays what it is.
-        await deleting.ask("csv import", in: store)
+        await deleting.ask(.project("csv import"), in: store)
         #expect(deleting.asked == main)
     }
 
@@ -73,9 +73,66 @@ private final class NoAnswerLink: DeskLink {
     @Test func overAPhonesLinkNothingIsAsked() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
-        #expect(await store.deletion(of: "shop") == .refused(project: "shop", why: Unanswered.noWay.said))
-        #expect(await store.delete(project: "shop") != nil)
+        #expect(await store.deletion(of: .project("shop")) == .refused(.project("shop"), why: Unanswered.noWay.said))
+        #expect(await store.delete(.project("shop")) != nil)
+        #expect(await store.deletion(of: .bot("qa")) == .refused(.bot("qa"), why: Unanswered.noWay.said))
+        #expect(await store.delete(.bot("qa")) != nil)
         #expect(link.asked() == [])
+    }
+
+    // MARK: A bot
+
+    @Test func aBotGoesOnceYouSaidSoAndItsOpenCardsStay() async throws {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        store.show([.bots, .projects, .board(project: "shop")])
+        await store.settled()
+        let its = { (store[board: "shop"].value?.cards ?? []).filter { $0.assignee == .bot("reviewer") } }
+        let open = its().filter { $0.column != .known(.done) }.map(\.number)
+        try #require(!open.isEmpty)
+        let deleting = Deleting()
+        await deleting.ask(.bot("reviewer"), in: store)
+        guard case .bot(let what) = deleting.asked else { Issue.record("\(deleting.asked as Any)"); return }
+        #expect(what.projects.contains("shop") && what.cards >= open.count)
+        #expect(store.bots.value?.contains { $0.id == "reviewer" } == true, "asking deletes nothing")
+        deleting.asked = nil
+        await deleting.delete(.bot(what.bot))
+        await store.settled()
+        #expect(deleting.asked == nil)
+        #expect(store.bots.value?.contains { $0.id == "reviewer" } == false)
+        #expect(store.project("shop")?.bots.contains("reviewer") == false)
+        store.retry([.board(project: "shop")])
+        await store.settled()
+        #expect(its().allSatisfy { $0.column == .known(.done) })
+        let numbers = store[board: "shop"].value?.cards.map(\.number) ?? []
+        #expect(open.allSatisfy(numbers.contains))
+        await deleting.delete(.bot(what.bot))
+        #expect(deleting.asked == .failed("there's no bot `reviewer`"))
+    }
+
+    /// The Mac says it with its factories: on the iPhone too, what a deleted
+    /// bot said and did has its face.
+    @Test func aPhoneKeepsTheFaceOfABotThatWasDeleted() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        store.show([.bots])
+        await store.settled()
+        let look = try #require(store.looks["qa"])
+        let bots = try await DemoLink().call(ForgeWire.Method.botList, Wire.encode(FactoryParams(factory: "acme")))
+        let all = try #require(JSONSerialization.jsonObject(with: bots) as? [[String: Any]])
+        let qa = try #require(all.first { $0["id"] as? String == "qa" })
+        let written = { (value: Any) in
+            String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        }
+        world.link.answer(.botList, try written(all.filter { $0["id"] as? String != "qa" }))
+        world.link.answer(
+            .factoryList,
+            try written([
+                ["id": "acme", "name": "acme", "state": "ok",
+                    "deleted_bots": [["id": "qa", "face": qa["face"] ?? [:]]]]
+            ]))
+        try await world.happen("factory.loaded", "factory")
+        #expect(store.bots.value?.contains { $0.id == "qa" } == false)
+        #expect(store.looks["qa"] == look)
     }
 
     /// `project.list` or `board.list` without checkout.
@@ -255,7 +312,7 @@ private final class NoAnswerLink: DeskLink {
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([.projects])
         await store.settled()
-        #expect(await store.delete(project: "csv import") == .unknown(project: "csv import"))
+        #expect(await store.delete(.project("csv import")) == .unknown(.project("csv import")))
         await store.settled()
         #expect(store.project("csv import") == nil, "the list was read again")
     }
@@ -263,6 +320,6 @@ private final class NoAnswerLink: DeskLink {
     /// It was never asked, so nothing was deleted.
     @Test func whatNeverReachedTheMacFailed() async {
         let store = FactoryStore(id: "acme", link: NoAnswerLink(.notConnected), clock: .demo())
-        #expect(await store.delete(project: "csv import") == .failed(FactoryStore.notReached))
+        #expect(await store.delete(.project("csv import")) == .failed(FactoryStore.notReached))
     }
 }

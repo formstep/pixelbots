@@ -45,6 +45,17 @@ memories go with it.
 10. **A card elsewhere that waited for one of its cards** waits for it no more. If it was in Ready it goes back to
     Backlog, so a delete starts nothing.
 
+## Deleting a bot (card #267)
+
+Onur asked the same of a bot on 2026-12-30. This is the same exception to ADR 38: quick, rare and irreversible, so yours alone, through the same confirmation dialog or `forge bot delete <id>`. No bot has a tool or proposal for it. `bot.deletion` and `bot.delete` are local `DeskMethod`s; forged refuses them from a bot's session or a paired phone or Mac.
+
+- The question begins "This can't be undone." It names its folder and the projects that go on without it, counts its memories and open cards, and says what stays. Cancel is the default. Committed files stay in Git's history, and uncommitted changes are lost.
+- Its folder goes from the factory's checkout, uncommitted and unpushed. Its memories are erased at once, including those let go and those for every project, using the same erasure and backup removal as a project's. Its name goes from projects' bot lists; its open cards become unassigned and start nobody. Notes waiting for it expire, and its local "always" grants are forgotten. A new bot with its id gets none of those memories or grants.
+- Its messages, runs, cards and commits keep its name and face; finished cards keep their assignee. Clients are told `bot.deleted` with its id alone, and can read its face with the factory's summary after reconnecting.
+- The lead stays until another leads. A bot needed by a routine, workflow or policy stays until that's changed. One with unfinished work or an open ask of it or about it stays until that's over. forged reads the factory's files again before deleting, checks their trust, and rechecks work and asks in the transaction. Nothing is stopped by a delete.
+- The transaction records the folder and grants still to remove. If forged is killed after it, it finishes on opening the factory, before reading the files. That removal is tried once: if it fails, what's left is said, and no later attempt removes a folder you may have recreated there. Erasing database words and backups is retried as for a project.
+- A folder removed by hand or by a teammate's commit works as before: only the loaded team changes, not local memories, grants or card assignments. A deletion through Forge on one Mac doesn't erase another Mac's local data.
+
 ## Alternatives
 
 - **Archive, or keep it for 30 days** as a memory that goes. Onur decided against it: gone at once.

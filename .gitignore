@@ -7,6 +7,7 @@
 /apps/ios/phone/target/
 /apps/ios/Config/Local.xcconfig
 /apps/ios/Packages/*/.build/
+/apps/ios/Packages/*/target/
 /apps/ios/Packages/*/.swiftpm/
 # What build-phone.sh makes of apps/ios/phone.
 /apps/ios/Packages/ForgePhone/ForgePhoneFFI.xcframework/

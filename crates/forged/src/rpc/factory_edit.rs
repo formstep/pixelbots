@@ -379,7 +379,7 @@ pub(super) fn trust_yours(
 }
 
 /// The factory file `rel` as it is ([`read`]), off the async threads.
-async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
+pub(super) async fn text_of(host: &FactoryHost, rel: &str) -> Result<Option<String>, Failure> {
     let (root, key) = (host.path.clone(), rel.to_string());
     blocking(rel, move || read(&root, &key)).await
 }

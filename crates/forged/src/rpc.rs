@@ -10,6 +10,7 @@ mod artifacts;
 mod board;
 mod chat;
 mod daemon;
+mod deleting_bot;
 mod factory;
 mod factory_edit;
 mod folders;
@@ -149,6 +150,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?).await?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
         method::BOT_ABOUT => ok(about::bot(daemon, params(p)?).await?),
+        method::BOT_DELETION => ok(deleting_bot::deletion(daemon, params(p)?).await?),
+        method::BOT_DELETE => ok(deleting_bot::delete(daemon, params(p)?).await?),
         method::ME_GET => ok(me::get(daemon)),
         method::ME_SET => ok(me::set(daemon, params(p)?).await?),
 

@@ -250,6 +250,9 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
         // All that's a project's, for good.
         (method::PROJECT_DELETION, json!({ "name": MAIN })),
         (method::PROJECT_DELETE, json!({ "name": MAIN })),
+        // Another bot, or itself.
+        (method::BOT_DELETION, json!({ "bot": "developer" })),
+        (method::BOT_DELETE, json!({ "bot": "developer" })),
         (method::FOLDER_LIST, Value::Null),
         (
             method::FOLDER_LINK,
