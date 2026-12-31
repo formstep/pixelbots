@@ -5,15 +5,16 @@ import SwiftUI
 /// Takes the pairing code (docs/spec-ios.md §5.1). What's in it is a secret:
 /// it goes with the sheet, and VoiceOver never reads it.
 struct PasteSheet: View {
-    let entry: Entry
-
-    @Environment(\.dismiss) private var dismiss
+    /// How the last pairing failed, where no screen under the sheet says it.
+    let ended: PairingEnd?
+    let read: (String) -> CodeReading
+    let pair: (String) -> Void
 
     var body: some View {
         Sheet(session: nil, title: Text("Paste the code")) {
-            PasteForm(read: entry.reading) { text in
-                dismiss()
-                entry.pair(with: text)
+            VStack(spacing: Space.m) {
+                if let ended { EntryFailure(ended) }
+                PasteForm(read: read, pair: pair)
             }
             .padding(.top, Space.s)
             // The cursor's, as in the prompt.

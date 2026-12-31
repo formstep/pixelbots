@@ -112,7 +112,7 @@ private struct Question {
     }
 }
 
-private func next(_ link: RelayLink) async throws -> LinkState {
+private func next(_ link: LastingLink) async throws -> LinkState {
     for await state in link.states where state != .connecting { return state }
     throw CancellationError()
 }
@@ -167,7 +167,7 @@ struct LiveTests {
         try question.mac.type("y")
         let paired = try await question.asking.answer()
 
-        let link = RelayLink(paired.way, signer: question.key, client: "forge-ios/test")
+        let link = LastingLink(paired.way, signer: question.key, client: "forge-ios/test")
         link.connect()
         guard case .open(let hello) = try await next(link) else {
             Issue.record("it isn't let in")
@@ -180,17 +180,27 @@ struct LiveTests {
         try await reads(link)
         try await cannotWrite(link)
 
+        // The app is left, and opened again straight away.
+        link.close()
+        link.connect()
+        #expect(try await next(link) == .closed(.left))
+        guard case .open = try await next(link) else {
+            Issue.record("it isn't let in again")
+            return
+        }
+
+        // One door holds one connection, so this one ends first.
         link.close()
         #expect(try await next(link) == .closed(.left))
         var other = paired.way
         other.mac[0] ^= 1
-        let elsewhere = RelayLink(other, signer: question.key, client: "forge-ios/test")
+        let elsewhere = LastingLink(other, signer: question.key, client: "forge-ios/test")
         elsewhere.connect()
         #expect(try await next(elsewhere) == .closed(.wrongMac))
 
         link.connect()
         guard case .open = try await next(link) else {
-            Issue.record("it isn't let in again")
+            Issue.record("it isn't let in once more")
             return
         }
         #expect(try await studio.forge("phone", "remove", "\(paired.number)").ended())
@@ -198,6 +208,32 @@ struct LiveTests {
         await #expect(throws: LinkError.notConnected) {
             try await link.call(.botList, Data("{}".utf8))
         }
+        try await isPairedAgain(on: studio)
+    }
+
+    /// As "Pair again" does it, with a new code.
+    private func isPairedAgain(on studio: Studio) async throws {
+        let question = try await Question(at: studio, name: "Test phone")
+        try question.mac.type("y")
+        let paired = try await question.asking.answer()
+        let link = LastingLink(paired.way, signer: question.key, client: "forge-ios/test")
+        link.connect()
+        guard case .open(let hello) = try await next(link) else {
+            Issue.record("it isn't let in with a new pairing")
+            return
+        }
+        #expect(hello.mac == paired.mac)
+        #expect(try await question.mac.ended())
+
+        // The last phone is removed while its app isn't open. The Mac's place
+        // at the relay went with it, so nobody is there to say "door", and it
+        // looks like a Mac that sleeps.
+        link.close()
+        #expect(try await next(link) == .closed(.left))
+        #expect(try await studio.forge("phone", "remove", "\(paired.number)").ended())
+        link.connect()
+        #expect(try await next(link) == .closed(.macAway))
+        link.close()
     }
 
     /// As the app does it: from a pasted text to a connection by what's kept.
@@ -222,7 +258,7 @@ struct LiveTests {
             try? mac.type("y")
         }
         #expect(try await pairings.current() == pairing)
-        let link = RelayLink(
+        let link = LastingLink(
             pairing.way, signer: try await pairings.signer(for: pairing), client: "forge-ios/test")
         link.connect()
         guard case .open(let hello) = try await next(link) else {
@@ -250,7 +286,7 @@ struct LiveTests {
     }
 
     /// What the app's screens ask for, read by the app's own types.
-    private func reads(_ link: RelayLink) async throws {
+    private func reads(_ link: LastingLink) async throws {
         let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
         let factory = try #require(factories.first?.id)
         let history = HistoryParams(factory: factory, channel: "all", limit: 50)
@@ -289,7 +325,7 @@ struct LiveTests {
     }
 
     /// Until milestone I7.
-    private func cannotWrite(_ link: RelayLink) async throws {
+    private func cannotWrite(_ link: LastingLink) async throws {
         let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
         let factory = try #require(factories.first?.id)
         let post = PostParams(factory: factory, channel: "all", text: "x", requestId: UUID())

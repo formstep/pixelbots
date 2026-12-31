@@ -6,16 +6,29 @@ import SwiftUI
 public struct EntryView: View {
     let entry: Entry
 
-    @State private var isPasting = false
+    @State private var pasting = Pasting()
     @Environment(\.scenePhase) private var phase
 
     public init(entry: Entry) { self.entry = entry }
 
     public var body: some View {
-        EntryScreen(entry: entry) { isPasting = true }
-            .sheet(isPresented: $isPasting) { PasteSheet(entry: entry) }
+        EntryScreen(entry: entry) { pasting.open() }
+            .sheet(isPresented: $pasting.isShown, onDismiss: sheetWentAway) {
+                PasteSheet(ended: entry.endedOverFactory, read: entry.reading) { text in
+                    pasting.take()
+                    entry.pair(with: text)
+                }
+            }
             .keepsAwake(entry.pairing != nil)
+            .onChange(of: entry.endedOverFactory) { _, end in
+                if end != nil { pasting.failed() }
+            }
             .onChange(of: phase, initial: true) { _, phase in follow(phase) }
+    }
+
+    private func sheetWentAway() {
+        let hasFailed = entry.endedOverFactory != nil
+        if pasting.wentAway(hasFailed: hasFailed), hasFailed { entry.goBack() }
     }
 
     private func follow(_ phase: ScenePhase) {
@@ -26,6 +39,16 @@ public struct EntryView: View {
         case .inactive: break
         @unknown default: break
         }
+    }
+}
+
+extension Entry {
+    /// How the last pairing failed, while the factory shows: it has no place
+    /// for that, as the other screens do.
+    var endedOverFactory: PairingEnd? {
+        guard pairing == nil, let paired, paired.session.stop == nil, ended?.words != nil
+        else { return nil }
+        return ended
     }
 }
 
@@ -42,7 +65,7 @@ struct EntryScreen: View {
         case update(Why.Side, String)
         case reading, closed, unreadable, welcome
         case stop(Entry.Paired, Stop)
-        case factory(Session)
+        case factory(Entry.Paired)
 
         static func == (one: Shown, other: Shown) -> Bool {
             // On `one` alone, so that a new screen has to be handled here.
@@ -74,7 +97,7 @@ struct EntryScreen: View {
         case .unreadable: .unreadable
         case .unpaired: .welcome
         case .paired(let paired):
-            if let stop = paired.session.stop { .stop(paired, stop) } else { .factory(paired.session) }
+            if let stop = paired.session.stop { .stop(paired, stop) } else { .factory(paired) }
         }
     }
 
@@ -127,7 +150,8 @@ struct EntryScreen: View {
         case .welcome: Welcome(ended: entry.ended, paste: paste)
         case .stop(let paired, let stop):
             StopScreen(entry: entry, paired: paired, stop: stop, paste: paste)
-        case .factory(let session): RootView(session: session)
+        case .factory(let paired):
+            RootView(session: paired.session, pairAgain: PairAgain(mac: paired.mac, act: paste))
         }
     }
 

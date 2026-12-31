@@ -19,7 +19,8 @@ actor PhoneLines: Lines {
     }
 
     /// Makes sure of the Mac, and shows it who this phone is. Throws
-    /// `LinkError.noAnswer` when that takes longer than `limit`.
+    /// `LinkError.noAnswer` when that takes longer than `limit`, and
+    /// `SocketEnd.unreachable` when not even the relay answered by then.
     func shakeHands(within limit: Duration) async throws {
         let isLate = Task {
             guard (try? await Task.sleep(for: limit)) != nil else { return false }
@@ -32,7 +33,9 @@ actor PhoneLines: Lines {
             isLate.cancel()
         } catch {
             isLate.cancel()
-            throw await isLate.value ? LinkError.noAnswer : error
+            guard await isLate.value else { throw error }
+            if socket.isReached { throw LinkError.noAnswer }
+            throw SocketEnd.unreachable
         }
     }
 

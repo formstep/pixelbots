@@ -26,6 +26,8 @@ protocol PieceSocket: Sendable {
     /// The next piece, for one reader. Throws a `SocketEnd`.
     func receive() async throws -> Data
     func close()
+    /// Whether whoever is at the other end ever answered.
+    var isReached: Bool { get }
 }
 
 /// The WebSocket to a relay.
@@ -103,6 +105,8 @@ final class RelaySocket: NSObject, PieceSocket, URLSessionTaskDelegate {
         pinging.cancel()
         task.cancel(with: .normalClosure, reason: nil)
     }
+
+    var isReached: Bool { task.response != nil }
 
     private func end(_ error: any Error) -> SocketEnd {
         if let code = UInt16(exactly: task.closeCode.rawValue), let why = closeReason(code: code) {

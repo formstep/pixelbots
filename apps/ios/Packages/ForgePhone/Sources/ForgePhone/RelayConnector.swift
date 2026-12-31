@@ -29,17 +29,19 @@ struct RelayConnector: Connector {
         open: @escaping @Sendable (Hello, Calls) -> Void,
         take: @escaping @Sendable (Note) -> Void
     ) async -> Ending {
+        let end: any Error
         do {
             let lines = try PhoneLines(way, signer: signer, client: client)
-            return try await withTaskCancellationHandler {
-                Ending(try await talk(over: lines, open: open, take: take))
+            end = try await withTaskCancellationHandler {
+                try await talk(over: lines, open: open, take: take)
             } onCancel: {
                 Task { await lines.close() }
             }
         } catch {
-            if case SocketEnd.closed(let why) = error { Self.logIfOurs(why) }
-            return Ending(error)
+            end = error
         }
+        if case SocketEnd.closed(let why) = end { Self.logIfOurs(why) }
+        return Ending(end)
     }
 
     /// Gives why the connection ended once it was open, and throws if it
@@ -54,9 +56,7 @@ struct RelayConnector: Connector {
             with: HelloParams(client: client, phone: Self.version))
         open(hello, calls)
         await calls.keepAlive()
-        let end = await reading.value
-        if case SocketEnd.closed(let why) = end { Self.logIfOurs(why) }
-        return end
+        return await reading.value
     }
 
     /// The two that only a mistake in this app brings.

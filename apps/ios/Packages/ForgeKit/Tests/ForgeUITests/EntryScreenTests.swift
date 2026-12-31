@@ -385,6 +385,86 @@ private final class StagedKeeper: MacKeeper {
         #expect(buttons(heard) == ["Paste the code"])
     }
 
+    // MARK: Pairing again from the factory
+
+    /// A Mac that removed its last phone looks like one that sleeps. The
+    /// other three say nothing of a pairing.
+    @Test func onlyAMacThatIsntConnectedOffersToPairAgain() throws {
+        let way = PairAgain(mac: "studio-mac") {}
+        let reach = { (why: Why) in Reach(why, at: .now, stoodAt: nil) }
+        #expect(FactoryMenu.offers(way, reach(.macAway))?.mac == "studio-mac")
+        for why in [Why.relayAway, .offline, .tooMany] {
+            #expect(FactoryMenu.offers(way, try #require(reach(why))) == nil, "\(why)")
+        }
+        #expect(FactoryMenu.offers(way, nil) == nil, "not before it's said")
+        #expect(FactoryMenu.offers(nil, reach(.macAway)) == nil, "the made-up factory has none")
+    }
+
+    /// The factory stays, and so does its pairing: the sheet alone says it.
+    @Test func aPairingThatFailsOverTheFactoryLeavesItAsItWas() async throws {
+        let link = StagedLink()
+        let keeper = paired(link)
+        let entry = try await entry(keeper)
+        let session = try #require(entry.paired?.session)
+        link.lose(.macAway)
+        keeper.goes.withLock { $0 = .ends(.badCode) }
+        entry.pair(with: Self.code)
+        await entry.settled()
+        #expect(entry.endedOverFactory == .badCode)
+        #expect(entry.paired?.session === session && keeper.asked.withLock(\.self) == ["pair"])
+        entry.goBack()
+        #expect(entry.endedOverFactory == nil)
+
+        // These have a screen of their own, and so has a stop.
+        keeper.goes.withLock { $0 = .ends(.wrongMac) }
+        entry.pair(with: Self.code)
+        await entry.settled()
+        #expect(entry.ended == .wrongMac && entry.endedOverFactory == nil)
+        keeper.goes.withLock { $0 = .ends(.badCode) }
+        entry.pair(with: Self.code)
+        await entry.settled()
+        link.lose(.notLetIn)
+        try await until { session.stop != nil }
+        #expect(entry.ended == .badCode && entry.endedOverFactory == nil)
+    }
+
+    @Test func theSheetComesAgainOnlyOnceItsGone() {
+        var pasting = Pasting()
+        pasting.open()
+        #expect(pasting.isShown)
+        // The code is taken, and the pairing fails before the sheet is gone.
+        pasting.take()
+        pasting.failed()
+        #expect(!pasting.isShown)
+        #expect(!pasting.wentAway(hasFailed: true) && pasting.isShown)
+        // It fails after that.
+        pasting.take()
+        #expect(!pasting.wentAway(hasFailed: false) && !pasting.isShown)
+        pasting.failed()
+        #expect(pasting.isShown)
+        // You close it, and it stays closed.
+        pasting.isShown = false
+        #expect(pasting.wentAway(hasFailed: true) && !pasting.isShown)
+    }
+
+    @Test func theSheetSaysHowThePairingFailed() async throws {
+        for (end, name) in [
+            (nil, "empty"), (.badCode, "failed"), (.faceIDOff, "face-id-off"),
+        ] as [(PairingEnd?, String)] {
+            for setting in Self.settings {
+                let sheet = PasteSheet(ended: end, read: StagedKeeper().reading) { _ in }
+                let stage = try await Stage(sheet.background(Paint.panel), of: none, setting)
+                let heard = try await stage.heard()
+                try stage.picture().keep("pair-again-\(name)-\(setting.name)")
+                let said = Self.words.first { $0.0 == end }?.1
+                #expect(heard.contains { $0.label == said } == (end != nil), "\(name)")
+                #expect(
+                    heard.contains { $0.label == "Open Settings" } == (end == .faceIDOff), "\(name)")
+                #expect(heard.first { $0.label == "Pair" }?.isOn == false, "\(name)")
+            }
+        }
+    }
+
     // MARK: The app comes and goes
 
     @Observable

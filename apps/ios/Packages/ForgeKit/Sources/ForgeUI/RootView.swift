@@ -7,6 +7,8 @@ import SwiftUI
 /// them (docs/spec-ios.md §2).
 public struct RootView: View {
     let session: Session
+    /// None on the made-up factory, which nothing is paired with.
+    let pairAgain: PairAgain?
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
@@ -14,7 +16,11 @@ public struct RootView: View {
     @State private var wide: CGFloat = 0
 
     public init(session: Session) {
-        self.session = session
+        self.init(session: session, pairAgain: nil)
+    }
+
+    init(session: Session, pairAgain: PairAgain?) {
+        (self.session, self.pairAgain) = (session, pairAgain)
     }
 
     public var body: some View {
@@ -52,7 +58,10 @@ public struct RootView: View {
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
-                        FactoryMenu(session: session, most: BarRoom.mostFactory(wide: wide)) {
+                        FactoryMenu(
+                            session: session, pairAgain: pairAgain,
+                            most: BarRoom.mostFactory(wide: wide)
+                        ) {
                             whereabouts.push($0)
                         } openSettings: {
                             showsSettings = true

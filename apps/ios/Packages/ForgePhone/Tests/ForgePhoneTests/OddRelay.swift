@@ -6,14 +6,15 @@ import Synchronization
 /// no relay. It keeps what it was asked.
 final class OddRelay: Sendable {
     private let listener: NWListener
-    private let answer: String
+    /// None is a relay that takes the request and says nothing.
+    private let answer: String?
     private let heard = Mutex<[String]>([])
 
     /// `127.0.0.1:<port>`
     let address: String
     var requests: [String] { heard.withLock(\.self) }
 
-    init(_ answer: String) async throws {
+    init(_ answer: String?) async throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters)
@@ -39,8 +40,15 @@ final class OddRelay: Sendable {
         connection.start(queue: .global())
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
             self.heard.withLock { $0.append(String(decoding: data ?? Data(), as: UTF8.self)) }
+            guard let answer = self.answer else {
+                // Until the phone goes.
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+                    connection.cancel()
+                }
+                return
+            }
             connection.send(
-                content: Data(self.answer.utf8), isComplete: true,
+                content: Data(answer.utf8), isComplete: true,
                 completion: .contentProcessed { _ in })
         }
     }

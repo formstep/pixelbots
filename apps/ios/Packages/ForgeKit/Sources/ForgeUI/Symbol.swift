@@ -175,6 +175,7 @@ enum SystemSymbol: String, CaseIterable {
     case activity = "list.bullet"
     case used = "chart.bar"
     case settings = "gearshape"
+    case pairAgain = "qrcode"
     case warns = "exclamationmark"
     case close = "xmark"
     case faceId = "faceid"
