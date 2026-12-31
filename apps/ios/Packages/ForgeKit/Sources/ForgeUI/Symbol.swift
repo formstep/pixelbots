@@ -31,6 +31,7 @@ enum Symbol: String, CaseIterable {
     case onMac = "laptop"
     /// The way to the Mac, and what isn't opened.
     case locked = "lock-fill"
+    case scan = "qr-code"
 
     /// The same arrow, named for the navigation action instead of Send.
     static let previous = Self.send
@@ -90,6 +91,7 @@ enum Symbol: String, CaseIterable {
         case .newest: "\u{E03E}"
         case .onMac: "\u{E586}"
         case .locked: "\u{E2FA}"
+        case .scan: "\u{E3E6}"
         }
     }
 
@@ -134,6 +136,7 @@ enum Symbol: String, CaseIterable {
         case .asks, .asksChosen: 1
         case .onMac: 1.3
         case .locked: 1.1
+        case .scan: Fixed.buttonSymbol
         case .failed: 0.86
         case .done: 0.8
         case .opens: 0.78

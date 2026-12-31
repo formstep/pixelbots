@@ -217,6 +217,13 @@ private struct Rule {
     #expect(try mark.points("width") + mark.points("border-radius") == [Fixed.mark, Fixed.markCorner])
     #expect(try Rule(".big-symbol").points("font-size") == [Fixed.aloneSymbol])
     #expect(try Rule(".paste-field").points("min-height") == [Fixed.codeField])
+    let finder = try Rule(".finder")
+    #expect(try finder.points("width") + finder.points("height") == [Fixed.finder, Fixed.finder])
+    #expect(finder.text.contains("border-radius: var(--r-picture)"))
+    let corner = try Rule(".finder .corner")
+    #expect(try corner.points("width") + corner.points("border") == [Fixed.finderMark, Fixed.finderLine])
+    #expect(try Rule(".finder .corner.a").points("left") == [Fixed.finderInset])
+    #expect(try Rule(".button .sym").text.contains("font-size: \(Fixed.buttonSymbol)em"))
     // A face stands still as the text grows, but beside a name.
     for (selector, pixel) in [
         (".face", Pixel.name), (".tab .face", Pixel.tab),

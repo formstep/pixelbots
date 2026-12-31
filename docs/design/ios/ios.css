@@ -593,7 +593,7 @@ b, strong { font-weight: 600; }
 .foot .fine .sym { font-size: 1.1em; margin-top: 0.1em; }
 .appmark { width: 88px; height: 88px; border-radius: 22px; background: var(--panel); border: var(--hair) solid var(--glass-edge); display: flex; align-items: center; justify-content: center; color: var(--accent-fill); font-size: 30px; flex: none; }
 .big-symbol { font-size: 44px; color: var(--muted); }
-.finder { position: relative; width: 264px; height: 264px; border-radius: 28px; background: var(--stage); overflow: hidden; flex: none; }
+.finder { position: relative; width: 264px; height: 264px; border-radius: var(--r-picture); background: var(--stage); overflow: hidden; flex: none; }
 .finder svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .finder .corner { position: absolute; width: 40px; height: 40px; border: 4px solid var(--on-stage); }
 .finder .corner.a { left: 30px; top: 30px; border-right: 0; border-bottom: 0; border-radius: 14px 0 0 0; }

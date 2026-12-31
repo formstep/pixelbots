@@ -325,16 +325,20 @@ Four screens, each with one thing to do. Mockups: [welcome.html](design/ios/welc
 and scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
 "Encrypted between this phone and your Mac. The relay that carries it can't read it." It's what
 the app shows whenever it holds no pairing. A pairing that failed puts its sentence (below) over
-the buttons. Until the app can scan, **Paste the code** is its only button, and the sentence ends
-"and paste the code it shows."
+the buttons.
 
-**Scanning.** The camera in a frame, "Point the camera at the code in your terminal.", and "Paste
-the code instead". Apple's `DataScannerViewController` reads QR codes. A text that doesn't start
-with `FORGE` is ignored, and after 2 seconds of one in view a line says "That isn't a Forge
-pairing code." iOS asks for the camera the first time, with the app's reason: "Forge uses the
+**Scanning.** It covers the screen that asked for it: Welcome, or any "Pair again". The camera in a
+frame, "Point the camera at the code in your terminal.", and "Paste the code instead", which opens
+the paste sheet over it. Apple's `DataScannerViewController` reads QR codes. A code that
+`parsePairingCode` (R§4.3) takes is paired with at once. Any other is ignored, and after 2 seconds of
+one in view a line says "That isn't a Forge pairing code." until it has been out of view for a
+second. A code whose number after `FORGE` isn't `1` is said at once: "This code is from a newer Forge.
+Update the app." iOS asks for the camera the first time, with the app's reason: "Forge uses the
 camera to read the pairing code on your Mac and to take pictures you send to your bots." If you
 say no, the frame holds "Forge may not use the camera. Paste the code, or allow the camera in
-Settings." and a button that opens the app's page in Settings.
+Settings." and a button that opens the app's page in Settings. If there's no camera, it's restricted,
+or it doesn't start, it says "Forge can't use the camera." without that button. The code just tried
+isn't taken again by itself: it has to be out of view for a second first.
 
 **Pasting.** A sheet with one field in the monospaced face (no autocorrection, no capitals),
 Apple's Paste button (`PasteButton`, which asks nothing), and **Pair**, which is off until
@@ -362,16 +366,17 @@ pairs.
 | The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Run `forge phone pair` again." |
 | The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
 | The relay closes with 4429, or refuses with 429 | Welcome, with "The relay had too many tries. Wait a minute, then run `forge phone pair` again." |
-| The phone has no network | Welcome, with "This phone is offline. Connect it, then paste the code again." |
+| The phone has no network | Welcome, with "This phone is offline. Connect it, then pair again." |
 | The Mac doesn't answer the handshake | Welcome, with "Your Mac didn't answer. Run `forge phone pair` again." |
 | An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Run `forge phone pair` again." |
-| Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then paste the code again." and **Open Settings**, which opens the app's page there |
+| Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again." and **Open Settings**, which opens the app's page there |
 | iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Run `forge phone pair` again." |
 | `VERSION_MISMATCH` | the screen of [§4.7](#47-something-new), with **Pair again** in place of **Try again**, and no App Store button until the app has a page there |
 | **Cancel** | closes the connection and shows Welcome |
 | The app leaves the foreground | closes the connection and shows Welcome, with "Pairing stopped because you left the app. Run `forge phone pair` again." |
 
-A pairing begun from another screen than Welcome goes back to that one, with the same sentence.
+A pairing begun from another screen than Welcome goes back to that one, with the same sentence. The
+factory has no place for it, so there the scanner opens again and has it over its button.
 Every way out but the first deletes the two keys just made (R§14, point 9).
 
 **A phone with no Face ID or Touch ID set up** can't make the answer key

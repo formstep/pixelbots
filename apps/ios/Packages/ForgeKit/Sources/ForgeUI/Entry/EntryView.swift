@@ -6,29 +6,49 @@ import SwiftUI
 public struct EntryView: View {
     let entry: Entry
 
-    @State private var pasting = Pasting()
+    @State private var scanning = Scanning()
+    /// The paste sheet alone, from Welcome. The scanner has one of its own.
+    @State private var isPasting = false
     @Environment(\.scenePhase) private var phase
 
     public init(entry: Entry) { self.entry = entry }
 
     public var body: some View {
-        EntryScreen(entry: entry) { pasting.open() }
-            .sheet(isPresented: $pasting.isShown, onDismiss: sheetWentAway) {
-                PasteSheet(ended: entry.endedOverFactory, read: entry.reading) { text in
-                    pasting.take()
-                    entry.pair(with: text)
-                }
-            }
-            .keepsAwake(entry.pairing != nil)
-            .onChange(of: entry.endedOverFactory) { _, end in
-                if end != nil { pasting.failed() }
-            }
-            .onChange(of: phase, initial: true) { _, phase in follow(phase) }
+        EntryScreen(entry: entry) {
+            scanning.open()
+        } paste: {
+            isPasting = true
+        }
+        .sheet(isPresented: $isPasting) { PasteSheet(read: entry.reading, pair: pairPasted) }
+        .covers(isPresented: $scanning.isShown, onDismiss: scannerWentAway) {
+            ScanCover(
+                ended: entry.endedOverFactory, tried: scanning.tried, read: entry.reading,
+                pair: pairScanned)
+        }
+        .keepsAwake(entry.pairing != nil)
+        .onChange(of: entry.endedOverFactory) { _, end in
+            if end != nil { scanning.failed() }
+        }
+        .onChange(of: entry.pairing == nil) { _, isOver in
+            if isOver, entry.endedOverFactory == nil { scanning.forget() }
+        }
+        .onChange(of: phase, initial: true) { _, phase in follow(phase) }
     }
 
-    private func sheetWentAway() {
+    private func pairPasted(_ text: String) {
+        isPasting = false
+        entry.pair(with: text)
+    }
+
+    /// Scanned, or pasted over the scanner: both go.
+    private func pairScanned(_ text: String) {
+        scanning.take(text)
+        entry.pair(with: text)
+    }
+
+    private func scannerWentAway() {
         let hasFailed = entry.endedOverFactory != nil
-        if pasting.wentAway(hasFailed: hasFailed), hasFailed { entry.goBack() }
+        if scanning.wentAway(hasFailed: hasFailed), hasFailed { entry.goBack() }
     }
 
     private func follow(_ phase: ScenePhase) {
@@ -55,6 +75,7 @@ extension Entry {
 /// One of them at a time, each in place of the one before.
 struct EntryScreen: View {
     let entry: Entry
+    let scan: () -> Void
     let paste: () -> Void
 
     /// Each with all it shows. Two are equal when they're the same screen:
@@ -145,20 +166,20 @@ struct EntryScreen: View {
                 )
             } foot: {
                 EntryFailure(entry.ended)
-                WideButton("Pair again", act: paste)
+                WideButton("Pair again", act: scan)
             }
-        case .welcome: Welcome(ended: entry.ended, paste: paste)
+        case .welcome: Welcome(ended: entry.ended, scan: scan, paste: paste)
         case .stop(let paired, let stop):
-            StopScreen(entry: entry, paired: paired, stop: stop, paste: paste)
+            StopScreen(entry: entry, paired: paired, stop: stop, scan: scan)
         case .factory(let paired):
-            RootView(session: paired.session, pairAgain: PairAgain(mac: paired.mac, act: paste))
+            RootView(session: paired.session, pairAgain: PairAgain(mac: paired.mac, act: scan))
         }
     }
 
     /// After a pairing that ended on a screen of its own. Where there's
     /// something to go back to, there's a way.
     @ViewBuilder private func pairAgain(_ kind: WideButton.Kind) -> some View {
-        WideButton("Pair again", kind, act: paste)
+        WideButton("Pair again", kind, act: scan)
         switch entry.stage {
         case .paired, .unreadable: WideButton("Cancel", .plain, act: entry.goBack)
         case .reading, .closed, .unpaired: EmptyView()

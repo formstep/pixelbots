@@ -5,20 +5,15 @@ import SwiftUI
 /// Takes the pairing code (docs/spec-ios.md §5.1). What's in it is a secret:
 /// it goes with the sheet, and VoiceOver never reads it.
 struct PasteSheet: View {
-    /// How the last pairing failed, where no screen under the sheet says it.
-    let ended: PairingEnd?
     let read: (String) -> CodeReading
     let pair: (String) -> Void
 
     var body: some View {
         Sheet(session: nil, title: Text("Paste the code")) {
-            VStack(spacing: Space.m) {
-                if let ended { EntryFailure(ended) }
-                PasteForm(read: read, pair: pair)
-            }
-            .padding(.top, Space.s)
-            // The cursor's, as in the prompt.
-            .tint(Paint.text)
+            PasteForm(read: read, pair: pair)
+                .padding(.top, Space.s)
+                // The cursor's, as in the prompt.
+                .tint(Paint.text)
         }
     }
 }
@@ -98,23 +93,5 @@ private struct CodeField: View {
     private var spoken: Text {
         if draft.text.isEmpty { return Text("empty") }
         return reading == .code ? Text("a pairing code") : Text("not a pairing code")
-    }
-}
-
-/// Why something isn't taken, under it (`.under-answers.refused`).
-private struct Refusal: View {
-    let words: String
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Symbol.failed.drawn(marking: .subheadline, measures)
-                .foregroundStyle(Paint.failed)
-                .accessibilityHidden(true)
-            Text(verbatim: words).foregroundStyle(Paint.text)
-        }
-        .type(.subheadline)
-        .accessibilityElement(children: .combine)
     }
 }
