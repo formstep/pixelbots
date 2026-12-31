@@ -1,6 +1,6 @@
 ---
 name: ios-design-review
-description: How to check a built screen of Forge's iPhone app from its Simulator screenshots against the mockup and apps/ios/DESIGN.md, in what order to look, what exactly to check, and how to say what's off. Use whenever ios-developer reports a screen as built or changed.
+description: How to check a built screen of Forge's iPhone app or Mac app from its screenshots against the mockup and apps/ios/DESIGN.md, in what order to look, what exactly to check, and how to say what's off. Use whenever ios-developer reports a screen as built or changed.
 license: MIT
 metadata:
   owner: forge-dev
@@ -16,6 +16,11 @@ These steps are binding for every check of a built screen. The measure is the mo
 
 The mockups' README names the pages still in the old look. Where such a page and DESIGN.md
 differ, DESIGN.md holds.
+
+**A page of the Mac app** has no mockup. Its measure is "The Mac app" in DESIGN.md, [docs/spec-mac.md](../../../docs/spec-mac.md)
+and "A screen of the Mac app" in the `ios-design` skill. Look at the whole window at 1,180 points and at its narrowest,
+in dark and in light, and at a row with the pointer on it, chosen, and both. Then check as below, leaving out what only
+a phone has: the dock, the safe areas, 44 points and the Simulator.
 
 ## What you need before you look
 
@@ -70,9 +75,9 @@ that fails: what's under it will change anyway.
 
 [references/checks.md](references/checks.md) has each with how to see it in a picture. In short:
 
-- **Color:** amber only on the diamond of what waits for the person and on the send button when
+- **Color:** the accent only on the diamond of what waits for the person and on the send button when
   it's ready, never on a word or a tab. In a status only the mark has a color. No answer of an
-  ask is amber. A bot's hue on its spark and name only.
+  ask has it. A bot's hue on its spark and name only.
 - **Type:** each line in the text style DESIGN.md gives it; three weights, with names in a list
   regular; sentence case; the Mac's own words lower case; a command monospaced.
 - **Space:** one left edge; the gaps from the scale; nothing touching.
@@ -108,7 +113,7 @@ Answer "looks right", or a list. One finding is one line with four parts:
 > **Where** (screen, variant, part) · **what it is** · **what it should be** (DESIGN.md's or the
 > stylesheet's name, or the spec's section) · **how sure** (measured, or by eye)
 
-- "Bots, dark, developer's row: 'asks you' is amber. The word should be `text`, with only
+- "Bots, dark, developer's row: 'asks you' is in the accent. The word should be `text`, with only
   `diamond.fill` in `accent-fill` (DESIGN.md, Status). By eye."
 - "Factory, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
   scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
@@ -148,7 +153,7 @@ app.
 ## Always a finding, whatever else is right
 
 - A command, a path, a question or a choice that's cut, folded or scrolled sideways in an ask.
-- An answer of an ask that's amber, bigger than the other, pinned, or reachable before its
+- An answer of an ask in the accent, bigger than the other, pinned, or reachable before its
   content.
 - A signed answer without the Face ID symbol, or an unsigned one with it.
 - A bot's words outside an ask's box, or styled as Forge's.

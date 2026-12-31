@@ -10,9 +10,9 @@ The numbers here are for the default text size, unless a line says otherwise.
 
 | Check | How to see it |
 |---|---|
-| Amber only where it's the person's | Find every amber thing. Each is `diamond.fill`, a send button that's ready, the one forward button of first run, or a switch that's on. An amber word, tab, cursor or link is a finding |
-| Color in the mark only | In a status the diamond is amber, the dot green, the xmark and the square red. "asks you", "failed", "interrupted" and "Stop" are `text`; "working", "queued" and "done" are `muted` |
-| No amber answer | In every ask picture, both answers are the neutral raised fill |
+| The accent only where it's the person's | Find every thing in the accent. Each is `diamond.fill`, a send button that's ready, the one forward button of first run, or a switch that's on. An accent word, tab, cursor or link is a finding |
+| Color in the mark only | In a status the diamond is in the accent, the dot green, the xmark and the square red. "asks you", "failed", "interrupted" and "Stop" are `text`; "working", "queued" and "done" are `muted` |
+| No accent answer | In every ask picture, both answers are the neutral raised fill |
 | A bot's hue | On its spark, and on its name over a message in a channel. Its words are `text` |
 | Neutral greys | The ground and the fills have no blue in them |
 | Roles, not values | In light, look for anything still dark-only: a gray box that didn't turn, white text on a light ground |
@@ -51,7 +51,7 @@ The numbers here are for the default text size, unless a line says otherwise.
 | Working | The spark spins, so the picture may show any of `✢ ✶ ✻ ✽ ✻ ✶ ✢ ·`. Queued, interrupted and asking don't change it |
 | Channel | `#` in `muted`, regular, no louder than the name. Who is in it stands after the name |
 | Card without a bot | `circle.dashed`, and "no bot yet" on its second line |
-| Unread | An 8 point dot in `text`, not amber |
+| Unread | An 8 point dot in `text`, not in the accent |
 | Page's name | In the page, over the list, on each tab's first screen. On Board the project follows it, muted |
 | No summary | Nothing above a list counts or names what the list shows. A board's column keeps its count |
 
@@ -121,8 +121,8 @@ where a leftover shows most.
 | Check | How to see it |
 |---|---|
 | Top bar | The system's buttons on its glass. No large title. On a tab the middle is empty. Back is a symbol only |
-| The Waiting mark | An amber diamond and a count in `text`. It's the only amber in the bar, and isn't there when nothing waits |
-| Asks in another factory | A small dot in `text` after the factory's name. Not a diamond, not amber |
+| The Waiting mark | An accent diamond and a count in `text`. It's the only accent in the bar, and isn't there when nothing waits |
+| Asks in another factory | A small dot in `text` after the factory's name. Not a diamond, not in the accent |
 | Sheet | The system's, with its grabber; one button at the leading edge; as tall as what it holds, between the medium and the large detent |
 | Menu, confirmation, progress, keyboard | The system's |
 
