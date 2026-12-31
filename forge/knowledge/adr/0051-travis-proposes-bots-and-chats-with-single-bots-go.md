@@ -1,6 +1,7 @@
 # 51. The lead proposes bots, and chats with single bots go
 
-Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Not built. Changes ADR 46, points 3 and 6. The
+Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Built, but for the first bots of a new
+factory (point 6), which its lead doesn't propose yet. Changes ADR 46, points 3 and 6. The
 whole of it is in [docs/design/travis-first.md](../../../docs/design/travis-first.md). ADR 58
 changes where old bot chats are read.
 
@@ -35,3 +36,6 @@ set up projects and bots." Shown the design with both changes below, Onur chose 
   page shows them.
 - 2026-12-27, with card #132: nothing new is written in a bot's chat (point 1), and the setup interviews of
   point 6 are gone. What waited in such a chat is answered in the factory's.
+- 2026-12-31, with card #131: points 2 and 3 are built, behind `bots = "ask"` in the lead's `bot.toml`
+  (spec §8.1, §10.1). The bots Forge ships that a new one may do as much as don't include its lead, whose
+  rules let it propose bots. A run that read something from outside proposes none.

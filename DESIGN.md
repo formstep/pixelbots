@@ -370,7 +370,12 @@ column, so nothing a bot wrote starts a row where a name does.
   Taller than its room, its title, its warning and its answers stay, the rest is read with
   `pgup/pgdn` or the wheel, and `y` is taken once its end was in view. The rows that say what's cut
   also name what's wholly out of view: `… 6 more lines · pgdn: 2 cards`. A change to a project is the
-  same card, with its bots and its instructions as they'd be and as they were.
+  same card, with its bots and its instructions as they'd be and as they were. A new bot comes first:
+  its name and job, what it `may` do, what it `asks` before and what it `never` does, in Forge's words
+  from its rules, then what it `is told`, whole. One proposed by itself is the same card without the
+  project.
+- **Instructions change:** `proposes new instructions for qa`, then the diff, whole, then `y` and `n`.
+  A long one is read as a plan is.
 - **Forge's line about a card:** while a card's work comes in it's `● #80 comes in…`, and for one
   behind it `● #82 comes in after #80`. On the card, where the number is left out, a row under it says
   that your files are as they were. Work that couldn't be brought in is `! didn't come in`, why, and

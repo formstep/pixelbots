@@ -365,6 +365,8 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
         Ask::Question(q) => out.extend(question::asked(q, a.said.as_ref())),
         Ask::Plan(p) => out.extend(plan::plan(p)),
         Ask::ProjectChange(c) => out.extend(plan::change(c)),
+        Ask::NewBot(b) => out.extend(plan::new_bot_ask(b)),
+        Ask::BotChange(c) => out.extend(plan::bot_change(c)),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(a.id, &a.ask));

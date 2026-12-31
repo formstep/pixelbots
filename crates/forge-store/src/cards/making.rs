@@ -158,6 +158,7 @@ mod tests {
                 by: "lead".into(),
                 project: slug("shop"),
                 instructions: String::new(),
+                new_bots: Vec::new(),
                 bots: vec![slug("developer")],
                 folder: None,
                 cards: Vec::new(),

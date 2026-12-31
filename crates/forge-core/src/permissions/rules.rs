@@ -30,6 +30,19 @@ pub enum ProjectsRule {
     Never,
 }
 
+/// Whether a bot may propose a new bot, or new instructions for one there is
+/// (`bots = "ask"` in `bot.toml`, ADR 51).
+///
+/// Each is yours to say yes to, as [`ProjectsRule`] says of a project: no
+/// `always`, no answer that's kept, and never without the rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BotsRule {
+    Ask,
+    #[default]
+    Never,
+}
+
 str_enum!(
     /// Where a rule came from. Used for display and audit; precedence is the
     /// same for all sources except that `never` always wins.

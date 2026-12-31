@@ -1,7 +1,8 @@
 //! forged killed as you say yes to a project a bot proposes (spec §8.4, ADR
 //! 50): the yes, the project, its cards and what starts are written
 //! together, so after a restart there's all of it or nothing, and the first
-//! card's run is there once.
+//! card's run is there once. So are the files of a bot it brings (ADR 51),
+//! which are on disk before the yes is stored.
 
 use super::{Forged, WAIT, event, post, register_and_link, scripted_model, subscribe};
 use forge::Client;
@@ -50,18 +51,30 @@ async fn a_yes_to_a_plan_cut_off_by_a_kill_makes_all_of_it_or_nothing() {
         "name": "csv-export", "instructions": "Orders as CSV.", "bots": ["developer"],
         "cards": [card("Endpoint", json!([])), card("Button", json!([1]))]
     });
+    let mut with_docs = plan.clone();
+    with_docs["new_bots"] = json!([{
+        "id": "docs", "name": "Docs", "job": "Writes the documentation",
+        "instructions": "Step by step.", "like": "qa"
+    }]);
+    with_docs["bots"] = json!(["developer", "docs"]);
     let mut taken = 0;
     // How long after your yes was sent it's killed; `None`: once it's
     // answered, before what starts can end.
-    for after in [Some(0), Some(1), Some(3), None] {
+    let kills = [Some(0), Some(1), Some(3), None];
+    let alone = kills.map(|after| (&plan, after));
+    let more = [Some(0), Some(1), Some(3), Some(6), Some(10), None];
+    for (plan, after) in alone
+        .into_iter()
+        .chain(more.map(|after| (&with_docs, after)))
+    {
         let home = tempfile::tempdir().expect("a home");
         let factory = forge_testkit::temp_factory();
         let toml = factory.path().join("bots/lead/bot.toml");
         let text = std::fs::read_to_string(&toml).expect("the lead");
-        let text = format!("{text}\n[permissions]\nprojects = \"ask\"\n");
+        let text = format!("{text}\n[permissions]\nprojects = \"ask\"\nbots = \"ask\"\n");
         std::fs::write(&toml, text).expect("its rule");
         let turns = vec![
-            FakeTurn::call("", "propose_project", &plan),
+            FakeTurn::call("", "propose_project", plan),
             FakeTurn::text("Done."),
         ];
         let (_model, socket) = scripted_model(home.path(), turns);
@@ -98,6 +111,16 @@ async fn a_yes_to_a_plan_cut_off_by_a_kill_makes_all_of_it_or_nothing() {
         let ask = get(&you, method::APPROVAL_GET, json!({ "id": id })).await;
         let ask: ApprovalInfo = serde_json::from_value(ask).expect("the ask");
         let (there, runs) = (made(&you).await, runs_of_cards(&you).await);
+        // Its bot is there with the project, whole and in force, or not at all.
+        let yes_and_docs = ask.status == ApprovalStatus::Approved && *plan == with_docs;
+        let folder = factory.path().join("bots/docs");
+        let files = ["bot.toml", "system.md"].map(|file| folder.join(file).is_file());
+        assert_eq!(files, [yes_and_docs; 2], "{after:?}");
+        assert_eq!(folder.exists(), yes_and_docs, "{after:?}");
+        let bots = get(&you, method::BOT_LIST, json!({})).await;
+        let bots = bots.as_array().expect("a list");
+        let docs = bots.iter().any(|bot| bot["id"] == "docs");
+        assert_eq!(docs, yes_and_docs, "{after:?}");
         if ask.status != ApprovalStatus::Approved {
             assert!(after.is_some(), "it was answered");
             assert_eq!(ask.status, ApprovalStatus::Pending);

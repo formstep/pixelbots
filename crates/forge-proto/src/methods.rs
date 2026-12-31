@@ -441,6 +441,9 @@ pub struct BotInfo {
     /// Whether its rules let it propose a project (`projects = "ask"`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub proposes_projects: bool,
+    /// Whether they let it propose a bot (`bots = "ask"`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proposes_bots: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

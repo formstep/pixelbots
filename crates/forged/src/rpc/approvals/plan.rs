@@ -6,6 +6,7 @@
 //! your yes is only to what stood in it.
 
 use super::super::{Failure, folders};
+use super::bot::{self, Written};
 use super::{as_shown, info, name_shown, redactor_for};
 use crate::board;
 use crate::daemon::Daemon;
@@ -40,21 +41,40 @@ pub(super) async fn answer(
     }
     // Nothing of a project or a folder changes from here to the write.
     let _one_at_a_time = host.places.lock().await;
+    // Nor does a factory file, if it writes some.
+    let _one_change = match ask.new_bots.as_slice() {
+        [] => None,
+        _ => Some(host.factory_file.lock().await),
+    };
     still_open(host, approval.id).await?;
+    if !ask.new_bots.is_empty() {
+        bot::as_it_is(daemon, host).await?;
+    }
     let now = plans::work_out(daemon, host, ask.proposed()).await;
     let WorkedOut {
         plan,
         project,
         starter,
+        loaded,
     } = now.map_err(|why| not_made(&why))?;
     if let Some(why) = plans::changed(ask, &plan) {
         return Err(not_made(&why));
     }
     let begins = project.folder.as_ref();
     let begins = begins.and_then(|folder| folders::begins(host, folder, None));
+    let written = match ask.new_bots.as_slice() {
+        [] => None,
+        new => Some(Written::new(host, new).await?),
+    };
+    let trusted = written
+        .as_ref()
+        .map(|written| written.trusted(daemon, approval, loaded));
     let (id, plan) = (approval.id, ask.clone());
     let made = host.write_projects(daemon.now_ms(), move |tx| {
         let answered = approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
+        if let Some(trusted) = trusted {
+            trusted(tx)?;
+        }
         if let Some(begins) = &begins {
             begins.forget(tx)?;
         }
@@ -65,7 +85,19 @@ pub(super) async fn answer(
         }
         Ok((answered, runs))
     });
-    let (answered, begun) = made.await?;
+    let (answered, begun) = match made.await {
+        Ok(made) => made,
+        Err(e) => {
+            if let Some(written) = written {
+                written.take_back().await;
+            }
+            return Err(e.into());
+        }
+    };
+    // Before a run begins: its bot is looked up in the factory.
+    if let Some(written) = written {
+        written.in_force(daemon).await;
+    }
     board::drive(daemon, host, begun);
     let secrets = redactor_for(daemon, run).await;
     // No run waits on it: the answer names none, so nothing follows one.
@@ -145,7 +177,8 @@ pub(super) async fn answer_change(
     Ok(info(&answered, None, &secrets))
 }
 
-async fn no(
+/// Your no to an ask that makes nothing then.
+pub(super) async fn no(
     daemon: &Daemon,
     host: &FactoryHost,
     approval: &Approval,
@@ -162,7 +195,7 @@ async fn no(
 
 /// Refused if another answer came while this one waited for the projects: it
 /// says so, and not that what that one made is in the way.
-async fn still_open(host: &FactoryHost, id: i64) -> Result<(), StoreError> {
+pub(super) async fn still_open(host: &FactoryHost, id: i64) -> Result<(), StoreError> {
     let open = host.store.read(move |c| approvals::still_open(c, id));
     open.await.map(drop)
 }
@@ -207,6 +240,11 @@ pub(super) fn shown(ask: &PlanAsk, secrets: &Redactor) -> forge_proto::PlanAsk {
         by: named(&ask.by),
         project: named(ask.project.as_str()),
         instructions: as_shown(&ask.instructions, Lines::Many, secrets),
+        new_bots: ask
+            .new_bots
+            .iter()
+            .map(|b| bot::new_bot(b, secrets))
+            .collect(),
         bots: names(&ask.bots, secrets),
         folder: folder.map(|folder| named(folder.name.as_str())),
         path: folder.map(|folder| named(&folder.path.display().to_string())),

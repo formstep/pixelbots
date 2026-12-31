@@ -14,7 +14,7 @@
 use super::bot_rules;
 use super::schema::{BotToml, CommandRuleToml, McpRuleToml, PermissionsSection, Sandbox};
 use crate::board::BoardAction;
-use crate::permissions::{Action, CommandRule, Mode, ProjectsRule, RuleSource, Verdict};
+use crate::permissions::{Action, BotsRule, CommandRule, Mode, ProjectsRule, RuleSource, Verdict};
 use crate::run::FileOp;
 
 /// How `now` would let a bot do more than `was`, each said; empty if it
@@ -48,6 +48,9 @@ pub fn widenings(was: &PermissionsSection, now: &PermissionsSection) -> Vec<Stri
     }
     if (was.projects, now.projects) == (ProjectsRule::Never, ProjectsRule::Ask) {
         wider.push("projects would be `ask`, not `never`".into());
+    }
+    if (was.bots, now.bots) == (BotsRule::Never, BotsRule::Ask) {
+        wider.push("bots would be `ask`, not `never`".into());
     }
     commands(&was.commands, &now.commands, &mut wider);
     mcp(&was.mcp, &now.mcp, &mut wider);

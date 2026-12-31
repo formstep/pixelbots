@@ -160,6 +160,11 @@ impl Folder {
         Ok(())
     }
 
+    /// Remove what a crash in [`Self::put_whole`] left beside `name`.
+    pub fn remove_unfinished(&self, name: &str) -> io::Result<()> {
+        self.remove_whole(&beside(name))
+    }
+
     /// Remove what has `name` in it, a folder with all it holds; a link is
     /// removed, not followed. Nothing there is no failure.
     pub fn remove_whole(&self, name: &str) -> io::Result<()> {
@@ -400,7 +405,11 @@ mod tests {
         let root = top.path();
         forge_testkit::write(root, "bots/.qa.forge-new/half.md", "a crash's");
         forge_testkit::write(root, "bots/ops/bot.toml", "yours");
+        forge_testkit::write(root, "bots/.docs.forge-new/half.md", "a crash's");
         let bots = opened(root, "bots");
+        bots.remove_unfinished("docs").unwrap();
+        bots.remove_unfinished("ops")
+            .expect("nothing is no failure");
 
         bots.put_whole("qa", [("bot.toml", "a"), ("notes/b.md", "b")])
             .unwrap();

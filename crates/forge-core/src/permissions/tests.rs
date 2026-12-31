@@ -163,7 +163,13 @@ fn an_mcp_tool_is_asked_about_unless_a_rule_covers_it_and_never_wins() {
 
 #[test]
 fn capabilities_and_deciders_read_back_as_written_and_nothing_else_reads() {
-    let capabilities = [Capability::Command, Capability::Mcp, Capability::Projects]
+    let alone = [
+        Capability::Command,
+        Capability::Mcp,
+        Capability::Projects,
+        Capability::Bots,
+    ];
+    let capabilities = alone
         .into_iter()
         .chain(FileOp::ALL.iter().map(|op| Capability::Files(*op)))
         .chain(BoardAction::ALL.iter().map(|a| Capability::Board(*a)));
@@ -539,40 +545,53 @@ fn knowledge_needs_a_rule_of_its_own() {
     }
 }
 
-/// Only a bot's own `bot.toml` lets it propose projects (ADR 50): no rule
-/// is never, every rule there is for the board doesn't reach it, and no
-/// grant or policy can be written that does.
+/// Only a bot's own `bot.toml` lets it propose projects (ADR 50) and bots
+/// (ADR 51): no rule is never, every rule there is for the board doesn't
+/// reach it, and no grant or policy can be written that does.
 #[test]
-fn projects_are_proposed_only_by_the_bots_own_rule() {
-    assert_eq!(RuleSet::default().projects, ProjectsRule::Never);
+fn projects_and_bots_are_proposed_only_by_the_bots_own_rule() {
+    let proposes = |rules: &RuleSet| (rules.projects, rules.bots);
+    let neither = (ProjectsRule::Never, BotsRule::Never);
+    assert_eq!(proposes(&RuleSet::default()), neither);
     for &action in BoardAction::ALL {
         let rules = board(&[(action, Mode::Always, RuleSource::Bot)]);
-        assert_eq!(rules.projects, ProjectsRule::Never, "{action}");
+        assert_eq!(proposes(&rules), neither, "{action}");
         let grant = Grant::Board {
             action,
             mode: Mode::Always,
         };
         for source in [RuleSource::PersonalGrant, RuleSource::RunGrant] {
             let granted = grant.to_rules(source).expect("a grant");
-            assert_eq!(granted.projects, ProjectsRule::Never, "{action}");
+            assert_eq!(proposes(&granted), neither, "{action}");
         }
     }
     for kept in [
+        r#"{"kind":"bots","mode":"ask"}"#,
+        r#"{"kind":"bots","mode":"always"}"#,
+        r#"{"kind":"board","action":"bots","mode":"always"}"#,
         r#"{"kind":"projects","mode":"ask"}"#,
         r#"{"kind":"projects","mode":"always"}"#,
         r#"{"kind":"board","action":"projects","mode":"always"}"#,
     ] {
         serde_json::from_str::<Grant>(kept).expect_err(kept);
     }
-    for policy in ["projects = \"ask\"", "board = { projects = \"ask\" }"] {
+    for policy in [
+        "projects = \"ask\"",
+        "board = { projects = \"ask\" }",
+        "board = { bots = \"ask\" }",
+        // A policy's `bots` is the bots it's for.
+        "bots = \"ask\"",
+    ] {
         toml::from_str::<crate::config::PolicyToml>(policy).expect_err(policy);
     }
-    let mut bots = RuleSet {
+    let mut both = RuleSet {
         projects: ProjectsRule::Ask,
+        bots: BotsRule::Ask,
         ..RuleSet::default()
     };
-    bots.extend(RuleSet::default());
-    assert_eq!(bots.projects, ProjectsRule::Ask, "what's added takes none");
+    both.extend(RuleSet::default());
+    let kept = (ProjectsRule::Ask, BotsRule::Ask);
+    assert_eq!(proposes(&both), kept, "what's added takes none");
 }
 
 /// A card in Ready starts work: no rule is never, not ask; a rule for

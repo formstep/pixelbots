@@ -124,6 +124,7 @@ pub(crate) fn bot(id: &str, status: BotStatus, run: Option<u64>) -> BotInfo {
         card: None,
         notes: 0,
         proposes_projects: id == "lead",
+        proposes_bots: id == "lead",
     }
 }
 

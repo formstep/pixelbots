@@ -2,13 +2,13 @@
 //! one, is only for a bot whose `bot.toml` says `projects = "ask"`, in a run
 //! your own typed message started. Its proposal is the ask, so the call
 //! itself asks nothing: it's worked out here and put in Waiting with its
-//! result ([`crate::tools::projects::put`]).
+//! result ([`crate::tools::asking::put`]).
 
 use super::{Agent, Decided, Ready};
 use crate::plans;
+use crate::tools::asking::{Asking, PROJECT_NOT_ASKED, ToAsk, not_proposed};
 use crate::tools::command::Check;
-use crate::tools::projects::{self, Asking, NOT_ASKED, ToAsk};
-use crate::tools::{ProjectsCall, board};
+use crate::tools::{ProjectsCall, board, projects};
 use forge_core::permissions::{Capability, ProjectsRule, RuleSet};
 use forge_store::{StoreError, runs};
 
@@ -52,12 +52,19 @@ impl Agent {
             source: None,
             ready,
         };
-        let refused = Ready::Projects(None);
+        let refused = |why: &str| Ok(Ok(decided(Check::Deny(why.into()), Ready::Refused)));
         if rules.projects != ProjectsRule::Ask {
-            return Ok(Ok(decided(Check::Deny(NO_RULE.into()), refused)));
+            return refused(NO_RULE);
         }
         if !self.you_asked().await? {
-            return Ok(Ok(decided(Check::Deny(NOT_ASKED.into()), refused)));
+            return refused(PROJECT_NOT_ASKED);
+        }
+        // A plan that brings a bot is held to all that a new bot is.
+        if let ProjectsCall::Propose(plan) = call
+            && !plan.new_bots.is_empty()
+            && let Some(why) = self.no_bot_from_here(rules).await?
+        {
+            return refused(why);
         }
         let tainted = self.tainted().await?;
         Ok(self.proposing(call, tainted).await.map(|what| {
@@ -65,7 +72,7 @@ impl Agent {
                 what,
                 by: self.proposer(),
             };
-            decided(Check::Allow, Ready::Projects(Some(Box::new(asks))))
+            decided(Check::Allow, Ready::Ask(Box::new(asks)))
         }))
     }
 
@@ -73,18 +80,17 @@ impl Agent {
     async fn proposing(&self, call: &ProjectsCall, tainted: bool) -> Result<Asking, String> {
         let secrets = self.factory_secrets().await;
         let by = self.run.bot.as_str();
-        let refused = |why: String| format!("Nothing was proposed: {why}.");
         match call {
             ProjectsCall::Propose(args) => {
                 let proposed = projects::plan(args, by, tainted, &secrets)?;
                 let now = plans::work_out(&self.daemon, &self.host, proposed).await;
-                Ok(Asking::Plan(now.map_err(refused)?.plan))
+                Ok(Asking::Plan(now.map_err(not_proposed)?.plan))
             }
             ProjectsCall::Change(args) => {
                 let all = self.host.projects();
                 let change = projects::change(args, &all, by, tainted, &secrets)?;
                 match plans::change_refused(&self.host, &change) {
-                    Some(why) => Err(refused(why)),
+                    Some(why) => Err(not_proposed(why)),
                     None => Ok(Asking::Change(change)),
                 }
             }

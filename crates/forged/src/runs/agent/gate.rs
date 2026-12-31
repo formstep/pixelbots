@@ -114,7 +114,7 @@ impl Decided {
         match self.capability {
             Capability::Command => asks::shown::line(&self.target, secrets),
             Capability::Files(_) | Capability::Mcp => secrets.name(&self.target).into_owned(),
-            Capability::Board(_) | Capability::Projects => {
+            Capability::Board(_) | Capability::Projects | Capability::Bots => {
                 secrets.redact(&self.target).into_owned()
             }
         }
@@ -143,9 +143,14 @@ pub(super) enum Ready {
     /// Knowledge, checked, to propose: never asked about, as the proposal
     /// waits for you (ADR 19, ADR 24).
     Knowledge(tools::knowledge::Knowledge),
-    /// A project or a change to one, worked out, to propose: never asked
-    /// about, as it's the ask itself (ADR 50). `None` for one refused.
-    Projects(Option<Box<tools::projects::ToAsk>>),
+    /// A project, a bot or a change to one, worked out, to propose: never
+    /// asked about, as it's the ask itself (ADR 50, ADR 51).
+    Ask(Box<tools::asking::ToAsk>),
+    /// What a bot is told, read as the call was decided, without secrets.
+    Told(String),
+    /// A call about a project or a bot that was refused before anything of
+    /// it was read: it never runs.
+    Refused,
 }
 
 impl Agent {
@@ -373,6 +378,7 @@ impl Agent {
             }
             (Call::Knowledge(k), _) => return Ok(self.decide_knowledge(k, &rules).await),
             (Call::Projects(p), _) => return self.decide_projects(p, &rules).await,
+            (Call::Bots(b), _) => return self.decide_bots(b, &rules).await,
             (Call::Mcp(m), _) => return self.decide_mcp(m, &rules).await,
             // Never decided by rules: `settle` runs them as the bot's own,
             // and settles questions itself.
@@ -445,7 +451,8 @@ impl Agent {
             | Call::Ask(_)
             | Call::AskYou(_)
             | Call::Mcp(_)
-            | Call::Projects(_) => None,
+            | Call::Projects(_)
+            | Call::Bots(_) => None,
         };
         let mut ask = PermissionAsk {
             tool: call.name(),
@@ -641,9 +648,10 @@ impl Agent {
                 )
             }
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
-            Ready::Projects(_) => {
+            Ready::Ask(_) | Ready::Told(_) | Ready::Refused => {
                 return Err(StoreError::Corrupt(
-                    "a call that proposes a project is never asked about: it is the ask".into(),
+                    "a call about a project or a bot is never asked about: a proposal is the ask"
+                        .into(),
                 ));
             }
             // Never asked (see `decide_knowledge`); were it, it's the file
