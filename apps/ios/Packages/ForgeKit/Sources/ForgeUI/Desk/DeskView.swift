@@ -47,12 +47,15 @@ public struct DeskView: View {
                     DeskRoot(session: session, store: store, place: chosen, card: beside)
                         .id(chosen)
                         .navigationDestination(for: Place.self) { place in
-                            if case .card(let number) = place {
-                                DeskCardPage(session: session, store: store, number: number)
-                            } else {
-                                PushedScreen(session: session, place: place, tab: whereabouts.tab)
-                                    .onDesk(title(of: place))
+                            Group {
+                                if case .card(let number) = place {
+                                    DeskCardPage(session: session, store: store, number: number)
+                                } else {
+                                    PushedScreen(session: session, place: place, tab: whereabouts.tab)
+                                        .onDesk(title(of: place))
+                                }
                             }
+                            .asLargeAsTheWindow()
                         }
                 } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
                     DeskFirst(session: session)
@@ -62,6 +65,7 @@ public struct DeskView: View {
                     DeskWaits(session: session)
                 }
             }
+            .asLargeAsTheWindow()
         }
         .monospacedDigit()
         .tint(Paint.accentFill)
@@ -306,6 +310,13 @@ extension View {
         }
     }
 
+    /// Whatever it would need: the window asks for its least size at no width
+    /// at all, where a long name is as tall as it has letters, and a page that
+    /// says so stands out of the window at both ends.
+    fileprivate func asLargeAsTheWindow() -> some View {
+        frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+    }
+
     /// In the middle of the window, and all of it scrolls.
     func deskColumn(_ wide: CGFloat = Desk.page) -> some View {
         // A bar would stand at the column's edge, in the middle of the window
@@ -401,7 +412,7 @@ struct DeskButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .hovered(Desk.rowCorner, wider: 0)
+        .hovered(wider: 0, taller: 0)
         .help(Text(spoken))
         .accessibilityLabel(Text(spoken))
     }
@@ -409,10 +420,11 @@ struct DeskButton: View {
 
 struct SidebarButton: View {
     @Environment(\.sidebar) private var sidebar
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
         DeskButton(symbol: "sidebar.left", spoken: "Show or hide the sidebar") {
-            withAnimation { sidebar.wrappedValue.toggle() }
+            withAnimation(isStill ? nil : .default) { sidebar.wrappedValue.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])
     }

@@ -56,6 +56,7 @@ private struct DeskAnswers: View {
     @State private var problem: String?
     @State private var isKeeping = false
     @State private var isWritingText = false
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
         let takes = Answering(info)
@@ -123,7 +124,7 @@ private struct DeskAnswers: View {
             switch takes.edits {
             case .command(let asked):
                 Button(command == nil ? "Edit" : "Don't edit") {
-                    withAnimation(Desk.moves) { command = command == nil ? asked : nil }
+                    withAnimation(isStill ? nil : Desk.moves) { command = command == nil ? asked : nil }
                 }
                 .buttonStyle(AnswerStyle(isQuiet: true))
             case .text:

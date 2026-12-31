@@ -24,6 +24,8 @@ public final class DemoLink: DeskLink {
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
+    /// Until a phone asks to be let in, and until you've signed in somewhere.
+    private let others: @Sendable () async throws -> Void
     private let clock: WallClock
     /// The asks you answered, by factory.
     private let answered = Mutex<[String: Set<Int>]>([:])
@@ -41,10 +43,11 @@ public final class DemoLink: DeskLink {
     private let hasPast: Bool
 
     public init(
-        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false
+        pace: Duration = .milliseconds(70), clock: WallClock = .demo(), hasPast: Bool = false,
+        others: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(6)) }
     ) {
         self.hasPast = hasPast
-        (self.pace, self.clock) = (pace, clock)
+        (self.pace, self.clock, self.others) = (pace, clock, others)
         (states, state) = AsyncStream.makeStream()
         (notes, note) = AsyncStream.makeStream()
         let list = Self.file("factories")
@@ -83,7 +86,7 @@ public final class DemoLink: DeskLink {
             let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
         // Long enough to see the code.
-        if [.phonePairWait, .serverConnectWait].contains(method) { try await Task.sleep(for: .seconds(6)) }
+        if [.phonePairWait, .serverConnectWait].contains(method) { try await others() }
         if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
         return try desk.answer(to: method, asked)
     }

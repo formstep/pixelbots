@@ -33,7 +33,9 @@ import Testing
 
     @Test func theDigitsWaitForYourYes() async throws {
         let demo = try await Demo()
-        let door = PhoneDoor(DemoLink(hasPast: true), relay: "relay.example")
+        let (scans, scan) = AsyncStream.makeStream(of: Void.self)
+        let link = DemoLink(hasPast: true) { for await _ in scans { break } }
+        let door = PhoneDoor(link, relay: "relay.example")
         let stage = try await Stage(
             DeskDoor(door: door) {}.environment(\.isDesk, true), of: demo.session, Self.window)
         try await until { if case .shows = door.stage { true } else { false } }
@@ -41,10 +43,8 @@ import Testing
         #expect(try await stage.heard().contains { $0.label == "A code to scan" })
         #expect(try await !stage.heard().contains { $0.label.contains("FORGE1") })
         try stage.picture().keep("desk-door-code")
-        for _ in 0..<500 {
-            if case .asks = door.stage { break }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        scan.yield()
+        try await until { if case .asks = door.stage { true } else { false } }
         try await Task.sleep(for: Desk.rest * 2)
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "4 8 2, 9 1 3" })

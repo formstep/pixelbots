@@ -123,7 +123,7 @@ private struct DeskDocument: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .hovered(Desk.tileCorner, wider: 0)
+                .hovered(Desk.tileCorner, wider: 0, taller: 0)
                 .padding(.leading, Space.xs)
                 .help(pins)
                 .accessibilityLabel(pins)

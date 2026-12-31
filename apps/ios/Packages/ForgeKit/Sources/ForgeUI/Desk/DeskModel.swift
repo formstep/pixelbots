@@ -21,7 +21,9 @@ struct DeskModel: View {
         .buttonStyle(.plain)
         .hovered()
         .disabled(editor?.current == nil || editor?.saving == true)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) { list }
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            if let editor { DeskModels(editor: editor) { isOpen = false } }
+        }
         .task {
             let editor = editor ?? store.editModels()
             self.editor = editor
@@ -36,34 +38,37 @@ struct DeskModel: View {
         if let current = editor.current { return current.shown }
         return editor.failure != nil || editor.unsupported ? "Not known" : ""
     }
+}
 
-    @ViewBuilder
-    private var list: some View {
-        if let editor {
-            VStack(alignment: .leading, spacing: Desk.divide) {
-                choice(.defaults, in: editor)
-                ForEach([ModelSetting.Provider.claude, .codex], id: \.self) { provider in
-                    DeskGroupName(words: provider.name)
-                    ForEach(editor.models(of: provider), id: \.self) { model in
-                        choice(.selected(provider, model), in: editor)
-                    }
-                }
-                if let failure = editor.failure {
-                    FailureLine(words: flowing(failure)) { Task { await editor.reload() } }
-                        .padding(.horizontal, Desk.rowIn)
+/// Every model there is, by who makes it.
+struct DeskModels: View {
+    let editor: ModelsStore
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Desk.divide) {
+            choice(.defaults)
+            ForEach([ModelSetting.Provider.claude, .codex], id: \.self) { provider in
+                DeskGroupName(words: provider.name)
+                ForEach(editor.models(of: provider), id: \.self) { model in
+                    choice(.selected(provider, model))
                 }
             }
-            .padding(Space.s)
-            .frame(width: Desk.models)
+            if let failure = editor.failure {
+                FailureLine(words: flowing(failure)) { Task { await editor.reload() } }
+                    .padding(.horizontal, Desk.rowIn)
+            }
         }
+        .padding(Space.s)
+        .frame(width: Desk.models)
     }
 
-    private func choice(_ setting: ModelSetting, in editor: ModelsStore) -> some View {
+    private func choice(_ setting: ModelSetting) -> some View {
         let isChosen = editor.current == setting
         return Button {
             Task {
                 await editor.choose(setting)
-                if !editor.saveFailed { isOpen = false }
+                if !editor.saveFailed { close() }
             }
         } label: {
             HStack(spacing: Space.s) {

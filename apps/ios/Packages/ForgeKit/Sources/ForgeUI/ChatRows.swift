@@ -193,7 +193,7 @@ struct TextButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .hovered()
+        .hovered(taller: -Space.s)
     }
 }
 
@@ -478,6 +478,7 @@ struct LiveLine: View {
             .contentShape(.rect)
         }
         .buttonStyle(AsDrawn())
+        .hovered(taller: -Space.s)
         .disabled(!canStop)
         .accessibilityLabel(Text(verbatim: "Stop \(bot)'s run"))
         .confirmationDialog(

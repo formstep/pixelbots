@@ -202,12 +202,14 @@ private struct CardFacts: View {
         if !numbers.isEmpty {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(name).type(.footnote).foregroundStyle(Paint.muted)
-                ForEach(numbers, id: \.self) { number in
-                    let title = seen.title(ofCard: number, in: card.project)
-                    Opening(place: .card(number), spoken: title) {
-                        Text(verbatim: title)
-                            .foregroundStyle(Paint.text)
-                            .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: Space.s) {
+                    ForEach(numbers, id: \.self) { number in
+                        let title = seen.title(ofCard: number, in: card.project)
+                        Opening(place: .card(number), spoken: title, taller: Space.xs) {
+                            Text(verbatim: title)
+                                .foregroundStyle(Paint.text)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
                 }
             }

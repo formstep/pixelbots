@@ -214,6 +214,9 @@ struct Opening<Label: View>: View {
     let place: Place?
     /// What VoiceOver reads of it.
     let spoken: String
+    /// How much taller than itself its ground is under the pointer: not at
+    /// all where rows touch each other.
+    var taller: CGFloat = 0
     @ViewBuilder let label: Label
 
     @Environment(Whereabouts.self) private var whereabouts
@@ -226,7 +229,7 @@ struct Opening<Label: View>: View {
                 label
             }
             .buttonStyle(.plain)
-            .hovered()
+            .hovered(taller: taller)
             // The button is the one element: another round it would be met
             // as a second.
             .accessibilityLabel(Text(verbatim: spoken))

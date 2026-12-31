@@ -9,7 +9,8 @@ import Testing
 
 /// The Mac app's window whole, as sharp as a Mac draws it: its sidebar beside
 /// each place of the made-up factory. `FORGE_SHOTS=<folder>` keeps them, and
-/// `FORGE_PLACES` says which, as `-open` names them.
+/// `FORGE_PLACES` says which, as `-open` names them. With `FORGE_OVER` they're
+/// drawn as if the pointer were over everything.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5))) struct DeskWindow {
     private nonisolated static let window = Setting(
@@ -27,8 +28,12 @@ import Testing
     func aPlaceIsDrawn(_ place: String, _ scheme: ColorScheme) async throws {
         let stage = try await stage(place) { $0.scheme = scheme }
         let name = place.map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
-        try stage.picture().keep("w-\(name)-\(scheme)")
+        // The first one lacks some of the sidebar beside large pictures.
+        _ = try stage.picture()
+        try stage.picture().keep("w-\(name)-\(scheme)\(Self.isOver ? "-over" : "")")
     }
+
+    private nonisolated static let isOver = said["FORGE_OVER"] != nil
 
     @Test func everyPlaceIsAClickAway() async throws {
         let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
@@ -43,7 +48,8 @@ import Testing
     private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {
         let session = Session(link: DemoLink(hasPast: true), clock: .demo())
         let stage = try await Stage(
-            DeskView(session: session, opening: place), of: session, Self.window.with(change))
+            DeskView(session: session, opening: place).environment(\.isAllPointedAt, Self.isOver),
+            of: session, Self.window.with(change))
         try await until { session.shown?.bots.value != nil && session.shown?.asks.value != nil }
         // What's pushed comes half a second after its first place.
         try await Task.sleep(for: .milliseconds(700))

@@ -177,13 +177,15 @@ func aCallWithoutAnAnswerEndsAndTheConnectionGoesOn() async throws {
 @Test(.timeLimit(.minutes(1)))
 func whatWaitsWhenTheConnectionEndsHearsSo() async throws {
     let talk = Talk { $0.atOnce = 1 }
-    let calls = [talk.asks(.botList), talk.asks(.runList)]
+    // One after the other: two tasks started at once go in either order.
+    let sent = talk.asks(.botList)
     _ = try await talk.hears()
+    let waiting = talk.asks(.runList)
     try await talk.oneWaits()
     talk.mac.cut()
     // The first may have been done, and the second can't have been.
-    await #expect(throws: LinkError.cut) { try await calls[0].value }
-    await #expect(throws: LinkError.notConnected) { try await calls[1].value }
+    await #expect(throws: LinkError.cut) { try await sent.value }
+    await #expect(throws: LinkError.notConnected) { try await waiting.value }
     #expect(await talk.end.value is MacEnd.Cut)
     await #expect(throws: LinkError.notConnected) { try await talk.asks(.botList).value }
 }
