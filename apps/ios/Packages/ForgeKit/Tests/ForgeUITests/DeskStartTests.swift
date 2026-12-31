@@ -151,5 +151,36 @@ import Testing
         #expect(heard.contains { $0.label.contains("the Mac that runs Forge") }, "\(heard.map(\.label))")
         try stage.picture().keep("desk-ask-away")
     }
+
+    /// A mention is the one a Mac that's paired like a phone answers.
+    @Test func aMentionFromAfarIsAnsweredHere() async throws {
+        let mention = """
+            [{"id": 7, "status": "pending", "run": null, "requested_by": "qa", "answer": null,
+              "channel": "shop", "created_at_ms": 1798109000000,
+              "ask": {"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "@you"}}]
+            """
+        let link = StagedLink(
+            answers: [.approvalList: mention, .approvalResolve: "{}"], writesOnce: true,
+            answerMeans: .mentions)
+        let session = Session(link: link, clock: .demo())
+        session.start()
+        try await until { session.shown?.asks.value != nil }
+        let store = try #require(session.shown)
+        let info = try #require(store.waitingAsks.first)
+        let seen = Seen(store, at: Moment(session.clock.now(), calendar: session.clock.calendar), isAway: false)
+        let stage = try await Stage(
+            DeskAsk(info: info, store: store, seen: seen)
+                .environment(\.isDesk, true).environment(\.device, .away),
+            of: session, Self.window)
+        // A click in its first moment was meant for what was there before.
+        try await Task.sleep(for: Desk.rest * 2)
+        let heard = try await stage.heard()
+        try stage.picture().keep("desk-mention-away")
+        #expect(heard.contains { $0.label == "Dismiss it" && $0.isOn })
+        link.answer(.approvalList, "[]")
+        try #require(heard.first { $0.label == "Seen" && $0.isOn }).press()
+        try await until { store.asks.value == [] }
+        #expect(link.calls.count { $0 == .approvalResolve } == 1)
+    }
 }
 #endif

@@ -17,6 +17,7 @@ final class StagedLink: Link {
     let notes: AsyncStream<Note>
     /// As the relay's link, if a test says so.
     let writesOnce: Bool
+    let answerMeans: AnswerMeans
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
     private let answers: Mutex<[Method: String]>
@@ -28,9 +29,9 @@ final class StagedLink: Link {
     /// at a reply.
     init(
         answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true,
-        writesOnce: Bool = false
+        writesOnce: Bool = false, answerMeans: AnswerMeans = .none
     ) {
-        self.writesOnce = writesOnce
+        (self.writesOnce, self.answerMeans) = (writesOnce, answerMeans)
         (states, state) = AsyncStream.makeStream()
         let (all, some) = (demo.notes, AsyncStream<Note>.makeStream())
         notes = isWriting ? all : some.stream
