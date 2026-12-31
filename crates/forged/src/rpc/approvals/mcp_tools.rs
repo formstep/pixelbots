@@ -4,11 +4,13 @@
 //! again.
 
 use super::super::Failure;
-use super::{info, redactor_for};
+use super::{as_shown, info, name_shown, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
 use crate::mcp::trust;
 use forge_core::approval::{McpToolsAsk, Notice, Resolution, YesNo};
+use forge_core::redact::Redactor;
+use forge_core::text::Lines;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::StoreError;
 use forge_store::approvals::{self, Approval};
@@ -77,6 +79,29 @@ pub(super) async fn answer(
     }
     let secrets = redactor_for(daemon, None).await;
     Ok(info(&answered, None, &secrets))
+}
+
+/// The ask as clients see it, with the server's own words: what it says its
+/// tools do.
+pub(super) fn shown(m: &McpToolsAsk, secrets: &Redactor) -> forge_proto::McpToolsAsk {
+    let line = |text: &str| as_shown(text, Lines::One, secrets);
+    let lines = |texts: &[String]| texts.iter().map(|t| line(t)).collect();
+    let named = |name: &str| name_shown(name, secrets);
+    let prose = |text: &str| as_shown(text, Lines::Many, secrets);
+    let tools = m.tools.iter().map(|t| forge_proto::McpToolAsked {
+        name: named(&t.name),
+        description: prose(&t.description),
+        arguments: lines(&t.arguments),
+        schema: prose(&t.schema),
+        changed: t.changed,
+    });
+    forge_proto::McpToolsAsk {
+        server: named(&m.server),
+        reach: line(&m.reach),
+        settings: lines(&m.settings),
+        known: m.known,
+        tools: tools.collect(),
+    }
 }
 
 /// The notice that records your answer.

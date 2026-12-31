@@ -4,7 +4,8 @@
 //! It pairs, calls and listens as the app does. Its keys are files where a
 //! phone has the Secure Enclave, so it's no way to use Forge.
 
-use forge_phone::keys::{KeyError, KeyHash, MacKey, Signs};
+use forge_phone::answer::{Answer, Answered, RequestId};
+use forge_phone::keys::{KeyError, KeyHash, MacKey, SignError, Signs};
 use forge_phone::link::{LinkError, PhoneLink, Way};
 use forge_phone::pairing::{PairingCode, digits};
 use forge_phone::relay::{DOOR_HEADER, Hex, Id, PHONE_PATH, PLACE_HEADER, RelayAddress, Why};
@@ -50,6 +51,8 @@ pub enum PhoneError {
     NotAnswering,
     #[error("a key: {0}")]
     Key(#[from] KeyError),
+    #[error(transparent)]
+    Sign(#[from] SignError),
     #[error("this phone's files: {0}")]
     Files(#[from] io::Error),
 }
@@ -58,7 +61,7 @@ pub enum PhoneError {
 #[derive(Debug)]
 pub struct FakePhone {
     connection: MacKey,
-    /// What it will sign answers with.
+    /// What it signs answers with.
     answer: MacKey,
     way: Way,
     pub number: u64,
@@ -118,6 +121,35 @@ impl FakePhone {
         let mut mac = Connected::by(&self.way, key).await?;
         mac.call("session.hello", hello()).await?;
         Ok(mac)
+    }
+
+    /// The params of its `answer` to `ask` of `factory`, as `approval.get`
+    /// gave it, under a new id: signed, as after Face ID, if the ask says
+    /// what it showed.
+    pub fn answers(&self, factory: &str, ask: &Value, answer: Answer) -> Result<Value, PhoneError> {
+        let odd = || PhoneError::Odd(ask.to_string());
+        let (approval, request_id) = (ask["id"].as_u64().ok_or_else(odd)?, request_id());
+        let word = match answer {
+            Answer::Once => "once",
+            Answer::Deny => "deny",
+        };
+        let mut params = json!({ "factory": factory, "id": approval, "answer": word });
+        if let Some(shown) = ask["shown"].as_str() {
+            let hash = Hex::parse(shown).ok_or_else(odd)?;
+            let answered = Answered {
+                mac: &self.way.mac,
+                factory,
+                approval,
+                answer,
+                shown: &hash,
+                request: RequestId::parse(&request_id).expect("it's a UUID"),
+            };
+            let message = answered.message().map_err(|_too_long| odd())?;
+            let signature = base64(&self.answer.sign(&message)?);
+            params["signed"] = json!({ "shown": shown, "signature": signature });
+        }
+        params["request_id"] = request_id.into();
+        Ok(params)
     }
 
     /// Keep it in `folder`, in place of the phone that's there. Only you

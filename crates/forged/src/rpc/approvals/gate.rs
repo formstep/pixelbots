@@ -7,7 +7,7 @@ use super::{info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::workflows::gate;
-use forge_core::approval::{GateAsk, YesNo};
+use forge_core::approval::{GateAsk, Via, YesNo};
 use forge_proto::ApprovalInfo;
 use forge_store::approvals::Approval;
 use std::sync::Arc;
@@ -17,12 +17,12 @@ pub(super) async fn answer(
     host: &Arc<FactoryHost>,
     approval: &Approval,
     ask: &GateAsk,
-    yes: YesNo,
+    (yes, via): (YesNo, Option<Via>),
 ) -> Result<ApprovalInfo, Failure> {
     let (approval, ask, ids) = (approval.clone(), ask.clone(), Arc::clone(&daemon.ids));
     let answered = host
         .write(daemon.now_ms(), move |tx| {
-            gate::answer(tx, &*ids, &approval, &ask, yes)
+            gate::answer(tx, &*ids, &approval, &ask, (yes, via.as_ref()))
         })
         .await?;
     daemon.workflows.notify_one();

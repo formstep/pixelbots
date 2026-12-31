@@ -7,15 +7,22 @@ use super::{as_shown, find, kept_words, redactor_for};
 use crate::asks;
 use crate::daemon::Daemon;
 use crate::host::post_approval_notice;
-use forge_core::approval::{ApprovalStatus, Ask, Notice, QuestionAsk, Resolution, Said};
+use forge_core::approval::{ApprovalStatus, Ask, Notice, QuestionAsk, Resolution, Said, Via};
+use forge_core::caller::Caller;
 use forge_core::redact::Redactor;
 use forge_core::text::Lines;
 use forge_proto::{Answered, QuestionAnswerParams, code};
 use forge_store::{StoreError, approvals, runs};
 use std::sync::Arc;
 
-/// Answer a question: with a choice or your words, once.
-pub async fn answer(daemon: &Arc<Daemon>, p: QuestionAnswerParams) -> Result<Answered, Failure> {
+/// Answer a question, as you did on `by`: with a choice or your words, once.
+/// From a phone it's no other than from this Mac, and needs no signature
+/// (docs/spec-relay.md §7.3).
+pub async fn answer(
+    daemon: &Arc<Daemon>,
+    p: QuestionAnswerParams,
+    by: Caller,
+) -> Result<Answered, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let id = p.id;
@@ -44,7 +51,8 @@ pub async fn answer(daemon: &Arc<Daemon>, p: QuestionAnswerParams) -> Result<Ans
                 return Err(StoreError::Conflict(already(id)));
             }
             let waiting = runs::waiting(tx, &run.id)?;
-            approvals::answer(tx, approval.id, &Resolution::said(said), "you")?;
+            let via = Via::of(by);
+            approvals::answer_from(tx, approval.id, &Resolution::said(said), via.as_ref())?;
             let about = Notice::Answers { id: approval.id };
             let (channel, by) = (&waiting.channel, Some(waiting.id.as_str()));
             // It quotes the bot's choice: bot trust.

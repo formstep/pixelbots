@@ -482,9 +482,9 @@ pub enum AskTarget {
         #[serde(default)]
         write: Option<AskedWrite>,
     },
-    /// A card the bot would make on `project`'s board, as the bot; of a
-    /// long description, the start, saying how long it is. In Backlog, or
-    /// in Ready when `ready` says for whom and what it starts.
+    /// A card the bot would make on `project`'s board, as the bot, with its
+    /// whole description. In Backlog, or in Ready when `ready` says for whom
+    /// and what it starts.
     Card {
         project: String,
         title: String,
@@ -498,8 +498,7 @@ pub enum AskTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ready: Option<ReadyAsk>,
     },
-    /// A comment the bot would write on card `card`, as the bot: the start
-    /// of a long one, saying how long it is.
+    /// A comment the bot would write on card `card`, as the bot, whole.
     Comment { card: u64, text: String },
     /// A card of the run's board the bot would move, as the bot.
     Move(Box<MoveAsk>),

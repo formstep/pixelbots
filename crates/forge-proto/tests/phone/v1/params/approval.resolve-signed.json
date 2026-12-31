@@ -1,0 +1,10 @@
+{
+  "factory": "acme",
+  "id": 814,
+  "answer": "once",
+  "request_id": "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e79",
+  "signed": {
+    "shown": "5f1d3a0c9b7e42688f20c1d4e6a7b3950d8c2f4e1a6b79c3d5e8f0a1b2c4d6e7",
+    "signature": "MEUCIQDk0q1vR7mJt3sXw5b8yN2cF6hL9pQ4uT1zA7eG3iK5jwIgB2nD8rV6xM0fY4lW9oS1qC7tH5kP3aJ8gE2vU6bN0dI="
+  }
+}

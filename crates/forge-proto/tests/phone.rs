@@ -14,13 +14,13 @@
 //! which one it is, where there are more.
 
 use forge_proto::{
-    ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
-    AskEnded, AskTarget, BoardInfo, BoardParams, BoardSummary, BotInfo, CardDetail, CardParams,
-    EventRecord, FactoryParams, FactorySummary, HistoryParams, MacSettings, MessageInfo,
-    PingResult, PostParams, PostPreview, PostResult, ProjectInfo, RoutineFire,
-    RoutineHistoryParams, RoutineList, RpcError, RunChanged, RunDelta, RunDetail, RunListParams,
-    RunParams, RunSummary, Standing, SubscribeParams, SubscribeResult, UsageLimits, UsageSummary,
-    UsageSummaryParams, code, method, notify, phone,
+    Answered, ApprovalInfo, ApprovalKind, ApprovalListParams, ApprovalParams,
+    ApprovalResolveParams, Ask, AskEnded, AskTarget, BoardInfo, BoardParams, BoardSummary, BotInfo,
+    CardDetail, CardParams, EventRecord, FactoryParams, FactorySummary, HistoryParams, MacSettings,
+    MessageInfo, PingResult, PostParams, PostPreview, PostResult, ProjectInfo,
+    QuestionAnswerParams, RoutineFire, RoutineHistoryParams, RoutineList, RpcError, RunChanged,
+    RunDelta, RunDetail, RunListParams, RunParams, RunSummary, Standing, SubscribeParams,
+    SubscribeResult, UsageLimits, UsageSummary, UsageSummaryParams, code, method, notify, phone,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -166,6 +166,7 @@ fn params(method: &str, json: &Value) -> Result<Value, String> {
         method::APPROVAL_LIST => again::<ApprovalListParams>,
         method::APPROVAL_GET => again::<ApprovalParams>,
         method::APPROVAL_RESOLVE => again::<ApprovalResolveParams>,
+        method::QUESTION_ANSWER => again::<QuestionAnswerParams>,
         _ => return Err("no type for these params".into()),
     };
     read(json)
@@ -194,8 +195,10 @@ fn result(method: &str, json: &Value) -> Result<Value, String> {
         method::USAGE_SUMMARY => again::<UsageSummary>,
         method::USAGE_LIMITS => again::<UsageLimits>,
         method::SETTINGS_GET => again::<MacSettings>,
-        method::APPROVAL_LIST => again::<Vec<ApprovalInfo>>,
-        method::APPROVAL_GET | method::APPROVAL_RESOLVE => again::<ApprovalInfo>,
+        method::APPROVAL_LIST => again::<Vec<phone::PhoneApproval>>,
+        method::APPROVAL_GET => again::<phone::PhoneApproval>,
+        method::APPROVAL_RESOLVE => again::<ApprovalInfo>,
+        method::QUESTION_ANSWER => again::<Answered>,
         _ => return Err("no type for this result".into()),
     };
     read(json)
@@ -209,11 +212,18 @@ fn is_request_id(id: &str) -> bool {
         && groups.iter().all(|group| group.chars().all(hex))
 }
 
-/// A write's params without its `request_id`, which forged takes out before
-/// the method's own type reads them (docs/spec-relay.md §5.5).
+/// A write's params without its `request_id`, and an answer's without what
+/// it's signed with: forged takes both out before the method's own type
+/// reads them (docs/spec-relay.md §5.5, §6.2).
 fn of_the_method(method: &str, json: &Value) -> Result<Value, String> {
     let mut json = json.clone();
     let fields = json.as_object_mut().ok_or("params are an object")?;
+    if method == method::APPROVAL_RESOLVE
+        && let Some(signed) = fields.remove("signed")
+    {
+        let now = again::<phone::SignedAnswer>(&signed)?;
+        lost(&signed, &now, "signed").map_or(Ok(()), Err)?;
+    }
     let id = fields.remove("request_id");
     let id = id.as_ref().map(|id| id.as_str().is_some_and(is_request_id));
     match (phone::access(method), id) {
@@ -488,6 +498,16 @@ fn a_file_without_a_type_or_of_another_kind_is_seen() {
             "result",
             method::SETTINGS_SET,
             json!({ "go_on_after_limit": true }),
+        ),
+        (
+            "params",
+            method::APPROVAL_RESOLVE,
+            json!({ "id": 1, "answer": "once", "request_id": good, "signed": { "shown": "ab" } }),
+        ),
+        (
+            "params",
+            method::QUESTION_ANSWER,
+            json!({ "id": 1, "choice": 1, "request_id": good, "signed": {} }),
         ),
         ("event", "memory.saved", json!({})),
         ("error", "conflict", json!({ "code": 2, "message": "no" })),

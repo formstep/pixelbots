@@ -54,6 +54,9 @@ pub(super) enum Refused {
     NoNumber,
     #[error("phone {0} isn't paired")]
     NotPaired(u32),
+    /// As `forge phone list` says it.
+    #[error("No phone is paired. Pair one with forge phone pair.")]
+    NonePaired,
     #[error("phone.toml can't be written: {0}")]
     Io(#[from] io::Error),
 }
@@ -262,6 +265,17 @@ impl Paired {
     /// Whether this Mac takes signed answers: yes, unless you turned it off.
     pub(super) fn signed_answers(&self) -> bool {
         self.held.as_ref().is_none_or(|held| held.signed_answers)
+    }
+
+    /// Take signed answers from now on, or none. There's nothing to keep it
+    /// in before a phone was ever paired.
+    pub(super) fn take_signed_answers(&mut self, are_taken: bool) -> Result<(), Refused> {
+        let mut next = self.held.clone().ok_or(Refused::NonePaired)?;
+        if next.signed_answers != are_taken {
+            next.signed_answers = are_taken;
+            self.keep(next)?;
+        }
+        Ok(())
     }
 
     pub(super) fn phones(&self) -> &[Phone] {
