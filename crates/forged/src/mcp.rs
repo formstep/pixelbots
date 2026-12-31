@@ -11,7 +11,7 @@ pub use sign_ins::SignIns;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
-use crate::platform::process::started::{self, Left};
+use crate::platform::process::started;
 use crate::platform::secrets::StoreError;
 use crate::redaction;
 use forge_core::config::{Auth, Instances, McpServer, Reach};
@@ -58,15 +58,8 @@ pub enum ServerError {
 /// command does (spec §8.2).
 pub fn care(clear: Clear) -> Care {
     let ends = Ends::new(|server, grace| async move {
-        match started::end(&[server], &[server], grace).await {
-            Left::Running(left) if left.is_empty() => {}
-            Left::Running(left) => {
-                tracing::warn!(?left, "what an MCP server started couldn't be ended");
-            }
-            Left::Unknown { why, found } => {
-                tracing::warn!(error = %why, ?found, "what an MCP server started may still run");
-            }
-        }
+        let left = started::end(&[server], &[server], grace).await;
+        left.log("an MCP server");
     });
     Care {
         clear,

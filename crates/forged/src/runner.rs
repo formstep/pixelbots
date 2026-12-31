@@ -15,7 +15,7 @@
 
 use crate::git::{self, Snapshot};
 use crate::platform::process;
-use crate::platform::process::started::{self, Left, Survivor, Watched};
+use crate::platform::process::started::{self, Left, Survivor, watched::Watched};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};

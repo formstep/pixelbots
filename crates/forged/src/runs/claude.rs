@@ -193,7 +193,8 @@ impl Process {
     /// doing if it had before.
     pub async fn end(mut self) -> io::Result<ExitStatus> {
         // Before `claude` is waited for: its number may be another's then.
-        started::kill_all_of(self.group).await;
+        let left = started::kill_all_of(self.group).await;
+        left.log("claude");
         self.child.wait().await
     }
 }

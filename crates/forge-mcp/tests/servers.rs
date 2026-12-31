@@ -334,17 +334,28 @@ async fn stops_its_group() {
     until_gone(sleeper).await;
 }
 
-/// Who starts it says how it ends, while its number is still its own.
+/// Whether it runs: one that has ended and waits to be reaped doesn't, and is
+/// alone in its group.
+fn runs(server: u32) -> bool {
+    let group = Pid::from_raw(i32::try_from(server).expect("a pid"));
+    nix::sys::signal::killpg(group, None).is_ok()
+}
+
+/// Who starts it says how it ends, and it goes on until then: whom it had
+/// started couldn't be told once it ended.
 async fn ends_as_told() {
     let tools = Tools::new(&["pid"]);
     let told = Arc::new(Mutex::new(Vec::new()));
     let kept = Arc::clone(&told);
     let care = Care {
         ends: Some(Ends::new(move |server, grace| {
-            let still = alive(i32::try_from(server).expect("a pid"));
-            kept.lock().expect("kept").push((server, still));
-            assert!(grace > Duration::ZERO);
-            async {}
+            let kept = Arc::clone(&kept);
+            async move {
+                assert!(grace > Duration::ZERO);
+                // Longer than it takes to end once its input is closed.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                kept.lock().expect("kept").push((server, runs(server)));
+            }
         })),
         ..Care::default()
     };
@@ -354,7 +365,7 @@ async fn ends_as_told() {
     let server = c.pid().expect("a pid");
     c.close().await;
     assert_eq!(*told.lock().expect("told"), [(server, true)]);
-    // Its input ended, or else it's killed.
+    // Nobody ended it, so it's killed.
     until_gone(i32::try_from(server).expect("a pid")).await;
 }
 

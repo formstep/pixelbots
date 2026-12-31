@@ -144,26 +144,36 @@ impl Process {
     /// Stop the server and what it started: SIGTERM, then SIGKILL for what
     /// hasn't ended within a few seconds.
     pub async fn stop(mut self) {
-        // Kept until it's all killed: a stop given up midway kills the
+        // Its number is the group's only until it's waited for, so that's
+        // last. Kept until it's all killed: a stop given up midway kills the
         // group as it's dropped.
-        let Some(group) = self.group else {
+        let (Some(group), Some(server)) = (self.group, self.child.id()) else {
+            self.group = None;
             return;
         };
-        match (&self.ends, self.child.id()) {
-            (Some(Ends(ends)), Some(server)) => ends(server, GRACE).await,
-            _ => {
-                let _ = killpg(group, Signal::SIGTERM);
-            }
+        if let Some(Ends(ends)) = &self.ends {
+            ends(server, GRACE).await;
+        } else {
+            let _ = killpg(group, Signal::SIGTERM);
+            group_ends(group).await;
         }
+        let _ = killpg(group, Signal::SIGKILL);
+        self.group = None;
         if tokio::time::timeout(GRACE, self.child.wait())
             .await
             .is_err()
         {
-            let _ = self.child.start_kill();
+            tracing::warn!(server, "an MCP server didn't end though it was killed");
         }
-        // Whatever else the server started goes too.
-        let _ = killpg(group, Signal::SIGKILL);
-        self.group = None;
+    }
+}
+
+/// Back once nobody runs in `group` any more, or once [`GRACE`] is over. Who
+/// has ended and wasn't waited for doesn't count.
+async fn group_ends(group: Pid) {
+    let deadline = tokio::time::Instant::now() + GRACE;
+    while killpg(group, None).is_ok() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

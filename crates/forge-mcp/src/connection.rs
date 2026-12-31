@@ -279,18 +279,17 @@ impl Connection {
     /// [`Connection::open`]).
     pub async fn close(&self) {
         let (service, process) = (taken(&self.service), taken(&self.process));
+        // A local server ends first: once its input closes it may end by
+        // itself, and nothing says then whom it had started.
+        if let Some(process) = process {
+            process.stop().await;
+        }
         let ends = async {
             if let Some(mut service) = service {
                 let _ = service.close().await;
             }
         };
-        let stops = async {
-            if let Some(process) = process {
-                process.stop().await;
-            }
-        };
-        let (ended, ()) = tokio::join!(tokio::time::timeout(ENDS_WITHIN, ends), stops);
-        if ended.is_err() {
+        if tokio::time::timeout(ENDS_WITHIN, ends).await.is_err() {
             tracing::warn!("a server's connection didn't end within {ENDS_WITHIN:?}");
         }
         self.requests.end().await;
