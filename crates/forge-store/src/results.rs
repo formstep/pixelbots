@@ -1,4 +1,4 @@
-//! What a card's work came to, as its bot shows it to you (spec §10.3,
+//! What a card's work came to, as its bot shows it to you (spec §10.5,
 //! ADR 70; `results` and `result_pictures`): a sentence, what was tried, and
 //! a picture before and after.
 //!

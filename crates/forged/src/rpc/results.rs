@@ -1,4 +1,4 @@
-//! `result.*`: what the bots' work came to, as you look at it (spec §10.3,
+//! `result.*`: what the bots' work came to, as you look at it (spec §10.5,
 //! ADR 70). Yours alone, on this Mac: neither a bot's session nor a phone
 //! calls them. Words go out without the secrets known now.
 

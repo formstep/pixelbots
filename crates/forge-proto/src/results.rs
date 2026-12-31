@@ -1,4 +1,4 @@
-//! What a card's work came to, as its bot shows it to you (spec §10.3, ADR
+//! What a card's work came to, as its bot shows it to you (spec §10.5, ADR
 //! 70): `result.list`, `result.picture` and the event `result.shown`.
 //!
 //! Only you call them, on this Mac: a bot has its tool `show_result`.

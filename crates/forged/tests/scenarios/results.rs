@@ -1,4 +1,4 @@
-//! What a card's work came to, shown to you (spec §10.3, ADR 70): a run on
+//! What a card's work came to, shown to you (spec §10.5, ADR 70): a run on
 //! a card shows it, another isn't offered to, no picture comes from a file
 //! its bot would have to ask you about, and only you look at them.
 

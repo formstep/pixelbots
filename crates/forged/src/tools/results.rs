@@ -1,5 +1,5 @@
 //! `show_result`: what a card's work came to, for you to look at (spec
-//! §10.3, ADR 70): a sentence, what was tried, and a picture before and
+//! §10.5, ADR 70): a sentence, what was tried, and a picture before and
 //! after.
 //!
 //! It needs no permission of its own. Its pictures are files the bot may
