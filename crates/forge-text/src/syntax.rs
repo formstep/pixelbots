@@ -1,8 +1,11 @@
 //! What the words of a code block are, for their color: keywords, types,
 //! names, strings, numbers and comments, and the lines a diff adds and
-//! removes. It knows a language by its words and marks, not its grammar:
-//! enough to read a snippet by, and quick enough to do on every draw. A
-//! language it doesn't know is plain. What a part looks like is the view's.
+//! removes.
+//!
+//! It knows a language by its words and marks, not its grammar: enough to
+//! read a snippet by, and quick enough to do on every draw. A language it
+//! doesn't know is plain. What a part looks like is the app's, which reads
+//! code by a port of this, held to it by a fixture (docs/spec-ios.md §8.9).
 
 use std::ops::Range;
 
@@ -838,7 +841,10 @@ mod tests {
             let lines: Vec<_> = lines.collect();
             serde_json::json!({ "language": language, "code": code, "lines": lines })
         });
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/phone/syntax.json");
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../forge/tests/phone/syntax.json"
+        );
         forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
     }
 

@@ -58,7 +58,6 @@ mod shell;
 mod spots;
 #[cfg(test)]
 pub(crate) mod stands;
-mod syntax;
 mod team;
 mod theme;
 mod to_card;
