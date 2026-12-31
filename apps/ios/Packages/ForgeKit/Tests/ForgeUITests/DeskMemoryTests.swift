@@ -16,7 +16,7 @@ import Testing
         try await until { session.shown != nil }
         let store = try #require(session.shown)
         let stage = try await Stage(
-            DeskBot(session: session, store: store, bot: "developer", side: .memory)
+            DeskMemory(session: session, store: store, bot: "developer")
                 .environment(\.isDesk, true).environment(Whereabouts()),
             of: session)
         try await until { store.shelf[memories: "developer"].value != nil }

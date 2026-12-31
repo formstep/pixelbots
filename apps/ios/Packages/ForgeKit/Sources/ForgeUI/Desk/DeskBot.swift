@@ -4,43 +4,38 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A bot: what it works on, what it remembers from one task to the next, or
-/// what it's told and may do.
+/// One bot's work, or the whole team's timeline from the Bots heading.
 struct DeskBot: View {
     let session: Session
     let store: FactoryStore
-    let bot: String
-
-    enum Side: Hashable { case work, memory, about }
-
-    @State var side = Side.work
+    var bot: String?
 
     var body: some View {
-        Group {
-            switch side {
-            case .work: BotScreen(session: session, store: store, bot: bot, tab: .bots)
-            case .memory: DeskMemory(session: session, store: store, bot: bot)
-            case .about: DeskBotAbout(session: session, store: store, bot: bot)
+        let known = store.bots.value?.first { $0.id == bot }
+        Page(
+            session, store, .bots,
+            needs: store.busyBoards.union([.bots, .projects, .runs, .asks, .boards]),
+            problems: [store.bots.problem, store.runs.problem, store.projects.problem],
+            isRead: store.bots.isSettled && store.runs.isSettled, hasPrompt: false
+        ) { seen in
+            if let known {
+                BotHead(bot: known, look: seen.looks[known.id], works: store.works(known))
+                    .padding(.top, Space.xxl)
+            } else {
+                DeskPageHead(title: "Bots") { EmptyView() }.padding(.top, Space.xxl)
             }
+        } content: { seen in
+            DeskTimeline(store: store, seen: seen, bot: bot)
         }
-        .onDesk(inALine(bot), saysName: false) {
-            if store.isHere {
-                Picker("Show", selection: $side) {
-                    Text("Work").tag(Side.work)
-                    Text("Memory").tag(Side.memory)
-                    Text("About").tag(Side.about)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
+        .onDesk(bot.map(inALine) ?? "Bots", saysName: false) {
+            if let bot { DeskTalk(label: "Talk to \(inALine(bot))", words: "@\(bot) ") }
         }
     }
 }
 
 /// Its notes to itself, by the project they count in. It keeps them up by
 /// itself: tell it in a chat what to remember or to forget.
-private struct DeskMemory: View {
+struct DeskMemory: View {
     let session: Session
     let store: FactoryStore
     let bot: String
@@ -53,7 +48,7 @@ private struct DeskMemory: View {
         let known = store.bots.value?.first { $0.id == bot }
         Page(
             session, store, .bots, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
-            problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
+            problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false, hasPrompt: false
         ) { seen in
             if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
         } content: { _ in
@@ -68,7 +63,7 @@ private struct DeskMemory: View {
             DeskSearch(prompt: "Find a note", words: $words).padding(.bottom, Space.xl)
         }
         if list.memories.isEmpty {
-            EmptyLine("\(inALine(bot)) hasn't noted anything yet. Tell it below what to remember.")
+            EmptyLine("\(inALine(bot)) hasn't noted anything yet. Tell it in Chat what to remember.")
         } else if groups.isEmpty {
             EmptyLine("No note says that.")
         }

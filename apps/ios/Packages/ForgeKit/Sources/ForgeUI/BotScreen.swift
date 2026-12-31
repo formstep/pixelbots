@@ -12,7 +12,6 @@ struct BotScreen: View {
     let bot: String
     let tab: Tabs
 
-    @Environment(\.isDesk) private var isDesk
     /// The projects whose done cards all show, once "Show all 12" was tapped.
     @State private var whole: Set<String> = []
 
@@ -34,12 +33,6 @@ struct BotScreen: View {
         } content: { seen in
             if isGone {
                 EmptyLine("\(inALine(bot)) isn't there any more.")
-            } else if isDesk {
-                #if os(macOS)
-                    DeskWork(
-                        store: store, work: store.work(of: bot), seen: seen, bot: bot,
-                        isBusy: known.map { store.works($0) } == true)
-                #endif
             } else {
                 cards(seen)
             }

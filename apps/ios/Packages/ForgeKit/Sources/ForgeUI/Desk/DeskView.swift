@@ -296,8 +296,7 @@ private struct DeskRoot: View {
             ActivityScreen(session: session, store: store, tab: .bots)
                 .onDesk("Activity", hasRail: true)
         case .bots:
-            ActivityScreen(session: session, store: store, tab: .bots)
-                .onDesk("Bots", hasRail: true)
+            DeskBot(session: session, store: store)
         case .used:
             UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
         case .results: DeskResults(store: store)
@@ -309,8 +308,8 @@ private struct DeskRoot: View {
         case .knowledge: DeskKnowledge(session: session, store: store)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
-        case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
-        case .about(let bot): DeskBot(session: session, store: store, bot: bot, side: .about)
+        case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Settings")
+        case .about(let bot): DeskBotAbout(session: session, store: store, bot: bot).onDesk("Settings")
         }
     }
 }
