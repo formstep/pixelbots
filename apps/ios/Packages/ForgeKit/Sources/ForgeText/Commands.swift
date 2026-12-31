@@ -28,6 +28,16 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// Whether it needs the forged on this Mac: a paired phone, or a Mac
+    /// that's paired like one, may not ask for it.
+    public var isForThisMac: Bool {
+        switch self {
+        case .files, .memory, .knowledge, .pause, .resume: true
+        case .newProject, .newBot, .chat, .waiting, .board, .activity, .results, .used, .settings:
+            false
+        }
+    }
+
     /// What it does, for somebody who sees it for the first time.
     public func about(lead: String) -> String {
         switch self {
@@ -144,13 +154,14 @@ public struct Offers: Hashable, Sendable {
     /// The text before the word that's being typed.
     private var before: String
 
-    /// None where nothing fits.
-    public init?(for text: String, bots: [String], projects: [String]) {
+    /// None where nothing fits. `isHere` is whether forged is on this Mac.
+    public init?(for text: String, bots: [String], projects: [String], isHere: Bool = true) {
         let word = String(text.reversed().prefix { !$0.isWhitespace }.reversed())
         before = String(text.dropLast(word.count))
         if text.first == "/" {
             guard let space = text.firstIndex(where: \.isWhitespace) else {
-                items = Self.commands(word.dropFirst().lowercased()).map(Offer.command)
+                items = Self.commands(word.dropFirst().lowercased())
+                    .filter { isHere || !$0.isForThisMac }.map(Offer.command)
                 if items.isEmpty { return nil }
                 return
             }

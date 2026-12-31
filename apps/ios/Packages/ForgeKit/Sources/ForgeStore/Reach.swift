@@ -55,7 +55,13 @@ public struct Reach: Hashable, Sendable {
                 ?? "Wait a minute, then try again."
         }
         let why = "It may be asleep or off, or Forge isn't running."
-        let age = stoodAt.map { "This is how things stood at \(clock($0))." }
-        return [kind == .macAway ? why : nil, age].compactMap(\.self).joined(separator: " ")
+        return [kind == .macAway ? why : nil, age(in: calendar)].compactMap(\.self).joined(separator: " ")
+    }
+
+    func age(in calendar: Calendar) -> String? {
+        stoodAt.map { date in
+            let moment = Moment(date, calendar: calendar)
+            return "This is how things stood at \(moment.clock(moment.ms))."
+        }
     }
 }

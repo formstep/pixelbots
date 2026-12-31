@@ -23,6 +23,8 @@ public final class Session {
     public var macConnected: Bool { isOpen }
     /// Whether this app can write to the Mac, connected or not.
     public var canSend: Bool { link.canSend }
+    /// As `FactoryStore.isHere`.
+    public var isHere: Bool { link is any DeskLink }
 
     /// How long the Mac may be gone before a screen says so.
     private static let grace: Duration = .seconds(2)

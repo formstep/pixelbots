@@ -1,3 +1,4 @@
+import CryptoKit
 import ForgeLink
 import ForgeWire
 import Foundation
@@ -235,6 +236,81 @@ struct LiveTests {
         #expect(try await next(link) == .closed(.macAway))
         link.close()
     }
+
+    #if os(macOS)
+        /// As the Mac app does it: this Mac's Enclave, files of its own, and
+        /// the other Mac read by what's kept there, also after a restart.
+        @Test(.enabled(if: SecureEnclave.isAvailable))
+        func anotherMacPairsIsReadAndForgets() async throws {
+            let studio = try #require(Studio.here)
+            let mac = try studio.forge("phone", "pair", "--relay", studio.relay)
+            let keeps = URL(filePath: studio.home).appending(path: "secrets/phone/relay-pass")
+            if !FileManager.default.fileExists(atPath: keeps.path) { try mac.type(studio.pass) }
+            let text = try await mac.firstLine() + "\n"
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "forge-live-\(UUID().uuidString)", directoryHint: .isDirectory)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            // Without the key for answers: while the screen is locked, as at
+            // night, none that needs Touch ID can be made.
+            let open: @Sendable () async throws -> Pairings = {
+                try Pairings(
+                    in: SealedVault(folder: folder, isBiometrySetUp: { false }), folder: folder)
+            }
+            let keeper = PhoneKeeper(client: "forge-mac/test", open: open) {
+                Pairer($0, name: "Laptop", client: "forge-mac/test")
+            }
+            #expect(try await keeper.current() == nil)
+            #expect(keeper.reading(of: text) == .code)
+            var tries = 0
+            while true {
+                do {
+                    try await keeper.pair(with: text) { digits in
+                        let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+                        let asks = try? await mac.says(until: "[y/N] ")
+                        #expect(
+                            asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ")
+                                == true)
+                        try? mac.type("y")
+                    }
+                    break
+                } catch PairingEnd.ranOut where tries < 50 {
+                    // The relay hears of a code's door a moment after it's shown.
+                    tries += 1
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+            }
+
+            let kept = try #require(try await keeper.current())
+            let link = try #require(kept.link as? LastingLink)
+            link.connect()
+            guard case .open(let hello) = try await next(link) else {
+                Issue.record("this Mac isn't let in")
+                return
+            }
+            #expect(hello.mac == kept.name)
+            #expect(try await mac.ended())
+            try await reads(link)
+            try await cannotWrite(link)
+            link.close()
+
+            // The app is quit and opened again.
+            let again = PhoneKeeper(client: "forge-mac/test", open: open) {
+                Pairer($0, name: "Laptop", client: "forge-mac/test")
+            }
+            let later = try #require(try await again.current())
+            #expect(later.number == kept.number)
+            let second = try #require(later.link as? LastingLink)
+            second.connect()
+            guard case .open = try await next(second) else {
+                Issue.record("this Mac isn't let in again")
+                return
+            }
+            second.close()
+            try await again.forget()
+            #expect(try await again.current() == nil)
+            #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
+        }
+    #endif
 
     /// As the app does it: from a pasted text to a connection by what's kept.
     @Test func aPastedCodePairsAndIsKept() async throws {

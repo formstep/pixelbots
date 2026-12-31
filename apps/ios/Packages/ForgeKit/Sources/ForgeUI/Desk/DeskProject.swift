@@ -38,7 +38,7 @@ struct DeskProject: View {
             Picker("Show", selection: $side) {
                 Text("Chat").tag(Side.chat)
                 Text("Board").tag(Side.board)
-                Text("Files").tag(Side.files)
+                if store.isHere { Text("Files").tag(Side.files) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()

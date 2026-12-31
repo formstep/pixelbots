@@ -62,6 +62,7 @@ public struct DeskView: View {
         .tint(Paint.accentFill)
         .environment(whereabouts)
         .environment(\.isDesk, true)
+        .environment(\.device, session.isHere ? .here : .away)
         .environment(\.run) { run($0, in: $1) }
         .environment(\.enlarge) { enlarged = $0 }
         .environment(
@@ -95,6 +96,9 @@ public struct DeskView: View {
 
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
+        if !store.isHere, called.command.isForThisMac {
+            return "/\(called.command.rawValue) works on the Mac that runs Forge."
+        }
         switch called.command {
         case .chat: go(to: .chat)
         case .waiting: go(to: .waiting)
@@ -227,15 +231,21 @@ private struct DeskRoot: View {
 private struct DeskWaits: View {
     let session: Session
 
+    @Environment(\.chooseForge) private var chooseForge
+
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: Space.m) {
             if let reach = session.reach {
                 ReachLine(reach: reach, calendar: session.clock.calendar)
                     .frame(maxWidth: Desk.page)
             } else if session.factories.value != nil {
                 EmptyLine("No factory yet.")
             }
+            if let chooseForge, session.reach != nil || session.factories.value != nil {
+                Button("Choose another Forge", action: chooseForge).buttonStyle(AnswerStyle())
+            }
         }
+        .frame(maxWidth: Desk.page, alignment: .leading)
         .padding(Space.xxxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Paint.canvas)

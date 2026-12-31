@@ -97,7 +97,7 @@ private struct CardFacts: View {
                     Text(verbatim: inALine(card.shownIn.name)).foregroundStyle(Paint.text)
                 }
             }
-            if let hold = CardHold(card) {
+            if store.isHere, let hold = CardHold(card) {
                 Button(hold.words) { if hold.question == nil { start(hold) } else { asks = true } }
                     .buttonStyle(AnswerStyle())
                     .disabled(!store.isConnected || isGoing)

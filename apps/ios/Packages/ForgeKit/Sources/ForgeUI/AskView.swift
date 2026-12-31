@@ -15,9 +15,11 @@ struct AskView: View {
     let isOn: Bool
     /// Whether this app can write to the Mac.
     let canSend: Bool
+    /// Whether the answers stand under this, as the Mac app's `DeskAnswers`.
+    var hasAnswersUnder = false
 
     @Environment(\.measures) private var measures
-    @Environment(\.isDesk) private var isDesk
+    @Environment(\.device) private var device
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -31,13 +33,13 @@ struct AskView: View {
                     .foregroundStyle(Paint.text)
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
-            // The Mac app has its own under this: `DeskAnswers`.
-            if !isDesk {
-                if let answers = page.answers {
+            if !hasAnswersUnder {
+                // A Mac that's paired with another shows none it can't take.
+                if let answers = page.answers, device == .phone || canSend {
                     AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
                 }
                 ForEach(page.under(canSend: canSend), id: \.self) { words in
-                    Text(verbatim: words)
+                    Text(verbatim: device.said(words))
                         .type(.footnote)
                         .foregroundStyle(Paint.muted)
                 }
@@ -45,7 +47,7 @@ struct AskView: View {
             if case .mention(let chat) = page.answers, let talk {
                 OpensChat(name: chat, talk: talk)
             }
-            if !isDesk, let onMac = page.onMac { OnMacView(onMac: onMac) }
+            if !hasAnswersUnder, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -394,6 +396,7 @@ private struct OnMacView: View {
     let onMac: AskPage.OnMac
 
     @Environment(\.measures) private var measures
+    @Environment(\.device) private var device
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.m) {
@@ -402,11 +405,11 @@ private struct OnMacView: View {
                 .frame(height: measures.subheadline.line)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: onMac.head)
+                Text(verbatim: device.said(onMac.head))
                     .type(.subheadlineSemibold)
                     .foregroundStyle(Paint.text)
                 if let why = onMac.why {
-                    Text(verbatim: why)
+                    Text(verbatim: device.said(why))
                         .type(.subheadline)
                         .foregroundStyle(Paint.muted)
                 }

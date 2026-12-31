@@ -66,6 +66,6 @@ public struct Unanswered: Error, Hashable, Sendable {
     private init(said: String) { self.said = said }
 
     @MainActor init(_ error: any Error) {
-        said = FactoryStore.words(for: error) ?? "Your Mac isn't reached."
+        said = FactoryStore.words(for: error) ?? FactoryStore.notReached
     }
 }

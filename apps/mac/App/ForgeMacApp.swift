@@ -1,47 +1,51 @@
 import ForgeDemo
 import ForgeLink
+import ForgePhone
 import ForgeStore
 import ForgeText
 import ForgeUI
 import SwiftUI
 
-/// The entry, and nothing else: it makes the way to a Forge and hands it to
-/// the window. `-demo` is the made-up factory; `-socket <path>` is a forged
-/// on this Mac. Without either it says so and opens nothing: a default would
-/// be the Forge you use every day.
+/// The entry, and nothing else: it makes the ways to a Forge and hands them
+/// to the window, which asks for one and connects to nothing before.
+///
+/// For a script: `-demo` is the made-up factory, `-socket <path>` a forged on
+/// this Mac, and `-open <place>` what shows first.
 @main
 struct ForgeMacApp: App {
+    private let forges: DeskForges
     @State private var session = Self.session()
 
     init() {
+        let keeper = PhoneKeeper(
+            client: Self.client, name: Host.current().localizedName ?? "Mac")
+        forges = DeskForges(
+            here: { Self.session(at: Self.socket) },
+            demo: { (Session(link: DemoLink(hasPast: true), clock: .demo()), Proof.demo) },
+            away: Entry(keeper, clock: .phone))
         #if DEBUG
             guard let file = Self.said(after: "-picture") else { return }
-            guard let session else { return }
-            let page = Self.page(session)
+            let page = page
             Task { await Picture.take(of: page, into: file, after: 3) }
         #endif
     }
 
     var body: some Scene {
-        WindowGroup {
-            if let session {
-                Self.page(session)
-            } else {
-                ContentUnavailableView(
-                    "No Forge chosen", systemImage: "diamond",
-                    description: Text("Start it with -demo, or with -socket and forged's socket."))
-            }
+        WindowGroup { page }
+            .defaultSize(width: 1_180, height: 780)
+            .windowStyle(.hiddenTitleBar)
+    }
+
+    @ViewBuilder private var page: some View {
+        let opening = Self.said(after: "-open")
+        if let session {
+            DeskView(session: session, results: Self.isDemo ? Proof.demo : [], opening: opening)
+        } else {
+            DeskStart(forges, opening: opening)
         }
-        .defaultSize(width: 1_180, height: 780)
-        .windowStyle(.hiddenTitleBar)
     }
 
-    private static func page(_ session: Session) -> DeskView {
-        DeskView(
-            session: session, results: isDemo ? Proof.demo : [], opening: said(after: "-open"))
-    }
-
-    private static var isDemo: Bool { CommandLine.arguments.contains("-demo") }
+    private static let isDemo = CommandLine.arguments.contains("-demo")
 
     private static func said(after name: String) -> String? {
         let said = CommandLine.arguments
@@ -49,13 +53,28 @@ struct ForgeMacApp: App {
         return said[at + 1]
     }
 
+    /// The one a script asked for.
     private static func session() -> Session? {
         if isDemo { return Session(link: DemoLink(hasPast: true), clock: .demo()) }
-        guard let socket = said(after: "-socket") else { return nil }
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return said(after: "-socket").map(session(at:))
+    }
+
+    private static func session(at socket: String) -> Session {
         let link = LocalLink(
-            socket: socket, client: "forge-mac/\(version ?? "0")",
-            mac: Host.current().localizedName ?? "this Mac")
+            socket: socket, client: client, mac: Host.current().localizedName ?? "this Mac")
         return Session(link: link, clock: .phone)
+    }
+
+    private static var client: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return "forge-mac/\(version ?? "0")"
+    }
+
+    /// Where forged listens, as `forge` finds it.
+    private static var socket: String {
+        let home =
+            ProcessInfo.processInfo.environment["FORGE_HOME"].map { URL(filePath: $0) }
+            ?? .applicationSupportDirectory.appending(path: "forge")
+        return home.appending(path: "forged.sock").path
     }
 }

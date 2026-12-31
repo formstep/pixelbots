@@ -1,3 +1,4 @@
+import ForgeStore
 import SwiftUI
 
 // The text styles, spaces and shapes of apps/ios/DESIGN.md, by its names. A
@@ -205,6 +206,8 @@ enum Desk {
     static let wordPixel: CGFloat = 1
     /// The settings, and how faint what's paused is.
     static let settings: CGFloat = 620
+    /// The one thing in a window that has no factory yet.
+    static let alone: CGFloat = 420
     static let off: Double = 0.45
     /// The most of the list over the prompt that shows at once.
     static let offers: CGFloat = 320
@@ -429,6 +432,7 @@ struct Measures: Equatable {
 extension EnvironmentValues {
     /// Whether it's in the Mac app's window, and not on a phone.
     @Entry var isDesk = false
+    @Entry var device = Device.phone
 
     var measures: Measures {
         isDesk ? .desk(isBold: legibilityWeight == .bold) : Measures(dynamicTypeSize, isBold: legibilityWeight == .bold)

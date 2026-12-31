@@ -4,8 +4,8 @@ import PackageDescription
 // The iPhone app's way to a Mac (docs/spec-ios.md §8.3): the crate
 // apps/ios/phone for Swift, and the connection through the relay. It's a
 // package of its own because it doesn't resolve before
-// apps/ios/scripts/build-phone.sh has made the framework. macOS is here only
-// so `swift test` runs on a Mac.
+// apps/ios/scripts/build-phone.sh has made the framework. The Mac app goes
+// the same way to a Forge on another Mac.
 let package = Package(
     name: "ForgePhone",
     platforms: [.iOS(.v27), .macOS(.v27)],

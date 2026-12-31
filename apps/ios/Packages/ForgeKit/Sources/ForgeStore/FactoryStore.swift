@@ -76,6 +76,11 @@ public final class FactoryStore: Identifiable {
     private var firesOf: [String: Loaded<[RoutineFire]>] = [:]
     /// What only the Mac app shows.
     public private(set) var shelf = Shelf()
+    /// Whether forged is on this Mac, or made up: then the Mac app does
+    /// everything. From another Mac it does what a paired phone may.
+    public var isHere: Bool { link is any DeskLink }
+    public var canSend: Bool { link.canSend }
+
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
     public internal(set) var isConnected = false {
@@ -498,7 +503,7 @@ public final class FactoryStore: Identifiable {
             return nil
         } catch {
             ask(need)
-            return Self.words(for: error) ?? "Your Mac isn't reached."
+            return Self.words(for: error) ?? Self.notReached
         }
     }
 
@@ -525,10 +530,16 @@ public final class FactoryStore: Identifiable {
         switch error {
         case LinkError.refused(let refusal): refusal.message
         case LinkError.notConnected: nil
-        case LinkError.unreadable: "This app can't read what your Mac answered."
-        default: "Your Mac didn't answer."
+        case LinkError.unreadable: cantRead
+        default: noAnswer
         }
     }
+
+    nonisolated static let notReached = "Your Mac isn't reached."
+    nonisolated static let cantRead = "This app can't read what your Mac answered."
+    nonisolated static let noAnswer = "Your Mac didn't answer."
+    /// Those that are the app's own, not forged's.
+    nonisolated static let ownFailures: Set = [notReached, cantRead, noAnswer]
 
     func wasRead(_ need: Need) { readAt[need] = clock.now() }
 

@@ -101,7 +101,7 @@ struct RoutineScreen: View {
     @ViewBuilder
     private func actions(_ routine: RoutineInfo) -> some View {
         #if os(macOS)
-            if isDesk {
+            if isDesk, store.isHere {
                 let isOn = routine.switch == .known(.on)
                 HStack(spacing: Space.s) {
                     Button("Run it now") {

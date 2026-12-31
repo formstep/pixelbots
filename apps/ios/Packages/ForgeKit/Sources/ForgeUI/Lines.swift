@@ -60,6 +60,7 @@ struct FailureLine: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.device) private var device
 
     var body: some View {
         let line = measures.subheadline.line
@@ -83,7 +84,8 @@ struct FailureLine: View {
     }
 
     private var said: some View {
-        (isCoded ? Text.coded(words, measures, in: .subheadline) : Text(verbatim: words))
+        let words = device.said(failure: words)
+        return (isCoded ? Text.coded(words, measures, in: .subheadline) : Text(verbatim: words))
             .type(.subheadline)
             .foregroundStyle(Paint.text)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,13 +110,15 @@ struct ReachLine: View {
     let reach: Reach
     let calendar: Calendar
 
+    @Environment(\.device) private var device
+
     var body: some View {
-        let words = reach.words(in: calendar)
+        let words = reach.words(in: calendar, on: device)
         Row {
             LeadSymbol(symbol: Symbol(reach.kind), paint: .text)
         } main: {
             RowText(
-                title: Text(verbatim: reach.head),
+                title: Text(verbatim: reach.head(on: device)),
                 second: words.isEmpty ? nil : SecondLine(.words(words)))
         } tail: {
         }

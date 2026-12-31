@@ -398,10 +398,12 @@ private struct PromptGround: ViewModifier {
 /// Stands in the prompt's place, as high and as wide, while the app can't
 /// send (apps/ios/DESIGN.md, Before the app can send).
 private struct ReadOnlyPrompt: View {
+    @Environment(\.device) private var device
+
     var body: some View {
         PromptLayout(isStacked: false, isCentered: false) {
             off(.add, "Add a picture")
-            Text("Write on your Mac for now")
+            Text(device == .phone ? "Write on your Mac for now" : "Write on the Mac that runs Forge for now")
                 .type(.body)
                 .foregroundStyle(Paint.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)

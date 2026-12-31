@@ -183,7 +183,7 @@ struct Over: View {
             let store = writer.store
             return Offers(
                 for: text, bots: (store.bots.value ?? []).map(\.id),
-                projects: (store.projects.value ?? []).map(\.name))
+                projects: (store.projects.value ?? []).map(\.name), isHere: store.isHere)
         }
 
         /// A command with nothing missing: `/used`, `/board shop`.

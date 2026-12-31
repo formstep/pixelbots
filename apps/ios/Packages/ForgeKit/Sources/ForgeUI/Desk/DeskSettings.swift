@@ -13,6 +13,7 @@ struct DeskSettings: View {
 
     /// Why the last change didn't work.
     @State private var problem: String?
+    @Environment(\.pairedForge) private var entry
 
     var body: some View {
         ScrollView {
@@ -20,6 +21,7 @@ struct DeskSettings: View {
                 if let problem { FailureLine(words: flowing(problem)) }
                 bots
                 routines
+                if let entry, let paired = entry.paired { away(entry, paired) }
             }
             .padding(.horizontal, Space.xl)
             .padding(.bottom, Space.xxxl)
@@ -28,14 +30,23 @@ struct DeskSettings: View {
         }
         .scrollIndicators(.never)
         .underDeskHead("Settings") {}
-        .modifier(KeptUp(store: store, needs: [.bots, .settings, .atOnce, .routines]))
+        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines] : [.bots, .routines]))
     }
 
     @ViewBuilder
     private var bots: some View {
-        let shelf = store.shelf
         VStack(alignment: .leading, spacing: 0) {
             SettingsHead(name: "Bots")
+            if store.isHere { limits }
+            SettingsRow(symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it.") {
+                DeskModel(store: store)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var limits: some View {
+        let shelf = store.shelf
             SettingsRow(
                 symbol: "person.2", name: "Working at once", why: "More get more done, and use your Mac and your plan faster."
             ) {
@@ -60,8 +71,18 @@ struct DeskSettings: View {
                     }
                 }
             }
-            SettingsRow(symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it.") {
-                DeskModel(store: store)
+    }
+
+    /// The Mac that runs this Forge, where it's another one.
+    private func away(_ entry: Entry, _ paired: Entry.Paired) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsHead(name: "The Mac that runs Forge")
+            if entry.couldntForget { FailureLine(words: DeskForget.failed) }
+            SettingsRow(
+                symbol: "desktopcomputer", name: "\(inALine(paired.mac))",
+                why: "What isn't here is set up on that Mac."
+            ) {
+                DeskForget(entry: entry, paired: paired)
             }
         }
     }
@@ -72,9 +93,11 @@ struct DeskSettings: View {
             let isPaused = list.pausedAtMs != nil
             VStack(alignment: .leading, spacing: 0) {
                 SettingsHead(name: "Without being asked")
-                SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
-                    SettingsSwitch(isOn: !isPaused) { isOn in
-                        change { await store.set(routinesPaused: !isOn) }
+                if store.isHere {
+                    SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
+                        SettingsSwitch(isOn: !isPaused) { isOn in
+                            change { await store.set(routinesPaused: !isOn) }
+                        }
                     }
                 }
                 ForEach(list.routines, id: \.name) { routine in
@@ -82,8 +105,13 @@ struct DeskSettings: View {
                         symbol: "clock", name: "\(readable(routine.name))", why: "\(says(routine))",
                         opens: .routine(routine.name)
                     ) {
-                        SettingsSwitch(isOn: routine.switch == .known(.on)) { isOn in
-                            change { await store.set(routine.name, isOn: isOn) }
+                        let isOn = routine.switch == .known(.on)
+                        if store.isHere {
+                            SettingsSwitch(isOn: isOn) { isOn in
+                                change { await store.set(routine.name, isOn: isOn) }
+                            }
+                        } else {
+                            Text(isOn ? "On" : "Off").type(.body).foregroundStyle(Paint.muted)
                         }
                     }
                     .opacity(isPaused ? Desk.off : 1)

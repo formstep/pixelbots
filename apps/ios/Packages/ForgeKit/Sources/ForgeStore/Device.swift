@@ -1,0 +1,56 @@
+import ForgeLink
+import Foundation
+
+/// What the app runs on, for the few sentences of Forge's own that say so.
+/// They're written for the phone.
+public enum Device: Sendable {
+    case phone
+    /// A Mac with forged beside the app.
+    case here
+    /// A Mac whose Forge is on another one, paired as a phone is.
+    case away
+
+    /// One of Forge's own sentences. Never what a bot wrote, nor a command:
+    /// those stay as they are.
+    public func said(_ words: String) -> String {
+        if self == .phone { return words }
+        let mac = self == .here ? "Forge" : "the Mac that runs Forge"
+        return
+            words
+            .replacing("from a phone", with: "from another Mac")
+            .replacing("This phone", with: "This Mac")
+            .replacing("this phone", with: "this Mac")
+            .replacing("Your Mac", with: mac.prefix(1).uppercased() + mac.dropFirst())
+            .replacing("your Mac", with: mac)
+    }
+
+    /// Why a call failed. forged's own words stay as they are.
+    public func said(failure words: String) -> String {
+        FactoryStore.ownFailures.contains(words) ? said(words) : words
+    }
+}
+
+extension Reach {
+    public func head(on device: Device) -> String {
+        if device == .here, kind == .macAway { return "Forge isn't running" }
+        return device.said(head)
+    }
+
+    public func words(in calendar: Calendar, on device: Device) -> String {
+        guard device == .here, kind == .macAway else { return words(in: calendar) }
+        return ["Run forge in a terminal to start it.", age(in: calendar)]
+            .compactMap(\.self).joined(separator: " ")
+    }
+}
+
+extension PairingEnd {
+    public func words(on device: Device) -> String? {
+        switch (self, device) {
+        case (.faceIDOff, .here), (.faceIDOff, .away):
+            "This Mac doesn't let Forge use Touch ID. Allow it in System Settings, then paste the code again."
+        case (.left, .here), (.left, .away):
+            "Pairing stopped because this Mac went to sleep. Run `forge phone pair` again."
+        default: words.map { device.said($0) }
+        }
+    }
+}

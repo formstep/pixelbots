@@ -108,7 +108,7 @@ private struct RunActions: View {
 
     var body: some View {
         #if os(macOS)
-            if isDesk, !run.hasEnded {
+            if isDesk, store.isHere, !run.hasEnded {
                 HStack(spacing: Space.s) {
                     if run.canGoOn {
                         Button("Go on") { act { await store.goOn(with: run) } }

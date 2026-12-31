@@ -19,10 +19,13 @@ struct DeskAsk: View {
         VStack(alignment: .leading, spacing: Space.xl) {
             AskView(
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
-                talk: isInChat ? nil : store.talk(of: info), isOn: false, canSend: true)
-            DeskAnswers(info: info, store: store, isInChat: isInChat)
-                .disabled(seen.isAway)
-                .id(info.id)
+                talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
+                canSend: store.canSend, hasAnswersUnder: store.isHere)
+            if store.isHere {
+                DeskAnswers(info: info, store: store, isInChat: isInChat)
+                    .disabled(seen.isAway)
+                    .id(info.id)
+            }
         }
         .padding(Space.xl)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
@@ -225,6 +228,8 @@ struct DeskField: View {
     @Binding var text: String
     let hint: String
     var isCode = false
+    /// VoiceOver says only whether something is there.
+    var isSecret = false
     var send: (() -> Void)?
 
     @Environment(\.measures) private var measures
@@ -238,6 +243,7 @@ struct DeskField: View {
             .font(isCode ? measures.mono(.callout) : nil)
             .type(isCode ? .callout : .body)
             .foregroundStyle(Paint.text)
+            .modifier(KeptSecret(isOn: isSecret, isEmpty: text.isEmpty))
             .onSubmit { if canSend { send?() } }
             .padding(.vertical, Space.m)
             .padding(.leading, Space.l)
@@ -257,6 +263,19 @@ struct DeskField: View {
     }
 
     private var canSend: Bool { !text.allSatisfy(\.isWhitespace) }
+}
+
+private struct KeptSecret: ViewModifier {
+    let isOn: Bool
+    let isEmpty: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.accessibilityValue(isEmpty ? Text("empty") : Text("a code"))
+        } else {
+            content
+        }
+    }
 }
 
 /// An answer: the first is the accent's, the others are on the panel.

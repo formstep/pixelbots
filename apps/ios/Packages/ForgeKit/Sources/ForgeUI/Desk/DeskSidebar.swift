@@ -71,7 +71,9 @@ struct DeskSidebar: View {
             pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }
         }
         pick(.activity) { DeskRow(name: "Activity", symbol: "waveform.path.ecg") }
-        pick(.knowledge) { DeskRow(name: "Knowledge", symbol: "book.closed.fill") }
+        if store.isHere {
+            pick(.knowledge) { DeskRow(name: "Knowledge", symbol: "book.closed.fill") }
+        }
         pick(.used) { DeskRow(name: "Used", symbol: "chart.bar.fill") }
 
         DeskHeader(words: "Projects")
@@ -80,7 +82,9 @@ struct DeskSidebar: View {
             DeskQuiet(count: store.quietProjects.count, isOpen: $showsQuiet)
             if showsQuiet { projects(store.quietProjects, in: store) }
         }
-        DeskNew(name: "New project") { begin(.newProject, in: store) }
+        if session.canSend {
+            DeskNew(name: "New project") { begin(.newProject, in: store) }
+        }
 
         let busy = store.team.filter { store.works($0) || $0.state != nil }
         let free = store.team.filter { bot in !busy.contains { $0.id == bot.id } }
@@ -95,7 +99,9 @@ struct DeskSidebar: View {
         if !free.isEmpty {
             DeskFaces(bots: free, looks: seen.looks, chosen: $chosen)
         }
-        DeskNew(name: "New bot") { begin(.newBot, in: store) }
+        if session.canSend {
+            DeskNew(name: "New bot") { begin(.newBot, in: store) }
+        }
     }
 
     private func projects(_ projects: [ProjectInfo], in store: FactoryStore) -> some View {
@@ -130,11 +136,17 @@ extension DeskSidebar {
 private struct DeskFactory: View {
     let session: Session
 
+    @Environment(\.chooseForge) private var chooseForge
+
     var body: some View {
         if let shown = session.shownFactory {
             Menu {
                 ForEach(session.factories.value ?? [], id: \.id) { factory in
                     Button(inALine(factory.name)) { session.choose(factory.id) }
+                }
+                if let chooseForge {
+                    Divider()
+                    Button("Another Forge…", action: chooseForge)
                 }
             } label: {
                 HStack(spacing: Space.s) {
@@ -145,7 +157,7 @@ private struct DeskFactory: View {
                         .frame(width: Desk.tile, height: Desk.tile)
                     Text(verbatim: inALine(shown.name)).type(.headline)
                     Spacer(minLength: Space.s)
-                    if (session.factories.value?.count ?? 0) > 1 {
+                    if (session.factories.value?.count ?? 0) > 1 || chooseForge != nil {
                         Image(systemName: "chevron.up.chevron.down")
                             .imageScale(.small)
                             .foregroundStyle(Paint.muted)

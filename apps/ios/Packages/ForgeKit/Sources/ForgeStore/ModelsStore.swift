@@ -181,8 +181,8 @@ public final class ModelsStore {
     private static func words(_ error: any Error) -> String {
         switch error {
         case LinkError.refused(let refusal): refusal.message
-        case LinkError.unreadable: "This app can't read what your Mac answered."
-        default: "Your Mac didn't answer."
+        case LinkError.unreadable: FactoryStore.cantRead
+        default: FactoryStore.noAnswer
         }
     }
 }

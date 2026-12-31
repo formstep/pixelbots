@@ -27,13 +27,15 @@ struct DeskBot: View {
             }
         }
         .underDeskHead(inALine(bot), saysName: side == .memory) {
-            Picker("Show", selection: $side) {
-                Text("Work").tag(Side.work)
-                Text("Memory").tag(Side.memory)
+            if store.isHere {
+                Picker("Show", selection: $side) {
+                    Text("Work").tag(Side.work)
+                    Text("Memory").tag(Side.memory)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
         }
     }
 }
