@@ -114,11 +114,17 @@ fn held(tx: &mut Tx<'_>, memory: &Memory, run: &Run) -> Result<Came> {
     })
 }
 
+/// `memory` was wrong in `run`. One for every project stops at the lowest
+/// score: a bot's word alone doesn't undo what holds elsewhere, or what you
+/// said (ADR 67, points 8 and 14).
 fn wrong(tx: &mut Tx<'_>, memory: &Memory, run: &Run) -> Result<Came> {
     if !keep_verdict(tx, memory.id, run, Verdict::Wrong)? {
         return Ok(Came::Already);
     }
-    let score = score::wrong(memory.score);
+    let score = match memory.whose {
+        Whose::EveryProject => score::wrong(memory.score).max(LOWEST),
+        Whose::Project(_) | Whose::NotKnown => score::wrong(memory.score),
+    };
     set(tx, memory.id, score)?;
     if score >= LOWEST {
         return Ok(Came::Scored);
@@ -211,8 +217,9 @@ fn become_one(tx: &mut Tx<'_>, one: Memory, other: Memory, score: i64, run: &Run
 /// A memory's weeks are counted from when it was saved. One counts if its
 /// bot worked in the memory's project then, or in any for one that's of
 /// none, and the memory neither fitted a request nor held. A run that only
-/// answers is no work. Several weeks may have ended since the last look, as
-/// when forged was stopped.
+/// answers is no work, and a marked one's doesn't count: it can't say that
+/// an unmarked memory held, so its silence proves nothing. Several weeks may
+/// have ended since the last look, as when forged was stopped.
 pub fn weigh(tx: &mut Tx<'_>) -> Result<usize> {
     let sql = "UPDATE memories AS m SET weighed_at = weighed_at + ?2,
              score = score - ?3 * (
@@ -221,6 +228,7 @@ pub fn weigh(tx: &mut Tx<'_>) -> Result<usize> {
                      WHERE j.memory = m.id AND j.held AND j.at > m.weighed_at)
                  AND EXISTS (SELECT 1 FROM runs r JOIN run_steps s ON s.run_id = r.id
                      WHERE r.bot = m.bot_id AND (m.project IS NULL OR r.project = m.project)
+                         AND r.tainted = 0
                          AND r.mode NOT IN (SELECT value FROM json_each(?4))
                          AND r.created_at <= m.weighed_at + ?2
                          AND (r.finished_at IS NULL OR r.finished_at > m.weighed_at)

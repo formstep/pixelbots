@@ -188,7 +188,9 @@ it fits what's asked. Once it holds in a run, it's that project's.
 
 Each memory has a score, from 0.3 to 0.9. At the end of its work a bot says which memories held and which were
 wrong: that moves their scores, and those with the highest come first in later runs. One that nobody needs loses
-a little each week its bot works in that project, and goes when its score runs out. When a bot learned the same
+a little each week its bot works in that project, and goes when its score runs out. Work that read something
+from outside doesn't count for that. One for every project never goes just because its bot found it wrong: it
+comes last, and fades if nobody needs it. When a bot learned the same
 in two projects, and it held often enough in both, it becomes one memory for every project by itself.
 
 Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:

@@ -260,13 +260,14 @@ A bot saves short notes for its later runs with `save_memory`, freely, and keeps
 |---|---|
 | Saved | 0.5; 0.7 in a run that may save a general one; 0.4 if it's marked |
 | Its bot says that it held, or saves one that says the same | + 0.1, once for each card, and once for a run without one |
-| Its bot says that it was wrong | - 0.2, once for each run |
-| A week in which its bot worked in its project, and it neither fitted a request nor held | - 0.02 |
+| Its bot says that it was wrong | - 0.2, once for each run; a general one stops at 0.3 |
+| A week in which its bot worked in its project, in a run that isn't marked, and it neither fitted a request nor held | - 0.02 |
 | Under 0.3 | it's dropped |
 
 - A run that's given memories is told to say which held and which were wrong before its last message, with `judge_memories`. There's no run and no model call for it. A run that's marked as it starts isn't told so, as it can't judge them. The card a memory was learned on isn't one it held on.
 - A run judges those of its own project, the general ones and those whose project isn't known. A marked run judges only marked ones.
-- forged's hourly upkeep takes off what the weeks cost, counted from when each memory was saved. A run that only answers (a roll call, another bot's question) is no work, so a project that rests loses nothing. For a general one, work in any project counts.
+- A bot's "wrong" alone never drops a general memory, in a run you told either: it stops at 0.3. From there the score takes it only by the weekly loss. To have it gone at once, tell the bot, and it uses `drop_memory`.
+- forged's hourly upkeep takes off what the weeks cost, counted from when each memory was saved. A run that only answers (a roll call, another bot's question) is no work, so a project that rests loses nothing. A marked run's work doesn't count either: it can't say that an unmarked memory held. So where every run is marked, no memory loses by the week. For a general one, work in any project counts.
 - `forge memory list` says the score, and no page does.
 
 **How they change.**

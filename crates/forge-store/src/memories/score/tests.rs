@@ -132,6 +132,28 @@ async fn one_that_was_wrong_loses_20_once_a_run_and_goes_under_30() {
     tried.await.unwrap();
 }
 
+/// However many cards say so. The weekly loss still lets it go.
+#[tokio::test]
+async fn a_general_one_thats_wrong_stops_at_30_and_only_fades_from_there() {
+    let (_dir, store) = store().await;
+    let judged = store.write(0, |tx| {
+        let id = told(tx, "Say what you ran.")?;
+        for (card, scores) in [(1, 50), (2, 30), (3, 30), (4, 30)] {
+            assert_eq!(on_card(tx, id, "shop", card, Wrong)?, Came::Scored);
+            assert_eq!(score_of(tx, id)?, scores, "card {card}");
+        }
+        assert_eq!(how(tx, id)?, None);
+        Ok(id)
+    });
+    let (id, _) = judged.await.unwrap();
+    works(&store, "shop", DAY, RunMode::Interactive).await;
+    let faded = store.write(7 * DAY, move |tx| {
+        assert_eq!(weigh(tx)?, 1);
+        how(tx, id)
+    });
+    assert_eq!(faded.await.unwrap().0, Some(How::Faded));
+}
+
 /// The numbers ADR 67 counts with: four more cards, once both have held by
 /// saying the same.
 #[tokio::test]
@@ -381,6 +403,28 @@ async fn a_week_of_its_bots_work_costs_2_and_a_week_of_rest_nothing() {
         works(&store, "shop", at, mode).await;
     }
     assert_eq!(weighed(&store, 372 * DAY, FOUR).await, [48, 48, 66, 46]);
+}
+
+/// It can't say that an unmarked memory held.
+#[tokio::test]
+async fn a_week_of_marked_runs_alone_costs_nothing() {
+    let (_dir, store) = store().await;
+    four(&store).await;
+    works(&store, "shop", DAY, RunMode::Interactive).await;
+    let marked = store.write(DAY, |tx| {
+        runs::taint(tx, &format!("shop at {DAY}"), "a page")
+    });
+    marked.await.unwrap();
+    assert_eq!(weighed(&store, 7 * DAY, FOUR).await, [50, 50, 70, 50]);
+
+    // One that read nothing from outside makes it a week of work.
+    works(&store, "shop", 8 * DAY, RunMode::Interactive).await;
+    let marked = store.write(8 * DAY, |tx| {
+        runs::taint(tx, &format!("shop at {}", 8 * DAY), "a page")
+    });
+    marked.await.unwrap();
+    works(&store, "shop", 9 * DAY, RunMode::Interactive).await;
+    assert_eq!(weighed(&store, 14 * DAY, FOUR).await, [48, 50, 68, 48]);
 }
 
 #[tokio::test]

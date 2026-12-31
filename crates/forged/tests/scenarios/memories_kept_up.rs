@@ -123,6 +123,46 @@ async fn a_bot_says_which_memories_held_and_the_unused_ones_fade() {
     assert_eq!(gone.gone.place, None);
 }
 
+/// Not even in a run you told: what drops it there is `drop_memory`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bots_wrong_alone_never_drops_a_memory_for_every_project() {
+    let d = Daemon::start([]).await;
+    let (client, mut notes) = d.watcher().await;
+    let general = json!({ "text": SEED, "why": WHY, "every_project": true });
+    d.fake.push([
+        FakeTurn::call("", "save_memory", &general),
+        FakeTurn::text("Saved."),
+    ]);
+    let asks = "@developer remember for every project";
+    run_to_end(&client, &mut notes, asks, "completed").await;
+    assert_eq!(
+        list(&client, "developer").await.memories[0].whose,
+        MemoryWhose::EveryProject
+    );
+
+    for score in [50, 30, 30] {
+        d.fake.push([
+            FakeTurn::call("", "judge_memories", &json!({ "wrong": [1] })),
+            FakeTurn::text("They don't need it."),
+        ]);
+        let asks = "@developer do the tests need Postgres?";
+        run_to_end(&client, &mut notes, asks, "completed").await;
+        assert_eq!(last_results(&d), ["Memory 1 was wrong."]);
+        let listed = list(&client, "developer").await;
+        assert_eq!(listed.gone, []);
+        assert_eq!(listed.memories[0].score, Some(score));
+    }
+
+    let drops = json!({ "number": 1, "why": "you said so" });
+    d.fake.push([
+        FakeTurn::call("", "drop_memory", &drops),
+        FakeTurn::text("Forgotten."),
+    ]);
+    let asks = "@developer forget that the tests need Postgres";
+    run_to_end(&client, &mut notes, asks, "completed").await;
+    assert_eq!(list(&client, "developer").await.count, 0);
+}
+
 /// The new one is shop's too, though you said it in the factory's chat.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_told_of_a_change_replaces_a_memory_where_it_holds() {
