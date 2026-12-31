@@ -56,5 +56,25 @@ import Testing
         #expect(try await stage.heard().contains { $0.label == "Add 2 bots" })
         try stage.picture().keep("desk-first-picks")
     }
+
+    @Test func filesAreBroughtBackAndForgeLooksItselfOver() async throws {
+        let demo = try await Demo()
+        let store = demo.store
+        let back = try await Stage(
+            DeskPutBack(session: demo.session, store: store) {}.environment(\.isDesk, true),
+            of: demo.session, Self.window)
+        try await until { store.shelf.snapshots.value != nil }
+        try await back.settle()
+        let heard = try await back.heard().map(\.label)
+        #expect(heard.filter { $0 == "Bring back" }.count == 1, "the other is back already")
+        try back.picture().keep("desk-back")
+        let about = try await Stage(
+            DeskAbout(session: demo.session, store: store) {}.environment(\.isDesk, true),
+            of: demo.session, Self.window)
+        try await until { store.shelf.checks.value != nil && store.shelf.status.value != nil }
+        try await about.settle()
+        #expect(CheckRows.inOrder(store.shelf.checks.value ?? []).first?.name == "launchd")
+        try about.picture().keep("desk-about")
+    }
 }
 #endif

@@ -82,6 +82,9 @@ private struct DeskDocument: View {
     /// Looked for in a glossary's terms too.
     let words: String
 
+    /// Why its pin didn't change.
+    @State private var problem: String?
+
     var body: some View {
         let read = store.shelf[document: id]
         if let problem = read.problem { EmptyLine("\(problem)") }
@@ -95,6 +98,10 @@ private struct DeskDocument: View {
                 DeskText(text: document.text.withoutTitle(info.title), name: info.path)
             }
         }
+    }
+
+    private func pin(_ document: DocumentInfo) {
+        Task { problem = await store.pin(document, !document.pinned) }
     }
 
     /// What it is, its name, and who changed it last.
@@ -115,6 +122,16 @@ private struct DeskDocument: View {
                     Text(verbatim: inALine(by))
                 }
                 if let at = document.atMs { Text(verbatim: moment.when(at)) }
+                Button { pin(document) } label: {
+                    Image(systemName: document.pinned ? "pin.fill" : "pin")
+                        .frame(width: Desk.tile, height: Desk.tile)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .hovered()
+                .help(document.pinned ? "Take its pin off" : "Pin it to the top")
+                .accessibilityLabel(document.pinned ? "Take its pin off" : "Pin it to the top")
+                if let problem { Text(verbatim: problem).foregroundStyle(Paint.bad) }
             }
             .type(.footnote)
             .foregroundStyle(Paint.muted)

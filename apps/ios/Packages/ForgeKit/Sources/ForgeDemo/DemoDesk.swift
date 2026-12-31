@@ -57,6 +57,11 @@ struct DemoDesk {
             case .phonePairWait: ["name": "Another iPhone", "digits": "482913"]
             case .phonePairConfirm: ["number": 2]
             case .questionAnswer: [String: Any]()
+            case .snapshots: file["snapshots"]
+            case .workflows: file["workflows"]
+            case .doctor: file["checks"]
+            case .status: file["status"]
+            case .documentPin, .gitRestore, .cardEdit: [String: Any]()
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
             case .runResume, .routineRunNow, .routineOn, .routineOff, .routinesPause, .routinesResume,

@@ -1,6 +1,7 @@
 import ForgeDemo
 import ForgeText
 import ForgeWire
+import Foundation
 import Testing
 
 @testable import ForgeStore
@@ -43,14 +44,44 @@ import Testing
         #expect(store.routines.value?.routines.first?.when == "every day at 17:45")
     }
 
+    private static let snapshot = try! Wire.decode(
+        SnapshotInfo.self,
+        from: Data(
+            #"{"id":3,"kind":"clean","command":"git clean -fd","repo":"/s","branch":null,"run":null,"created_at_ms":1,"restored":false}"#.utf8))
+
+    private static func card(version: Int?) throws -> CardInfo {
+        let its = version.map { #","version":\#($0)"# } ?? ""
+        return try Wire.decode(
+            CardInfo.self,
+            from: Data(#"{"number":61,"column":"ready","title":"x","priority":"normal","updated_at_ms":1\#(its)}"#.utf8))
+    }
+
+    /// Without the version you saw, a change of another could be lost.
+    @Test func aCardsWayIsSetOnlyOnTheOneYouSaw() async throws {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        #expect(await store.set(try Self.card(version: nil), workflow: "bug-fix") != nil)
+        #expect(await store.set(try Self.card(version: 3), workflow: "bug-fix") == nil)
+        #expect(!CardWay.canChoose(try Self.card(version: nil)))
+        #expect(CardWay.canChoose(try Self.card(version: 3)))
+        for (way, wire) in [("bug-fix", #"{"to":"bug-fix"}"#), (nil, #""clear""#)] {
+            let its = CardWorkflowParams(factory: "acme", number: 61, version: 3, workflow: way)
+            #expect(String(decoding: try Wire.encode(its), as: UTF8.self).contains(#""workflow":\#(wire)"#))
+        }
+    }
+
     /// A phone's link has no way to ask for them, so nothing goes out.
     @Test func overAPhonesLinkNothingIsAsked() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
-        store.show([.documents, .files(project: "shop"), .memories(of: "developer")])
+        store.show([
+            .documents, .files(project: "shop"), .memories(of: "developer"), .snapshots, .workflows, .checks,
+            .status,
+        ])
         await store.settled()
         _ = await store.set(botsAtOnce: 9)
         _ = await store.set(routinesPaused: true)
+        #expect(await store.putBack(Self.snapshot) != nil)
+        #expect(await store.set(try! Self.card(version: 3), workflow: nil) != nil)
         #expect(link.asked() == [])
         #expect(store.shelf.documents.value == nil && store.shelf.documents.problem != nil)
     }

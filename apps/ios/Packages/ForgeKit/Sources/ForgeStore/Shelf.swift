@@ -11,6 +11,11 @@ public struct Shelf {
     public internal(set) var phones = Loaded<PhoneStatus>()
     public internal(set) var secrets = Loaded<[SecretInfo]>()
     public internal(set) var servers = Loaded<[ServerInfo]>()
+    /// The newest first.
+    public internal(set) var snapshots = Loaded<[SnapshotInfo]>()
+    public internal(set) var workflows = Loaded<[WorkflowInfo]>()
+    public internal(set) var checks = Loaded<[Check]>()
+    public internal(set) var status = Loaded<DaemonStatus>()
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
     private var files: [FileParams: Loaded<FileDetail>] = [:]

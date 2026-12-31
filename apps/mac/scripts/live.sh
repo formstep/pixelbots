@@ -58,6 +58,20 @@ on = "commit"
 bot = "qa"
 instruction = "Look at the shop."
 T
+mkdir -p workflows
+cat >workflows/feature.toml <<'T'
+[workflow]
+id = "feature"
+version = 1
+input = "card"
+workspace = "branch"
+
+[[step]]
+key = "build"
+kind = "bot"
+bot = "developer"
+instruction = "Build what the card asks."
+T
 # Routines start on the Mac they name, and on no other.
 printf '\n[routines]\nhost = "%s"\n' "$(scutil --get LocalHostName)" >>forge.toml
 {

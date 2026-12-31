@@ -24,12 +24,13 @@ public enum Need: Hashable, Sendable {
     case file(project: String, name: String, version: Int?)
     case memories(of: String)
     case settings, atOnce, phones, secrets, servers
+    case snapshots, workflows, checks, status
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
     var goesStale: Bool {
-        [.usage, .phones, .secrets, .servers].contains(self) || saysHowCardsStand || isDocument
+        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self) || saysHowCardsStand || isDocument
     }
 
     /// A document changes with a commit, which is no event.
@@ -46,7 +47,7 @@ public enum Need: Hashable, Sendable {
         case .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
             .documents, .document, .files, .file, .memories, .settings,
-            .atOnce, .phones, .secrets, .servers:
+            .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status:
             false
         }
     }
@@ -479,6 +480,10 @@ public final class FactoryStore: Identifiable {
             await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
         case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }
         case .servers: await take(need, \.servers) { try await $0.call(.servers, factory) }
+        case .snapshots: await take(need, \.snapshots) { try await $0.call(.snapshots, factory) }
+        case .workflows: await take(need, \.workflows) { try await $0.call(.workflows, factory) }
+        case .checks: await take(need, \.checks) { try await $0.call(.doctor, NoParams()) }
+        case .status: await take(need, \.status) { try await $0.call(.status, NoParams()) }
         case .phones: await take(need, \.phones) { try await $0.call(.phoneStatus, NoParams()) }
         case .atOnce: await take(need, \.atOnce) { try await $0.call(.atOnceGet, factory) }
         }

@@ -661,5 +661,94 @@
     "ticked": true
    }
   ]
+ },
+ "snapshots": [
+  {
+   "id": 3,
+   "kind": "reset_hard",
+   "command": "git reset --hard HEAD~1",
+   "repo": "/Users/you/shop",
+   "branch": "main",
+   "git_ref": "refs/forge/snapshots/3",
+   "run": 145,
+   "created_at_ms": 1798105400000,
+   "restored": false
+  },
+  {
+   "id": 2,
+   "kind": "clean",
+   "command": "git clean -fd",
+   "repo": "/Users/you/shop",
+   "branch": "main",
+   "git_ref": "refs/forge/snapshots/2",
+   "run": null,
+   "created_at_ms": 1798019000000,
+   "restored": true
+  }
+ ],
+ "workflows": [
+  {
+   "id": "build-and-review",
+   "version": 1,
+   "input": "card",
+   "workspace": "branch",
+   "steps": [
+    "build",
+    "test",
+    "review"
+   ]
+  },
+  {
+   "id": "bug-fix",
+   "version": 2,
+   "input": "card",
+   "workspace": "branch",
+   "steps": [
+    "reproduce",
+    "fix",
+    "review"
+   ]
+  },
+  {
+   "id": "incident",
+   "version": 1,
+   "input": "incident",
+   "workspace": "branch",
+   "steps": [
+    "look"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "name": "data folder",
+   "status": "ok",
+   "detail": "/Users/you/Library/Application Support/Forge (700)"
+  },
+  {
+   "name": "claude",
+   "status": "ok",
+   "detail": "2.4.1, signed in"
+  },
+  {
+   "name": "git",
+   "status": "ok",
+   "detail": "2.51.0"
+  },
+  {
+   "name": "launchd",
+   "status": "warn",
+   "detail": "forged wasn't started by launchd, so it won't restart by itself; `forge daemon install` sets that up"
+  }
+ ],
+ "status": {
+  "version": "0.1.0",
+  "protocol": 40,
+  "pid": 1,
+  "started_at_ms": 1798101800000,
+  "data_dir": "/Users/you/Library/Application Support/Forge",
+  "socket": "/s",
+  "factories": [],
+  "active_runs": 2
  }
 }

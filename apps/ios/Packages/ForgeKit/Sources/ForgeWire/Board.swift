@@ -79,6 +79,10 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public var workflowRun: CardWorkflowRun?
     /// The cards it waits for that aren't done.
     public var waitsFor: [Int]?
+    /// The workflow you named for it; none is the factory's own way.
+    public var workflow: String?
+    /// Goes up with each change.
+    public var version: Int?
 
     public var shownIn: ColumnInfo {
         place?.column ?? ColumnInfo(column)

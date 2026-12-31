@@ -122,6 +122,7 @@ private struct CardFacts: View {
                     Text(verbatim: seen.assignee(card.assignee)).foregroundStyle(Paint.text)
                 }
             }
+            if store.isHere, CardWay.canChoose(card) { way }
             others("Waits for", card.waitsFor ?? [])
             others("Starts next", seen.next(after: card))
             if let run = card.run {
@@ -138,6 +139,38 @@ private struct CardFacts: View {
             }
         }
         .type(.subheadline)
+        .modifier(KeptUp(store: store, needs: store.isHere && CardWay.canChoose(card) ? [.workflows] : []))
+    }
+
+    /// Which workflow it goes through, for one that hasn't begun.
+    @ViewBuilder
+    private var way: some View {
+        let ways = CardWay.ways(store.shelf.workflows.value ?? [])
+        if !ways.isEmpty {
+            fact("Goes through") {
+                Menu {
+                    Button("The usual way") { choose(nil) }
+                    ForEach(ways, id: \.id) { way in
+                        Button { choose(way.id) } label: {
+                            Text(verbatim: readable(way.id))
+                            Text(verbatim: way.steps.map(readable).joined(separator: ", "))
+                        }
+                    }
+                } label: {
+                    Text(verbatim: card.workflow.map(readable) ?? "The usual way")
+                        .foregroundStyle(Paint.text)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .hovered()
+            }
+        }
+    }
+
+    private func choose(_ workflow: String?) {
+        guard workflow != card.workflow else { return }
+        Task { problem = await store.set(card, workflow: workflow) }
     }
 
     private func start(_ hold: CardHold) {

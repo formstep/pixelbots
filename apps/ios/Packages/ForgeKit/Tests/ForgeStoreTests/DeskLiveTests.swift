@@ -1,5 +1,6 @@
 #if os(macOS)
 import ForgeLink
+import ForgeText
 import ForgeWire
 import Foundation
 import Testing
@@ -89,6 +90,30 @@ struct DeskLiveTests {
         try await until { Set(store.bots.value?.map(\.id) ?? []) == Set(bots + ["lead"]) }
         // The same folder isn't taken twice.
         #expect(await new.make(in: session) == false)
+    }
+
+    @Test func forgeLooksItselfOverAndACardGoesItsWay() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.snapshots, .workflows, .checks, .status, .card(1), .documents])
+        await store.settled()
+        #expect(store.shelf.snapshots.value == [])
+        #expect(store.shelf.checks.value?.contains { $0.status == .known(.ok) } == true)
+        #expect(store.shelf.status.value?.version.isEmpty == false)
+        let way = try #require(CardWay.ways(store.shelf.workflows.value ?? []).first)
+        let card = try #require(store[card: 1].value?.card)
+        #expect(await store.set(card, workflow: way.id) == nil)
+        await store.settled()
+        #expect(store[card: 1].value?.card.workflow == way.id)
+        // The one you saw has changed since.
+        #expect(await store.set(card, workflow: nil) != nil)
+        let now = try #require(store[card: 1].value?.card)
+        #expect(await store.set(now, workflow: nil) == nil)
+        let glossary = try #require(store.shelf.documents.value?.first)
+        #expect(await store.pin(glossary, !glossary.pinned) == nil)
+        await store.settled()
+        #expect(store.shelf.documents.value?.first { $0.id == glossary.id }?.pinned == !glossary.pinned)
+        #expect(await store.pin(glossary, glossary.pinned) == nil)
     }
 
     @Test func servicesAndSecretsAreRead() async throws {

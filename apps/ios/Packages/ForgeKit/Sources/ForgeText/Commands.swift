@@ -8,6 +8,8 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
     case starter
     case chat, waiting, board, files, memory, activity, results, knowledge, used, settings
     case pause, resume
+    case putBack = "put-back"
+    case about
 
     /// What goes after it.
     public enum Takes: Hashable, Sendable {
@@ -25,7 +27,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .board, .files: .project
         case .memory: .bot
         case .chat, .waiting, .activity, .results, .knowledge, .used, .settings, .pause, .resume,
-            .starter:
+            .starter, .putBack, .about:
             .nothing
         }
     }
@@ -34,7 +36,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
     /// that's paired like one, may not ask for it.
     public var isForThisMac: Bool {
         switch self {
-        case .files, .memory, .knowledge, .pause, .resume, .starter: true
+        case .files, .memory, .knowledge, .pause, .resume, .starter, .putBack, .about: true
         case .newProject, .newBot, .chat, .waiting, .board, .activity, .results, .used, .settings:
             false
         }
@@ -58,6 +60,8 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .settings: "Models, limits and what runs by itself"
         case .pause: "Bots start nothing by themselves until you resume"
         case .resume: "Bots may start things by themselves again"
+        case .putBack: "Bring back files a git command threw away"
+        case .about: "Which Forge this is, and whether all is well with it"
         }
     }
 }

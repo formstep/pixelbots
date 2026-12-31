@@ -38,6 +38,13 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case serverDisconnect = "mcp.disconnect"
     case proposalGet = "proposal.get"
     case proposalEdit = "proposal.edit"
+    case documentPin = "artifact.pin"
+    case snapshots = "git.snapshots"
+    case gitRestore = "git.restore"
+    case workflows = "workflow.list"
+    case cardEdit = "card.edit"
+    case doctor = "daemon.doctor"
+    case status = "daemon.status"
 
     /// What an answer has to wait for beside forged itself.
     public enum Wait: Sendable {
@@ -66,10 +73,12 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
-            .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd:
+            .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd,
+            .documentPin, .gitRestore, .cardEdit:
             true
         case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
-            .phoneStatus, .secretList, .servers, .starterSuggest:
+            .phoneStatus, .secretList, .servers, .starterSuggest,
+            .snapshots, .workflows, .doctor, .status:
             false
         }
     }
