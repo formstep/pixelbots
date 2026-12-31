@@ -54,6 +54,7 @@ struct ChatScreen: View {
     }
 
     private var needs: Set<Need> {
+        if case .project = talk, isGone { return [.projects] }
         var needs: Set<Need> = [.bots, .projects, .runs, .asks, .boards, .chat(talk)]
         if case .card(let number) = talk { needs.insert(.card(number)) }
         // Which card starts after it.
@@ -71,8 +72,9 @@ struct ChatScreen: View {
         return store[card: number].value != nil || store[card: number].problem != nil
     }
 
-    /// The Mac has no such card, and says so.
+    /// The Mac has no such card, and says so, or no such project.
     private var isGone: Bool {
+        if case .project(let name) = talk { return store.projects.value != nil && store.project(name) == nil }
         guard case .card(let number) = talk, store[card: number].value == nil else { return false }
         return store[card: number].problem != nil
             && store.boards.value.map { !$0.contains { $0.numbers.contains(number) } } ?? false
@@ -258,6 +260,8 @@ struct ChatScreen: View {
     private func content(_ seen: Seen) -> some View {
         if isGone, case .card(let number) = talk {
             EmptyLine("Card #\(String(number)) isn't there any more.").apart()
+        } else if isGone, case .project(let name) = talk {
+            EmptyLine("\(inALine(name)) isn't there any more.").apart()
         } else if !isRead {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
@@ -592,7 +596,7 @@ struct ChatScreen: View {
     private var writer: Writer? {
         switch talk {
         case .lead: Writer(store, .chat(talk, .factorysChat))
-        case .project: Writer(store, .chat(talk, .project))
+        case .project: isGone ? nil : Writer(store, .chat(talk, .project))
         case .card: Writer(store, .chat(talk, .card(state, bot: ownBot)))
         case .bot: nil
         }
@@ -614,7 +618,7 @@ struct ChatScreen: View {
         guard case .card = talk, !isGone else {
             return switch talk {
             case .bot: nil
-            case .project(let name): general.map { _ in .project(inALine(name)) }
+            case .project(let name): isGone ? nil : general.map { _ in .project(inALine(name)) }
             case .lead, .card: general
             }
         }

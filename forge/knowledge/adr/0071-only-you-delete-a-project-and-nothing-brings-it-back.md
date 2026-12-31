@@ -1,7 +1,7 @@
 # 71. Only you delete a project, and nothing brings it back
 
 Date: 2026-12-31 · Status: proposed. That a project can be deleted, by one shortcut and a confirmation, and that
-it's gone at once are Onur's (2026-12-30, card #266). How forged does it is built; the Mac app's part is to come.
+it's gone at once are Onur's (2026-12-30, card #266). It's built, in forged, the shell and the Mac app.
 
 ## Context
 

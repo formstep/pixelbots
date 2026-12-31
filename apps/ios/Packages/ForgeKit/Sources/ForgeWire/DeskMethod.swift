@@ -6,6 +6,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case documentGet = "artifact.get"
     case fileList = "file.list"
     case fileGet = "file.get"
+    case projectDeletion = "project.deletion"
+    case projectDelete = "project.delete"
     case memoryList = "memory.list"
     case resultList = "result.list"
     case resultPicture = "result.picture"
@@ -54,8 +56,9 @@ public enum DeskMethod: String, Sendable, CaseIterable {
         case nothing
         /// Somebody with a phone in their hand.
         case aPhone
-        /// A service that starts, which forged gives a minute, or a
-        /// repository that's fetched.
+        /// A service that starts, which forged gives a minute, a repository
+        /// that's fetched, or a project's copies, whose work is committed
+        /// before they go.
         case aStart
         /// You, signing in in your browser, which forged gives ten.
         case aSignIn
@@ -64,7 +67,7 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     public var waitsFor: Wait {
         switch self {
         case .phonePairWait, .phonePairConfirm: .aPhone
-        case .serverConnect, .templatePreview, .templateInstall: .aStart
+        case .serverConnect, .templatePreview, .templateInstall, .projectDelete: .aStart
         case .serverConnectWait: .aSignIn
         default: .nothing
         }
@@ -78,9 +81,9 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
             .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd, .templateInstall,
-            .documentPin, .gitRestore, .cardEdit:
+            .documentPin, .gitRestore, .cardEdit, .projectDelete:
             true
-        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
+        case .projectDeletion, .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
             .phoneStatus, .secretList, .servers, .starterSuggest, .templatePreview,
             .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
             false
@@ -220,6 +223,27 @@ public struct DocumentParams: Codable, Hashable, Sendable {
     public init(factory: String, id: Int) {
         (self.factory, self.id) = (factory, id)
     }
+}
+
+// MARK: Deleting a project
+
+/// For `project.deletion` and `project.delete`.
+public struct ProjectDeleteParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var name: String
+
+    public init(factory: String, name: String) {
+        (self.factory, self.name) = (factory, name)
+    }
+}
+
+/// What goes with a project, as forged counts it.
+public struct ProjectDeletion: Decodable, Hashable, Sendable {
+    public var name: String
+    public var cards: Int
+    /// Those of them in Ready or later that aren't done.
+    public var open: Int
+    public var files: Int
 }
 
 // MARK: A project's files

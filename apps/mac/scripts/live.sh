@@ -83,6 +83,9 @@ printf '\n[routines]\nhost = "%s"\n' "$(scutil --get LocalHostName)" >>forge.tom
   mac folder link shop "$shop"
   mac project new shop --folder shop
   mac card create "Export button" --project shop --assignee developer --description "A button."
+  # One to delete.
+  mac project new attic --folder shop
+  mac card create "Old lamp" --project attic --description "It can go."
 } >/dev/null
 # Somebody else's bots, to add.
 shared=$home/shared/retro

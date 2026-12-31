@@ -35,6 +35,13 @@ public struct Shelf {
     private var files: [FileParams: Loaded<FileDetail>] = [:]
     private var kept: [String: Loaded<MemoryList>] = [:]
 
+    /// Lets go of what a project that's gone had.
+    mutating func forget(project: String) {
+        lists[project] = nil
+        files = files.filter { $0.key.project != project }
+        results.value?.removeAll { $0.project == project }
+    }
+
     public internal(set) subscript(document id: Int) -> Loaded<DocumentDetail> {
         get { texts[id] ?? Loaded() }
         set { texts[id] = newValue }

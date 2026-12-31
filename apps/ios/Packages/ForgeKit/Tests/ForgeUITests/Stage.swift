@@ -254,6 +254,30 @@ final class Stage {
     /// global key window. Tests can check its actual insertion point.
     var draftEditor: NSTextView? { window.firstResponder as? NSTextView }
 
+    /// Presses a key of a Mac's keyboard, in this window or in its dialog.
+    func press(_ key: UInt16, _ held: NSEvent.ModifierFlags = [], _ characters: String = "", inDialog: Bool = false) throws {
+        let its = inDialog ? try #require(dialog) : window
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: held, timestamp: 0, windowNumber: its.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+            keyCode: key)
+        NSApplication.shared.sendEvent(try #require(event))
+        // A test's app isn't in front, so no window has the keys: what nobody
+        // took is given to the dialog's buttons here.
+        if inDialog, dialog != nil { _ = its.performKeyEquivalent(with: try #require(event)) }
+    }
+
+    /// The system's dialog over this window.
+    var dialog: NSWindow? { window.attachedSheet }
+
+    /// The dialog's buttons, and what it says.
+    func dialogParts() throws -> (buttons: [NSButton], words: [String]) {
+        let content = try #require(dialog?.contentView)
+        return (
+            views(NSButton.self, in: content).filter { !$0.title.isEmpty && !$0.isHidden },
+            views(NSTextField.self, in: content).map(\.stringValue).filter { !$0.isEmpty })
+    }
+
     /// Closes the keyboard.
     func putAway() throws {
         try #require(window.makeFirstResponder(nil))
@@ -265,7 +289,31 @@ final class Stage {
         try Drawn(#require(try shot(scale: Drawn.scale).cgImage))
     }
 
-    private func shot(scale: Int) throws -> NSBitmapImageRep {
+    func dialogPicture() throws -> Drawn {
+        let content = try #require(dialog?.contentView)
+        // Its glass is the window server's, which draws nothing here.
+        let ground = NSColor(Paint.panel.color(window.appearance?.name == .darkAqua ? .dark : .light))
+        return try Drawn(#require(try shot(of: content, scale: Drawn.scale, on: ground).cgImage))
+    }
+
+    /// The menu a right click at a place on the screen would open.
+    func menu(at place: CGPoint) throws -> NSMenu? {
+        let point = CGPoint(x: place.x, y: host.bounds.height - place.y)
+        let click = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        let event = try #require(click)
+        var view = host.hitTest(host.superview?.convert(point, from: nil) ?? point)
+        while let its = view {
+            if let menu = its.menu(for: event) { return menu }
+            view = its.superview
+        }
+        return nil
+    }
+
+    private func shot(scale: Int) throws -> NSBitmapImageRep { try shot(of: host, scale: scale) }
+
+    private func shot(of host: NSView, scale: Int, on ground: NSColor? = nil) throws -> NSBitmapImageRep {
         host.layoutSubtreeIfNeeded()
         let size = host.bounds.size
         let made = NSBitmapImageRep(
@@ -275,6 +323,13 @@ final class Stage {
             bitsPerPixel: 0)
         let bitmap = try #require(made?.retagging(with: .sRGB))
         bitmap.size = size
+        if let ground, let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            ground.setFill()
+            NSRect(origin: .zero, size: size).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
     }

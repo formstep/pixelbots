@@ -417,6 +417,50 @@ public final class FactoryStore: Identifiable {
         readAt[need] != nil || asking[need] != nil
     }
 
+    /// Lets go of all that was read of a project that's gone, so that none of
+    /// its words show again (ADR 71). A card of it that's on screen is asked
+    /// for once more, and forged says that it isn't there.
+    private func forget(project: String) {
+        let listed = (boards.value ?? []).filter { $0.project == project }.flatMap(\.numbers)
+        let shown = (self[board: project].value?.cards ?? []).map(\.number)
+        let opened = cards.filter { $0.value.value?.card.project == project }.map(\.key)
+        let numbers = Set(listed + shown + opened)
+        let channels = Set(numbers.map { "#\($0)" } + [project])
+        let itsRuns = Set(
+            runsWhole.filter { _, run in
+                guard let run = run.value?.run else { return false }
+                return channels.contains(run.channel) || run.card.map(numbers.contains) == true
+            }.keys)
+
+        boards.value?.removeAll { $0.project == project }
+        shownBoards[project] = nil
+        shelf.forget(project: project)
+        for number in numbers { (cards[number], chats[.card(number)]) = (nil, nil) }
+        chats[.project(project)] = nil
+        for channel in channels {
+            (newestIn[channel], news[channel], read[channel]) = (nil, nil, nil)
+        }
+        for run in itsRuns { runsWhole[run] = nil }
+
+        let isIts = { (need: Need) in
+            switch need {
+            case .board(let name), .files(let name), .file(let name, _, _), .chat(.project(let name)):
+                name == project
+            case .newest(let channel): channels.contains(channel)
+            case .card(let number), .chat(.card(let number)), .picture(let number, _):
+                numbers.contains(number)
+            case .run(let number): itsRuns.contains(number)
+            default: false
+            }
+        }
+        for need in front.union(readAt.keys).filter(isIts) {
+            readAt[need] = nil
+            if front.contains(need) { ask(need) }
+        }
+        // They name its cards, and what was learned there.
+        for need in onShelf("memory").union([.runs, .results]) { changed(need, isShown: true) }
+    }
+
     // MARK: Asking forged
 
     private func isFresh(_ need: Need) -> Bool {
@@ -444,7 +488,10 @@ public final class FactoryStore: Identifiable {
         let factory = FactoryParams(factory: id)
         switch need {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
-        case .projects: await load(need, \.projects) { try await $0.call(.projectList, factory) }
+        case .projects:
+            let before = (projects.value ?? []).map(\.name)
+            await load(need, \.projects) { try await $0.call(.projectList, factory) }
+            for name in before where project(name) == nil { forget(project: name) }
         case .runs:
             await load(need, \.runs, upTo: Self.most) {
                 try await $0.call(.runList, RunsParams(factory: id, limit: $1))
