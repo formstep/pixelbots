@@ -138,7 +138,13 @@ public actor Pairings {
         making = nil
         // The files first: without the pairing no start would look for them.
         try kept.delete(but: nil)
-        try vault.wipe()
+        do {
+            try vault.wipe()
+        } catch {
+            // It's still paired, and what you write next needs its place.
+            if let left = try? Self.pairing(in: vault) { _ = kept.folder(of: left) }
+            throw error
+        }
     }
 
     private func isMaking(_ keys: NewKeys) -> Bool { making?.names == keys.names }

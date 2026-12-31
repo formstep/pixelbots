@@ -264,23 +264,12 @@ struct LiveTests {
             }
             #expect(try await keeper.current() == nil)
             #expect(keeper.reading(of: text) == .code)
-            var tries = 0
-            while true {
-                do {
-                    try await keeper.pair(with: text) { digits in
-                        let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
-                        let asks = try? await mac.says(until: "[y/N] ")
-                        #expect(
-                            asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ")
-                                == true)
-                        try? mac.type("y")
-                    }
-                    break
-                } catch PairingEnd.ranOut where tries < 50 {
-                    // The relay hears of a code's door a moment after it's shown.
-                    tries += 1
-                    try await Task.sleep(for: .milliseconds(100))
-                }
+            try await keeper.pairSoon(with: text) { digits in
+                let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+                let asks = try? await mac.says(until: "[y/N] ")
+                #expect(
+                    asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ") == true)
+                try? mac.type("y")
             }
 
             let kept = try #require(try await keeper.current())
@@ -346,24 +335,16 @@ struct LiveTests {
             client: "forge-mac/test", open: { try Pairings(in: FakeVault(), folder: folder) }
         ) { Pairer($0, name: "Laptop", client: "forge-mac/test") }
         let digits = Mutex("")
-        for left in (0..<50).reversed() {
-            do {
-                try await keeper.pair(with: text) { shown in
-                    digits.withLock { $0 = shown }
-                    while true {
-                        if case .asks(let asks) = await door.stage {
-                            #expect(asks.name == "Laptop" && asks.digits == shown)
-                            break
-                        }
-                        try? await Task.sleep(for: .milliseconds(20))
-                    }
-                    await door.answer(true)
+        try await keeper.pairSoon(with: text) { shown in
+            digits.withLock { $0 = shown }
+            while true {
+                if case .asks(let asks) = await door.stage {
+                    #expect(asks.name == "Laptop" && asks.digits == shown)
+                    break
                 }
-                break
-            } catch PairingEnd.ranOut where left > 0 {
-                // The relay hears of a code's door a moment after it's shown.
-                try await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(20))
             }
+            await door.answer(true)
         }
         let kept = try #require(try await keeper.current())
         kept.link.connect()
@@ -589,6 +570,22 @@ struct LiveTests {
         await #expect { try await call() } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
             return refusal.message == words
+        }
+    }
+}
+
+extension PhoneKeeper {
+    /// Pairs, also where the relay hasn't heard yet of the code's door, which
+    /// it does a moment after the code is shown.
+    func pairSoon(
+        with code: String, _ shows: @escaping @Sendable (String) async -> Void
+    ) async throws {
+        for left in (0..<50).reversed() {
+            do {
+                return try await pair(with: code, show: shows)
+            } catch PairingEnd.ranOut where left > 0 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 }

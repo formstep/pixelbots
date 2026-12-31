@@ -31,9 +31,10 @@ extension LiveTests {
             let ask = try await asked("run `touch \(file).txt`", of: store) { ask in
                 if case .permission = ask { true } else { false }
             }
+            let before = told(in: store)
             await answers.give(answer, to: ask, in: store)
             #expect(answers.standing(of: ask.id, in: store) == .init(), "\(file)")
-            try await says("I was told: ", in: store)
+            try await until("the bot goes on after \(file)") { told(in: store) > before }
         }
         let made = { (file: String) in
             FileManager.default.fileExists(atPath: "\(studio.code)/\(file).txt")
@@ -66,7 +67,8 @@ extension LiveTests {
         #expect(try await studio.forge("phone", "answers", "off").ended())
         await answers.give(.once, to: ask, in: store)
         #expect(answers.way == .off(mac: kept.name))
-        #expect(store.asks.value?.contains { $0.id == ask.id } == true && !made("later"))
+        #expect(store.asks.value?.contains { $0.id == ask.id } == true)
+        #expect(!made("later") && !made("no"))
         #expect(try await studio.forge("phone", "answers", "on").ended())
         #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
     }
@@ -80,17 +82,9 @@ extension LiveTests {
         let keeper = PhoneKeeper(
             client: "forge-ios/test", open: { try Pairings(in: vault, folder: folder) }
         ) { Pairer($0, name: "Answering phone", client: "forge-ios/test") }
-        for left in (0..<50).reversed() {
-            do {
-                try await keeper.pair(with: text) { _ in
-                    _ = try? await mac.says(until: "[y/N] ")
-                    try? mac.type("y")
-                }
-                break
-            } catch PairingEnd.ranOut where left > 0 {
-                // The relay hears of a code's door a moment after it's shown.
-                try await Task.sleep(for: .milliseconds(100))
-            }
+        try await keeper.pairSoon(with: text) { _ in
+            _ = try? await mac.says(until: "[y/N] ")
+            try? mac.type("y")
         }
         return try #require(try await keeper.current())
     }
@@ -107,6 +101,14 @@ extension LiveTests {
         let ask = { store.asks.value?.first { !before.contains($0.id) && isIt($0.ask) } }
         try await until(words) { ask() != nil }
         return try #require(ask())
+    }
+
+    /// How often the bot said what came of a command.
+    @MainActor
+    private func told(in store: FactoryStore) -> Int {
+        store.chat(.lead).messages.count {
+            $0.author == "developer" && $0.text.contains("I was told: ")
+        }
     }
 
     @MainActor

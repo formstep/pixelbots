@@ -415,9 +415,12 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
     @Test(arguments: [FakeVault.Step.remove, .delete])
     func whatCantBeForgottenIsAnError(step: FakeVault.Step) async throws {
         let pairings = try phone.start()
-        try await pair(pairings, studio)
+        let folder = await pairings.folder(of: try await pair(pairings, studio))
         phone.refuses(step)
         await #expect(throws: FakeVault.locked) { try await pairings.forget() }
+        // Where it's still paired, what you write next is kept.
+        let isPaired = try await pairings.current() != nil
+        #expect(FileManager.default.fileExists(atPath: folder.path) == isPaired)
         phone.refuses()
         try await pairings.forget()
         #expect(phone.item == nil && phone.keys.isEmpty)

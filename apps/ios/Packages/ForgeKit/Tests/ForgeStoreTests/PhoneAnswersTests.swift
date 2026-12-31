@@ -1,3 +1,4 @@
+import AskSamples
 import CryptoKit
 import ForgeDemo
 import ForgeText
@@ -166,6 +167,38 @@ private struct StillOwner: OwnerCheck {
         #expect(try info(Self.question).takes(.words(String(repeating: "a", count: 4_000))))
     }
 
+    /// Written out: one that got among the signed ones by mistake has to be
+    /// found here.
+    private static let signed: Set<String> = ["permission", "budget", "run_start", "gate"]
+
+    /// Every kind there is, whole as forged sends it, by a phone that can
+    /// sign.
+    @Test(arguments: Asks.all.keys.sorted())
+    func onlyFourKindsAreEverSigned(name: String) async throws {
+        struct Sent: Decodable { let kind: String }
+        for text in try #require(Asks.all[name]) {
+            let world = try await world()
+            let ask = try info(text, shown: "ab")
+            let kind = try Wire.decode(Sent.self, from: Data(text.utf8)).kind
+            #expect(ask.ask.isSigned == Self.signed.contains(kind), "\(text)")
+            if Self.signed.contains(kind) || ["mention", "question"].contains(kind) { continue }
+            for answer in [PhoneAnswers.Given.once, .deny, .choice(1), .words("yes")] {
+                await world.session.answers.give(answer, to: ask, in: try world.acme)
+            }
+            #expect(world.link.written.isEmpty && key.signs.isEmpty, "\(text)")
+        }
+    }
+
+    /// The key went after a face was added: neither what's signed goes, nor
+    /// is it asked for.
+    @Test func withoutTheKeyThatSignedNothingSignedGoes() async throws {
+        let world = try await world(.keyGone)
+        for answer in [PhoneAnswers.Given.once, .deny] {
+            await world.session.answers.give(answer, to: try ask(41, world), in: try world.acme)
+        }
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+    }
+
     @Test func withoutTheMacNothingIsSignedOrSent() async throws {
         let world = try await world()
         let (store, asked) = (try world.acme, try ask(41, world))
@@ -187,8 +220,11 @@ private struct StillOwner: OwnerCheck {
     @Test func onceTheKeyIsGoneNoSignedAnswerIsOffered() async throws {
         let world = try await world()
         key.fail(.gone)
-        await world.session.answers.give(.once, to: try ask(41, world), in: try world.acme)
-        #expect(world.link.written.isEmpty && world.session.answers.way == .keyGone)
+        for _ in 0..<2 {
+            await world.session.answers.give(.once, to: try ask(41, world), in: try world.acme)
+            #expect(world.link.written.isEmpty && world.session.answers.way == .keyGone)
+        }
+        #expect(key.signs.count == 1, "the second tap asks for no face")
     }
 
     /// It may sign the next time: the answers are on again, and say so.

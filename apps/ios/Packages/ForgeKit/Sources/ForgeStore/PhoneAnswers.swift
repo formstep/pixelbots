@@ -6,7 +6,8 @@ import Observation
 
 /// Your answers to a Mac from another device: which can be given, those that
 /// are on their way, and what came of them (docs/spec-ios.md §6.8). An answer
-/// is never held for later: it would land on something else than what you saw.
+/// is never held for later than two minutes: it would land on something else
+/// than what you saw.
 ///
 /// The Mac app beside its forged answers with `FactoryStore.answer` instead,
 /// which takes more.

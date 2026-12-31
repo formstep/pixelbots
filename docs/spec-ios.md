@@ -1648,12 +1648,15 @@ while that's anything but "sent":
 
 ### 10.3 What you answer
 
-An answer, and Stop, are **never held**: an "allow" that lands late lands on something else than
-what you saw.
+An answer, and Stop, are **never held** beyond the 2 minutes below: an "allow" that lands late lands
+on something else than what you saw.
 
 - While not connected, the answers and Stop are off.
 - **No result:** if the connection is back within 2 minutes, the same request goes again, with
   the same `request_id` and, for a signed answer, the same signature. No second Face ID.
+- **The Mac went while Face ID asked:** the answer is signed but was never sent. It counts as one
+  without a result, and goes if the Mac is back within the same 2 minutes. It was signed over what you
+  saw, so forged refuses it if the ask changed meanwhile.
 - **After 2 minutes** the app drops it and reads the ask again. One that still waits shows "Your
   answer didn't reach your Mac. Answer again."; one that doesn't shows how it stands.
 - forged's own checks (R§6.2) hold whatever the app does: an ask that changed or was answered
