@@ -19,7 +19,7 @@ struct CardHead: View {
             Text(verbatim: held(inALine(card.title)))
                 .type(hasFacts ? .title2 : .headline)
                 .foregroundStyle(Paint.text)
-            if let warning { OutsideWarning(words: warning) }
+            if let warning { WarningLine(words: warning) }
             if !hasFacts {
                 stands
                     .type(.subheadline)

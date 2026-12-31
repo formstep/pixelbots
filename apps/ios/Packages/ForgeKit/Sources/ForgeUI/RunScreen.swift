@@ -40,7 +40,11 @@ struct RunScreen: View {
         VStack(alignment: .leading, spacing: Space.l) {
             if run.standing == .known(.canGoOn), !store.isHere { GoesOnThere() }
             ForEach(page.warnings, id: \.self) { words in
-                FailureLine(words: words).padding(.vertical, -Space.m).textSelection(.enabled)
+                if isDesk {
+                    FailureLine(words: words).padding(.vertical, -Space.m)
+                } else {
+                    WarningLine(words: words).textSelection(.enabled)
+                }
             }
             if !page.facts.isEmpty { Facts(facts: page.facts) }
             RunActions(store: store, run: run, problem: $problem)

@@ -103,7 +103,7 @@ struct WrittenBy: View {
                 }
                 if written.warns {
                     // As wide as a face, so both lines' words have one edge.
-                    OutsideWarning(
+                    WarningLine(
                         words: Written.warning,
                         markWidth: CGFloat(Pixels.width) * measures.pixel(beside: .subheadline))
                 }
@@ -123,8 +123,9 @@ struct WrittenBy: View {
     }
 }
 
-/// That a run which had read content from outside wrote what it stands at.
-struct OutsideWarning: View {
+/// What to know before you trust or do something: that a run which had read
+/// content from outside wrote a text, or what a bot from a template would have.
+struct WarningLine: View {
     let words: String
     var markWidth: CGFloat?
 

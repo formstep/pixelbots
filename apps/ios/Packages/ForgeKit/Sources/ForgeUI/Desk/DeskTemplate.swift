@@ -139,7 +139,7 @@ private struct TemplatePage: View {
 
     var body: some View {
         if !template.refused.isEmpty {
-            warning("It can't be added as it is")
+            FailureLine(words: "It can't be added as it is")
             lines(template.refused).padding(.bottom, Space.l)
         }
         if !template.description.isBlank {
@@ -164,11 +164,11 @@ private struct TemplatePage: View {
                     TemplateText(text: theirs)
                 }
                 if !bot.grants.isEmpty {
-                    warning("You allowed a bot of this name more on this Mac before. This one would have it too:")
+                    WarningLine(words: "You allowed a bot of this name more on this Mac before. This one would have it too:")
                     lines(bot.grants)
                 }
                 if let forgets = bot.forgets {
-                    warning(forgets)
+                    WarningLine(words: forgets)
                 }
             }
             .padding(.top, Space.xl)
@@ -187,10 +187,6 @@ private struct TemplatePage: View {
         ForEach(template.files, id: \.path) { file in
             DeskFold(file.path) { TemplateText(text: file.text) }
         }
-    }
-
-    private func warning(_ words: String) -> some View {
-        FailureLine(words: words).padding(.vertical, -Space.m)
     }
 
     private func note(_ words: LocalizedStringKey) -> some View {
