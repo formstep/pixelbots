@@ -317,8 +317,8 @@ One scale. A distance is one of these or a sum of two.
   what that opens (a card, a project's cards, a long message). A sheet is over all of them.
 - **A chat opens on the tab you're on,** whatever opened it: a row, an ask's head, a line of
   Activity, a result.
-- **A list ends in the canvas.** Over the tabs, the prompt or the screen's foot it fades out, so
-  no half row stands on anything.
+- **A list runs to the screen's edges.** Its rows pass behind the bar, the prompt and the tabs and
+  stay to be seen there; at its end the last row stands clear of the prompt.
 
 ## Bars and materials
 
@@ -386,13 +386,22 @@ line it's 100 high, and it grows to six lines.
   `confirmationDialog`, attached to what was tapped. The app has no alert for an error: an error
   stands where it happened.
 
-**Where content scrolls under the top bar and over the foot** it fades into the canvas, so that
-no half line stands at an edge and nothing shows through behind a face, a name, the prompt or the
-tabs. The app draws both fades. At the top of a list: solid to the bar's lower edge, clear
-`space-l` below. In a chat: solid to the lower edge of the name under the faces and a third of
-`space-3xl` on, clear at `space-3xl`, so that no scrap of a day's name shows under it. At the
-foot: solid from the screen's edge to `space-s` above the tabs or the prompt, clear at
-`space-2xl`. With Reduce Transparency they're solid.
+**Where content scrolls under the top bar and over the foot** it runs on to the screen's edges,
+behind the bar's glass buttons and its title, the glass prompt and the tabs, and stays to be seen
+there. The app draws no fade and no canvas over it: the only thing on it is the system's own scroll
+edge effect, in its soft style, which blurs what passes under a bar. The head of a screen and its
+dock are bars of the scroll itself (`safeAreaBar`), so the system's blur reaches under them and the
+last line rests clear of the prompt.
+
+- **What stays under the bar while the screen scrolls** (the reach line, a failure in a chat, a
+  card's head in its chat) stands on a panel of the system's glass, `r-bubble`, as wide as the
+  prompt, with `pinnedTint` of the canvas in the glass: it must read over whatever passes behind.
+- **The prompt's glass** has `promptTint` of the canvas in it, so that what you write reads over a
+  chat's messages while they still show through.
+- **With Reduce Transparency** the system swaps its glass and its blur for a solid ground.
+- **The Mac app** has no glass bar over its pages. There a page still fades into the canvas, drawn
+  by the app: clear `space-l` under the head, and at the foot solid from the window's edge to
+  `space-s` above the dock, clear at `space-2xl`.
 
 ## Symbols
 
@@ -540,6 +549,7 @@ row's height, a status, the reach line, a card's text, an ask, the first run.
 | `bubbleGap` | 3 | Between the bubbles of one message |
 | `ring`, `ringLine` | 84, 5 | The ring of a limit on Used, and its line; a day's bar is as thick |
 | `line` | 2 | The line that joins the faces of a day in Activity, and the one you slide between how it was and how it is on Results |
+| `pinnedTint`, `promptTint` | 0.6, 0.45 | How much of the canvas is in the glass of what's pinned under the bar, and in the prompt's |
 
 ### A row of Chats (`ChatsRow`)
 
@@ -561,9 +571,10 @@ and the time at the trailing end of the first line in Footnote, `muted`: "10:33"
 
 ### A chat in bubbles
 
-- **Over it:** the faces of who answers in the middle of the bar (`headFace`; a project's bots at
-  `headFaces`), and right under the bar the chat's name on a glass capsule. A single bot's face
-  and name open its page; a name that does has `chevron-right` after it.
+- **Over it:** the faces of who answers and the chat's name beside them, in the middle of the bar
+  and in the row of its buttons (`headFace`; a project's bots at `headFaces`; the name as every
+  bar's title). A single bot's face and name are one button that opens its page. Nothing of the
+  chat's own stands under the bar but what's pinned there.
 - **A bot's words** are bubbles of `raised` at the leading edge, `r-bubble`, at most `bubbleShare`
   wide. Each paragraph is a bubble of its own, `bubbleGap` apart; a heading stays with what it
   heads and a list with the line that leads to it. Code and a table take the whole width. Over the
@@ -727,8 +738,9 @@ slides.
 - **It has a row's shape:** a symbol in the lead's column in `text` (`moon-fill`, `cloud-slash`,
   `wifi-slash`, `clock`), what's wrong in Body, and under it in Subheadline, muted, how old the
   screen is. No fill and no line.
-- **It stays under the bar while the list scrolls,** as it holds for all of it. In a chat the messages
-  fade out under it, and under a failure there, as they do under the bar.
+- **It stays under the bar while the list scrolls,** as it holds for all of it, on the glass panel of
+  what's pinned there: rows and messages pass behind it. A failure in a chat stands on the same
+  panel.
 - **At the accessibility sizes** it would fill the screen. In a list it scrolls with the rows. A chat
   opens at its end, where a line that scrolls is out of sight, so there its first line stays under the
   bar with `caret-right` at the trailing edge, and a tap opens the rest as a fold does. VoiceOver
@@ -789,9 +801,11 @@ anchored at the bottom.
 - **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
   wrote stands without one, as it isn't said to anyone: [a card's text](#a-cards-text-card-text).
 
-**Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a clear lane below the bar, reach/failure and any pinned card head. A centered solid raised capsule, text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow or glass of ours. Its label for VoiceOver is To your previous message. The lane reserves its measured height during browsing; no content runs behind it. To newest has its own bottom slot (`.chat-bottom`), space-m over the prompt. The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
+**Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a clear lane below the bar, reach/failure and any pinned card head. A centered capsule of the system's glass (the raised ground in the Mac app), text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow. Its label for VoiceOver is To your previous message. It floats close under the bar: the lane reserves its measured height during browsing, with space-s under the capsule, so a message you jump to lands clear of it, and the messages pass behind the lane and stay to be seen. What the lane says instead of the button (nothing earlier, a failure) is on glass too. To newest floats over the messages on a glass disc, space-m over the prompt, and takes no room of its own; in the Mac app it has its own bottom slot (`.chat-bottom`). The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
 
 **No readable chat room:** before suppression, measure the candidate reach/card head, complete previous-message lane including feedback, bottom navigation slot, dock and keyboard. The remaining message viewport must accommodate one complete Reading line plus space-l and space-2xl clearances. Otherwise show plain canvas instead of messages and remove Previous message and To newest together. Keep the reach line, search failure with Try again, or bounded-search result with Look further back, whole and independently scrollable if necessary. These recovery actions are not suppressed with positional navigation. Keep the prompt, draft, anchor and live-follow state unchanged. Continue evaluating the unsuppressed candidate geometry, so hiding controls cannot make the fallback oscillate. Restore the same anchor when room returns; geometry changes do not trigger a search or landing. Hidden messages and positional controls are absent from VoiceOver; feedback is announced once, and recovery buttons retain their existing labels.
+
+**Message viewport edges on a phone:** nothing fades and nothing is covered. The messages pass behind the bar, the lane, To newest and the prompt, and only the system's soft blur is on them at the screen's edges. The two fades that follow are the Mac app's.
 
 **Message viewport bottom:** `.chat-scroll` fades to canvas over its final space-2xl, before the separate navigation slot. Its bottom padding is space-2xl so the final line or control can scroll wholly above the fade. Reduce Transparency uses a solid cutoff instead. Neither navigation button nor search feedback is faded.
 
@@ -807,8 +821,8 @@ anchored at the bottom.
 ### A card's head (`.place-head.card`)
 
 Its title in Headline, whole, then one line in Subheadline, muted: its column, its bot with the face,
-what it waits for or what starts after it. It stays under the bar: the messages run on under it and
-fade, and it goes while you write, as the tabs do. A tap goes to the top of the page, where the card's
+what it waits for or what starts after it. It stays under the bar on the glass panel of what's pinned
+there: the messages pass behind it. It goes while you write, as the tabs do. A tap goes to the top of the page, where the card's
 text begins. At the accessibility sizes it scrolls with the messages. A
 project's chat and the factory's have none: the bar says where you are.
 
@@ -1323,8 +1337,8 @@ Draw and build each for every screen. A screen isn't done without them.
 - **Tap areas:** at least 44 by 44, with at least 8 between two. Where a mark is smaller (the
   prompt's discs, a picture's remove button) the area around it is still 44. The prompt's two
   buttons have the text between them.
-- **Reduce Motion, Reduce Transparency:** fades for moves; the system swaps its glass for a
-  solid ground, and the fades at the top and over the dock are solid.
+- **Reduce Motion, Reduce Transparency:** fades for moves; the system swaps its glass and its
+  blur at a scroll's edge for a solid ground, and the Mac app's fades are solid.
 - **One hand:** what you tap most (the prompt, send, the tabs, an answer) is in the lower half
   where the content allows. An ask's answers follow its content, which comes first for safety.
 
@@ -1364,8 +1378,8 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
   name, a label before a value that explains itself.
 - Don't box rows into cards, draw a line under a row or a border around a group, or put a color
   stripe at a side. An ask on Waiting has a panel as you answer in it; a row never has one.
-- Don't use a gradient, a glow or a shadow, nor glass but the system's, on the prompt. The fades at the top and over the
-  dock are the canvas, not a decoration.
+- Don't use a gradient, a glow or a shadow, nor glass but the system's. On a phone, don't cover
+  what scrolls with a fade or the canvas: at an edge it has the system's soft blur and nothing else.
 - Don't use the system's large title, a centered paragraph outside first run, or all capitals.
 - Don't put a word or a fourth symbol in the tabs. The count is Waiting's, the one dot is Bots'.
 - Don't show an error in an alert, or progress that isn't real.

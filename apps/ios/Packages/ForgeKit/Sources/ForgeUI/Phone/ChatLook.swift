@@ -3,9 +3,9 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-// How a chat looks on a phone: the face of who answers over it with its name
-// under that, a bot's words in bubbles at the leading edge, yours at the
-// trailing one (apps/ios/DESIGN.md, A chat).
+// How a chat looks on a phone: the face of who answers and its name in the
+// bar, a bot's words in bubbles at the leading edge, yours at the trailing
+// one (apps/ios/DESIGN.md, A chat).
 
 /// Who answers in a chat: the lead, a project's bots, or a card's bot.
 struct ChatWho: Equatable {
@@ -48,75 +48,44 @@ struct ChatWho: Equatable {
     }
 }
 
-/// The faces in the middle of a chat's bar. One bot's opens its page.
-struct ChatFaces: View {
+/// Who answers, in the middle of a chat's bar: the faces and the name beside
+/// them, in the row of the bar's buttons. One bot's opens its page.
+struct ChatTitle: View {
     let who: ChatWho
 
     @Environment(Whereabouts.self) private var whereabouts
-
-    var body: some View {
-        if let bot = who.bot {
-            Button { whereabouts.push(.bot(bot)) } label: { faces }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: "\(who.name)'s page"))
-        } else {
-            faces.accessibilityHidden(true)
-        }
-    }
-
-    private var faces: some View {
-        let isOne = who.looks.count == 1
-        return HStack(spacing: Space.xs) {
-            ForEach(Array(who.looks.enumerated()), id: \.offset) { _, look in
-                FaceView(
-                    look: look, pixel: (isOne ? Phone.headFace : Phone.headFaces) / CGFloat(Pixels.width),
-                    works: who.works, isAwake: isOne, isSquare: false)
-            }
-        }
-        .frame(minWidth: Space.tap, minHeight: Space.tap)
-        .contentShape(.rect)
-    }
-}
-
-/// The chat's name on glass, right under the faces. A bot's opens its page,
-/// as its face does.
-struct ChatName: View {
-    let who: ChatWho
-
-    @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.measures) private var measures
 
     var body: some View {
         Group {
             if let bot = who.bot {
-                Button { whereabouts.push(.bot(bot)) } label: { name(opens: true) }
+                Button { whereabouts.push(.bot(bot)) } label: { title }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(verbatim: "\(who.name), opens its page"))
             } else {
-                name(opens: false)
+                title
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: who.name))
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.bottom, Space.s)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func name(opens: Bool) -> some View {
-        HStack(spacing: Space.xs) {
-            Text(verbatim: who.name)
-                .type(.subheadlineSemibold)
-                .foregroundStyle(Paint.text)
-                .lineLimit(1)
-            if opens {
-                Symbol.opens.drawn(beside: .footnote, measures)
-                    .foregroundStyle(Paint.muted)
-                    .accessibilityHidden(true)
+    private var title: some View {
+        let isOne = who.looks.count == 1
+        return HStack(spacing: Space.s) {
+            HStack(spacing: Space.xs) {
+                ForEach(Array(who.looks.enumerated()), id: \.offset) { _, look in
+                    FaceView(
+                        look: look,
+                        pixel: (isOne ? Phone.headFace : Phone.headFaces) / CGFloat(Pixels.width),
+                        works: who.works, isAwake: isOne, isSquare: false)
+                }
             }
+            // As every bar's title: it measures itself by the size that's set.
+            BarTitleView(title: who.name)
         }
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.xs + 1)
-        .glassEffect(.regular, in: .capsule)
-        .contentShape(.capsule)
+        .frame(minWidth: Space.tap, minHeight: Space.tap)
+        .contentShape(.rect)
     }
 }
 
@@ -143,7 +112,7 @@ extension View {
     func chatBar(_ who: ChatWho?) -> some View {
         if let who {
             toolbar {
-                ToolbarItem(placement: .principal) { ChatFaces(who: who) }
+                ToolbarItem(placement: .principal) { ChatTitle(who: who) }
                 if let project = who.project {
                     ToolbarItem(placement: .primaryAction) { CardsButton(project: project) }
                 }

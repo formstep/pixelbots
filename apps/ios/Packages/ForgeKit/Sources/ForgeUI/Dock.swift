@@ -99,18 +99,27 @@ private struct Docked: ViewModifier {
     @Environment(\.isDesk) private var isDesk
 
     func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isDesk || whereabouts.answers == nil {
-                    Dock(
-                        hint: hint, writer: writer, room: room, head: head, fades: fades,
-                        hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
-                }
+        Group {
+            if isDesk {
+                content.safeAreaInset(edge: .bottom, spacing: 0) { dock }
+            } else {
+                // A bar of the scroll's own: what passes under the prompt
+                // and the tabs stays to be seen, softly blurred by the system.
+                content.safeAreaBar(edge: .bottom, spacing: 0) { dock }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
-                hasSafeFoot = $0
-            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
+            hasSafeFoot = $0
+        }
+    }
+
+    @ViewBuilder private var dock: some View {
+        if isDesk || whereabouts.answers == nil {
+            Dock(
+                hint: hint, writer: writer, room: room, head: head, fades: fades,
+                hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
+        }
     }
 }
 
@@ -171,7 +180,9 @@ struct Dock: View {
         .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .background { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
+        .background {
+            if isDesk { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
+        }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }
             withAnimation(Motion.keyboard) {
@@ -378,16 +389,24 @@ struct Prompt: View {
 }
 
 /// The ground of the prompt, and of every other field in the Mac app: the
-/// system's glass, so that what's written passes under it. The tests'
-/// pictures have none, as it's drawn by the screen.
+/// system's glass, so that what's written passes under it. On a phone some of
+/// the canvas is in it, so that what you write reads over a chat's messages.
+/// The tests' pictures have none, as it's drawn by the screen.
 struct PromptGround: ViewModifier {
     var corner = Corner.field
 
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .circular)
-        if isDesk || isPhone {
+        if isPhone, !isDesk {
+            content
+                .glassEffect(
+                    .regular.tint(Paint.canvas.color(scheme).opacity(Phone.promptTint)).interactive(),
+                    in: shape)
+                .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        } else if isDesk {
             content
                 .glassEffect(.regular.interactive(), in: shape)
                 .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }

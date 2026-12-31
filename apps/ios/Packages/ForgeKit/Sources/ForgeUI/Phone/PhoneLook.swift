@@ -24,6 +24,11 @@ enum Phone {
     /// The line that joins the faces of a day, and the one you slide between
     /// how it was and how it is.
     static let line: CGFloat = 2
+    /// How much of the canvas is in the glass of what's pinned under the bar,
+    /// and in the prompt's: what passes behind stays to be seen, and what's
+    /// written on the glass reads over it.
+    static let pinnedTint = 0.6
+    static let promptTint = 0.45
 }
 
 /// One face, or the few of a project, on a round ground: who a row of the

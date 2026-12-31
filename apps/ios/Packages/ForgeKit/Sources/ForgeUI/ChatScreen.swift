@@ -171,7 +171,10 @@ struct ChatScreen: View {
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollPosition($scroll.position)
         .scrollDismissesKeyboard(.immediately)
-        .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        // A phone has the system's soft blur where they pass under the bar and
+        // the prompt. The Mac app ends them in the canvas.
+        .scrollEdgeEffectHidden(isDesk, for: [.top, .bottom])
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // All of it in one: while a long chat opens SwiftUI drops some of
         // several changes in a frame, and a value of its own that then stays
         // the same is never told again.
@@ -184,27 +187,14 @@ struct ChatScreen: View {
         .modifier(ChatBrowsing(
             store: store, talk: talk, scroll: scroll, previous: previous, isReadable: isReadable,
             focus: $focusedMessage))
-        .overlay(alignment: .bottom) { ChatFade() }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if showsNewest {
-                NewestButton(act: toNewest)
-                    .padding(.vertical, Space.m)
-                    .shown(isReadable)
-                    .frame(maxWidth: .infinity)
-                    .background(Paint.canvas)
-                    .transition(.opacity)
+        .modifier(ChatEdges(
+            scroll: scroll, previous: previous, showsNewest: showsNewest, isReadable: isReadable,
+            head: $room.head, toNewest: toNewest
+        ) {
+            ChatChrome(room: room.screen, candidate: $room.chrome) {
+                top(seen, isPinned: isPinned, isReadable: isReadable)
             }
-        }
-        .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
-        .padding(.top, room.head)
-        .overlay(alignment: .top) {
-            ChatTopEdge(scroll: scroll, previous: previous) {
-                ChatChrome(room: room.screen, candidate: $room.chrome) {
-                    top(seen, isPinned: isPinned, isReadable: isReadable)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.head = $0 }
-        }
+        })
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
@@ -222,23 +212,28 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
+        // The Mac app says it once, in the page's head.
+        let reach = isDesk ? nil : session.reach
+        let problem = isGone ? nil : problem
+        // It goes while you write, as the tabs do.
+        let card = isPinned && !isWriting && !isGone ? card : nil
         VStack(alignment: .leading, spacing: 0) {
-            if !isDesk, !isGone { ChatName(who: who(seen)) }
-            // The Mac app says it once, in the page's head.
-            if !isDesk, let reach = session.reach {
-                ChatReach(reach: reach, calendar: session.clock.calendar)
-            }
-            if let problem, !isGone {
-                FailureLine(words: problem) {
-                    notStopped = nil
-                    session.retry(needs)
+            if reach != nil || problem != nil || card != nil {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let reach { ChatReach(reach: reach, calendar: session.clock.calendar) }
+                    if let problem {
+                        FailureLine(words: problem) {
+                            notStopped = nil
+                            session.retry(needs)
+                        }
+                    }
+                    if let card {
+                        Button(action: toTop) { cardHead(card, seen) }
+                            .buttonStyle(.plain)
+                            .hovered(taller: 0)
+                    }
                 }
-            }
-            // It goes while you write, as the tabs do.
-            if isPinned, !isWriting, let card, !isGone {
-                Button(action: toTop) { cardHead(card, seen) }
-                    .buttonStyle(.plain)
-                    .hovered(taller: 0)
+                .pinned()
             }
             if previous.hasLane {
                 let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
@@ -674,23 +669,5 @@ extension Seen {
     func next(after card: CardInfo) -> [Int] {
         let cards = card.project.flatMap { store[board: $0].value?.cards } ?? []
         return cards.filter { ($0.waitsFor ?? []).contains(card.number) }.map(\.number).sorted()
-    }
-}
-
-/// Back to the newest line.
-private struct NewestButton: View {
-    let act: () -> Void
-
-    var body: some View {
-        Button(action: act) {
-            Symbol.newest.drawn(Fixed.discSymbol)
-                .foregroundStyle(Paint.text)
-                .frame(width: Space.tap, height: Space.tap)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .lighterWhenOver(in: Circle())
-        .accessibilityLabel("To the newest message")
     }
 }
