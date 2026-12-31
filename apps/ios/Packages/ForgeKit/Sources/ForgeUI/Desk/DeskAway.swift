@@ -88,7 +88,7 @@ private struct DeskCode: View {
         DeskAlone {
             AppMark()
             AloneTitle("Pair with your other Mac")
-            AloneWords("On the Mac that runs Forge, open Settings and press Pair, or run `forge phone pair`. Paste the code from there.")
+            AloneWords("On the Mac that runs Forge, open Forge's Settings and press Pair. Copy the code it shows and paste it here.")
         } foot: {
             VStack(spacing: Space.m) {
                 if let words = failure { FailureLine(words: flowing(words), isCoded: true) }
@@ -147,7 +147,7 @@ private struct DeskPairing: View {
                 AloneTitle("Is this the number on the other Mac?")
                 Digits(digits: digits)
                 AloneWords(
-                    "Its terminal shows a number too. If they're the same, press `y` there. If not, press `n` and pair again."
+                    "The other Mac shows a number too. If they're the same, say yes there. If not, say no and pair again."
                 )
             }
         } foot: {
@@ -227,9 +227,8 @@ struct DeskForget: View {
     static let failed =
         "This Mac couldn't delete its keys. Try again, and restart the Mac if that doesn't help."
 
-    static func forgets(_ number: Int) -> String {
-        "This Mac's keys for it are deleted. If the other Mac still lists this one, run forge phone remove \(number) there."
-    }
+    static let forgets =
+        "This Mac's keys for it are deleted. If the other Mac still lists this one, remove it in Forge's Settings there."
 
     var body: some View {
         Button("Forget…") { asks = true }
@@ -241,7 +240,7 @@ struct DeskForget: View {
                 Button("Forget", role: .destructive) { Task { await entry.forget() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(verbatim: Self.forgets(paired.number))
+                Text(verbatim: Self.forgets)
             }
     }
 }

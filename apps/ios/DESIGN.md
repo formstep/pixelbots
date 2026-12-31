@@ -996,7 +996,8 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 - **A code that's wrong** is said in place of the sentence under the finder, as a refusal
   (`.under-answers.refused`), until it has been out of view for 1 s: after 2 s, or at once for a newer Forge's.
 - **Without a camera** the finder is black without its corner marks. Refused: the sentence and "Open
-  Settings". Not there or in use: "Forge can't use the camera." and no "Open Settings".
+  Settings". Doesn't start: the app tries for 3 s with the marks still there, then "Forge can't use the camera."
+  and "Try again", a standard button. Restricted, or a phone that can't scan: that sentence alone.
 - **Connecting and the digits are one screen.** The sheet closes on Pair. "Connecting to your Mac" stands
   over the system's `ProgressView`, and the digits take their place with a cross fade. Cancel doesn't move.
   The phone stays awake until the pairing ends.
@@ -1237,7 +1238,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | File | The eye lands on | Must not go wrong |
 |---|---|---|
 | `welcome`, `welcome-failed` | The one sentence, then "Scan the code" | One accent button. A failure stands above the buttons in the Mac's words, never in an alert |
-| `pair-scan`, `pair-camera-off` | The finder | Without the camera, the way on ("Paste the code instead") is still there |
+| `pair-scan`, `pair-camera-off`, `pair-camera-missing` | The finder | Without the camera, the way on ("Paste the code instead") is still there |
 | `pair-paste` | The field | The code is monospaced and whole. "Pair" is the accent button, "Paste" the standard one |
 | `pair-confirm` | The six digits | Large, monospaced, in two groups. The app has no button that confirms: the Mac does |
 | `pair-wrong-mac` | "This isn't the Mac that showed the code" | Says that nothing was sent |

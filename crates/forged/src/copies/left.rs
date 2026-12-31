@@ -469,9 +469,15 @@ pub async fn step_landed(
 
 /// Have the branch of `copy` take the commit written for it, if there's one:
 /// the copy after that. If the branch has moved since, what's in the commit
-/// is still in the copy's files, and the card says that it's uncommitted.
+/// is still in the copy's files, and the card says that it's uncommitted. If
+/// somebody removed those, the commit stays unlanded, as nothing else has it.
 pub(super) async fn land(daemon: &Daemon, host: &FactoryHost, copy: Copy) -> Result<Copy, String> {
-    land_telling(daemon, host, copy, Telling::default()).await
+    let telling = Telling {
+        run: None,
+        // One that stays unlanded is tried again and again.
+        said: copy.problem.clone(),
+    };
+    land_telling(daemon, host, copy, telling).await
 }
 
 async fn land_telling(
@@ -485,10 +491,11 @@ async fn land_telling(
     };
     // From the repository if somebody removed the copy.
     let copied = Path::new(&copy.path);
-    let top = if copied.is_dir() {
-        copied
-    } else {
+    let is_gone = !copied.is_dir();
+    let top = if is_gone {
         Path::new(&copy.repository)
+    } else {
+        copied
     };
     let env = worktrees::wall(daemon, top).await;
     let work = step::Work {
@@ -496,8 +503,14 @@ async fn land_telling(
         parent: unlanded.parent,
         branch: full(&copy.branch),
     };
-    let landed = step::land(top, &env, &work).await;
-    if landed.is_ok()
+    let mut landed = step::land(top, &env, &work).await;
+    // You may have merged it into the branch yourself, as the card says to.
+    if is_gone && landed.is_err() && copying::is_in(top, &env, &work.sha, &work.branch).await {
+        landed = Ok(());
+    }
+    // In the repository a merge is yours.
+    if !is_gone
+        && landed.is_ok()
         && let Some(with) = merging::under_way(top, &env).await
         && copying::is_in(top, &env, &with, &unlanded.sha).await
         && let Err(e) = merging::quit(top, &env).await
@@ -506,9 +519,18 @@ async fn land_telling(
         tracing::warn!(card = copy.card, error = %e, "a solved merge isn't forgotten yet");
     }
     let (card, id) = (copy.card, daemon.ids.new_uuid().to_string());
+    let branch = copy.branch.clone();
     let kept = host.write(daemon.now_ms(), move |tx| {
         if let Err(why) = landed {
             let why = format!("the branch didn't take it: {why}");
+            if is_gone {
+                let sha = &unlanded.sha;
+                let why = format!(
+                    "{why}; its copy's folder is gone, so merge the commit {sha} into `{branch}`"
+                );
+                telling.tell(tx, &id, card, &why)?;
+                return card_copies::not_landed(tx, card, &why).map(Some);
+            }
             telling.tell(tx, &id, card, &why)?;
             return card_copies::worked(tx, card, &Left::Uncommitted(why), None).map(Some);
         }

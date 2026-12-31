@@ -17,15 +17,14 @@ use serde_json::json;
 pub async fn deletion(daemon: &Daemon, p: ProjectDeleteParams) -> Result<ProjectDeletion, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let name = named(&host, &p.name)?;
+    // First, as work may begin or come in while this waits for it.
+    let _one_at_a_time = host.copies.lock().await;
     let goes = would_go(&host, &name).await?;
     // Only what couldn't be committed is tried again, as you may have seen to
     // it since: asking changes nothing else.
     let mut copies = copies::gone::of_project(&host, &name).await?;
     copies.retain(|copy| copy.problem.is_some());
-    if !copies.is_empty() {
-        let _one_at_a_time = host.copies.lock().await;
-        all_committed(daemon, &host, &name, copies).await?;
-    }
+    all_committed(daemon, &host, &name, copies).await?;
     Ok(goes)
 }
 
@@ -35,9 +34,10 @@ pub async fn delete(daemon: &Daemon, p: ProjectDeleteParams) -> Result<ProjectDe
     let host = host(daemon, p.factory.as_deref())?;
     let _one_at_a_time = host.places.lock().await;
     let name = named(&host, &p.name)?;
-    would_go(&host, &name).await?;
-    // No copy is made or worked in from here on.
+    // No copy is made or worked in from here on, so what's in the way is
+    // asked after it.
     let _copies_stay = host.copies.lock().await;
+    would_go(&host, &name).await?;
     let copies = copies::gone::of_project(&host, &name).await?;
     all_committed(daemon, &host, &name, copies).await?;
     let gone = name.clone();
@@ -136,8 +136,72 @@ fn in_words(name: &Slug, why: InTheWay) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{FACTORY, card, forged_with_factory, new_run, project};
     use forge_core::run::RunStatus;
     use forge_core::workflow::WorkflowStatus;
+    use forge_store::card_copies::{self, Left, LeftOut, Making};
+    use forge_store::runs::{self, NewRun};
+    use std::time::Duration;
+
+    /// What it does then may be half done, so nothing is committed for it.
+    #[tokio::test]
+    async fn a_run_that_began_while_a_delete_waited_is_in_the_way() {
+        for deletes in [false, true] {
+            let (home, daemon, host) = forged_with_factory().await;
+            // Trying to commit what's in it would say that it can't be.
+            let folder = home.path().join("no-repository");
+            std::fs::create_dir(&folder).expect("a folder");
+            let folder = folder.to_str().expect("a name").to_string();
+            let made = host.write_projects(daemon.now_ms(), move |tx| {
+                project(tx, "zoo")?;
+                let card = card(tx)?.number;
+                tx.conn()
+                    .execute("UPDATE cards SET project = 'zoo' WHERE number = ?1", [card])?;
+                let making = Making {
+                    card,
+                    repository: &folder,
+                    path: &folder,
+                    branch: "forge/card-1",
+                    base: "aaa",
+                    onto: "main",
+                };
+                card_copies::making(tx, making)?;
+                card_copies::made(tx, card, "aaa", &LeftOut::default())?;
+                let left = Left::Uncommitted("a merge isn't finished".into());
+                card_copies::worked(tx, card, &left, None).map(drop)
+            });
+            made.await.expect("made");
+
+            let held = host.copies.lock().await;
+            let zoo = ProjectDeleteParams {
+                factory: Some(FACTORY.into()),
+                name: "zoo".into(),
+            };
+            let asked = async {
+                if deletes {
+                    delete(&daemon, zoo).await
+                } else {
+                    deletion(&daemon, zoo).await
+                }
+            };
+            tokio::pin!(asked);
+            let early = tokio::time::timeout(Duration::from_millis(200), &mut asked).await;
+            assert!(early.is_err(), "it waits for the copies");
+            let began = host.write(daemon.now_ms(), |tx| {
+                let run = NewRun {
+                    project: "zoo",
+                    ..new_run("late", "developer", "zoo")
+                };
+                runs::insert(tx, run).map(drop)
+            });
+            began.await.expect("a run");
+            drop(held);
+
+            let refused = asked.await.expect_err("a run is in the way").into_rpc();
+            let data = refused.data.expect("why");
+            assert_eq!(data["in_the_way"], "run", "deletes: {deletes}");
+        }
+    }
 
     /// An app reads these (`RpcError.InTheWay` in `ForgeWire`).
     #[test]

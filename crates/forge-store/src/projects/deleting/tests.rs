@@ -662,10 +662,15 @@ async fn whats_left_on_disk_is_known_until_its_said_to_be_gone() {
     let id = left.id;
     let tried = store.write(60, move |tx| {
         let was = unfinished(tx.conn())?;
-        erased(tx, &[id])?;
+        let older = ["daily-2026-02-01.db", "before-schema-7.db"].map(String::from);
+        erased(tx, &[id], &older)?;
         let left = unfinished(tx.conn())?;
         assert_eq!((left[0].erased, &left[0].folders), (true, &was[0].folders));
+        assert_eq!(left[0].copies, older);
         folders_gone(tx, id)?;
+        copies_gone(tx, &older[..1])?;
+        assert_eq!(unfinished(tx.conn())?[0].copies, older[1..]);
+        copies_gone(tx, &older[1..])?;
         assert_eq!(unfinished(tx.conn())?, []);
 
         project(tx, "export", "Again.")?;
@@ -675,7 +680,7 @@ async fn whats_left_on_disk_is_known_until_its_said_to_be_gone() {
         folders_gone(tx, id)?;
         let left = unfinished(tx.conn())?;
         assert_eq!((left[0].erased, left[0].folders.len()), (false, 0));
-        erased(tx, &[id])?;
+        erased(tx, &[id], &[])?;
         assert_eq!(unfinished(tx.conn())?, []);
         Ok(())
     });

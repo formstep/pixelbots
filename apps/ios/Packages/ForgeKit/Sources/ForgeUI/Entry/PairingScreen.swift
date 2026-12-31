@@ -24,7 +24,7 @@ struct PairingScreen: View {
                         .accessibilityFocused($isAsking)
                     Digits(digits: digits)
                     AloneWords(
-                        "Your terminal shows a number too. If they're the same, press `y` there. If not, press `n` and pair again."
+                        "Your Mac shows a number too. If they're the same, say yes there. If not, say no and pair again."
                     )
                     HStack(spacing: Space.m) {
                         ProgressView().accessibilityHidden(true)
@@ -51,7 +51,7 @@ struct PairingScreen: View {
     }
 }
 
-/// In two groups of three, as the terminal has them.
+/// In two groups of three, on both sides.
 struct Digits: View {
     let digits: String
 

@@ -10,7 +10,7 @@ import Testing
 /// (docs/spec-ios.md §5.1; apps/ios/DESIGN.md, First run).
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5))) struct ScanScreens {
-    private static let point = "Point the camera at the code in your terminal."
+    private static let point = "Point the camera at the code on your Mac."
     private static let refused =
         "Forge may not use the camera. Paste the code, or allow the camera in Settings."
     private static let missing = "Forge can't use the camera."
@@ -44,20 +44,92 @@ import Testing
 
     @Test func theFinderSaysWhereToPointIt() async throws {
         var pastes = 0
-        for (name, camera) in [("asking", Camera.asking), ("on", .on)] {
+        // Nor is anything else said while it starts.
+        for (name, camera) in [("asking", Camera.asking), ("on", .on), ("starting", .starting)] {
             let heard = try await draw("pair-scan-\(name)", camera) { pastes += 1 }
             #expect(heard.map(\.label) == ["Camera", Self.point, Self.paste])
             heard.last?.press()
         }
-        #expect(pastes == 2)
+        #expect(pastes == 3)
     }
 
     @Test func withoutTheCameraPastingIsStillThere() async throws {
         let refused = try await draw("pair-camera-off", .refused)
         #expect(refused.map(\.label) == ["No camera", Self.refused, "Open Settings", Self.paste])
-        // Settings wouldn't help.
-        let missing = try await draw("pair-camera-missing", .missing)
+        // Neither Settings nor another try would help.
+        let missing = try await draw("pair-camera-none", .missing)
         #expect(missing.map(\.label) == ["No camera", Self.missing, Self.paste])
+        // Here it may, and nothing moves while it's tried.
+        let failed = try await draw("pair-camera-missing", .failed)
+        let retrying = try await draw("pair-camera-retrying", .retrying)
+        for heard in [failed, retrying] {
+            #expect(heard.map(\.label) == ["No camera", Self.missing, "Try again", Self.paste])
+        }
+        #expect(failed.map(\.frame) == retrying.map(\.frame))
+        #expect(failed[2].isOn && !retrying[2].isOn)
+    }
+
+    /// How the camera of a test stands, as iOS would say it.
+    @MainActor private final class Lens {
+        var access = CameraAccess.ready
+        var starts = false
+        var tries = 0
+    }
+
+    /// The whole scanner, as it's opened.
+    private func scanner(_ lens: Lens) async throws -> Stage {
+        let door = CameraDoor { lens.access } ask: { lens.access = .away }
+        let cover = ScanCover(ended: nil, tried: nil, door: door, read: { _ in .none }, pair: { _ in })
+            .environment(\.scenePhase, .active)
+            .environment(\.standInStarts) {
+                lens.tries += 1
+                return lens.starts
+            }
+        return try await Stage(cover, of: none, .dark)
+    }
+
+    private func says(_ stage: Stage, _ words: String) async throws -> Bool {
+        try await stage.heard().contains { $0.label == words }
+    }
+
+    @Test func aStartThatFailedIsTriedAgainByItself() async throws {
+        let lens = Lens()
+        let stage = try await scanner(lens)
+        try await until { lens.tries >= 2 }
+        lens.starts = true
+        let before = lens.tries
+        try await until { lens.tries > before }
+        try await Task.sleep(for: CameraTries.patience + .seconds(1))
+        #expect(lens.tries == before + 1, "it's on")
+        #expect(try await says(stage, Self.point))
+    }
+
+    @Test func aCameraThatDoesntStartCanBeTriedAgain() async throws {
+        let lens = Lens()
+        let stage = try await scanner(lens)
+        try await Task.sleep(for: CameraTries.patience + .seconds(1))
+        #expect(try await says(stage, Self.missing))
+        let before = lens.tries
+        try await Task.sleep(for: .seconds(1))
+        #expect(lens.tries == before, "it stopped trying")
+        lens.starts = true
+        try #require(try await stage.heard().first { $0.label == "Try again" && $0.isOn }).press()
+        try await until { lens.tries > before }
+        try await stage.settle()
+        #expect(try await says(stage, Self.point))
+    }
+
+    /// Just after you allowed it, it isn't there yet.
+    @Test func aCameraYouJustAllowedIsWaitedFor() async throws {
+        let lens = Lens()
+        (lens.access, lens.starts) = (.notAsked, true)
+        let stage = try await scanner(lens)
+        try await until { lens.access == .away }
+        try await Task.sleep(for: .seconds(1))
+        #expect(lens.tries == 0)
+        #expect(try await says(stage, Self.point))
+        lens.access = .ready
+        try await until { lens.tries == 1 }
     }
 
     @Test func aWrongCodeIsSaidInTheSentencesPlace() async throws {
@@ -73,7 +145,7 @@ import Testing
         let used = try await draw("pair-scan-failed", .on, ended: .badCode)
         #expect(
             used.map(\.label) == [
-                "Camera", Self.point, "That code is used up or wrong. Run forge phone pair again.",
+                "Camera", Self.point, "That code is used up or wrong. Get a new code on your Mac.",
                 Self.paste,
             ])
         // Both are put right on one page.

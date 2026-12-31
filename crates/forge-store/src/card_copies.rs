@@ -215,14 +215,25 @@ pub fn worked(
     found(tx.conn(), card)
 }
 
-/// The branch of `card` is at the commit `sha`, which was unlanded.
+/// The branch of `card` has the commit `sha`, which was unlanded.
 pub fn landed(tx: &mut Tx<'_>, card: i64, sha: &str) -> Result<()> {
     tx.conn().execute(
-        "UPDATE card_copies SET tip = ?2, unlanded = NULL
+        "UPDATE card_copies SET tip = ?2, unlanded = NULL, problem = NULL
          WHERE card = ?1 AND json_extract(unlanded, '$.sha') = ?2",
         params![card, sha],
     )?;
     Ok(())
+}
+
+/// The branch of `card` didn't take its unlanded commit, and `why`. The
+/// commit stays known: the copy's folder is gone, so nothing else has what's
+/// in it.
+pub fn not_landed(tx: &mut Tx<'_>, card: i64, why: &str) -> Result<Copy> {
+    tx.conn().execute(
+        "UPDATE card_copies SET problem = ?2 WHERE card = ?1",
+        params![card, why],
+    )?;
+    found(tx.conn(), card)
 }
 
 /// Why `card` works in your checkout, if it began there.
