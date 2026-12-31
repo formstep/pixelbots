@@ -47,19 +47,24 @@ public final class Session {
     @ObservationIgnored private var isLate = false
     /// Whether the app isn't in front.
     @ObservationIgnored private var isAway = false
+    /// Whether the phone was paired just now and hasn't been back at its Mac,
+    /// which forgets it unless it comes within 30 seconds. Until then it
+    /// connects even while the app is away.
+    @ObservationIgnored private var isNew: Bool
 
-    public convenience init(link: any Link, clock: WallClock) {
-        self.init(link: link, clock: clock, grace: Self.grace)
+    public convenience init(link: any Link, clock: WallClock, isNew: Bool = false) {
+        self.init(link: link, clock: clock, grace: Self.grace, isNew: isNew)
     }
 
-    init(link: any Link, clock: WallClock, grace: Duration) {
+    init(link: any Link, clock: WallClock, grace: Duration, isNew: Bool = false) {
         self.link = link
         self.clock = clock
         self.grace = grace
+        self.isNew = isNew
     }
 
     /// Connects, and from then on keeps up with the Mac. While the app is
-    /// away it waits for `comeBack()`.
+    /// away it waits for `comeBack()`, unless the phone is new.
     public func start() {
         guard listening.isEmpty else { return }
         let (states, notes) = (link.states, link.notes)
@@ -71,13 +76,14 @@ public final class Session {
                 for await note in notes { self?.take(note) }
             },
         ]
-        if !isAway { link.connect() }
+        if !isAway || isNew { link.connect() }
     }
 
-    /// The app isn't in front any more: in the background it does nothing.
+    /// The app isn't in front any more: in the background it does nothing,
+    /// but for a new phone's first connection, which is closed once it opens.
     func leave() {
         isAway = true
-        link.close()
+        if !isNew { link.close() }
     }
 
     /// The app is in front again. A stop stays one until you try again.
@@ -187,7 +193,9 @@ public final class Session {
             stop?.isTrying = true
             stop?.reach = nil
         case .open:
-            (isOpen, stop) = (true, nil)
+            (isNew, stop) = (false, nil)
+            guard !isAway else { return link.close() }
+            isOpen = true
             telling?.cancel()
             telling = nil
             open()

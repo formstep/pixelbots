@@ -259,6 +259,33 @@ import Testing
         entry.wentToBack()
         await entry.settled()
         #expect(stage == "laptop" && nextLink.connects == 1 && nextLink.closes == 0)
+        // Once the Mac has seen it, it's closed like any other.
+        let session = try #require(entry.paired?.session)
+        nextLink.open()
+        try await until { nextLink.closes == 1 }
+        #expect(!session.isOpen && nextLink.asked() == [])
+        entry.cameToFront()
+        #expect(nextLink.connects == 2)
+        nextLink.open()
+        try await until { session.isOpen }
+        entry.wentToBack()
+        #expect(nextLink.closes == 2)
+    }
+
+    /// Leaving a moment later, before its first connection opens, doesn't
+    /// end that either. Nor is it closed if you're back by then.
+    @Test func aPhoneJustPairedKeepsItsFirstConnectionAsYouLeave() async throws {
+        set { $0.mac = nil }
+        await start()
+        entry.pair(with: "FORGE1:x")
+        await entry.settled()
+        let session = try #require(entry.paired?.session)
+        entry.wentToBack()
+        #expect(nextLink.connects == 1 && nextLink.closes == 0)
+        entry.cameToFront()
+        nextLink.open()
+        try await until { session.isOpen }
+        #expect(nextLink.closes == 0)
     }
 
     /// Nor does what the last try said go.

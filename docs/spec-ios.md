@@ -1545,7 +1545,9 @@ its result stays on screen saying so.
 
 ### 10.1 The connection's life
 
-The app is connected only while it's in front and unlocked.
+The app is connected only while it's in front and unlocked. The one exception is a phone's first
+connection after pairing: the Mac forgets a phone that isn't back within 30 seconds (R§4.5), so
+leaving the app doesn't end that one, and it's closed once it has opened.
 
 1. `URLSessionWebSocketTask` to `wss://<relay>/v1/phone` with the headers of R§3.3
    (`Forge-Place`, `Forge-Door`, `User-Agent: forge-ios/<version>`). `ws` only for `localhost`
@@ -1568,9 +1570,9 @@ one isn't answered within 10 (R§3.4, R§5.7). At most 12 requests wait for an a
 
 | How | The app |
 |---|---|
-| Close 4410 (`again`) | connects again at once |
+| Close 4410 (`again`) | connects again at once. A second one in a row, before a connection has lasted 60 seconds, waits like a 4404 |
 | Close 4404 (`no_mac`); a handshake or a ping not answered in 10 seconds | reach line "Your Mac isn't connected"; tries again after 1, 2, 4 … 30 seconds |
-| The relay can't be reached; any other close or failure (4408, 4409, 1001, 1006, 1012) | the same waits; the reach line says the relay isn't answering once two tries in a row never reached it |
+| The relay can't be reached; any other close or failure (4408, 4409, 1001, 1006, 1012) | the same waits; the reach line says the relay isn't answering once two tries in a row never reached it. An open connection that's lost says nothing yet: the next try tells what's gone. One the relay ends before it opened counts as the Mac's |
 | No network (`NWPathMonitor`) | reach line "This phone is offline"; connects when a network is back, and anew when the network changes |
 | Close 4429 (`too_many`) | reach line; tries again after 60 seconds |
 | Close 4400 or 4413 | a bug: logs it, and goes on as after a failure |
