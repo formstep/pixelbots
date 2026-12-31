@@ -156,8 +156,14 @@ public struct UsedDays: Hashable, Sendable {
         public var tokens: Int
     }
 
-    /// How many tokens a day may use.
-    public var most: Int
+    /// How many tokens a day may use; none where the factory's limit is one
+    /// that no day reaches.
+    public var most: Int?
+    /// What a bar as long as can be stands for.
+    public var longest: Int { max(days.map(\.tokens).max() ?? 0, most ?? 0, 1) }
+
+    /// A limit this high is how a factory says that it has none.
+    private static let noLimit = 100_000_000_000
     /// The newest first.
     public var days: [Day]
     /// How often bots needed you, and what went wrong. Only of today.
@@ -175,11 +181,11 @@ public struct UsedDays: Hashable, Sendable {
                 name: moment.weekday(day.fromMs + 12 * Self.hour), words: shortCount(day.tokens),
                 spoken: "\(countAloud(day.tokens)) tokens", tokens: day.tokens)
         }
-        let (used, daily) = (usage.today.tokens, usage.dailyTokens)
+        let used = usage.today.tokens
+        most = usage.dailyTokens < Self.noLimit ? usage.dailyTokens : nil
         let today = Day(
-            name: "Today", words: "\(shortCount(used)) of \(shortCount(daily)) tokens",
-            spoken: "\(countAloud(used)) of \(countAloud(daily)) tokens", tokens: used)
-        most = daily
+            name: "Today", words: "\(shortCount(used))\(most.map { " of \(shortCount($0))" } ?? "") tokens",
+            spoken: "\(countAloud(used))\(most.map { " of \(countAloud($0))" } ?? "") tokens", tokens: used)
         days = (isOfToday ? [today] : []) + past
         for index in days.indices {
             days[index].spoken = "\(days[index].name), \(days[index].spoken)"

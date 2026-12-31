@@ -351,9 +351,24 @@ struct ForgeLine: View {
     }
 
     private var line: Text {
-        let words = Text(verbatim: held(words))
+        let words = coded
         guard let standing else { return words }
         return Text("\(Text.status(standing, measures, in: .footnote)) · \(words)")
+    }
+
+    private var coded: Text {
+        Self.parts(of: words).enumerated().reduce(Text(verbatim: "")) { line, part in
+            let text = Text(verbatim: held(part.element))
+            let isCode = !part.offset.isMultiple(of: 2)
+            return Text("\(line)\(isCode ? text.font(measures.mono(.footnote)) : text)")
+        }
+    }
+
+    /// Words, code, words and so on: what stands between two backticks is
+    /// code, without them. One that never ends is none.
+    nonisolated static func parts(of words: String) -> [String] {
+        let parts = words.split(separator: "`", omittingEmptySubsequences: false).map(String.init)
+        return parts.count.isMultiple(of: 2) ? [words] : parts
     }
 }
 

@@ -140,8 +140,9 @@ func aTimeIsAsShortAsItStaysTrue(at: String, said: String) {
 }
 
 @Test func countsAreShortAndReadAloudWhole() {
-    let short = [0, 96, 2_449, 31_900, 1_250_000, 3_000, 2_000_000].map(shortCount)
-    #expect(short == ["0", "96", "2.4k", "31k", "1.2M", "3k", "2M"])
+    let short = [0, 96, 2_449, 31_900, 1_250_000, 3_000, 2_000_000, 3_400_000_000]
+        .map(shortCount)
+    #expect(short == ["0", "96", "2.4k", "31k", "1.2M", "3k", "2M", "3.4B"])
     #expect([96, 412_300, 1_250_000].map(countAloud) == ["96", "412 thousand", "1.2 million"])
 }
 
