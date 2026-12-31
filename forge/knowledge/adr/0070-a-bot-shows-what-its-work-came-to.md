@@ -6,7 +6,7 @@ Date: 2026-12-31 · Status: proposed. Built on `operator/mac-app`; waits for Onu
 
 The person who runs a factory may not read code. What a card's work came to stood in the bot's last message and in
 a diff. Onur asked for proof that can be looked at: before and after, screenshots, and what was tried (2026-12-31).
-Bots can take screenshots of the product already (`open_page`, `browser`), but the files stayed in the card's copy of
+Bots can take screenshots of the product already (`forge browser screenshot`), but the files stayed in the card's copy of
 the folder and went with it.
 
 ## Decision
