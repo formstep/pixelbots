@@ -65,7 +65,7 @@ struct DeskGroupName: View {
 struct DeskReadingRow: View {
     let title: String
     /// What kind of thing it is.
-    var symbol: String?
+    var symbol: Symbol?
     var under: String?
     var by: Look?
     let isChosen: Bool
@@ -75,8 +75,7 @@ struct DeskReadingRow: View {
         Button(action: choose) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 if let symbol {
-                    Image(systemName: symbol)
-                        .imageScale(.small)
+                    symbol.drawn(Desk.icon).baselineOffset(-Space.xs)
                         .foregroundStyle(isChosen ? Paint.text : .muted)
                         .frame(width: Desk.tile)
                 }
@@ -137,7 +136,7 @@ struct DeskOutside: View {
         Label {
             Text("Written after reading something from outside. Check it before you rely on it.")
         } icon: {
-            Image(systemName: "exclamationmark.triangle")
+            Symbol.warns.drawn(Desk.icon)
         }
         .type(.footnote)
         .foregroundStyle(Paint.text)

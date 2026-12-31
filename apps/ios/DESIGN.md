@@ -457,6 +457,18 @@ inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something 
 
 Working, needs you, failed and warning have marks of our own ([Marks](#marks)).
 
+The Mac app's own buttons, rows and settings, each at 16:
+
+| Use | Icon |
+|---|---|
+| The factory, a project, a bot or a model to choose from | `chevron-up-down` |
+| Search, clear and close, open as a page, show or hide the sidebar | `search`, `dismiss`, `arrow-maximize`, `panel-left` |
+| Pin a document (pinned is `pin-filled`) | `pin` |
+| The kinds of knowledge: glossary, decision, brief, product, design, any other | `book`, `certificate`, `clipboard-text-ltr`, `box`, `paint-brush`, `document` |
+| Settings, and in it: bots at once, going on after a limit, the model, starting by themselves | `settings`, `people`, `arrow-clockwise`, `brain`, `flash` |
+| A service, a key, a phone, this Mac, another Mac | `plug-connected`, `key`, `phone`, `desktop`, `phone-laptop` |
+| The first window: just look around, the folder with your code | `eye`, `folder` |
+
 | The system's own | SF Symbol |
 |---|---|
 | Back | `chevron.left` |
@@ -1182,7 +1194,7 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
   A line that wraps ends with nothing added, no hyphen, and the cursor is `text`.
   What's wrong with a text stands under it as a refusal (`.under-answers.refused`), and Pair is off.
 - **Apple's Paste button** is a capsule in `raised`, `control` high. Its label and symbol are Apple's.
-- **At the start** the canvas is empty for 400 ms, then has the app's mark, until the pairing is read.
+- **At the start** the launch screen has the app's mark in the middle of the canvas, and it stays there until the pairing is read.
 - **An update comes before pairing.** On `update` "Pair again" is a standard button, as it fails until then.
 
 ### App lock (`.lock`) and notifications

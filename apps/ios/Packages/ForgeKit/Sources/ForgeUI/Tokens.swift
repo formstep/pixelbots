@@ -169,12 +169,11 @@ enum Fixed {
     /// square where the app's own leave room.
     static let aloneSymbol: CGFloat = 44
     static let aloneSystemSymbol: CGFloat = 36
-    /// The app's mark: how wide it is, how round, and the same of the
-    /// diamond in it.
+    /// The app's mark: how wide it is, how round, and a pixel of
+    /// the letter in it.
     static let mark: CGFloat = 88
     static let markCorner: CGFloat = 22
-    static let diamond: CGFloat = 24
-    static let diamondCorner: CGFloat = 3
+    static let markPixel: CGFloat = 4
     /// Between two digits of pairing, in ems.
     static let digitRoom: CGFloat = 0.06
     /// The least height of the field for the pairing code, and the most
@@ -283,8 +282,10 @@ enum Desk {
     static let rowSides: CGFloat = 8
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
-    /// Forge's mark over the sidebar.
-    static let mark: CGFloat = 11
+    /// A pixel of the app's letter over the sidebar.
+    static let mark: CGFloat = 1
+    /// An icon in a tile or a button: as large as Fluent drew it for.
+    static let icon: CGFloat = 16
     /// What shows that the pointer is over something: how much of the text's
     /// color, how far its ground goes past the thing, as in every row, and how
     /// fast it comes and goes.

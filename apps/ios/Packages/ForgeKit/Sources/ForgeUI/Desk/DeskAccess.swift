@@ -54,7 +54,7 @@ struct DeskAccess: View {
 
     private func row(_ server: ServerInfo) -> some View {
         SettingsRow(
-            symbol: "puzzlepiece.extension", name: "\(inALine(server.id))",
+            symbol: .server, name: "\(inALine(server.id))",
             why: "\(AccessWords.stands(server))"
         ) {
             switch server.connect {
@@ -73,7 +73,7 @@ struct DeskAccess: View {
 
     private func row(_ secret: SecretInfo) -> some View {
         SettingsRow(
-            symbol: "key", name: "\(inALine(secret.name))",
+            symbol: .secret, name: "\(inALine(secret.name))",
             why: "\(AccessWords.given(secret, session.moment))"
         ) {
             Button(secret.set ? "Change…" : "Set…") { changing = secret }

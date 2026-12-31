@@ -25,7 +25,7 @@ struct DeskPhones: View {
             SettingsRows {
                 ForEach(status?.phones ?? [], id: \.number) { phone in
                     SettingsRow(
-                        symbol: "iphone", name: "\(inALine(phone.name))",
+                        symbol: .phone, name: "\(inALine(phone.name))",
                         why: "\(PhoneWords.seen(phone, moment))"
                     ) {
                         Button("Remove…") { leaving = phone }
@@ -33,7 +33,7 @@ struct DeskPhones: View {
                     }
                 }
                 SettingsRow(
-                    symbol: "plus", name: "Let another one in",
+                    symbol: .add, name: "Let another one in",
                     why: "It gets a code from here, and you compare six digits."
                 ) {
                     Button("Pair…") { door = store.openDoor() }

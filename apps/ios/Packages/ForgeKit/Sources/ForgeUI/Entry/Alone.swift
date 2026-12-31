@@ -81,20 +81,3 @@ struct AloneSymbol: View {
             .accessibilityHidden(true)
     }
 }
-
-/// The app's mark.
-struct AppMark: View {
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Fixed.markCorner)
-        RoundedRectangle(cornerRadius: Fixed.diamondCorner)
-            .fill(Paint.accentFill)
-            .frame(width: Fixed.diamond, height: Fixed.diamond)
-            .rotationEffect(.degrees(45))
-            .frame(width: Fixed.mark, height: Fixed.mark)
-            .background(Paint.panel, in: shape)
-            .overlay { shape.strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
-            .accessibilityElement()
-            .accessibilityLabel("Forge")
-            .accessibilityAddTraits(.isImage)
-    }
-}
