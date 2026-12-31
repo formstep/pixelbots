@@ -141,10 +141,13 @@ struct Dock: View {
     /// How often one went, and how often one came back.
     @State private var went = 0
     @State private var cameBack = 0
+    @State private var recall = Recall()
+    @State private var omittedFile: FileContext?
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.run) private var run
+    @Environment(\.openReference) private var openReference
 
     init(
         hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
@@ -180,7 +183,13 @@ struct Dock: View {
             }
             isRaisedThere = isWriting
         }
-        .onChange(of: draft) { if !draft.isEmpty { landed = nil } }
+        .onChange(of: draft) {
+            recall.edited(draft)
+            if !draft.isEmpty { landed = nil }
+        }
+        .onChange(of: writer?.file) { omittedFile = nil }
+        .onChange(of: writer?.talk) { recall = Recall() }
+        .onChange(of: writer?.store.id) { recall = Recall() }
         .onChange(of: whereabouts.writesOn, initial: true) {
             if let writer, !writer.isPage, whereabouts.takesWords(for: writer.talk) {
                 isWriting = true
@@ -196,11 +205,20 @@ struct Dock: View {
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
-                if let writer {
+                if let writer = writing {
+                    if let file = writer.file {
+                        FileContextLine(file: file) { omittedFile = file }
+                    }
                     Over(writer: writer, text: text, preview: preview, landed: landed) {
                         landed = nil
                     } send: {
                         send()
+                    } recall: { older in
+                        guard isDesk, isWriting, let chat,
+                            let text = recall.move(older: older, draft: draft, messages: chat.messages)
+                        else { return false }
+                        draft = text
+                        return true
                     }
                 }
             }
@@ -210,7 +228,7 @@ struct Dock: View {
                 isAtRest: isAtRest, isWriting: $isWriting,
                 send: writer?.talk.place == nil ? nil : { send() }
             )
-            .modifier(Previewed(writer: writer, text: draft, preview: $preview))
+            .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
         .padding(.horizontal, Space.l)
     }
@@ -225,10 +243,25 @@ struct Dock: View {
         writer.flatMap { $0.isPage ? nil : $0.store.chat($0.talk) }
     }
 
+    /// Preview and send use the very same context. A phone never adds it.
+    private var writing: Writer? {
+        guard var writer else { return nil }
+        if !isDesk || !writer.store.isHere || writer.file == omittedFile { writer.file = nil }
+        return writer
+    }
+
     private func send() {
-        guard let writer else { return }
+        guard let writer = writing else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if isDesk, let reference = Reference.read(
+            text, projects: (writer.store.projects.value ?? []).map(\.name), cards: writer.store.referenceCards)
+        {
+            openReference.does(reference)
+            draft = ""
+            recall = Recall()
+            return
+        }
         if isDesk, let called = Called.read(
             text, bots: (writer.store.bots.value ?? []).map(\.id),
             projects: (writer.store.projects.value ?? []).map(\.name))
@@ -254,6 +287,8 @@ struct Dock: View {
             if case .refused = sent {
                 cameBack += 1
                 if writer.isPage, draft.isEmpty { draft = text }
+            } else {
+                omittedFile = nil
             }
             landed = Landed(sent, of: writer)
         }
@@ -263,6 +298,7 @@ struct Dock: View {
 extension EnvironmentValues {
     /// Does a command of the Mac app, or says why it can't.
     @Entry var run = Handed<@MainActor (Called, FactoryStore) -> String?> { _, _ in nil }
+    @Entry var openReference = Handed<@MainActor (Reference) -> Void> { _ in }
 }
 
 // MARK: The prompt

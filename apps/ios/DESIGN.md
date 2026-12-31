@@ -1049,6 +1049,8 @@ A notification is the system's, with the app's icon and one of two sentences: "A
 It has the iPhone app's colors, type, faces, chat and asks, and this of its own. Its measures are `enum Desk`
 in `Tokens.swift`.
 
+**Writing from Files.** Above the loaded file’s prompt, in muted Subheadline, “With export.md · Version 3”, with × at the trailing edge (“Remove file” for VoiceOver). Keep the recipient preview. Only the file’s number goes with the message. × leaves it out of this message alone. No selected lines or context from Knowledge.
+
 **The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
 switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
 the page, with "Start Forge" at the right where it only isn't running. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it

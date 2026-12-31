@@ -9,6 +9,9 @@ struct DeskReading<Items: View, Shown: View>: View {
     /// Whether there's nothing to list, and what's said then in place of both.
     var isEmpty = false
     let empty: LocalizedStringKey
+    /// Only the loaded file reader writes from here, not its list.
+    var writer: Writer?
+    var hint: Hint?
     @ViewBuilder let list: Items
     @ViewBuilder let shown: Shown
 
@@ -26,15 +29,10 @@ struct DeskReading<Items: View, Shown: View>: View {
                 }
                 .frame(width: wide)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if isEmpty { EmptyLine(empty) } else { shown }
-                }
-                .padding(.horizontal, Space.margin)
-                .padding(.bottom, Space.xxxl)
-                .frame(maxWidth: Desk.page, alignment: .leading)
-                // Beside its list, however wide the window is.
-                .frame(maxWidth: .infinity, alignment: isEmpty ? .center : .leading)
+            if let writer {
+                reader.docked(hint, writer)
+            } else {
+                reader
             }
         }
         .scrollIndicators(.never)
@@ -43,6 +41,19 @@ struct DeskReading<Items: View, Shown: View>: View {
             min(Desk.asks, max(Desk.lane, $0.size.width * Desk.asksShare))
         } action: { wide = $0 }
         .background(Paint.canvas)
+    }
+
+    private var reader: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if isEmpty { EmptyLine(empty) } else { shown }
+            }
+            .padding(.horizontal, Space.margin)
+            .padding(.bottom, Space.xxxl)
+            .frame(maxWidth: Desk.page, alignment: .leading)
+            // Beside its list, however wide the window is.
+            .frame(maxWidth: .infinity, alignment: isEmpty ? .center : .leading)
+        }
     }
 }
 

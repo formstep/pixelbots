@@ -74,6 +74,12 @@ public struct DeskView: View {
         .environment(\.device, device)
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
+        .environment(\.openReference, Handed { @MainActor reference in
+            switch reference {
+            case .project(let name): go(to: .project(name))
+            case .card(let number): whereabouts.open(.card(number))
+            }
+        })
         .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
             \.sidebar,
@@ -138,7 +144,7 @@ public struct DeskView: View {
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
         if !store.isHere, called.command.isForThisMac {
-            return "/\(called.command.rawValue) works on the Mac that runs Forge."
+            return "/\(called.command.rawValue) works on the Mac that runs Pixelbots."
         }
         switch called.command {
         case .chat: go(to: .chat)
