@@ -92,6 +92,7 @@ fn a_card_taller_than_the_screen_says_what_it_leaves_out() {
                     Ask::Plan(_) | Ask::NewBot(_) => "n not this",
                     Ask::ProjectChange(_) => "n leave it as it is",
                     Ask::BotChange(_) => "n leave them as they are",
+                    Ask::ReadCode(_) => "n not now",
                 };
                 assert!(
                     flat.contains(last) || height == CARD_HEIGHT,

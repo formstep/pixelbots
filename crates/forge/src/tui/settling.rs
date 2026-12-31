@@ -6,7 +6,6 @@
 //! it's back.
 
 use super::app::{App, Screen};
-use super::first_launch::LaunchForm;
 use super::install::{InstallForm, Stage};
 use super::waiting::Item;
 use forge::runs::may_go_on;
@@ -55,10 +54,6 @@ impl App {
         if let Some(form) = self.install.as_mut() {
             form.drawn = shown.then(|| form.drawn.unwrap_or(at));
         }
-        let shown = self.launch_in_view().is_some();
-        if let Some(form) = self.launch.as_mut() {
-            form.drawn = shown.then(|| form.drawn.unwrap_or(at));
-        }
     }
 
     /// Whether the page is in view with room for something that asks you.
@@ -88,12 +83,6 @@ impl App {
         form.filter(|form| matches!(form.stage, Stage::Shown(_)))
     }
 
-    /// First launch's form, if it's in view: `/install`'s stands over it.
-    fn launch_in_view(&self) -> Option<&LaunchForm> {
-        let form = self.launch_form().filter(|_| self.in_view());
-        form.filter(|_| self.install_form().is_none())
-    }
-
     /// Whether `item` has been in view long enough to take keys.
     pub(super) fn has_settled(&self, item: Item) -> bool {
         let seen = self.seen.as_ref().filter(|seen| seen.item == item);
@@ -119,7 +108,6 @@ impl App {
         self.asks_in_view()
             .is_some_and(|item| !self.has_settled(item))
             || (self.install_in_view().is_some() && !self.install_settled())
-            || (self.launch_in_view().is_some() && !self.launch_settled())
     }
 
     /// What asks you settles anew, as if it just came into view.
@@ -128,12 +116,9 @@ impl App {
     }
 
     /// The keys come into the page: a form there settles anew, so that `⏎`
-    /// pressed twice doesn't install or add what you've only gone to.
+    /// pressed twice doesn't install what you've only gone to.
     pub(super) fn forms_unseen(&mut self) {
         if let Some(form) = self.install.as_mut() {
-            form.drawn = None;
-        }
-        if let Some(form) = self.launch.as_mut() {
             form.drawn = None;
         }
     }

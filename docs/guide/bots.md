@@ -2,8 +2,8 @@
 
 ## What your factory's folder holds
 
-A factory is a folder like this. `forge factory init ~/factories/acme --bots all` makes
-`forge.toml`, the bots and the glossary; you add the rest as you need it.
+A factory is a folder like this. Forge makes `forge.toml`, the lead and the glossary, and the lead
+proposes the other bots; you add the rest as you need it.
 
 ```text
 forge.toml              the factory: its id, the default model, budgets
@@ -17,7 +17,7 @@ workflows/*.toml        steps a card or a routine runs through
 mcp/servers.toml        MCP servers bots may use
 ```
 
-It's yours to keep in Git and share with your team. `factory init` makes no repository, so make
+It's yours to keep in Git and share with your team. Forge makes no repository of it, so make
 one, once:
 
 ```sh
@@ -28,6 +28,23 @@ git -C ~/factories/acme add -A && git -C ~/factories/acme commit -m "Start the f
 Bots never change these files themselves: a bot proposes a skill change, a glossary term or
 a decision, and it waits for you in Waiting as a diff to accept or reject. The lead proposes new bots
 too.
+
+## Your first conversation
+
+A new factory has one bot, the lead, and opens in its chat. If you gave Forge a folder with code, Forge asks
+there whether the lead may read it. A yes lets it read files and Git's history on this Mac without
+asking, also in projects you make later, and nothing more; what it reads goes to Claude. After "not now" it
+asks each time it needs to read.
+
+Either way the lead then asks what you want help with. Tell it, and it proposes the first bots, and a project
+if the work takes several cards. Nothing is made until you say yes.
+
+If the lead can't start, the chat says why and what to do: Claude Code isn't installed, isn't logged in, or
+your plan's limit is reached.
+
+To take that yes back, stop Forge (`forge daemon stop`), delete the two `[[grants.lead]]` entries with
+`action = "read"` and `op = "read"` from the factory's `local.toml` ([where that is](trouble.md)), and open
+Forge again. The lead then asks each time.
 
 ## Let the lead add one
 
@@ -47,8 +64,8 @@ If you edited them while the ask waited, `y` writes nothing and you're asked aga
 If the lead had read something from outside, it proposes no bot and no instructions. Ask it again in a
 new message.
 
-This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. The lead Forge
-suggests has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
+This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. A new factory's lead
+has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
 save the file and say yes to it in Waiting. There's no `always`: you say yes to each.
 
 ## Add a bot yourself
@@ -115,8 +132,8 @@ forge factory reload
 
 `validate` lists every problem at once. A change to a file that decides what bots may do
 (everything above but `system.md`, skills and knowledge) applies only once it's committed or
-you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the starter
-(`/starter` in the TUI) or a template (`/install <url>`).
+you've confirmed it in Waiting (see [asks.md](asks.md)). More bots come from the lead,
+or from a template (`/install <url>`).
 
 ## Ask a bot
 
@@ -192,9 +209,9 @@ the memory you mean, in any project, and drops it, replaces it or says what it l
 on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
 another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
 replaced or dropped can still be read for 30 days, and then its text is deleted. At 500 the least used one
-makes room. A bot you add from the starter or a template, or say yes to when a bot proposes it, begins with
+makes room. A bot of a new factory or of a template, or one you say yes to when a bot proposes it, begins with
 no memories, also if an earlier bot had its id: that one's are listed with what's gone. What you answered
-"always on this Mac" for the earlier one is dropped as you add a bot from the starter; a template's preview
+"always on this Mac" for the earlier one is dropped as you make a factory; a template's preview
 shows it, and the new bot has it too. The same goes for a bot that a template's update brings. If the folder
 of a bot with that id is back and waits for your trust, nothing is added until you answer or move it away.
 One marked `!` was saved after its bot read something from outside:

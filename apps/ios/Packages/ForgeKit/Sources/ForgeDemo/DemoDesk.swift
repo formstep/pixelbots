@@ -25,8 +25,6 @@ struct DemoDesk {
         var bot: String?
         var content: String?
         var server: String?
-        var read: Bool?
-        var bots: [String]?
         var card: Int?
         var side: PictureSide?
     }
@@ -51,8 +49,6 @@ struct DemoDesk {
             case .settingsSet: ["go_on_after_limit": true]
             case .phoneStatus: file["phones"]
             case .factoryInit: ["id": "shop", "name": "shop", "state": "ok"]
-            case .starterSuggest: starters(asked.read == true)
-            case .starterAdd: ["bots": asked.bots ?? []]
             case .templatePreview: file["template"]
             case .templateInstall: ["name": file.info("template")["name"] ?? "", "switched_off": ["weekly-speed"]]
             case .secretList: file["secrets"]
@@ -85,12 +81,6 @@ struct DemoDesk {
             let data = try? Data(contentsOf: url)
         else { return nil }
         return ["mime_type": "image/png", "data": data.base64EncodedString()]
-    }
-
-    private func starters(_ read: Bool) -> [String: Any] {
-        var its = file.info("starters")
-        if !read { its["found"] = nil }
-        return its
     }
 
     private var documents: [[String: Any]] { file["documents"] as? [[String: Any]] ?? [] }

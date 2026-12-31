@@ -11,7 +11,8 @@
 //! flags that keep Claude Code to Forge's tools, so a launch that forgets one
 //! fails the tests.
 //!
-//! What it says to `/usage` is in [`usage`].
+//! What it says to `/usage` is in [`usage`]. With a file `logged-out` in the
+//! home folder, nobody is logged in.
 
 #[path = "forge-fake-claude/clock.rs"]
 mod clock;
@@ -82,6 +83,10 @@ const MAX_TURNS: usize = 200;
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if argv.first().map(String::as_str) == Some("auth") {
+        if is_logged_out() {
+            println!(r#"{{"loggedIn":false,"authMethod":"none"}}"#);
+            return ExitCode::FAILURE;
+        }
         println!(r#"{{"loggedIn":true,"authMethod":"fake","subscriptionType":"fake"}}"#);
         return ExitCode::SUCCESS;
     }
@@ -99,6 +104,10 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => fail(&why),
     }
+}
+
+fn is_logged_out() -> bool {
+    std::env::var_os("HOME").is_some_and(|home| PathBuf::from(home).join("logged-out").exists())
 }
 
 fn fail(why: &str) -> ExitCode {
@@ -276,6 +285,9 @@ async fn session(args: Args) -> Result<(), String> {
         partial: args.get("--include-partial-messages").is_some(),
     };
     session.init();
+    if is_logged_out() {
+        return Err(session.refused_login());
+    }
     for turn in 1..=MAX_TURNS {
         if session.turn(turn).await? {
             return Ok(());
@@ -477,6 +489,33 @@ impl Session {
             save(&self.id, &self.kept)?;
         }
         Ok(())
+    }
+
+    /// End the session as nobody is logged in, in words for Claude Code's own
+    /// screen.
+    fn refused_login(&self) -> String {
+        let says = "Not logged in · Please run /login";
+        emit(&json!({
+            "type": "assistant",
+            "session_id": self.id,
+            "error": "authentication_failed",
+            "message": {
+                "id": "msg_login",
+                "role": "assistant",
+                "model": "<synthetic>",
+                "content": [{ "type": "text", "text": says }],
+                "usage": usage_json(0, 0, 0),
+            },
+        }));
+        emit(&json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "session_id": self.id,
+            "result": says,
+            "num_turns": 1,
+        }));
+        says.into()
     }
 
     /// End the session on a model error, as Claude Code reports one; a

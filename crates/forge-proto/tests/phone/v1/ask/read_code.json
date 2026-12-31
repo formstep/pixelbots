@@ -1,0 +1,14 @@
+{
+  "id": 1,
+  "status": "pending",
+  "run": null,
+  "requested_by": "forge",
+  "channel": "all",
+  "ask": {
+    "kind": "read_code",
+    "bot": "lead",
+    "folder": "~/git/shop"
+  },
+  "answer": null,
+  "created_at_ms": 1798376470000
+}

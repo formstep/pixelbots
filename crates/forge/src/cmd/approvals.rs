@@ -12,9 +12,9 @@ use crate::render::Printer;
 use clap::{Subcommand, ValueEnum};
 use forge::Client;
 use forge::asks::{
-    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, answers, changes, description_words,
-    given_words, if_kept, start_warning, start_words, starts_tainted, starts_who, what, whole_text,
-    works_in, write_words,
+    Act, CARD_FROM_OUTSIDE, Proposed, ProposedKind, READS_ONLY, answers, changes,
+    description_words, given_words, if_kept, start_warning, start_words, starts_tainted,
+    starts_who, what, whole_text, works_in, write_words,
 };
 use forge::columns::hung;
 use forge::runs::{interrupted, may_go_on, not_starting, waiting_line};
@@ -367,6 +367,7 @@ fn show(a: &ApprovalInfo) -> Vec<String> {
         Ask::ProjectChange(c) => out.extend(plan::change(c)),
         Ask::NewBot(b) => out.extend(plan::new_bot_ask(b)),
         Ask::BotChange(c) => out.extend(plan::bot_change(c)),
+        Ask::ReadCode(_) => out.push(format!("  {READS_ONLY}")),
         Ask::Permission(_) | Ask::Budget(_) | Ask::Proposal(_) | Ask::Gate(_) => {}
     }
     out.push(answers_line(a.id, &a.ask));

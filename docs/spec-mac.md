@@ -32,10 +32,10 @@ item as in the terminal.
 
 Without a factory the window asks for three things and no more: the folder with your code, if there is
 one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
-it's about. Then the lead is there, and the app offers bots that fit what's in the folder, one question
-at a time, each with its job and what it may do (`starter.suggest`, `starter.add`). `/starter` opens that
-again. "Let it do less" opens a bot's `bot.toml` before it's added: forged takes only what narrows it.
-Nothing is added without your yes.
+it's about. Then the window is the factory's chat, with the lead as its only bot (§13.1 of the
+[spec](spec.md)). One muted line says what the lead is for. With code in the folder, Forge asks under it
+whether the lead may read it: "Yes" or "Not now", and either starts the lead. Without code the line stands
+alone, and your first message starts it. The first bots come as asks from the lead, like any other.
 
 `/install` adds bots that somebody shares in a Git repository (`template.preview`, `template.install`).
 The sheet asks where they are, then shows all that would be written: each bot with what it may do, and with
@@ -60,7 +60,7 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 
 - `/` lists what Forge can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
-  `/starter`, `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
+  `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
   yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
   kept, and never sent to a bot.
 - `@` lists the bots.

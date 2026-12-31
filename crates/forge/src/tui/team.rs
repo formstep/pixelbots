@@ -4,7 +4,7 @@
 //! prompt, the lists and the titles say of it before.
 
 use super::app::{App, Effect, Request};
-use forge_proto::LEAD_CHAT;
+use forge_proto::{BotInfo, LEAD_CHAT};
 
 impl App {
     /// The factory's lead, once forged has listed the projects and the bots:
@@ -14,6 +14,14 @@ impl App {
         let answers = self.projects.list.first()?.answers.as_deref()?;
         let bot = self.bots.iter().find(|bot| bot.id == answers)?;
         Some(&bot.id)
+    }
+
+    pub(super) fn bots_loaded(&mut self, bots: Vec<BotInfo>) -> Vec<Effect> {
+        let places = self.places();
+        self.bots = bots;
+        let mut effects = self.leave_place_gone(&places);
+        effects.extend(self.lead_known());
+        effects
     }
 
     /// The projects or the bots were listed. If another bot leads now, what

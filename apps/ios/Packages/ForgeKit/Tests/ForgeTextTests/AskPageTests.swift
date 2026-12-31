@@ -653,6 +653,17 @@ func aPlanIsAnsweredOnTheMac(kind: String) throws {
     #expect(changed.warnings.first?.contains("a yes changes nothing") == true)
 }
 
+/// What the lead may read is said on the Mac only.
+@Test func whetherTheLeadMayReadYourCodeIsForges() throws {
+    let info = try Asks.info(try #require(Asks.all["read_code"]?.first), by: "forge")
+    let its = AskPage(info, AskPlace(chat: "lead"), leader, moment)
+    #expect(its.head == "May lead read your code?" && its.bot == nil && its.place == "~/git/shop")
+    #expect(its.facts == [Fact("asked", "02:31")])
+    #expect(its.notes.joined().contains("goes to Claude"))
+    #expect(its.answers == nil && its.onMac?.head == "Answer this on your Mac")
+    #expect(Answering(info).under.joined().contains("later projects too"))
+}
+
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {
     let new = try page(#"{"kind": "oracle", "says": "@you"}"#)
     #expect(new.head == "Something new waits for you" && new.place == "qa · 02:31")

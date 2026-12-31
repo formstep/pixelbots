@@ -1,6 +1,7 @@
 # 22. First launch suggests starter bots from what the repo holds
 
-Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`)
+Date: 2026-12-19 · Status: accepted for 0.x, may change (Onur, 2026-12-22, with `candidate/0.1`).
+The form and its suggestions are superseded by ADR 51 (card #134); what the bots Forge ships may do stands.
 
 ## Context
 

@@ -88,6 +88,7 @@ fn says_from_outside(a: &ApprovalInfo) -> bool {
         // No run that had proposes a bot.
         Ask::NewBot(_)
         | Ask::BotChange(_)
+        | Ask::ReadCode(_)
         | Ask::Budget(_)
         | Ask::Trust(_)
         | Ask::Proposal(_)
@@ -126,6 +127,7 @@ fn words(a: &ApprovalInfo) -> String {
         Ask::ProjectChange(_) => "change a project?",
         Ask::NewBot(_) => "make a bot?",
         Ask::BotChange(_) => "change a bot?",
+        Ask::ReadCode(_) => "read your code?",
     };
     words.into()
 }

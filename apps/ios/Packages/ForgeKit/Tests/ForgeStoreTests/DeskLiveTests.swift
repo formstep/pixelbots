@@ -62,9 +62,10 @@ struct DeskLiveTests {
         #expect(store.shelf[document: glossary.id].value?.text.isEmpty == false)
     }
 
-    /// From nothing to a factory whose bots have your code. It goes beside
-    /// the socket, in the throwaway folder.
-    @Test func aFactoryIsMadeAndGetsItsFirstBots() async throws {
+    /// From nothing to a factory whose lead has spoken, which it does once
+    /// you've said whether it may read your code. It goes beside the socket,
+    /// in the throwaway folder.
+    @Test func aFactoryIsMadeAndItsLeadStartsWithYourAnswer() async throws {
         let (session, _) = try await open()
         defer { session.end() }
         let home = URL(filePath: try #require(socket)).deletingLastPathComponent().deletingLastPathComponent()
@@ -74,23 +75,15 @@ struct DeskLiveTests {
         let store = try #require(session.stores["shop"])
         session.choose("shop")
         try await until { store.isConnected && store.bots.value?.map(\.id) == ["lead"] }
-        store.show([.chat(.lead)])
-        try await until { store.isNew }
-        let first = try #require(store.firstBots())
-        first.begin()
-        await first.settled()
-        guard case .asks = first.stage else { Issue.record("\(first.stage)"); return }
-        first.mayRead(true)
-        await first.settled()
-        first.answer = "find bugs"
-        first.suggestBots()
-        await first.settled()
-        #expect(first.picks.contains(where: \.isTicked) && !first.picks.contains { $0.id == "lead" })
-        first.add()
-        await first.settled()
-        guard case .added(let bots) = first.stage else { Issue.record("\(first.stage)"); return }
-        store.retry([.bots])
-        try await until { Set(store.bots.value?.map(\.id) ?? []) == Set(bots + ["lead"]) }
+        store.show([.chat(.lead), .asks, .runs])
+        try await until { store.asks.value?.count == 1 && store.chat(.lead).isRead }
+        let ask = try #require(store.asks.value?.first)
+        guard case .readCode(let its) = ask.ask else { Issue.record("\(ask.ask)"); return }
+        #expect(its.bot == "lead" && its.folder.hasSuffix("/shop"), "\(its)")
+        #expect(store.runs.value?.isEmpty == true)
+        #expect(await store.answer(ask.id, .once) == nil)
+        try await until { store.chat(.lead).messages.contains { $0.authorKind == .known(.bot) } }
+        try await until { store.asks.value?.isEmpty == true }
         // The same folder isn't taken twice.
         #expect(await new.make(in: session) == false)
     }

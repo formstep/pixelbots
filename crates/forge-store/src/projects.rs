@@ -283,14 +283,19 @@ pub struct Before {
 }
 
 /// Give a store without a main project its projects, and leave any other
-/// as it is.
+/// as it is. Whether it had none.
 ///
 /// The main one is the default there was, or else `name`, in `folder`. In
 /// an older factory each name that a card, a run or a link has is a project
 /// too, and what had none is the main one's.
-pub fn settle(tx: &mut Tx<'_>, name: &Slug, folder: Option<&Slug>, before: &Before) -> Result<()> {
+pub fn settle(
+    tx: &mut Tx<'_>,
+    name: &Slug,
+    folder: Option<&Slug>,
+    before: &Before,
+) -> Result<bool> {
     if listed(tx.conn())?.iter().any(|p| p.main) {
-        return Ok(());
+        return Ok(false);
     }
     let main = before.default.as_ref().unwrap_or(name);
     let mut names = BTreeMap::new();
@@ -324,7 +329,7 @@ pub fn settle(tx: &mut Tx<'_>, name: &Slug, folder: Option<&Slug>, before: &Befo
         );
         tx.conn().execute(&sql, [main.as_str()])?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The tables whose rows are each in a project.

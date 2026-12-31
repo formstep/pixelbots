@@ -22,7 +22,6 @@ mod dialog;
 mod drafts;
 mod editor;
 mod factory;
-mod first_launch;
 mod focus;
 mod folds;
 mod install;
@@ -501,7 +500,6 @@ async fn editing(
     let done = match what {
         Editing::Proposal(id) => edit_proposal(terminal, gate, session, id).await,
         Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
-        Editing::Starter { bot, text } => edit_starter(terminal, gate, app, &bot, &text),
     };
     // Your editor may have been open for long.
     app.now_ms = now_ms();
@@ -544,27 +542,6 @@ fn edit_template(
     match app.narrowed(bot, saved) {
         Some(request) => Ok(Some(request)),
         None => anyhow::bail!("the template's form was closed; nothing was sent"),
-    }
-}
-
-/// Open a starter bot's `bot.toml`, as you last narrowed it, in your
-/// editor on your terminal; what you save goes to forged to check, and
-/// first launch's list shows what it came to.
-fn edit_starter(
-    terminal: &mut DefaultTerminal,
-    gate: &KeyGate,
-    app: &mut App,
-    bot: &str,
-    text: &str,
-) -> anyhow::Result<Option<Request>> {
-    let editor = editor::yours();
-    let saved = set_aside(terminal, gate, || editor::edit_with(&editor, text, ".toml"))??;
-    let Some(saved) = saved else {
-        return Ok(None);
-    };
-    match app.starter_narrowed(bot, saved) {
-        Some(request) => Ok(Some(request)),
-        None => anyhow::bail!("first launch's form was closed; nothing was sent"),
     }
 }
 

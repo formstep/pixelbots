@@ -150,7 +150,6 @@ fn shift_tab_hides_the_prompt_wherever_it_isnt_taken() {
             app.key_mode(),
             KeyMode::Card { settled: true, .. }
                 | KeyMode::Install { settled: true }
-                | KeyMode::Launch { settled: true }
                 | KeyMode::Warning
                 | KeyMode::Form
                 | KeyMode::ModelSettings
@@ -277,7 +276,6 @@ fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
         "saying what's missing, empty",
         "a permission ask",
         "no factory yet",
-        "first launch, your answer",
     ];
     for (name, fixture) in FIXTURES.iter().filter(|(n, _)| fixtures.contains(n)) {
         for c in ['/', '!'] {
@@ -310,8 +308,6 @@ fn the_fixtures_cover_every_mode() {
     assert!(has(|m| *m == KeyMode::Form));
     assert!(has(|m| *m == KeyMode::ModelSettings));
     assert!(has(|m| *m == KeyMode::NewFactory));
-    assert!(has(|m| matches!(m, KeyMode::Launch { settled: true })));
-    assert!(has(|m| matches!(m, KeyMode::Launch { settled: false })));
     assert!(has(|m| matches!(m, KeyMode::Completing(What::Commands))));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Empty)));
     assert!(has(|m| *m == KeyMode::Typing(ComposerMode::Message)));

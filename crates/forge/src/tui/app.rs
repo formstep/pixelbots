@@ -19,7 +19,6 @@ use super::composer::{Outgoing, Posted};
 use super::details::Level;
 use super::drafts::Drafts;
 use super::factory::{self, FactoryPage};
-use super::first_launch::LaunchForm;
 pub use super::focus::Focus;
 use super::focus::Keys;
 use super::folds::Folds;
@@ -179,10 +178,6 @@ pub struct App {
     pub install: Option<InstallForm>,
     /// What Forge asks while there's no factory.
     pub new_factory: Option<NewFactory>,
-    /// First launch's form, while it's open.
-    pub launch: Option<LaunchForm>,
-    /// First launch's form opened by itself once: it doesn't again.
-    pub launch_offered: bool,
     /// The completion list's memory: what you picked or closed, and what
     /// your `!` line could become.
     pub completing: Completing,
@@ -256,8 +251,6 @@ impl Default for App {
             uses: Uses::default(),
             install: None,
             new_factory: None,
-            launch: None,
-            launch_offered: false,
             laid: Laid::default(),
             selection: None,
             dialog: None,
@@ -382,7 +375,6 @@ impl App {
             Msg::Opened { lit, answer } => self.opened(&lit, answer),
             Msg::Routines(msg) => self.routines_msg(msg),
             Msg::Template(msg) => self.template_msg(msg),
-            Msg::Starter(msg) => self.starter_msg(msg),
             Msg::Doctor(checks) => self.doctored(&checks),
             Msg::Preview { message, answer } => self.previewed(message, answer),
             Msg::Posted { message, answer } => self.posted(message, answer),
@@ -599,10 +591,6 @@ impl App {
         }
         if message.channel == *self.here() {
             self.show_newest();
-        }
-        // It would stand in the middle of your talk with the lead.
-        if message.channel == LEAD_CHAT {
-            self.drop_launch();
         }
         vec![Effect::Request(Request::Post(message))]
     }
@@ -852,9 +840,7 @@ impl App {
             // A form is where the chat's card goes, and yours to finish.
             // The factory's has none: what waits there stands on Waiting.
             Screen::Chat => {
-                let form = self.install.is_some()
-                    || self.launch.is_some()
-                    || self.new_factory_form().is_some();
+                let form = self.install.is_some() || self.new_factory_form().is_some();
                 self.current != LEAD_CHAT && !form && self.card_room()
             }
             _ => false,

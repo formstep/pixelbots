@@ -40,6 +40,10 @@ use tokio::sync::{mpsc, oneshot};
 /// by different ways.
 const ANNOUNCED: Duration = Duration::from_secs(10);
 
+/// What to do where Claude Code has no login that's good.
+const LOG_IN: &str = "Claude Code isn't logged in on this Mac. Run `claude` in a terminal and log \
+                      in, then ask again";
+
 /// A session and what it told so far, while one of its calls is taken.
 struct Held<'a> {
     session: &'a mut super::codex::Session,
@@ -54,6 +58,8 @@ struct Seen {
     usage: HashMap<String, claude::Usage>,
     /// The subscription's limit was reached, and when it resets.
     limit: Option<Limit>,
+    /// Claude Code said your login isn't good.
+    login_refused: bool,
     /// It has said nothing yet.
     starting: Option<Starting>,
     /// The first event came and was checked.
@@ -229,15 +235,17 @@ impl Agent {
         let stderr = session.end().await;
         drop(open);
         let given = self.control.close();
-        let end = match end? {
-            Some(end) => end,
-            None => End::Failed {
+        let end = if let Some(end) = end? {
+            end
+        } else {
+            let why = match stderr.filter(|s| !s.is_empty()) {
+                Some(said) => format!("Claude Code stopped without finishing: {said}"),
+                None => "Claude Code stopped without finishing".into(),
+            };
+            End::Failed {
                 step: seen.turn,
-                why: match stderr.filter(|s| !s.is_empty()) {
-                    Some(said) => format!("Claude Code stopped without finishing: {said}"),
-                    None => "Claude Code stopped without finishing".into(),
-                },
-            },
+                why: self.or_your_login(&seen, why).await,
+            }
         };
         // The session ended while a call waited for a question's answer:
         // the run waits on for it without the session.
@@ -681,6 +689,7 @@ impl Agent {
                         input,
                     }));
             }
+            Event::LoginRefused => seen.login_refused = true,
             Event::Limit {
                 rejected: true,
                 resets_at,
@@ -714,11 +723,23 @@ impl Agent {
                 };
                 return Ok(Some(End::Failed {
                     step: seen.turn,
-                    why,
+                    why: self.or_your_login(seen, why).await,
                 }));
             }
         }
         Ok(None)
+    }
+
+    /// Why the session failed: `why`, unless you aren't logged in to Claude
+    /// Code. What it says of that is for its own screen (`/login`).
+    async fn or_your_login(&self, seen: &Seen, why: String) -> String {
+        if crate::models::codex(self.selected_model.as_deref()) {
+            return why;
+        }
+        let login = self.daemon.login_env().await;
+        let is_logged_out = seen.login_refused
+            || claude::auth_status(&self.program, &login).await == Err(claude::NoLogin::LoggedOut);
+        if is_logged_out { LOG_IN.into() } else { why }
     }
 
     /// Count what a model message used, as far as it was reported.

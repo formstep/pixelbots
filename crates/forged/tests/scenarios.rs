@@ -80,6 +80,8 @@ mod env_commands;
 mod faces;
 #[path = "scenarios/findings.rs"]
 mod findings;
+#[path = "scenarios/first_run.rs"]
+mod first_run;
 #[path = "scenarios/gates.rs"]
 mod gates;
 #[path = "scenarios/git.rs"]

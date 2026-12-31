@@ -6,6 +6,7 @@ mod cards;
 mod done;
 mod plan;
 mod question;
+mod read_code;
 
 pub use bot::{bot_change_title, called, may_do, new_bot_title, retold_warning};
 pub use cards::{
@@ -20,6 +21,7 @@ pub use plan::{
     before_title, change_title, change_warning, plan_title, plan_warning, starts_words, then_word,
 };
 pub use question::choice_words;
+pub use read_code::{READS_ONLY, read_code_title};
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
@@ -102,6 +104,7 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::ProjectChange(c) => plan::change_words(c),
         Ask::NewBot(b) => bot::new_bot_words(b),
         Ask::BotChange(c) => bot::bot_change_words(c),
+        Ask::ReadCode(r) => read_code::read_code_words(r),
     };
     clean(&text)
 }
@@ -404,6 +407,7 @@ impl Answer {
 ///   or your words on what's missing, if there's a bot to work on with them.
 /// - A project or a bot a bot proposes, or a change to one: yes, unless it
 ///   can't be made any more as it's shown, and no.
+/// - Whether a new factory's lead may read your code: yes, or not now.
 /// - A bot's question: one of its choices, or your own words.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
@@ -453,6 +457,7 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::ProjectChange(c) => plan::change_answers(c),
         Ask::NewBot(b) => bot::new_bot_answers(b),
         Ask::BotChange(c) => bot::bot_change_answers(c),
+        Ask::ReadCode(r) => read_code::read_code_answers(r),
     }
 }
 

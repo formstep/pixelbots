@@ -100,6 +100,8 @@ pub enum Event {
         usage: Usage,
         calls: Vec<(String, Value)>,
     },
+    /// Claude Code has no login, or one that isn't good any more.
+    LoginRefused,
     /// The subscription's limit: `rejected` when it's reached, with when
     /// it resets (seconds since the epoch).
     Limit {
@@ -136,6 +138,10 @@ fn parse(line: &str) -> Option<Event> {
                 _ => None,
             }
         }
+        // Claude Code's own words where the model's would be: the bot didn't
+        // say them. The limit has an event of its own.
+        "assistant" if v["error"] == "authentication_failed" => Some(Event::LoginRefused),
+        "assistant" if v["error"] == "rate_limit" => None,
         "assistant" => {
             let message = &v["message"];
             let text = message["content"]
@@ -182,6 +188,19 @@ fn parse(line: &str) -> Option<Event> {
 mod tests {
     use super::*;
     use tokio::io::AsyncWriteExt;
+
+    #[test]
+    fn what_claude_code_says_in_the_models_place_isnt_the_bots() {
+        let says = |error: &str| {
+            let line = r#"{"type":"assistant","error":"ERROR","message":{"id":"m1",
+                "model":"<synthetic>","content":[{"type":"text","text":"Please run /login"}]}}"#;
+            parse(&line.replace('\n', "").replace("ERROR", error))
+        };
+        assert_eq!(says("authentication_failed"), Some(Event::LoginRefused));
+        assert_eq!(says("rate_limit"), None);
+        let other = says("server_error");
+        assert!(matches!(other, Some(Event::Message { .. })), "{other:?}");
+    }
 
     #[test]
     fn reads_what_claude_code_reports() {

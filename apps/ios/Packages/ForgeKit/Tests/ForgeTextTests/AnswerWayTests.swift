@@ -106,7 +106,9 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
     /// Each kind of docs/spec-ios.md §6.7: whatever the way, no answer.
     @Test(arguments: [AskPage.Way.notYet, .all, .noKey])
     func whatOnlyTheMacAnswersHasNoneOnAnyWay(way: AskPage.Way) throws {
-        let theirs = ["trust", "proposal", "mcp_tools", "plan", "project_change", "new_bot", "bot_change", "term"]
+        let theirs = [
+            "trust", "proposal", "mcp_tools", "plan", "project_change", "new_bot", "bot_change", "read_code", "term",
+        ]
         for kind in theirs {
             for ask in try #require(Asks.all[kind]) {
                 let page = try drawn(ask).on(way)

@@ -27,6 +27,7 @@ mod plan;
 mod proposal;
 pub(super) mod proposed;
 pub(super) mod question;
+mod read_code;
 mod request;
 mod shown;
 mod skill;
@@ -194,6 +195,10 @@ pub async fn resolve(
         Ask::BotChange(ask) => {
             let yes = yes_no(&p, "bot change", "change it", "leave it as it is")?;
             bot::answer_change(daemon, &host, (&approval, run.as_ref()), ask, yes).await
+        }
+        Ask::ReadCode(ask) => {
+            let yes = yes_no(&p, "reading", "the lead may read your code", "not now")?;
+            read_code::answer(daemon, &host, &approval, ask, yes).await
         }
     }
 }

@@ -312,7 +312,6 @@ impl App {
         self.logs.entry(channel).or_default().newest(page);
         let mut effects = self.look_on();
         effects.extend(self.fill_page());
-        effects.extend(self.offer_launch());
         effects
     }
 

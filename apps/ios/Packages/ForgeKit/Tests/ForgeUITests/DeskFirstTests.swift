@@ -37,26 +37,6 @@ import Testing
         #expect(try await !bare.heard().contains { $0.label == "Start Forge" })
     }
 
-    @Test func theFirstBotsArePicked() async throws {
-        let demo = try await Demo()
-        let first = try #require(demo.store.firstBots())
-        let stage = try await Stage(
-            DeskFirstBots(first: first) {}.environment(\.isDesk, true), of: demo.session, Self.window)
-        try await until { first.stage == .asks(folder: "~/code/shop") }
-        try await stage.settle()
-        try stage.picture().keep("desk-first-asks")
-        try #require(try await stage.heard().first { $0.label == "Yes, look" }).press()
-        try await until { if case .helps = first.stage { true } else { false } }
-        try await stage.settle()
-        #expect(try await stage.heard().contains { $0.label.contains("a Rust project") })
-        try stage.picture().keep("desk-first-helps")
-        first.suggestBots()
-        try await until { first.stage == .picks }
-        try await stage.settle()
-        #expect(try await stage.heard().contains { $0.label == "Add 2 bots" })
-        try stage.picture().keep("desk-first-picks")
-    }
-
     /// Everything it would write is there, and only once you've seen its end
     /// can it be added.
     @Test func aTemplateIsReadBeforeItsAdded() async throws {

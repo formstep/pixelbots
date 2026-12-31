@@ -2,9 +2,13 @@
 
 use super::{Failure, folders};
 use crate::daemon::Daemon;
-use crate::starter;
+use crate::local::Local;
+use crate::starter::{self, New};
+use anyhow::Context;
 use forge_core::config::{Issue, load_factory};
 use forge_proto::{FactoryParams, FactorySummary, InitParams, PathParams, ValidateResult, code};
+use forge_store::memories::gone;
+use forge_store::{Store, Tx};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -42,27 +46,76 @@ pub async fn register(daemon: &Arc<Daemon>, p: PathParams) -> Result<FactorySumm
     Ok(host.summary())
 }
 
+/// Make a factory with the starter's lead, and the bots of it you name, and
+/// serve it. One made for a folder with code asks whether its lead may read
+/// it (`first_run.rs`).
 pub async fn init(daemon: &Arc<Daemon>, p: InitParams) -> Result<FactorySummary, Failure> {
     let path = PathBuf::from(&p.path);
     // Before anything is written: the factory stays, whatever is wrong here.
+    let new = New {
+        bots: starter::bots(&p.bots).map_err(Failure::invalid)?,
+        id: p.id,
+        name: p.name,
+        model: p.model,
+    };
     let folder = p.folder.as_ref();
     let folder = folder
         .map(|code| folders::checked(daemon, &path, code))
         .transpose()
         .map_err(|Failure(why)| Failure::new(code::INVALID_FOLDER, why.message))?;
-    let written = {
-        let path = path.clone();
-        tokio::task::spawn_blocking(move || {
-            starter::write(&path, &p.id, &p.name, p.model.as_deref())
-        })
+    let new = on_disk(&path, new, starter::check).await?;
+    if let Some(there) = daemon.host(&new.id) {
+        return Err(Failure::conflict(format!(
+            "a factory with the id `{}` is there already, in {}",
+            there.id,
+            there.path.display()
+        )));
+    }
+    forget_earlier(daemon, &new)
         .await
-        .map_err(|e| Failure::internal(e.to_string()))?
-    };
-    written.map_err(|e| Failure::conflict(format!("{e:#}")))?;
+        .map_err(|e| Failure::internal(format!("nothing was made: {e:#}")))?;
+    on_disk(&path, new, starter::write).await?;
     let path = canonical(&p.path)?;
     let id = factory_id(&path).await?;
     let host = daemon.register_with(&id, &path, folder).await?;
     Ok(host.summary())
+}
+
+/// Do `step` in making the factory `new` in the folder `path`, off the async
+/// threads: `new` again, once it's done.
+async fn on_disk(
+    path: &Path,
+    new: New,
+    step: fn(&Path, &New) -> anyhow::Result<()>,
+) -> Result<New, Failure> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || step(&path, &new).map(|()| new))
+        .await
+        .map_err(|e| Failure::internal(e.to_string()))?
+        .map_err(|e| Failure::conflict(format!("{e:#}")))
+}
+
+/// Drop what an earlier factory with this id left on this Mac for the bots of
+/// the `new` one: your answers "always on this Mac" and their memories, both
+/// kept by a bot's id. It's done before the new bots' files are there: from
+/// then on they'd have them.
+async fn forget_earlier(daemon: &Daemon, new: &New) -> anyhow::Result<()> {
+    let left = daemon.factory_dir(&new.id);
+    if !left.exists() {
+        return Ok(());
+    }
+    let ids: Vec<String> = new.bots.iter().map(ToString::to_string).collect();
+    let (local, _) = Local::open(&left)?;
+    local
+        .forget_grants(&ids)
+        .context("can't drop what you allowed an earlier factory's bots")?;
+    let forget = move |tx: &mut Tx<'_>| ids.iter().try_for_each(|id| gone::earlier_bots(tx, id));
+    let store = Store::open(&left.join("forge.db"))?;
+    store
+        .write(daemon.now_ms(), forget)
+        .await
+        .context("can't drop the memories of an earlier factory's bots")?;
+    Ok(())
 }
 
 pub async fn reload(daemon: &Arc<Daemon>, p: FactoryParams) -> Result<FactorySummary, Failure> {

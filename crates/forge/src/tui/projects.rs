@@ -54,7 +54,6 @@ impl App {
         self.board.turn_to(&self.board_of_picked());
         effects.extend(board(self.board.load()));
         effects.extend(self.lead_known());
-        effects.extend(self.offer_launch());
         effects.extend(self.go_to_the_made());
         effects
     }

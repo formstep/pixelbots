@@ -7,9 +7,8 @@ use crate::tui::app::tests::{message, posted};
 use crate::tui::app::{App, Msg};
 use crate::tui::board::BoardMsg;
 use crate::tui::board::tests::{card, five, running};
-use crate::tui::first_launch::tests as launch;
 use crate::tui::keys::asks::tests::{ask, settle};
-use crate::tui::keys::tests::{confirm, ctrl, planned, press, run, type_text};
+use crate::tui::keys::tests::{confirm, ctrl, planned, run, type_text};
 use crate::tui::messages::tests::none_said;
 use crate::tui::projects::tests::{listed, project, shop};
 use crate::tui::theme::Theme;
@@ -19,7 +18,6 @@ use forge_proto::{
     Actor, BoardInfo, BotInfo, BotStatus, CardColumn, CardInfo, LEAD_CHAT, PlannedRun, ProjectInfo,
     RunStatus, RunSummary,
 };
-use ratatui::crossterm::event::KeyCode;
 
 type State = (&'static str, fn() -> App);
 
@@ -51,15 +49,6 @@ const STATES: &[State] = &[
     ("The only project", || {
         let mut app = one_project();
         app.go_to_project("shop");
-        app
-    }),
-    ("A new factory asks to read your repo", || {
-        named(launch::asking())
-    }),
-    ("A new factory suggests bots", || named(launch::picking())),
-    ("A new factory, its form closed", || {
-        let mut app = named(launch::asking());
-        press(&mut app, KeyCode::Esc);
         app
     }),
     ("A project's chat, one of three", chat),
@@ -142,15 +131,6 @@ fn one_project() -> App {
     for chat in [LEAD_CHAT, "shop"] {
         none_said(&mut app, chat);
     }
-    app
-}
-
-/// `app` in the factory acme.
-fn named(mut app: App) -> App {
-    app.update(Msg::Connected {
-        daemon: "0.1.0".into(),
-        factory: "acme".into(),
-    });
     app
 }
 
@@ -367,10 +347,6 @@ const SKETCHES: &[(&str, &str)] = &[
      ▜█▛ @designer    writes and fixes the code
          @all         every bot in the factory
          @you         yourself; starts nothing",
-    ),
-    (
-        "A new factory, its form closed",
-        " ❯ Write to lead · / commands",
     ),
     (
         "A project's chat, one of three",

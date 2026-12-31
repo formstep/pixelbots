@@ -27,7 +27,6 @@ mod routines;
 mod runs;
 mod secrets;
 mod settings;
-mod starter;
 mod templates;
 pub mod tools;
 mod trial;
@@ -239,7 +238,7 @@ pub async fn write_from_phone(
     handle(daemon, name, params, Caller::Phone(number)).await
 }
 
-/// Routines, usage, phones, templates, the starter, settings and workflows.
+/// Routines, usage, phones, templates, settings and workflows.
 async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
     match name {
         method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
@@ -265,8 +264,6 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
         method::TEMPLATE_LIST => ok(templates::list(daemon, params(p)?).await?),
         method::TEMPLATE_UPDATE => ok(templates::update(daemon, params(p)?).await?),
-        method::STARTER_SUGGEST => ok(starter::suggest(daemon, params(p)?).await?),
-        method::STARTER_ADD => ok(starter::add(daemon, params(p)?).await?),
         method::SETTINGS_GET => ok(settings::get(daemon).await),
         method::SETTINGS_SET => ok(settings::set(daemon, params(p)?).await?),
         method::BOTS_AT_ONCE_GET => ok(settings::bots_at_once(daemon, &params(p)?)?),
@@ -475,6 +472,7 @@ fn approval_kind(k: forge_core::approval::ApprovalKind) -> forge_proto::Approval
         D::ProjectChange => W::ProjectChange,
         D::NewBot => W::NewBot,
         D::BotChange => W::BotChange,
+        D::ReadCode => W::ReadCode,
     }
 }
 

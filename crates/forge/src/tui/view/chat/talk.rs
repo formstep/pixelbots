@@ -15,6 +15,7 @@ use crate::tui::messages::{Author, ChatLog, Entry, Older, Spot};
 use crate::tui::roll_call;
 use crate::tui::view::rows::Row;
 use crate::tui::view::text::wrap;
+use forge::text::clean;
 use forge_proto::{EventRecord, LEAD_CHAT, RunStatus, RunSummary};
 use std::collections::HashMap;
 
@@ -124,7 +125,7 @@ fn on_card(page: Page<'_>, number: u64) -> Flow {
 /// they load or nothing was said yet, unless a form, an ask or a bot at work
 /// already shows that something goes on.
 fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
-    let form = app.launch_form().is_some() || app.install_form().is_some();
+    let form = app.install_form().is_some();
     let loaded = app.log_here().is_some_and(ChatLog::is_loaded);
     // Also one that makes room for what you write. The factory's chat has none.
     let asked = || app.current != LEAD_CHAT && app.asks.card_in(&app.here()).is_some();
@@ -137,7 +138,17 @@ fn nothing_said(app: &App, t: &Theme, width: usize) -> Flow {
     if let Some(bot) = (!loaded).then(lead).flatten() {
         return Flow::of(vec![busy_with(app, t, bot, LOADING)]);
     }
-    let says = if loaded { NOTHING_YET } else { LOADING };
+    let begins = lead().map(|lead| {
+        format!(
+            "Say what you want, and {} proposes the work and the bots for it.",
+            clean(lead)
+        )
+    });
+    let says = match (loaded, &begins) {
+        (true, Some(begins)) => begins,
+        (true, None) => NOTHING_YET,
+        (false, _) => LOADING,
+    };
     let lines = wrap(says, width).into_iter();
     Flow::of(lines.map(|l| Row::text(HANG, l, t.muted)).collect())
 }

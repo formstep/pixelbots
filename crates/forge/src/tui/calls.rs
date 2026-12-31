@@ -16,7 +16,6 @@ use super::activity;
 use super::app::{Msg, Request};
 use super::board::BoardMsg;
 use super::dialog::form::Answered;
-use super::first_launch::{StarterCall, StarterMsg};
 use super::install::{self, TemplateCall, TemplateMsg};
 use super::knowledge::{KnowledgeCall, KnowledgeMsg};
 use super::messages::Page;
@@ -34,9 +33,8 @@ use forge_proto::{
     McpConnectParams, McpConnectReply, McpServerInfo, McpServerParams, MeInfo, MemoryListParams,
     MessageInfo, MessageShareParams, ProposalEditParams, RestoreResult, RoutineHistoryParams,
     RoutineInfo, RoutineParams, RoutineStarted, RoutinesPaused, RunListParams, RunParams,
-    RunSummary, SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, StarterAddParams,
-    StarterSuggestParams, TemplateInstallParams, TemplatePreviewParams, UsageSummary,
-    UsageSummaryParams, method,
+    RunSummary, SecretInfo, SecretNameParams, SecretSetParams, SnapshotInfo, TemplateInstallParams,
+    TemplatePreviewParams, UsageSummary, UsageSummaryParams, method,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -113,7 +111,6 @@ fn unsent(request: &Request, why: String) -> Msg {
         Request::ProjectFiles(call) => project_files::refused(call, why),
         Request::Routines(call) => Msg::Routines(RoutinesMsg::Failed(call.clone(), why)),
         Request::Template(call) => Msg::Template(TemplateMsg::Failed(call.clone(), why)),
-        Request::Starter(call) => Msg::Starter(StarterMsg::Failed(call.clone(), why)),
         Request::LoadProjects => Msg::Projects(Err(why)),
         Request::LoadUsage => Msg::Usage(Err(why)),
         Request::LoadUsageOf(project) => Msg::UsageOf {
@@ -248,7 +245,6 @@ async fn call(
         Request::ProjectFiles(call) => project_files::make(client, factory, call).await,
         Request::Routines(call) => Msg::Routines(routines(client, factory, call).await),
         Request::Template(call) => Msg::Template(template(client, factory, call).await),
-        Request::Starter(call) => Msg::Starter(starter(client, factory, call).await),
     }))
 }
 
@@ -393,55 +389,6 @@ async fn knowledge(
             Ok(KnowledgeMsg::Shown { id, text })
         }
     }
-}
-
-/// A call for first launch's form. The folder you're in goes with each
-/// suggestion asked for, for forged to name the one it would read; once
-/// you've said yes, the folder you said yes to goes instead, and only that
-/// one is read.
-async fn starter(client: &Client, factory: Option<String>, call: StarterCall) -> StarterMsg {
-    let asked = call.clone();
-    let here = std::env::current_dir()
-        .ok()
-        .map(|d| d.display().to_string());
-    let reply = match call {
-        StarterCall::Suggest { yes, answer } => {
-            let params = StarterSuggestParams {
-                factory,
-                read: yes.is_some(),
-                folder: yes.or(here),
-                answer,
-                narrowed: BTreeMap::new(),
-            };
-            client
-                .call(method::STARTER_SUGGEST, params)
-                .await
-                .map(|s| StarterMsg::Suggested(asked.clone(), Box::new(s)))
-        }
-        StarterCall::Check { ref bot, ref text } => {
-            let params = StarterSuggestParams {
-                factory,
-                narrowed: BTreeMap::from([(bot.clone(), text.clone())]),
-                ..Default::default()
-            };
-            client
-                .call(method::STARTER_SUGGEST, params)
-                .await
-                .map(|s| StarterMsg::Suggested(asked.clone(), Box::new(s)))
-        }
-        StarterCall::Add { bots, narrowed } => {
-            let params = StarterAddParams {
-                factory,
-                bots,
-                narrowed,
-            };
-            client
-                .call(method::STARTER_ADD, params)
-                .await
-                .map(StarterMsg::Added)
-        }
-    };
-    reply.unwrap_or_else(|e| StarterMsg::Failed(asked, e.to_string()))
 }
 
 /// A call for `/install`'s form. A path on this Mac is made whole from

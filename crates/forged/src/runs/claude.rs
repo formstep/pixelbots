@@ -319,13 +319,23 @@ fn on_path(login: &BTreeMap<String, String>) -> Option<PathBuf> {
     })
 }
 
+/// Why your login to Claude Code can't be used.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NoLogin {
+    #[error("not logged in: run `claude` once and log in")]
+    LoggedOut,
+    /// Claude Code gave no answer, for this reason.
+    #[error("{0}")]
+    Unknown(String),
+}
+
 /// What `claude auth status --json` says about your login: how you're
 /// logged in, or why it can't be used. Never your account: Forge doesn't
 /// show or keep it.
 pub async fn auth_status(
     program: &Path,
     login: &BTreeMap<String, String>,
-) -> Result<String, String> {
+) -> Result<String, NoLogin> {
     let mut cmd = Command::new(program);
     cmd.args(["auth", "status", "--json"])
         .env_clear()
@@ -335,18 +345,18 @@ pub async fn auth_status(
     let run = process::output(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(20), run)
         .await
-        .map_err(|_elapsed| "`claude auth status` didn't answer".to_string())?
-        .map_err(|e| format!("can't run {}: {e}", program.display()))?;
+        .map_err(|_elapsed| NoLogin::Unknown("`claude auth status` didn't answer".into()))?
+        .map_err(|e| NoLogin::Unknown(format!("can't run {}: {e}", program.display())))?;
     // What it said instead isn't passed on: it may name your account.
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|_bad| {
-        format!(
+        NoLogin::Unknown(format!(
             "`claude auth status` gave no answer Forge can read ({}); run it in a terminal to \
              see what it says",
             out.status
-        )
+        ))
     })?;
     if v["loggedIn"] != true {
-        return Err("not logged in: run `claude` once and log in".into());
+        return Err(NoLogin::LoggedOut);
     }
     let field = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     let how = [field("authMethod"), field("subscriptionType")]
@@ -677,7 +687,7 @@ mod tests {
         assert_eq!(on_path(&BTreeMap::new()), None, "no PATH");
     }
 
-    async fn says(script: &str) -> Result<String, String> {
+    async fn says(script: &str) -> Result<String, NoLogin> {
         let dir = tempfile::tempdir().expect("a folder");
         let program = stand_in(dir.path(), script, 0o755);
         auth_status(&program, &BTreeMap::new()).await
@@ -692,14 +702,14 @@ mod tests {
         assert_eq!(says(&max).await, Ok("logged in (claude.ai, max)".into()));
         let out = format!(r#"echo '{{"loggedIn":false,{account}}}'; exit 1"#);
         let why = says(&out).await.expect_err("not logged in");
-        assert_eq!(why, "not logged in: run `claude` once and log in");
+        assert_eq!(why, NoLogin::LoggedOut);
         for unread in [
             "echo 'me@example.com is logged in'; echo me@example.com >&2; exit 3",
             "echo 'me@example.com: no such folder' >&2; exit 3",
         ] {
             let why = says(unread).await.expect_err("no answer");
             assert_eq!(
-                why,
+                why.to_string(),
                 "`claude auth status` gave no answer Forge can read (exit status: 3); run it in \
                  a terminal to see what it says"
             );

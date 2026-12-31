@@ -51,7 +51,7 @@ impl Wanted {
             }
             Self::Bot => {
                 "no bot may propose bots: `bots = \"ask\"` under [permissions] in its bot.toml \
-                 lets it · /starter has the bots Forge ships"
+                 lets it · `/install <url>` adds a template's"
             }
         }
     }
@@ -273,7 +273,7 @@ mod tests {
                 "no bot may propose projects",
                 "`forge project new`",
             ),
-            (Wanted::Bot, "no bot may propose bots", "/starter"),
+            (Wanted::Bot, "no bot may propose bots", "/install"),
         ] {
             let mut app = with_bots();
             only(&mut app, wanted, "developer");

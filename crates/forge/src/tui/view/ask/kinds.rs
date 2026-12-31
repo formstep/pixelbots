@@ -6,7 +6,10 @@
 use super::{Card, Page, Start, done, mention, permission, plan, question};
 use crate::tui::app::App;
 use crate::tui::view::text::tail_cut;
-use forge::asks::{Proposed, ProposedKind, start_warning, trust_words, what, whole_text, works_in};
+use forge::asks::{
+    Proposed, ProposedKind, READS_ONLY, read_code_title, start_warning, trust_words, what,
+    whole_text, works_in,
+};
 use forge::text::{at_place, clean, place};
 use forge_proto::{ApprovalInfo, Ask, BudgetAsk, ProposalAsk, RunStartAsk, TrustAsk};
 use ratatui::text::Span;
@@ -39,6 +42,13 @@ pub(super) fn say(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, page: Page) 
         (Ask::ProjectChange(c), _) => plan::change(card, app, a, c),
         (Ask::NewBot(b), _) => plan::new_bot(card, app, a, b),
         (Ask::BotChange(c), _) => plan::bot_change(card, app, a, c),
+        (Ask::ReadCode(r), _) => {
+            about(card, &read_code_title(r), None);
+            card.named("in", &r.folder);
+            card.stay();
+            card.gap();
+            decided(card, READS_ONLY);
+        }
     }
 }
 

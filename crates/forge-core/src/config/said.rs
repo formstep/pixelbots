@@ -6,6 +6,7 @@
 
 use super::{BoardModes, FilePerms, GitPerms, McpRuleToml, PermissionsSection, Sandbox};
 use crate::board::BoardAction;
+use crate::git::GitAction;
 use crate::permissions::{BotsRule, Grant, Mode, ProjectsRule};
 use crate::run::FileOp;
 
@@ -89,6 +90,7 @@ pub fn grant_said(grant: &Grant) -> Said {
     match grant {
         Grant::Command { rule, mode } => Said::command(*mode, rule),
         Grant::Files { op, mode } => Said::new(*mode, on_files(*op)),
+        Grant::Git { action, mode } => Said::new(*mode, in_git(*action)),
         Grant::Board { action, mode } => Said::new(*mode, on_the_board(*action)),
         Grant::Mcp { server, tool, mode } => Said::new(*mode, format!("use {tool} of {server}")),
     }
@@ -108,9 +110,9 @@ fn git_said(git: &GitPerms) -> [Said; 4] {
         hooks,
     } = git;
     [
-        (read, "read Git's history"),
-        (write, "commit"),
-        (push, "push"),
+        (read, in_git(GitAction::Read)),
+        (write, in_git(GitAction::Write)),
+        (push, in_git(GitAction::Push)),
         (hooks, "run Git's hooks"),
     ]
     .map(|(mode, what)| Said::new(*mode, what))
@@ -135,6 +137,14 @@ fn on_files(op: FileOp) -> &'static str {
         FileOp::Read => "read files",
         FileOp::Write => "change files",
         FileOp::Delete => "delete files",
+    }
+}
+
+fn in_git(action: GitAction) -> &'static str {
+    match action {
+        GitAction::Read => "read Git's history",
+        GitAction::Write => "commit",
+        GitAction::Push => "push",
     }
 }
 
