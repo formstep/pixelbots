@@ -124,7 +124,7 @@ import Testing
         try await until { entry.paired?.session.shown?.bots.value != nil }
         try await stage.settle()
         let heard = try await labels(stage)
-        #expect(heard.contains { $0.hasPrefix("Chat") })
+        #expect(heard.contains { $0.hasPrefix("lead, chat,") })
         #expect(!heard.contains("Knowledge"))
         #expect(heard.contains("New project") && heard.contains("New bot"))
         try stage.picture().keep("desk-away")

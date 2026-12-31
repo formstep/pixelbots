@@ -195,7 +195,9 @@ enum Desk {
     /// line of text is then as long as is easy to read.
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
-    static let results: CGFloat = 1_200
+    static let results: CGFloat = page
+    static let resultPicture: CGFloat = 332
+    static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.
     static let picture: CGFloat = 1.6
     /// The most a result's picture is high, so that a result fits in a window.
@@ -247,7 +249,7 @@ enum Desk {
     static let rest: Duration = .milliseconds(600)
     static let editor = CGSize(width: 720, height: 560)
     /// Cards of a bot that show at first, of each kind.
-    static let few = 5
+    static let few = 3
     /// A card beside its board.
     static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
     /// How much of a limit is used, as a ring, and a day's bar.
@@ -266,7 +268,7 @@ enum Desk {
     static let moves = Animation.smooth(duration: 0.2)
     /// With no more bots than that, each stands in the sidebar with its name.
     static let named = 4
-    static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
+    static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 240, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// A line down a page, and the gap between rows that light up.
     static let divide: CGFloat = 2

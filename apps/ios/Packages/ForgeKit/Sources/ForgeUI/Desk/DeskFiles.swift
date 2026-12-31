@@ -9,6 +9,9 @@ struct DeskFiles: View {
     let session: Session
     let store: FactoryStore
     let project: String
+    var back: (() -> Void)?
+
+    @Environment(\.deskDestination) private var destination
 
     /// The file's number, which stays its own when the name changes.
     @State private var chosen: Int?
@@ -21,9 +24,7 @@ struct DeskFiles: View {
         let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
             isEmpty: files.value?.isEmpty == true,
-            empty: "What the bots write for this project stands here.",
-            writer: store.isHere ? loaded.map { Writer(store, .project(project), file: FileContext($0)) } : nil,
-            hint: .project(project)
+            empty: "What the bots write for this project stands here."
         ) {
             DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { files in
                 ForEach(files, id: \.number) { file in
@@ -46,6 +47,18 @@ struct DeskFiles: View {
                     head(file, title)
                     if file.shown.tainted { DeskOutside() }
                     DeskText(text: text, name: file.file.name).id(params(shown))
+                }
+            }
+        }
+        .underDeskHead("") {
+            HStack {
+                Button { if let back { back() } else { destination.does(.project(project)) } } label: {
+                    Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                }
+                .buttonStyle(AnswerStyle(isQuiet: true))
+                Spacer()
+                if store.isHere, let loaded {
+                    DeskTalk(label: "Talk about \(inALine(project))", words: "\(project) ", file: FileContext(loaded))
                 }
             }
         }

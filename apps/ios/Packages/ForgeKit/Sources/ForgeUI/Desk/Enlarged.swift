@@ -10,69 +10,71 @@ struct Enlarged: Equatable {
 }
 
 extension EnvironmentValues {
-    /// Fills the window with a picture.
     @Entry var enlarge = Handed<(Enlarged) -> Void> { _ in }
 }
 
-/// Over the whole window until you click or press Escape. Before and after
-/// turn into each other in one place, so what changed jumps out.
+/// Shared by a work page, all results of a project, and the Done question.
+/// The page stays behind it. Only Escape or a click beside the image closes it.
 struct EnlargedView: View {
     @Binding var shown: Enlarged?
-
     @FocusState private var hasKeys: Bool
+    @State private var beforeFrame = CGRect.zero
+    @State private var afterFrame = CGRect.zero
 
     var body: some View {
         if let pictures = shown {
             VStack(spacing: Space.l) {
+                Text(pictures.isBefore && pictures.before != nil ? "Before" : "After")
+                    .type(.footnote).foregroundStyle(Paint.onStage)
+                    .accessibilityAddTraits(.isHeader)
                 ZStack {
-                    picture(pictures.after)
+                    picture(pictures.after, isBefore: false)
                     if let before = pictures.before {
-                        picture(before).opacity(pictures.isBefore ? 1 : 0)
+                        picture(before, isBefore: true).opacity(pictures.isBefore ? 1 : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if pictures.before != nil {
-                    Picker("Show", selection: isBefore) {
-                        Text("Before").tag(true)
-                        Text("After").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                }
             }
             .padding(Space.xxl)
             .background(Paint.stage)
+            .coordinateSpace(.named("enlarged-picture"))
             .contentShape(.rect)
-            .onTapGesture { shown = nil }
+            .onTapGesture { point in
+                let image = pictures.isBefore && pictures.before != nil ? beforeFrame : afterFrame
+                if Self.isOutside(point, image: image) { shown = nil }
+            }
             .focusable()
             .focusEffectDisabled()
             .focused($hasKeys)
-            .onKeyPress(.leftArrow) { turn(toBefore: true) }
-            .onKeyPress(.rightArrow) { turn(toBefore: false) }
+            .background { KeyListener(takes: keys) }
             .onExitCommand { shown = nil }
             .onAppear { hasKeys = true }
             .transition(.opacity)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { shown = nil }
+            .accessibilityAction(named: "Close picture") { shown = nil }
         }
     }
 
-    private var isBefore: Binding<Bool> {
-        Binding(get: { shown?.isBefore ?? false }, set: { shown?.isBefore = $0 })
+    static func isOutside(_ point: CGPoint, image: CGRect) -> Bool { !image.contains(point) }
+
+    private func keys(_ event: NSEvent, in window: NSWindow) -> Bool {
+        guard shown != nil, event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+        switch event.keyCode {
+        case 53: shown = nil
+        case 123, 124:
+            if shown?.before != nil { shown?.isBefore = event.keyCode == 123 }
+        default: return false
+        }
+        return true
     }
 
-    private func turn(toBefore: Bool) -> KeyPress.Result {
-        guard shown?.before != nil else { return .ignored }
-        shown?.isBefore = toBefore
-        return .handled
-    }
-
-    private func picture(_ picture: NSImage) -> some View {
-        Image(nsImage: picture)
-            .resizable()
-            .scaledToFit()
+    private func picture(_ picture: NSImage, isBefore: Bool) -> some View {
+        Image(nsImage: picture).resizable().scaledToFit()
             .clipShape(.rect(cornerRadius: Corner.box))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("enlarged-picture")) } action: { frame in
+                if isBefore { beforeFrame = frame } else { afterFrame = frame }
+            }
     }
 }
 #endif

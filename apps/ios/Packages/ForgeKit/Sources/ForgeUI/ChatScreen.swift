@@ -499,18 +499,22 @@ struct ChatScreen: View {
     @ViewBuilder
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
-            Who(
-                name: inALine(message.author), look: seen.looks[message.author],
-                time: time(message.tsMs, seen))
+            if !isDesk || talk != .lead || message.author != store.lead?.id {
+                Who(
+                    name: inALine(message.author), look: seen.looks[message.author],
+                    time: time(message.tsMs, seen))
+            }
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
-            Who(
-                name: inALine(reply.bot), look: seen.looks[reply.bot],
-                time: run(of: reply).map { time($0.createdAtMs, seen) },
-                // Nobody knows how a run stands that isn't listed yet.
-                isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
+            if !isDesk || talk != .lead || reply.bot != store.lead?.id {
+                Who(
+                    name: inALine(reply.bot), look: seen.looks[reply.bot],
+                    time: run(of: reply).map { time($0.createdAtMs, seen) },
+                    // Nobody knows how a run stands that isn't listed yet.
+                    isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
+            }
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }

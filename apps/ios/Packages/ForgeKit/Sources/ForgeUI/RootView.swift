@@ -149,6 +149,9 @@ struct PushedScreen: View {
     var body: some View {
         if let store = session.shown {
             switch place {
+            #if os(macOS)
+                case .projectResults(let name): DeskResults(session: session, store: store, project: name)
+            #endif
             case .quiet: QuietScreen(session: session, store: store, tab: tab)
             case .project(let name):
                 ProjectScreen(session: session, store: store, name: name, tab: tab)

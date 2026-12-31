@@ -30,6 +30,9 @@ public enum PictureSide: String, Codable, Sendable, CaseIterable {
 
 /// For `result.list`.
 public struct ResultsParams: Codable, Hashable, Sendable {
+    /// The existing local result.list window, until project pagination exists.
+    public static let maximum = 200
+
     public var factory: String
     public var limit: Int
 

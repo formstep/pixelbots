@@ -192,7 +192,7 @@ struct Dock: View {
             recall.edited(draft)
             if !draft.isEmpty { landed = nil }
         }
-        .onChange(of: writer?.file) { omittedFile = nil }
+        .onChange(of: offeredFile) { omittedFile = nil }
         .onChange(of: writer?.talk) { recall = Recall() }
         .onChange(of: writer?.store.id) { recall = Recall() }
         .onChange(of: whereabouts.writesOn, initial: true) {
@@ -249,9 +249,19 @@ struct Dock: View {
         writer.flatMap { $0.isPage ? nil : $0.store.chat($0.talk) }
     }
 
+    private var offeredFile: FileContext? {
+        #if os(macOS)
+            if isDesk, writer?.store.isHere == true, writer?.talk == .lead, writer?.isPage == false {
+                return whereabouts.deskFile
+            }
+        #endif
+        return writer?.file
+    }
+
     /// Preview and send use the very same context. A phone never adds it.
     private var writing: Writer? {
         guard var writer else { return nil }
+        writer.file = offeredFile
         if !isDesk || !writer.store.isHere || writer.file == omittedFile { writer.file = nil }
         return writer
     }
