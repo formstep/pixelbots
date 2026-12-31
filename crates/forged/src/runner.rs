@@ -15,7 +15,7 @@
 
 use crate::git::{self, Snapshot};
 use crate::platform::process;
-use crate::platform::process::started::{self, Left, Survivor};
+use crate::platform::process::started::{self, Left, Survivor, Watched};
 use crate::platform::sandbox::{Plants, Sandbox};
 use crate::workspace::{PathError, Workspace};
 use forge_core::command::{CommandLine, Op, RedirectKind, Segment};
@@ -566,22 +566,13 @@ async fn run_pipeline(
     }
     drop(next_stdin);
 
-    let pgids: Vec<u32> = children.iter().filter_map(Child::id).collect();
-    let waited = {
-        let all = async {
-            let mut statuses = Vec::with_capacity(children.len());
-            for c in &mut children {
-                statuses.push(c.wait().await);
-            }
-            statuses
-        };
-        tokio::select! {
-            statuses = timeout_at(deadline, all) => statuses.ok(),
-            () = job.stop.cancelled() => None,
-        }
+    let mut watched = Watched::new(&unwaited(&children));
+    let waited = tokio::select! {
+        statuses = timeout_at(deadline, wait(&mut children, &mut watched)) => statuses.ok(),
+        () = job.stop.cancelled() => None,
     };
     let Some(statuses) = waited else {
-        if let Some(left) = stop(&pgids, &mut children).await {
+        if let Some(left) = stop(watched, &mut children).await {
             note(capture, &left).await;
         }
         return Err(if job.stop.is_cancelled() {
@@ -599,6 +590,24 @@ async fn run_pipeline(
     }
 }
 
+/// Those that weren't waited for yet: their numbers are still theirs.
+fn unwaited(children: &[Child]) -> Vec<u32> {
+    children.iter().filter_map(Child::id).collect()
+}
+
+/// Wait for every command, with a look now and then at what they started.
+async fn wait(children: &mut [Child], watched: &mut Watched) -> Vec<std::io::Result<ExitStatus>> {
+    let mut statuses = Vec::with_capacity(children.len());
+    while let Some(child) = children.get_mut(statuses.len()) {
+        tokio::select! {
+            biased;
+            status = child.wait() => statuses.push(status),
+            look = watched.look() => watched.saw(look, &unwaited(children)),
+        }
+    }
+    statuses
+}
+
 fn exit(status: ExitStatus) -> Exit {
     match (status.code(), status.signal()) {
         (Some(code), _) => Exit::Code(code),
@@ -613,9 +622,8 @@ const REAP_WITHIN: Duration = Duration::from_secs(1);
 
 /// End the commands and all they started; what the bot is told if
 /// something goes on.
-async fn stop(pgids: &[u32], children: &mut [Child]) -> Option<String> {
-    let unwaited: Vec<u32> = children.iter().filter_map(Child::id).collect();
-    let left = started::end(pgids, &unwaited, KILL_GRACE).await;
+async fn stop(watched: Watched, children: &mut [Child]) -> Option<String> {
+    let left = watched.end(&unwaited(children), KILL_GRACE).await;
     let all = async {
         for c in children.iter_mut() {
             let _ = c.wait().await;

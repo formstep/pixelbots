@@ -15,7 +15,8 @@
 //!
 //! - Whose a process was that left the commands' groups and whose parent
 //!   ended before a look saw it, be it before the first one or between two.
-//!   It's left alone, as a stranger's would be.
+//!   It's left alone, as a stranger's would be. While a command runs there's
+//!   a look now and then ([`Watched`]), so most were seen in time.
 //! - Whose a group is that has no leader any more. If a command was waited
 //!   for, its number was given to a stranger that led a group with it, and
 //!   that one has ended too, the rest of its group passes as the command's
@@ -36,6 +37,10 @@ const LOOK_WITHIN: Duration = Duration::from_secs(5);
 const KILLED_WITHIN: Duration = Duration::from_secs(5);
 /// The pauses between looks: from the first to the longest.
 const PAUSES: (Duration, Duration) = (Duration::from_millis(20), Duration::from_millis(320));
+/// The pauses between looks at commands that run: from the first to the
+/// longest. A look takes `ps` some 15 ms, so all of them well under a
+/// hundredth of one core.
+const WATCHES: (Duration, Duration) = (Duration::from_millis(100), Duration::from_secs(3));
 /// The most of a program's name that's told.
 const NAME_CHARS: usize = 60;
 
@@ -67,17 +72,18 @@ pub struct Survivor {
 /// `children` are those of the commands that weren't waited for yet, and
 /// mustn't be until this is done: that keeps their numbers theirs.
 pub async fn end(groups: &[u32], children: &[u32], grace: Duration) -> Left {
-    end_seen_by(running, groups, children, grace).await
+    let started = Started::by(groups, children, Forged::this());
+    end_seen_by(running, started, grace).await
 }
 
-/// [`end`], with `look` to list the processes that run.
+/// End `started`, with `look` to list the processes that run.
 async fn end_seen_by(
     mut look: impl AsyncFnMut() -> io::Result<Vec<Process>>,
-    groups: &[u32],
-    children: &[u32],
+    mut started: Started,
     grace: Duration,
 ) -> Left {
-    let mut started = Started::by(groups, children, Forged::this());
+    let children = started.children.clone();
+    let children = children.as_slice();
     let Err(why) = started.end(&mut look, grace).await else {
         return Left::Running(named(&started.known).await);
     };
@@ -94,6 +100,69 @@ async fn end_seen_by(
         .retain(|p| !children.contains(&p.group) || group_runs(p.group));
     let found = named(&started.known).await;
     Left::Unknown { why, found }
+}
+
+/// SIGKILL `child`, which leads a group of its own and wasn't waited for yet,
+/// and all it started. Its group is held while the rest is looked for, so
+/// what it was at goes no further. If processes can't be listed, its group
+/// alone is killed.
+pub async fn kill_all_of(child: u32) {
+    // Refused only for forged's own group and none at all, as below.
+    let _ = signal_group(child, Signal::SIGSTOP);
+    let mut started = Started::by(&[child], &[child], Forged::this());
+    if started.kill(&mut running).await.is_err() {
+        kill_groups(&[child]).await;
+    }
+}
+
+/// Commands that run, and what they started as far as it was seen: a look
+/// now and then finds who left their groups while its parent still says
+/// whose it is.
+#[derive(Debug)]
+pub struct Watched {
+    started: Started,
+    next: Instant,
+    pause: Duration,
+}
+
+/// Who ran at a look.
+#[derive(Debug)]
+pub struct Look(io::Result<Vec<Process>>);
+
+impl Watched {
+    /// Commands with the process groups `groups`, just started.
+    pub fn new(groups: &[u32]) -> Self {
+        let pause = WATCHES.0;
+        Self {
+            started: Started::by(groups, &[], Forged::this()),
+            next: Instant::now() + pause,
+            pause,
+        }
+    }
+
+    /// The next look, once it's time for one. It can be given up midway.
+    pub async fn look(&self) -> Look {
+        tokio::time::sleep_until(self.next).await;
+        Look(running().await)
+    }
+
+    /// Keep who was seen. `children` are those of the commands that aren't
+    /// waited for even now, so their numbers were theirs at the look too.
+    pub fn saw(&mut self, look: Look, children: &[u32]) {
+        // One that failed says nothing, and the next may work.
+        if let Look(Ok(running)) = look {
+            self.started.children = children.to_vec();
+            self.started.find(&running);
+        }
+        self.pause = (self.pause * 2).min(WATCHES.1);
+        self.next = Instant::now() + self.pause;
+    }
+
+    /// [`end`] them, and whoever else was seen and still runs.
+    pub async fn end(mut self, children: &[u32], grace: Duration) -> Left {
+        self.started.children = children.to_vec();
+        end_seen_by(running, self.started, grace).await
+    }
 }
 
 /// SIGKILL what's left in `groups`, those of commands that were all waited
@@ -274,6 +343,23 @@ impl Started {
         if self.ended(look, grace, None).await? {
             return Ok(());
         }
+        self.killed(look).await
+    }
+
+    /// Kill them now.
+    async fn kill(
+        &mut self,
+        look: &mut impl AsyncFnMut() -> io::Result<Vec<Process>>,
+    ) -> io::Result<()> {
+        self.find(&look().await?);
+        self.killed(look).await
+    }
+
+    /// Kill whom the last look found, and wait until they're gone.
+    async fn killed(
+        &mut self,
+        look: &mut impl AsyncFnMut() -> io::Result<Vec<Process>>,
+    ) -> io::Result<()> {
         self.chosen().signal(Signal::SIGKILL);
         self.ended(look, KILLED_WITHIN, Some(Signal::SIGKILL))
             .await?;
@@ -576,6 +662,64 @@ mod tests {
         assert_eq!(found(&started), [101, 102]);
     }
 
+    /// The commands 100, watched, with 101 seen in a group of its own.
+    fn watched() -> Watched {
+        let mut watched = Watched::new(&[100]);
+        watched.started.forged = Forged {
+            pid: FORGED,
+            group: FORGED,
+        };
+        let look = Look(Ok(listed(&[process(101, 100, 101, "noon")])));
+        watched.saw(look, &[100]);
+        assert_eq!(found(&watched.started), [100, 101]);
+        watched
+    }
+
+    #[test]
+    fn who_was_seen_stays_a_commands_once_its_parent_ended() {
+        let mut watched = watched();
+        // 101's parent is gone, and 102 has nothing but 101 to say whose it is.
+        let orphans = [
+            process(1, 0, 1, "boot"),
+            process(101, 1, 101, "noon"),
+            process(102, 101, 102, "later"),
+            process(500, 1, 500, "boot"),
+        ];
+        watched.saw(Look(Ok(orphans.to_vec())), &[]);
+        assert_eq!(found(&watched.started), [101, 102]);
+        assert_eq!(watched.started.groups, [101, 102]);
+    }
+
+    #[test]
+    fn a_look_that_fails_forgets_nobody() {
+        let mut watched = watched();
+        watched.saw(Look(Err(no_ps())), &[]);
+        assert_eq!(found(&watched.started), [100, 101]);
+    }
+
+    /// It was waited for while `ps` ran: a stranger may have its number.
+    #[test]
+    fn the_number_of_a_command_that_was_waited_for_meanwhile_isnt_taken_as_its() {
+        let mut watched = Watched::new(&[100]);
+        watched.started.forged = Forged {
+            pid: FORGED,
+            group: FORGED,
+        };
+        let look = Look(Ok(listed(&[process(101, 100, 101, "noon")])));
+        watched.saw(look, &[]);
+        assert_eq!(found(&watched.started), [0; 0]);
+        assert_eq!(watched.started.chosen().groups, [0; 0]);
+    }
+
+    #[test]
+    fn looks_come_less_often_as_a_command_goes_on() {
+        let mut watched = Watched::new(&[100]);
+        for pause in [200, 400, 800, 1_600, 3_000, 3_000] {
+            watched.saw(Look(Err(no_ps())), &[]);
+            assert_eq!(watched.pause, Duration::from_millis(pause));
+        }
+    }
+
     /// A process a test's command started, killed when the test ends.
     struct Helper(u32);
 
@@ -635,7 +779,8 @@ mod tests {
         let (waited, helper) = ended_with_helper().await;
         let mut child = command("sleep", &["60"]);
         let pid = child.id().unwrap();
-        let left = end_seen_by(async || Err(no_ps()), &[waited, pid], &[pid], GRACE).await;
+        let started = Started::by(&[waited, pid], &[pid], Forged::this());
+        let left = end_seen_by(async || Err(no_ps()), started, GRACE).await;
         let Left::Unknown { found, .. } = left else {
             panic!("{left:?}");
         };
@@ -660,7 +805,8 @@ mod tests {
                 Err(no_ps())
             }
         };
-        let left = end_seen_by(look, &[pid], &[pid], GRACE).await;
+        let started = Started::by(&[pid], &[pid], Forged::this());
+        let left = end_seen_by(look, started, GRACE).await;
         let Left::Unknown { found, .. } = left else {
             panic!("{left:?}");
         };
@@ -668,6 +814,21 @@ mod tests {
         assert_eq!(found, [(helper.0, true)]);
         assert!(!child.wait().await.unwrap().success());
         assert!(helper.runs().await, "no signal without a look");
+    }
+
+    #[tokio::test]
+    async fn all_a_process_started_is_killed_with_it() {
+        // One in a session of its own that takes no notice of SIGTERM.
+        let script = "use POSIX; $| = 1; if (!fork) { setsid(); $SIG{TERM} = \"IGNORE\"; \
+                      print \"$$\\n\"; exec(\"sleep\", \"60\") } wait";
+        let (mut child, helper) = command_with_helper("perl", script).await;
+        let mut stranger = command("sleep", &["60"]);
+        kill_all_of(child.id().unwrap()).await;
+        assert!(!helper.runs().await);
+        assert!(!child.wait().await.unwrap().success());
+        assert_eq!(stranger.try_wait().unwrap(), None, "it still runs");
+        // Its number is free now.
+        std::mem::forget(helper);
     }
 
     #[tokio::test]

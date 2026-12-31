@@ -4,8 +4,8 @@
 //! it stops, waiting longer each time it keeps stopping.
 
 use crate::McpError;
+use crate::child::Care;
 use crate::connection::{Connection, Transport};
-use crate::stderr::Clear;
 use crate::tool::{Called, Tool};
 use rmcp::model::JsonObject;
 use std::collections::HashMap;
@@ -88,7 +88,7 @@ impl Slot {
         &mut self,
         transport: &Transport,
         limits: Limits,
-        clear: &Clear,
+        care: &Care,
         cut: &CancellationToken,
     ) -> Result<Arc<Connection>, McpError> {
         if self.transport.as_ref() != Some(transport) {
@@ -123,7 +123,7 @@ impl Slot {
         let opened = tokio::select! {
             biased;
             () = cut.cancelled() => return Err(McpError::Stopped),
-            opened = Connection::open(transport, limits.start, &self.refreshes, clear) => opened,
+            opened = Connection::open(transport, limits.start, &self.refreshes, care) => opened,
         };
         match opened {
             Ok(c) => {
@@ -241,7 +241,7 @@ enum Stopped {
 pub struct Supervisor {
     slots: Arc<Mutex<Slots>>,
     limits: Limits,
-    clear: Clear,
+    care: Care,
 }
 
 #[derive(Debug, Default)]
@@ -283,11 +283,10 @@ impl Supervisor {
         }
     }
 
-    /// A supervisor that shows what its servers write to stderr through
-    /// `clear`.
-    pub fn clearing(clear: Clear) -> Self {
+    /// A supervisor that looks after its servers' processes as `care` says.
+    pub fn caring(care: Care) -> Self {
         Self {
-            clear,
+            care,
             ..Self::default()
         }
     }
@@ -339,9 +338,9 @@ impl Supervisor {
         let cut = CancellationToken::new();
         let local = matches!(transport, Transport::Stdio(_));
         let _waiting = local.then(|| cut.clone().drop_guard());
-        let (transport, limits, clear) = (transport.clone(), self.limits, self.clear.clone());
+        let (transport, limits, care) = (transport.clone(), self.limits, self.care.clone());
         let (slot, connection) = whole(async move {
-            let connection = slot.ready(&transport, limits, &clear, &cut).await;
+            let connection = slot.ready(&transport, limits, &care, &cut).await;
             (slot, connection)
         })
         .await?;

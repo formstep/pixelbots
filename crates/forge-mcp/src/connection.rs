@@ -4,11 +4,11 @@
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
 use crate::bounded::Bounded;
-use crate::child::{Launch, Process};
+use crate::child::{Care, Launch, Process};
 use crate::http;
 use crate::requests::Requests;
 use crate::signed::Signed;
-use crate::stderr::{Clear, Stderr};
+use crate::stderr::Stderr;
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
@@ -124,7 +124,7 @@ impl Connection {
         transport: &Transport,
         limit: Duration,
         refreshes: &TaskTracker,
-        clear: &Clear,
+        care: &Care,
     ) -> Result<Self, McpError> {
         let client = ClientConfig::new(
             ClientCapabilities::default(),
@@ -134,7 +134,7 @@ impl Connection {
         let requests = Requests::default();
         let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
-                let (mut process, stdout, stdin) = Process::spawn(launch, clear)?;
+                let (mut process, stdout, stdin) = Process::spawn(launch, care)?;
                 match tokio::time::timeout(limit, speak(client, (stdout, stdin), &requests)).await {
                     Ok(Ok(service)) => (Some(process), service, None),
                     failed => {
@@ -423,7 +423,7 @@ mod tests {
             &transport,
             Duration::from_secs(1),
             &TaskTracker::new(),
-            &Clear::default(),
+            &Care::default(),
         )
         .await
         {

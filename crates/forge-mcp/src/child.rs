@@ -10,11 +10,45 @@ use nix::unistd::Pid;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// How long a stopped server has to end before it's killed.
 const GRACE: Duration = Duration::from_secs(5);
+
+/// How a server that's stopped ends together with all it started.
+///
+/// It's given the process id of the server, which leads a group of its own
+/// and wasn't waited for yet, and how long that has to end by itself.
+#[derive(Clone)]
+pub struct Ends(Arc<EndsAll>);
+
+type EndsAll = dyn Fn(u32, Duration) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync;
+
+impl Ends {
+    pub fn new<F: Future<Output = ()> + Send + 'static>(
+        ends: impl Fn(u32, Duration) -> F + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(move |server, grace| Box::pin(ends(server, grace))))
+    }
+}
+
+impl std::fmt::Debug for Ends {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ends").finish_non_exhaustive()
+    }
+}
+
+/// How the servers' processes are looked after.
+#[derive(Debug, Clone, Default)]
+pub struct Care {
+    /// What they write to stderr is shown through it.
+    pub clear: Clear,
+    /// Without it only a server's process group ends.
+    pub ends: Option<Ends>,
+}
 
 /// How to start a local server.
 #[derive(Clone, PartialEq, Eq)]
@@ -45,15 +79,15 @@ pub struct Process {
     child: Child,
     group: Option<Pid>,
     pub stderr: Stderr,
+    ends: Option<Ends>,
     reader: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Process {
-    /// Start `launch`, with its stdin and stdout for the protocol; what it
-    /// writes to stderr is shown through `clear`.
+    /// Start `launch`, with its stdin and stdout for the protocol.
     pub fn spawn(
         launch: &Launch,
-        clear: &Clear,
+        care: &Care,
     ) -> Result<(Self, ChildStdout, ChildStdin), McpError> {
         let Some((program, args)) = launch.command.split_first() else {
             return Err(McpError::Start("its command is empty".into()));
@@ -79,13 +113,14 @@ impl Process {
         else {
             return Err(McpError::Start("its pipes weren't made".into()));
         };
-        let stderr = Stderr::new(clear.clone());
+        let stderr = Stderr::new(care.clear.clone());
         let reader = tokio::spawn(stderr.clone().read(err));
         Ok((
             Self {
                 child,
                 group,
                 stderr,
+                ends: care.ends.clone(),
                 reader: Some(reader),
             },
             stdout,
@@ -106,15 +141,20 @@ impl Process {
         self.child.id()
     }
 
-    /// Stop the whole group: SIGTERM, then SIGKILL if it hasn't ended
-    /// within a few seconds.
+    /// Stop the server and what it started: SIGTERM, then SIGKILL for what
+    /// hasn't ended within a few seconds.
     pub async fn stop(mut self) {
         // Kept until it's all killed: a stop given up midway kills the
         // group as it's dropped.
         let Some(group) = self.group else {
             return;
         };
-        let _ = killpg(group, Signal::SIGTERM);
+        match (&self.ends, self.child.id()) {
+            (Some(Ends(ends)), Some(server)) => ends(server, GRACE).await,
+            _ => {
+                let _ = killpg(group, Signal::SIGTERM);
+            }
+        }
         if tokio::time::timeout(GRACE, self.child.wait())
             .await
             .is_err()
@@ -182,7 +222,7 @@ mod tests {
                 .collect(),
             cwd: cwd.into(),
         };
-        match Process::spawn(&launch, &Clear::default()) {
+        match Process::spawn(&launch, &Care::default()) {
             Err(McpError::Start(why)) => why,
             other => panic!("{other:?}"),
         }
@@ -245,7 +285,7 @@ mod tests {
             )],
             cwd: dir.path().into(),
         };
-        let (process, ..) = Process::spawn(&launch, &Clear::default()).expect("started");
+        let (process, ..) = Process::spawn(&launch, &Care::default()).expect("started");
         process.stop().await;
     }
 }

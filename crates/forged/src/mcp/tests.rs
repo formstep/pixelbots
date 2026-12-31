@@ -387,3 +387,33 @@ async fn what_a_server_says_went_wrong_is_cut_once_its_without_secrets() {
     let short = McpError::NotListed("try again".into());
     assert!(said(&daemon, &short).ends_with("try again"));
 }
+
+/// A helper in a session of its own, which no signal to the server's group
+/// reaches.
+#[tokio::test]
+async fn a_server_thats_stopped_ends_with_what_it_started_elsewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = "use POSIX; if (!fork) { setsid(); open(my $p, \">\", \"helper.pid\"); \
+                  print $p \"$$\\n\"; close($p); exec(\"sleep\", \"60\") } sleep 60";
+    // It never says a word, so it's stopped once its time to start is over.
+    let silent = Transport::Stdio(Launch {
+        command: ["perl", "-e", script].map(String::from).to_vec(),
+        env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        cwd: dir.path().into(),
+    });
+    let (care, refreshes) = (care(Clear::default()), tokio_util::task::TaskTracker::new());
+    let opened = forge_mcp::Connection::open(
+        &silent,
+        std::time::Duration::from_secs(3),
+        &refreshes,
+        &care,
+    );
+    opened.await.expect_err("it never spoke");
+    let pid = std::fs::read_to_string(dir.path().join("helper.pid")).unwrap();
+    let pid = nix::unistd::Pid::from_raw(pid.trim().parse().unwrap());
+    let runs = nix::sys::signal::kill(pid, None).is_ok();
+    if runs {
+        let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+    }
+    assert!(!runs, "it goes on");
+}

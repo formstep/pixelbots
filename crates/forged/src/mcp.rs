@@ -11,12 +11,16 @@ pub use sign_ins::SignIns;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::platform::login_env;
+use crate::platform::process::started::{self, Left};
 use crate::platform::secrets::StoreError;
 use crate::redaction;
 use forge_core::config::{Auth, Instances, McpServer, Reach};
 use forge_core::ids::Slug;
 use forge_core::redact::Redactor;
-use forge_mcp::{Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Status, Tool, Transport};
+use forge_mcp::{
+    Care, Clear, Ends, Instance, Launch, McpError, Remote, RemoteAuth, SignIn, Status, Tool,
+    Transport,
+};
 use forge_proto::McpConnect;
 use forge_store::mcp::{self as stored, Listed};
 use kept::{Found, Given, Keeping, OAuthKept, Read};
@@ -47,6 +51,27 @@ pub enum ServerError {
     /// What went wrong at the server, with no secret in it (see [`said`]).
     #[error("`{0}`: {1}")]
     Mcp(Slug, String),
+}
+
+/// How local servers' processes are looked after: what they write is cleared
+/// with `clear`, and one that's stopped ends with all it started, as a
+/// command does (spec §8.2).
+pub fn care(clear: Clear) -> Care {
+    let ends = Ends::new(|server, grace| async move {
+        match started::end(&[server], &[server], grace).await {
+            Left::Running(left) if left.is_empty() => {}
+            Left::Running(left) => {
+                tracing::warn!(?left, "what an MCP server started couldn't be ended");
+            }
+            Left::Unknown { why, found } => {
+                tracing::warn!(error = %why, ?found, "what an MCP server started may still run");
+            }
+        }
+    });
+    Care {
+        clear,
+        ends: Some(ends),
+    }
 }
 
 /// The most characters of what a server says went wrong that are passed on.

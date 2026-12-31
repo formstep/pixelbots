@@ -20,7 +20,7 @@ mod supervisor;
 mod tool;
 
 pub use auth::{Credentials, SignIn};
-pub use child::Launch;
+pub use child::{Care, Ends, Launch};
 pub use connection::{Connection, Remote, RemoteAuth, Transport};
 pub use stderr::Clear;
 pub use supervisor::{Fence, Instance, Limits, Status, Supervisor};
