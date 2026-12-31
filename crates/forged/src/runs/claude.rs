@@ -25,7 +25,7 @@ use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use stderr::Stderr;
@@ -276,29 +276,49 @@ const HELD_FOR: u64 = 2_147_483_647;
 
 /// A run's MCP config on disk, where only you can read it, as it has the
 /// session's token. Claude Code reads it as it starts; it's gone when this
-/// is, however the session ended.
+/// is, however the session ended. A run that goes on may start its next
+/// session before the last one is through: each has a file of its own by the
+/// same name, and leaves the other's.
 #[derive(Debug)]
-struct Config(PathBuf);
+struct Config {
+    path: PathBuf,
+    file: (u64, u64),
+}
 
 impl Config {
     fn write(launch: &Launch<'_>) -> io::Result<Self> {
-        let config = Self(launch.surroundings.dir.join("mcp.json"));
+        let path = launch.surroundings.dir.join("mcp.json");
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let text = mcp_config(launch.bridge, launch.socket, launch.token).to_string();
         let mut file = std::fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            .open(&config.0)?;
+            .open(&path)?;
+        // From here on it goes with this, half written too.
+        let config = Self {
+            file: which(&file.metadata()?),
+            path,
+        };
         io::Write::write_all(&mut file, text.as_bytes())?;
         Ok(config)
     }
 }
 
+/// The disk a file is on, and its number there.
+fn which(file: &std::fs::Metadata) -> (u64, u64) {
+    (file.dev(), file.ino())
+}
+
 impl Drop for Config {
     fn drop(&mut self) {
-        // One that couldn't be written isn't there.
-        let _ = std::fs::remove_file(&self.0);
+        let now = std::fs::symlink_metadata(&self.path);
+        if now.is_ok_and(|now| which(&now) == self.file) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -385,7 +405,7 @@ impl Session {
             .mode(0o700)
             .create(launch.surroundings.dir)?;
         let config = Config::write(launch)?;
-        let args = run_args(launch, &config.0);
+        let args = run_args(launch, &config.path);
         let mut process = spawn(&launch.surroundings, args, Piped::All)?;
         let mut stdin = process
             .child
@@ -748,6 +768,22 @@ mod tests {
         let mode = std::fs::metadata(&config).expect("it").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         session.end().await;
+        assert!(!config.exists(), "it ended");
+    }
+
+    /// As when your limit resets while the session it stopped still ends.
+    #[tokio::test]
+    async fn a_session_leaves_the_config_of_the_runs_next_one() {
+        let home = tempfile::tempdir().expect("a home");
+        let (dir, login) = (home.path().join("run"), BTreeMap::new());
+        let config = dir.join("mcp.json");
+        let program = stand_in(home.path(), "exec /bin/cat", 0o755);
+        let start = || Session::start(&launch(&dir, &program, &login, Start::New("s1".into())));
+        let last = start().expect("started");
+        let next = start().expect("started");
+        last.end().await;
+        assert!(config.exists(), "the next one's");
+        next.end().await;
         assert!(!config.exists(), "it ended");
     }
 
