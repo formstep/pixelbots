@@ -24,7 +24,7 @@ final class StagedLink: Link {
     private let asked = Mutex<[(method: Method, params: Data)]>([])
 
     /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
-    /// at a reply. Without `canSend` it's as the relay's is until milestone I7.
+    /// at a reply. Without `canSend` it only reads.
     init(
         answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true,
         canSend: Bool = true

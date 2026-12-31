@@ -89,6 +89,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         var needsPassFor: String?
     }
 
+    /// It's done already, or nobody knows whether it was.
+    public static let conflict = 4
     public static let versionMismatch = 1
     public static let invalidFactory = 3
     public static let forbidden = 7

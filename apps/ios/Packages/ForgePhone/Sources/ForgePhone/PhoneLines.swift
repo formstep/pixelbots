@@ -43,7 +43,11 @@ actor PhoneLines: Lines {
     var macKey: Data? { channel.macKey() }
 
     func send(_ line: String) throws {
-        try channel.sendLine(line: line)
+        do {
+            try channel.sendLine(line: line)
+        } catch PhoneError.LineTooLong {
+            throw LineIsTooLong()
+        }
         flush()
     }
 

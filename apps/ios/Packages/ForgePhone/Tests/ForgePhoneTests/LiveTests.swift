@@ -483,6 +483,20 @@ struct LiveTests {
         let said: [MessageInfo] = try await link.call(.channelHistory, history)
         #expect(said.filter { $0.text == words }.count == 1)
 
+        // One to a bot starts it, and its answer comes back.
+        let asks = PostParams(
+            factory: factory, channel: "all", text: "@developer hi \(id.uuidString)", requestId: UUID())
+        let posted: PostResult = try await link.call(.channelPost, asks)
+        let run = try #require(posted.runs.first)
+        #expect(run.bot == "developer")
+        var answer: MessageInfo?
+        for _ in 0..<200 where answer == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            let now: [MessageInfo] = try await link.call(.channelHistory, history)
+            answer = now.first { $0.runId == run.id && $0.author == "developer" }
+        }
+        #expect(answer?.text.isEmpty == false)
+
         let nameless = PostParams(factory: factory, channel: "all", text: words)
         await refused("a phone's write needs a request_id") {
             try await link.call(.channelPost, try Wire.encode(nameless))

@@ -1241,12 +1241,18 @@ started with `-demo` (UI tests, App Review, a look without a Mac), and hands it 
 public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
     var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
-    var canSend: Bool { get }                    // false for LastingLink until milestone I7
+    var canSend: Bool { get }                    // false where the app only reads
+    var writesOnce: Bool { get }                 // by its request_id: LastingLink alone
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
 }
 ```
+
+A call that didn't work says which it was: refused in forged's words, no answer in time, the connection
+gone before the answer (`cut`: it may have been done), never sent (`notConnected`), or too long to send.
+Only a write that may have been done is "not confirmed" ([§10.2](#102-what-you-send)). Lines go in the
+order they were asked in, and a connection that doesn't take one is ended, unless the line was only too long.
 
 A link carries the JSON and doesn't look into it. An extension over `call` takes params and gives a result
 of `ForgeWire`'s types, and says so when the app can't read one.

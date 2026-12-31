@@ -38,7 +38,7 @@ extension Calls {
             await end()
             let end = await reading.value
             // Without an answer, how the connection ended says more.
-            throw error as? LinkError == .notConnected ? end : error
+            throw [.notConnected, .cut].contains(error as? LinkError) ? end : error
         }
     }
 }

@@ -155,15 +155,30 @@ extension FactoryStore {
 
     /// The Mac is reached again: what was held in the chat on screen goes.
     /// The rest stays, since a message starts a bot, and one that goes
-    /// hours later, unseen, would surprise.
+    /// hours later, unseen, would surprise. One without an answer goes again
+    /// from any chat, soon after its first try: the Mac does it once.
     func sendHeld() {
         for case .chat(let talk) in front {
-            let chat = chat(talk)
-            for message in chat.outgoing where message.state == .held {
-                chat.change(message.id, to: .going)
-                _ = queued(message, in: chat)
+            for message in chat(talk).outgoing where message.state == .held { sendNow(message, in: chat(talk)) }
+        }
+        guard link.writesOnce else { return }
+        for chat in chats.values {
+            for message in chat.outgoing where message.state == .unconfirmed && isRecent(message) {
+                sendNow(message, in: chat)
             }
         }
+    }
+
+    private func sendNow(_ message: Outgoing, in chat: ChatStore) {
+        chat.change(message.id, to: .going)
+        _ = queued(message, in: chat)
+    }
+
+    /// For how long one that wasn't confirmed goes again by itself.
+    private static let recent = 10 * 60 * 1_000
+
+    private func isRecent(_ message: Outgoing) -> Bool {
+        message.firstSent.map { now - $0 < Self.recent } == true
     }
 
     private func deliver(_ message: Outgoing, in chat: ChatStore) async -> Sent {
@@ -183,8 +198,10 @@ extension FactoryStore {
     private func post(_ message: Outgoing, in chat: ChatStore) async -> Sent {
         // Only a bot's old chat has none, and it has no prompt.
         guard let place = chat.talk.place else { return .held }
+        // As it is by now: you may have asked for it again since.
+        let request = chat.sends(message.id, at: now) ?? message.request
         let params = PostParams(
-            factory: id, channel: place, text: message.text, requestId: message.id)
+            factory: id, channel: place, text: message.text, requestId: request)
         do {
             let result: PostResult = try await link.call(.channelPost, params)
             chat.outgoing.removeAll { $0.id == message.id }
@@ -193,8 +210,14 @@ extension FactoryStore {
             chats[went]?.take(posted: result.message, note: result.note)
             return .posted(result)
         } catch LinkError.refused(let refusal) {
+            // The Mac doesn't know how it ended. Once you've looked, it's
+            // another message.
+            if refusal.code == RpcError.conflict { chat.renew(message.id) }
             chat.change(message.id, to: .refused(refusal.message))
             return .refused(refusal.message)
+        } catch LinkError.tooLong {
+            chat.change(message.id, to: .refused(Self.tooLong))
+            return .refused(Self.tooLong)
         } catch LinkError.notConnected {
             chat.change(message.id, to: .held)
             return .held

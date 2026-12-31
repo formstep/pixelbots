@@ -553,7 +553,8 @@ public final class FactoryStore: Identifiable {
     static func words(for error: any Error) -> String? {
         switch error {
         case LinkError.refused(let refusal): refusal.message
-        case LinkError.notConnected: nil
+        case LinkError.notConnected, LinkError.cut: nil
+        case LinkError.tooLong: tooLong
         case LinkError.unreadable: cantRead
         default: noAnswer
         }
@@ -561,6 +562,7 @@ public final class FactoryStore: Identifiable {
 
     nonisolated static let notReached = "Your Mac isn't reached."
     nonisolated static let cantRead = "This app can't read what your Mac answered."
+    nonisolated static let tooLong = "That's too long to send to your Mac."
     nonisolated static let noAnswer = "Your Mac didn't answer."
     /// Those that are the app's own, not forged's.
     nonisolated static let ownFailures: Set = [notReached, cantRead, noAnswer]

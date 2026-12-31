@@ -23,7 +23,11 @@ private final class MacEnd: Lines {
     /// How many lines it was sent.
     var heard: Int { count.withLock(\.self) }
 
-    func send(_ line: String) {
+    /// What it does with the lines it's given from now on, if not take them.
+    let fails = Mutex<(any Error)?>(nil)
+
+    func send(_ line: String) throws {
+        if let why = fails.withLock(\.self) { throw why }
         count.withLock { $0 += 1 }
         sending.yield(line)
     }
@@ -177,11 +181,46 @@ func whatWaitsWhenTheConnectionEndsHearsSo() async throws {
     _ = try await talk.hears()
     try await talk.oneWaits()
     talk.mac.cut()
-    for call in calls {
-        await #expect(throws: LinkError.notConnected) { try await call.value }
-    }
+    // The first may have been done, and the second can't have been.
+    await #expect(throws: LinkError.cut) { try await calls[0].value }
+    await #expect(throws: LinkError.notConnected) { try await calls[1].value }
     #expect(await talk.end.value is MacEnd.Cut)
     await #expect(throws: LinkError.notConnected) { try await talk.asks(.botList).value }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func linesGoInTheOrderTheyWereAskedIn() async throws {
+    let talk = Talk { $0.atOnce = 50 }
+    let calls = (0..<50).map { talk.asks(.channelPost, "[\($0)]") }
+    let ids = try await talk.hears(50).map(id)
+    #expect(ids == ids.sorted())
+    talk.mac.cut()
+    for call in calls { _ = await call.result }
+}
+
+/// Nothing of it was sent, and the others go on.
+@Test(.timeLimit(.minutes(1)))
+func aLineThatsTooLongIsSaidAndTheConnectionGoesOn() async throws {
+    let talk = Talk()
+    talk.mac.fails.withLock { $0 = LineIsTooLong() }
+    await #expect(throws: LinkError.tooLong) { try await talk.asks(.channelPost).value }
+    talk.mac.fails.withLock { $0 = nil }
+    #expect(!talk.mac.isClosed)
+    let next = talk.asks(.botList)
+    talk.mac.say(#"{"id":\#(try id(try #require(try await talk.hears().first))),"result":1}"#)
+    #expect(try await next.value == "1")
+}
+
+/// Whoever still waits would wait for an answer that can't come.
+@Test(.timeLimit(.minutes(1)))
+func aConnectionThatTakesNoLineIsEnded() async throws {
+    let talk = Talk()
+    let sent = talk.asks(.channelPost)
+    _ = try await talk.hears()
+    talk.mac.fails.withLock { $0 = MacEnd.Cut() }
+    await #expect(throws: LinkError.notConnected) { try await talk.asks(.botList).value }
+    await #expect(throws: LinkError.cut) { try await sent.value }
+    #expect(talk.mac.isClosed)
 }
 
 /// A phone that's being paired may send its hello and nothing else, so no

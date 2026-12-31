@@ -13,6 +13,8 @@ public actor Calls {
     }
 
     private struct Open {
+        /// Whether its line was given to the connection.
+        var isSent = false
         var answer: CheckedContinuation<Data, any Error>
         var timer: Task<Void, Never>
     }
@@ -26,6 +28,9 @@ public actor Calls {
     private var open: [Int: Open] = [:]
     /// More than may be open at once.
     private var queue: [Request] = []
+    /// The line that's being sent: the next waits for it, so that they go in
+    /// the order they were asked in.
+    private var sending: Task<Void, Never>?
     private var pinging: Task<Void, Never>?
     private var isSilent = false
     private var isOver = false
@@ -50,7 +55,7 @@ public actor Calls {
             await lines.close()
             let end = await reading.value
             // Without an answer, how the connection ended says more.
-            throw error as? LinkError == .notConnected ? end : error
+            throw [.notConnected, .cut].contains(error as? LinkError) ? end : error
         }
     }
 
@@ -65,7 +70,7 @@ public actor Calls {
         }
         isOver = true
         pinging?.cancel()
-        for id in open.keys { end(id, .failure(LinkError.notConnected)) }
+        for (id, its) in open { end(id, .failure(its.isSent ? LinkError.cut : .notConnected)) }
         queue.forEach { $0.answer.resume(throwing: LinkError.notConnected) }
         queue = []
         return isSilent ? LinkError.noAnswer : why
@@ -171,12 +176,28 @@ public actor Calls {
             end(request.id, .failure(LinkError.noAnswer))
         }
         open[request.id] = Open(answer: request.answer, timer: timer)
-        Task {
-            do {
-                try await lines.send(request.line)
-            } catch {
-                end(request.id, .failure(LinkError.notConnected))
-            }
+        let before = sending
+        sending = Task {
+            await before?.value
+            await put(request)
+        }
+    }
+
+    /// Gives its line to the connection. One that doesn't take it for
+    /// another reason than its length is over: what waits hears so, and the
+    /// next connection starts anew.
+    private func put(_ request: Request) async {
+        // It gave up while it waited for those before it.
+        guard open[request.id] != nil else { return }
+        open[request.id]?.isSent = true
+        do {
+            try await lines.send(request.line)
+        } catch is LineIsTooLong {
+            end(request.id, .failure(LinkError.tooLong))
+        } catch {
+            open[request.id]?.isSent = false
+            end(request.id, .failure(LinkError.notConnected))
+            await lines.close()
         }
     }
 
