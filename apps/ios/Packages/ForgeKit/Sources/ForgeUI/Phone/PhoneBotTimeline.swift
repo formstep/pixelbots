@@ -15,19 +15,21 @@ struct PhoneBotTimeline: View {
             let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
             return selected == nil || page.bot == selected
         }
-        let now = days.first { $0.name == "Now" }?.moments ?? []
+        let waitingCards = Set(asks.compactMap { store.place(of: $0).card })
+        let now = (days.first { $0.name == "Now" }?.moments ?? []).filter { moment in
+            if case .card(let number) = moment.place { return !waitingCards.contains(number) }
+            return true
+        }
         if !asks.isEmpty || !now.isEmpty {
-            SectionLabel(name: "Now")
+            PhoneSection(name: "Now")
             ForEach(asks, id: \.id) { ask in
                 let place = store.place(of: ask)
                 let page = AskPage(ask, place, store.leader, seen.moment)
                 let title = place.title.map(inALine) ?? page.head.spoken
                 Opening(place: .ask(ask.id), spoken: title + ", needs you") {
-                    Row(hasLead: selected == nil) {
-                        LeadView(lead: Lead(page.bot.flatMap { seen.looks[$0] }))
-                    } main: {
-                        RowText(title: Text(verbatim: title), second: SecondLine(.status(.asksYou)))
-                    } tail: {}
+                    PhoneWorkLine(
+                        title: title, second: SecondLine(.status(.asksYou)),
+                        look: page.bot.flatMap { seen.looks[$0] }, hasFace: selected == nil)
                 }
             }
             ForEach(now, id: \.id) { moment in
@@ -35,9 +37,13 @@ struct PhoneBotTimeline: View {
             }
         }
         ForEach(days.filter { $0.name != "Now" }, id: \.name) { day in
-            let moments = day.moments.filter { !$0.needsYou }
+            let moments = day.moments.filter { moment in
+                guard !moment.needsYou else { return false }
+                if case .card(let number) = moment.place { return !waitingCards.contains(number) }
+                return true
+            }
             if !moments.isEmpty {
-                SectionLabel(name: day.name)
+                PhoneSection(name: LocalizedStringKey(day.name))
                 ForEach(moments, id: \.id) { moment in
                     PhoneBotMoment(store: store, moment: moment, look: seen.looks[moment.bot], hasFace: selected == nil)
                 }

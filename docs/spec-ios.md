@@ -72,11 +72,23 @@ list and ask pages, with their protection and Face ID unchanged. There is no Wai
 Activity or Used tab. Demo openings are `chat`, `projects`, `bots`, `project:shop`, `card:83`,
 `ask:41`, `used`, `settings`.
 
-Still to be built in the following #331 slices: the project sections Now/Done/Next/Files, a
-single work page and picture viewer, the work page's Talk button, and removal of the obsolete
-screens and tests. Talk on a project page or a selected bot's timeline already chooses Chat,
-begins the project's name or `@bot `, preserves the draft after it and focuses the field without
-sending. The existing bot page now uses that button instead of a prompt on the phone. #332 supplies result bubbles and in-app name links; #328 supplies
+Projects now opens a project's **Now** and **Next**. Next has the first three cards; **All 14**
+opens its complete list. Each small bot face has its own 44-point target and opens that bot.
+A phone has **no Files part**, not even an unavailable state, and no About row. Project instructions
+aren't a standing sentence: until the Mac supplies one, the project's head doesn't invent progress.
+
+A card now opens one work page within the current tab, not a card conversation. Under its name
+are the project and bot as links; its text keeps the existing author and outside-content warnings.
+Now shows the bot's last words and Stop, only while work can be stopped and after confirmation.
+With the Mac away Stop is off. **Talk about this** begins `#83 ` in Chat and sends nothing.
+Talk on a project page or a selected bot's timeline similarly chooses Chat, begins the project's
+name or `@bot `, preserves the draft after it and focuses the field without sending. The source
+stack is retained. The existing bot page uses that button instead of a prompt on the phone.
+The bot strip has 48-point faces and 68 by 92 choices; other names and marks don't dim.
+
+Still to be built in the following #331 slices: Done and complete project results with #329,
+finished work and picture viewing, the new chat head and prompt, and removal of the obsolete
+screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
 the questions over the prompt. The old component and screen descriptions below remain only
 for those parts not replaced yet; they do not reintroduce the removed tabs.
 
@@ -969,6 +981,11 @@ pairing has succeeded ([§9.4](#94-when-its-deleted)).
 ---
 
 ## 6. Asks
+
+**#331's staged navigation:** the existing ask pages and answer checks remain unchanged.
+Their unsigned Not yet write action now reaches the single Chat prompt through the work page,
+with `#83 ` begun and the existing Chat draft retained. It sends nothing by itself; it doesn't
+answer the finished-work ask or bypass any refusal. #328 and #329 replace the presentation later.
 
 An ask is the most careful thing the app shows (spec §16.8, PRODUCT.md): a tap here lets a bot
 act as you on your Mac. Each part below names its mockups.

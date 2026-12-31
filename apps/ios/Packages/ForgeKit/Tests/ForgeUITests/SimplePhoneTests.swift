@@ -52,7 +52,9 @@ import Testing
         let list = try await Stage(
             PushedScreen(session: demo.session, place: .questions, tab: .chats),
             of: demo.session, .dark, whereAt, at: .questions)
-        let rows = try await list.heard().filter { $0.role == "AXButton" }
+        let heard = try await list.heard()
+        #expect(!heard.contains { $0.role == "AXTabGroup" })
+        let rows = heard.filter { $0.role == "AXButton" }
         try #require(rows.count == demo.store.waitingAsks.count)
         rows[0].press()
         #expect(whereAt.open[.chats]?.last == .ask(demo.store.waitingAsks[0].id))
@@ -101,6 +103,27 @@ import Testing
         let row = PhoneBotMoment(store: demo.store, moment: failure, look: nil, hasFace: true)
         #expect(row.second.spoken.hasPrefix("got stuck"))
         #expect(!row.second.spoken.contains("finished"))
+    }
+
+    @Test func workThatNeedsAnAnswerIsNotAlsoFinishedInTheTimeline() async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(FirstScreen(session: demo.session, tab: .bots), of: demo.session)
+        let rows = try await stage.heard().filter { $0.role == "AXButton" && $0.label.contains("Refund a part of an order") }
+        #expect(rows.count == 1)
+        #expect(rows.first?.label.contains("needs you") == true)
+    }
+
+    @Test func botChoicesUseTheDrawnRoomAndLeaveOtherNamesReadable() async throws {
+        let demo = try await Demo()
+        let clock = demo.session.clock
+        let seen = Seen(demo.store, at: Moment(clock.now(), calendar: clock.calendar), isAway: false)
+        let bot = try #require(demo.store.team.first { $0.id == "developer" })
+        let stage = try await Stage(
+            PhoneBotChoice(bot: bot, seen: seen, selected: "qa", choose: {}),
+            of: demo.session, .dark)
+        let button = try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") })
+        #expect(button.frame.width >= Phone.botChoice)
+        #expect(abs(button.frame.height - Phone.botChoiceHeight) < 1)
     }
 
     @Test func projectAndBotTabsReadTheirOwnContentWithoutAPrompt() async throws {

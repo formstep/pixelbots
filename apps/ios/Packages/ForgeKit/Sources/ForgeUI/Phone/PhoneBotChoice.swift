@@ -19,21 +19,30 @@ struct PhoneBotChoice: View {
 
     var body: some View {
         Button(action: choose) {
-            VStack(spacing: Space.s) {
-                FaceView(look: seen.looks[bot.id], pixel: Pixel.list, works: seen.store.works(bot), isAwake: true)
-                    .frame(width: Fixed.botLead, height: Fixed.botLead)
-                Text(verbatim: inALine(bot.id)).type(.caption).foregroundStyle(Paint.text)
-                if let state = standing, let mark = state.mark {
-                    Symbol(mark).drawn(beside: .caption, measures)
-                        .foregroundStyle(Paint(markOf: state))
-                        .livingMarks(state == .working)
+            VStack(spacing: Space.xs) {
+                FaceView(
+                    look: seen.looks[bot.id], pixel: Phone.headFace / CGFloat(Pixels.width),
+                    works: seen.store.works(bot), isAwake: true, isSquare: false)
+                    // Recede only the face. Names and marks remain readable.
+                    .opacity(selected == nil || selected == bot.id ? 1 : Fixed.off)
+                Text(verbatim: inALine(bot.id))
+                    .type(.footnote)
+                    .foregroundStyle(selected == bot.id ? Paint.text : Paint.muted)
+                    .fixedSize()
+                ZStack {
+                    Color.clear
+                    if let state = standing, let mark = state.mark {
+                        Symbol(mark).drawn(beside: .caption, measures)
+                            .foregroundStyle(Paint(markOf: state))
+                            .livingMarks(state == .working)
+                    }
                 }
+                .frame(height: CGFloat(PixelMark.field.high))
             }
-            .padding(.vertical, Space.s)
             .padding(.horizontal, Space.xs)
-            .frame(minWidth: Space.tap, minHeight: Space.tap)
+            .frame(minWidth: Phone.botChoice)
+            .frame(height: Phone.botChoiceHeight)
             .background(selected == bot.id ? AnyShapeStyle(Paint.raised) : AnyShapeStyle(.clear), in: .rect(cornerRadius: Corner.bubble))
-            .opacity(selected == nil || selected == bot.id ? 1 : Fixed.off)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

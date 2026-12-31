@@ -14,7 +14,6 @@ struct PhoneProjects: View {
             problems: [store.projects.problem, store.bots.problem, store.asks.problem],
             isRead: store.projects.value != nil, hasLead: false, hasPrompt: false
         ) { _ in
-            PageName(.projects)
         } content: { seen in
             if store.projects.value?.isEmpty == true { EmptyLine("No projects yet. Ask the lead for one in Chat.") }
             ForEach(store.busyProjects, id: \.name) { project in
@@ -23,9 +22,13 @@ struct PhoneProjects: View {
             let count = store.quietProjects.count
             if count > 0 {
                 Opening(place: .quiet, spoken: "\(count) quiet projects") {
-                    ShowMore(words: "\(count) quiet projects", hasLead: false)
+                    HStack(spacing: Space.xs) {
+                        ShowMore(words: "\(count) quiet projects", hasLead: false)
+                        Symbol.opens.drawn(Space.m).foregroundStyle(Paint.muted)
+                    }
                 }
             }
         }
+        .environment(\.pageInset, Phone.pageInset)
     }
 }

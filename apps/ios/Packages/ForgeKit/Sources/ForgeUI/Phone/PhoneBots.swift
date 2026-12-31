@@ -17,10 +17,9 @@ struct PhoneBots: View {
             isRead: store.bots.value != nil && store.runs.isSettled && store.asks.isSettled,
             hasPrompt: false
         ) { _ in
-            PageName(.bots)
         } content: { seen in
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: Space.l) {
+                HStack(alignment: .top, spacing: Space.s) {
                     ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
                         PhoneBotChoice(
                             bot: bot, seen: seen, selected: selected,
@@ -40,6 +39,7 @@ struct PhoneBots: View {
         .environment(\.phoneTalk, selected.flatMap { id in
             store.bots.value?.contains { $0.id == id } == true ? .bot(id) : nil
         })
+        .environment(\.pageInset, Phone.pageInset)
         .onChange(of: store.id) { selected = nil }
     }
 }

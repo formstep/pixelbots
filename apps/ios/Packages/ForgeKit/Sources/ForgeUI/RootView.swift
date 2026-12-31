@@ -70,6 +70,17 @@ public struct RootView: View {
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
                     if tab != .chats {
+                        #if os(iOS)
+                            ToolbarItem(placement: .topBarLeading) {
+                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        #else
+                            ToolbarItem(placement: .navigation) {
+                                Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                        #endif
                         ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                     }
                     ToolbarItem(placement: .primaryAction) {
@@ -87,10 +98,15 @@ public struct RootView: View {
 }
 
 extension View {
-    /// A pushed screen's bar, with the system's back button. It has no tabs:
-    /// a chat's prompt and an ask's answers have the foot.
+    /// A pushed screen's bar, with the system's back button. Its current
+    /// tab stays lit; sheets, pictures and the keyboard hide the tabs.
     fileprivate func pushed(_ place: Place, in session: Session) -> some View {
-        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+        let title: String?
+        if case .card(let number) = place {
+            title = session.shown?[card: number].value.map { inALine($0.card.title) } ?? ""
+        } else {
+            title = barTitle(place, factory: session.shownFactory?.name ?? "")
+        }
         return self
             // What the back button's own menu calls it.
             .navigationTitle(Text(verbatim: title ?? ""))
@@ -101,15 +117,25 @@ extension View {
                 }
             }
             .hidesSystemTabs()
+            .environment(\.hasTabs, place.keepsPhoneTabs)
     }
 }
 
 extension Place {
+    /// The legacy ask pages keep their original room and controls until
+    /// #328 replaces them. Work and reading pages retain the current tab.
+    var keepsPhoneTabs: Bool {
+        switch self {
+        case .ask, .questions: false
+        default: true
+        }
+    }
+
     /// Whether the screen puts something of its own in the middle of the bar:
     /// a chat has the face of who answers there.
     var hasItsOwnHead: Bool {
         switch self {
-        case .chat, .factorysChat, .card: true
+        case .chat, .factorysChat, .card, .project, .next: true
         default: false
         }
     }
@@ -150,10 +176,13 @@ struct PushedScreen: View {
             switch place {
             case .quiet: QuietScreen(session: session, store: store, tab: tab)
             case .project(let name):
-                ProjectScreen(session: session, store: store, name: name, tab: tab)
+                PhoneProject(session: session, store: store, name: name, tab: tab)
+            case .next(let name):
+                PhoneProjectNext(session: session, store: store, name: name, tab: tab)
             case .chat(let name): chat(.project(name), store)
             case .factorysChat: chat(.lead, store)
-            case .card(let number): chat(.card(number), store)
+            case .card(let number):
+                PhoneWork(session: session, store: store, number: number, tab: tab)
             case .ask(let id): AskScreen(session: session, store: store, id: id, tab: tab)
             case .questions: WaitingScreen(session: session, store: store)
             case .old(let bot): chat(.bot(bot), store)

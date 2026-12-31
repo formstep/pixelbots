@@ -27,6 +27,6 @@ struct PhoneTalkButton: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, Phone.dockInset)
     }
 }

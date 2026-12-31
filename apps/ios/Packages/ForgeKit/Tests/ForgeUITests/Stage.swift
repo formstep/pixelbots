@@ -71,6 +71,8 @@ private struct Phone<Screen: View>: View {
                 HStack {
                     if place != nil {
                         glass { Image(systemName: "chevron.left") }
+                    } else if whereabouts.tab == .projects || whereabouts.tab == .bots {
+                        Text(whereabouts.tab.name).type(.title1).foregroundStyle(Paint.text)
                     }
                     Spacer()
                     if place == nil, setting.head > 0 {
@@ -101,7 +103,7 @@ private struct Phone<Screen: View>: View {
             }
             .environment(\.tabMarks, TabMarks(session.shown))
             // As the app has it: the tabs stand at the foot of a tab's first screen.
-            .environment(\.hasTabs, place == nil)
+            .environment(\.hasTabs, place?.keepsPhoneTabs ?? true)
     }
 
     private func glass(@ViewBuilder _ label: () -> some View) -> some View {

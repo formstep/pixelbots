@@ -1,0 +1,41 @@
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+struct PhoneWorkHead: View {
+    let detail: CardDetail
+    let seen: Seen
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            Text(verbatim: inALine(detail.card.title)).type(.title2).foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s) { links }
+                VStack(alignment: .leading, spacing: Space.s) { links }
+            }
+            if let warning = detail.titleWarning { WarningLine(words: warning) }
+        }
+        .padding(.bottom, Space.s)
+    }
+
+    @ViewBuilder private var links: some View {
+        if let project = detail.card.project {
+            Opening(place: .project(project), spoken: inALine(project)) {
+                Text(verbatim: inALine(project)).underline()
+                    .type(.subheadline).foregroundStyle(Paint.text)
+                    .frame(minHeight: Space.tap)
+            }
+        }
+        if let bot = PhoneProjectWork.bot(detail.card) {
+            Opening(place: .bot(bot), spoken: inALine(bot)) {
+                HStack(spacing: Space.xs) {
+                    InlineFace(look: seen.looks[bot], face: .subheadline)
+                    Text(verbatim: inALine(bot)).underline()
+                }
+                .type(.subheadline).foregroundStyle(Paint.text)
+                .frame(minHeight: Space.tap)
+            }
+        }
+    }
+}

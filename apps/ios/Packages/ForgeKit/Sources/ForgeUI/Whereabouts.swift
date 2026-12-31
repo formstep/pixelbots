@@ -121,6 +121,7 @@ final class Whereabouts {
 enum Place: Hashable {
     /// A project's cards, by its name.
     case project(String)
+    case next(String)
     /// And its chat.
     case chat(String)
     case factorysChat

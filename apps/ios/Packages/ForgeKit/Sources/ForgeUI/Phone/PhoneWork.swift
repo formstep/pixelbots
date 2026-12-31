@@ -1,0 +1,54 @@
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// One work page rather than another conversation. Its text retains its
+/// author and outside-content warnings; only Chat has a prompt.
+struct PhoneWork: View {
+    let session: Session
+    let store: FactoryStore
+    let number: Int
+    let tab: Tabs
+
+    @Environment(Whereabouts.self) private var whereabouts
+
+    private var detail: CardDetail? { store[card: number].value }
+    private var gone: Bool {
+        detail == nil && store[card: number].problem != nil
+            && store.boards.value.map { !$0.contains { $0.numbers.contains(number) } } == true
+    }
+
+    var body: some View {
+        let chat = store.chat(.card(number))
+        Page(
+            session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .card(number), .chat(.card(number))],
+            problems: gone ? [] : [store[card: number].problem, chat.problem, store.runs.problem],
+            isRead: gone || detail != nil, hasPrompt: false
+        ) { seen in
+            if let detail {
+                PhoneWorkHead(detail: detail, seen: seen)
+            }
+        } content: { seen in
+            if gone {
+                EmptyLine("This work isn't here any more.")
+            } else if let detail {
+                if let words = detail.asksFor {
+                    WrittenBy(written: detail.written, looks: seen.looks)
+                    MarkdownView(text: words, style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id))))
+                        .equatable()
+                        .padding(.top, Space.s)
+                }
+                PhoneWorkNow(store: store, card: detail.card, seen: seen)
+            }
+        }
+        .environment(\.pageInset, Phone.pageInset)
+        .environment(\.phoneTalk, detail == nil || gone ? nil : .card(number))
+        .onChange(of: detail != nil && !gone && whereabouts.writesOn == .card(number), initial: true) { _, writes in
+            // The old ask page's unsigned Not yet action asks to write on
+            // this card. Until #328/#329 replace that route, take it to the
+            // one prompt without changing eligibility or sending anything.
+            if writes { whereabouts.talk(about: .card(number), in: store) }
+        }
+    }
+}

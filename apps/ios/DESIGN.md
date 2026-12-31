@@ -1,4 +1,4 @@
-# Design: Forge for iPhone
+# Design: Pixelbots for iPhone
 
 How the iPhone app looks, exact enough to build from. It's the designer's file
 (`ios-designer`), and it's kept true: when a screen changes, this file changes in the same commit.
@@ -36,18 +36,26 @@ Pair again remain available when needed. Pause all work waits for #330. There is
 Results, Activity or Used tab. Until #328's shared tray arrives, the white count button above
 the prompt opens the existing ask pages without changing their contents or answers.
 
-This is not the finished drawing yet: the chat still uses its existing head and prompt;
-project pages and work pages still use the previous presentation. Their replacement, the
-horizontal Done pictures and obsolete-screen/test cleanup follow in #331's next parts.
+This is not the finished drawing yet. Projects now opens the project's Now and Next, with
+All for the full Next list. Its small faces each have their own 44-point target. Files and
+About are absent. A card now opens a work page, not a card conversation: its title, project
+and bot links, attributed text, latest bot words, confirmed Stop and Talk. The bot strip uses
+the measured 48-point faces and 68 by 92 choices; only other faces dim, not names or marks.
+Projects and Bots put their titles alongside the menu rather than in a second band.
+
+Still to build: Done and complete project results with #329, finished work and picture viewing,
+the chat's new head and prompt, and obsolete-screen/test cleanup. `project.list` doesn't supply
+a standing sentence yet: neither project instructions nor invented progress stand in for it.
+The legacy ask pages remain reachable and unchanged until #328.
 
 **Talk buttons.** The selected bot's timeline, the existing bot page and the project page have
-one `panel` capsule, `control` high, `space-l` from the sides: the chat symbol and “Talk to
+one `panel` capsule, `control` high, `dockInset` from the sides: the chat symbol and “Talk to
 developer” or “Talk about shop” in Headline, `text`. It replaces the phone bot page's prompt.
-Tapping chooses Chat, begins `@developer ` or `shop ` in its prompt and focuses it. Existing
-draft words stay after that prefix; tapping twice never repeats it. Nothing is sent. A work
-page will use the same control with “Talk about this” and `#83 ` when that page is built. #332 owns result bubbles and names as links. Existing measures are reused in this first
-slice; the new measures and the full replacement of the older component descriptions await
-the designer's text.
+Tapping chooses Chat, begins `@developer `, `shop ` or `#83 ` in its prompt and focuses it.
+Existing draft words stay after that prefix; tapping twice never repeats it. Nothing is sent.
+The work page uses “Talk about this”. #332 owns result bubbles and names as links. The phone
+measures and the Work, Projects, Bots and A piece of work components below are ios-designer's
+exact replacement text. Other superseded descriptions remain only until their staged replacement.
 
 ## The idea
 
@@ -462,7 +470,7 @@ inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something 
 | Tab: Results, chosen and not | `image-filled`, `image` | |
 | Tab: Activity, chosen and not | `history-filled`, `history` | |
 | Tab: Used, chosen and not | `data-pie-filled`, `data-pie` | |
-| A project's cards, from its chat | `board` | `kanban` |
+| Projects tab, chosen and not; the earlier project's cards button | `board-filled`, `board` | `kanban` |
 | The lead's chat, after its name | `pin-filled` | `push-pin-fill` |
 | Asks in another factory | `mail-inbox` | `tray` |
 | Queued, comes in | `circle-filled` | `circle-fill` |
@@ -606,15 +614,98 @@ row's height, a status, the reach line, a card's text, an ask, the first run.
 
 | Name | Points | What |
 |---|---|---|
-| `plate` | 52 | The round ground of `panel` a face stands on in a row of Chats, of Waiting and of the quiet projects |
-| `plateFace` | 32 | One face on it: a pixel of 2 points |
-| `plateFaces` | 16 | Each of two faces side by side, or of up to four in a square: a pixel of 1 point, `space-xs`/2 apart, clear of the ground's edge |
-| `headFace`, `headFaces` | 40, 24 | The face in the middle of a chat's bar; each of a project's faces there |
-| `bubbleShare` | 0.86 | How much of the text's width a bot's bubble takes at most |
-| `bubbleGap` | 3 | Between the bubbles of one message |
-| `ring`, `ringLine` | 84, 5 | The ring of a limit on Used, and its line; a day's bar is as thick |
-| `line` | 2 | The line that joins the faces of a day in Activity, and the one you slide between how it was and how it is on Results |
-| `pinnedTint`, `promptTint` | 0.6, 0.45 | How much of the canvas is in the glass of what's pinned under the bar, and in the prompt's |
+| `pageInset` | 24 | Projects, Bots, a project, a piece of work and its results |
+| `chatInset` | 16 | Outside edge of a message |
+| `dockInset` | 12 | Outside edge of the prompt, question panel and Talk |
+| `headFace` | 48 | Lead over Chat; a face in the Bots strip |
+| `projectFace` | 16 | A bot beside a project's name |
+| `botChoice` | 68 | Width of one choice in Bots |
+| `botChoiceHeight` | 92 | Its height |
+| `workRow` | 58 | Minimum height of a two-line row of work |
+| `workGap` | 14 | A work row's face to its words |
+| `resultWidth` | 173 | Half the 354-point content width after `space-s` |
+| `resultHeight` | 119 | The picture's room in Done and in a pair |
+| `promptHeight` | 52 | The prompt with one line |
+| `bubbleShare` | 0.86 | The widest ordinary reply |
+| `bubbleGap` | 3 | Between bubbles of one message |
+| `ring`, `ringLine` | 84, 5 | A limit on Used today |
+| `pinnedTint`, `promptTint` | 0.6, 0.45 | Canvas in the glass |
+
+During #331's staged replacement only, `plate` (52), `plateFace` (32), `plateFaces` (16),
+`headFaces` (24) and `line` (2) remain for the old ask-list and rendering fixtures. They aren't
+measures for the new project or bot screens.
+
+### Work
+
+One Button or NavigationLink per row. A 32 by 28 face beside two lines: the work's name
+in Body `text`, then how it stands in Subheadline. The words begin at
+`pageInset + lead + workGap`. Keep the face with the first two lines when the title wraps.
+A time, where there is one, stands at the trailing edge in Footnote `muted`, with tabular
+figures. No chevron. On one bot's timeline omit its face and the space for it.
+
+Section labels are Subheadline regular `muted`, `space-2xl` after the preceding part.
+An All button stands at the trailing edge of the same line, Subheadline `muted` with
+`chevron-right`. Its number is the number of things the page it opens actually contains.
+
+### Projects
+
+A project's name in Title 3 semibold `text`, its standing sentence below in Subheadline
+`muted`, two lines at most in the list. At the trailing edge stand its most important mark
+and `chevron-right`. Needs you comes before got stuck, then working. Don't guess a state or
+invent progress. The quiet projects are one row, “4 quiet projects” with `chevron-right`.
+
+A project's page starts with its name in Title 2 and the faces of its bots at the trailing
+edge, 16 by 14 each, without plates. Each opens that bot. Give each its own `tap` square
+with `space-s` between targets. If necessary the strip goes under the name and scrolls
+sideways. The standing sentence wraps whole. Then Now, Done, Next, omitting empty parts.
+
+**Now** has work in progress, what needs you and what got stuck. **Next** has the first
+three things to come, with All when there's more. A row that needs you opens Chat at that
+question. The others open the work.
+
+**Done** is a horizontal ScrollView of the three newest accepted results, newest first.
+Start at `pageInset`, `space-s` between them; let the third show at the screen's edge.
+Each result is one button. Fit After whole into `resultWidth` by `resultHeight` with
+`r-box` corners; never fill and cut it. After `space-s` put the result sentence in
+Subheadline `text` and its day in Footnote `muted`. Without a picture put the sentence
+in the picture's place, once. The whole button opens the work, the picture too.
+
+All opens this project's results only, newest first, with Before and After beside each
+other and their labels above in Footnote `muted`. A picture opens large. The sentence
+opens the work. No page combines the results of all projects.
+
+A phone has no Files part, even when the Mac has files.
+
+### Bots
+
+A horizontal ScrollView, the other bots in the factory's order. Each is one button,
+`botChoice` by `botChoiceHeight`, with `space-s` between. The face is 48 by 42, the
+name Footnote regular, the mark underneath in its own nine-point-high room. Reserve that
+room when there is no mark. A long name widens its button and the strip scrolls.
+
+Tap a face to put `raised` with `r-bubble` corners under it. The other faces recede;
+their names stay `muted`, not disabled, and their marks stay readable. The selected
+bot's purpose is one sentence in Body `text` below the strip. Tap it again for everyone.
+
+One timeline: Now, Today, Yesterday, then the days. Questions stand only under Now.
+One piece of work waiting for your answer isn't a second finished row elsewhere.
+Under Now the second line names the project unless the work needs you or got stuck.
+A past row says “finished” or “got stuck” and what follows, when known. Never infer
+that something finished merely because there's no explanation of its failure.
+
+### A piece of work
+
+The same page from every place. A Title 2 name and a Subheadline line with the project
+and bot as underlined links, the small face beside the bot. A day is `muted`.
+
+Under way: what was asked, then Now with the bot's face and last words. Stop is a text
+button with the square in `bad`, only while there's work to stop. It asks first in
+the system's confirmation dialog.
+
+Finished: the result sentence is the title. Then Before and After, What was tried and
+What was asked. A thing tried has `checkmark` in `good` if it worked, `crack` in
+`bad-soft` and words if not. Keep attribution and the warning about outside content.
+Without a result don't invent a sentence, a test or a picture.
 
 ### A row of Chats (`ChatsRow`)
 

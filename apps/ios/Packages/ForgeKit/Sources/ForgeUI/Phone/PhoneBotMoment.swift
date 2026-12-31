@@ -30,17 +30,9 @@ struct PhoneBotMoment: View {
 
     var body: some View {
         Opening(place: moment.place, spoken: moment.spoken + (moment.outcome.map { ". \($0)" } ?? "")) {
-            Row(hasLead: hasFace) {
-                LeadView(lead: Lead(look))
-            } main: {
-                RowText(
-                    title: Text(verbatim: moment.about),
-                    second: second)
-            } tail: {
-                if !moment.isNow {
-                    Text(verbatim: moment.time).type(.footnote).foregroundStyle(Paint.muted)
-                }
-            }
+            PhoneWorkLine(
+                title: moment.about, second: second, look: look, hasFace: hasFace,
+                time: moment.isNow ? nil : moment.time)
         }
     }
 }

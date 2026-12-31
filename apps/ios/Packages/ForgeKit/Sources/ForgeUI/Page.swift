@@ -149,6 +149,7 @@ struct Scrolling<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.pageInset) private var inset
 
     var body: some View {
         // At the accessibility sizes the reach line would take half the
@@ -159,7 +160,7 @@ struct Scrolling<Content: View>: View {
                 if !isPinned { reach }
                 content
             }
-            .padding(.horizontal, Space.margin)
+            .padding(.horizontal, inset)
             .padding(.bottom, Space.xxl)
         }
         .scrollPosition($position)
@@ -178,7 +179,7 @@ struct Scrolling<Content: View>: View {
         }
         .modifier(ListHead(faded: faded, head: $head, top: $top) {
             if isPinned, !isDesk, session.reach != nil {
-                reach.pinned().padding(.horizontal, Space.margin)
+                reach.pinned().padding(.horizontal, inset)
             }
         })
         .environment(\.listTop, top)
@@ -265,6 +266,8 @@ private struct DockedList: ViewModifier {
 extension EnvironmentValues {
     /// Where a list comes out from under the bar, on the screen.
     @Entry var listTop: CGFloat = 0
+    /// New phone pages use their drawn margin without changing asks or Mac pages.
+    @Entry var pageInset: CGFloat = Space.margin
 }
 
 /// A row that opens a screen: one button, whole.
