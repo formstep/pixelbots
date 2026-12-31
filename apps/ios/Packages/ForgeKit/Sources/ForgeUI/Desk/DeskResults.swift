@@ -9,19 +9,29 @@ import SwiftUI
 struct DeskResults: View {
     let store: FactoryStore
 
+    @State private var way = Way.both
+
     var body: some View {
         let results = store.shelf.results
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
-                if let problem = results.problem { EmptyLine("\(problem)") }
-                if results.value?.isEmpty == true {
-                    EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
+                DeskLoaded(results) { store.retry([.results]) } content: { results in
+                    if results.isEmpty {
+                        EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
+                    }
+                    ForEach(results, id: \.card) { ResultView(store: store, result: $0) }
                 }
-                ForEach(results.value ?? [], id: \.card) { ResultView(store: store, result: $0) }
             }
-            .padding(Space.margin)
+            .padding(.horizontal, Space.l)
+            .padding(.bottom, Space.xxl)
         }
-        .onDesk("Results", wide: Desk.results)
+        .environment(\.way, way)
+        .onDesk("Results", wide: Desk.results) {
+            // Once for all of them.
+            if results.value?.contains(where: { $0.has(.before) && $0.has(.after) }) == true {
+                WayPicker(way: $way)
+            }
+        }
         .modifier(KeptUp(store: store, needs: [.bots, .results]))
     }
 }
@@ -48,19 +58,9 @@ private struct ResultView: View {
                         .foregroundStyle(Paint.text)
                 }
                 Spacer(minLength: 0)
-                Button { whereabouts.push(.card(result.card)) } label: {
-                    HStack(spacing: Space.xs) {
-                        Text("Open card")
-                        Image(systemName: "chevron.right").imageScale(.small)
-                    }
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.text)
-                    .padding(.horizontal, Space.m)
-                    .frame(height: Desk.button)
-                    .background(Paint.raised, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .lighterWhenOver()
+                Button("Open card") { whereabouts.push(.card(result.card)) }
+                    .buttonStyle(AnswerStyle())
+                    .help(Text(verbatim: "#\(result.card)"))
             }
             ResultShown(store: store, result: result)
         }
@@ -232,28 +232,45 @@ private struct Tried: View {
     }
 }
 
+/// How before and after stand to each other.
+private enum Way: LocalizedStringKey, CaseIterable {
+    case both = "Side by side"
+    case slide = "Slide"
+}
+
+extension EnvironmentValues {
+    /// None where each result has a choice of its own.
+    @Entry fileprivate var way: Way?
+}
+
+private struct WayPicker: View {
+    @Binding var way: Way
+
+    var body: some View {
+        Picker("Show", selection: $way) {
+            ForEach(Way.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
 /// Before and after: beside each other, or with a line you move between
 /// them. A click on either fills the window with it.
 private struct Compared: View {
     let before: NSImage
     let after: NSImage
 
-    private enum Way: LocalizedStringKey, CaseIterable {
-        case both = "Side by side"
-        case slide = "Slide"
-    }
-
-    @State private var way = Way.both
+    @State private var own = Way.both
+    @Environment(\.way) private var its
     @Environment(\.enlarge) private var enlarge
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
+        let way = its ?? own
         VStack(alignment: .leading, spacing: Space.l) {
-            Picker("Show", selection: $way) {
-                ForEach(Way.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            if its == nil { WayPicker(way: $own) }
             switch way {
             case .both:
                 HStack(alignment: .top, spacing: Space.l) {
@@ -264,7 +281,7 @@ private struct Compared: View {
                 Slid(before: before, after: after)
             }
         }
-        .animation(Motion.fade, value: way)
+        .animation(isStill ? nil : Motion.fade, value: way)
     }
 
     private func named(
@@ -300,6 +317,7 @@ private struct Single: View {
             Framed(picture: picture)
         }
         .buttonStyle(.plain)
+        .hovered(Corner.box + Space.xs, wider: Space.xs)
         .pointerStyle(.zoomIn)
         .accessibilityLabel(Text("How it looks"))
         .accessibilityHint(Text("Fills the window"))

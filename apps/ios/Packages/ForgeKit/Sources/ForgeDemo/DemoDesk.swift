@@ -52,6 +52,8 @@ struct DemoDesk {
             case .factoryInit: ["id": "shop", "name": "shop", "state": "ok"]
             case .starterSuggest: starters(asked.read == true)
             case .starterAdd: ["bots": asked.bots ?? []]
+            case .templatePreview: file["template"]
+            case .templateInstall: ["name": file.info("template")["name"] ?? "", "switched_off": ["weekly-speed"]]
             case .secretList: file["secrets"]
             case .servers: file["servers"]
             case .serverConnect:

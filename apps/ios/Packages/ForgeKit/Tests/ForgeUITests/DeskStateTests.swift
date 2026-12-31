@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import ForgeDemo
 import Foundation
 import SwiftUI
@@ -59,7 +60,7 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
+        "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
         "bot:developer", "memory:developer", "routine:nightly-e2e",
     ]
 
@@ -93,7 +94,7 @@ import Testing
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
         "memory:developer": "memory.list", "board:shop": "board.show", "settings": "settings.get",
-        "activity": "run.list",
+        "activity": "run.list", "results": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -114,6 +115,7 @@ import Testing
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "results": ("result.list", "[]", "When a bot finishes something you can see"),
         "activity": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
@@ -142,6 +144,46 @@ import Testing
         #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
         try #require(heard.first { $0.label == "Close" }).press()
         #expect(closed == 1)
+    }
+
+    /// A coarse screen shows each line too, not every other one.
+    @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
+        let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }
+            .frame(width: 40).background(Paint.canvas).environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: rows)
+        renderer.scale = CGFloat(scale)
+        let drawn = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        let light = (0..<drawn.pixelsHigh).map { drawn.colorAt(x: 20 * scale, y: $0)?.brightnessComponent ?? 0 }
+        let lines = light.filter { $0 > 0.05 }
+        #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
+    }
+
+    /// A switch says what it's of and whether it's on, and a press turns it.
+    @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
+        let (stage, _) = try await stage("settings", Changed(), Self.window.with { $0.screen.height = 1_200 })
+        let its = { (name: String) in
+            try await stage.heard().first { $0.label == name && $0.role == "AXCheckBox" }
+        }
+        #expect(try await its("Nightly e2e")?.value == "1")
+        #expect(try await its("Heal incident")?.value == "0")
+        #expect(try await its("Go on after a usage limit") != nil)
+        try #require(try await its("Let bots start by themselves")).press()
+        try await stage.settle()
+        #expect(try await its("Let bots start by themselves")?.value == "0")
+    }
+
+    /// One choice stands for all of them, and a click fills the window.
+    @Test func resultsAreComparedAllInOneWay() async throws {
+        let (stage, session) = try await stage("results", Changed())
+        try await until { session.shown?.shelf.results.value != nil }
+        try await Task.sleep(for: .milliseconds(700))
+        try await stage.settle()
+        #expect(try await stage.heard().count { $0.label == "Slide" } == 1)
+        try #require(try await stage.heard().first { $0.label == "Before" && $0.role == "AXButton" }).press()
+        try await Task.sleep(for: .milliseconds(500))
+        try await stage.settle()
+        try keep(stage, "whole", "results")
+        #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
     }
 
     /// The smallest window, and one as wide as a large screen.

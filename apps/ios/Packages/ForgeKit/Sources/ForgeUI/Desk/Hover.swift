@@ -118,7 +118,7 @@ struct DeskRowStyle: ButtonStyle {
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }
-            .contentShape([.interaction, .focusEffect], shape)
+            .clickable(in: shape)
             .animation(Desk.quick, value: ground)
             .onHover { isOver = $0 }
             .padding(.horizontal, hangs ? -Desk.halo : 0)
@@ -148,9 +148,21 @@ struct AnswerStyle: ButtonStyle {
             .lighterWhenOver(ink)
             .environment(\.isPressed, configuration.isPressed)
             .opacity(isEnabled ? 1 : Fixed.off)
-            .contentShape([.interaction, .focusEffect], .capsule)
+            .clickable(in: .capsule)
             .animation(Desk.quick, value: isLit)
             .onHover { isOver = $0 }
+    }
+}
+
+extension View {
+    /// Its whole shape takes a click, and the keyboard's ring goes around it.
+    /// A phone has no such ring.
+    fileprivate func clickable(in shape: some Shape) -> some View {
+        #if os(macOS)
+        contentShape([.interaction, .focusEffect], shape)
+        #else
+        contentShape(.interaction, shape)
+        #endif
     }
 }
 

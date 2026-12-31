@@ -31,6 +31,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case factoryInit = "factory.init"
     case starterSuggest = "starter.suggest"
     case starterAdd = "starter.add"
+    case templatePreview = "template.preview"
+    case templateInstall = "template.install"
     case secretList = "secret.list"
     case secretSet = "secret.set"
     case secretDelete = "secret.delete"
@@ -53,7 +55,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
         case nothing
         /// Somebody with a phone in their hand.
         case aPhone
-        /// A service that starts, which forged gives a minute.
+        /// A service that starts, which forged gives a minute, or a
+        /// repository that's fetched.
         case aStart
         /// You, signing in in your browser, which forged gives ten.
         case aSignIn
@@ -62,7 +65,7 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     public var waitsFor: Wait {
         switch self {
         case .phonePairWait, .phonePairConfirm: .aPhone
-        case .serverConnect: .aStart
+        case .serverConnect, .templatePreview, .templateInstall: .aStart
         case .serverConnectWait: .aSignIn
         default: .nothing
         }
@@ -75,11 +78,11 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
-            .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd,
+            .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd, .templateInstall,
             .documentPin, .gitRestore, .cardEdit:
             true
         case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
-            .phoneStatus, .secretList, .servers, .starterSuggest,
+            .phoneStatus, .secretList, .servers, .starterSuggest, .templatePreview,
             .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
             false
         }

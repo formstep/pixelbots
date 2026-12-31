@@ -52,6 +52,8 @@ private func taking(_ offer: Offer, _ text: String) -> String? {
     #expect(read("/memory @qa ") == .success(Called(.memory, "qa")))
     #expect(read("/memory nobody") == .failure(.needs(.memory, "which bot")))
     #expect(read("/board mobile till") == .success(Called(.board, "mobile till")))
+    #expect(read("/install https://x.test/t.git ") == .success(Called(.install, "https://x.test/t.git")))
+    #expect(read("/install") == .success(Called(.install)) && read("/used today") == .success(Called(.used)))
     #expect(read("/quit") == .failure(.unknown("quit")))
 }
 
