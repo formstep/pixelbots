@@ -45,7 +45,7 @@ pub struct FactoryHost {
     projects: RwLock<Arc<Projects>>,
     /// Held while a project or a folder changes: each change checks the
     /// other's, so two at once could leave a project without its folder.
-    pub places: tokio::sync::Mutex<()>,
+    pub places: Arc<tokio::sync::Mutex<()>>,
     /// Held while a card's copy of the repository is made, committed in or
     /// removed: each looks at what's on disk and in the store, and changes
     /// both ([`crate::copies`]).
@@ -55,7 +55,7 @@ pub struct FactoryHost {
     /// is set: a load that ended after a newer one would put back rules you
     /// just took away. Taken last: `places` or `factory_file` may be held
     /// then, and a load takes neither.
-    loading: tokio::sync::Mutex<()>,
+    loading: Arc<tokio::sync::Mutex<()>>,
     /// The newest stored event. Subscribers wake on a change and read the log,
     /// so they never miss or reorder events.
     pub seq: watch::Sender<i64>,
@@ -118,10 +118,10 @@ impl FactoryHost {
             store,
             local,
             projects: RwLock::new(Arc::new(projects)),
-            places: tokio::sync::Mutex::new(()),
+            places: Arc::default(),
             copies: Arc::default(),
             config: RwLock::new(Config::Loading),
-            loading: tokio::sync::Mutex::new(()),
+            loading: Arc::default(),
             seq: watch::channel(last).0,
             deltas: broadcast::channel(4096).0,
             active: Mutex::new(HashMap::new()),

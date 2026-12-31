@@ -62,6 +62,8 @@ struct Fixture: CustomTestStringConvertible {
         case "approval.get": ApprovalParams.self
         case "approval.resolve": AnswerParams.self
         case "question.answer": ReplyParams.self
+        case "result.list": ResultsParams.self
+        case "result.picture": PhoneResultPictureParams.self
         default: nil
         }
     }
@@ -92,6 +94,8 @@ struct Fixture: CustomTestStringConvertible {
         case "approval.get", "approval.resolve": ApprovalInfo.self
         // `{}`: that it was taken.
         case "question.answer": NoParams.self
+        case "result.list": [ResultInfo].self
+        case "result.picture": ResultPicturePiece.self
         default: nil
         }
     }

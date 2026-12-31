@@ -1,7 +1,9 @@
 //! What a card's work came to, as its bot shows it to you (spec §10.5, ADR
 //! 70): `result.list`, `result.picture` and the event `result.shown`.
 //!
-//! Only you call them, on this Mac: a bot has its tool `show_result`.
+//! These are the Mac socket's params; a paired phone uses `phone`'s
+//! explicit-factory params and bounded picture reply. A bot has only its
+//! tool `show_result`.
 
 use serde::{Deserialize, Serialize};
 

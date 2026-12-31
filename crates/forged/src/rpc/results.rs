@@ -1,29 +1,42 @@
 //! `result.*`: what the bots' work came to, as you look at it (spec §10.5,
-//! ADR 70). Yours alone, on this Mac: neither a bot's session nor a phone
-//! calls them. Words go out without the secrets known now.
+//! ADR 70). A phone reads completed work and picture pieces through its
+//! own projection. No bot calls them. Words omit the secrets known now.
 
-use super::{Failure, host, stored, wire};
+use super::{Failure, Reply, host, ok, params, stored, wire};
 use crate::daemon::Daemon;
 use crate::redaction;
+use forge_core::caller::Caller;
 use forge_core::redact::Redactor;
 use forge_proto::{
     PictureSide, ResultInfo, ResultListParams, ResultPictureParams, ToolImage, TriedInfo,
 };
 use forge_store::results::{self, Shown, Side};
+use serde_json::Value;
 
 /// The most listed at once.
 const MOST: u32 = 200;
 
-pub async fn list(daemon: &Daemon, p: ResultListParams) -> Result<Vec<ResultInfo>, Failure> {
+pub async fn list(daemon: &Daemon, p: Value, by: Caller) -> Reply {
+    if matches!(by, Caller::Phone(_)) {
+        return ok(crate::phone::results::list(daemon, params(p)?).await?);
+    }
+    let p: ResultListParams = params(p)?;
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.min(MOST);
     let shown = host.store.read(move |c| results::list(c, limit)).await?;
     let secrets = redaction::for_factory(daemon, &host).await;
-    Ok(shown.into_iter().map(|r| info(r, &secrets)).collect())
+    ok(shown
+        .into_iter()
+        .map(|r| info(r, &secrets))
+        .collect::<Vec<_>>())
 }
 
-pub async fn picture(daemon: &Daemon, p: ResultPictureParams) -> Result<ToolImage, Failure> {
+pub async fn picture(daemon: &Daemon, p: Value, by: Caller) -> Reply {
     use base64::Engine as _;
+    if matches!(by, Caller::Phone(_)) {
+        return ok(crate::phone::results::picture(daemon, params(p)?).await?);
+    }
+    let p: ResultPictureParams = params(p)?;
     let host = host(daemon, p.factory.as_deref())?;
     let side = match p.side {
         PictureSide::Before => Side::Before,
@@ -36,13 +49,13 @@ pub async fn picture(daemon: &Daemon, p: ResultPictureParams) -> Result<ToolImag
         .await?;
     let found = found
         .ok_or_else(|| Failure::not_found(format!("card #{} shows no such picture", p.card)))?;
-    Ok(ToolImage {
+    ok(ToolImage {
         mime_type: found.mime_type,
         data: base64::engine::general_purpose::STANDARD.encode(found.bytes),
     })
 }
 
-fn info(shown: Shown, secrets: &Redactor) -> ResultInfo {
+pub(crate) fn info(shown: Shown, secrets: &Redactor) -> ResultInfo {
     let pictures = [
         (PictureSide::Before, shown.has_before),
         (PictureSide::After, shown.has_after),

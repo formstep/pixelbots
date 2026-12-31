@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Used only by daemon tests to pause SQLite's real commit.
+test-hooks = ["rusqlite/hooks"]
+
 [dependencies]
 forge-core.workspace = true
 rusqlite.workspace = true

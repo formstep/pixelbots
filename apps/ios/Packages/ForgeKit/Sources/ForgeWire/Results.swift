@@ -47,8 +47,34 @@ public struct ResultPictureParams: Codable, Hashable, Sendable {
     }
 }
 
+/// A phone's `result.picture`, whose reply is one bounded piece. The Mac's
+/// socket keeps `ResultPictureParams` and a whole `PictureData` instead.
+public struct PhoneResultPictureParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var card: Int
+    public var side: PictureSide
+    public var offset: Int
+    public var sha256: String?
+
+    public init(factory: String, card: Int, side: PictureSide, offset: Int = 0, sha256: String? = nil) {
+        (self.factory, self.card, self.side) = (factory, card, side)
+        (self.offset, self.sha256) = (offset, sha256)
+    }
+}
+
+/// A piece of a result picture, not an attachment or a path on the Mac.
+public struct ResultPicturePiece: Decodable, Hashable, Sendable {
+    public var mimeType: String
+    public var offset: Int
+    public var total: Int
+    public var sha256: String
+    public var data: Data
+}
+
 /// A PNG or a JPEG.
 public struct PictureData: Decodable, Hashable, Sendable {
     public var mimeType: String
     public var data: Data
+
+    public init(mimeType: String, data: Data) { (self.mimeType, self.data) = (mimeType, data) }
 }

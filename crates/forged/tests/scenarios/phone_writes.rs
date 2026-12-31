@@ -279,12 +279,15 @@ async fn a_phone_comments_on_a_card_and_its_bot_works_on() {
     let card = export(&client).await;
     ready(&client, &card).await;
     let asked = next_done(&client, &mut notes).await;
-    // The ask itself is the Mac's.
+    // A yes needs Face ID; a chat message remains an unsigned no.
     let yes = json!({ "id": asked.id, "answer": "once" });
     let said = refusal(write(&mut phone, method::APPROVAL_RESOLVE, yes).await);
     assert_eq!(
         said,
-        (code::FORBIDDEN, "answer this on the Mac".to_string())
+        (
+            code::FORBIDDEN,
+            "this answer needs Face ID on the phone".to_string()
+        )
     );
 
     let posted = says(&mut phone, "#1", "The header is missing.").await;

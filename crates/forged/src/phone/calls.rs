@@ -771,9 +771,10 @@ mod tests {
         }
     }
 
-    /// A picture is bigger than what a phone's answer may hold (ADR 70).
+    /// Results are fetched by explicit factory, and pictures in pieces;
+    /// their events never carry result data to a phone.
     #[test]
-    fn results_never_reach_a_phone() {
+    fn result_events_never_reach_a_phone() {
         for kind in ["result.shown", "result.", "result", "results.shown"] {
             assert!(!event(kind), "{kind}");
         }

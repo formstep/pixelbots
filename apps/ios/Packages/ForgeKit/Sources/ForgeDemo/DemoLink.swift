@@ -75,6 +75,13 @@ public final class DemoLink: DeskLink {
     }
 
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        if [.resultList, .resultPicture].contains(method) {
+            let asked = try Wire.decode(DemoDesk.Asked.self, from: params)
+            guard let desk = desks[asked.factory ?? factories.first?.id ?? ""] else {
+                throw LinkError.unreadable
+            }
+            return try desk.result(to: method, asked)
+        }
         do {
             return try answer(to: method, Wire.decode(Asked.self, from: params))
         } catch let error as LinkError {
