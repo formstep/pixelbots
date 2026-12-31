@@ -64,6 +64,17 @@ impl Near {
         timeout(SOON, is_proven).await.expect("its key is proven");
     }
 
+    /// Wait until channel 1 has ended, with its last words still to say:
+    /// nobody reads the queue.
+    async fn is_ending(&mut self) {
+        let is_ending = async {
+            while !self.connection.channels.is_ending(1) {
+                sleep(Duration::from_millis(1)).await;
+            }
+        };
+        timeout(SOON, is_ending).await.expect("it ends");
+    }
+
     /// Say hello on channel 1, which is open.
     async fn is_in(&mut self) {
         let said = self.hears(HELLO).await;
@@ -141,6 +152,67 @@ async fn one_that_failed_and_then_left_counts_once() {
     timeout(SOON, close).await.expect("its task ends");
     near.connection.channels.end(1, End::Left).await;
     assert_eq!(near.failures().await, 1);
+}
+
+/// Whoever breaks a channel and hangs up at once would go uncounted if what
+/// they did were known only once its last words are gone.
+#[tokio::test]
+async fn what_broke_counts_once_however_the_channel_ends_before_its_last_words() {
+    for by in ["a phone's door", "the pairing door", "a proven key"] {
+        for end in [
+            Some(End::Left),
+            Some(End::Replaced),
+            Some(End::TooMuch),
+            Some(End::Shut),
+            // The connection went.
+            None,
+        ] {
+            let mut near = Near::new().await;
+            let door = match by {
+                "a phone's door" => DOOR,
+                _ => pairing(&near).await.1,
+            };
+            near.connection.opened(1, door).await;
+            if by == "a proven key" {
+                near.proves_a_key().await;
+            }
+            // What TLS says to that fills the queue, and the end waits.
+            near.connection.piece(1, b"GET /".to_vec()).await;
+            near.is_ending().await;
+            match end {
+                Some(why) => near.connection.channels.end(1, why).await,
+                None => near.connection.channels.end_all().await,
+            }
+            let counted = [
+                near.failures().await,
+                near.pairing_failures().await,
+                near.pairings_broken().await,
+            ];
+            let expected = match by {
+                "a phone's door" => [1, 0, 0],
+                "the pairing door" => [0, 1, 0],
+                _ => [0, 0, 1],
+            };
+            assert_eq!(counted, expected, "{by}, {end:?}");
+        }
+    }
+}
+
+/// It closed its channel as it should, and what comes behind that breaks
+/// nothing.
+#[tokio::test]
+async fn one_that_closed_its_channel_isnt_counted_for_what_came_before_its_last_words() {
+    let mut near = Near::new().await;
+    let (_, door) = pairing(&near).await;
+    near.connection.opened(1, door).await;
+    near.proves_a_key().await;
+    near.connection.channels.fill_queue();
+    near.phone.close();
+    near.phone_sends().await;
+    near.is_ending().await;
+    near.connection.channels.end(1, End::TooMuch).await;
+    assert_eq!(near.pairings_broken().await, 0);
+    assert_eq!(near.pairing_failures().await, 0);
 }
 
 /// What ends it after that is no handshake's failure.

@@ -19,8 +19,8 @@ use forge_store::StoreError;
 use std::convert::Infallible;
 use std::future::pending;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -59,6 +59,8 @@ pub(super) struct Task {
     pub(super) served: Served,
     /// For who ends this before it's done.
     pub(super) is_proven: Arc<AtomicBool>,
+    /// For them too: what the state is told of how it ended.
+    pub(super) verdict: Arc<OnceLock<Option<Fault>>>,
     pub(super) pieces: mpsc::Receiver<Vec<u8>>,
     /// How many waited there when its silence last began to count.
     pub(super) counted: usize,
@@ -72,8 +74,8 @@ pub(super) struct Task {
 }
 
 impl Task {
-    /// Serve it until it's over: what the state is told of how it ended.
-    pub(super) async fn run(mut self) -> Option<Fault> {
+    /// Serve it until it's over, and leave word of how it ended.
+    pub(super) async fn run(mut self) {
         let mut here = None;
         let Err(why) = self.go_on(&mut here).await;
         let number = self.served.number();
@@ -82,6 +84,9 @@ impl Task {
             let is_in = self.served.proven().is_some();
             tracing::info!(number, is_in, "a phone's channel was closed: {why}");
         }
+        // Before anything is waited for, as the link may end this meanwhile.
+        // Nobody else sets it.
+        let _ = self.verdict.set(fault);
         // Nothing more is made for it, and what waits isn't said.
         self.owed = Owed::default();
         self.follows = Follows::none();
@@ -95,11 +100,10 @@ impl Task {
             self.sending = None;
         } else if self.last_words().await.is_err() {
             // The link is gone, and needs no telling.
-            return fault;
+            return;
         }
         let close = Out::Say(FromMac::Close { ch: self.ch });
         let _ = self.to_relay.send(close).await;
-        fault
     }
 
     /// What the state is told if this ends by the other end's doing.

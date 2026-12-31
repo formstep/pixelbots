@@ -930,8 +930,12 @@ TLS, 10 seconds without a hello, too much sent). The last has a count of its own
 limit, and its line is `a pairing's channel was closed`, with `this_hour`. What a phone that proved
 its key logs is as it was.
 
-The first is the code from before the card. The others were broken together. Each had its test seen
-failing (exit 101), and was restored (`phone::`):
+A channel's task leaves its verdict where the link can read it before it says its last words, which
+may wait for the queue. So whoever breaks a channel and hangs up at once is counted too, whatever ends
+the task meanwhile, and once.
+
+The first is the code from before the card. The others were broken, the last two after the review.
+Each had its test seen failing (exit 101), and was restored (`phone::`):
 
 | Broken check | Test catching it |
 |---|---|
@@ -940,6 +944,8 @@ failing (exit 101), and was restored (`phone::`):
 | One that closed its channel and then sent too much has a line | `link::tests::failed::sending_too_much_behind_the_channels_end_has_no_line_at_the_pairing_door` |
 | One that closed its channel counts | `link::tests::failed::what_ends_otherwise_there_once_a_key_is_proven_isnt_counted` |
 | A paired phone's is told the state in place of its line | `link::tests::failed::what_a_paired_phone_breaks_has_its_own_line_and_no_count` |
+| What broke is known only once the last words are gone, or is lost with the connection | `link::tests::failed::what_broke_counts_once_however_the_channel_ends_before_its_last_words` |
+| One that closed its channel counts for what came behind, before its last words are gone | `link::tests::failed::one_that_closed_its_channel_isnt_counted_for_what_came_before_its_last_words` |
 
 ## The acceptance run
 

@@ -20,8 +20,8 @@ use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::Poll;
 use task::Task;
 use tokio::sync::{mpsc, oneshot};
@@ -64,12 +64,25 @@ struct Open {
     /// Whether it has proved its key. Its task says so, and may be ended
     /// before it's done.
     is_proven: Arc<AtomicBool>,
-    task: AbortOnDropHandle<Option<Fault>>,
+    /// What the state is told of how it ended, once its task knows: that may
+    /// be nothing. The task still has its last words to say then, and may be
+    /// ended before they're gone.
+    verdict: Arc<OnceLock<Option<Fault>>>,
+    task: AbortOnDropHandle<()>,
 }
 
 impl Open {
-    /// What the state is told if it's ended now for `why`.
+    /// What the state is told of how its task ended by itself, if it did.
+    fn found(&self) -> Option<Fault> {
+        self.verdict.get().cloned().flatten()
+    }
+
+    /// What the state is told now that the link ended it for `why`. If its
+    /// task had ended by itself before, that knows better.
     fn fault(&self, why: End) -> Option<Fault> {
+        if let Some(found) = self.verdict.get() {
+            return found.clone();
+        }
         let is_proven = self.is_proven.load(Ordering::Relaxed);
         let is_its_doing = match why {
             // How any channel ends that has come so far.
@@ -87,7 +100,7 @@ impl Open {
 
 /// How the other end broke a channel, where somebody who isn't let in may do
 /// so as often as they like. The state counts these and logs only some.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Fault {
     /// By this phone's door, before its key was proven.
     Phone(u32, String),
@@ -156,11 +169,13 @@ impl Channels {
         let (door, number) = (served.door, served.number());
         let is_pairing = number.is_none();
         let is_proven = Arc::new(AtomicBool::new(false));
+        let verdict = Arc::new(OnceLock::new());
         let task = Task {
             ch,
             own,
             served,
             is_proven: Arc::clone(&is_proven),
+            verdict: Arc::clone(&verdict),
             pieces: come,
             counted: 0,
             answer: is_pairing.then_some(said),
@@ -178,6 +193,7 @@ impl Channels {
             answer: is_pairing.then_some(answer),
             number,
             is_proven,
+            verdict,
             task: AbortOnDropHandle::new(tokio::spawn(task.run())),
         };
         self.open.insert(ch, open);
@@ -226,9 +242,9 @@ impl Channels {
     pub(super) async fn end(&mut self, ch: u32, why: End) {
         if let Some(mut open) = self.open.remove(&ch) {
             open.task.abort();
-            // If it was done just before, it knows better.
-            let done = (&mut open.task).await;
-            let fault = done.unwrap_or_else(|_ended| open.fault(why));
+            // Cut off or done just before: its verdict says which.
+            let _ = (&mut open.task).await;
+            let fault = open.fault(why);
             // Only a paired phone's: at the pairing door, one that closed its
             // channel and then sent too much would have a line each time.
             if let Some(number) = open.number
@@ -246,14 +262,18 @@ impl Channels {
     }
 
     /// End them all: the connection is gone or forged stops, so no handshake
-    /// failed by that.
+    /// failed by that. What broke before still counts.
     pub(super) async fn end_all(&mut self) {
         let open = std::mem::take(&mut self.open);
         for open in open.values() {
             open.task.abort();
         }
-        for open in open.into_values() {
-            let _ = open.task.await;
+        for mut open in open.into_values() {
+            let _ = (&mut open.task).await;
+            if let Some(fault) = open.found() {
+                let tell = move |state: &mut State, now| fault.tell(state, now);
+                self.shared.with(tell).await;
+            }
         }
     }
 
@@ -271,23 +291,18 @@ impl Channels {
             };
             let open = self.open.remove(&ch).expect("it was found there");
             let is_told = done.is_ok();
-            let fault = done.unwrap_or_else(|why| {
+            if let Err(why) = done {
                 tracing::error!("a phone's channel broke off: {why}");
-                None
-            });
-            Poll::Ready(Over {
-                ch,
-                is_told,
-                fault,
-                open,
-            })
+            }
+            Poll::Ready(Over { ch, is_told, open })
         })
         .await
     }
 
     /// Tell the state that `over` is.
     pub(super) async fn forget(&self, over: Over) {
-        self.left(over.open, over.fault).await;
+        let fault = over.open.found();
+        self.left(over.open, fault).await;
     }
 
     async fn left(&self, open: Open, fault: Option<Fault>) {
@@ -309,6 +324,21 @@ impl Channels {
         self.open[&ch].is_proven.load(Ordering::Relaxed)
     }
 
+    /// Whether channel `ch` has ended, and its task still waits to say so.
+    #[cfg(test)]
+    pub(super) fn is_ending(&self, ch: u32) -> bool {
+        let open = &self.open[&ch];
+        open.verdict.get().is_some() && !open.task.is_finished()
+    }
+
+    /// Have every task wait that has something for the relay, until the
+    /// queue is read.
+    #[cfg(test)]
+    pub(super) fn fill_queue(&self) {
+        // Full already: that's as good.
+        let _ = self.to_relay.try_send(Out::Piece(0, Vec::new()));
+    }
+
     #[cfg(test)]
     pub(super) fn numbers(&self) -> Vec<u32> {
         self.which(|_, _| true)
@@ -326,8 +356,6 @@ pub(super) struct Over {
     pub(super) ch: u32,
     /// The task told the relay, after its last words.
     pub(super) is_told: bool,
-    /// What the state is told of how it ended.
-    fault: Option<Fault>,
     open: Open,
 }
 
