@@ -25,11 +25,6 @@ public struct CodeDraft: Hashable, Sendable {
 
     /// What's wrong with it, once you're done.
     public func problem(_ reading: CodeReading) -> String? {
-        guard isDone, !text.isEmpty else { return nil }
-        return switch reading {
-        case .code: nil
-        case .newer: "This code is from a newer Forge. Update the app."
-        case .none: "That isn't a Forge pairing code."
-        }
+        isDone && !text.isEmpty ? reading.problem : nil
     }
 }

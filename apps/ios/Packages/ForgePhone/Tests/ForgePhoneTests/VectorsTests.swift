@@ -80,6 +80,23 @@ private func bytes(_ hex: String) throws -> Data {
     }
 }
 
+/// What else a camera may have in view, one of each kind, and every code the
+/// crate refuses (docs/spec-ios.md §5.1).
+@Test func aScannedCodeThatIsntForgesIsNoCode() throws {
+    let keeper = PhoneKeeper(
+        client: "test", open: { throw CancellationError() }, pairer: { Pairer($0, name: "", client: "") })
+    for text in [
+        "https://example.com/FORGE1:ABC", "WIFI:T:WPA;S:home;P:secret;;", "BEGIN:VCARD\nEND:VCARD",
+        "otpauth://totp/x?secret=ABC", "tel:+4712345678", "4006381333931", "just words", "",
+    ] {
+        #expect(keeper.reading(of: text) == .none, "\(text)")
+    }
+    for refused in try Vectors.read().refused {
+        #expect(keeper.reading(of: refused.text) != .code, "\(refused.says)")
+    }
+    #expect(keeper.reading(of: "FORGE2:ABC") == .newer)
+}
+
 @Test func theDigitsAndAnAnswersBytesAreTheSameInSwift() throws {
     let vectors = try Vectors.read()
     #expect(!vectors.digits.isEmpty && !vectors.answers.isEmpty)

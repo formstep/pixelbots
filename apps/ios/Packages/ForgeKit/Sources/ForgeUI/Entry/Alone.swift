@@ -4,6 +4,8 @@ import SwiftUI
 /// buttons at the foot (apps/ios/DESIGN.md, First run). Words that don't fit,
 /// as forged's may not, scroll.
 struct Alone<Content: View, Foot: View>: View {
+    /// Whether it begins right under a bar, as the finder does.
+    var isHigh = false
     @ViewBuilder let content: Content
     @ViewBuilder let foot: Foot
 
@@ -16,7 +18,7 @@ struct Alone<Content: View, Foot: View>: View {
             VStack(spacing: 0) {
                 VStack(spacing: Space.m) { content }
                     .multilineTextAlignment(.center)
-                    .padding(.top, whole * Fixed.aloneTop)
+                    .padding(.top, isHigh ? Space.s + Space.xxl : whole * Fixed.aloneTop)
                 Spacer(minLength: Space.xxl)
                 VStack(spacing: Space.s) { foot }
             }

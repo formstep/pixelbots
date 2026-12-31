@@ -197,14 +197,14 @@ extension PairingEnd {
         case .ranOut:
             "The code ran out, or your Mac went away. Run `forge phone pair` again."
         case .relayAway(let relay): "The relay at `\(relay)` isn't answering."
-        case .offline: "This phone is offline. Connect it, then paste the code again."
+        case .offline: "This phone is offline. Connect it, then pair again."
         case .tooMany:
             "The relay had too many tries. Wait a minute, then run `forge phone pair` again."
         case .noAnswer: "Your Mac didn't answer. Run `forge phone pair` again."
         case .unreadable:
             "This app can't read what your Mac answered. Run `forge phone pair` again."
         case .faceIDOff:
-            "Face ID is off for Forge on this phone. Turn it on in Settings, then paste the code again."
+            "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
         case .notKept: "This phone couldn't save the pairing. Run `forge phone pair` again."
         case .left:
             "Pairing stopped because you left the app. Run `forge phone pair` again."

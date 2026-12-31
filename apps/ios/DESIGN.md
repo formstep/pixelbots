@@ -279,6 +279,7 @@ under the top bar's buttons, sheets and menus. The app adds none of its own.
 | A pushed screen | The system's back button, symbol only | A project and its chat: its name. The factory's chat: the factory's name. A card: its number, `#85`. A list: its name. A bot, a run: nothing, the page's own head says it | Nothing |
 | A sheet | One button: `xmark` | A project's name over its instructions, in Headline as a pushed screen's. An ask has none | Nothing |
 | A picture, whole | `xmark` | Nothing | `square.and.arrow.up` |
+| Scanning the code | `xmark` | Nothing | Nothing |
 
 - **Nothing stands at the bar's trailing side.** What waits has a tab, and its count is on every
   screen that has the tabs, so the bar doesn't say it again.
@@ -405,7 +406,7 @@ diamond doesn't say that something waits.
 | The system's own | SF Symbol |
 |---|---|
 | Back | `chevron.left` |
-| Closing a sheet or a picture shown whole | `xmark` |
+| Closing a sheet, the scanner or a picture shown whole | `xmark` |
 | A menu: Activity, Used, Settings, a factory with a problem, the chosen factory | `list.bullet`, `chart.bar`, `gearshape`, `exclamationmark`, `checkmark` |
 | The factory menu: Knowledge | `book.closed` |
 | The factory menu: Pair again | `qrcode` |
@@ -898,7 +899,7 @@ Built on `Button` with the system's capsule shape, at least `control` high, Head
 | Kind | Class | Look | Where |
 |---|---|---|---|
 | Standard | `.button` | `raised`, `text` | An ask's answers. "Open Settings". "Unlock" |
-| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Paste the code" (until the app can scan), "Pair", "Turn on notifications", "Pair again" (after the wrong Mac) |
+| Accent | `.button.main` | `accent-fill`, `on-accent` | **Only** the one forward button of a first-run screen: "Scan the code", "Pair", "Turn on notifications", "Pair again" (after the wrong Mac) |
 | Plain | `.button.plain` | No fill, regular weight | The way out beside an accent button: "Paste the code", "Not now", "Cancel" |
 | Destructive | `.button.destructive` | No fill, `bad` | "Forget this Mac" |
 
@@ -981,11 +982,18 @@ app's mark, one Title 1 line on the welcome screen (Title 2 on the others), one 
 sentence. The six digits are Large Title monospaced in two groups of three. The camera's finder
 is a square with `r-picture` corners. A failure stands above the buttons as a `.failure`.
 
-- **Until the app can scan,** Welcome has one button, "Paste the code", in the accent.
+- **Scanning is one full-screen cover** from Welcome and every "Pair again", closed with `xmark`. "Paste the
+  code instead" opens the paste sheet over it, and scanning pauses meanwhile. A code that's taken closes both.
+- **A code that's wrong** is said in place of the sentence under the finder, as a refusal
+  (`.under-answers.refused`), until it has been out of view for 1 s: after 2 s, or at once for a newer Forge's.
+- **Without a camera** the finder is black without its corner marks. Refused: the sentence and "Open
+  Settings". Not there or in use: "Forge can't use the camera." and no "Open Settings".
 - **Connecting and the digits are one screen.** The sheet closes on Pair. "Connecting to your Mac" stands
   over the system's `ProgressView`, and the digits take their place with a cross fade. Cancel doesn't move.
   The phone stays awake until the pairing ends.
-- **A failure stands on the screen the pairing began from,** over its buttons, until the next try. When Face ID
+- **A failure stands on the screen the pairing began from,** over its buttons, until the next try. Begun
+  over the factory, it stands on the scanner, which opens again. The code just tried isn't taken again
+  until it has been out of view for 1 s. When Face ID
   is off for Forge, "Open Settings" is a standard button between the failure and the accent one.
 - **The field for the code** (`.paste-field`) is Footnote monospaced in `text`, with the hint `FORGE1:…` in
   `muted`. It grows to six lines, then scrolls.
@@ -1169,7 +1177,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `pair-paste` | The field | The code is monospaced and whole. "Pair" is the accent button, "Paste" the standard one |
 | `pair-confirm` | The six digits | Large, monospaced, in two groups. The app has no button that confirms: the Mac does |
 | `pair-wrong-mac` | "This isn't the Mac that showed the code" | Says that nothing was sent |
-| `welcome-paste-only`, `welcome-face-id-off` | The one sentence; the failure | One accent button. Face ID off says where to turn it on |
+| `welcome-face-id-off` | The one sentence, then the failure | One accent button. Face ID off says where to turn it on |
 | `pair-connecting` | "Connecting to your Mac" | Cancel is there from the start |
 | `pair-paste-empty`, `pair-paste-wrong` | The field | Pair is off, and a wrong text says so under the field |
 | `keys-closed`, `pairing-unreadable` | The sentence | Never Welcome, as the phone may be paired. Nothing is deleted |

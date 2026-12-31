@@ -54,6 +54,19 @@ extension View {
         #endif
     }
 
+    /// A screen over the whole of this one. A Mac, where only tests run, has
+    /// none and shows a sheet.
+    func covers(
+        isPresented: Binding<Bool>, onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        #if os(iOS)
+            fullScreenCover(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        #else
+            sheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        #endif
+    }
+
     /// What's lifted by a long press, with its corners.
     func lifts(as shape: some Shape) -> some View {
         #if os(iOS)
