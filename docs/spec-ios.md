@@ -73,8 +73,10 @@ Activity or Used tab. Demo openings are `chat`, `projects`, `bots`, `project:sho
 `ask:41`, `used`, `settings`.
 
 Still to be built in the following #331 slices: the project sections Now/Done/Next/Files, a
-single work page and picture viewer, Talk buttons that begin words in Chat, and removal of the
-obsolete screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
+single work page and picture viewer, the work page's Talk button, and removal of the obsolete
+screens and tests. Talk on a project page or a selected bot's timeline already chooses Chat,
+begins the project's name or `@bot `, preserves the draft after it and focuses the field without
+sending. The existing bot page now uses that button instead of a prompt on the phone. #332 supplies result bubbles and in-app name links; #328 supplies
 the questions over the prompt. The old component and screen descriptions below remain only
 for those parts not replaced yet; they do not reintroduce the removed tabs.
 

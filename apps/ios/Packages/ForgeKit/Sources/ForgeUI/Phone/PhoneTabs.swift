@@ -54,7 +54,7 @@ extension Tabs {
     }
 }
 
-/// The five places, at the foot of each one's first screen: symbols alone,
+/// The three places, at the foot of each one's first screen: symbols alone,
 /// with no bar behind them. The one in front is filled and stands on a quiet
 /// capsule; the others are grey outlines. It's drawn, so it brings what the
 /// system's bar would: a name for VoiceOver, the large label on a long

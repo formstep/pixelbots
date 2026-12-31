@@ -38,8 +38,14 @@ the prompt opens the existing ask pages without changing their contents or answe
 
 This is not the finished drawing yet: the chat still uses its existing head and prompt;
 project pages and work pages still use the previous presentation. Their replacement, the
-horizontal Done pictures, Talk buttons and obsolete-screen/test cleanup follow in #331's next
-parts. #332 owns result bubbles and names as links. Existing measures are reused in this first
+horizontal Done pictures and obsolete-screen/test cleanup follow in #331's next parts.
+
+**Talk buttons.** The selected bot's timeline, the existing bot page and the project page have
+one `panel` capsule, `control` high, `space-l` from the sides: the chat symbol and “Talk to
+developer” or “Talk about shop” in Headline, `text`. It replaces the phone bot page's prompt.
+Tapping chooses Chat, begins `@developer ` or `shop ` in its prompt and focuses it. Existing
+draft words stay after that prefix; tapping twice never repeats it. Nothing is sent. A work
+page will use the same control with “Talk about this” and `#83 ` when that page is built. #332 owns result bubbles and names as links. Existing measures are reused in this first
 slice; the new measures and the full replacement of the older component descriptions await
 the designer's text.
 

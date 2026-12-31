@@ -37,6 +37,7 @@ struct ProjectScreen: View {
                 }
             }
         }
+        .environment(\.phoneTalk, isGone ? nil : .project(name))
         .sheet(isPresented: $showsAbout) {
             if let project {
                 AboutSheet(session: session, project: project, leader: store.leader)

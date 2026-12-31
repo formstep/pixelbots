@@ -26,7 +26,7 @@ struct BotScreen: View {
             session, store, tab,
             needs: store.busyBoards.union([.bots, .projects, .runs, .asks]),
             writer: isGone ? nil : Writer(store, .bot(bot)), problems: problems, isRead: isRead,
-            hasLead: false
+            hasLead: false, hasPrompt: isDesk
         ) { seen in
             if let known {
                 BotHead(bot: known, look: seen.looks[bot], works: store.works(known))
@@ -44,6 +44,7 @@ struct BotScreen: View {
                 cards(seen)
             }
         }
+        .environment(\.phoneTalk, isDesk || isGone ? nil : .bot(bot))
     }
 
     @ViewBuilder

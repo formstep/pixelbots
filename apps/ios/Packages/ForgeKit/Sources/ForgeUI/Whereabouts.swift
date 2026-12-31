@@ -24,7 +24,7 @@ enum Tabs: CaseIterable {
 /// they wrote and didn't send. Each tab keeps its own place.
 @MainActor @Observable
 final class Whereabouts {
-    /// The app opens on its conversations.
+    /// The phone opens in its conversation with the lead.
     private(set) var tab = Tabs.chats
     var open: [Tabs: [Place]] = [:]
     /// Grows each time a tab's first screen is asked to go to its top.
@@ -61,6 +61,17 @@ final class Whereabouts {
     func write(on talk: Talk) {
         writesOn = talk
         open(talk)
+    }
+
+    /// A phone's Talk button returns to the one conversation. Existing words
+    /// stay after the context; tapping again never duplicates that context.
+    func talk(about context: PhoneTalkAbout, in store: FactoryStore) {
+        let chat = store.chat(.lead)
+        let beginning = context.beginning
+        if !chat.draft.hasPrefix(beginning) { chat.draft = beginning + chat.draft }
+        tab = .chats
+        open[.chats] = []
+        writesOn = .lead
     }
 
     /// The same for a chat that's shown already, or is about to be.

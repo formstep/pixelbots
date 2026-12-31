@@ -149,6 +149,7 @@ struct Dock: View {
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
     @Environment(\.isLeadHome) private var isLeadHome
+    @Environment(\.phoneTalk) private var phoneTalk
     @Environment(\.tabMarks) private var marks
     @Environment(\.run) private var run
     @Environment(\.openReference) private var openReference
@@ -171,7 +172,9 @@ struct Dock: View {
             if isLeadHome, !isDesk, marks.waiting > 0 {
                 PhoneQuestionsButton(count: marks.waiting)
             }
-            if let hint { prompt(hint) }
+            if !isDesk, let phoneTalk, let store = writer?.store {
+                PhoneTalkButton(about: phoneTalk, store: store)
+            } else if let hint { prompt(hint) }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
             if hasTabs, !isRaised, !isDesk {

@@ -1,0 +1,32 @@
+import ForgeStore
+import ForgeText
+import SwiftUI
+
+struct PhoneTalkButton: View {
+    let about: PhoneTalkAbout
+    let store: FactoryStore
+
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        Button { whereabouts.talk(about: about, in: store) } label: {
+            HStack(spacing: Space.s) {
+                Symbol.chat.drawn(beside: .headline, measures)
+                switch about {
+                case .bot(let bot): Text("Talk to \(inALine(bot))")
+                case .project(let project): Text("Talk about \(inALine(project))")
+                case .card: Text("Talk about this")
+                }
+            }
+            .type(.headline)
+            .foregroundStyle(Paint.text)
+            .frame(maxWidth: .infinity, minHeight: Space.control)
+            .background(Paint.panel, in: .capsule)
+            .overlay { Capsule().strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Space.l)
+    }
+}

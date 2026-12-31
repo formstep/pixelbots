@@ -251,9 +251,10 @@ private struct DockedList: ViewModifier {
 
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
+    @Environment(\.phoneTalk) private var phoneTalk
 
     func body(content: Content) -> some View {
-        if isDesk || hint != nil || hasTabs {
+        if isDesk || hint != nil || hasTabs || phoneTalk != nil {
             content.docked(hint, writer, under: head, isWriting: isWriting)
         } else {
             content

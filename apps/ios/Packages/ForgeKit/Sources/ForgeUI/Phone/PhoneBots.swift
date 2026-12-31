@@ -37,6 +37,9 @@ struct PhoneBots: View {
             }
             PhoneBotTimeline(store: store, seen: seen, selected: selected)
         }
+        .environment(\.phoneTalk, selected.flatMap { id in
+            store.bots.value?.contains { $0.id == id } == true ? .bot(id) : nil
+        })
         .onChange(of: store.id) { selected = nil }
     }
 }

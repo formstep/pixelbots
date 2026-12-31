@@ -58,6 +58,40 @@ import Testing
         #expect(whereAt.open[.chats]?.last == .ask(demo.store.waitingAsks[0].id))
     }
 
+    @Test func talkingToABotBeginsWordsInTheSingleChatWithoutSending() async throws {
+        let demo = try await Demo()
+        let whereAt = Whereabouts()
+        whereAt.tap(.bots)
+        demo.store.chat(.lead).draft = "keep the header"
+        let stage = try await Stage(
+            FirstScreen(session: demo.session, tab: .bots), of: demo.session, .dark, whereAt)
+        try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") }).press()
+        try await stage.settle()
+        let talk = try #require(try await stage.heard().first { $0.label == "Talk to developer" })
+        talk.press()
+        #expect(whereAt.tab == .chats)
+        #expect(whereAt.open[.chats, default: []].isEmpty)
+        #expect(demo.store.chat(.lead).draft == "@developer keep the header")
+        #expect(demo.store.chat(.lead).outgoing.isEmpty)
+        #expect(whereAt.takesWords(for: .lead))
+        #expect(!whereAt.takesWords(for: .lead))
+    }
+
+    @Test func talkPrefixesAreExactAndRepeatedTapsKeepDrafts() async throws {
+        let demo = try await Demo()
+        for (about, beginning) in [(PhoneTalkAbout.project("shop"), "shop "), (.card(83), "#83 ")] {
+            let whereAt = Whereabouts()
+            demo.store.chat(.lead).draft = "keep these words"
+            whereAt.tap(.projects)
+            whereAt.push(.project("shop"))
+            whereAt.talk(about: about, in: demo.store)
+            whereAt.talk(about: about, in: demo.store)
+            #expect(demo.store.chat(.lead).draft == beginning + "keep these words")
+            #expect(demo.store.chat(.lead).outgoing.isEmpty)
+            #expect(whereAt.open[.projects] == [.project("shop")])
+        }
+    }
+
     @Test func aFailureNeverFallsBackToFinished() async throws {
         let demo = try await Demo()
         let clock = demo.session.clock
@@ -92,6 +126,7 @@ import Testing
                     #expect(try await stage.heard().contains { $0.label == "Writes the code and its tests" })
                     let selected = try #require(try await stage.heard().first { $0.label.hasPrefix("developer,") })
                     #expect(selected.isSelected)
+                    try stage.picture().keep("simple-bots-selected-\(setting.name)")
                     selected.press()
                     try await stage.settle()
                     #expect(try await !stage.heard().contains { $0.label == "Writes the code and its tests" })
@@ -105,8 +140,8 @@ import Testing
         for setting in [Setting.dark, .light] {
             let stage = try await Stage(
                 FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting)
-            try stage.picture().keep("simple-chat-\(setting.name)")
             let heard = try await stage.heard()
+            try stage.picture().keep("simple-chat-\(setting.name)")
             let bar = try #require(heard.first { $0.role == "AXTabGroup" })
             let tabs = heard.filter { $0.role == "AXButton" && bar.frame.contains($0.frame) }
             #expect(tabs.map(\.label) == ["Chat, 3", "Projects", "Bots"])

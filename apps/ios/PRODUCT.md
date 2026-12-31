@@ -52,9 +52,9 @@ answer in a moment, and let me put the phone away."
 - Show an ask as carefully as the Mac does: the exact command, where it runs, what the answer
   covers, all of it, with a bot's words kept apart from Forge's. This is the one place where
   nothing is hidden or made simpler.
-- Show the bots with their pixel faces, each with what it's doing in one plain line, and send
-  what's written on a bot's page to the factory's chat with that bot addressed. There's no chat
-  with a single bot.
+- Show the bots with their pixel faces, each with what it's doing in one plain line. “Talk to
+  developer” begins `@developer ` in Chat; it sends nothing by itself. There's no chat with a
+  single bot.
 - Say that a bot works in one quiet line with its face, and let the person stop it with a plain
   "Stop". Say what failed in one sentence, with what they can do about it.
 - Show the limits of the person's Claude subscription by name, percent and reset time, and never whose
