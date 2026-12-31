@@ -73,7 +73,7 @@ import Testing
             bot: "qa", head: "qa wants to run a command", box: [.command("cargo test")],
             answers: answers)
         let heard = try await Stage(
-            AskView(page: page, look: nil, talk: nil, isOn: true, canSend: true),
+            AskView(page: page, look: nil, talk: nil, isOn: true),
             of: try await Demo().session
         ).heard()
         #expect(heard.contains { $0.role == "AXButton" })

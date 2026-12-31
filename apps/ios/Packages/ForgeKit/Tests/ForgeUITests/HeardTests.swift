@@ -179,19 +179,13 @@ import Testing
 
     @Test func theBarsButtonSaysWhatItOpens() {
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: true, hasSettings: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: true)
                 == "Factory acme, asks wait in another factory. Its activity, what was used, factories and settings")
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: false)
                 == "Factory acme. Its activity, what was used, factories and settings")
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: false)
-                == "Factory acme. Its activity, what was used and factories")
-        #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: false, pairsAgain: true)
-                == "Factory acme. Its activity, what was used, factories and pairing again")
-        #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: true, pairsAgain: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: false, pairsAgain: true)
                 == "Factory acme. Its activity, what was used, factories, settings and pairing again")
     }
 

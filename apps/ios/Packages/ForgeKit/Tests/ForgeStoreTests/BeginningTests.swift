@@ -22,7 +22,6 @@ private final class Empty: DeskLink {
 
     var states: AsyncStream<LinkState> { state.stream }
     var notes: AsyncStream<Note> { AsyncStream { _ in } }
-    let canSend = true
     var asked: [String] { hand.withLock(\.asked) }
 
     func connect() { state.continuation.yield(.open(Hello(mac: "studio"))) }

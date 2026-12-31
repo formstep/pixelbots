@@ -85,7 +85,6 @@ public final class FactoryStore: Identifiable {
     /// Whether forged is on this Mac, or made up: then the Mac app does
     /// everything. From another Mac it does what a paired phone may.
     public var isHere: Bool { link is any DeskLink }
-    public var canSend: Bool { link.canSend }
     /// Your answers from another device than the Mac.
     public let answers: PhoneAnswers
 
@@ -99,7 +98,7 @@ public final class FactoryStore: Identifiable {
     /// Each presentation starts a new draft, never a remembered command.
     public func editModels() -> ModelsStore {
         models?.close()
-        let editor = ModelsStore(factory: id, link: link, connected: isConnected)
+        let editor = ModelsStore(factory: id, link: link, connected: isConnected, writes: writes)
         models = editor
         return editor
     }
@@ -116,6 +115,8 @@ public final class FactoryStore: Identifiable {
 
     @ObservationIgnored let link: any Link
     @ObservationIgnored private let clock: WallClock
+    @ObservationIgnored let writes: Writes
+    @ObservationIgnored let outbox: Outbox
     /// Those that were opened, or that a bot writes in.
     @ObservationIgnored var chats: [Talk: ChatStore] = [:]
     /// The request to stop a run that has no answer yet, by the run's id.
@@ -131,11 +132,20 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil) {
+    /// `folder` is what's kept of the Mac, if anything is.
+    init(
+        id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil,
+        writes: Writes = Writes(), in folder: URL? = nil
+    ) {
         self.id = id
         self.link = link
-        self.answers = answers ?? PhoneAnswers(link)
+        self.answers = answers ?? PhoneAnswers(link, writes: writes)
         self.clock = clock
+        self.writes = writes
+        outbox = Outbox(of: id, in: folder)
+        for (place, kept) in Dictionary(grouping: outbox.read(), by: \.place) {
+            chat(Talk(place: place, .unknown)).finds(kept.map(Outgoing.init))
+        }
     }
 
     // MARK: What screens ask

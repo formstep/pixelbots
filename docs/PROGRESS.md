@@ -364,8 +364,8 @@ To the real factory:
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
 - [ ] R4: the hosted relay, deployed by Onur
 - [ ] I6 with R10: the Swift package, pairing, and the real factory, read only
-- [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock. forged's side is
-  built (#287); the app's is #209
+- [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock. Built, forged's side
+  (#287) and the app's (#209); missing: a try on Onur's phone, as "Usable when" says
 
 Then:
 

@@ -1,3 +1,5 @@
+import struct Foundation.URL
+
 /// This phone's one pairing, as the screens know it. The real one is
 /// ForgePhone's, with the keys in the Secure Enclave.
 public protocol MacKeeper: Sendable {
@@ -14,8 +16,8 @@ public protocol MacKeeper: Sendable {
     func pair(
         with text: String, show: @escaping @Sendable (String) async -> Void
     ) async throws(PairingEnd)
-    /// Deletes the pairing and its keys. If it throws, something is still
-    /// there.
+    /// Deletes the pairing, its keys and what's kept of the Mac. If it throws,
+    /// something is still there.
     func forget() async throws
 }
 
@@ -25,9 +27,11 @@ public struct KeptMac: Sendable {
     /// The phone's number on it.
     public var number: Int
     public var link: any Link
+    /// Where what's kept of it is. Without one nothing is.
+    public var folder: URL?
 
-    public init(name: String, number: Int, link: any Link) {
-        (self.name, self.number, self.link) = (name, number, link)
+    public init(name: String, number: Int, link: any Link, folder: URL? = nil) {
+        (self.name, self.number, self.link, self.folder) = (name, number, link, folder)
     }
 }
 

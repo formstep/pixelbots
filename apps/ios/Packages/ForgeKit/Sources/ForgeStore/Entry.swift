@@ -46,14 +46,29 @@ public final class Entry {
     /// A pairing begun meanwhile would lose its keys.
     private var isForgetting = false
     @ObservationIgnored private var isInFront = false
+    /// Whether you can touch the app. Under Control Center it's in front and
+    /// you can't.
+    private var isActive = false
 
     public let clock: WallClock
+    /// None in the Mac app: a Mac has a lock of its own.
+    public let lock: AppLock?
     @ObservationIgnored private let keeper: any MacKeeper
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// Asks who you are.
+    @ObservationIgnored private var unlocking: Task<Void, Never>?
 
-    public init(_ keeper: any MacKeeper, clock: WallClock) {
-        (self.keeper, self.clock) = (keeper, clock)
+    public init(_ keeper: any MacKeeper, clock: WallClock, lock: AppLock? = nil) {
+        (self.keeper, self.clock, self.lock) = (keeper, clock, lock)
     }
+
+    /// Whether you have to show who you are first. A phone that isn't paired
+    /// has nothing to hide.
+    public var isLocked: Bool { paired != nil && lock?.isLocked == true }
+
+    /// Whether nothing of the app may be seen: iOS keeps a picture of it for
+    /// the app switcher.
+    public var isCovered: Bool { lock != nil && (!isActive || isLocked) }
 
     /// Whether the pairing is being stopped, which takes a moment.
     public var isLeaving: Bool { leaving != nil }
@@ -70,11 +85,32 @@ public final class Entry {
     /// yet are.
     public func cameToFront() {
         let wasAway = !isInFront
-        isInFront = true
+        // Before the cover goes.
+        if wasAway { lock?.cameBack() }
+        (isInFront, isActive) = (true, true)
         switch stage {
         case .reading, .closed: readAgain()
-        case .paired(let paired): if wasAway { paired.session.comeBack() }
+        case .paired(let paired):
+            guard wasAway else { break }
+            if isLocked { unlock() } else { paired.session.comeBack() }
         case .unreadable, .unpaired: break
+        }
+    }
+
+    /// Something of iOS's is over the app, or it's about to be left.
+    public func becameInactive() { isActive = false }
+
+    /// Asks for Face ID or the passcode. A no leaves it locked, and so does
+    /// leaving the app meanwhile.
+    public func unlock() {
+        guard isLocked, isInFront, unlocking == nil, let lock else { return }
+        unlocking = Task {
+            let isOwner = await lock.isOwner()
+            guard !Task.isCancelled else { return }
+            unlocking = nil
+            guard isOwner else { return }
+            lock.opens()
+            paired?.session.comeBack()
         }
     }
 
@@ -88,10 +124,17 @@ public final class Entry {
     /// The app isn't in front any more. Neither a pairing nor a connection
     /// outlives that.
     public func wentToBack() {
-        isInFront = false
+        (isInFront, isActive) = (false, false)
+        lock?.left()
+        unlocking?.cancel()
+        unlocking = nil
         leave(.leftApp)
         paired?.session.leave()
     }
+
+    /// Back once nothing is under way any more after the app was left, which
+    /// takes a few seconds at most.
+    public func hasLeft() async { await paired?.session.hasLeft() }
 
     /// `isNew` is whether the phone was paired just now.
     private func read(isNew: Bool = false) async {
@@ -102,11 +145,14 @@ public final class Entry {
                 stage = .unpaired
                 return
             }
-            let session = Session(link: mac.link, clock: clock, isNew: isNew)
-            if !isInFront { session.leave() }
+            let session = Session(link: mac.link, clock: clock, isNew: isNew, in: mac.folder)
+            // Whoever just paired it is its owner.
+            if isNew { lock?.opens() }
+            if !isInFront || lock?.isLocked == true { session.leave() }
             // Not when a screen comes: a new phone can't wait for one.
             session.start()
             stage = .paired(Paired(mac: mac.name, number: mac.number, session: session))
+            if isInFront { unlock() }
         } catch {
             stage = error == .unreadable ? .unreadable : .closed
         }
@@ -115,7 +161,7 @@ public final class Entry {
     // MARK: Pairing
 
     public func pair(with text: String) {
-        guard pairing == nil, !isForgetting else { return }
+        guard pairing == nil, !isForgetting, !isLocked else { return }
         clearFailures()
         pairing = .connecting
         work = Task {
@@ -162,12 +208,13 @@ public final class Entry {
 
     /// Connects once more.
     public func tryAgain() {
+        guard !isLocked else { return }
         clearFailures()
         paired?.session.tryAgain()
     }
 
     public func forget() async {
-        guard pairing == nil, !isForgetting, let paired else { return }
+        guard pairing == nil, !isForgetting, !isLocked, let paired else { return }
         clearFailures()
         isForgetting = true
         defer { isForgetting = false }
@@ -182,7 +229,10 @@ public final class Entry {
     }
 
     /// Waits until what's going on is done.
-    func settled() async { await work?.value }
+    func settled() async {
+        await work?.value
+        await unlocking?.value
+    }
 }
 
 extension PairingEnd {

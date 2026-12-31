@@ -31,6 +31,6 @@ struct ForgeApp: App {
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let keeper = PhoneKeeper(client: "forge-ios/\(version ?? "0")")
-        return .mac(Entry(keeper, clock: .phone))
+        return .mac(Entry(keeper, clock: .phone, lock: AppLock(PhoneOwner())))
     }
 }

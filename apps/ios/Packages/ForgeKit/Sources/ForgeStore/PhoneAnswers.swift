@@ -41,7 +41,17 @@ public final class PhoneAnswers {
         let ask: Int
     }
 
+    /// A mention's answer whose connection ended before its result.
+    private struct Unanswered {
+        let ask: ApprovalInfo
+        let answer: Given
+        let request: UUID
+        /// When that was first so.
+        let since: Int
+    }
+
     private var standings: [Key: Standing] = [:]
+    @ObservationIgnored private var unanswered: [Key: Unanswered] = [:]
     /// The Mac's name, and whether it takes signed answers, as its last hello
     /// said.
     private var mac = ""
@@ -54,7 +64,11 @@ public final class PhoneAnswers {
 
     @ObservationIgnored private let link: any Link
     @ObservationIgnored private let rest: Duration
+    @ObservationIgnored private let writes: Writes
 
+    /// For how long the same request goes again by itself (docs/spec-ios.md
+    /// §10.3).
+    static let recent = 2 * 60 * 1_000
     nonisolated static let changed = "This ask changed. Read it again."
     static let lost = "Your answer didn't reach your Mac. Answer again."
     static let notSigned =
@@ -66,13 +80,14 @@ public final class PhoneAnswers {
     static let macOnly = "this Mac takes that answer on the Mac only"
     static let badSignature = "the answer's signature doesn't match"
 
-    init(_ link: any Link, rest: Duration = .seconds(2)) {
-        (self.link, self.rest) = (link, rest)
+    init(_ link: any Link, writes: Writes, rest: Duration = .seconds(2)) {
+        (self.link, self.writes, self.rest) = (link, writes, rest)
     }
 
     public var way: AskPage.Way {
         switch link.answerMeans {
         case .none: .notYet
+        case .mentions: .mentions
         case _ where !isTaken: .off(mac: mac)
         case .unsigned: .noKey
         case .keyGone: .keyGone
@@ -118,12 +133,29 @@ public final class PhoneAnswers {
     public func give(_ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore) async {
         let key = Key(factory: factory.id, ask: ask.id)
         let before = standings[key] ?? Standing()
-        guard factory.isConnected, before.takesAnswers, ask.takes(answer), !ask.holdsMore else { return }
+        guard factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
+        else { return }
         var now = before
         (now.going, now.problem) = (answer, nil)
         standings[key] = now
+        unanswered[key] = nil
+        await carry(answer, to: ask, by: UUID(), in: factory)
+    }
+
+    /// Whether the link takes an answer to it at all.
+    private func brings(_ ask: ApprovalInfo) -> Bool {
+        if way.takesMore { return true }
+        return way == .mentions && ask.isMention
+    }
+
+    /// `since` is when the same request had no result before.
+    private func carry(
+        _ answer: Given, to ask: ApprovalInfo, by request: UUID, since: Int? = nil,
+        in factory: FactoryStore
+    ) async {
+        let key = Key(factory: factory.id, ask: ask.id)
         do {
-            try await send(answer, to: ask, in: factory)
+            try await send(answer, to: ask, by: request, in: factory)
             taken += 1
             await readAgain(factory)
             standings[key] = nil
@@ -135,13 +167,59 @@ public final class PhoneAnswers {
         } catch SigningEnd.failed {
             standings[key]?.going = nil
             standings[key]?.problem = Self.notSigned
+        } catch let error as LinkError where error.isCut && ask.isMention && link.writesOnce {
+            let its = Unanswered(
+                ask: ask, answer: answer, request: request, since: since ?? factory.now)
+            waitForTheMac(its, key, in: factory)
         } catch {
             await failed(error, ask, key, in: factory)
         }
     }
 
-    private func send(_ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore) async throws {
-        let id = UUID()
+    // MARK: Without a result
+
+    /// The answer stays on its way until the Mac is back, for a while.
+    private func waitForTheMac(_ its: Unanswered, _ key: Key, in factory: FactoryStore) {
+        unanswered[key] = its
+        let left = max(0, Self.recent - abs(factory.now - its.since))
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(left))
+            guard let self, unanswered[key]?.request == its.request else { return }
+            await drop(key, in: factory)
+        }
+    }
+
+    /// The Mac is reached again: what had no result goes once more, by the
+    /// same id, or is dropped if that was too long ago.
+    func goOn(in factory: FactoryStore) {
+        for (key, its) in unanswered where key.factory == factory.id {
+            guard abs(factory.now - its.since) < Self.recent else {
+                Task { await drop(key, in: factory) }
+                continue
+            }
+            unanswered[key] = nil
+            Task {
+                await carry(
+                    its.answer, to: its.ask, by: its.request, since: its.since, in: factory)
+            }
+        }
+    }
+
+    /// It didn't arrive in time. That's said once the Mac was asked whether
+    /// the ask still waits, which has to wait for the Mac itself.
+    private func drop(_ key: Key, in factory: FactoryStore) async {
+        guard factory.isConnected else {
+            standings[key]?.going = nil
+            return
+        }
+        guard let its = unanswered.removeValue(forKey: key) else { return }
+        standings[key, default: Standing()].going = its.answer
+        await failed(LinkError.cut, its.ask, key, in: factory)
+    }
+
+    private func send(
+        _ answer: Given, to ask: ApprovalInfo, by id: UUID, in factory: FactoryStore
+    ) async throws {
         switch answer {
         case .once: try await resolve(.once, ask, id, in: factory)
         case .deny: try await resolve(.deny, ask, id, in: factory)
@@ -165,12 +243,16 @@ public final class PhoneAnswers {
             let signature = try await signer.sign(
                 ToSign(factory: factory.id, ask: ask.id, answer: answer, shown: shown, requestId: id))
             its.signed = AnswerParams.Signed(shown: shown, signature: signature)
+            // You may have left the app while it asked for your face.
+            guard factory.isConnected else { throw LinkError.notConnected }
         }
-        _ = try await link.call(.approvalResolve, Wire.encode(its))
+        let params = try Wire.encode(its)
+        _ = try await writes.during { try await link.call(.approvalResolve, params) }
     }
 
     private func reply(_ its: ReplyParams) async throws {
-        _ = try await link.call(.questionAnswer, Wire.encode(its))
+        let params = try Wire.encode(its)
+        _ = try await writes.during { try await link.call(.questionAnswer, params) }
     }
 
     private func readAgain(_ factory: FactoryStore) async {
@@ -231,7 +313,14 @@ extension Ask {
     }
 }
 
+extension LinkError {
+    /// Whether the connection was gone, before it was sent or after.
+    fileprivate var isCut: Bool { self == .cut || self == .notConnected }
+}
+
 extension ApprovalInfo {
+    fileprivate var isMention: Bool { if case .mention = ask { true } else { false } }
+
     /// Whether a phone may give this answer to it. What it may not is refused
     /// here before forged refuses it.
     func takes(_ answer: PhoneAnswers.Given) -> Bool {

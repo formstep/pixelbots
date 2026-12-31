@@ -80,9 +80,7 @@ struct DeskSidebar: View {
             DeskQuiet(count: store.quietProjects.count, isOpen: $showsQuiet)
             if showsQuiet { projects(store.quietProjects, in: store) }
         }
-        if session.canSend {
-            DeskNew(name: "New project") { begin(.newProject, in: store) }
-        }
+        DeskNew(name: "New project") { begin(.newProject, in: store) }
 
         let busy = store.team.filter { store.works($0) || $0.state != nil }
         let free = store.team.filter { bot in !busy.contains { $0.id == bot.id } }
@@ -97,9 +95,7 @@ struct DeskSidebar: View {
         if !free.isEmpty {
             DeskFaces(bots: free, looks: seen.looks, chosen: $chosen)
         }
-        if session.canSend {
-            DeskNew(name: "New bot") { begin(.newBot, in: store) }
-        }
+        DeskNew(name: "New bot") { begin(.newBot, in: store) }
     }
 
     private func projects(_ projects: [ProjectInfo], in store: FactoryStore) -> some View {

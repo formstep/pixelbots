@@ -21,7 +21,6 @@ import Testing
 
         let states: AsyncStream<LinkState>
         let notes: AsyncStream<Note>
-        let canSend = true
         private let state: AsyncStream<LinkState>.Continuation
         private let demo = DemoLink()
         private let answers: [String: String]

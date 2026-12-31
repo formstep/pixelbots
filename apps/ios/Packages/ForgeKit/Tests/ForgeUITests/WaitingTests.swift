@@ -303,7 +303,7 @@ import Testing
             let page = AskPage(asks[0], store.place(of: asks[0]), store.leader, demo.seen().moment).on(.all)
             return try await Stage(
                 AskView(
-                    page: page, look: nil, talk: nil, isOn: !isAway, canSend: true, isAway: isAway,
+                    page: page, look: nil, talk: nil, isOn: !isAway, isAway: isAway,
                     giving: giving),
                 of: demo.session)
         }

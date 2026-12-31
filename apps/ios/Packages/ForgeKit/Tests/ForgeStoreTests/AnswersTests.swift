@@ -17,7 +17,6 @@ private final class AskedLink: DeskLink {
 
     var states: AsyncStream<LinkState> { demo.states }
     var notes: AsyncStream<Note> { demo.notes }
-    let canSend = true
     var writes: [String] { went.withLock(\.self) }
 
     func connect() { demo.connect() }
