@@ -31,7 +31,9 @@ import Testing
         #expect(turns == [who.label, Self.asks])
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(text.frame.minX == Space.margin)
-        #expect(abs(text.frame.minY - head.frame.maxY - Space.s) <= 4, "nothing between them")
+        // The head's panel ends `space-s` under it, and the text begins as
+        // far under that.
+        #expect(abs(text.frame.minY - head.frame.maxY - 2 * Space.s) <= 4, "nothing between them")
         #expect(who.frame.minY == text.frame.minY)
         let drawn = try stage.picture()
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "no bubble")
@@ -155,7 +157,7 @@ import Testing
         #expect(!heard.contains { $0.label.hasPrefix(Self.before) })
         let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice, ") })
         let day = try #require(heard.first { $0.label == "Today" })
-        #expect(abs(day.frame.minY - head.frame.maxY - Space.s) <= 4)
+        #expect(abs(day.frame.minY - head.frame.maxY - 2 * Space.s) <= 4)
         let drawn = try stage.picture()
         #expect(ends(drawn, .dark) == [] && !drawn.has(.bad))
     }
@@ -200,7 +202,7 @@ import Testing
         let side = CGRect(
             x: comment.frame.maxX - Space.m, y: comment.frame.midY - Space.xs, width: Space.s,
             height: Space.s)
-        #expect(drawn.isOnly(.panel, in: side, setting.scheme))
+        #expect(drawn.isOnly(.raised, in: side, setting.scheme))
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "the text has none")
         let ends = ends(drawn, setting)
         try #require(ends.count == 1)
@@ -284,9 +286,9 @@ import Testing
         await demo.session.settled()
         let place = Place.asked(card: 99)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: place, tab: .projects), of: demo.session,
+            PushedScreen(session: demo.session, place: place, tab: .chats), of: demo.session,
             setting, whereabouts, at: place)
         let isYours = by == Self.you
         let name = "card-asked\(isYours ? "" : "-bots")"
@@ -307,7 +309,7 @@ import Testing
         // A card it names opens, whoever wrote it.
         let end = try stage.picture()
         try end.keep("\(name)-end-\(setting.name)")
-        end.expectFade(setting, name)
+        end.expectBehindBar(setting, name)
         #expect(end.has(.markLink, setting.scheme))
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
         #expect(barTitle(place, factory: "acme") == "#99")
@@ -388,7 +390,7 @@ import Testing
         let said = try #require(
             try await stage.heard().first { $0.label.contains("It prints twice now.") })
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
-        #expect(said.frame.minX == Space.margin)
+        #expect(said.frame.minX == Space.margin + Space.l, "in a bubble")
     }
 
     private func message(_ seq: Int, by author: String, _ text: String) -> String {
@@ -430,9 +432,9 @@ import Testing
         _ demo: Demo, _ setting: Setting = .dark, _ number: Int = 99
     ) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: demo.session, place: .card(number), tab: .projects),
+            PushedScreen(session: demo.session, place: .card(number), tab: .chats),
             of: demo.session, setting, whereabouts, at: .card(number))
     }
 }

@@ -8,16 +8,17 @@ import Testing
 @testable import ForgeUI
 @testable import ForgeWire
 
-/// What was used, in every state of docs/design/ios/used*.html.
+/// What was used, in every state: the limits as rings, the days as a share
+/// of a day's allowance, and nothing that names a token or a run.
 @MainActor
 @Suite(.serialized) struct Used {
     private static let unread = "Claude Code didn't answer in time"
     private static let days = [
-        "Used in this factory", "Today, 412 thousand of 2 million tokens",
-        "Wednesday, 1.2 million tokens", "Tuesday, 1.3 million tokens",
-        "Monday, 890 thousand tokens",
-        "needed you, 3 times today, answered in 4 min on average",
-        "went wrong, 1 run failed today",
+        "Used in this factory", "Today, 21 percent of a day's share",
+        "Wednesday, 60 percent of a day's share", "Tuesday, 65 percent of a day's share",
+        "Monday, 45 percent of a day's share",
+        "The bots needed you 3 times today. You answered in 4 min on average.",
+        "1 thing went wrong today.",
     ]
     private static let about = "All your use of Claude counts, also outside Forge."
     private static let weeks = [
@@ -35,9 +36,9 @@ import Testing
         1_798_070_400_000 + (hour * 60 + minute) * 60_000
     }
 
-    private var atBots: Whereabouts {
+    private var atUsed: Whereabouts {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.bots)
+        whereabouts.tap(.used)
         return whereabouts
     }
 
@@ -71,8 +72,7 @@ import Testing
         var said: [String] = []
         for setting in Setting.drawn {
             let stage = try await Stage(
-                PushedScreen(session: session, place: .used, tab: .bots), of: session, setting,
-                atBots, at: .used)
+                FirstScreen(session: session, tab: .used), of: session, setting, atUsed)
             await session.settled()
             let heard = try await stage.heard()
             if setting.name == "dark" {
@@ -93,12 +93,12 @@ import Testing
 
     @Test func aLimitNearlyUsedAndOneReached() async throws {
         let near = StagedLink(answers: [.usageLimits: Self.limits(percent: 93, resets: Self.at(14, 5))])
-        #expect(try await heard("-near", near)[1] == "session, 93 percent, nearly used, resets 14:05")
+        #expect(try await heard("-near", near)[at: 1] == "session, 93 percent, nearly used, resets 14:05")
         let reached = Self.limits(percent: 100, resets: Self.at(14, 5))
         let said = try await heard(
             "-reached", StagedLink(answers: [.usageLimits: reached, .runList: Self.held]))
-        #expect(said[1] == "session, 100 percent, reached, resets 14:05")
-        #expect(said[4] == "Run #152 goes on by itself once the limit resets.")
+        #expect(said[at: 1] == "session, 100 percent, reached, resets 14:05")
+        #expect(said[at: 4] == "mobile goes on by itself once the limit resets.", "by its bot: a phone shows no run")
     }
 
     @Test func limitsThatCantBeRead() async throws {
@@ -108,15 +108,15 @@ import Testing
         #expect(!said.contains("Try again"))
         let old = Self.limits(readAt: Self.at(10, 2), unread: Self.unread)
         let before = try await heard("-old", StagedLink(answers: [.usageLimits: old]))
-        #expect(before[0] == "Your Claude limits · as of 10:02")
-        #expect(before[4] == "can't be read now: \(Self.unread)")
+        #expect(before[at: 0] == "Your Claude limits · as of 10:02")
+        #expect(before[at: 4] == "can't be read now: \(Self.unread)")
     }
 
     @Test func withoutTheMacItsHowThingsStood() async throws {
         let old = StagedLink(answers: [.usageLimits: Self.limits(resets: Self.at(10, 43))])
         let said = try await heard("-reset-passed", old, isAway: true)
         let limits = ["Your Claude limits · as of 10:41", "session, its reset has passed"] + Self.weeks
-        #expect(Array(said[1...4]) == limits)
+        #expect(Array(said.dropFirst(1).prefix(4)) == limits)
     }
 
     /// Until the first is there, nothing stands for the second.
@@ -127,8 +127,7 @@ import Testing
         try await until { session.shown != nil }
         for setting in Setting.drawn {
             let stage = try await Stage(
-                PushedScreen(session: session, place: .used, tab: .bots), of: session, setting,
-                atBots, at: .used)
+                FirstScreen(session: session, tab: .used), of: session, setting, atUsed)
             let said = try await stage.heard().map(\.label)
             #expect(said.first == "Your Claude limits" && !said.contains(Self.days[0]))
             let drawn = try stage.picture()
@@ -142,15 +141,14 @@ import Testing
         let link = StagedLink(answers: [.usageLimits: Self.limits(read: false)])
         let session = try await Demo(link: link).session
         let stage = try await Stage(
-            PushedScreen(session: session, place: .used, tab: .bots), of: session, .dark,
-            atBots, at: .used)
+            FirstScreen(session: session, tab: .used), of: session, .dark, atUsed)
         #expect(try await stage.heard().map(\.label).prefix(2) == ["Your Claude limits", Self.days[0]])
         link.answer(.usageLimits, Self.limits())
         try await Task.sleep(for: .seconds(2.5))
-        #expect(try await stage.heard()[1].label == "session, 47 percent, resets tomorrow 01:00")
+        #expect(try await stage.heard()[at: 1]?.label == "session, 47 percent, resets tomorrow 01:00")
         link.answer(.usageLimits, Self.limits(percent: 48))
         try await Task.sleep(for: .seconds(2.5))
-        #expect(try await stage.heard()[1].label.contains("47"), "and then not so soon")
+        #expect(try await stage.heard()[at: 1]?.label.contains("47") == true, "and then not so soon")
     }
 
     @Test func aFailureStandsWhereTheThingWouldBe() async throws {
@@ -158,12 +156,11 @@ import Testing
         link.refuse(.usageSummary, "the disk is full")
         let session = try await Demo(link: link).session
         let one = try await Stage(
-            PushedScreen(session: session, place: .used, tab: .bots), of: session, .dark,
-            atBots, at: .used)
+            FirstScreen(session: session, tab: .used), of: session, .dark, atUsed)
         await session.settled()
         let said = try await one.heard().map(\.label)
-        #expect(said[5] == Self.days[0])
-        #expect(Set(said[6...7]) == ["the disk is full", "Try again"])
+        #expect(said[at: 5] == Self.days[0])
+        #expect(Set(said.dropFirst(6).prefix(2)) == ["the disk is full", "Try again"])
         try one.picture().keep("used-days-unread-dark")
 
         // Both the same way: said once, over both.
@@ -173,10 +170,16 @@ import Testing
         other.refuse(.usageLimits, words)
         let both = try await Demo(link: other).session
         let stage = try await Stage(
-            PushedScreen(session: both, place: .used, tab: .bots), of: both, .dark,
-            atBots, at: .used)
+            FirstScreen(session: both, tab: .used), of: both, .dark, atUsed)
         await both.settled()
         let once = try await stage.heard().map(\.label)
-        #expect(Set(once.prefix(2)) == [words, "Try again"] && once[2] == "Talk")
+        #expect(Set(once.prefix(2)) == [words, "Try again"])
+        #expect(once.count { $0 == words } == 1 && !once.contains(Self.days[0]))
     }
+}
+
+extension Array {
+    /// Nothing where there's none: a list that's shorter than expected fails
+    /// its test and doesn't end the run.
+    subscript(at index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

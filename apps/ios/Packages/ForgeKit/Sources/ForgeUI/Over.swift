@@ -27,9 +27,11 @@ struct Writer {
 
     let store: FactoryStore
     let target: Target
+    /// Only the local Mac's loaded project-file reader supplies this.
+    var file: FileContext?
 
-    init(_ store: FactoryStore, _ target: Target = .page()) {
-        (self.store, self.target) = (store, target)
+    init(_ store: FactoryStore, _ target: Target = .page(), file: FileContext? = nil) {
+        (self.store, self.target, self.file) = (store, target, file)
     }
 
     var talk: Talk {
@@ -84,6 +86,12 @@ struct Writer {
     /// stays as it's written.
     func whole(_ draft: String) -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if store.isHere, let file {
+            switch target {
+            case .project, .chat(.lead, _): return "\(text)\n\(file.line)"
+            default: break
+            }
+        }
         if case .page(let from?) = target { return "\(text)\n\(from)" }
         guard let bot = named, !text.hasPrefix("/"), !text.hasPrefix("!") else { return text }
         return addressed(text, to: bot)
@@ -150,6 +158,8 @@ struct Over: View {
     let leave: () -> Void
     /// Sends what's in the prompt.
     var send: () -> Void = {}
+    /// Mac arrows, only when this prompt owns focus and no pop-up is open.
+    var recall: (Bool) -> Bool = { _ in false }
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
@@ -157,34 +167,64 @@ struct Over: View {
     @State private var closedAt: String?
 
     var body: some View {
+        content
+            .task(id: text.contains("#") ? referenceProjects : nil) {
+                guard text.contains("#") else { return }
+                writer.store.want(.projects)
+                for project in referenceProjects { writer.store.want(.board(project: project)) }
+            }
+    }
+
+    private var referenceProjects: [String] {
+        (writer.store.projects.value ?? []).map(\.name)
+    }
+
+    @ViewBuilder private var content: some View {
         #if os(macOS)
             if isDesk, let offers, closedAt != text {
-                DeskOffers(offers: offers, store: writer.store) { text = offers.text(taking: $0) } take: {
-                    text = offers.text(taking: $0)
-                    if goesAtOnce(offers) { send() }
-                } close: {
-                    closedAt = text
+                VStack(spacing: 0) {
+                    DeskOffers(offers: offers, store: writer.store) { text = offers.text(taking: $0) } take: {
+                        text = offers.text(taking: $0)
+                        if goesAtOnce { send() }
+                    } close: {
+                        closedAt = text
+                    }
+                    .padding(.bottom, Space.m)
+                    if offers.isReference { line }
                 }
-                .padding(.bottom, Space.m)
+            } else if isDesk {
+                VStack(spacing: 0) { line }
+                    .background { RecallKeys(move: recall) }
             } else {
-                line
+                phoneLine
             }
         #else
-            line
+            phoneLine
         #endif
     }
 
-    #if os(macOS)
-        private var offers: Offers? {
-            let store = writer.store
-            return Offers(
-                for: text, bots: (store.bots.value ?? []).map(\.id),
-                projects: (store.projects.value ?? []).map(\.name), isHere: store.isHere)
+    private var phoneLine: some View {
+        // Who starts stays in sight: a card's number belongs to the message.
+        VStack(spacing: 0) {
+            if let offers, offers.isReference {
+                ReferenceChips(offers: offers, text: $text)
+            }
+            line
         }
+    }
 
-        /// A command with nothing missing: `/used`, `/board shop`.
-        private func goesAtOnce(_ offers: Offers) -> Bool {
+    private var offers: Offers? {
+        let store = writer.store
+        return Offers(
+            for: text, bots: (store.bots.value ?? []).map(\.id),
+            projects: (store.projects.value ?? []).map(\.name), cards: store.referenceCards, isHere: store.isHere)
+    }
+
+    #if os(macOS)
+        /// A bare reference, or a command with nothing missing.
+        private var goesAtOnce: Bool {
             let store = writer.store
+            if Reference.read(text, projects: referenceProjects, cards: store.referenceCards) != nil { return true }
             guard case .success = Called.read(
                 text, bots: (store.bots.value ?? []).map(\.id),
                 projects: (store.projects.value ?? []).map(\.name))
@@ -301,7 +341,7 @@ struct Previewed: ViewModifier {
     private static let pause: Duration = .milliseconds(300)
 
     func body(content: Content) -> some View {
-        content.task(id: text) {
+        content.task(id: writer?.whole(text)) {
             // The Mac app does those itself.
             guard let writer, !text.allSatisfy(\.isWhitespace), !(isDesk && text.hasPrefix("/")) else {
                 preview = nil
@@ -363,7 +403,7 @@ private struct StartsLine: View {
 }
 
 /// A chip's ground, which is another while a finger is on it.
-private struct ChipStyle: ButtonStyle {
+struct ChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {

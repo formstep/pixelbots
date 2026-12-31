@@ -77,14 +77,16 @@ struct PromptQuestions<Prompt: View>: View {
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(spacing: Space.s) {
                 Button { queue.move(-1) } label: {
-                    Image(systemName: "chevron.left").frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                    Symbol.back.drawn(beside: .subheadline, measures)
+                        .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
                 }
                     .hovered(wider: 0, taller: 0)
                     .disabled(queue.index == 0)
                     .accessibilityLabel("Previous question")
                 Text(verbatim: queue.position).type(.footnote).foregroundStyle(Paint.muted)
                 Button { queue.move(1) } label: {
-                    Image(systemName: "chevron.right").frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                    Symbol.opens.drawn(beside: .subheadline, measures)
+                        .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
                 }
                     .hovered(wider: 0, taller: 0)
                     .disabled(queue.index == queue.ids.count - 1)

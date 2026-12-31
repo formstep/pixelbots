@@ -22,25 +22,32 @@ use tokio::io::{AsyncBufReadExt as _, BufReader};
 const HOST: &str = "local.forge.reader";
 /// The extension's id, which Chrome makes from the `key` in its manifest.
 const EXTENSION: &str = "phbnjmaacmjkadhchjnnlepkakonpafm";
-const FILES: &[(&str, &str)] = &[
+const FILES: &[(&str, &[u8])] = &[
     (
         "manifest.json",
-        include_str!("../../extension/manifest.json"),
+        include_bytes!("../../extension/manifest.json"),
     ),
     (
         "background.js",
-        include_str!("../../extension/background.js"),
+        include_bytes!("../../extension/background.js"),
     ),
-    ("page.js", include_str!("../../extension/page.js")),
-    ("tabs.js", include_str!("../../extension/tabs.js")),
-    ("act.js", include_str!("../../extension/act.js")),
-    ("snapshot.js", include_str!("../../extension/snapshot.js")),
-    ("sites.js", include_str!("../../extension/sites.js")),
+    ("page.js", include_bytes!("../../extension/page.js")),
+    ("tabs.js", include_bytes!("../../extension/tabs.js")),
+    ("act.js", include_bytes!("../../extension/act.js")),
+    ("snapshot.js", include_bytes!("../../extension/snapshot.js")),
+    ("sites.js", include_bytes!("../../extension/sites.js")),
     (
         "settings.html",
-        include_str!("../../extension/settings.html"),
+        include_bytes!("../../extension/settings.html"),
     ),
-    ("settings.js", include_str!("../../extension/settings.js")),
+    ("settings.js", include_bytes!("../../extension/settings.js")),
+    ("icon-16.png", include_bytes!("../../extension/icon-16.png")),
+    ("icon-32.png", include_bytes!("../../extension/icon-32.png")),
+    ("icon-48.png", include_bytes!("../../extension/icon-48.png")),
+    (
+        "icon-128.png",
+        include_bytes!("../../extension/icon-128.png"),
+    ),
 ];
 
 #[derive(Subcommand)]
@@ -148,15 +155,15 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     // Chrome starts what's named from a folder of its own.
     let (data, forged) = (std::path::absolute(data)?, std::path::absolute(forged)?);
     let extension = data.join("reader/extension");
-    for (name, text) in FILES {
-        put(&extension.join(name), text)?;
+    for (name, content) in FILES {
+        put(&extension.join(name), content)?;
     }
     // Chrome starts a program by its path alone, so what it's told goes in
     // a script.
     let script = data.join("reader/forged-reader");
     put(
         &script,
-        &format!(
+        format!(
             "#!/bin/sh\n\
              # Chrome starts this for the Forge extension (`forge chrome-extension install`).\n\
              exec {} --data-dir {} reader\n",
@@ -179,10 +186,10 @@ fn write(data: &Path, chrome: &Path, forged: &Path) -> anyhow::Result<PathBuf> {
     Ok(extension)
 }
 
-fn put(file: &Path, text: &str) -> anyhow::Result<()> {
+fn put(file: &Path, content: impl AsRef<[u8]>) -> anyhow::Result<()> {
     let folder = file.parent().context("a file has a folder")?;
     std::fs::create_dir_all(folder).with_context(|| format!("can't make {}", folder.display()))?;
-    std::fs::write(file, text).with_context(|| format!("can't write {}", file.display()))
+    std::fs::write(file, content).with_context(|| format!("can't write {}", file.display()))
 }
 
 /// `path` as one word of a shell's line.
@@ -328,7 +335,7 @@ mod tests {
     /// did when it was read last.
     #[test]
     fn the_extension_can_read_what_you_allow_and_little_else() {
-        let manifest: serde_json::Value = serde_json::from_str(FILES[0].1).unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(FILES[0].1).unwrap();
         assert!(
             manifest["key"]
                 .as_str()
@@ -381,11 +388,8 @@ mod tests {
         let up = "../".repeat(std::env::current_dir().unwrap().components().count());
         let from_here = Path::new(&up).join(data.strip_prefix("/").unwrap());
         let extension = write(&from_here, &chrome, &forged).unwrap();
-        for (name, text) in FILES {
-            assert_eq!(
-                std::fs::read_to_string(extension.join(name)).unwrap(),
-                *text
-            );
+        for (name, content) in FILES {
+            assert_eq!(std::fs::read(extension.join(name)).unwrap(), *content);
         }
         let note = chrome.join("NativeMessagingHosts/local.forge.reader.json");
         let note: serde_json::Value =
@@ -410,6 +414,7 @@ mod tests {
             Path::new(told).canonicalize().unwrap(),
             data.canonicalize().unwrap()
         );
-        assert!(FILES[1].1.contains(&format!("const HOST = '{HOST}'")));
+        let background = std::str::from_utf8(FILES[1].1).unwrap();
+        assert!(background.contains(&format!("const HOST = '{HOST}'")));
     }
 }

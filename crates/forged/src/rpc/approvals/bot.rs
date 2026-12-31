@@ -30,14 +30,14 @@ use forge_store::memories::gone;
 use forge_store::runs::Run;
 use forge_store::{StoreError, Tx, faces};
 use std::sync::Arc;
-use tokio::sync::MutexGuard;
+use tokio::sync::OwnedMutexGuard;
 
 /// New bots whose files are written and not yet yours. No load of the
 /// factory begins meanwhile.
 pub(super) struct Written<'a> {
     host: &'a FactoryHost,
     bots: Vec<BotFiles>,
-    _no_load: MutexGuard<'a, ()>,
+    _no_load: OwnedMutexGuard<()>,
 }
 
 /// Load the factory as its files are now, without what a killed forged left

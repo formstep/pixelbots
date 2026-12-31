@@ -1,8 +1,8 @@
 //! What a phone may answer, and whether what it signed holds
 //! (docs/spec-relay.md §6.1, §6.2). A mention is seen or dismissed, and an
 //! ask for permission, of a budget, for a run to start or at a gate is
-//! allowed once or denied, signed after Face ID. Every other ask is answered
-//! on the Mac.
+//! allowed once or denied, signed after Face ID. A Done yes is signed too;
+//! what's missing goes through card chat. Every other ask is the Mac's.
 //!
 //! `rpc::approvals` asks this for each answer of a phone, so what the Mac's
 //! clients are allowed widens nothing here. The checks are the spec's six, in
@@ -100,7 +100,8 @@ fn row(kind: ApprovalKind) -> Row {
         ApprovalKind::Permission
         | ApprovalKind::Budget
         | ApprovalKind::RunStart
-        | ApprovalKind::Gate => Row::Signed,
+        | ApprovalKind::Gate
+        | ApprovalKind::Done => Row::Signed,
         _ => Row::MacOnly,
     }
 }
@@ -127,6 +128,9 @@ fn may_give(kind: ApprovalKind, p: &ApprovalResolveParams) -> Result<(Row, Answe
         return Err(forbidden(
             "a phone's answer takes no words; say why on the Mac",
         ));
+    }
+    if kind == ApprovalKind::Done && answer == Answer::Deny {
+        return Err(forbidden("say what's missing in the card's chat"));
     }
     Ok((row, answer))
 }
@@ -250,6 +254,14 @@ pub(crate) fn shown(factory: &str, asked: &ApprovalInfo) -> Option<Hex<32>> {
 /// one that forged can't tell isn't there at all; whatever else is asked is
 /// sent as it is.
 fn is_whole(ask: &Ask) -> bool {
+    if let Ask::Done(done) = ask {
+        // A branch without an arrival description leaves out what a yes
+        // brings in. Don't sign a guess after a failed repository read.
+        return done
+            .branch
+            .as_ref()
+            .is_none_or(|branch| branch.by_pull_request || branch.comes_in.is_some());
+    }
     let Ask::Permission(asked) = ask else {
         return true;
     };

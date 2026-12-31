@@ -8,25 +8,27 @@ import Testing
 @testable import ForgeUI
 
 /// A screen by its mockup's name: a tab's first, or what it opens.
-struct Scene: Equatable, CustomTestStringConvertible {
+struct Scene: Hashable, CustomTestStringConvertible {
     let name: String
     let tab: Tabs
     var place: Place?
 
     var testDescription: String { name }
+    /// The other screens are for reading and answering.
+    var hasPrompt: Bool { [.chats, .bot].contains(self) }
 
+    static let chats = Scene(name: "chats", tab: .chats)
     static let waiting = Scene(name: "waiting", tab: .waiting)
-    static let projects = Scene(name: "projects", tab: .projects)
-    static let bots = Scene(name: "bots", tab: .bots)
     static func project(_ project: String) -> Scene {
-        Scene(name: "project", tab: .projects, place: .project(project))
+        Scene(name: "project", tab: .chats, place: .project(project))
     }
     static let shop = project("shop")
-    static let bot = Scene(name: "bot", tab: .bots, place: .bot("developer"))
-    static let activity = Scene(name: "activity", tab: .bots, place: .activity)
-    static let used = Scene(name: "used", tab: .bots, place: .used)
-    /// Each tab, and what stands behind it in rows.
-    static let all = [waiting, projects, shop, bots, bot, activity, used]
+    static let bot = Scene(name: "bot", tab: .chats, place: .bot("developer"))
+    static let results = Scene(name: "results", tab: .results)
+    static let activity = Scene(name: "activity", tab: .activity)
+    static let used = Scene(name: "used", tab: .used)
+    /// Each tab, and what stands behind the first in rows.
+    static let all = [chats, waiting, shop, bot, results, activity, used]
 }
 
 /// The tabs drawn on a Mac at a phone's size. They aren't compared with a
@@ -37,11 +39,12 @@ struct Scene: Equatable, CustomTestStringConvertible {
 @MainActor
 @Suite(.serialized) struct Pictures {
     @Test(arguments: [
-        (Scene.waiting, [], []), (.projects, [], []),
+        (Scene.waiting, [], [.rose, .orchid, .violet]),
         (.shop, [.good, .badSoft], [.lime, .teal, .rose]),
-        (.bots, [.good, .badSoft], [.orchid, .teal, .lime, .violet, .rose, .sky]),
+        (.chats, [.good, .badSoft], [.orchid, .teal, .lime, .violet, .rose, .sky]),
         (.bot, [.good, .badSoft], [.lime]),
-        (.activity, [.badSoft, .good], [.lime, .teal, .rose, .violet]), (.used, [], []),
+        (.activity, [], [.lime, .teal, .rose, .violet, .orchid]), (.used, [], []),
+        (.results, [.good], [.lime]),
     ] as [(Scene, [Paint], [Hue])])
     func eachScreenIsDrawnInItsColors(scene: Scene, paints: [Paint], faces: [Hue]) async throws {
         let session = try await Demo().session
@@ -52,44 +55,50 @@ struct Scene: Equatable, CustomTestStringConvertible {
             let isWhole = setting.size == .large && setting.name != "375"
             let all = isWhole ? paints : []
             #expect(!isWhole || faces.allSatisfy(drawn.hasFace), "\(scene), \(setting.name)")
-            let missing = ([.canvas, .text, .muted, .accentFill, .field, .raised] + all)
+            let foot: [Paint] = (scene.place == nil ? [.accentFill] : []) + (scene.hasPrompt ? [.field] : [])
+            let missing = ([.canvas, .text, .muted, .raised] + foot + all)
                 .filter { !drawn.has($0, setting.scheme) }
             #expect(missing == [], "\(scene), \(setting.name)")
             expectOneLine(drawn, setting, scene)
         }
     }
 
-    /// The Mac allows it still: no row for a lead, and nothing says there is
-    /// one. Its one project has nothing to say.
+    /// The Mac allows it still: its chat is there without a name or a face,
+    /// and nothing says there is a lead. Its one project has nothing to say.
     @Test func aFactoryWithoutALeadSaysSoNowhere() async throws {
         let session = try await Demo(factory: "notes-app").session
-        for (scene, says, hint) in [
+        for (scene, says, hints) in [
             (
-                Scene(name: "factory-chat", tab: .bots, place: .factorysChat), ["Nothing here yet."],
-                "Name a bot with @"
+                Scene(name: "factory-chat", tab: .chats, place: .factorysChat),
+                ["Nothing here yet."], ["Name a bot with @"]
             ),
-            (.projects, ["Projects", "notes-app"], "Name a bot with @"),
             (
-                .project("notes-app"), ["Chat", "No cards yet. Write to notes-app for a first one."],
-                "Write to the project notes-app, or to a bot with @"
+                .chats, ["Chat, pinned, Ask for a project, or anything else", "notes-app, 10:00", "Bots"],
+                ["Name a bot with @"]
             ),
+            (.project("notes-app"), ["No cards yet."], []),
         ] {
             for setting in Setting.all {
                 let stage = try await stage(scene, session, setting)
                 let heard = try await stage.heard()
-                #expect(heard.prefix(says.count).map(\.label) == says, "\(scene)")
+                #expect(first(says.count, of: heard) == says, "\(scene)")
                 let prompts = heard.filter { $0.role == "AXTextField" }.map(\.label)
-                #expect(prompts == [hint], "\(scene)")
-                if setting.size == .large, scene.name != "factory-chat" {
-                    let row = heard[scene == .projects ? 1 : 0].frame
-                    #expect(row.height == 46, "a row of one line")
-                    // Under the page's name, or first under the bar.
-                    let over = scene == .projects ? heard[0].frame.maxY + Space.s : Stage.bar
-                    #expect(row.minY == over, "\(scene)")
+                #expect(prompts == hints, "\(scene)")
+                if setting.size == .large, scene == .chats {
+                    let (chat, project) = (heard[0].frame, heard[1].frame)
+                    #expect(chat.minY == Stage.bar && project.minY == chat.maxY)
+                    #expect(project.height == chat.height, "one line is as high as two")
                 }
                 try stage.picture().keep("\(scene.name)-no-lead-\(setting.name)")
             }
         }
+    }
+
+    /// What's heard first. Of a project without cards only that there are
+    /// none: whom to write to for one is said where there's no prompt.
+    private func first(_ count: Int, of heard: [Stage.Heard]) -> [String] {
+        let none = "No cards yet."
+        return heard.prefix(count).map { $0.label.hasPrefix(none) ? none : $0.label }
     }
 
     @Test func theEndOfEachTabClearsTheDock() async throws {
@@ -104,17 +113,21 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 let atTop = try stage.picture()
                 let gone = try await stage.scroll()
                 let drawn = try stage.picture()
-                // The projects and a project fit at the usual size: only the largest
-                // text brings each tab to a real end.
+                // Some fit at the usual size: only the largest text brings each to
+                // a real end.
                 if setting.size.isAccessibilitySize {
                     #expect(gone > 0, "\(scene) \(setting.name)")
                 } else if gone <= 0 {
                     #expect(drawn.looksLike(atTop), "\(scene) \(setting.name) fits, and moved")
                 }
                 try drawn.keep("\(scene.name)-end-\(setting.name)")
-                // The dock begins 146 from the foot with one line of text.
-                let dock = setting.screen.height - max(setting.foot, Space.s) - Space.tap
-                    - Space.m - drawn.promptHeight(setting.scheme)
+                // What stands at its foot: the prompt, else the tabs, else nothing.
+                let tabs = try await stage.heard().first { $0.role == "AXTabGroup" }
+                let prompt = drawn.promptRows(setting.scheme).map {
+                    CGFloat($0.lowerBound) / CGFloat(Drawn.scale)
+                }
+                #expect((prompt != nil) == scene.hasPrompt && (tabs != nil) == (scene.place == nil))
+                let dock = prompt ?? tabs?.frame.minY ?? setting.screen.height - setting.foot
                 // The foot of a "y" hangs a hair under its line at the largest.
                 let room = Space.xxl - 1
                 let over = CGRect(
@@ -124,7 +137,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
     }
 
-    @Test func aFirstLoadHasItsNameAndTheDockAtOnceAndThenThreeRows() async throws {
+    @Test func aFirstLoadHasTheDockAtOnceAndThenThreeRows() async throws {
         #expect(EnvironmentValues().skeletonPause == .milliseconds(400))
         let held: Set<StagedLink.Method> = [
             .botList, .projectList, .approvalList, .boardShow, .runList, .channelHistory,
@@ -132,7 +145,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = Session(link: StagedLink(held: held), clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown != nil }
-        for scene in [Scene.waiting, .projects, .shop, .bots, .activity] {
+        for scene in [Scene.waiting, .chats, .shop, .activity] {
             for setting in Setting.all {
                 let list = CGRect(x: 0, y: 180, width: setting.screen.width, height: 400)
                 if setting.size == .large {
@@ -147,11 +160,15 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 #expect(drawn.has(.text, setting.scheme))
                 expectOneLine(drawn, setting, scene)
                 #expect(!drawn.hasMark(.accentFill, setting.scheme), "no count until it's known")
-                let hint = try await stage.heard().first { $0.role == "AXTextField" }
-                #expect(
-                    hint?.label == (scene == .shop
-                        ? "Write to the project shop, or to a bot with @"
-                        : "Write to the lead, or to another bot with @"))
+                // A project's cards have nothing at their foot, so there's
+                // nothing to hear yet.
+                if scene.place == nil {
+                    let heard = try await stage.heard()
+                    let hints = heard.filter { $0.role == "AXTextField" }.map(\.label)
+                    #expect(
+                        hints == (scene.hasPrompt ? ["Write to the lead, or to another bot with @"] : []))
+                    #expect(heard.contains { $0.role == "AXTabGroup" })
+                }
                 try drawn.keep("\(scene.name)-loading-\(setting.name)")
             }
         }
@@ -160,7 +177,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
     @Test func anEmptyBoardAndFactorySayWhomToTell() async throws {
         let project = """
             [{"name": "shop", "about": "The web shop", "bots": [], "answers": "lead", "open": 0,
-              "waits": false, "last_at_ms": 0, "quiet": false, "main": true}]
+              "waits": false, "last_at_ms": 1798020000000, "quiet": false, "main": true}]
             """
         let link = StagedLink(answers: [
             .botList: """
@@ -175,18 +192,20 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = try await Demo(link: link).session
         for (scene, name, says) in [
             (Scene.shop, "project-empty",
-             ["Chat, new messages", "No cards yet. Write to shop for a first one.",
-              "About. The web shop. Opens its instructions."]),
+             ["No cards yet.", "About. The web shop. Opens its instructions."]),
             (.activity, "activity-empty",
-             ["Nothing is going on. Tell lead what you want built.", "Routines, 0"]),
-            (.waiting, "waiting-empty", ["Waiting", "Nothing waits for you."]),
+             ["Nothing has happened yet. Tell lead what you want built."]),
+            (.waiting, "waiting-empty", ["Nothing waits for you."]),
             // It's never empty: only the main project, and none that's quiet.
-            (.projects, "projects-one", ["Projects", "shop, The web shop, new messages"]),
+            (.chats, "chats-one",
+             ["lead, pinned, Ask for a project, or anything else",
+              "shop, The web shop, yesterday, new messages", "Bots",
+              "developer, Builds what the cards say"]),
         ] {
             for setting in Setting.drawn {
                 let stage = try await stage(scene, session, setting)
                 let heard = try await stage.heard().filter { $0.role != "AXTabGroup" }
-                #expect(heard.prefix(says.count).map(\.label) == says, "\(scene), \(setting.name)")
+                #expect(first(says.count, of: heard) == says, "\(scene), \(setting.name)")
                 #expect(!heard.contains { $0.label.contains("quiet") }, "no line for none")
                 let drawn = try stage.picture()
                 #expect(!drawn.hasMark(.accentFill, setting.scheme), "nothing waits")
@@ -216,10 +235,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         demo.store.retry([.projects, .board(project: "shop"), .runs, .asks])
         await demo.session.settled()
         for (scene, stays) in [
-            (Scene.projects, "shop, needs you, 8 cards left, new messages"),
-            (.shop, "#83 Semicolons, not commas, developer, working"),
-            (.bots, "qa, card 85, Check the file in Excel, needs you"),
-            (.activity, "#40 Apple Pay on the web, designer, needs you, 6 min"),
+            (Scene.chats, "shop, needs you, 8 cards left, 10:31, new messages"),
+            (.shop, "Semicolons, not commas, developer, working"),
+            (.waiting, "qa wants to run a command, shop · Check the file in Excel, 10:31"),
+            (.activity, "10:38, designer needs your answer on: Apple Pay on the web"),
         ] {
             for setting in Setting.all {
                 let stage = try await stage(scene, demo.session, setting)
@@ -250,7 +269,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = try await Demo(link: link).session
         link.lose(why)
         try await until { session.reach != nil }
-        for scene in why == .macAway ? Scene.all : [.projects] {
+        for scene in why == .macAway ? Scene.all : [.chats] {
             for setting in Setting.all {
                 let stage = try await stage(scene, session, setting)
                 let head = try #require(session.reach).head
@@ -284,34 +303,8 @@ struct Scene: Equatable, CustomTestStringConvertible {
         #expect(wider >= Fixed.elsewhere + Space.xs - 1)
     }
 
-    /// Beside the bar's name, over the prompt's edge, and beside and
-    /// under the dock.
-    @Test func nothingShowsThroughAtTheEdges() async throws {
-        let session = try await Demo().session
-        for isSolid in [false, true] {
-            for by in stride(from: CGFloat(20), to: 100, by: 11) {
-                let stage = try await stage(.activity, session, .dark.with { $0.isSolid = isSolid })
-                try await stage.scroll(by: by)
-                let drawn = try stage.picture()
-                if by == 53 { try drawn.keep("activity-scrolled\(isSolid ? "-solid" : "")") }
-                for area in [
-                    CGRect(x: 80, y: 0, width: 70, height: Stage.bar),
-                    CGRect(x: 252, y: 0, width: 150, height: Stage.bar),
-                    CGRect(x: 0, y: Stage.bar - 8, width: 402, height: 8),
-                    CGRect(x: 0, y: 720, width: 402, height: 7),
-                    CGRect(x: 0, y: 720, width: 15, height: 154),
-                    CGRect(x: 0, y: 785, width: 402, height: 10),
-                    CGRect(x: 0, y: 841, width: 402, height: 33),
-                ] {
-                    #expect(drawn.isOnly(.canvas, in: area), "\(area), scrolled \(by)")
-                }
-            }
-        }
-    }
-
-    /// A page's first line stands right under the bar, where the fade is
-    /// once the list has moved. At rest it has its whole color from its
-    /// capitals down.
+    /// A page's first line stands right under the bar, and has its whole
+    /// color from its capitals down.
     @Test func atRestTheFirstLineHasItsWholeColor() async throws {
         let session = try await Demo().session
         for setting in Setting.drawn {
@@ -328,22 +321,23 @@ struct Scene: Equatable, CustomTestStringConvertible {
         }
     }
 
-    /// From `space-l` on the fade is whole: no line reaches the bar's lower
-    /// edge in its own color, and without the fade some do.
-    @Test func aLineThatScrollsAwayIsGoneByTheBar() async throws {
+    /// A line that scrolls away keeps its color: it's as it is where nothing
+    /// is see-through, at the bar's lower edge and behind the bar.
+    @Test func aLineThatScrollsAwayKeepsItsColor() async throws {
         let session = try await Demo().session
-        let edge = CGRect(x: 0, y: Stage.bar, width: Setting.dark.screen.width, height: Space.xs)
-        for by in [Space.l, Space.l + 60] {
-            let stage = try await stage(.activity, session, .dark)
+        let row = try await stage(.chats, session, .dark).heard()[0].frame.height
+        for by in [Space.l, Space.l + row] {
+            let stage = try await stage(.chats, session, .dark)
             try await stage.scroll(by: by)
-            let solid = try await self.stage(.activity, session, .dark.with { $0.isSolid = true })
+            let solid = try await self.stage(.chats, session, .dark.with { $0.isSolid = true })
             try await solid.scroll(by: by)
             let (drawn, whole) = (try stage.picture(), try solid.picture())
-            let there = [Paint.text, .muted].filter { whole.has($0, in: edge) }
-            #expect(there != [], "no line is at the edge, scrolled \(by)")
-            for paint in there {
-                #expect(!drawn.has(paint, in: edge), "\(paint), scrolled \(by)")
+            for y in [Stage.bar, Stage.bar - Space.l] {
+                let edge = CGRect(x: 122, y: y, width: 280, height: Space.l)
+                #expect(drawn.looksLike(whole, in: edge), "at \(y), scrolled \(by)")
             }
+            let behind = CGRect(x: 0, y: Stage.bar - Space.xxl, width: 402, height: Space.xxl + Space.l)
+            #expect([Paint.text, .muted].contains { drawn.has($0, in: behind) }, "scrolled \(by)")
         }
     }
 
@@ -362,8 +356,13 @@ struct Scene: Equatable, CustomTestStringConvertible {
 
     /// An empty prompt has the height of one line, whatever was drawn before;
     /// of two where its hint wraps, which only the largest sizes make it do.
+    /// A screen without one has nothing like it.
     func expectOneLine(_ drawn: Drawn, _ setting: Setting, _ scene: Scene) {
         let high = drawn.promptHeight(setting.scheme)
+        guard scene.hasPrompt else {
+            #expect(high == 0, "\(scene), \(setting.name)")
+            return
+        }
         let wraps = setting.size.isAccessibilitySize && high > setting.prompt
         let more = wraps ? Measures(setting.size).line : 0
         #expect(high == setting.prompt + more, "\(scene), \(setting.name)")

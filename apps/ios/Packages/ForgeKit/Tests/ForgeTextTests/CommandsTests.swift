@@ -37,6 +37,8 @@ private func taking(_ offer: Offer, _ text: String) -> String? {
 @Test func anAtListsTheBotsAnywhere() {
     #expect(offers("Ask @d") == [.bot("developer"), .bot("designer")])
     #expect(taking(.bot("developer"), "Ask @d") == "Ask @developer ")
+    #expect(offers("About #83 @de") == [.bot("developer"), .bot("designer")])
+    #expect(taking(.bot("developer"), "About #83 @de") == "About #83 @developer ")
     let named = Offers(for: "@dev", bots: ["ios-developer", "developer", "lead"], projects: [])
     #expect(named?.items == [.bot("developer"), .bot("ios-developer")])
     #expect(offers("@").count == bots.count)

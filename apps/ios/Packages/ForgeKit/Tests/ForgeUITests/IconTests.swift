@@ -51,21 +51,27 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 /// says so.
 @Test func aFilledIconIsOfTheFilledCut() {
     for symbol in Symbol.allCases {
-        #expect(symbol.isFilled == symbol.rawValue.hasSuffix("-fill"), "\(symbol)")
+        #expect(symbol.isFilled == symbol.rawValue.hasSuffix("-filled"), "\(symbol)")
         #expect(symbol.face == (symbol.isFilled ? Faces.filledIcons : Faces.icons), "\(symbol)")
     }
     let filled = Symbol.allCases.filter(\.isFilled)
     #expect(
-        Set(filled) == [.asksChosen, .projectsChosen, .goes, .stopped, .macAway, .talk, .locked])
-    for (plain, chosen) in [(Symbol.asks, Symbol.asksChosen), (.projects, .projectsChosen)] {
-        #expect(plain.glyph == chosen.glyph, "a chosen tab keeps its shape")
-        #expect(chosen.rawValue == plain.rawValue + "-fill")
+        Set(filled) == [
+                .chatChosen, .asksChosen, .resultsChosen, .activityChosen, .usedChosen, .pinned, .goes,
+                .stopped, .macAway, .locked,
+            ])
+    for (plain, chosen) in [
+            (Symbol.chat, Symbol.chatChosen), (.asks, .asksChosen), (.results, .resultsChosen),
+            (.activity, .activityChosen), (.used, .usedChosen),
+        ] {
+        #expect(chosen.rawValue == plain.rawValue + "-filled", "a chosen tab keeps its shape")
+        #expect(plain.cut == 24 && chosen.cut == 24)
     }
 }
 
 /// A character's number says nothing of its shape, so the shapes are held
 /// to what they must be: a mark's box is as wide as high.
-/// The place of what waits is a tray, not the diamond it was, which said
+/// The place of what waits is an inbox, not the diamond it was, which said
 /// nothing of waiting.
 @Test func theMarksHaveTheirShapes() throws {
     for symbol in [Symbol.asks, .goes, .stopped, .noBot, .tooMany] {
@@ -74,20 +80,25 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     }
     #expect(try ink(.opens).width < ink(.opens).height * 0.7)
     #expect(try ink(.menu).height < ink(.menu).width * 0.7)
-    #expect(Symbol.asks.rawValue == "tray")
-    // Each is one shape: no two uses share a character but a tab's two cuts.
-    let plain = icons.filter { !$0.rawValue.hasSuffix("-fill") || $0 == .goes || $0 == .stopped || $0 == .macAway }
-    #expect(Set(plain.map(\.glyph)).count == plain.count)
+    #expect(Symbol.asks.rawValue == "mail-inbox")
+    // Each is one shape: no two uses of a cut share a character.
+    for cut in [true, false] {
+        let its = icons.filter { $0.isFilled == cut }
+        #expect(Set(its.map(\.glyph)).count == its.count)
+    }
 }
 
-/// The font puts the middle of every icon's square at one height, which is
-/// what `Symbol.rise` counts on.
-@Test func everyIconsSquareHasItsMiddleAtOneHeight() {
+/// The fonts stand every icon's square on the line, so its middle is at one
+/// height, which is what `Symbol.rise` counts on. What's drawn is in the
+/// middle of that square, whichever size it was drawn for.
+@Test func everyIconsSquareHasItsMiddleAtOneHeight() throws {
     for symbol in icons {
         let font = font(symbol)
         let middle = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
-        #expect(abs(middle - 43.75) < 0.01, "\(symbol): \(middle)")
-        #expect(CTFontGetUnitsPerEm(font) == 1024)
+        #expect(abs(middle - 50) < 0.01, "\(symbol): \(middle)")
+        let ink = try ink(symbol)
+        #expect(ink.minY >= 0 && ink.maxY <= 100 && ink.minX >= 0 && ink.maxX <= 100, "\(symbol): \(ink)")
+        #expect([16, 20, 24].contains(symbol.cut))
     }
 }
 
@@ -96,9 +107,14 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     let license = try String(
         contentsOf: file.deletingLastPathComponent().appending(path: "LICENSE"), encoding: .utf8)
     #expect(license.contains("MIT License"))
-    #expect(license.contains("Phosphor Icons"))
+    #expect(license.contains("Microsoft Corporation"))
     let design = try Repository.text("apps/ios/DESIGN.md")
-    #expect(design.contains("**Phosphor** (version 2.1.2, MIT License)"))
+    #expect(design.contains("**Fluent System Icons** (Microsoft, version 1.1.348, MIT License)"))
+    // The fonts are the project's own, whole: nothing was cut out of them.
+    for file in Faces.iconFiles {
+        let size = try #require(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(size > 2_000_000, "\(file.lastPathComponent)")
+    }
 }
 
 /// What failed is calm where it's a row's lead and grey where a read failed,

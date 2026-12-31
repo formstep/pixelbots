@@ -15,8 +15,8 @@ struct DeskBotAbout: View {
         let read = store.shelf[about: bot]
         let known = store.bots.value?.first { $0.id == bot }
         Page(
-            session, store, .bots, needs: [.bots, .about(bot)], writer: Writer(store, .bot(bot)),
-            problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
+            session, store, .chats, needs: [.bots, .about(bot)], writer: Writer(store, .bot(bot)),
+            problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false, hasPrompt: false
         ) { seen in
             if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
         } content: { _ in

@@ -15,10 +15,12 @@
    the numbers here. An icon's class has Phosphor's name (.ph-tray), a stand-in for one of the
    system's own has the SF Symbol's (.sf-chevron-left is chevron.left). */
 
-/* The app's sans and its icons, from the app's own files: their licenses lie beside them. */
+/* The app's sans, from the app's own file, and the icons these drawings were made with: Phosphor's
+   two fonts, which the app had until 2026-12-31 and which lie in fonts/ beside their license. The
+   app's icons are Fluent's now (apps/ios/DESIGN.md, Symbols); these pages aren't redrawn. */
 @font-face { font-family: "Figtree"; font-weight: 300 900; src: url("../../../apps/ios/Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree/Figtree[wght].ttf") format("truetype"); }
-@font-face { font-family: "Phosphor"; src: url("../../../apps/ios/Packages/ForgeKit/Sources/ForgeUI/Fonts/Phosphor/Phosphor-Bold.ttf") format("truetype"); }
-@font-face { font-family: "Phosphor Fill"; src: url("../../../apps/ios/Packages/ForgeKit/Sources/ForgeUI/Fonts/Phosphor/Phosphor-Fill.ttf") format("truetype"); }
+@font-face { font-family: "Phosphor"; src: url("fonts/Phosphor/Phosphor-Bold.ttf") format("truetype"); }
+@font-face { font-family: "Phosphor Fill"; src: url("fonts/Phosphor/Phosphor-Fill.ttf") format("truetype"); }
 
 :root {
   /* color, dark */

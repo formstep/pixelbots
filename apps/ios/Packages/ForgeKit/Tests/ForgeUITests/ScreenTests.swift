@@ -38,7 +38,7 @@ private func drawn(_ lead: Lead) -> String {
     @Test func theProjectsReadAsInTheMockup() async throws {
         let demo = try await Demo()
         let (seen, store) = (demo.seen(), demo.store)
-        #expect(TabMarks(store) == TabMarks(waiting: 3, isNew: false))
+        #expect(TabMarks(store) == TabMarks(waiting: 3))
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
                 "field needs you · 8 cards left", "field needs you · 2 cards left", "2 cards left",
@@ -93,7 +93,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(
             cards.prefix(11).map { drawn(demo.seen().lead(of: $0)) } == [
                 "lime", "teal", "lime", "lime", "lime", "rose", "teal", "orchid", "violet", "violet",
-                "circle-dashed muted",
+                "circle-hint muted",
             ])
         #expect(
             cards.prefix(11).map { drawn(demo.seen().second(of: $0)) } == [
@@ -129,11 +129,11 @@ private func drawn(_ lead: Lead) -> String {
             "#88 Tax rates for 2026 | waits for #83",
             "#91 Faster search | waits for #83",
             "#101 Sort customers by name | backlog",
-            "#79 Paginate GET /orders | check done · yesterday 15:20",
-            "#78 Export endpoint | check done · yesterday 11:02",
-            "#75 A receipt by mail | check done · Tuesday 16:40",
-            "#74 Round to the cent | check done · Tuesday 11:15",
-            "#73 Tax on a refund | check done · Monday 16:00",
+            "#79 Paginate GET /orders | checkmark done · yesterday 15:20",
+            "#78 Export endpoint | checkmark done · yesterday 11:02",
+            "#75 A receipt by mail | checkmark done · Tuesday 16:40",
+            "#74 Round to the cent | checkmark done · Tuesday 11:15",
+            "#73 Tax on a refund | checkmark done · Monday 16:00",
         ]
         #expect(lines == first)
         #expect(work[0].cards.count == 17)
@@ -318,9 +318,9 @@ private func drawn(_ lead: Lead) -> String {
         var bot = try #require(demo.store.bots.value?.first)
         #expect(drawn(demo.seen().second(of: bot)) == "Plans the work and writes the cards")
         for (standing, said) in [
-            (Word<Stands>.known(.queued), "circle-fill queued"),
+            (Word<Stands>.known(.queued), "circle-filled queued"),
             (.known(.working), "tiles working"), (.known(.asksYou), "field needs you"),
-            (.known(.interrupted), "stop-fill interrupted"), (.other("dreaming"), "dreaming"),
+            (.known(.interrupted), "stop-filled interrupted"), (.other("dreaming"), "dreaming"),
         ] {
             bot.standing = standing
             #expect(drawn(demo.seen().second(of: bot)) == said)
@@ -353,9 +353,9 @@ private func drawn(_ lead: Lead) -> String {
         // The last to say first. Of two that come alike, the newer one.
         var all = [
             ("needs_a_bot", nil), ("waits_for_cards", nil), ("stopped", nil), ("not_started", nil),
-            ("interrupted", "stop-fill interrupted"), ("paused", "stop-fill paused"),
-            ("waits_for_claude", "waits for Claude"), ("queued", "circle-fill queued"),
-            ("coming_in", "circle-fill comes in"), ("working", "tiles working"),
+            ("interrupted", "stop-filled interrupted"), ("paused", "stop-filled paused"),
+            ("waits_for_claude", "waits for Claude"), ("queued", "circle-filled queued"),
+            ("coming_in", "circle-filled comes in"), ("working", "tiles working"),
             ("failed", "crack failed"), ("on_no_branch", "warning can't start"),
             ("not_starting", "crack Claude Code doesn't start"),
             ("can_go_on", "field can go on"), ("didnt_come_in", "field didn't come in"),
@@ -455,7 +455,7 @@ private func drawn(_ lead: Lead) -> String {
         (run.status, run.standing) = (.known(.cancelled), .known(.stopped))
         let told = demo.seen().told(.ended(run))
         #expect(told.name == "#79 Paginate GET /orders")
-        #expect(drawn(told.second) == "developer · stop-fill stopped · yesterday 15:20")
+        #expect(drawn(told.second) == "developer · stop-filled stopped · yesterday 15:20")
         #expect(told.opens == .run(141))
     }
 
@@ -482,7 +482,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(lines() == ["#83 Export", "lead · board-summary · yesterday 17:45"])
         (run.card, run.cardTitle) = (nil, nil)
         (run.status, run.standing) = (.known(.cancelled), .known(.stopped))
-        #expect(lines() == ["board-summary", "lead · stop-fill stopped · yesterday 17:45"])
+        #expect(lines() == ["board-summary", "lead · stop-filled stopped · yesterday 17:45"])
     }
 
     @Test func aBotThatsGoneIsARingInMuted() async throws {
@@ -502,8 +502,8 @@ private func drawn(_ lead: Lead) -> String {
             number: 1, column: .known(.ready), title: "x", priority: .known(.normal),
             updatedAtMs: 0)
         for (assignee, lead, said) in [
-            (Actor.you, "circle-dashed muted", "you"), (.forge, "circle-dashed muted", "Forge"),
-            (.other("robot"), "circle-dashed muted", "robot"), (.bot("ghost"), "circle-dashed muted", "ghost"),
+            (Actor.you, "circle-hint muted", "you"), (.forge, "circle-hint muted", "Forge"),
+            (.other("robot"), "circle-hint muted", "robot"), (.bot("ghost"), "circle-hint muted", "ghost"),
         ] {
             card.assignee = assignee
             #expect(drawn(seen.lead(of: card)) == lead)
@@ -513,21 +513,20 @@ private func drawn(_ lead: Lead) -> String {
 
     @Test func aTapOnTheTabInFrontGoesToItsFirstScreenAndThenToItsTop() {
         let whereabouts = Whereabouts()
-        #expect(whereabouts.tab == .waiting, "where what waits for you stands")
-        whereabouts.tap(.projects)
+        #expect(whereabouts.tab == .chats, "the app opens on its conversations")
         whereabouts.push(.project("shop"))
-        whereabouts.tap(.bots)
+        whereabouts.tap(.activity)
         whereabouts.push(.card(62))
-        #expect(whereabouts.tab == .bots)
+        #expect(whereabouts.tab == .activity)
         #expect(
-            whereabouts.open == [.projects: [.project("shop")], .bots: [.card(62)]],
+            whereabouts.open == [.chats: [.project("shop")], .activity: [.card(62)]],
             "each tab keeps its place")
-        whereabouts.tap(.bots)
-        #expect(whereabouts.open[.bots] == [])
+        whereabouts.tap(.activity)
+        #expect(whereabouts.open[.activity] == [])
         #expect(whereabouts.toTop == [:], "where it was left")
-        whereabouts.tap(.bots)
-        #expect(whereabouts.toTop == [.bots: 1])
-        #expect(whereabouts.open[.projects] == [.project("shop")])
+        whereabouts.tap(.activity)
+        #expect(whereabouts.toTop == [.activity: 1])
+        #expect(whereabouts.open[.chats] == [.project("shop")])
         whereabouts.show("acme")
         #expect(whereabouts.open == [:])
     }
@@ -537,7 +536,7 @@ private func drawn(_ lead: Lead) -> String {
         whereabouts.draft = "@ops"
         whereabouts.show("acme")
         #expect(whereabouts.draft == "@ops", "written before the first factory came")
-        whereabouts.tap(.projects)
+        whereabouts.tap(.activity)
         whereabouts.push(.card(62))
         #expect(whereabouts.draft == "@ops")
         whereabouts.show("notes-app")

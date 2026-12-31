@@ -96,7 +96,7 @@ struct DeskAnswers: View {
                 Button { isKeeping = true } label: {
                     HStack(spacing: Space.xs) {
                         Text("More")
-                        Image(systemName: "chevron.down").imageScale(.small)
+                        Symbol.menu.drawn(Desk.icon)
                     }
                 }
                 .buttonStyle(AnswerStyle())

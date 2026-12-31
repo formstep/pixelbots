@@ -79,11 +79,11 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
-        "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
+        "chat", "waiting", "done:shop", "bots", "used", "knowledge", "settings", "project:shop", "files:shop",
+        "bot:developer", "memory:developer", "about:developer",
     ]
 
-    private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
+    private func stage(_ place: String, _ link: any DeskLink, _ setting: Setting = window) async throws
         -> (Stage, Session)
     {
         let session = Session(link: link, clock: .demo(), grace: .zero)
@@ -130,8 +130,8 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "about:developer": "bot.about", "board:shop": "board.show", "settings": "settings.get",
-        "activity": "run.list", "results": "result.list",
+        "memory:developer": "memory.list", "about:developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
+        "bots": "run.list", "done:shop": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -153,13 +153,14 @@ import Testing
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
         "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
-        "results": ("result.list", "[]", "When a bot finishes something you can see"),
-        "activity": ("run.list", "[]", "Nothing has happened yet"),
+        "done:shop": ("result.list", "[]", "When a bot finishes something you can see"),
+        "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        let (stage, _) = try await stage(place, Changed(answers: [method: answer]))
+        let answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
     }
@@ -270,26 +271,6 @@ import Testing
         #expect(!heard.contains { $0.label.contains("read your code") })
     }
 
-    /// What stands beside a board, which only a window on the screen shows.
-    @Test func aCardBesideItsBoardGoesAwayOrOpensWhole() async throws {
-        let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        var closed = 0
-        let stage = try await Stage(
-            DeskCardBeside(session: demo.session, store: demo.store, number: 83) { closed += 1 }
-                .environment(\.isDesk, true),
-            of: demo.session,
-            Self.window.with { $0.screen = CGSize(width: Desk.beside.ideal, height: 780) }, whereabouts)
-        try await until { demo.store[card: 83].value != nil }
-        try await stage.settle()
-        try keep(stage, "beside", "card:83")
-        let heard = try await stage.heard()
-        try #require(heard.first { $0.label == "Open as a page" }).press()
-        #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
-        try #require(heard.first { $0.label == "Close" }).press()
-        #expect(closed == 1)
-    }
-
     /// A coarse screen shows each line too, not every other one.
     @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
         let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }
@@ -300,16 +281,6 @@ import Testing
         let light = (0..<drawn.pixelsHigh).map { drawn.colorAt(x: 20 * scale, y: $0)?.brightnessComponent ?? 0 }
         let lines = light.filter { $0 > 0.05 }
         #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
-    }
-
-    /// A switch says what it's of and whether it's on, and a press turns it.
-    @Test(arguments: [ColorScheme.dark, .light])
-    func whyARunFailedAndWhatItReadHaveTheirOwnMarks(_ scheme: ColorScheme) async throws {
-        var setting = Self.window
-        setting.scheme = scheme
-        setting.name = scheme == .dark ? "dark" : "light"
-        let (stage, _) = try await stage("run:145", Changed(answers: ["run.get": FailedRun.answer]), setting)
-        try await FailedRun.check(stage, setting, "desk")
     }
 
     @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
@@ -333,15 +304,16 @@ import Testing
         let store = try #require(session.shown)
         let info = try #require(store.asks.value?.first { $0.id == ask })
         let head = AskPage(info, store.place(of: info), store.leader, session.moment).head
-        #expect(try await stage.heard().contains { $0.label == "Waits for you" })
+        #expect(try await stage.heard().contains { $0.label == "Now" })
         #expect(try await !stage.heard().contains { $0.label.hasPrefix("Free.") })
         try keep(stage, "waits", bot)
-        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(inALine(head).replacing("`", with: "")) }
+        let title = store.place(of: info).title ?? inALine(head).replacing("`", with: "")
+        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(title) && $0.label.contains("needs you") }
         try #require(row, "\(head)").press()
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
         try keep(stage, "waits-opened", bot)
-        #expect(try await stage.heard().contains { $0.label == "Chat" && $0.role != "AXButton" })
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("lead, chat,") && $0.role == "AXButton" && $0.isSelected })
         #expect(try await stage.heard().contains { $0.label.contains(head.spoken) && $0.role != "AXButton" })
         #expect(try await stage.heard().contains { $0.label == "Later" })
     }
@@ -349,7 +321,7 @@ import Testing
     /// Before and after are beside each other, with nothing to choose, and a
     /// click fills the window.
     @Test func resultsShowBeforeAndAfter() async throws {
-        let (stage, session) = try await stage("results", Changed())
+        let (stage, session) = try await stage("done:shop", FinishedDeskLink())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
@@ -358,7 +330,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(500))
         try await stage.settle()
         try keep(stage, "whole", "results")
-        #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
+        #expect(try await stage.heard().contains { $0.label == "Before" && $0.role == "AXHeading" })
     }
 
     private nonisolated static let long = [

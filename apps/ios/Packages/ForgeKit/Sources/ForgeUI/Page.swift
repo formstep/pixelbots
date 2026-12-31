@@ -164,7 +164,10 @@ struct Scrolling<Content: View>: View {
         }
         .scrollPosition($position)
         .scrollDismissesKeyboard(.immediately)
-        .scrollEdgeEffectHidden(true, for: [.top, .bottom])
+        // A phone has the system's soft blur where the list passes under the
+        // bar, the prompt and the tabs. The Mac app ends it in the canvas.
+        .scrollEdgeEffectHidden(isDesk, for: [.top, .bottom])
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // Told only of what this screen uses: with each more it's told of, a
         // draft in the prompt keeps the height of another text size more often.
         .onScrollGeometryChange(for: Stands.self) { [asks = isAtEnd != nil] in
@@ -173,16 +176,14 @@ struct Scrolling<Content: View>: View {
             faded = now.faded
             if let isAtEnd, isAtEnd.wrappedValue != now.isAtEnd { isAtEnd.wrappedValue = now.isAtEnd }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            TopEdge(faded: faded) {
-                if isPinned { reach.padding(.horizontal, Space.margin) }
+        .modifier(ListHead(faded: faded, head: $head, top: $top) {
+            if isPinned, !isDesk, session.reach != nil {
+                reach.pinned().padding(.horizontal, Space.margin)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { top = $0 }
-        }
+        })
         .environment(\.listTop, top)
         .environment(\.isMacAway, session.reach != nil)
-        .docked(hint, writer, under: head, isWriting: isWriting)
+        .modifier(DockedList(hint: hint, writer: writer, head: head, isWriting: isWriting))
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {
@@ -200,6 +201,62 @@ struct Scrolling<Content: View>: View {
         // The Mac app says it once, in the page's head.
         if !isDesk, let reach = session.reach {
             ReachLine(reach: reach, calendar: session.clock.calendar)
+        }
+    }
+}
+
+/// What stands over a list, under the bar. On a phone the list runs behind
+/// it; the Mac app ends the list in the canvas there.
+private struct ListHead<Head: View>: ViewModifier {
+    /// How much of the Mac app's fade there is.
+    let faded: CGFloat
+    @Binding var head: CGFloat
+    /// Where the list comes out from under it, on the screen.
+    @Binding var top: CGFloat
+    @ViewBuilder let content: Head
+
+    @Environment(\.isDesk) private var isDesk
+
+    func body(content list: Content) -> some View {
+        if isDesk {
+            list.safeAreaInset(edge: .top, spacing: 0) { measured(TopEdge(faded: faded) { content }) }
+        } else {
+            list.barred(.top) {
+                measured(
+                    VStack(spacing: 0) {
+                        content
+                        // Always there, so that where the list begins is known.
+                        Color.clear.frame(height: 0)
+                    }
+                    .frame(maxWidth: .infinity))
+            }
+        }
+    }
+
+    private func measured(_ head: some View) -> some View {
+        head
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.head = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { top = $0 }
+    }
+}
+
+/// The dock under a list: on a phone where the list has a prompt, or the
+/// tabs as a tab's first screen. A pushed list with neither runs to the
+/// screen's foot.
+private struct DockedList: ViewModifier {
+    let hint: Hint?
+    let writer: Writer?
+    let head: CGFloat
+    let isWriting: Binding<Bool>
+
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.hasTabs) private var hasTabs
+
+    func body(content: Content) -> some View {
+        if isDesk || hint != nil || hasTabs {
+            content.docked(hint, writer, under: head, isWriting: isWriting)
+        } else {
+            content
         }
     }
 }

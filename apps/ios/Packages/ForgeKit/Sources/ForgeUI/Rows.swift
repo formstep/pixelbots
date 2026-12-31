@@ -144,3 +144,12 @@ extension Text {
         return Text("\(Text(verbatim: "#\(number)").foregroundStyle(Paint.muted)) \(title)")
     }
 }
+
+/// Something new in a chat. It isn't the accent: it doesn't wait for you.
+struct Unread: View {
+    var body: some View {
+        Circle()
+            .fill(Paint.text)
+            .frame(width: Fixed.unread, height: Fixed.unread)
+    }
+}

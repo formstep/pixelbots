@@ -39,6 +39,11 @@
     "Nothing is going on.": {},
     "Nothing is going on. Tell %@ what you want built.": {},
     "Previous message": {},
+    "Remove file": {},
+    "With %@ · Version %lld": {
+      "comment": "Context included with a message from a project-file reader. The placeholders are the file name and the version being read."
+    },
+    "×": {},
     "Send": {},
     "Shows the earlier message you wrote": {},
     "Settings": {},

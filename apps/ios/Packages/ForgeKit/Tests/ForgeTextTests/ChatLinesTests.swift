@@ -231,9 +231,9 @@ func whatWritingToACardDoesComesFromHowItStands(column: CardColumn, standing: St
 }
 
 @Test func whatIsWrongWithTheTextIsSaidWithoutTheMac() {
-    let slash = "Slash commands and ! work on your Mac. This goes as text."
-    #expect(says("/loop", .factorysChat) == slash)
-    #expect(says("!ls", .factorysChat) == slash)
+    #expect(says("/loop", .factorysChat) == nil)
+    #expect(says("!ls", .factorysChat) == nil)
+    #expect(says("/loop", .page, preview([("ops", nil)])) == "Sending starts ops, in the factory's chat")
     let long = String(repeating: "x", count: Starts.most + 1)
     #expect(says(long, .factorysChat) == "A message is at most 100,000 characters.")
 }

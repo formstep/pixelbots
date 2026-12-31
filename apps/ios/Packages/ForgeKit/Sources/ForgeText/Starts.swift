@@ -84,9 +84,6 @@ extension Starts {
         if text.unicodeScalars.count > most {
             return Starts(.words("A message is at most 100,000 characters."), isBad: true)
         }
-        if text.hasPrefix("/") || text.hasPrefix("!") {
-            return Starts(.words("Slash commands and ! work on your Mac. This goes as text."))
-        }
         guard let preview else { return nil }
         if let unknown = preview.unknownMentions.first {
             return Starts(.words("No bot is called @\(inALine(unknown))."))

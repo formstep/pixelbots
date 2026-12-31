@@ -109,15 +109,15 @@ private struct DeskWhere: View {
         } foot: {
             Ruled(from: Desk.tile + Space.m) {
                 DeskWay(
-                    symbol: "desktopcomputer", name: "On this Mac",
+                    symbol: .mac, name: "On this Mac",
                     why: "Your bots work here, beside this window."
                 ) { choose(.here) }
                 DeskWay(
-                    symbol: "macbook.and.iphone", name: "On another Mac",
+                    symbol: .otherMac, name: "On another Mac",
                     why: "Follow them from here. You pair the two Macs once."
                 ) { choose(.away) }
                 DeskWay(
-                    symbol: "eyes", name: "Just look around",
+                    symbol: .look, name: "Just look around",
                     why: "A made-up factory. Nothing in it is real."
                 ) { look() }
             }
@@ -127,7 +127,7 @@ private struct DeskWhere: View {
 
 /// One of the ways to go.
 private struct DeskWay: View {
-    let symbol: String
+    let symbol: Symbol
     let name: LocalizedStringKey
     let why: LocalizedStringKey
     let act: () -> Void
@@ -135,7 +135,7 @@ private struct DeskWay: View {
     var body: some View {
         Button(action: act) {
             HStack(spacing: Space.m) {
-                DeskTile { Image(systemName: symbol).imageScale(.small) }
+                DeskTile { symbol.drawn(Desk.icon) }
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(name).type(.headline).foregroundStyle(Paint.text)

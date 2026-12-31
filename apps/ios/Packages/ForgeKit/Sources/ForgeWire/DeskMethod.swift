@@ -12,8 +12,6 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case botDelete = "bot.delete"
     case memoryList = "memory.list"
     case botAbout = "bot.about"
-    case resultList = "result.list"
-    case resultPicture = "result.picture"
     case settingsSet = "settings.set"
     case atOnceGet = "settings.bots_at_once.get"
     case atOnceSet = "settings.bots_at_once.set"
@@ -87,7 +85,7 @@ public enum DeskMethod: String, Sendable, CaseIterable {
         case .projectDeletion, .botDeletion, .documentList, .documentGet, .fileList, .fileGet, .memoryList,
             .botAbout, .atOnceGet, .proposalGet,
             .phoneStatus, .secretList, .servers, .templatePreview,
-            .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
+            .snapshots, .workflows, .doctor, .status:
             false
         }
     }

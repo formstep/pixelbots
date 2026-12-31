@@ -267,6 +267,21 @@ import Testing
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FORGE_SHOTS"] != nil),
+          arguments: [ColorScheme.dark, .light])
+    func anOldWaitingLinkOpensTheQuestionInTheMergedWindow(_ scheme: ColorScheme) async throws {
+        let demo = try await Demo(link: QuestionLink(json(try #require(Asks.all["command"]?.first))))
+        let setting = Setting(name: "window", scheme: scheme,
+                              screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+        let stage = try await Stage(DeskView(session: demo.session, opening: "waiting:3"),
+                                    of: demo.session, setting)
+        try await Task.sleep(for: Desk.rest * 2)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "Later" })
+        #expect(!heard.contains { $0.label == "Waiting for you" })
+        try stage.picture().keep("question-window-\(scheme)")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FORGE_SHOTS"] != nil),
           arguments: Asks.all.keys.sorted(), [ColorScheme.dark, .light])
     func everyKindOverThePrompt(_ kind: String, _ scheme: ColorScheme) async throws {
         let ask = try #require(Asks.all[kind]?.first)
