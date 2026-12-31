@@ -312,7 +312,11 @@ const ERASE: &str = "
     DELETE FROM phone_requests WHERE EXISTS (
         SELECT 1 FROM json_tree(phone_requests.result_json) AS said
         WHERE said.key IN ('project', 'channel')
-            AND said.atom IN (SELECT name FROM gone_places));
+                AND said.atom IN (SELECT name FROM gone_places)
+            OR said.key = 'card' AND said.atom IN (SELECT number FROM gone_cards))
+        -- An ask, as the phone that answered it was sent it.
+        OR result_json ->> '$.requested_by' IS NOT NULL
+            AND result_json ->> '$.id' IN (SELECT id FROM gone_asks);
     DELETE FROM events
         WHERE subject IN (SELECT 'channel:' || name FROM gone_places
                 UNION ALL SELECT 'card:' || number FROM gone_cards

@@ -63,9 +63,19 @@ fn filled(tx: &mut Tx<'_>, name: &str, word: &str) -> Result<i64> {
         json!({ "said": word }),
     )?;
 
-    // Each `?` is the word, the project, its card, that card's chat, the
-    // run on it, or a number that no other project's row has.
-    let number = 100 * open;
+    fill_tables(tx, (name, word), (open, &place, &on_card))?;
+    Ok(backlog)
+}
+
+/// A row with `word` in each table that keeps something of the project
+/// `name`: of its `card`, that card's chat `place`, and the `run` on it.
+fn fill_tables(
+    tx: &mut Tx<'_>,
+    (name, word): (&str, &str),
+    (card, place, run): (i64, &str, &str),
+) -> Result<()> {
+    // One that no other project's row has.
+    let number = 100 * card;
     for sql in [
         "INSERT INTO messages (id, channel, author, author_kind, trust, text, created_at)
              VALUES (:run, :place, 'you', 'you', 'you', :word, 1),
@@ -120,6 +130,14 @@ fn filled(tx: &mut Tx<'_>, name: &str, word: &str) -> Result<i64> {
              VALUES (:card, 'after', 'image/png', :word)",
         "INSERT INTO phone_requests (phone, request_id, digest, result_json, created_at)
              VALUES (1, :run, '', json_object('channel', :place, 'said', :word), 1)",
+        // Answers given on a phone, in the factory's chat: to an ask that
+        // names its card, and to one that's its by its run alone.
+        "INSERT INTO phone_requests (phone, request_id, digest, result_json, created_at)
+             VALUES (1, :run || '-card', '', json_object('id', 1, 'requested_by', 'lead',
+                 'channel', 'all', 'ask', json_object('card', :card, 'text', :word)), 1)",
+        "INSERT INTO phone_requests (phone, request_id, digest, result_json, created_at)
+             VALUES (1, :run || '-ask', '', json_object('id', :number, 'requested_by', 'developer',
+                 'channel', 'all', 'ask', json_object('command', :word)), 1)",
         "INSERT INTO memories (bot_id, body, tags, why, project, source_run_id, created_by,
                  created_at, updated_at)
              VALUES ('qa', :word, :word, :word, :name, :run, 'bot', 1, 1)",
@@ -130,9 +148,9 @@ fn filled(tx: &mut Tx<'_>, name: &str, word: &str) -> Result<i64> {
         let values: [(&str, &dyn rusqlite::ToSql); 6] = [
             (":word", &word),
             (":name", &name),
-            (":card", &open),
+            (":card", &card),
             (":place", &place),
-            (":run", &on_card),
+            (":run", &run),
             (":number", &number),
         ];
         let mut st = tx.conn().prepare(sql)?;
@@ -143,7 +161,7 @@ fn filled(tx: &mut Tx<'_>, name: &str, word: &str) -> Result<i64> {
         }
         st.raw_execute()?;
     }
-    Ok(backlog)
+    Ok(())
 }
 
 /// Each table that has `word` somewhere, the search index's own among them.
