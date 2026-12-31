@@ -291,6 +291,42 @@ import Testing
             ], "one that stays")
     }
 
+    /// What's too long for one answer to a phone is asked for again, half as
+    /// many each time.
+    @Test(arguments: [
+        (Need.runs, ForgeWire.Method.runList), (.asks, .approvalList),
+        (.chat(.project("shop")), .channelHistory), (.newest(in: "shop"), .channelHistory),
+        (.fires(of: "nightly-e2e"), .routineHistory),
+    ])
+    func aListTooLongForOneAnswerIsAskedForInPart(_ need: Need, _ method: ForgeWire.Method) async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        world.link.fits(3, in: method)
+        store.retry([need])
+        await store.settled()
+        let limits = world.link.limits
+        #expect(limits.last.map { $0 <= 3 } == true && limits == limits.sorted(by: >), "\(limits)")
+        #expect(zip(limits, limits.dropFirst()).allSatisfy { $1 == $0 / 2 }, "\(limits)")
+        #expect(store.isWanted(need), "it was read")
+
+        // One that not even one of fits in says so, and isn't asked for on and on.
+        world.link.fits(0, in: method)
+        store.retry([need])
+        await store.settled()
+        #expect(world.link.limits.last == 1)
+    }
+
+    @Test func anotherRefusalIsTheLastWord() async throws {
+        let world = try await World.open()
+        let store = try world.acme
+        _ = world.link.asked()
+        world.link.fail(.runList, .refused(RpcError(code: 3, message: "the answer is too long for a phone; ask for less")))
+        store.retry([.runs])
+        await store.settled()
+        #expect(world.link.asked() == ["run.list acme"])
+        #expect(store.runs.problem == "the answer is too long for a phone; ask for less")
+    }
+
     /// How a card stands changes with its run and with an answer. A board
     /// that isn't on screen is read again once it is, and one that's being
     /// read is read once more.

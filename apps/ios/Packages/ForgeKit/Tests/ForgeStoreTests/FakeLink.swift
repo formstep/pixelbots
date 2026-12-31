@@ -30,6 +30,8 @@ final class FakeLink: Link {
         var errors: [ForgeWire.Method: LinkError] = [:]
         var answers: [ForgeWire.Method: String] = [:]
         var newest: Int?
+        var most: [ForgeWire.Method: Int] = [:]
+        var limits: [Int] = []
         var written: [Data] = []
         var held: ForgeWire.Method?
         var waiting: [CheckedContinuation<Void, Never>] = []
@@ -56,10 +58,17 @@ final class FakeLink: Link {
         let json = try JSONSerialization.jsonObject(with: params) as? [String: Any]
         let line = Self.line(method, json)
         let request = json?["request_id"] as? String
-        let error = hand.withLock { hand in
+        let error = hand.withLock { hand -> LinkError? in
             hand.asked.append(line)
             hand.requests += [request].compactMap(\.self)
             if method.isWrite { hand.written.append(params) }
+            if let most = hand.most[method], let limit = json?["limit"] as? Int {
+                hand.limits.append(limit)
+                if limit > most {
+                    return LinkError.refused(
+                        RpcError(code: 10, message: "the answer is too long for a phone; ask for less"))
+                }
+            }
             return hand.errors[method]
         }
         await withCheckedContinuation { continuation in
@@ -123,6 +132,15 @@ final class FakeLink: Link {
     func answer(_ method: ForgeWire.Method, _ json: String) {
         hand.withLock { $0.answers[method] = json }
     }
+
+    /// An answer with more than `most` of something is longer than a phone
+    /// may be sent.
+    func fits(_ most: Int, in method: ForgeWire.Method) {
+        hand.withLock { $0.most[method] = most }
+    }
+
+    /// How many each call was for of those that `fits` speaks of.
+    var limits: [Int] { hand.withLock(\.limits) }
 
     /// The newest event there is when it's subscribed next.
     func newest(_ seq: Int) {

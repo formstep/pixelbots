@@ -27,9 +27,8 @@ extension FactoryStore {
     func loadChat(_ talk: Talk) async {
         let chat = chat(talk)
         do {
-            let params = HistoryParams(factory: id, channel: talk.source, limit: Self.page)
-            let messages: [MessageInfo] = try await link.call(.channelHistory, params)
-            chat.take(newest: messages, limit: Self.page)
+            let newest = try await messages(in: talk)
+            chat.take(newest: newest.read, limit: newest.limit)
             chat.problem = nil
             chat.forget(runs.value ?? [])
             wasRead(.chat(talk))
@@ -65,39 +64,37 @@ extension FactoryStore {
         return page
     }
 
-    /// An oversized answer is retried at the same boundary with half the
-    /// limit, down to one (spec-ios §4.6). No code uniquely identifies that
-    /// refusal yet; only the spec's exact sentence authorizes this retry,
-    /// never another refusal or an unreadable answer.
+    /// A page of a chat, or as much of one as fits in an answer.
+    private func messages(
+        in talk: Talk, before: Int? = nil
+    ) async throws -> Fitted<[MessageInfo]> {
+        try await fitting(Self.page) { [id, link, source = talk.source] limit in
+            try await link.call(
+                .channelHistory,
+                HistoryParams(factory: id, channel: source, before: before, limit: limit))
+        }
+    }
+
     private func older(
         than before: Int, in chat: ChatStore, once isReady: () async -> Void
     ) async -> OlderPage {
-        var limit = Self.page
-        while true {
-            let params = HistoryParams(
-                factory: id, channel: chat.talk.source, before: before, limit: limit)
-            do {
-                try Task.checkCancellation()
-                let messages: [MessageInfo] = try await link.call(.channelHistory, params)
-                await isReady()
-                try Task.checkCancellation()
-                // A refreshed newest page may have replaced this boundary
-                // while the request was away. Never introduce a history gap.
-                guard chat.messages.first?.seq == before else { return .cancelled }
-                let added = messages.filter { $0.seq < before }
-                guard messages.isEmpty || added.count == messages.count else {
-                    throw LinkError.unreadable
-                }
-                chat.take(older: added, limit: limit)
-                return .read(added.count)
-            } catch LinkError.refused(let error)
-                where error.message == "the answer is too long for a phone; ask for less" && limit > 1
-            {
-                limit = max(1, limit / 2)
-            } catch {
-                guard !Task.isCancelled, let words = Self.words(for: error) else { return .cancelled }
-                return .failed(words)
+        do {
+            try Task.checkCancellation()
+            let older = try await messages(in: chat.talk, before: before)
+            await isReady()
+            try Task.checkCancellation()
+            // A refreshed newest page may have replaced this boundary while
+            // the request was away. Never introduce a history gap.
+            guard chat.messages.first?.seq == before else { return .cancelled }
+            let added = older.read.filter { $0.seq < before }
+            guard older.read.isEmpty || added.count == older.read.count else {
+                throw LinkError.unreadable
             }
+            chat.take(older: added, limit: older.limit)
+            return .read(added.count)
+        } catch {
+            guard !Task.isCancelled, let words = Self.words(for: error) else { return .cancelled }
+            return .failed(words)
         }
     }
 
