@@ -62,10 +62,10 @@ import Testing
         let demo = try await Demo()
         let going = try await stage(.card(83), demo.session).heard()
         let head = "Semicolons, not commas, In progress, developer, then #88 and #91 start"
-        // Right under the bar who answers, and under that the card's head.
-        let name = try #require(going.first { $0.label == "developer, opens its page" }).frame
+        // Who answers is in the bar. Right under it the card's head, on its
+        // panel.
         let its = try #require(going.first { $0.label == head }).frame
-        #expect(name.minY == Stage.bar && its.minY == name.maxY + Space.s, "\(name), \(its)")
+        #expect(its.minY == Stage.bar + Space.s, "\(its)")
 
         let heard = try await stage(.card(85), demo.session).heard()
         #expect(heard.contains { $0.label == "qa asks to run cargo test --workspace --locked" })
@@ -201,8 +201,8 @@ import Testing
         for setting in Setting.all {
             let stage = try await stage(.factorysChat, empty.session, setting)
             let heard = try await stage.heard().map(\.label)
-            #expect(heard.first == "lead, opens its page")
-            #expect(heard.contains("Say what you want, and it proposes the work and the bots for it."))
+            // Who answers is in the bar. Its face is the first thing here.
+            #expect(heard.prefix(2) == ["lead", "Say what you want, and it proposes the work and the bots for it."])
             try stage.picture().keep("factory-chat-empty-\(setting.name)")
         }
     }
@@ -219,18 +219,17 @@ import Testing
         }
     }
 
-    /// It opens scrolled, so its code block fades out under the name.
-    @Test func aChatThatOpensAtItsEndHasTheFade() async throws {
+    /// It opens scrolled, so its code block passes behind the bar. Nothing
+    /// covers it there: it has its whole color under the bar and behind it.
+    @Test func aChatThatOpensAtItsEndRunsBehindTheBar() async throws {
         let demo = try await Demo()
-        let opened = try await stage(.old("qa"), demo.session)
-        let name = try #require(try await opened.heard().first { $0.label == "qa" }).frame
-        // Whole for its first third.
-        let edge = CGRect(
-            x: Space.margin, y: name.maxY + Space.s,
-            width: Setting.dark.screen.width - 2 * Space.margin, height: Space.s)
-        let solid = try await stage(.old("qa"), demo.session, .dark.with { $0.isSolid = true })
-        try #require(try solid.picture().has(.panel, in: edge), "no code is at the edge")
-        #expect(try !opened.picture().has(.panel, in: edge))
+        let drawn = try await stage(.old("qa"), demo.session).picture()
+        try drawn.keep("old-chat-opened")
+        let wide = Setting.dark.screen.width - 2 * Space.margin
+        for y in [Stage.bar, Stage.bar - Space.s] {
+            let edge = CGRect(x: Space.margin, y: y, width: wide, height: Space.s)
+            #expect(drawn.has(.panel, in: edge), "at \(y)")
+        }
     }
 
     /// A chat that has only just outgrown its room, by what you sent from its
@@ -264,6 +263,29 @@ import Testing
         #expect(heard.contains { $0.label == "Show all \(count) characters" }, "\(heard.map { $0.label.prefix(60) })")
     }
 
+    /// Who answers stands in the bar, in the row of its buttons. One bot's
+    /// name opens its page. A project's, and that of a lead the factory
+    /// doesn't have, are only said.
+    @Test func whoAnswersIsSaidInTheBar() async throws {
+        let demo = try await Demo()
+        let whereabouts = Whereabouts()
+        func title(_ talk: Talk, in demo: Demo) async throws -> Stage.Heard {
+            let who = ChatWho(talk, demo.store, demo.seen(), card: nil)
+            let heard = try await Stage(ChatTitle(who: who), of: demo.session, .dark, whereabouts).heard()
+            #expect(heard.count == 1, "\(heard.map(\.label))")
+            return try #require(heard.first)
+        }
+        let lead = try await title(.lead, in: demo)
+        #expect(lead.label == "lead, opens its page")
+        lead.press()
+        #expect(whereabouts.open[whereabouts.tab] == [.bot("lead")])
+        let project = try await title(.project("shop"), in: demo)
+        #expect(project.label == "shop" && project.role != "AXButton")
+        let nameless = try await title(.lead, in: Demo(factory: "notes-app"))
+        #expect(nameless.label == "Chat" && nameless.role != "AXButton")
+        #expect(whereabouts.open[whereabouts.tab] == [.bot("lead")], "neither opens anything")
+    }
+
     /// One that fits starts under the bar.
     @Test func aShortChatStartsAtTheTop() async throws {
         let demo = try await Demo()
@@ -273,7 +295,9 @@ import Testing
                 let head = try #require(heard.first { $0.label.hasPrefix(head) })
                 let who = try #require(
                     heard.first { $0.label == "What the card asks for, written by lead" })
-                #expect(abs(who.frame.minY - head.frame.maxY - Space.s) <= 4, "#\(card): \(who.frame)")
+                // The head's panel ends `space-s` under it, and the chat
+                // begins as far under that.
+                #expect(abs(who.frame.minY - head.frame.maxY - 2 * Space.s) <= 4, "#\(card): \(who.frame)")
             }
         }
         let link = StagedLink(answers: [
@@ -283,9 +307,9 @@ import Testing
             """, .runList: "[]",
         ], isWriting: false)
         let heard = try await stage(.factorysChat, Demo(link: link).session).heard()
-        #expect(heard.prefix(2).map(\.label) == ["lead, opens its page", "Today"])
-        let name = try #require(heard.first).frame.maxY + Space.s
-        #expect(heard[1].frame.minY < name + Space.xxl)
+        // Who answers is in the bar, so the day is first.
+        let day = try #require(heard.first)
+        #expect(day.label == "Today" && day.frame.minY < Stage.bar + Space.xxl, "\(day)")
     }
 
     /// Messages far higher than the screen: a list that guesses their height

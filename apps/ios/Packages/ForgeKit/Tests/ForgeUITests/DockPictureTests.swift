@@ -42,10 +42,16 @@ extension Pictures {
 
     @Test func thePromptAndTheTabsMeasureWhatIsDrawn() async throws {
         let session = try await Demo().session
-        let drawn = try await stage(.chats, session, .dark).picture()
+        let stage = try await stage(.chats, session, .dark)
+        let atRest = try stage.picture()
         // 34 of safe foot, tabs of 44, 12, and a prompt of 100.
-        let rows = try #require(drawn.promptRows(.dark))
+        let rows = try #require(atRest.promptRows(.dark))
         #expect(rows.count == 100 * Drawn.scale && rows.lowerBound == 684 * Drawn.scale)
+        // The list passes behind all of it. At its end it has left the dock,
+        // and what's between the prompt and the tabs is the canvas.
+        try await stage.scroll()
+        let drawn = try stage.picture()
+        #expect(drawn.promptRows(.dark) == rows)
         // The words are over the buttons, and the row's leading end is free.
         #expect(drawn.has(.muted, in: CGRect(x: 30, y: 701, width: 200, height: 22)))
         #expect(drawn.isOnly(.field, in: CGRect(x: 40, y: 734, width: 250, height: 47)))
@@ -69,7 +75,9 @@ extension Pictures {
         let under = rest.divided(atDistance: 8, from: .maxYEdge).slice
         #expect(drawn.isOnly(.canvas, in: over) && drawn.isOnly(.canvas, in: under))
         // Without a home indicator the tabs stand 8 over the edge.
-        let without = try await stage(.chats, session, .dark.with { $0.foot = 0 }).picture()
+        let footless = try await self.stage(.chats, session, .dark.with { $0.foot = 0 })
+        try await footless.scroll()
+        let without = try footless.picture()
         #expect(without.isOnly(.raised, in: CGRect(x: 47, y: 823, width: 12, height: 3)))
         #expect(without.isOnly(.canvas, in: CGRect(x: 0, y: 867, width: 402, height: 7)))
     }
@@ -105,19 +113,17 @@ extension Pictures {
                 #expect(!heard.contains { $0.role == "AXTabGroup" }, "\(setting.name)")
                 let drawn = try stage.picture()
                 try drawn.keep("chats-\(name)-\(setting.name)")
-                let foot = setting.screen.height - Setting.keyboard
-                let under = CGRect(x: 0, y: foot - 7, width: setting.screen.width, height: 6)
-                #expect(drawn.isOnly(.canvas, in: under, setting.scheme), "8 over the keyboard")
-                // Its top stays 8 under the bar, however much is written.
-                let over = CGRect(x: 130, y: Stage.bar, width: 100, height: 7)
-                #expect(drawn.isOnly(.canvas, in: over, setting.scheme) || name == "writing")
-                // At the largest text that leaves less than a line of the
-                // list, which would only be scraps.
-                if name == "writing-long", setting.size != .large {
-                    let free = CGRect(
-                        x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
-                    #expect(drawn.isOnly(.canvas, in: free, setting.scheme))
-                }
+                // The list passes behind it, so it's measured by its outline:
+                // 8 over the keyboard, and its top stays 8 under the bar
+                // however much is written.
+                let rows = try #require(drawn.promptRows(setting.scheme), "\(name), \(setting.name)")
+                let (top, foot) = (
+                    CGFloat(rows.lowerBound) / CGFloat(Drawn.scale),
+                    CGFloat(rows.upperBound + 1) / CGFloat(Drawn.scale)
+                )
+                let keyboard = setting.screen.height - Setting.keyboard
+                #expect(abs(foot - (keyboard - Space.s)) <= 1, "\(name), \(setting.name): \(foot)")
+                #expect(top >= Stage.bar + Space.s - 1, "\(name), \(setting.name): \(top)")
             }
         }
     }
@@ -139,49 +145,12 @@ extension Pictures {
             while ContinuousClock.now < end {}
         }
         try await stage.write()
-        let free = CGRect(x: 0, y: Stage.bar, width: setting.screen.width, height: Self.leftFree)
-        #expect(try stage.picture().isOnly(.canvas, in: free))
-    }
-
-    /// A line of the list that would only show in the two fades is no line:
-    /// between the bar and a full prompt it's canvas then.
-    @Test func aFullPromptLeavesNoScrapsOfTheList() async throws {
-        let link = StagedLink()
-        link.refuse(.channelPreview, "not now")
-        let session = try await Demo(link: link).session
-        let wide = Setting.dark.with { $0.foot = Setting.keyboard }
-        for isAway in [false, true] {
-            if isAway {
-                link.lose(.macAway)
-                try await until { session.reach != nil }
-            }
-            // The reach line, pinned at this size, takes its part of the room.
-            let setting = wide.with {
-                $0.name = isAway ? "xxxl-away" : "ax3-402"
-                $0.size = isAway ? .xxxLarge : .accessibility3
-                if isAway { $0.screen = CGSize(width: 420, height: 912) }
-            }
-            let whereabouts = at(.chats)
-            whereabouts.draft = String(repeating: "one line of words\n", count: 12)
-            let stage = try await Stage(
-                FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
-            try await stage.write()
-            let drawn = try stage.picture()
-            try drawn.keep("chats-full-\(setting.name)")
-            let line = Measures(setting.size).line
-            let prompt = setting.prompt + 5 * line
-            let dock = setting.screen.height - Setting.keyboard - Space.s - prompt
-            var top = Stage.bar
-            if isAway {
-                let head = try #require(session.reach).head
-                let said = try await stage.heard().first { $0.label.hasPrefix(head) }
-                top = try #require(said).frame.maxY
-            }
-            #expect(dock - top > line, "\(setting.name): the old rule would show the list")
-            #expect(dock - top < line + Space.l + Space.xxl, "\(setting.name)")
-            let free = CGRect(x: 0, y: top, width: setting.screen.width, height: dock - top - 1)
-            #expect(drawn.isOnly(.canvas, in: free, setting.scheme), "\(setting.name)")
-        }
+        // It has come to stand 8 over the keyboard, grown to its lines.
+        let rows = try #require(try stage.picture().promptRows(setting.scheme))
+        let foot = CGFloat(rows.upperBound + 1) / CGFloat(Drawn.scale)
+        #expect(abs(foot - (setting.screen.height - Setting.keyboard - Space.s)) <= 1, "\(foot)")
+        let high = CGFloat(rows.count) / CGFloat(Drawn.scale)
+        #expect(high > setting.prompt + 3 * Measures(setting.size).line, "\(high)")
     }
 
     /// At the accessibility sizes a draft you aren't writing takes two lines
@@ -276,9 +245,4 @@ extension Pictures {
         #expect(try draw(two, 2, 0).looksLike(uncut), "no … when nothing follows")
         #expect(try !draw(more, 2, 0).looksLike(uncut), "… when more follows")
     }
-
-    /// What a prompt of six lines leaves under the bar at the largest text
-    /// drawn here, less what its own edge takes: a line of the app's face is
-    /// a point higher on a Mac than one of the system's was.
-    private static let leftFree: CGFloat = 28
 }

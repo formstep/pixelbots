@@ -128,7 +128,9 @@ struct PreviousPictures {
     @Test func writingWithoutAReadableLineSuppressesBothPositionalControls() async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let chat = demo.store.chat(.lead)
-        let setting = Setting.dark.with { $0.foot = Setting.keyboard }
+        // The way to the newest message floats and the chat's name is in the
+        // bar, so only a small screen has no room left over a full prompt.
+        let setting = Setting.narrow.with { $0.foot = Setting.keyboard }
         let stage = try await stage(demo.session, setting)
         try await stage.write()
         try await stage.scrollUp(by: 300)
@@ -273,7 +275,7 @@ struct PreviousPictures {
             let first = try #require(words.first)
             let down = try #require(heard.first { $0.label == "To the newest message" })
             // Between the bubble's edge and its words, from the first of them
-            // to where the chat fades.
+            // to over the way to the newest message.
             let side = CGRect(
                 x: first.frame.minX - Space.l + 1, y: first.frame.minY, width: Space.l - 2,
                 height: down.frame.minY - Space.m - Space.xxl - first.frame.minY)
@@ -298,7 +300,7 @@ struct PreviousPictures {
         let bubble = try #require(
             heard.first { $0.label.hasPrefix("You, ") }, "\(heard.map { ($0.label, $0.frame) })")
         let first = try #require(heard.first { $0.label == "Message 65." })
-        #expect(abs(bubble.frame.minY - button.frame.maxY - Space.m) < 1, "\(bubble.frame)")
+        #expect(abs(bubble.frame.minY - button.frame.maxY - Space.s) < 1, "\(bubble.frame)")
         #expect(first.frame.minY >= bubble.frame.minY && first.frame.maxY < bubble.frame.minY + Space.tap)
     }
 
@@ -461,7 +463,8 @@ struct PreviousPictures {
         head.press()
         // An animated scroll doesn't move in a window that's never shown: the
         // chat is at its top once it's over, and until then nothing changes.
-        try await until { !link.older.isEmpty }
+        // Asked for isn't come: the first message is there once they have.
+        try await until { demo.store.chat(.card(83)).messages.first?.seq == 1 }
         let heard = try await stage.heard()
         #expect(link.older.first?.before == 51)
         let asks = try #require(
@@ -512,12 +515,12 @@ struct PreviousPictures {
         #expect(away.contains { $0.label == "To the newest message" })
         // The lane takes its room over the messages.
         if let moved = away.first(where: { $0.label == newest.label }) {
-            let down = CGFloat(points) + Space.tap + Space.m
+            let down = CGFloat(points) + Space.tap + Space.s
             #expect(abs(moved.frame.minY - newest.frame.minY - down) < 1)
         }
-        // And back, the same way.
-        // The lane and To newest's slot took their room, and give it back.
-        try await stage.scrollUp(by: -CGFloat(points) - 2 * Space.tap - 3 * Space.m, byFinger: false)
+        // And back, the same way. The lane took its room, and gives it back;
+        // the way to the newest message floats, and takes none.
+        try await stage.scrollUp(by: -CGFloat(points) - Space.tap - Space.s, byFinger: false)
         let back = try await stage.heard()
         #expect(!back.contains { ["To your previous message", "To the newest message"].contains($0.label) })
         demo.store.take(RunDelta(
@@ -543,14 +546,15 @@ struct PreviousPictures {
         #expect(try #require(newest.first { $0.label == "Message 100." }).frame.maxY < prompt.frame.minY)
     }
 
+    /// Nothing covers a message at the lane: it passes behind it and is seen.
     @Test(arguments: [Setting.dark, .light])
-    func aMessageCutByTheLaneFadesOutUnderIt(_ setting: Setting) async throws {
+    func aMessageCutByTheLanePassesBehindIt(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let stage = try await stage(demo.session, setting)
         try await stage.scrollUp(by: 300)
         let browsing = try await stage.heard()
         let button = try #require(browsing.first { $0.label == "To your previous message" })
-        let top = button.frame.maxY + Space.m
+        let top = button.frame.maxY + Space.s
         let cut = try #require(browsing.first {
             $0.label.hasPrefix("Message ") && $0.frame.minY > top + Space.l
         }, "\(browsing.map { ($0.label, $0.frame) })")
@@ -560,10 +564,9 @@ struct PreviousPictures {
         let there = try #require(try await stage.heard().first { $0.label == cut.label })
         try #require(abs(there.frame.midY - top) < 1)
         let picture = try stage.picture()
-        let below = { CGRect(x: cut.frame.minX, y: top, width: cut.frame.width, height: $0) }
-        #expect(!picture.has(.text, in: below(Space.xs), setting.scheme))
-        // Whole for its first third, so that no scrap of a line is there.
-        #expect(!picture.isOnly(.canvas, in: below(Space.xxl), setting.scheme), "it fades, and isn't gone")
+        let band = { CGRect(x: cut.frame.minX, y: $0, width: cut.frame.width, height: Space.s) }
+        #expect(picture.has(.text, in: band(top), setting.scheme), "under the lane it has its full color")
+        #expect(picture.has(.text, in: band(top - Space.s), setting.scheme), "and behind it too")
         try picture.keep("previous-cut-\(setting.name)")
     }
 
@@ -578,8 +581,9 @@ struct PreviousPictures {
                                   "target \(number): \(after.map { ($0.label, $0.frame) })")
         let head = after.first { $0.label == "To your previous message" }?.frame.maxY
             ?? button.frame.maxY
-        #expect(target.frame.minY >= head + Space.m - Space.hair)
-        #expect(target.frame.minY <= head + Space.m + Space.s)
+        // The lane's foot is `space-s`: the capsule floats close over it.
+        #expect(target.frame.minY >= head + Space.s - Space.hair)
+        #expect(target.frame.minY <= head + Space.s + Space.s)
     }
 
     private func stage(

@@ -234,6 +234,12 @@ final class Stage {
     /// told that somebody moves it. Without a finger it's told nothing, as
     /// when VoiceOver moves it. `held` is what comes before the finger is
     /// lifted.
+    /// How far the chat is scrolled from its first line.
+    func scrolled() throws -> CGFloat {
+        let list = try #require(views(NSScrollView.self).first)
+        return list.contentView.bounds.minY + list.contentInsets.top
+    }
+
     func scrollUp(
         by points: CGFloat, byFinger: Bool = true, held: () async throws -> Void = {}
     ) async throws {

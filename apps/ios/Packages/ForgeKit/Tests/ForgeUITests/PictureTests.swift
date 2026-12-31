@@ -70,7 +70,7 @@ struct Scene: Hashable, CustomTestStringConvertible {
         for (scene, says, hints) in [
             (
                 Scene(name: "factory-chat", tab: .chats, place: .factorysChat),
-                ["Chat", "Nothing here yet."], ["Name a bot with @"]
+                ["Nothing here yet."], ["Name a bot with @"]
             ),
             (
                 .chats, ["Chat, pinned, Ask for a project, or anything else", "notes-app, 10:00", "Bots"],
@@ -303,43 +303,8 @@ struct Scene: Hashable, CustomTestStringConvertible {
         #expect(wider >= Fixed.elsewhere + Space.xs - 1)
     }
 
-    /// Beside the factory's name, over the edge of the prompt or the tabs,
-    /// between the two, and beside and under them.
-    @Test func nothingShowsThroughAtTheEdges() async throws {
-        let session = try await Demo().session
-        let bar = [
-            CGRect(x: 122, y: 0, width: 280, height: Stage.bar),
-            CGRect(x: 0, y: Stage.bar - 8, width: 402, height: 8),
-            CGRect(x: 0, y: 841, width: 402, height: 33),
-        ]
-        let dock = [
-            Scene.chats: [
-                CGRect(x: 0, y: 676, width: 402, height: 7), CGRect(x: 0, y: 676, width: 15, height: 198),
-                CGRect(x: 387, y: 676, width: 15, height: 198), CGRect(x: 0, y: 785, width: 402, height: 10),
-            ],
-            .results: [
-                CGRect(x: 0, y: 788, width: 402, height: 7), CGRect(x: 0, y: 788, width: 20, height: 86),
-                CGRect(x: 86, y: 796, width: 8, height: 44),
-            ],
-        ]
-        for isSolid in [false, true] {
-            for (scene, areas) in dock {
-                for by in stride(from: CGFloat(20), to: 100, by: 11) {
-                    let stage = try await stage(scene, session, .dark.with { $0.isSolid = isSolid })
-                    #expect(try await stage.scroll(by: by) == by, "\(scene) fits")
-                    let drawn = try stage.picture()
-                    if by == 53 { try drawn.keep("\(scene.name)-scrolled\(isSolid ? "-solid" : "")") }
-                    for area in bar + areas {
-                        #expect(drawn.isOnly(.canvas, in: area), "\(scene), \(area), scrolled \(by)")
-                    }
-                }
-            }
-        }
-    }
-
-    /// A page's first line stands right under the bar, where the fade is
-    /// once the list has moved. At rest it has its whole color from its
-    /// capitals down.
+    /// A page's first line stands right under the bar, and has its whole
+    /// color from its capitals down.
     @Test func atRestTheFirstLineHasItsWholeColor() async throws {
         let session = try await Demo().session
         for setting in Setting.drawn {
@@ -356,11 +321,10 @@ struct Scene: Hashable, CustomTestStringConvertible {
         }
     }
 
-    /// From `space-l` on the fade is whole: no line reaches the bar's lower
-    /// edge in its own color, and without the fade some do.
-    @Test func aLineThatScrollsAwayIsGoneByTheBar() async throws {
+    /// A line that scrolls away keeps its color: it's as it is where nothing
+    /// is see-through, at the bar's lower edge and behind the bar.
+    @Test func aLineThatScrollsAwayKeepsItsColor() async throws {
         let session = try await Demo().session
-        let edge = CGRect(x: 0, y: Stage.bar, width: Setting.dark.screen.width, height: Space.xs)
         let row = try await stage(.chats, session, .dark).heard()[0].frame.height
         for by in [Space.l, Space.l + row] {
             let stage = try await stage(.chats, session, .dark)
@@ -368,11 +332,12 @@ struct Scene: Hashable, CustomTestStringConvertible {
             let solid = try await self.stage(.chats, session, .dark.with { $0.isSolid = true })
             try await solid.scroll(by: by)
             let (drawn, whole) = (try stage.picture(), try solid.picture())
-            let there = [Paint.text, .muted].filter { whole.has($0, in: edge) }
-            #expect(there != [], "no line is at the edge, scrolled \(by)")
-            for paint in there {
-                #expect(!drawn.has(paint, in: edge), "\(paint), scrolled \(by)")
+            for y in [Stage.bar, Stage.bar - Space.l] {
+                let edge = CGRect(x: 122, y: y, width: 280, height: Space.l)
+                #expect(drawn.looksLike(whole, in: edge), "at \(y), scrolled \(by)")
             }
+            let behind = CGRect(x: 0, y: Stage.bar - Space.xxl, width: 402, height: Space.xxl + Space.l)
+            #expect([Paint.text, .muted].contains { drawn.has($0, in: behind) }, "scrolled \(by)")
         }
     }
 

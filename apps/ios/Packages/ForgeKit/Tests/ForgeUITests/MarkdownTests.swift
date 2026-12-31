@@ -487,7 +487,7 @@ import Testing
             #expect(heard.contains { $0.label.contains("row 370 of") })
             let end = try stage.picture()
             try end.keep("\(name)-end-\(setting.name)")
-            end.expectFade(setting, name)
+            end.expectBehindBar(setting, name)
             // The bubble's foot, between its corners.
             let foot = CGRect(
                 x: setting.screen.width / 2, y: setting.screen.height - setting.foot - Space.xxl,
@@ -527,7 +527,7 @@ import Testing
                 try await stage.scroll()
                 let end = try stage.picture()
                 try end.keep("\(name)-end-\(setting.name)")
-                end.expectFade(setting, name)
+                end.expectBehindBar(setting, name)
                 #expect(end.has(.markLink, setting.scheme), "\(name), \(setting.name)")
             }
         }

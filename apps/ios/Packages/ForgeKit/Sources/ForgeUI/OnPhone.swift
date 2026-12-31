@@ -12,6 +12,20 @@ let isPhone: Bool = {
     #endif
 }()
 
+extension View {
+    /// A bar at an edge of what scrolls. On a phone it's the scroll's own:
+    /// what passes under it stays to be seen, softly blurred by the system. A
+    /// Mac draws a line along such a bar, so there it only takes its room.
+    @ViewBuilder
+    func barred(_ edge: VerticalEdge, @ViewBuilder by bar: () -> some View) -> some View {
+        if isPhone {
+            safeAreaBar(edge: edge, spacing: 0, content: bar)
+        } else {
+            safeAreaInset(edge: edge, spacing: 0, content: bar)
+        }
+    }
+}
+
 /// Puts words where the person can paste them. Only ever at their own tap on
 /// "Copy".
 @MainActor

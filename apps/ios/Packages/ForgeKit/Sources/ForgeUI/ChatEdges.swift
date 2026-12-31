@@ -50,7 +50,7 @@ struct ChatEdges<Head: View>: ViewModifier {
                     }
                 }
                 .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
-                .safeAreaBar(edge: .top, spacing: 0) {
+                .barred(.top) {
                     top.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
                 }
         }

@@ -99,19 +99,12 @@ private struct Docked: ViewModifier {
     @Environment(\.isDesk) private var isDesk
 
     func body(content: Content) -> some View {
-        Group {
-            if isDesk {
-                content.safeAreaInset(edge: .bottom, spacing: 0) { dock }
-            } else {
-                // A bar of the scroll's own: what passes under the prompt
-                // and the tabs stays to be seen, softly blurred by the system.
-                content.safeAreaBar(edge: .bottom, spacing: 0) { dock }
+        content
+            .barred(.bottom) { dock }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
+                hasSafeFoot = $0
             }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
-        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: {
-            hasSafeFoot = $0
-        }
     }
 
     @ViewBuilder private var dock: some View {

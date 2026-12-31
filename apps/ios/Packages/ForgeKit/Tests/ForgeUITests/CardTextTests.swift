@@ -31,7 +31,9 @@ import Testing
         #expect(turns == [who.label, Self.asks])
         let text = try #require(heard.first { $0.label == Self.asks })
         #expect(text.frame.minX == Space.margin)
-        #expect(abs(text.frame.minY - head.frame.maxY - Space.s) <= 4, "nothing between them")
+        // The head's panel ends `space-s` under it, and the text begins as
+        // far under that.
+        #expect(abs(text.frame.minY - head.frame.maxY - 2 * Space.s) <= 4, "nothing between them")
         #expect(who.frame.minY == text.frame.minY)
         let drawn = try stage.picture()
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "no bubble")
@@ -155,7 +157,7 @@ import Testing
         #expect(!heard.contains { $0.label.hasPrefix(Self.before) })
         let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice, ") })
         let day = try #require(heard.first { $0.label == "Today" })
-        #expect(abs(day.frame.minY - head.frame.maxY - Space.s) <= 4)
+        #expect(abs(day.frame.minY - head.frame.maxY - 2 * Space.s) <= 4)
         let drawn = try stage.picture()
         #expect(ends(drawn, .dark) == [] && !drawn.has(.bad))
     }
@@ -307,7 +309,7 @@ import Testing
         // A card it names opens, whoever wrote it.
         let end = try stage.picture()
         try end.keep("\(name)-end-\(setting.name)")
-        end.expectFade(setting, name)
+        end.expectBehindBar(setting, name)
         #expect(end.has(.markLink, setting.scheme))
         #expect(!(try await stage.heard().contains { $0.label.hasPrefix(Self.before) }))
         #expect(barTitle(place, factory: "acme") == "#99")

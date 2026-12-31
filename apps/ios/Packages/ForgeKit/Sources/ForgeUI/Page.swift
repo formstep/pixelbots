@@ -221,7 +221,7 @@ private struct ListHead<Head: View>: ViewModifier {
         if isDesk {
             list.safeAreaInset(edge: .top, spacing: 0) { measured(TopEdge(faded: faded) { content }) }
         } else {
-            list.safeAreaBar(edge: .top, spacing: 0) {
+            list.barred(.top) {
                 measured(
                     VStack(spacing: 0) {
                         content

@@ -67,7 +67,9 @@ struct OlderPictures {
         for _ in 0..<4 { try await stage.scrollUp(by: 600) }
         try #require(link.older.isEmpty)
         var before: [Stage.Heard] = []
-        try await stage.scrollUp(by: 700) {
+        // To within a screen of the first line, and not to it. How high the
+        // rows above are is guessed until they're drawn, so it's measured.
+        try await stage.scrollUp(by: try stage.scrolled() - 200) {
             try await stage.settle()
             #expect(link.older.count == 1)
             before = try await stage.heard().filter {
