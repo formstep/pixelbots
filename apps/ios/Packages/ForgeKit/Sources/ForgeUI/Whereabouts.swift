@@ -36,12 +36,22 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
+    /// Question navigation lasts for this window, not for a chat view's life.
+    @ObservationIgnored private var questionQueues: [String: Questions] = [:]
+
+    func questions(in store: FactoryStore) -> Questions {
+        if let queue = questionQueues[store.id] { return queue }
+        let queue = Questions()
+        questionQueues[store.id] = queue
+        return queue
+    }
+
     #if os(macOS)
         /// An explicitly loaded local file carried into the one Chat prompt.
         var deskFile: FileContext?
     #endif
 
-    /// The ask shown beside the list of what waits, in the Mac app.
+    /// A legacy Waiting link still names the exact question to open.
     var ask: Int?
     /// Or the run shown there, if you chose one.
     var leftRun: Int?

@@ -62,6 +62,19 @@ pub async fn keep_going(daemon: Arc<Daemon>) {
     }
 }
 
+/// Suspend this factory's checks as at daemon shutdown: an unfinished
+/// attempt is taken up, rather than failed, once the factory resumes.
+pub async fn suspend_checks(daemon: &Daemon, host: &FactoryHost) -> Result<(), StoreError> {
+    let running = host
+        .store
+        .read(|c| workflow_runs::with_status(c, WorkflowStatus::Running))
+        .await?;
+    for run in running {
+        check::stop(daemon, &run.id);
+    }
+    Ok(())
+}
+
 /// What starts a workflow run.
 #[derive(Debug, Clone)]
 pub struct Begin {
@@ -297,7 +310,9 @@ pub async fn go_on(daemon: &Arc<Daemon>, host: &Arc<FactoryHost>) -> Result<(), 
         .read(|c| {
             let mut going = Vec::new();
             for run in workflow_runs::with_status(c, WorkflowStatus::Running)? {
-                if !turns::keeps_waiting(c, &run)? {
+                if forge_store::pause::may_start(c, &run.project)?
+                    && !turns::keeps_waiting(c, &run)?
+                {
                     going.push(run);
                 }
             }
@@ -375,7 +390,9 @@ impl Engine {
     /// Take `run` a step on, if it can go one: what it starts, if it starts
     /// something.
     fn step(&self, tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<Option<Begun>, StoreError> {
-        if turns::keeps_waiting(tx.conn(), run)? {
+        if !forge_store::pause::may_start(tx.conn(), &run.project)?
+            || turns::keeps_waiting(tx.conn(), run)?
+        {
             return Ok(None);
         }
         let workflow = match definition(tx.conn(), run)? {

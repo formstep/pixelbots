@@ -653,10 +653,15 @@ mod tests {
     fn existing_specs_and_pending_proposals_gain_no_guessed_owner() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("old.db")).unwrap();
-        for sql in &MIGRATIONS[..64] {
+        for sql in &MIGRATIONS[..65] {
             conn.execute_batch(sql).unwrap();
         }
-        conn.pragma_update(None, "user_version", 64).unwrap();
+        conn.pragma_update(None, "user_version", 65).unwrap();
+        conn.execute(
+            "INSERT INTO factory_pause (id, paused_at) VALUES (1, 42)",
+            [],
+        )
+        .unwrap();
         // Only these old rows matter; their approval/run provenance isn't ownership.
         conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
         conn.execute_batch(
@@ -672,6 +677,14 @@ mod tests {
         assert_eq!(artifact[0].project, None);
         let proposal = crate::proposals::by_approval(&conn, 1).unwrap().unwrap();
         assert_eq!(proposal.project, None);
+        let paused_at: i64 = conn
+            .query_row(
+                "SELECT paused_at FROM factory_pause WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(paused_at, 42);
     }
 
     #[test]

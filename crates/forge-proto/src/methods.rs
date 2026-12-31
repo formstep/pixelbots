@@ -36,6 +36,10 @@ pub mod method {
         pub const FACTORY_VALIDATE: &str = "factory.validate";
         pub const FACTORY_RELOAD: &str = "factory.reload";
         pub const FACTORY_INIT: &str = "factory.init";
+        /// Human-only, on this Mac or a paired device. A pause is durable.
+        pub const FACTORY_WORK_STATE: &str = "factory.work_state";
+        pub const FACTORY_PAUSE: &str = "factory.pause";
+        pub const FACTORY_RESUME: &str = "factory.resume";
 
         /// What's written in a place, by the name `channel` gives it.
         ///

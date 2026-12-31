@@ -149,6 +149,7 @@ struct Dock: View {
     @Environment(\.isDesk) private var isDesk
     @Environment(\.hasTabs) private var hasTabs
     @Environment(\.run) private var run
+    @Environment(\.questionContext) private var questionContext
     @Environment(\.openReference) private var openReference
 
     init(
@@ -166,7 +167,13 @@ struct Dock: View {
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
-            if let hint { prompt(hint) }
+            if let questionContext {
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                    if let hint { prompt(hint) }
+                }
+            } else if let hint {
+                prompt(hint)
+            }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
             if hasTabs, !isRaised, !isDesk {

@@ -29,7 +29,7 @@ public struct DeskView: View {
     public init(session: Session, opening: String? = nil) {
         self.session = session
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
-        first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
+        first = opening.flatMap(DeskPlace.init) ?? .chat
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
         pushed = opening.flatMap(Place.init(written:))
     }
@@ -157,7 +157,6 @@ public struct DeskView: View {
         case .bot(let name): return inALine(name)
         case .settings, .knowledge, .memory, .about: return "Settings"
         case .used: return "Used today"
-        case .waiting: return "Waiting for you"
         case .bots, .activity: return "Bots"
         case nil: return "Back"
         }
@@ -209,7 +208,9 @@ public struct DeskView: View {
         }
         switch called.command {
         case .chat: go(to: .chat)
-        case .waiting: go(to: .waiting)
+        case .waiting:
+            whereabouts.questions(in: store).open(whereabouts.ask.map(QuestionID.ask) ?? whereabouts.leftRun.map(QuestionID.run))
+            go(to: .chat)
         case .activity: go(to: .activity)
         case .results: return "Open a project's Done to see what is finished."
         case .knowledge: go(to: .knowledge)
@@ -268,7 +269,6 @@ extension Place {
 enum DeskPlace: Hashable {
     /// The factory's chat, where the lead answers.
     case chat
-    case waiting
     case activity
     case bots
     case used
@@ -306,7 +306,7 @@ enum DeskPlace: Hashable {
         let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
         switch (parts.first, parts.dropFirst().first) {
         case ("chat", nil): self = .chat
-        case ("waiting", nil): self = .waiting
+        case ("waiting", nil): self = .chat
         case ("activity", nil): self = .activity
         case ("bots", nil): self = .bots
         case ("used", nil): self = .used
@@ -334,8 +334,6 @@ private struct DeskRoot: View {
         case .chat:
             ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
                 .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
-        case .waiting:
-            DeskWaiting(session: session, store: store)
         case .activity:
             DeskBot(session: session, store: store)
         case .bots:

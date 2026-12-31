@@ -191,6 +191,8 @@ pub(super) fn event(kind: &str) -> bool {
     // folder's path.
     [
         "factory.loaded",
+        "factory.paused",
+        "factory.resumed",
         "project.made",
         "project.changed",
         "project.deleted",
@@ -768,6 +770,21 @@ mod tests {
         }
         for kind in ["project", "project.", "project.mad", "project.removed"] {
             assert!(!event(kind), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_paired_device_sees_exactly_the_two_pause_state_events() {
+        for kind in ["factory.paused", "factory.resumed"] {
+            assert!(event(kind));
+            for other in [
+                format!("{kind}.more"),
+                format!(" {kind}"),
+                format!("{kind} "),
+                kind.to_uppercase(),
+            ] {
+                assert!(!event(&other), "{other}");
+            }
         }
     }
 

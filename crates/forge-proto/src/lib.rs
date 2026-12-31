@@ -21,6 +21,7 @@ mod notices;
 mod paired;
 mod pairing;
 pub mod paths;
+mod pause;
 pub mod phone;
 mod program;
 mod project_files;
@@ -90,6 +91,7 @@ pub use pairing::{
     PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
     PhonePairStartParams, PhonePairStarted, PhonePassNeeded,
 };
+pub use pause::{WorkParams, WorkState};
 pub use program::ProgramFile;
 pub use project_files::{
     FileChanged, FileDetail, FileInfo, FileListParams, FileParams, FileVersion,
@@ -131,9 +133,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 46;
+pub const PROTOCOL_VERSION: u32 = 47;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 47: `factory.work_state`, `factory.pause` and `factory.resume`; older
+/// clients never call them. The pause also defers their run starts.
 /// 46: `bot.deletion` and `bot.delete`, which an older client never calls, and
 /// a factory's `deleted_bots`, which one passes over.
 /// 45: a memory has its score, and may have gone with one, which an older
