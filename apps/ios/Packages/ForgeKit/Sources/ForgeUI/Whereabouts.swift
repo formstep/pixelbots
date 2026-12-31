@@ -35,6 +35,9 @@ final class Whereabouts {
     /// The ask shown beside the list of what waits, in the Mac app.
     var ask: Int?
 
+    /// The card shown beside its board, in the Mac app.
+    var beside: Int?
+
     /// The ask you're answering in words. The dock is out of the way then.
     var answers: Int?
 
@@ -75,7 +78,7 @@ final class Whereabouts {
 
     /// Another factory is shown: each tab is at its first screen.
     func show(_ shown: String?) {
-        open = [:]
+        (open, beside) = ([:], nil)
         // What was written before the first one came goes on in it.
         if factory == nil, let before = drafts.removeValue(forKey: nil) {
             drafts[shown] = before

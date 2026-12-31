@@ -126,8 +126,9 @@ async fn delete(
 
 fn question(goes: &ProjectDeletion) -> String {
     format!(
-        "This can't be undone. {}, its chat and its memories go, and so do Forge's older copies \
-         of its database. The folder on this Mac, its branches and the bots stay.\nDelete {}?",
+        "This can't be undone. {}, its chat and its memories go. So do Forge's older backups of \
+         this factory, with all its projects; a new one is made without this project. The folder \
+         on this Mac, its branches and the bots stay.\nDelete {}?",
         counted(goes),
         clean(&goes.name)
     )
@@ -336,6 +337,7 @@ mod tests {
             };
             let said = delete(&client, params, |question| {
                 assert!(question.starts_with("This can't be undone. 12 cards (3 open), 1 file"));
+                assert!(question.contains("older backups of this factory, with all its projects;"));
                 assert!(question.ends_with("\nDelete faq?"), "{question}");
                 Ok(yes)
             });

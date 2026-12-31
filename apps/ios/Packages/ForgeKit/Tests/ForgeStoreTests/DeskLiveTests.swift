@@ -160,11 +160,11 @@ struct DeskLiveTests {
         store.show([.projects, .boards, .board(project: "attic")])
         await store.settled()
         let main = try #require(store.projects.value?.first { $0.main })
-        guard case .refused(let why) = await store.deletion(of: main.name) else {
+        guard case .refused(_, let why) = await store.deletion(of: main.name) else {
             Issue.record("the main project can go")
             return
         }
-        #expect(why.contains("is the main project"))
+        #expect(why.contains("the main project"))
         guard case .goes(let what) = await store.deletion(of: "attic") else {
             Issue.record("attic can't go")
             return

@@ -54,6 +54,12 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         case notConfirmed = "not_confirmed"
     }
 
+    /// What keeps a project from being deleted (ADR 71).
+    public enum InTheWay: String, Sendable, CaseIterable {
+        case main, workflow, run, asks
+        case comesIn = "comes_in"
+    }
+
     public var code: Int
     /// forged's own words, which are shown.
     public var message: String
@@ -63,15 +69,21 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     public var why: Word<Unpaired>?
     /// The relay whose pass `phone.pair.start` needs.
     public var needsPassFor: String?
+    /// Only of a project that can't be deleted.
+    public var inTheWay: Word<InTheWay>?
+    /// The card whose work comes in, where that's in the way.
+    public var card: Int?
 
     /// Whether the answer would be longer than a phone may be sent
     /// (`error_code::TOO_LONG`): less of the same may fit.
     public var isTooLong: Bool { code == 10 }
 
     public init(
-        code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil
+        code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil,
+        inTheWay: Word<InTheWay>? = nil
     ) {
         (self.code, self.message, self.update, self.why) = (code, message, update, why)
+        self.inTheWay = inTheWay
     }
 
     public init(from decoder: any Decoder) throws {
@@ -82,6 +94,7 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         let details = try? fields.decode(Details.self, forKey: .data)
         (update, why) = (details?.update, details?.why)
         needsPassFor = details?.needsPassFor
+        (inTheWay, card) = (details?.inTheWay, details?.card)
     }
 
     private enum CodingKeys: CodingKey {
@@ -92,6 +105,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         var update: Word<End>?
         var why: Word<Unpaired>?
         var needsPassFor: String?
+        var inTheWay: Word<InTheWay>?
+        var card: Int?
     }
 
     /// It's done already, or nobody knows whether it was.

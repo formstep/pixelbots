@@ -120,8 +120,37 @@ extension Pictures {
             let heard = try await stage.heard()
             #expect(heard.contains { $0.label == words }, "\(heard.map(\.label))")
             #expect(!heard.contains { $0.label == "Try again" })
+            let prompts = heard.filter { $0.role == "AXTextField" }.map(\.label)
+            #expect(prompts == ["Write to lead, or to another bot with @"])
             try stage.picture().keep("project-deleted-\(scene.name)-\(setting.name)")
         }
+    }
+
+    /// What you write where something was goes to the factory's chat, and
+    /// the line over the prompt says so.
+    @Test(arguments: [
+        Scene(name: "page", tab: .projects, place: .project("mobile till")),
+        Scene(name: "chat", tab: .projects, place: .chat("mobile till")),
+        Scene(name: "card", tab: .projects, place: .card(44)),
+    ])
+    func whatYouWriteWhereAProjectWasIsntLost(_ scene: Scene) async throws {
+        let demo = try await Demo()
+        #expect(await demo.store.delete(project: "mobile till") == nil)
+        try await until { demo.store.project("mobile till") == nil }
+        await demo.session.settled()
+        let whereabouts = at(scene.tab)
+        whereabouts.draft = "Where did it go?"
+        let stage = try await Stage(
+            PushedScreen(session: demo.session, place: scene.place!, tab: scene.tab), of: demo.session, .dark,
+            whereabouts, at: scene.place)
+        let send = try #require(try await stage.heard().first { $0.label == "Send" })
+        send.press()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(whereabouts.draft.isEmpty)
+        let heard = try await stage.heard().map(\.label)
+        #expect(heard.contains { $0.contains("factory's chat") }, "\(heard)")
+        demo.store.show([.chat(.lead)])
+        try await until { demo.store.chat(.lead).messages.contains { $0.text == "Where did it go?" } }
     }
 
     /// At the accessibility sizes what was said keeps three lines, and at the

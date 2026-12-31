@@ -65,8 +65,9 @@ import Testing
         try stage.press(Self.backspace, .command)
         try await until { stage.dialog != nil }
         let (buttons, words) = try stage.dialogParts()
-        #expect(buttons.map(\.title) == ["OK"])
-        #expect(words.contains { $0.contains("is the main project") }, "\(words)")
+        #expect(buttons.map(\.title) == ["Close"])
+        #expect(words.contains("Can't delete shop"), "\(words)")
+        #expect(words.contains("It's the main project, which takes the work that names no other."), "\(words)")
         #expect(store.project("shop") != nil)
     }
 
@@ -110,6 +111,32 @@ import Testing
         #expect(whereabouts.project(at: .chat) == nil && whereabouts.project(at: .bot("qa")) == nil)
         whereabouts.push(.card(83))
         #expect(whereabouts.project(at: .board("shop")) == nil)
+        whereabouts.open = [:]
+        whereabouts.beside = 83
+        #expect(whereabouts.project(at: .board("shop")) == nil)
+        whereabouts.show("acme")
+        #expect(whereabouts.project(at: .board("shop")) == "shop")
+    }
+
+    /// The card is what you're at. Without it, and on another project's
+    /// page, the key is for the project again.
+    @Test(arguments: [false, true]) func besideACardItsKeyDoesNothing(_ leaves: Bool) async throws {
+        let (stage, _) = try await open("board:mobile till")
+        let press = { (label: String) in
+            let heard = try await stage.heard()
+            let button = heard.first { $0.role == "AXButton" && $0.label.contains(label) }
+            try #require(button, "\(heard.map(\.label))").press()
+            try await stage.settle()
+        }
+        try await press("#44 ")
+        try stage.press(Self.backspace, .command)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(stage.dialog == nil)
+        try await press(leaves ? "C, checkout" : "#44 ")
+        try stage.press(Self.backspace, .command)
+        try await until { stage.dialog != nil }
+        // Something still goes on in checkout.
+        #expect(try stage.dialogParts().words.contains(leaves ? "Can't delete checkout" : "Delete mobile till?"))
     }
 
     @Test func aProjectsRowHasItInItsMenu() async throws {

@@ -54,7 +54,7 @@ struct ChatScreen: View {
     }
 
     private var needs: Set<Need> {
-        if case .project = talk, isGone { return [.projects] }
+        if case .project = talk, isGone { return [.bots, .projects] }
         var needs: Set<Need> = [.bots, .projects, .runs, .asks, .boards, .chat(talk)]
         if case .card(let number) = talk { needs.insert(.card(number)) }
         // Which card starts after it.
@@ -594,9 +594,11 @@ struct ChatScreen: View {
     // MARK: The prompt
 
     private var writer: Writer? {
-        switch talk {
+        // Nobody would get it there: the factory's chat does.
+        if isGone { return Writer(store) }
+        return switch talk {
         case .lead: Writer(store, .chat(talk, .factorysChat))
-        case .project: isGone ? nil : Writer(store, .chat(talk, .project))
+        case .project: Writer(store, .chat(talk, .project))
         case .card: Writer(store, .chat(talk, .card(state, bot: ownBot)))
         case .bot: nil
         }
@@ -618,8 +620,8 @@ struct ChatScreen: View {
         guard case .card = talk, !isGone else {
             return switch talk {
             case .bot: nil
-            case .project(let name): isGone ? nil : general.map { _ in .project(inALine(name)) }
-            case .lead, .card: general
+            case .project(let name) where !isGone: general.map { _ in .project(inALine(name)) }
+            case .lead, .card, .project: general
             }
         }
         if state == .note { return general.map { _ in .note } }
