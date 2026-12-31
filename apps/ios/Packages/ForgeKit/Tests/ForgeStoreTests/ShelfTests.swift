@@ -32,6 +32,20 @@ import Testing
         #expect(shelf[memories: "lead"].value?.memories.isEmpty == true)
     }
 
+    @Test func theMacAppReadsWhatTheBotsWorkCameTo() async throws {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        store.show([.results, .picture(ofCard: 97, .before), .picture(ofCard: 75, .after)])
+        await store.settled()
+        let results = try #require(store.shelf.results.value)
+        #expect(results.map(\.card) == [97, 75])
+        #expect(results[0].has(.before) && results[0].has(.after) && !results[1].has(.after))
+        #expect(results[1].tried.map(\.worked) == [true, false])
+        let before = ResultPictureParams(factory: "acme", card: 97, side: .before)
+        #expect(store.shelf[picture: before].value?.data.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
+        let none = ResultPictureParams(factory: "acme", card: 75, side: .after)
+        #expect(store.shelf[picture: none].value == nil && store.shelf[picture: none].problem != nil)
+    }
+
     @Test func whatYouSetIsReadAgain() async throws {
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         #expect(await store.set(botsAtOnce: 4) == nil)
@@ -75,7 +89,7 @@ import Testing
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([
             .documents, .files(project: "shop"), .memories(of: "developer"), .snapshots, .workflows, .checks,
-            .status,
+            .status, .results, .picture(ofCard: 97, .after),
         ])
         await store.settled()
         _ = await store.set(botsAtOnce: 9)

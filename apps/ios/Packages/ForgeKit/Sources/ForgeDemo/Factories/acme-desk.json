@@ -750,5 +750,56 @@
   "socket": "/s",
   "factories": [],
   "active_runs": 2
- }
+ },
+  "results": [
+    {
+      "card": 97,
+      "title": "Gift cards",
+      "project": "shop",
+      "bot": "developer",
+      "run": 148,
+      "words": "You can now buy a gift card on the shop's first page.",
+      "tried": [
+        {
+          "words": "Bought a €25 card",
+          "worked": true
+        },
+        {
+          "words": "Paid with it at the checkout",
+          "worked": true
+        },
+        {
+          "words": "It arrived by email",
+          "worked": true
+        }
+      ],
+      "tainted": false,
+      "at_ms": 1798106400000,
+      "pictures": [
+        "before",
+        "after"
+      ]
+    },
+    {
+      "card": 75,
+      "title": "A receipt by mail",
+      "project": "shop",
+      "bot": "developer",
+      "run": 121,
+      "words": "Everybody who leaves an address gets the receipt by mail.",
+      "tried": [
+        {
+          "words": "Bought something and got the mail",
+          "worked": true
+        },
+        {
+          "words": "An address with a typo is asked for again",
+          "worked": false
+        }
+      ],
+      "tainted": false,
+      "at_ms": 1797875100000,
+      "pictures": []
+    }
+  ]
 }

@@ -1,7 +1,8 @@
 import ForgeWire
 
 /// What there is to read in a factory beside its chats and cards: the
-/// documents, each project's files, and what each bot remembers. Only the Mac
+/// documents, each project's files, what each bot remembers, and what their
+/// work came to. Only the Mac
 /// app asks for it.
 public struct Shelf {
     /// As forged lists them.
@@ -16,6 +17,9 @@ public struct Shelf {
     public internal(set) var workflows = Loaded<[WorkflowInfo]>()
     public internal(set) var checks = Loaded<[Check]>()
     public internal(set) var status = Loaded<DaemonStatus>()
+    /// The last shown first.
+    public internal(set) var results = Loaded<[ResultInfo]>()
+    private var pictures: [ResultPictureParams: Loaded<PictureData>] = [:]
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
     private var files: [FileParams: Loaded<FileDetail>] = [:]
@@ -24,6 +28,11 @@ public struct Shelf {
     public internal(set) subscript(document id: Int) -> Loaded<DocumentDetail> {
         get { texts[id] ?? Loaded() }
         set { texts[id] = newValue }
+    }
+
+    public internal(set) subscript(picture one: ResultPictureParams) -> Loaded<PictureData> {
+        get { pictures[one] ?? Loaded() }
+        set { pictures[one] = newValue }
     }
 
     /// The last written first.

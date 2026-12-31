@@ -21,7 +21,7 @@ struct ForgeMacApp: App {
             client: Self.client, name: Host.current().localizedName ?? "Mac")
         forges = DeskForges(
             here: { Self.session(at: Self.socket) },
-            demo: { (Session(link: DemoLink(hasPast: true), clock: .demo()), Proof.demo) },
+            demo: { Session(link: DemoLink(hasPast: true), clock: .demo()) },
             away: Entry(keeper, clock: .phone))
         #if DEBUG
             guard let file = Self.said(after: "-picture") else { return }
@@ -39,7 +39,7 @@ struct ForgeMacApp: App {
     @ViewBuilder private var page: some View {
         let opening = Self.said(after: "-open")
         if let session {
-            DeskView(session: session, results: Self.isDemo ? Proof.demo : [], opening: opening)
+            DeskView(session: session, opening: opening)
         } else {
             DeskStart(forges, opening: opening)
         }

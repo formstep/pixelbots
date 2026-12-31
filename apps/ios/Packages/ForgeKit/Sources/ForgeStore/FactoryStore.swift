@@ -25,6 +25,8 @@ public enum Need: Hashable, Sendable {
     case memories(of: String)
     case settings, atOnce, phones, secrets, servers
     case snapshots, workflows, checks, status
+    case results
+    case picture(ofCard: Int, PictureSide)
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
@@ -47,7 +49,8 @@ public enum Need: Hashable, Sendable {
         case .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
             .documents, .document, .files, .file, .memories, .settings,
-            .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status:
+            .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status,
+            .results, .picture:
             false
         }
     }
@@ -348,8 +351,13 @@ public final class FactoryStore: Identifiable {
         case "routine": Set([.routines]).union(firesOf.keys.map(Need.fires))
         // Neither event says of which project or bot.
         case "file", "memory", "artifact": onShelf(kind)
+        case "result": Set([.results]).union(pictures(ofCard: event.about("card").flatMap { Int($0) }))
         default: []
         }
+    }
+
+    private func pictures(ofCard number: Int?) -> [Need] {
+        number.map { number in PictureSide.allCases.map { .picture(ofCard: number, $0) } } ?? []
     }
 
     private func onShelf(_ kind: Substring) -> Set<Need> {
@@ -476,6 +484,12 @@ public final class FactoryStore: Identifiable {
         case .memories(let bot):
             let its = MemoriesParams(factory: id, bot: bot)
             await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
+        case .results:
+            let its = ResultsParams(factory: id, limit: Self.most)
+            await take(need, \.results) { try await $0.call(.resultList, its) }
+        case .picture(let card, let side):
+            let one = ResultPictureParams(factory: id, card: card, side: side)
+            await take(need, \.[picture: one]) { try await $0.call(.resultPicture, one) }
         case .settings:
             await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
         case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }

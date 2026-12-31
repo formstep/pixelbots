@@ -17,13 +17,13 @@ public enum DeskForge: String, Sendable {
 public struct DeskForges {
     /// The forged on this Mac.
     let here: () -> Session
-    /// The made-up factory, and its results.
-    let demo: () -> (Session, [Proof])
+    /// The made-up factory.
+    let demo: () -> Session
     /// The pairing with another Mac.
     let away: Entry
 
     public init(
-        here: @escaping () -> Session, demo: @escaping () -> (Session, [Proof]), away: Entry
+        here: @escaping () -> Session, demo: @escaping () -> Session, away: Entry
     ) {
         (self.here, self.demo, self.away) = (here, demo, away)
     }
@@ -33,7 +33,7 @@ public struct DeskForges {
 public struct DeskStart: View {
     private enum Open {
         case here(Session)
-        case demo(Session, [Proof])
+        case demo(Session)
         case away
     }
 
@@ -53,11 +53,9 @@ public struct DeskStart: View {
     public var body: some View {
         Group {
             switch open {
-            case .here(let session): DeskView(session: session, opening: opening)
-            case .demo(let session, let results):
-                DeskView(session: session, results: results, opening: opening)
+            case .here(let session), .demo(let session): DeskView(session: session, opening: opening)
             case .away: DeskAway(entry: forges.away, opening: opening)
-            case nil: DeskWhere(choose: choose) { open = .demo($0, $1) } demo: { forges.demo() }
+            case nil: DeskWhere(choose: choose) { open = .demo(forges.demo()) }
             }
         }
         .environment(\.chooseForge, chooseAgain)
@@ -77,7 +75,7 @@ public struct DeskStart: View {
     /// Back to the question. A pairing stays: `Forget` ends it.
     private func chooseAgain() {
         switch open {
-        case .here(let session), .demo(let session, _): session.end()
+        case .here(let session), .demo(let session): session.end()
         case .away: forges.away.wentToBack()
         case nil: break
         }
@@ -98,8 +96,7 @@ extension EnvironmentValues {
 /// The first question. Each answer says what comes of it.
 private struct DeskWhere: View {
     let choose: (DeskForge) -> Void
-    let look: (Session, [Proof]) -> Void
-    let demo: () -> (Session, [Proof])
+    let look: () -> Void
 
     var body: some View {
         DeskAlone {
@@ -122,10 +119,7 @@ private struct DeskWhere: View {
                 DeskWay(
                     symbol: "eyes", name: "Just look around",
                     why: "A made-up factory. Nothing in it is real."
-                ) {
-                    let (session, results) = demo()
-                    look(session, results)
-                }
+                ) { look() }
             }
         }
     }

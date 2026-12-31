@@ -27,6 +27,8 @@ struct DemoDesk {
         var server: String?
         var read: Bool?
         var bots: [String]?
+        var card: Int?
+        var side: PictureSide?
     }
 
     /// What waits for you besides what the mockups have.
@@ -41,6 +43,8 @@ struct DemoDesk {
                 files.map { $0.info("file") }.filter { $0["project"] as? String == asked.project }
             case .fileGet: self.file(asked)
             case .memoryList: memories(of: asked.bot ?? "")
+            case .resultList: file["results"] as? [Any] ?? []
+            case .resultPicture: Self.picture(asked)
             // Nothing is kept: the demo says yes, and stays as it is.
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
@@ -71,6 +75,14 @@ struct DemoDesk {
             }
         guard let given else { throw LinkError.noAnswer }
         return try JSONSerialization.data(withJSONObject: given)
+    }
+
+    private static func picture(_ asked: Asked) -> [String: Any]? {
+        guard let card = asked.card, let side = asked.side?.rawValue,
+            let url = Bundle.module.url(forResource: "result-\(card)-\(side)", withExtension: "png"),
+            let data = try? Data(contentsOf: url)
+        else { return nil }
+        return ["mime_type": "image/png", "data": data.base64EncodedString()]
     }
 
     private func starters(_ read: Bool) -> [String: Any] {

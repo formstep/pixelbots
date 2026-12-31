@@ -1,28 +1,35 @@
 #if os(macOS)
 import AppKit
+import ForgeStore
 import ForgeText
+import ForgeWire
 import SwiftUI
 
-/// What the bots finished, each with its proof.
+/// What the bots finished, each as its bot shows it: the last first.
 struct DeskResults: View {
-    let results: [Proof]
-    let looks: Looks
+    let store: FactoryStore
 
     var body: some View {
+        let results = store.shelf.results
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xxxl) {
-                ForEach(results) { ProofView(proof: $0, look: looks[$0.bot]) }
+            LazyVStack(alignment: .leading, spacing: Space.xxxl) {
+                if let problem = results.problem { EmptyLine("\(problem)") }
+                if results.value?.isEmpty == true {
+                    EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
+                }
+                ForEach(results.value ?? [], id: \.card) { ResultView(store: store, result: $0) }
             }
             .padding(Space.margin)
         }
         .onDesk("Results", wide: Desk.results)
+        .modifier(KeptUp(store: store, needs: [.bots, .results]))
     }
 }
 
 /// What changed in a sentence, how it looks, and what was tried.
-struct ProofView: View {
-    let proof: Proof
-    let look: Look?
+private struct ResultView: View {
+    let store: FactoryStore
+    let result: ResultInfo
 
     @Environment(Whereabouts.self) private var whereabouts
 
@@ -31,17 +38,17 @@ struct ProofView: View {
             HStack(alignment: .bottom, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     HStack(spacing: Space.s) {
-                        FaceView(look: look, pixel: Pixel.name)
-                        Text(verbatim: "\(inALine(proof.bot)) finished \(inALine(proof.title))")
+                        FaceView(look: store.looks[result.bot], pixel: Pixel.name)
+                        Text(verbatim: "\(inALine(result.bot)) finished \(inALine(result.title))")
                             .type(.subheadline)
                             .foregroundStyle(Paint.muted)
                     }
-                    Text(verbatim: proof.words)
+                    Text(verbatim: inALine(result.words))
                         .type(.title2)
                         .foregroundStyle(Paint.text)
                 }
                 Spacer(minLength: 0)
-                Button { whereabouts.push(.card(proof.id)) } label: {
+                Button { whereabouts.push(.card(result.card)) } label: {
                     HStack(spacing: Space.xs) {
                         Text("Open card")
                         Image(systemName: "chevron.right").imageScale(.small)
@@ -55,27 +62,72 @@ struct ProofView: View {
                 .buttonStyle(.plain)
                 .lighterWhenOver()
             }
-            if let after = NSImage(contentsOf: proof.after) {
-                if let before = proof.before.flatMap(NSImage.init(contentsOf:)) {
-                    Compared(before: before, after: after)
-                } else {
-                    Single(picture: after)
-                }
-            } else {
-                EmptyLine("The picture isn't there any more.")
-            }
-            if !proof.checks.isEmpty {
-                Tried(bot: inALine(proof.bot), checks: proof.checks)
+            if result.tainted { DeskOutside() }
+            if result.has(.after) { ResultPictures(store: store, result: result) }
+            if !result.tried.isEmpty {
+                Tried(bot: inALine(result.bot), tried: result.tried)
             }
         }
     }
+}
+
+/// The pictures of a result, asked for once it comes into view.
+private struct ResultPictures: View {
+    let store: FactoryStore
+    let result: ResultInfo
+
+    @State private var before: NSImage?
+    @State private var after: NSImage?
+
+    /// Asked for again once there's a way to the Mac, and for a newer one.
+    private struct Wanted: Hashable {
+        let result: ResultInfo
+        let isConnected: Bool
+    }
+
+    var body: some View {
+        Group {
+            if let problem = data(.after).problem ?? data(.before).problem {
+                EmptyLine("\(problem)")
+            } else if let after, let before {
+                Compared(before: before, after: after)
+            } else if let after, !result.has(.before) {
+                Single(picture: after)
+            } else if isUnreadable {
+                EmptyLine("The picture can't be shown.")
+            } else {
+                RoundedRectangle(cornerRadius: Corner.box)
+                    .fill(Paint.raised)
+                    .aspectRatio(Desk.picture, contentMode: .fit)
+                    .accessibilityLabel(Text("The picture is on its way"))
+            }
+        }
+        .task(id: Wanted(result: result, isConnected: store.isConnected)) {
+            for side in PictureSide.allCases where result.has(side) {
+                store.want(.picture(ofCard: result.card, side))
+            }
+        }
+        .onChange(of: data(.before).value, initial: true) { _, its in before = its.flatMap(Self.picture) }
+        .onChange(of: data(.after).value, initial: true) { _, its in after = its.flatMap(Self.picture) }
+    }
+
+    private func data(_ side: PictureSide) -> Loaded<PictureData> {
+        store.shelf[picture: ResultPictureParams(factory: store.id, card: result.card, side: side)]
+    }
+
+    private var isUnreadable: Bool {
+        data(.after).value != nil && after == nil
+            || result.has(.before) && data(.before).value != nil && before == nil
+    }
+
+    private static func picture(_ its: PictureData) -> NSImage? { NSImage(data: its.data) }
 }
 
 /// What the bot did in the finished product itself, as you would, and
 /// whether each worked.
 private struct Tried: View {
     let bot: String
-    let checks: [Proof.Check]
+    let tried: [TriedInfo]
 
     @Environment(\.measures) private var measures
 
@@ -94,7 +146,7 @@ private struct Tried: View {
                 columns: [GridItem(.adaptive(minimum: Desk.check), spacing: Space.m, alignment: .top)],
                 alignment: .leading, spacing: Space.m
             ) {
-                ForEach(checks, id: \.self) { row($0) }
+                ForEach(tried, id: \.self) { row($0) }
             }
         }
         .padding(.top, Space.m)
@@ -102,9 +154,9 @@ private struct Tried: View {
 
     /// `It used what it built, step by step, as you would. All 3 worked.`
     private var sum: String {
-        let failed = checks.count { !$0.isGood }
+        let failed = tried.count { !$0.worked }
         let came =
-            switch (failed, checks.count) {
+            switch (failed, tried.count) {
             case (0, 1): "It worked."
             case (0, let all): "All \(all) worked."
             case (let some, let all): "\(some) of \(all) didn't work."
@@ -112,13 +164,13 @@ private struct Tried: View {
         return "It used what it built, step by step, as you would. \(came)"
     }
 
-    private func row(_ check: Proof.Check) -> some View {
+    private func row(_ one: TriedInfo) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            (check.isGood ? Symbol.done : .failed)
+            (one.worked ? Symbol.done : .failed)
                 .drawn(beside: .subheadline, measures)
-                .foregroundStyle(check.isGood ? Paint.good : .failed)
-                .accessibilityLabel(Text(check.isGood ? "worked" : "didn't work"))
-            Text(verbatim: check.words)
+                .foregroundStyle(one.worked ? Paint.good : .failed)
+                .accessibilityLabel(Text(one.worked ? "worked" : "didn't work"))
+            Text(verbatim: inALine(one.words))
                 .type(.subheadline)
                 .foregroundStyle(Paint.text)
             Spacer(minLength: 0)
