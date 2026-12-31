@@ -623,6 +623,46 @@ async fn a_templates_bot_starts_without_an_earlier_ones_memories() {
     assert_eq!(kept("developer").await, (1, vec![]));
 }
 
+/// The folder of a bot with its id is back, as in a checkout of another
+/// branch, and waits for your trust: the template isn't installed over it,
+/// and it keeps its memories. In `bots/` or in another template's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_came_back_loses_nothing_to_a_templates() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    for folder in ["bots/retro-bot", "templates/other/bots/retro-bot"] {
+        let mut d = Daemon::start([]).await;
+        kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+        let toml = "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n";
+        forge_testkit::write(d.factory_path(), &format!("{folder}/bot.toml"), toml);
+        forge_testkit::write(d.factory_path(), &format!("{folder}/system.md"), "Mine.");
+        if let Some((template, _)) = folder.split_once("/bots/") {
+            let about = RETRO[0].1.replace("\"retro\"", "\"other\"");
+            forge_testkit::write(
+                d.factory_path(),
+                &format!("{template}/template.toml"),
+                &about,
+            );
+        }
+        d.restart().await;
+        let client = d.client().await;
+        let shown = preview(&client, repo.path()).await;
+        let said = format!("{folder} is in the factory folder already");
+        assert!(
+            shown.refused.iter().any(|why| why.contains(&said)),
+            "{:?}",
+            shown.refused
+        );
+        let refused = client
+            .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+            .await
+            .map_err(rpc)
+            .expect_err("it came back");
+        assert!(refused.message.contains(&said), "{}", refused.message);
+        assert_eq!(list(&client, "retro-bot").await.count, 1, "{folder}");
+    }
+}
+
 /// forged stops once a template's files are written and before they're yours:
 /// you're asked to trust them. Your yes doesn't give its bot the memories of
 /// an earlier one; the rule the preview showed is still there.

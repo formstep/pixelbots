@@ -241,6 +241,11 @@ fn update() -> TemplateUpdate {
             before: String::new(),
             after: "commands = [\"cargo test\"]\n".into(),
         }],
+        new_bots: vec![forge_proto::TemplateNewBot {
+            id: "notes".into(),
+            grants: vec!["kind = \"command\", rule = \"git push\"".into()],
+            memories: 2,
+        }],
         switched_off: vec!["look-back".into()],
         base_unread: None,
         refused: Vec::new(),
@@ -258,6 +263,10 @@ fn an_update_says_what_it_does_with_each_file_and_each_bot() {
         "Update template retro from aaaaaaaaaaaa to cccccccccccc",
         "retro-bot's permissions change (− now, + after):",
         "+ commands = [\"cargo test\"]",
+        "notes is new:",
+        "your grants on this Mac for a bot named notes, which it would have too:",
+        "rule = \"git push\"",
+        "2 memories of an earlier bot named notes go when you update: the new one starts with none",
         "Routines it adds or changes, switched off on this Mac: look-back",
         "── bots/retro-bot/system.md: you both changed it: yours stays",
         "+ Mine.",
@@ -281,6 +290,7 @@ fn an_update_with_no_file_to_write_says_whether_it_only_pins() {
     let nothing = TemplateUpdate {
         files: Vec::new(),
         bots: Vec::new(),
+        new_bots: Vec::new(),
         switched_off: Vec::new(),
         ..update()
     };
