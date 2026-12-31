@@ -29,6 +29,14 @@ private func deletion(_ name: String, cards: Int, open: Int, files: Int) throws 
     #expect(failed.title == "That didn't work" && failed.words == "not now")
 }
 
+@Test func withoutAnAnswerNeitherIsClaimed() {
+    let unknown = Deletion.unknown(project: "a\u{202E}b")
+    #expect(unknown.title == "Not known yet")
+    #expect(
+        unknown.words
+            == "Your Mac didn't answer, so a⟨U+202E⟩b may be deleted or not. If it stays in the list, try again.")
+}
+
 private func whyItStays(_ data: String) throws -> String? {
     let json = #"{"code":4,"message":"end it with `forge run cancel 12`","data":\#(data)}"#
     return try Wire.decode(RpcError.self, from: Data(json.utf8)).whyAProjectStays
@@ -46,13 +54,17 @@ private func whyItStays(_ data: String) throws -> String? {
         #"{"in_the_way":"asks","id":3}"#,
         "Something in it waits for your answer. Give it first, under \"Waiting for you\"."
     ),
+    (
+        #"{"in_the_way":"uncommitted","card":80}"#,
+        "Card #80 has work that can't be committed, and it would be lost. The card says why: see to that first."
+    ),
 ])
 func whyAProjectStaysNamesNoCommand(_ data: String, _ words: String) throws {
     #expect(try whyItStays(data) == words)
 }
 
 /// Then forged's own words are shown, and nothing is guessed.
-@Test(arguments: ["null", "{}", #"{"in_the_way":"moon"}"#, #"{"in_the_way":"comes_in"}"#, "[1]"])
+@Test(arguments: ["null", "{}", #"{"in_the_way":"moon"}"#, #"{"in_the_way":"comes_in"}"#, #"{"in_the_way":"uncommitted"}"#, "[1]"])
 func aReasonThatIsntKnownIsLeftToForged(_ data: String) throws {
     #expect(try whyItStays(data) == nil)
 }

@@ -421,11 +421,13 @@ pub(super) const STEPS: [&str; 23] = [
     ",
     // 62: a project you deleted whose folders and older copies of the
     // database aren't gone yet (ADR 71): written as its rows go, so that a
-    // forged that's stopped then goes on.
+    // forged that's stopped then goes on. The two are kept apart: a folder
+    // that stays mustn't cost the copies made since.
     r"
     CREATE TABLE deletes_unfinished (
         id      INTEGER PRIMARY KEY,
-        folders TEXT NOT NULL -- JSON: its runs' ids, and `card-80` for a card's copy
+        erased  INTEGER NOT NULL DEFAULT 0 CHECK (erased IN (0, 1)), -- from the file and its copies
+        folders TEXT NOT NULL -- JSON, those left: its runs' ids, and `card-80` for a card's copy
     );
     ",
 ];

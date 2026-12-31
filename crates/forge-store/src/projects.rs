@@ -158,9 +158,17 @@ pub(crate) fn must_exist(conn: &Connection, name: &str) -> Result<()> {
     if conn.query_row(sql, [name], |r| r.get(0))? {
         return Ok(());
     }
-    Err(StoreError::NotFound(format!(
+    Err(there_is_none(name))
+}
+
+fn must_find(conn: &Connection, name: &Slug) -> Result<Project> {
+    find(conn, name)?.ok_or_else(|| there_is_none(name.as_str()))
+}
+
+fn there_is_none(name: &str) -> StoreError {
+    StoreError::NotFound(format!(
         "there's no project `{name}`; `forge project list` shows which there are"
-    )))
+    ))
 }
 
 fn listed(conn: &Connection) -> Result<Vec<Project>> {
@@ -237,11 +245,7 @@ pub struct Change {
 }
 
 pub fn change(tx: &mut Tx<'_>, name: &Slug, change: &Change) -> Result<Project> {
-    let was = find(tx.conn(), name)?.ok_or_else(|| {
-        StoreError::NotFound(format!(
-            "there's no project `{name}`; `forge project list` shows which there are"
-        ))
-    })?;
+    let was = must_find(tx.conn(), name)?;
     let now = Project {
         about: change.about.clone().unwrap_or_else(|| was.about.clone()),
         folder: Set::applied(change.folder.as_ref(), was.folder.as_ref()),

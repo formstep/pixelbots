@@ -122,6 +122,7 @@ mod tests {
         let (_dir, store) = store().await;
         store
             .write(1, |tx| {
+                crate::testing::project(tx, "web")?;
                 for (id, project) in [("here", "shop"), ("elsewhere", "web")] {
                     let new = new_run(id);
                     insert(
@@ -152,6 +153,8 @@ mod tests {
     #[tokio::test]
     async fn the_last_that_ended_in_a_project_are_its_own() {
         let (_dir, store) = store().await;
+        let web = store.write(1, |tx| crate::testing::project(tx, "web"));
+        web.await.unwrap();
         for (at, id, project) in [
             (1, "older", "shop"),
             (2, "newer", "shop"),

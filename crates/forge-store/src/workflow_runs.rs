@@ -186,6 +186,7 @@ pub fn number(tx: &mut Tx<'_>) -> Result<i64> {
 
 /// Start a workflow run: `workflow.started`.
 pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
+    crate::projects::must_exist(tx.conn(), new.project)?;
     let number = new.number;
     let (root_id, depth) = new.chain.unwrap_or((new.id, 0));
     let tree = new.worktree;

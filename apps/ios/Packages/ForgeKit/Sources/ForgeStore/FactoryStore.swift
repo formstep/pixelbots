@@ -447,8 +447,10 @@ public final class FactoryStore: Identifiable {
         boards.value?.removeAll { $0.project == project }
         shownBoards[project] = nil
         shelf.forget(project: project)
-        for number in numbers { (cards[number], chats[.card(number)]) = (nil, nil) }
-        chats[.project(project)] = nil
+        for number in numbers { cards[number] = nil }
+        for talk in numbers.map(Talk.card) + [.project(project)] {
+            chats.removeValue(forKey: talk)?.letsGoOfWhatYouWrote()
+        }
         for channel in channels {
             (newestIn[channel], news[channel], read[channel]) = (nil, nil, nil)
         }
@@ -472,6 +474,24 @@ public final class FactoryStore: Identifiable {
         // They name its cards, and what was learned there.
         for need in onShelf("memory").union([.runs, .results]) { changed(need, isShown: true) }
     }
+
+    /// Those with a message of yours the Mac doesn't have yet, which the app
+    /// may have kept since before their project was deleted.
+    private var projectsWrittenTo: [String] {
+        chats.values.compactMap { chat in
+            if case .project(let name) = chat.talk, !chat.outgoing.isEmpty { name } else { nil }
+        }
+    }
+
+    private var cardsWrittenTo: Set<Int> {
+        Set(
+            chats.values.compactMap { chat in
+                if case .card(let number) = chat.talk, !chat.outgoing.isEmpty { number } else { nil }
+            })
+    }
+
+    /// Every card there is, on whichever board.
+    private var listedCards: Set<Int> { Set((boards.value ?? []).flatMap(\.numbers)) }
 
     // MARK: Asking forged
 
@@ -501,9 +521,10 @@ public final class FactoryStore: Identifiable {
         switch need {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
         case .projects:
-            let before = (projects.value ?? []).map(\.name)
-            await load(need, \.projects) { try await $0.call(.projectList, factory) }
+            let before = Set((projects.value ?? []).map(\.name)).union(projectsWrittenTo)
+            guard await load(need, \.projects, { try await $0.call(.projectList, factory) }) else { return }
             for name in before where project(name) == nil { forget(project: name) }
+            if !cardsWrittenTo.isSubset(of: listedCards) { want(.boards) }
         case .runs:
             await load(need, \.runs, upTo: Self.most) {
                 try await $0.call(.runList, RunsParams(factory: id, limit: $1))
@@ -513,7 +534,10 @@ public final class FactoryStore: Identifiable {
             await load(need, \.asks, upTo: Self.most) {
                 try await $0.call(.approvalList, ApprovalsParams(factory: id, limit: $1))
             }
-        case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
+        case .boards:
+            let before = cardsWrittenTo
+            guard await load(need, \.boards, { try await $0.call(.boardList, factory) }) else { return }
+            for number in before.subtracting(listedCards) { chats[.card(number)]?.letsGoOfWhatYouWrote() }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
         case .board(let project):
@@ -574,15 +598,19 @@ public final class FactoryStore: Identifiable {
         }
     }
 
+    /// Whether it was read.
+    @discardableResult
     private func load<Value: Sendable>(
         _ need: Need, _ path: ReferenceWritableKeyPath<FactoryStore, Loaded<Value>>,
         _ call: @Sendable (any Link) async throws -> Value
-    ) async {
+    ) async -> Bool {
         do {
             self[keyPath: path] = Loaded(value: try await call(link))
             readAt[need] = clock.now()
+            return true
         } catch {
             if let words = Self.words(for: error) { self[keyPath: path].problem = words }
+            return false
         }
     }
 
@@ -631,7 +659,7 @@ public final class FactoryStore: Identifiable {
     /// reach line says so, and the next one reads it again.
     static func words(for error: any Error) -> String? {
         switch error {
-        case LinkError.refused(let refusal): refusal.whyAProjectStays ?? refusal.message
+        case LinkError.refused(let refusal): refusal.message
         case LinkError.notConnected, LinkError.cut: nil
         case LinkError.tooLong: tooLong
         case LinkError.unreadable: cantRead

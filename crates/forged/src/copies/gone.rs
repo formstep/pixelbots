@@ -141,15 +141,8 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
     Ok(())
 }
 
-/// Commit what's in the copies of `project`'s cards, each onto its card's
-/// branch, before the project is deleted (ADR 71): the branches stay. What
-/// can't be committed goes with the copy, and is said in the log. The
-/// caller holds [`FactoryHost::copies`].
-pub async fn commit_all_in(
-    daemon: &Daemon,
-    host: &FactoryHost,
-    project: &Slug,
-) -> Result<(), StoreError> {
+/// The copies of `project`'s cards that are there.
+pub async fn of_project(host: &FactoryHost, project: &Slug) -> Result<Vec<Copy>, StoreError> {
     let of = project.clone();
     let read = move |c: &Connection| {
         let mut its = Vec::new();
@@ -160,18 +153,35 @@ pub async fn commit_all_in(
         }
         Ok(its)
     };
-    for copy in host.store.read(read).await? {
+    host.store.read(read).await
+}
+
+/// Commit what's in `copies`, each onto its card's branch, as their project
+/// is to be deleted (ADR 71): the branches stay. The first card of which
+/// something can't be committed: its chat says why. The caller holds
+/// [`FactoryHost::copies`].
+pub async fn commit_all(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    copies: Vec<Copy>,
+) -> Result<Option<i64>, StoreError> {
+    for copy in copies {
         let card = copy.card;
+        // One that somebody removed has nothing left to commit.
         if !Path::new(&copy.path).is_dir() {
             continue;
         }
         left::settle(daemon, host, copy).await?;
         let read = host.store.read(move |c| card_copies::of_card(c, card));
-        if let Some(why) = read.await?.and_then(|copy| copy.problem) {
-            tracing::warn!(card, %why, "what isn't committed goes with its project");
+        // What's written for its branch isn't there until that takes it.
+        if read
+            .await?
+            .is_some_and(|copy| copy.problem.is_some() || copy.unlanded.is_some())
+        {
+            return Ok(Some(card));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Delete the branch of `card`, whose copy is gone, if your yes brought its

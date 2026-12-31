@@ -326,7 +326,7 @@ fn is_elsewhere(run: &Run) -> String {
 mod tests {
     use super::super::{RunControl, drive};
     use super::*;
-    use crate::testing::{forged_with_factory, new_run};
+    use crate::testing::{FACTORY, forged_with_factory, new_run};
     use forge_core::authz::Authorization;
     use forge_store::runs::{NewRun, StartedBy};
     use forge_store::workflow_runs::NewWorkflowRun;
@@ -518,7 +518,7 @@ mod tests {
                 config_snapshot: "snap",
                 inputs: &serde_json::Value::Null,
                 channel: "all",
-                project: "app",
+                project: FACTORY,
                 card: None,
                 worktree: None,
                 authorization: Authorization::YouConfirmed,

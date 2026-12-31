@@ -1065,7 +1065,7 @@ stand there. A time under a day's name is only the time.
 
 **Deleting** is asked in the system's dialog: "Delete shop?", what goes in numbers, what stays. Cancel is the
 default. If it can't be, the title is "Can't delete shop", the words say why and what to do in this window, never a
-`forge` command, and the button is "Close". ⌘⌫ is for the open project, and does nothing while a card is open over
+`forge` command, and the button is "Close". So it is when no answer came to your yes: "Not known yet". ⌘⌫ is for the open project, and does nothing while a card is open over
 it or beside its board.
 
 ## Motion

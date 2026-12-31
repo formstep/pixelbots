@@ -9,6 +9,7 @@ use crate::host::FactoryHost;
 use crate::rpc::{Failure, host};
 use forge_core::Slug;
 use forge_proto::{ProjectDeleteParams, ProjectDeletion, RpcError, code};
+use forge_store::card_copies::Copy;
 use forge_store::projects::deleting::{self, Contents, InTheWay};
 use serde_json::json;
 
@@ -16,7 +17,16 @@ use serde_json::json;
 pub async fn deletion(daemon: &Daemon, p: ProjectDeleteParams) -> Result<ProjectDeletion, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let name = named(&host, &p.name)?;
-    would_go(&host, &name).await
+    let goes = would_go(&host, &name).await?;
+    // Only what couldn't be committed is tried again, as you may have seen to
+    // it since: asking changes nothing else.
+    let mut copies = copies::gone::of_project(&host, &name).await?;
+    copies.retain(|copy| copy.problem.is_some());
+    if !copies.is_empty() {
+        let _one_at_a_time = host.copies.lock().await;
+        all_committed(daemon, &host, &name, copies).await?;
+    }
+    Ok(goes)
 }
 
 /// Delete a project with all that's its. What it leaves on disk goes after
@@ -28,7 +38,8 @@ pub async fn delete(daemon: &Daemon, p: ProjectDeleteParams) -> Result<ProjectDe
     would_go(&host, &name).await?;
     // No copy is made or worked in from here on.
     let _copies_stay = host.copies.lock().await;
-    copies::gone::commit_all_in(daemon, &host, &name).await?;
+    let copies = copies::gone::of_project(&host, &name).await?;
+    all_committed(daemon, &host, &name, copies).await?;
     let gone = name.clone();
     let went = host.write_projects(daemon.now_ms(), move |tx| deleting::delete(tx, &gone));
     let went = went.await?.map_err(|why| refusal(&name, why))?;
@@ -52,6 +63,20 @@ async fn would_go(host: &FactoryHost, name: &Slug) -> Result<ProjectDeletion, Fa
     }
 }
 
+/// Commits what's in `copies` of the project `name`, or says which card has
+/// work that would be lost. The caller holds [`FactoryHost::copies`].
+async fn all_committed(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    copies: Vec<Copy>,
+) -> Result<(), Failure> {
+    match copies::gone::commit_all(daemon, host, copies).await? {
+        Some(card) => Err(refusal(name, InTheWay::Uncommitted { card })),
+        None => Ok(()),
+    }
+}
+
 fn info(name: &Slug, contents: Contents) -> ProjectDeletion {
     let Contents { cards, open, files } = contents;
     ProjectDeletion {
@@ -71,6 +96,7 @@ fn refusal(name: &Slug, why: InTheWay) -> Failure {
         InTheWay::Run { number, .. } => json!({ "in_the_way": "run", "number": number }),
         InTheWay::ComesIn { card } => json!({ "in_the_way": "comes_in", "card": card }),
         InTheWay::Asks { id } => json!({ "in_the_way": "asks", "id": id }),
+        InTheWay::Uncommitted { card } => json!({ "in_the_way": "uncommitted", "card": card }),
     };
     let words = in_words(name, why);
     Failure::from(RpcError::new(code::CONFLICT, words).with_data(data))
@@ -98,6 +124,10 @@ fn in_words(name: &Slug, why: InTheWay) -> String {
         ),
         InTheWay::Asks { id } => format!(
             "ask #{id} waits for your answer: give it first; `forge approval show {id}` shows it"
+        ),
+        InTheWay::Uncommitted { card } => format!(
+            "card #{card} has work that can't be committed, and it would be lost: `forge card \
+             show {card}` says why and where it is; commit it there first, or remove that folder"
         ),
     };
     format!("`{name}` can't be deleted yet: {why}")
@@ -141,6 +171,10 @@ mod tests {
             (
                 InTheWay::Asks { id: 3 },
                 json!({ "in_the_way": "asks", "id": 3 }),
+            ),
+            (
+                InTheWay::Uncommitted { card: 80 },
+                json!({ "in_the_way": "uncommitted", "card": 80 }),
             ),
         ] {
             assert_eq!(told(why), Some(data));

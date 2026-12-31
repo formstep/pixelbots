@@ -660,6 +660,7 @@ pub(super) mod tests {
             .write(0, |tx| {
                 forge_store::channels::ensure(tx, "all", "factory")?;
                 forge_store::snapshots::put(tx, "snap", "{}")?;
+                crate::testing::project(tx, FACTORY)?;
                 for (id, kind, trust) in [("m", "you", "you"), ("s", "shell", "external")] {
                     messages::insert(
                         tx,

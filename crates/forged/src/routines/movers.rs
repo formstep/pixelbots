@@ -207,6 +207,7 @@ mod tests {
     use forge_store::Store;
     use forge_store::run_moves::Move;
     use forge_store::runs::NewRun;
+    use std::collections::BTreeSet;
 
     /// A store with runs, each an id, a project and a depth.
     async fn store(
@@ -218,6 +219,10 @@ mod tests {
             .write(0, move |tx| {
                 forge_store::channels::ensure(tx, "all", "factory")?;
                 forge_store::snapshots::put(tx, "snap", "{}")?;
+                let projects: BTreeSet<_> = runs.iter().map(|(_, project, _)| *project).collect();
+                for project in projects {
+                    crate::testing::project(tx, project)?;
+                }
                 for (id, project, depth) in runs {
                     forge_store::runs::insert(
                         tx,

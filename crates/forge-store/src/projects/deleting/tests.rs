@@ -3,8 +3,11 @@ use crate::cards::testing::{bot, new as new_card};
 use crate::cards::{NewCard, create};
 use crate::projects::{NewProject, all, make};
 use crate::testing::{insert_run, store};
-use crate::{Store, channels, events, memories, runs};
+use crate::workflow_runs::{self, NewWorkflowRun};
+use crate::{Store, StoreError, channels, events, memories, runs};
+use forge_core::authz::Authorization;
 use forge_core::board::Who;
+use std::collections::BTreeMap;
 
 fn slug(name: &str) -> Slug {
     Slug::new(name).expect(name)
@@ -164,12 +167,28 @@ fn fill_tables(
     Ok(())
 }
 
-/// Each table that has `word` somewhere, the search index's own among them.
+/// Every table there is, the search index's own among them.
+fn tables(conn: &Connection) -> Result<Vec<String>> {
+    let sql = "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name";
+    let mut st = conn.prepare(sql)?;
+    let names = st.query_map([], |r| r.get(0))?;
+    Ok(names.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How many rows each table has.
+fn rows(conn: &Connection) -> Result<BTreeMap<String, i64>> {
+    let count = |table: String| {
+        let sql = format!("SELECT COUNT(*) FROM \"{table}\"");
+        let rows = conn.query_row(&sql, [], |r| r.get(0))?;
+        Ok((table, rows))
+    };
+    tables(conn)?.into_iter().map(count).collect()
+}
+
+/// Each table that has `word` somewhere.
 fn says(conn: &Connection, word: &str) -> Result<Vec<String>> {
-    let mut st = conn.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")?;
-    let tables = st.query_map([], |r| r.get(0))?;
     let mut says = Vec::new();
-    for table in tables.collect::<rusqlite::Result<Vec<String>>>()? {
+    for table in tables(conn)? {
         let mut st = conn.prepare(&format!("SELECT * FROM \"{table}\""))?;
         let columns = st.column_count();
         let mut rows = st.query([])?;
@@ -245,6 +264,140 @@ async fn all_thats_a_projects_goes_and_all_of_anothers_stays() {
     assert_eq!(others, kept);
     assert_eq!(broken, 0);
     assert!(projects.get("export").is_none() && projects.get("web").is_some());
+}
+
+/// The tables of which a project's rows go with it.
+const GOES: [&str; 25] = [
+    "approvals",
+    "card_arrivals",
+    "card_checkouts",
+    "card_copies",
+    "cards",
+    "cards_held",
+    "channels",
+    "file_changes",
+    "finished_cards",
+    "messages",
+    "notes",
+    "permission_decisions",
+    "phone_requests",
+    "project_file_versions",
+    "project_files",
+    "projects",
+    "proposals",
+    "report_batches",
+    "report_cards",
+    "report_items",
+    "result_pictures",
+    "results",
+    "run_grants",
+    "run_messages",
+    "run_steps",
+];
+
+/// Those of which rows stay, and why that's right.
+const STAYS: [(&str, &str); 30] = [
+    ("runs", "what was used is counted from it; its words go"),
+    ("workflow_runs", "as a run's"),
+    ("workflow_steps", "as a run's"),
+    ("memories", "its number is never given again; its words go"),
+    ("memories_fts", "made anew of the words that are left"),
+    ("memories_fts_config", "as memories_fts"),
+    ("memories_fts_data", "as memories_fts"),
+    ("memories_fts_docsize", "as memories_fts"),
+    ("memories_fts_idx", "as memories_fts"),
+    ("events", "its own go, and one says that it was deleted"),
+    ("deletes_unfinished", "says what's left to do"),
+    ("run_moves", "which commit of yours was a run's"),
+    ("unsettled_runs", "the runs of which that isn't known"),
+    (
+        "git_snapshots",
+        "how your Git was before a command; it isn't Forge's to forget",
+    ),
+    (
+        "routine_fires",
+        "which event a routine has answered, by its key",
+    ),
+    ("artifacts", "the factory's own documents"),
+    ("bot_faces", "a bot's"),
+    ("config_snapshots", "the factory's files"),
+    ("consumer_offsets", "how far the log was read"),
+    ("counters", "no number is given twice"),
+    ("factory_files", "the factory's"),
+    ("mcp_servers", "the factory's"),
+    ("mcp_tools", "the factory's"),
+    ("routine_state", "a routine is a file of the factory's"),
+    ("routines_paused", "all of them"),
+    (
+        "secrets_used",
+        "a secret is the factory's; its name and when",
+    ),
+    ("sqlite_sequence", "SQLite's own numbers"),
+    ("watched_pulls", "a folder's"),
+    ("watched_refs", "a folder's"),
+    ("watched_repos", "a folder's"),
+];
+
+/// A new table fails this until it's named in one of the two lists. One that
+/// keeps anything of a project gets a row in `fill_tables` too.
+#[tokio::test]
+async fn whatever_table_there_is_somebody_said_what_becomes_of_it() {
+    let (_dir, store) = store().await;
+    let tried = store.write(10, |tx| {
+        filled(tx, "web", "panther")?;
+        let before = rows(tx.conn())?;
+        filled(tx, "export", "zebra")?;
+        let filled = rows(tx.conn())?;
+        delete(tx, &slug("export"))?.expect("deleted");
+        let after = rows(tx.conn())?;
+
+        let mut named: Vec<_> = GOES.into_iter().chain(STAYS.map(|(t, _)| t)).collect();
+        named.sort_unstable();
+        assert_eq!(tables(tx.conn())?, named, "each once, and no other");
+        for table in GOES {
+            assert!(filled[table] > before[table], "{table}: nothing to go");
+            assert_eq!(after[table], before[table], "{table}: a row stays");
+        }
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// It may have been deleted since whoever starts one looked.
+#[tokio::test]
+async fn nothing_starts_in_a_project_thats_gone() {
+    let (_dir, store) = store().await;
+    let tried = store.write(10, |tx| {
+        project(tx, "export", "Files.")?;
+        delete(tx, &slug("export"))?.expect("deleted");
+        let run = runs::NewRun {
+            project: "export",
+            ..runs::tests::new_run("late")
+        };
+        let run = runs::insert(tx, run).expect_err("a run");
+        let workflow = NewWorkflowRun {
+            id: "late",
+            number: 1,
+            workflow: "build",
+            version: 1,
+            config_snapshot: "snap",
+            inputs: &json!({}),
+            channel: "all",
+            project: "export",
+            card: None,
+            worktree: None,
+            authorization: Authorization::YouConfirmed,
+            chain: None,
+            budget_tokens: 1000,
+            routine: None,
+        };
+        let workflow = workflow_runs::insert(tx, workflow).expect_err("a workflow run");
+        for refused in [run, workflow] {
+            assert!(matches!(refused, StoreError::NotFound(_)), "{refused}");
+        }
+        Ok(())
+    });
+    tried.await.expect("tried");
 }
 
 /// What the day's use is counted from, and numbers that are never given
@@ -365,6 +518,18 @@ async fn whats_in_the_way_is_said_and_nothing_goes() {
             assert_eq!(why, InTheWay::Asks { id });
         }
 
+        // And one that would move another's card here, which stays that
+        // card's once it's answered.
+        tx.conn().execute(
+            "INSERT INTO approvals (id, kind, status, requested_by, channel, payload, created_at)
+             VALUES (9000, 'permission', 'approved', 'lead', 'web',
+                 '{\"moving\": {\"card\": {\"project\": \"web\"}, \"into\": \"export\"}}', 1)",
+            [],
+        )?;
+        let ask = |to: &str| format!("UPDATE approvals SET status = '{to}' WHERE id = 9000");
+        let why = refused(tx, "export", &ask("pending"), &ask("approved"))?;
+        assert_eq!(why, InTheWay::Asks { id: 9000 });
+
         // What goes on in another project is in nobody's way.
         tx.conn().execute_batch(
             "UPDATE runs SET status = 'running' WHERE project = 'web';
@@ -372,6 +537,10 @@ async fn whats_in_the_way_is_said_and_nothing_goes() {
                  AND payload LIKE '%panther%'",
         )?;
         assert_eq!(in_the_way(tx.conn(), &slug("export"))?, None);
+        delete(tx, &slug("export"))?.expect("deleted");
+        let kept = "SELECT COUNT(*) FROM approvals WHERE id = 9000";
+        let kept: i64 = tx.conn().query_row(kept, [], |r| r.get(0))?;
+        assert_eq!(kept, 1, "it's of web's card");
         let missing = delete(tx, &slug("nope")).expect_err("no such project");
         assert!(matches!(missing, StoreError::NotFound(_)), "{missing}");
         Ok(())
@@ -484,13 +653,27 @@ async fn whats_left_on_disk_is_known_until_its_said_to_be_gone() {
     let mut folders = left.folders.clone();
     folders.sort();
     assert_eq!(folders, expected);
+    assert!(!left.erased);
+    // Whichever is done first, the other is still to do.
     let id = left.id;
-    let (after, _) = store
-        .write(60, move |tx| {
-            finished(tx, id)?;
-            unfinished(tx.conn())
-        })
-        .await
-        .expect("finished");
-    assert_eq!(after, []);
+    let tried = store.write(60, move |tx| {
+        let was = unfinished(tx.conn())?;
+        erased(tx, &[id])?;
+        let left = unfinished(tx.conn())?;
+        assert_eq!((left[0].erased, &left[0].folders), (true, &was[0].folders));
+        folders_gone(tx, id)?;
+        assert_eq!(unfinished(tx.conn())?, []);
+
+        project(tx, "export", "Again.")?;
+        card(tx, "export", "Again", Column::Backlog)?;
+        delete(tx, &slug("export"))?.expect("deleted");
+        let id = unfinished(tx.conn())?[0].id;
+        folders_gone(tx, id)?;
+        let left = unfinished(tx.conn())?;
+        assert_eq!((left[0].erased, left[0].folders.len()), (false, 0));
+        erased(tx, &[id])?;
+        assert_eq!(unfinished(tx.conn())?, []);
+        Ok(())
+    });
+    tried.await.expect("tried");
 }
