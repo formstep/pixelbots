@@ -4,7 +4,7 @@
 //! that's sent and an event that's to come hold up none of the others. What
 //! the phone is owed and how much of it may wait is `owed`'s.
 
-use super::Out;
+use super::{Fault, Out};
 use crate::phone::follows::Follows;
 use crate::phone::handlers::{Answer, Calls};
 use crate::phone::here::Stay;
@@ -19,8 +19,8 @@ use forge_store::StoreError;
 use std::convert::Infallible;
 use std::future::pending;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -59,6 +59,8 @@ pub(super) struct Task {
     pub(super) served: Served,
     /// For who ends this before it's done.
     pub(super) is_proven: Arc<AtomicBool>,
+    /// For them too: what the state is told of how it ended.
+    pub(super) verdict: Arc<OnceLock<Option<Fault>>>,
     pub(super) pieces: mpsc::Receiver<Vec<u8>>,
     /// How many waited there when its silence last began to count.
     pub(super) counted: usize,
@@ -72,16 +74,19 @@ pub(super) struct Task {
 }
 
 impl Task {
-    /// Serve it until it's over: why its handshake failed, if it did.
-    pub(super) async fn run(mut self) -> Option<String> {
+    /// Serve it until it's over, and leave word of how it ended.
+    pub(super) async fn run(mut self) {
         let mut here = None;
         let Err(why) = self.go_on(&mut here).await;
         let number = self.served.number();
-        let failed = self.failed(&why);
-        if failed.is_none() && !matches!(why, Ended::Channel(Error::Closed)) {
+        let fault = self.fault(&why);
+        if fault.is_none() && !matches!(why, Ended::Channel(Error::Closed)) {
             let is_in = self.served.proven().is_some();
             tracing::info!(number, is_in, "a phone's channel was closed: {why}");
         }
+        // Before anything is waited for, as the link may end this meanwhile.
+        // Nobody else sets it.
+        let _ = self.verdict.set(fault);
         // Nothing more is made for it, and what waits isn't said.
         self.owed = Owed::default();
         self.follows = Follows::none();
@@ -95,19 +100,25 @@ impl Task {
             self.sending = None;
         } else if self.last_words().await.is_err() {
             // The link is gone, and needs no telling.
-            return failed;
+            return;
         }
         let close = Out::Say(FromMac::Close { ch: self.ch });
         let _ = self.to_relay.send(close).await;
-        failed
     }
 
-    /// What the state is told if this ends by the other end's doing, before
-    /// that proved its key: a paired phone's, or any at the pairing door.
-    fn failed(&self, why: &Ended) -> Option<String> {
-        let is_its_doing = matches!(why, Ended::Late | Ended::Channel(_));
-        let has_failed = is_its_doing && self.served.proven().is_none();
-        has_failed.then(|| why.to_string())
+    /// What the state is told if this ends by the other end's doing.
+    fn fault(&self, why: &Ended) -> Option<Fault> {
+        let is_proven = self.served.proven().is_some();
+        let is_its_doing = match why {
+            // How any channel ends that has come so far.
+            Ended::Channel(Error::Closed) => !is_proven,
+            Ended::Late | Ended::Channel(_) => true,
+            Ended::NotLetIn | Ended::NoRelay | Ended::Leaving | Ended::NoEvents(_) => false,
+        };
+        if !is_its_doing {
+            return None;
+        }
+        Fault::of(self.served.number(), is_proven, why.to_string())
     }
 
     async fn go_on(&mut self, here: &mut Option<Stay>) -> Result<Infallible, Ended> {

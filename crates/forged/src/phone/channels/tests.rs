@@ -19,7 +19,6 @@ use forge_phone::relay::Hex;
 use forge_phone::{Channel, Error};
 use forge_proto::Request;
 use serde_json::{Value, json};
-use std::sync::OnceLock;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
