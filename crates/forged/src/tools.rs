@@ -7,6 +7,7 @@
 //! an MCP server's tools where the server is (spec §11).
 
 pub mod answering;
+pub mod asking;
 pub mod board;
 pub mod bots;
 pub mod briefs;
@@ -25,7 +26,7 @@ pub mod questions;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
-pub use bots::BotsCall;
+pub use bots::{BotProposal, BotsCall};
 pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
 pub use memory::find::FindMemoriesArgs;
 pub use memory::{DropMemoryArgs, MemoryDrop, MemorySave, SaveMemoryArgs};
@@ -445,8 +446,14 @@ impl Call {
             Tool::ProposeProject => Self::Projects(ProjectsCall::Propose(args(name, arguments)?)),
             Tool::ChangeProject => Self::Projects(ProjectsCall::Change(args(name, arguments)?)),
             Tool::ReadBot => Self::Bots(BotsCall::Read(args(name, arguments)?)),
-            Tool::ProposeBot => Self::Bots(BotsCall::Propose(args(name, arguments)?)),
-            Tool::ChangeBot => Self::Bots(BotsCall::Change(args(name, arguments)?)),
+            Tool::ProposeBot => {
+                let new = BotProposal::New(args(name, arguments)?);
+                Self::Bots(BotsCall::Propose(new))
+            }
+            Tool::ChangeBot => {
+                let change = BotProposal::Change(args(name, arguments)?);
+                Self::Bots(BotsCall::Propose(change))
+            }
         })
     }
 
@@ -498,8 +505,8 @@ impl Call {
             Self::Projects(ProjectsCall::Propose(_)) => Tool::ProposeProject,
             Self::Projects(ProjectsCall::Change(_)) => Tool::ChangeProject,
             Self::Bots(BotsCall::Read(_)) => Tool::ReadBot,
-            Self::Bots(BotsCall::Propose(_)) => Tool::ProposeBot,
-            Self::Bots(BotsCall::Change(_)) => Tool::ChangeBot,
+            Self::Bots(BotsCall::Propose(BotProposal::New(_))) => Tool::ProposeBot,
+            Self::Bots(BotsCall::Propose(BotProposal::Change(_))) => Tool::ChangeBot,
             Self::Mcp(_) => return None,
         })
     }
@@ -638,7 +645,7 @@ pub enum Write {
     Proposal(proposals::Proposed),
     /// A project, a bot, or a change to one, put in Waiting; boxed, as it
     /// carries all of a plan.
-    Projects(Box<projects::ToAsk>),
+    Ask(Box<asking::ToAsk>),
     /// A memory saved.
     Memory(MemorySave),
     /// A memory dropped.

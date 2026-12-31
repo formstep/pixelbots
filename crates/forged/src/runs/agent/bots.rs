@@ -7,10 +7,12 @@
 use super::{Agent, Decided, Ready};
 use crate::new_bots;
 use crate::retold;
-use crate::tools::BotsCall;
-use crate::tools::bots::{self, BotArgs, NO_RULE, NOT_ASKED, RetoldArgs, TAINTED};
+use crate::tools::asking::{Asking, BOT_NOT_ASKED, BOT_TAINTED, ToAsk, not_proposed};
+use crate::tools::bots::{
+    self, BotArgs, NO_RULE, NO_RULE_TO_READ, NOT_ASKED_TO_READ, ReadBotArgs, RetoldArgs,
+};
 use crate::tools::command::Check;
-use crate::tools::projects::{Asking, ToAsk};
+use crate::tools::{BotProposal, BotsCall};
 use forge_core::Slug;
 use forge_core::approval::{BotChangeAsk, NewBotAsk, Was};
 use forge_core::permissions::{BotsRule, Capability, RuleSet};
@@ -33,9 +35,9 @@ impl Agent {
         Ok(if rules.bots != BotsRule::Ask {
             Some(NO_RULE)
         } else if !self.you_asked().await? {
-            Some(NOT_ASKED)
+            Some(BOT_NOT_ASKED)
         } else if self.tainted().await? {
-            Some(TAINTED)
+            Some(BOT_TAINTED)
         } else {
             None
         })
@@ -48,7 +50,11 @@ impl Agent {
         call: &BotsCall,
         rules: &RuleSet,
     ) -> Result<Result<Decided, String>, StoreError> {
-        let decided = |check, ready| Decided {
+        let ready = match call {
+            BotsCall::Read(args) => self.decide_read(args, rules).await?,
+            BotsCall::Propose(proposal) => self.decide_proposal(proposal, rules).await?,
+        };
+        Ok(ready.map(|(check, ready)| Decided {
             stops: None,
             check,
             capability: Capability::Bots,
@@ -56,36 +62,47 @@ impl Agent {
             rule: None,
             source: None,
             ready,
-        };
-        if let BotsCall::Read(_) = call
-            && self.bots_are_open(rules).await?
-        {
-            // Your own factory's words, which taint nothing and widen nothing.
-            let told = retold::told(&self.host, call.target()).await;
-            let secrets = self.factory_secrets().await;
-            let shown = |text: String| Ready::Told(secrets.redact(&text).into_owned());
-            return Ok(told
-                .map(|(_, text)| decided(Check::Allow, shown(text)))
-                .map_err(|why| format!("Nothing was read: {why}.")));
+        }))
+    }
+
+    /// Your own factory's words, which taint nothing and widen nothing: a
+    /// run that read something from outside may read them too.
+    async fn decide_read(
+        &self,
+        args: &ReadBotArgs,
+        rules: &RuleSet,
+    ) -> Result<Result<(Check, Ready), String>, StoreError> {
+        if rules.bots != BotsRule::Ask {
+            return Ok(Ok(refused(NO_RULE_TO_READ)));
         }
+        if !self.you_asked().await? {
+            return Ok(Ok(refused(NOT_ASKED_TO_READ)));
+        }
+        let told = retold::told(&self.host, bots::named(&args.bot)).await;
+        let secrets = self.factory_secrets().await;
+        let shown = |text: String| Ready::Told(secrets.redact(&text).into_owned());
+        Ok(told
+            .map(|(_, text)| (Check::Allow, shown(text)))
+            .map_err(|why| format!("Nothing was read: {why}.")))
+    }
+
+    async fn decide_proposal(
+        &self,
+        proposal: &BotProposal,
+        rules: &RuleSet,
+    ) -> Result<Result<(Check, Ready), String>, StoreError> {
         if let Some(why) = self.no_bot_from_here(rules).await? {
-            return Ok(Ok(decided(Check::Deny(why.into()), Ready::Projects(None))));
+            return Ok(Ok(refused(why)));
         }
         let secrets = self.factory_secrets().await;
-        let what = match call {
-            BotsCall::Propose(args) => self.a_new_bot(args, &secrets),
-            BotsCall::Change(args) => self.told_anew(args, &secrets).await,
-            BotsCall::Read(_) => Err("it's only read".into()),
+        let what = match proposal {
+            BotProposal::New(args) => self.a_new_bot(args, &secrets),
+            BotProposal::Change(args) => self.told_anew(args, &secrets).await,
         };
+        let by = self.proposer();
         Ok(what
-            .map(|what| {
-                let asks = ToAsk {
-                    what,
-                    by: self.proposer(),
-                };
-                decided(Check::Allow, Ready::Projects(Some(Box::new(asks))))
-            })
-            .map_err(|why| format!("Nothing was proposed: {why}.")))
+            .map(|what| (Check::Allow, Ready::Ask(Box::new(ToAsk { what, by }))))
+            .map_err(not_proposed))
     }
 
     fn a_new_bot(&self, args: &BotArgs, secrets: &Redactor) -> Result<Asking, String> {
@@ -116,5 +133,61 @@ impl Agent {
             instructions,
             again: false,
         }))
+    }
+}
+
+fn refused(why: &str) -> (Check, Ready) {
+    (Check::Deny(why.into()), Ready::Refused)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::driven;
+    use super::*;
+    use forge_core::chat::Visibility;
+    use forge_store::messages::{self, NewMessage};
+
+    /// The gate's own check, without the one behind it that looks again as
+    /// the ask is written (`tools::asking::put`): each of the three refuses
+    /// by itself.
+    #[tokio::test]
+    async fn the_gate_itself_refuses_without_the_rule_unasked_and_after_reading_outside() {
+        let (_home, agent) = driven().await;
+        let set = async |sql: &'static str| {
+            let write = move |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute_batch(sql)?);
+            agent.host.write(2, write).await.expect(sql);
+        };
+        let messages = |tx: &mut forge_store::Tx<'_>| {
+            for (id, kind, trust) in [("yours", "you", "you"), ("shell", "shell", "external")] {
+                let new = NewMessage {
+                    id,
+                    channel: "all",
+                    author: kind,
+                    author_kind: kind,
+                    trust,
+                    text: "a bot for the docs",
+                    run_id: None,
+                    reply: None,
+                    visibility: Visibility::All,
+                    approval: None,
+                };
+                messages::insert(tx, new)?;
+            }
+            Ok::<_, StoreError>(())
+        };
+        agent.host.write(2, messages).await.expect("written");
+        set("UPDATE runs SET authorization = 'you_confirmed', trigger_message = 'yours'").await;
+        let rule = RuleSet {
+            bots: BotsRule::Ask,
+            ..RuleSet::default()
+        };
+        let why = async |rules: &RuleSet| agent.no_bot_from_here(rules).await.expect("read");
+
+        assert_eq!(why(&rule).await, None);
+        assert_eq!(why(&RuleSet::default()).await, Some(NO_RULE));
+        set("UPDATE runs SET trigger_message = 'shell'").await;
+        assert_eq!(why(&rule).await, Some(BOT_NOT_ASKED));
+        set("UPDATE runs SET trigger_message = 'yours', tainted = 1").await;
+        assert_eq!(why(&rule).await, Some(BOT_TAINTED));
     }
 }

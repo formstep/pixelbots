@@ -346,11 +346,9 @@ impl Agent {
             }
             (Ready::Mcp(call), _) => return self.call_mcp(call).await,
             (Ready::Knowledge(proposed), _) => return self.propose(proposed).await,
-            (Ready::Projects(asks), _) => {
-                let refused = || Outcome::refused(NOT_DECIDED);
-                return asks.map_or_else(refused, |asks| Outcome::writing(Write::Projects(asks)));
-            }
+            (Ready::Ask(asks), _) => return Outcome::writing(Write::Ask(asks)),
             (Ready::Told(text), _) => return Outcome::done(text, None),
+            (Ready::Refused, _) => return Outcome::refused(NOT_DECIDED),
             (_, None) => return Outcome::refused(NO_FOLDER),
             (Ready::Browser(call), Some(ws)) => match &call.asked {
                 BrowserLine::Own(command) => {
@@ -543,7 +541,7 @@ impl Agent {
                         (applied.said, applied.ok)
                     }
                     Some(Write::Proposal(p)) => tools::proposals::put(tx, p)?,
-                    Some(Write::Projects(asks)) => tools::projects::put(tx, asks)?,
+                    Some(Write::Ask(asks)) => tools::asking::put(tx, asks)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::DropMemory(m)) => tools::memory::put_drop(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,

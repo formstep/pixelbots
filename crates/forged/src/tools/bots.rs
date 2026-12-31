@@ -5,8 +5,8 @@
 //!
 //! They're only for a bot whose `bot.toml` says `bots = "ask"`, in a run your
 //! own typed message started that read nothing from outside: the gate says so
-//! first (`runs/agent/bots.rs`), and [`super::projects::put`] again as the
-//! ask is written. A call has no field for a permission: what a new bot may
+//! first (`runs/agent/bots.rs`), and [`super::asking::put`] again as the
+//! ask is written. Reading is open to such a run whatever it has read. A call has no field for a permission: what a new bot may
 //! do is one of the shipped bots', and what another may do can't be named.
 
 use forge_core::config::BotToml;
@@ -47,7 +47,13 @@ pub struct ReadBotArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BotsCall {
     Read(ReadBotArgs),
-    Propose(BotArgs),
+    Propose(BotProposal),
+}
+
+/// What a call proposes about a bot: a new one, or new instructions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BotProposal {
+    New(BotArgs),
     Change(RetoldArgs),
 }
 
@@ -56,7 +62,16 @@ impl BotsCall {
     pub fn target(&self) -> &str {
         match self {
             Self::Read(a) => named(&a.bot),
-            Self::Propose(a) => named(&a.id),
+            Self::Propose(proposal) => proposal.target(),
+        }
+    }
+}
+
+impl BotProposal {
+    /// The bot it's about, as the call names it.
+    pub fn target(&self) -> &str {
+        match self {
+            Self::New(a) => named(&a.id),
             Self::Change(a) => named(&a.bot),
         }
     }
@@ -68,19 +83,17 @@ pub fn named(id: &str) -> &str {
     id.strip_prefix('@').unwrap_or(id)
 }
 
-/// What a bot without the rule is told.
-pub const NO_RULE: &str = "No rule lets this bot read, propose or change bots. Say in your reply \
-    what you'd propose. Nothing was proposed.";
+/// What a proposal of a bot without the rule is told.
+pub const NO_RULE: &str = "No rule lets this bot propose or change bots. Say in your reply what \
+    you'd propose. Nothing was proposed.";
 
-/// What a call that isn't your own request is told.
-pub const NOT_ASKED: &str = "Only a run the person started with their own message proposes or \
-    changes a bot. Say in your reply what you'd propose. Nothing was proposed.";
+/// What `read_bot` of a bot without the rule is told.
+pub const NO_RULE_TO_READ: &str =
+    "No rule lets this bot read what another is told. Nothing was read.";
 
-/// What a run is told that has read something from outside: what it read
-/// would speak through a bot from then on.
-pub const TAINTED: &str = "This run read something from outside, and such a run proposes no bot \
-    and no new instructions for one. Say in your reply what you'd propose, and that the person can \
-    ask for it in a new message. Nothing was proposed.";
+/// What `read_bot` is told in a run that isn't your own request.
+pub const NOT_ASKED_TO_READ: &str = "Only a run the person started with their own message reads \
+    what a bot is told. Nothing was read.";
 
 /// The fields of a new bot, as a call has them.
 pub fn schema() -> Value {

@@ -80,6 +80,14 @@ pub fn joined(
         if host.path.join(bot.dir()).symlink_metadata().is_ok() {
             return Err(format!("the factory has a folder {} already", bot.dir()));
         }
+        // Your answers "always on this Mac" are kept by a bot's id and
+        // outlive it: they'd be this one's too, and no ask says so.
+        if !host.local.grants(id).is_empty() {
+            return Err(format!(
+                "this Mac keeps rules for an earlier bot called `{id}`, which a new one would \
+                 get; it needs another id"
+            ));
+        }
     }
     loaded.with_bots(new).map(Arc::new)
 }

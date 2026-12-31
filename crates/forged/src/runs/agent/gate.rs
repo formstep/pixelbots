@@ -143,12 +143,14 @@ pub(super) enum Ready {
     /// Knowledge, checked, to propose: never asked about, as the proposal
     /// waits for you (ADR 19, ADR 24).
     Knowledge(tools::knowledge::Knowledge),
-    /// A project or a change to one, worked out, to propose: never asked
-    /// about, as it's the ask itself (ADR 50). `None` for one refused. A new
-    /// bot, or new instructions for one, is too (ADR 51).
-    Projects(Option<Box<tools::projects::ToAsk>>),
+    /// A project, a bot or a change to one, worked out, to propose: never
+    /// asked about, as it's the ask itself (ADR 50, ADR 51).
+    Ask(Box<tools::asking::ToAsk>),
     /// What a bot is told, read as the call was decided, without secrets.
     Told(String),
+    /// A call about a project or a bot that was refused before anything of
+    /// it was read: it never runs.
+    Refused,
 }
 
 impl Agent {
@@ -646,7 +648,7 @@ impl Agent {
                 )
             }
             Ready::Mcp(call) => super::mcp::asked(call, rules, secrets),
-            Ready::Projects(_) | Ready::Told(_) => {
+            Ready::Ask(_) | Ready::Told(_) | Ready::Refused => {
                 return Err(StoreError::Corrupt(
                     "a call about a project or a bot is never asked about: a proposal is the ask"
                         .into(),

@@ -15,12 +15,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const RULES: &str = "[permissions]\nprojects = \"ask\"\nbots = \"ask\"";
-const NO_RULE: &str = "No rule lets this bot read, propose or change bots.";
+const NO_RULE: &str = "No rule lets this bot propose or change bots.";
+const NO_RULE_TO_READ: &str = "No rule lets this bot read what another is told. Nothing was read.";
 const TAINTED: &str = "This run read something from outside";
-/// How a call about a project or a bot is refused in a run you didn't ask
-/// for.
 const NOT_ASKED: &str =
-    "Only a run the person started with their own message proposes or changes a";
+    "Only a run the person started with their own message proposes or changes a bot.";
+const NOT_ASKED_TO_READ: &str = "Only a run the person started with their own message reads what a \
+                                 bot is told. Nothing was read.";
 
 /// The factory with qa, whose lead may propose projects and bots.
 pub(crate) fn lead(f: &Path) {
@@ -145,8 +146,9 @@ async fn a_bot_without_the_rule_proposes_changes_and_reads_no_bot() {
         refused(only_projects, calls()).await,
         refused(never, calls()).await,
     ] {
-        for told in results {
-            assert!(told.starts_with(NO_RULE), "{told}");
+        let whys = [NO_RULE, NO_RULE, NO_RULE_TO_READ, NO_RULE];
+        for (told, why) in results.iter().zip(whys) {
+            assert!(told.starts_with(why), "{told}");
         }
     }
 }
@@ -179,7 +181,13 @@ async fn a_run_your_own_message_didnt_start_proposes_no_bot() {
         read_bot("qa"),
         propose(&plan_with(&[docs()], &[])),
     ];
-    refused_unless_you_asked(lead, &calls, NOT_ASKED, is_about_either).await;
+    let whys = [
+        NOT_ASKED,
+        NOT_ASKED,
+        NOT_ASKED_TO_READ,
+        crate::plans::NOT_ASKED,
+    ];
+    refused_unless_you_asked(lead, &calls, &whys, is_about_either).await;
 }
 
 /// What it read would speak through a bot from then on. Reading what a bot
@@ -298,6 +306,47 @@ async fn a_bot_isnt_proposed_over_a_folder_that_is_there() {
     );
     assert_eq!(approvals(&client).await, []);
     assert_eq!(on_disk(&d)["docs/notes.md"], "Mine.");
+}
+
+/// Have this Mac keep a rule for `docs`, as "always on this Mac" did for an
+/// earlier bot of that name: forged restarts to read it.
+pub(crate) async fn keeps_a_rule_for_docs(d: &mut Daemon, mode: &str) {
+    d.stop().await;
+    let local = d.factory_data().join("local.toml");
+    let text = std::fs::read_to_string(&local).unwrap_or_default();
+    let rule = format!(
+        "\n[[grants.docs]]\nkind = \"command\"\nrule = \"git push …\"\nmode = \"{mode}\"\n"
+    );
+    std::fs::write(&local, text + &rule).expect("local.toml");
+    d.boot().await;
+}
+
+pub(crate) const KEPT_RULES: &str = "this Mac keeps rules for an earlier bot called `docs`";
+
+/// It would get them with the name, and its ask wouldn't say so. A `never`
+/// among them isn't what the ask says either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_bot_never_gets_the_rules_kept_for_an_earlier_one_of_its_name() {
+    for mode in ["always", "never"] {
+        let turns = [
+            propose_bot(&docs()),
+            propose(&plan_with(&[docs()], &[])),
+            done(),
+        ];
+        let (mut d, _dir) = in_a_repository(turns, lead).await;
+        keeps_a_rule_for_docs(&mut d, mode).await;
+        let (client, mut notes) = d.watcher().await;
+        let before = on_disk(&d);
+        told(&d, &client, &mut notes, "someone for the docs").await;
+        let results = last_results(&d);
+        assert_eq!(results.len(), 2, "{results:?}");
+        for told in &results {
+            assert!(told.starts_with("Nothing was proposed: "), "{told}");
+            assert!(told.contains(KEPT_RULES), "{told}");
+        }
+        assert_eq!(approvals(&client).await, []);
+        assert_eq!(on_disk(&d), before);
+    }
 }
 
 /// Only what a bot is told changes, in the file that's its own: not one that

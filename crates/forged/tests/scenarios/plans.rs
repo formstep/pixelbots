@@ -26,7 +26,7 @@ type Notes = UnboundedReceiver<Notification>;
 
 const RULE: &str = "[permissions]\nprojects = \"ask\"";
 const NO_RULE: &str = "No rule lets this bot propose or change projects.";
-const NOT_ASKED: &str = "Only a run the person started with their own message proposes or changes a \
+pub(crate) const NOT_ASKED: &str = "Only a run the person started with their own message proposes or changes a \
                          project.";
 const ONLY_ANSWERS: &str = "Not run: you're answering another bot's question here";
 
@@ -286,19 +286,21 @@ async fn a_run_your_own_message_didnt_start_proposes_nothing() {
         propose(&plan(&[])),
         change(MAIN, json!({ "instructions": "Mine." })),
     ];
-    refused_unless_you_asked(lead, &both, NOT_ASKED, is_about_projects).await;
+    refused_unless_you_asked(lead, &both, &[NOT_ASKED; 2], is_about_projects).await;
 }
 
 /// The `calls` of the lead of a factory with `setup`, in each run that your
 /// own typed message doesn't start: a card's, a routine's, a workflow's and
-/// a question's. Each is refused for `why`, nothing `about` them is offered,
-/// and you're asked nothing.
+/// a question's. Each is refused for its own of `whys`, nothing `about` them
+/// is offered, and you're asked nothing.
 pub(crate) async fn refused_unless_you_asked(
     setup: fn(&Path),
     calls: &[FakeTurn],
-    why: &str,
+    whys: &[&str],
     about: fn(&forge_core::conversation::ToolSpec) -> bool,
 ) {
+    assert_eq!(calls.len(), whys.len());
+    let refused = |told: &str, why: &str| told.starts_with(why) || told.starts_with(ONLY_ANSWERS);
     for from in ["card", "routine", "workflow", "question"] {
         let asks = json!({ "bot": "lead", "question": "What now?" });
         let mut turns = Vec::new();
@@ -347,10 +349,13 @@ pub(crate) async fn refused_unless_you_asked(
             let requests = d.fake.requests().into_iter();
             let mut each = requests.map(|request| {
                 let mut told = tool_results(&request.messages);
-                told.retain(|told| told.starts_with(why) || told.starts_with(ONLY_ANSWERS));
+                told.retain(|told| whys.iter().any(|why| refused(told, why)));
                 told
             });
-            each.find(|told| told.len() == calls.len())
+            each.find(|told| {
+                let mut both = told.iter().zip(whys);
+                told.len() == whys.len() && both.all(|(told, why)| refused(told, why))
+            })
         })
         .await;
         let requests = d.fake.requests();

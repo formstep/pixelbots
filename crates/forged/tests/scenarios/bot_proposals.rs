@@ -5,7 +5,10 @@
 //! ask makes or not at all. What has changed since you were asked is never
 //! written over: you're asked again.
 
-use crate::bot_refusals::{change_bot, docs, docs_with, lead, on_disk, plan_with, propose_bot};
+use crate::bot_refusals::{
+    KEPT_RULES, change_bot, docs, docs_with, keeps_a_rule_for_docs, lead, on_disk, plan_with,
+    propose_bot,
+};
 use crate::harness::{
     Daemon, MAIN, all_approvals, all_results, approval, approvals, asked_with, assert_refused,
     call, event, eventually, history, last_results, next_ask_of, post, project_of, projects,
@@ -248,6 +251,34 @@ async fn a_new_bot_whose_name_is_taken_meanwhile_isnt_made() {
             let [(toml, text), _] = docs_files();
             assert_eq!(on_disk(&d)[&toml], text);
         }
+    }
+}
+
+/// This Mac has rules for its name by the time you say yes, which the ask
+/// didn't show: it isn't made, by itself or in a plan, and the ask says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_bot_whose_name_has_kept_rules_meanwhile_isnt_made() {
+    for call in [propose_bot(&docs()), propose(&plan_with(&[docs()], &[]))] {
+        let (mut d, _dir) = in_a_repository([call, done()], lead).await;
+        let (client, mut notes) = d.watcher().await;
+        told(&d, &client, &mut notes, "someone for the docs").await;
+        let id = approvals(&client).await[0].id;
+        drop((client, notes));
+        keeps_a_rule_for_docs(&mut d, "always").await;
+        let client = d.client().await;
+        let before = on_disk(&d);
+        let refused = yes(&client, id).await.expect_err("it would get the rule");
+        assert_refused(&refused, code::CONFLICT, KEPT_RULES);
+        assert_eq!(on_disk(&d), before);
+        assert_eq!(names(&projects(&client).await), [MAIN]);
+        let ask = approval(&client, id).await;
+        assert_eq!(ask.status, ApprovalStatus::Pending);
+        let stale = match ask.ask {
+            Ask::NewBot(ask) => ask.stale,
+            Ask::Plan(plan) => plan.stale,
+            other => panic!("neither: {other:?}"),
+        };
+        assert!(stale.expect("it says why").contains(KEPT_RULES));
     }
 }
 
