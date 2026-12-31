@@ -97,7 +97,6 @@ pub fn hints(app: &App) -> Vec<Hint> {
         KeyMode::Form => form(app),
         KeyMode::NewFactory => new_factory(app),
         KeyMode::Install { settled } => install(app, settled),
-        KeyMode::Launch { settled } => launch(app, settled),
         KeyMode::Completing(what) => completing(app, what),
         KeyMode::Typing(composer) => typing(app, composer),
         KeyMode::Navigating(_) => nav::hints(app),
@@ -385,43 +384,6 @@ fn new_factory(app: &App) -> Vec<Hint> {
     fixed(&[enter, other, ("esc", "back")])
 }
 
-/// First launch's form: `y`/`n` to its question, your answer, then the
-/// list's keys once it has settled; `esc` leaves it until it's sent.
-fn launch(app: &App, settled: bool) -> Vec<Hint> {
-    use crate::tui::first_launch::Step;
-    let Some(form) = app.launch_form() else {
-        return Vec::new();
-    };
-    let mut keys = match form.step {
-        Step::Adding => return Vec::new(),
-        Step::Answering => fixed(&[("⏎", "send")]),
-        _ if !settled => Vec::new(),
-        Step::Asking => {
-            let mut keys = fixed(&[("↑/↓", "pick")]);
-            keys.extend(form.picked.map(|_| Hint::new("⏎", "give it")));
-            keys.extend(fixed(&[
-                ("y", "read it"),
-                ("n", "don't"),
-                ("/install", "use a template"),
-            ]));
-            keys
-        }
-        Step::Picking => {
-            let mut keys = fixed(&[("↑/↓", "bot"), ("space", "tick"), ("p", "permissions")]);
-            if form.held().is_none() {
-                let n = form.ticked().count();
-                let bots = if n == 1 { "bot" } else { "bots" };
-                keys.push(Hint::new("⏎", format!("add {n} {bots}")));
-            }
-            keys.push(Hint::new("/install", "use a template"));
-            keys
-        }
-        Step::Opening | Step::Reading | Step::Suggesting => Vec::new(),
-    };
-    keys.push(hint::way_out("later"));
-    keys
-}
-
 /// In the Knowledge screen's list: `⏎` opens the selected document in your
 /// text editor; `space` pins it or takes its pin off; `t` groups by folder or
 /// by what the documents are.
@@ -684,6 +646,7 @@ fn answers(app: &App, card: &ApprovalInfo) -> Vec<Hint> {
         Ask::Plan(_) | Ask::NewBot(_) => Some(["make it", "not this"]),
         Ask::ProjectChange(_) => Some(["change it", "leave it"]),
         Ask::BotChange(_) => Some(["change them", "leave them"]),
+        Ask::ReadCode(_) => Some(["yes", "not now"]),
         _ => None,
     };
     if let Some([yes, no]) = short {

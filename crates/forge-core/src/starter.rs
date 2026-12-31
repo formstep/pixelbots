@@ -1,8 +1,9 @@
 //! The built-in `starter` template (spec §5, §13.1; ADR 22).
 //!
-//! The bots Forge suggests at first launch, as files in the §13.2 layout,
-//! built into Forge. A bot you add is written to the factory's own
-//! `bots/<id>/`, and is yours to change from then on.
+//! The bots Forge ships, as files in the §13.2 layout, built into Forge. A
+//! new factory has the lead of them, which proposes others as they're needed
+//! (ADR 51); `forge factory init --bots` makes more at once. Each is written
+//! to the factory's own `bots/<id>/`, and is yours to change from then on.
 
 /// Every file of the starter, by its path in the template.
 pub const FILES: &[(&str, &str)] = &[
@@ -81,7 +82,7 @@ pub const FILES: &[(&str, &str)] = &[
     ),
 ];
 
-/// The starter's bots, in the order first launch suggests them.
+/// The starter's bots, the lead first.
 pub const BOTS: &[&str] = &[
     "lead",
     "domain-expert",

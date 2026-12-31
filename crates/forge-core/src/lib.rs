@@ -56,7 +56,6 @@ pub mod git;
 pub mod github;
 pub mod glossary;
 pub mod ids;
-pub mod launch;
 pub mod memory;
 pub mod new_bot;
 pub mod permissions;

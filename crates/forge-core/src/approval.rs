@@ -11,6 +11,7 @@ mod ending;
 mod permission;
 pub mod plan;
 mod question;
+mod read_code;
 mod via;
 
 pub use bot::{BotChangeAsk, NewBotAsk};
@@ -22,6 +23,7 @@ pub use ending::{AskEnded, Ending};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 pub use plan::{PlanAsk, ProjectChangeAsk};
 pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
+pub use read_code::ReadCodeAsk;
 pub use via::{Signed, Via};
 
 use crate::budget::Exhausted;
@@ -79,6 +81,8 @@ str_enum!(
         NewBot => "new_bot",
         /// New instructions a bot proposes for a bot there is.
         BotChange => "bot_change",
+        /// Whether a new factory's lead may read your code (spec §13.1).
+        ReadCode => "read_code",
     }
 );
 
@@ -155,6 +159,8 @@ pub enum Ask {
     NewBot(Box<NewBotAsk>),
     /// New instructions a bot proposes for a bot there is.
     BotChange(Box<BotChangeAsk>),
+    /// Whether a new factory's lead may read your code: Forge's own ask.
+    ReadCode(ReadCodeAsk),
 }
 
 impl Ask {
@@ -178,6 +184,7 @@ impl Ask {
             Self::ProjectChange(_) => ApprovalKind::ProjectChange,
             Self::NewBot(_) => ApprovalKind::NewBot,
             Self::BotChange(_) => ApprovalKind::BotChange,
+            Self::ReadCode(_) => ApprovalKind::ReadCode,
         }
     }
 }
@@ -644,7 +651,8 @@ impl ApprovalKind {
     /// Whether an open ask of this kind stays open when the run that made
     /// it ends: a proposal, a skill change, a brief, a term or a decision is
     /// about a file, not the run, a plan or a change is about a project or a
-    /// bot, and whether a card is done is asked because its run ended.
+    /// bot, whether a card is done is asked because its run ended, and
+    /// whether the lead may read your code is asked before any run.
     pub fn outlives_its_run(self) -> bool {
         matches!(
             self,
@@ -658,6 +666,7 @@ impl ApprovalKind {
                 | Self::ProjectChange
                 | Self::NewBot
                 | Self::BotChange
+                | Self::ReadCode
         )
     }
 }

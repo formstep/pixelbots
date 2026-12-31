@@ -1,7 +1,7 @@
 //! First launch with no factory (spec §13.1): Forge asks which code the
 //! bots work on and which folder the factory goes in, then has forged make
 //! it. Nothing is made before `⏎` on the second. Whether a folder will do
-//! is forged's to say; once the factory is there, `first_launch` goes on.
+//! is forged's to say; once the factory is there, its lead's chat goes on.
 
 use super::app::{App, Connection, Effect, Focus, Request, Screen};
 use super::composer::{Edit, Writing};
@@ -182,7 +182,7 @@ impl App {
             return Vec::new();
         }
         self.close_new_factory();
-        self.offer_launch()
+        Vec::new()
     }
 
     /// Text pasted into the field you're in, on one line; `false` if the

@@ -103,10 +103,17 @@ struct ChatScreen: View {
         chat.messages.isEmpty && chat.outgoing.isEmpty && chat.replies.isEmpty
     }
 
+    /// Whether nobody but Forge has said anything to a new factory's lead:
+    /// what Forge asks then stands under what the lead is for.
+    private var isNew: Bool {
+        talk == .lead && chat.outgoing.isEmpty && chat.replies.isEmpty && !chat.hasOlder
+            && chat.messages.allSatisfy { $0.authorKind == .known(.forge) }
+    }
+
     /// The chat opens at its newest line. A card nothing has worked on yet
     /// opens at what it asks for.
     private var startsAtTop: Bool {
-        guard let card = card?.card else { return isShort || isGone }
+        guard let card = card?.card else { return isShort || isNew || isGone }
         return card.run == nil && runs.isEmpty
     }
 
@@ -274,7 +281,7 @@ struct ChatScreen: View {
             let recent = rows.firstIndex { $0.id == scroll.opensWith } ?? rows.opening
             // The day over it goes with it.
             let from = recent > 0 && rows[recent - 1].line.isDay ? recent - 1 : recent
-            if isShort, card?.asksFor == nil { nothing.apart() }
+            if isShort || isNew, card?.asksFor == nil { nothing.apart() }
             let pages = ChatPage.all(rows[..<from], starts: scroll.starts) + [
                 ChatPage(rows: rows[from...], id: .newest, isNewest: true)
             ]
@@ -343,7 +350,7 @@ struct ChatScreen: View {
 
     @ViewBuilder private var nothing: some View {
         if session.canSend, talk == .lead, let lead = store.leader.called {
-            EmptyLine("Nothing here yet. Tell \(lead) what you want built.")
+            EmptyLine("Say what you want, and \(lead) proposes the work and the bots for it.")
         } else {
             EmptyLine("Nothing here yet.")
         }

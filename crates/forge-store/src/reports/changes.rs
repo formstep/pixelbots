@@ -42,10 +42,13 @@ pub(crate) fn workflow(tx: &mut Tx<'_>, run: &WorkflowRun) -> Result<()> {
 }
 
 pub(crate) fn asked(tx: &mut Tx<'_>, ask: &Approval) -> Result<()> {
-    // Finished work is recorded at its run/workflow's completion, not
-    // again when Forge asks whether it is good or asks anew after a move.
-    if matches!(ask.ask, Ask::Done(_)) {
-        return Ok(());
+    match ask.ask {
+        // Finished work is recorded at its run/workflow's completion, not
+        // again when Forge asks whether it is good or asks anew after a move.
+        // And whether a new factory's lead may read your code is answered
+        // before anything runs, a report too.
+        Ask::Done(_) | Ask::ReadCode(_) => return Ok(()),
+        _ => {}
     }
     let run = ask
         .run_id
@@ -296,6 +299,34 @@ mod tests {
             .unwrap();
         assert_eq!(batches[0].items[0].kind, Kind::Finished);
         assert_eq!(batches[0].items[0].source, "run:own");
+    }
+
+    /// A report would start the lead before you've said whether it may read.
+    #[tokio::test]
+    async fn asking_whether_the_lead_may_read_your_code_is_nothing_to_report() {
+        use crate::approvals::NewApproval;
+        use forge_core::Slug;
+        use forge_core::approval::ReadCodeAsk;
+        let (_dir, store) = store().await;
+        let ask = Ask::ReadCode(ReadCodeAsk {
+            bot: Slug::new("lead").unwrap(),
+            folder: "~/git/shop".into(),
+        });
+        let (batches, _) = store
+            .write(100, move |tx| {
+                let new = NewApproval {
+                    ask: &ask,
+                    run_id: None,
+                    call_key: None,
+                    requested_by: "forge",
+                    channel: Some("all"),
+                };
+                approvals::ask(tx, new)?;
+                due(tx.conn())
+            })
+            .await
+            .unwrap();
+        assert!(batches.is_empty(), "{batches:?}");
     }
 
     #[tokio::test]

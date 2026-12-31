@@ -26,8 +26,6 @@ pub enum KeyMode {
     Install { settled: bool },
     /// Writing the folders of the first factory, in the chat's place.
     NewFactory,
-    /// First launch's form in the chat, the same way.
-    Launch { settled: bool },
     /// Writing in the composer with the completion list open.
     Completing(What),
     /// Writing in the composer.
@@ -83,11 +81,6 @@ impl App {
         if self.install_form().is_some() {
             return KeyMode::Install {
                 settled: self.install_settled(),
-            };
-        }
-        if self.launch_form().is_some() {
-            return KeyMode::Launch {
-                settled: self.launch_settled(),
             };
         }
         // Waiting's selected ask is answered in its list.

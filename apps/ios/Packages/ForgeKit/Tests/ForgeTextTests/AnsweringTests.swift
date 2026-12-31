@@ -118,7 +118,7 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
     ("budget", "Go on with 150", "Stop the run"), ("gate", "Pass it", "Stop it there"),
     ("run_start", "Start it", "Start nothing"), ("mention", "Seen", "Dismiss it"),
     ("trust", "Trust the change", "Keep the old version"), ("proposal", "Accept it", "Reject it"),
-    ("brief", "Accept it", "Reject it"),
+    ("brief", "Accept it", "Reject it"), ("read_code", "Yes", "Not now"),
 ])
 func theOthersAreYesOrNo(kind: String, yes: String, no: String) throws {
     let its = try answering(try #require(Asks.all[kind]?.first))

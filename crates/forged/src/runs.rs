@@ -531,15 +531,20 @@ async fn prepare(
 }
 
 /// The selected provider's installed program, or its existing login advice.
+/// You may have installed Claude Code since Forge last read your `PATH`.
 async fn program(daemon: &Daemon, model: Option<&str>) -> Result<std::path::PathBuf, String> {
     if crate::models::codex(model) {
         codex::find(daemon)
             .await
             .ok_or_else(|| "install codex and sign in with ChatGPT".into())
     } else {
+        if let Some(program) = claude::find(daemon).await {
+            return Ok(program);
+        }
+        daemon.refresh_login_env().await;
         claude::find(daemon).await.ok_or_else(|| {
-            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, log in \
-             once with `claude`, then resume the run"
+            "Claude Code isn't installed: there's no `claude` on your PATH. Install it, run \
+             `claude` once in a terminal to log in, then ask again"
                 .into()
         })
     }

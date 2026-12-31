@@ -212,6 +212,7 @@ extension AskPage {
         case .projectChange(let change): ask(change)
         case .newBot(let asked): ask(asked)
         case .botChange(let change): ask(change)
+        case .readCode(let asked): ask(asked)
         case .other:
             self.place = "\(who) · \(asked.value)"
             onMac = OnMac(
@@ -291,6 +292,7 @@ extension AskPage {
         case .newBot(let asked): return "\(inALine(asked.by)) proposes a new bot"
         case .botChange(let change):
             return "\(inALine(change.by)) proposes new instructions for \(inALine(change.bot))"
+        case .readCode(let asked): return "May \(inALine(asked.bot)) read your code?"
         case .other: return "Something new waits for you"
         }
     }
@@ -362,6 +364,15 @@ extension AskPage {
         onMac = Self.neverHere
         box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
         facts = [Fact("file", Self.code(proposal.file))]
+    }
+
+    private mutating func ask(_ asked: Ask.ReadCode) {
+        onMac = Self.neverHere
+        bot = nil
+        place = inALine(asked.folder)
+        notes = [
+            "It changes nothing by it. What it reads goes to Claude, as what any bot reads does."
+        ]
     }
 
     private mutating func ask(_ text: Ask.Text) {

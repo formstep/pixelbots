@@ -5,7 +5,6 @@ use crate::tui::board::BoardMsg;
 use crate::tui::completion::Item;
 use crate::tui::composer::{Outgoing, Posted};
 use crate::tui::dialog::form::Answered;
-use crate::tui::first_launch::StarterMsg;
 use crate::tui::install::TemplateMsg;
 use crate::tui::knowledge::KnowledgeMsg;
 use crate::tui::messages::Page;
@@ -168,6 +167,4 @@ pub enum Msg {
     Routines(RoutinesMsg),
     /// What forged said for `/install`'s form.
     Template(TemplateMsg),
-    /// What forged said for first launch's form.
-    Starter(StarterMsg),
 }

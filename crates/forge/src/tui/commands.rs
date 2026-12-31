@@ -312,19 +312,6 @@ pub const COMMANDS: &[Command] = &[
         run: |app, _| Ok(app.open_secrets()),
     },
     Command {
-        name: "starter",
-        also: &[],
-        args: Args::None,
-        about: "bots suggested for your project",
-        group: Group::Forge,
-        offers: None,
-        run: |app, _| {
-            let mut effects = app.go_to_chat(LEAD_CHAT, Focus::Typing);
-            effects.extend(app.open_launch());
-            Ok(effects)
-        },
-    },
-    Command {
         name: "install",
         also: &[],
         args: Args::Needs(

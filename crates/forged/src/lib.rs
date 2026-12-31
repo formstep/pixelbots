@@ -16,6 +16,7 @@ mod copies;
 mod daemon;
 mod files;
 mod findings;
+mod first_run;
 mod git;
 pub mod github;
 mod host;

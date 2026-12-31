@@ -28,8 +28,6 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case phonePairCancel = "phone.pair.cancel"
     case phoneRemove = "phone.remove"
     case factoryInit = "factory.init"
-    case starterSuggest = "starter.suggest"
-    case starterAdd = "starter.add"
     case templatePreview = "template.preview"
     case templateInstall = "template.install"
     case secretList = "secret.list"
@@ -77,11 +75,11 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .routineRunNow, .runResume, .proposalEdit, .cardTakeBack,
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
-            .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd, .templateInstall,
+            .serverConnectWait, .serverDisconnect, .factoryInit, .templateInstall,
             .documentPin, .gitRestore, .cardEdit:
             true
         case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
-            .phoneStatus, .secretList, .servers, .starterSuggest, .templatePreview,
+            .phoneStatus, .secretList, .servers, .templatePreview,
             .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
             false
         }

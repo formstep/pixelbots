@@ -63,6 +63,7 @@ public enum Ask: Hashable, Sendable {
     case newBot(NewBotAsk)
     /// What a bot is told from now on.
     case botChange(BotChange)
+    case readCode(ReadCode)
     /// Any other kind, by its word, and one this app can't read.
     case other(String)
 
@@ -220,6 +221,7 @@ extension Ask: Decodable {
         case "project_change": .projectChange(try ProjectChange(from: decoder))
         case "new_bot": .newBot(try NewBotAsk(from: decoder))
         case "bot_change": .botChange(try BotChange(from: decoder))
+        case "read_code": .readCode(try ReadCode(from: decoder))
         default:
             if let text = Text.Kind(rawValue: kind) {
                 .text(try Text(text, from: decoder))

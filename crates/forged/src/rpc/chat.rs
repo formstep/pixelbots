@@ -256,7 +256,7 @@ fn chat<'a>(factory: &Factory, projects: &'a Projects, name: &'a str) -> Result<
              project or on a card"
         )),
         _ => {
-            let name = forge_core::launch::shown(name);
+            let name = forge_core::text::shown(name);
             Failure::not_found(format!("there's no chat `{name}`"))
         }
     })

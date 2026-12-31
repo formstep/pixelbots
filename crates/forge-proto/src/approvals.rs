@@ -6,6 +6,7 @@ mod cards;
 mod done;
 mod plan;
 mod question;
+mod read_code;
 
 pub use bot::{BotChangeAsk, NewBot, NewBotAsk};
 pub use cards::{EditAsk, MoveAsk, SetsOff, StartAsk, Was};
@@ -15,6 +16,7 @@ pub use done::{
 };
 pub use plan::{PlanAsk, PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk};
 pub use question::{Answered, QuestionAnswerParams, QuestionAsk, Said};
+pub use read_code::ReadCodeAsk;
 
 use crate::methods::default_limit;
 use crate::status::{
@@ -99,6 +101,9 @@ pub enum Ask {
     /// New instructions a bot proposes for a bot there is: `once` writes
     /// them, `deny` leaves it as it is.
     BotChange(Box<BotChangeAsk>),
+    /// Whether a new factory's lead may read your code: `once` lets it, and
+    /// `deny` leaves it to ask. Answered on the Mac alone.
+    ReadCode(ReadCodeAsk),
 }
 
 impl Ask {
@@ -122,6 +127,7 @@ impl Ask {
             Self::ProjectChange(_) => ApprovalKind::ProjectChange,
             Self::NewBot(_) => ApprovalKind::NewBot,
             Self::BotChange(_) => ApprovalKind::BotChange,
+            Self::ReadCode(_) => ApprovalKind::ReadCode,
         }
     }
 }

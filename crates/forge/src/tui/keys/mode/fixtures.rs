@@ -2,7 +2,6 @@
 //! what the tests of the keys, the footer and the drawn screens go through.
 
 use crate::tui::app::{App, Focus, Msg, Part, Screen};
-use crate::tui::first_launch::tests::{answering, asking, picking};
 use crate::tui::install::tests::{preview, shown};
 use crate::tui::keys::asks::tests::{
     ask, budget_ask, mention_ask, settle, show, skill_change_ask, written_in,
@@ -634,14 +633,6 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
         press(&mut app, KeyCode::Esc);
         app
     }),
-    ("first launch, asking to read", asking),
-    ("first launch, not yet seen", || {
-        let mut app = asking();
-        app.launch.as_mut().unwrap().drawn = Some(Instant::now());
-        app
-    }),
-    ("first launch, your answer", answering),
-    ("first launch, the bots", picking),
     ("a template's form, the keys in the sidebar", || {
         out_of_it(wide(installing(3)), Focus::Navigating)
     }),
@@ -650,15 +641,6 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
     }),
     ("a template's form under the places", || {
         out_of_it(installing(3), Focus::Places)
-    }),
-    ("first launch, the keys in the sidebar", || {
-        out_of_it(wide(asking()), Focus::Navigating)
-    }),
-    ("first launch, the keys on the views", || {
-        out_of_it(asking(), Focus::Navigating)
-    }),
-    ("first launch under the places", || {
-        out_of_it(picking(), Focus::Places)
     }),
     ("a template that can't be installed", || {
         let mut p = preview(1);

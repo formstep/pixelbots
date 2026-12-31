@@ -139,9 +139,9 @@ async fn there_is_never_a_second_main_project() {
     let second = store.write(1, |tx| insert(tx, &new("other"), true, 1));
     second.await.expect_err("a second one");
     // Settling a store that has one changes nothing.
-    let ((), events) = store
+    let (is_new, events) = store
         .write(2, |tx| settle(tx, &slug("other"), None, &Before::default()))
         .await
         .expect("as it is");
-    assert!(events.is_empty(), "{events:?}");
+    assert!(!is_new && events.is_empty(), "{events:?}");
 }

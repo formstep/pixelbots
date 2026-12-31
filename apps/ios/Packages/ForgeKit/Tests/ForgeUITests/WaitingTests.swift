@@ -153,6 +153,7 @@ import Testing
                     "bots/developer/bot.toml changed outside Forge",
                     #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
                 ),
+                ("May lead read your code?", try #require(Asks.all["read_code"]?.first)),
                 ("Something new waits for you", #"{"kind": "oracle"}"#),
             ]),
             // What a yes to them does, and what there is to know before it.

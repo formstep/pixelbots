@@ -4,8 +4,8 @@
 
 use super::permission::{permission_info, rules_shown};
 use super::{
-    bot, brief, decision, done, mcp_tools, plan, question, redactor_for, request, skill, term,
-    trust,
+    bot, brief, decision, done, mcp_tools, plan, question, read_code, redactor_for, request, skill,
+    term, trust,
 };
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -82,6 +82,7 @@ async fn describe(
         | Ask::ProjectChange(_)
         | Ask::NewBot(_)
         | Ask::BotChange(_)
+        | Ask::ReadCode(_)
         | Ask::Done(_) => {}
     }
 }
@@ -216,6 +217,7 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::ProjectChange(c) => W::ProjectChange(Box::new(plan::change_shown(c, secrets))),
         Ask::NewBot(b) => W::NewBot(Box::new(bot::shown(b, secrets))),
         Ask::BotChange(c) => W::BotChange(Box::new(bot::change_shown(c, secrets))),
+        Ask::ReadCode(r) => W::ReadCode(read_code::shown(r, secrets)),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),

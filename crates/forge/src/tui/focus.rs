@@ -101,7 +101,6 @@ impl App {
             | KeyMode::Card { .. }
             | KeyMode::Install { .. }
             | KeyMode::NewFactory
-            | KeyMode::Launch { .. }
             | KeyMode::Completing(_)
             | KeyMode::Typing(_)
             | KeyMode::Entering(_) => KeysOn::Over,

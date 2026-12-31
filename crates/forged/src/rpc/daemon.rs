@@ -84,7 +84,7 @@ async fn claude_code(daemon: &Daemon) -> Check {
     };
     match claude::auth_status(&program, &*daemon.login_env().await).await {
         Ok(how) => ok("Claude Code", how),
-        Err(why) => fail("Claude Code", why),
+        Err(why) => fail("Claude Code", why.to_string()),
     }
 }
 

@@ -14,7 +14,6 @@ public struct DeskView: View {
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
-    @State private var firstBots: FirstBots?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
     /// A card shown over the first place, for a script that takes pictures.
@@ -106,9 +105,6 @@ public struct DeskView: View {
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
             NSApp?.dockTile.badgeLabel = waits == 0 ? nil : String(waits)
         }
-        .onChange(of: session.shown?.isNew == true, initial: true) { _, isNew in
-            if isNew { firstBots = session.shown?.firstBots() }
-        }
         .sheet(item: $aside) { aside in
             if let store = session.shown {
                 switch aside {
@@ -116,9 +112,6 @@ public struct DeskView: View {
                 case .about: DeskAbout(session: session, store: store) { self.aside = nil }
                 }
             }
-        }
-        .sheet(item: $firstBots) { first in
-            DeskFirstBots(first: first) { firstBots = nil }
         }
         .sheet(item: $installing) { installing in
             DeskTemplate(installing: installing) { self.installing = nil }
@@ -150,7 +143,6 @@ public struct DeskView: View {
             case .failure(let why): return why.said
             case nil: break
             }
-        case .starter: firstBots = store.firstBots()
         case .install: installing = store.installing(called.words)
         case .putBack: aside = .putBack
         case .about: aside = .about

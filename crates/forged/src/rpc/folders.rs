@@ -96,7 +96,7 @@ pub async fn change(daemon: &Daemon, p: FolderChangeParams) -> Result<FolderInfo
     }
     for command in p.checks.iter().flatten() {
         if let Some(why) = forge_core::command::unrunnable(command) {
-            let command = forge_core::launch::shown(command);
+            let command = forge_core::text::shown(command);
             return Err(Failure::invalid(format!(
                 "`{command}` can't be a check: {why}"
             )));
@@ -167,7 +167,7 @@ const NONE: &str = "none";
 pub(super) fn linked(host: &FactoryHost, name: &str) -> Result<Folder, Failure> {
     let folder = Slug::new(name).ok().and_then(|n| host.local.folder(&n));
     folder.ok_or_else(|| {
-        let name = forge_core::launch::shown(name);
+        let name = forge_core::text::shown(name);
         Failure::not_found(format!(
             "no folder `{name}` is linked on this Mac; link it with `forge folder link {name} \
              <path>`"

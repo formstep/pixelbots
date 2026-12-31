@@ -283,6 +283,7 @@ fn what_is_asked(by: &str, ask: &Ask, secrets: &Redactor) -> String {
         Ask::ProjectChange(a) => a.what(),
         Ask::NewBot(a) => a.what(),
         Ask::BotChange(a) => a.what(),
+        Ask::ReadCode(a) => format!("whether you may read the code in {}", a.folder),
     }
 }
 

@@ -63,6 +63,7 @@ fn checked(plan: &Plan, here: &Here) -> Result<InitParams, (Field, String)> {
         path: plan.factory.display().to_string(),
         model: None,
         folder,
+        bots: Vec::new(),
     })
 }
 

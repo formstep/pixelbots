@@ -20,26 +20,25 @@ struct Silent {
 /// through to what's under it.
 fn mode(app: &App) -> KeyMode {
     match app.key_mode() {
-        KeyMode::Card { settled: false, .. }
-        | KeyMode::Install { settled: false }
-        | KeyMode::Launch { settled: false } => app.focus_mode(),
+        KeyMode::Card { settled: false, .. } | KeyMode::Install { settled: false } => {
+            app.focus_mode()
+        }
         mode => mode,
     }
 }
 
 /// Whether what you type is text there.
 fn writes(app: &App) -> bool {
-    match mode(app) {
+    matches!(
+        mode(app),
         KeyMode::AskEdit(_)
-        | KeyMode::SayingNo(_)
-        | KeyMode::Form
-        | KeyMode::NewFactory
-        | KeyMode::Completing(_)
-        | KeyMode::Typing(_)
-        | KeyMode::Entering(Screen::Factory) => true,
-        KeyMode::Launch { .. } => app.launch_writing(),
-        _ => false,
-    }
+            | KeyMode::SayingNo(_)
+            | KeyMode::Form
+            | KeyMode::NewFactory
+            | KeyMode::Completing(_)
+            | KeyMode::Typing(_)
+            | KeyMode::Entering(Screen::Factory)
+    )
 }
 
 fn is_text(key: KeyEvent) -> bool {
@@ -93,10 +92,7 @@ const SILENT: &[Silent] = &[
         at: |app| {
             matches!(
                 mode(app),
-                KeyMode::Form
-                    | KeyMode::Card { .. }
-                    | KeyMode::Launch { .. }
-                    | KeyMode::Within(Screen::Waiting)
+                KeyMode::Form | KeyMode::Card { .. } | KeyMode::Within(Screen::Waiting)
             )
         },
     },

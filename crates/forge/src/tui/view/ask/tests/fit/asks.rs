@@ -227,6 +227,10 @@ pub(super) fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         }),
         tainted: true,
     };
+    let read_code = forge_proto::ReadCodeAsk {
+        bot: "lead".into(),
+        folder: long.into(),
+    };
     let mut asks = vec![
         ("budget", Ask::Budget(budget)),
         ("trust", Ask::Trust(trust)),
@@ -235,6 +239,7 @@ pub(super) fn long_yes_nos(long: &str) -> Vec<(&'static str, Ask)> {
         ("brief", Ask::Brief(brief)),
         ("MCP tools", Ask::McpTools(mcp_tools)),
         ("run start", Ask::RunStart(run_start)),
+        ("reading your code", Ask::ReadCode(read_code)),
     ];
     asks.extend(long_knowledge(long));
     asks
