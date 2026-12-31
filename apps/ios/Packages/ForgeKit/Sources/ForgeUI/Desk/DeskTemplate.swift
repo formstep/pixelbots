@@ -137,11 +137,9 @@ private struct TemplatePage: View {
     let template: Template
     let narrow: (Template.Bot) -> Void
 
-
     var body: some View {
         if !template.refused.isEmpty {
-            Label("It can't be added as it is", systemImage: "exclamationmark.triangle")
-                .type(.headline).foregroundStyle(Paint.bad)
+            warning("It can't be added as it is")
             lines(template.refused).padding(.bottom, Space.l)
         }
         if !template.description.isBlank {
@@ -166,12 +164,11 @@ private struct TemplatePage: View {
                     TemplateText(text: theirs)
                 }
                 if !bot.grants.isEmpty {
-                    Text("You allowed a bot of this name more on this Mac before. This one would have it too:")
-                        .type(.callout).foregroundStyle(Paint.bad)
+                    warning("You allowed a bot of this name more on this Mac before. This one would have it too:")
                     lines(bot.grants)
                 }
                 if let forgets = bot.forgets {
-                    Text(verbatim: forgets).type(.callout).foregroundStyle(Paint.bad)
+                    warning(forgets)
                 }
             }
             .padding(.top, Space.xl)
@@ -190,6 +187,10 @@ private struct TemplatePage: View {
         ForEach(template.files, id: \.path) { file in
             DeskFold(file.path) { TemplateText(text: file.text) }
         }
+    }
+
+    private func warning(_ words: String) -> some View {
+        FailureLine(words: words).padding(.vertical, -Space.m)
     }
 
     private func note(_ words: LocalizedStringKey) -> some View {
@@ -269,7 +270,6 @@ struct DeskRules: View {
     var body: some View {
         DeskEditor(name: "Let \(inALine(bot)) do less", text: $rules, problem: problem, isSaving: isSaving) {
             Text("Change only what's under [permissions], and only to allow less.")
-                .type(.subheadline).foregroundStyle(Paint.muted)
         } save: {
             guard let rules else { return }
             isSaving = true

@@ -40,12 +40,7 @@ struct RunScreen: View {
         VStack(alignment: .leading, spacing: Space.l) {
             if run.standing == .known(.canGoOn), !store.isHere { GoesOnThere() }
             ForEach(page.warnings, id: \.self) { words in
-                if isDesk {
-                    FailureLine(words: words).padding(.vertical, -Space.m)
-                } else {
-                    Text(verbatim: words).type(.subheadline).foregroundStyle(Paint.bad)
-                        .textSelection(.enabled)
-                }
+                FailureLine(words: words).padding(.vertical, -Space.m).textSelection(.enabled)
             }
             if !page.facts.isEmpty { Facts(facts: page.facts) }
             RunActions(store: store, run: run, problem: $problem)
@@ -182,23 +177,18 @@ private struct StepRow: View {
     let step: Step
 
     @Environment(\.measures) private var measures
-    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             Text(verbatim: step.verb)
-                .foregroundStyle(step.isFailed && !isDesk ? Paint.bad : .muted)
+                .foregroundStyle(Paint.muted)
                 .frame(width: measures.subheadline.size * Fixed.factName, alignment: .leading)
             Text(verbatim: unbroken(step.on))
                 .font(measures.mono(.footnote))
                 .foregroundStyle(Paint.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if step.isFailed, isDesk {
-                SecondLineView(line: SecondLine(.status(.failed)))
-            } else if step.isFailed {
-                Text("failed").foregroundStyle(Paint.bad)
-            }
+            if step.isFailed { SecondLineView(line: SecondLine(.status(.failed))) }
         }
         .type(.subheadline)
         // What can be selected would go unheard in a combined one.

@@ -66,7 +66,8 @@ struct DeskCardBeside: View {
                     DeskButton(symbol: "xmark", spoken: "Close", act: close)
                         .keyboardShortcut(.cancelAction)
                 }
-                .padding(.horizontal, Space.l)
+                .padding(.leading, Space.margin)
+                .padding(.trailing, Space.m)
                 .frame(height: Desk.head)
                 .padding(.bottom, Space.m)
                 .background(Paint.canvas)
@@ -91,7 +92,9 @@ private struct CardFacts: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             fact("Status") {
-                if let state = card.state {
+                // That it's being worked on stands under the chat, with how
+                // long and the way to stop it.
+                if let state = card.state, state != .working {
                     SecondLineView(line: SecondLine(.status(state)))
                 } else {
                     Text(verbatim: inALine(card.shownIn.name)).foregroundStyle(Paint.text)

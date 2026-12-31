@@ -143,6 +143,9 @@ struct AnswerStyle: ButtonStyle {
     var isFirst = false
     /// Only its words, until the pointer is over them.
     var isQuiet = false
+    /// Whether its words end at the edge that the controls over and under it
+    /// end at: the ground they get hangs out.
+    var hangs = false
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOver = false
@@ -164,6 +167,7 @@ struct AnswerStyle: ButtonStyle {
             .clickable(in: .capsule)
             .animation(Desk.quick, value: isLit)
             .pointed($isOver)
+            .padding(.trailing, hangs ? -Space.m : 0)
     }
 }
 

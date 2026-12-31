@@ -341,10 +341,7 @@ struct DeskEditor<Under: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: name).type(.headline).foregroundStyle(Paint.text)
-                under
-            }
+            SheetHead(name: "\(name)") { under }
             if let whole = Binding($text) {
                 TextEditor(text: whole)
                     .font(measures.mono(.callout))

@@ -111,7 +111,8 @@ enum CheckRows {
             case .known(.fail): ("xmark", .bad, "Needs fixing")
             case .known(.warn), .other: ("exclamationmark", .text, "Worth a look")
             }
-        return Image(systemName: symbol).foregroundStyle(paint).accessibilityLabel(Text(words))
+        return Image(systemName: symbol).foregroundStyle(paint).frame(width: Space.l)
+            .accessibilityLabel(Text(words))
             .help(Text(words))
     }
 }

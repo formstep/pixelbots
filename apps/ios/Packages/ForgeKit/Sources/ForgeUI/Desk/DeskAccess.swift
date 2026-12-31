@@ -62,7 +62,8 @@ struct DeskAccess: View {
             case .other: Text("Not in this version").type(.footnote).foregroundStyle(Paint.muted)
             case .signIn, .token, .values:
                 if server.connected {
-                    Button("Disconnect…") { leaving = server }.buttonStyle(AnswerStyle(isQuiet: true))
+                    Button("Disconnect…") { leaving = server }
+                        .buttonStyle(AnswerStyle(isQuiet: true, hangs: true))
                 } else {
                     Button("Connect…") { door = store.door(to: server) }.buttonStyle(AnswerStyle())
                 }
@@ -76,7 +77,7 @@ struct DeskAccess: View {
             why: "\(AccessWords.given(secret, session.moment))"
         ) {
             Button(secret.set ? "Change…" : "Set…") { changing = secret }
-                .buttonStyle(AnswerStyle(isQuiet: secret.set))
+                .buttonStyle(AnswerStyle(isQuiet: secret.set, hangs: secret.set))
         }
     }
 }

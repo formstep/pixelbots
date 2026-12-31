@@ -225,7 +225,7 @@ private struct DeskProjectRow: View {
             if project.waits {
                 Text("needs you").type(.footnote).foregroundStyle(Paint.accentFill)
             } else if let left = project.left {
-                Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted)
+                Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
             }
         }
         .accessibilityElement(children: .combine)

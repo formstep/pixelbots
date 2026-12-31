@@ -28,7 +28,8 @@ struct DeskPhones: View {
                         symbol: "iphone", name: "\(inALine(phone.name))",
                         why: "\(PhoneWords.seen(phone, moment))"
                     ) {
-                        Button("Remove…") { leaving = phone }.buttonStyle(AnswerStyle(isQuiet: true))
+                        Button("Remove…") { leaving = phone }
+                            .buttonStyle(AnswerStyle(isQuiet: true, hangs: true))
                     }
                 }
                 SettingsRow(

@@ -117,6 +117,7 @@ private struct MomentRow: View {
     let isLast: Bool
 
     @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.measures) private var measures
 
     var body: some View {
         Button { whereabouts.push(moment.place) } label: {
@@ -128,18 +129,18 @@ private struct MomentRow: View {
                     .frame(minWidth: Desk.clock, minHeight: Space.lead, alignment: .leading)
                 FaceView(look: look, pixel: Pixel.row, works: moment.isNow)
                 VStack(alignment: .leading, spacing: 0) {
-                    sentence
-                        .type(.subheadline)
-                        .frame(minHeight: Space.lead)
+                    sentence.type(.subheadline)
                     if let under = moment.outcome {
                         Text(verbatim: under)
                             .type(.footnote)
                             .foregroundStyle(Paint.muted)
                             .lineLimit(2)
-                            // The face is higher than the sentence beside it.
-                            .padding(.top, -Space.xs)
+                            .padding(.top, Space.xs)
                     }
                 }
+                // Its first line stands level with the time and the middle of
+                // the face, however long it is.
+                .padding(.top, (Space.lead - measures.subheadline.line) / 2)
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
