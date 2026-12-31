@@ -562,5 +562,76 @@
    "answer": null,
    "created_at_ms": 1798108800000
   }
+ ],
+ "secrets": [
+  {
+   "name": "STRIPE_TEST_KEY",
+   "set": true,
+   "store": "keychain",
+   "used_by": [
+    {
+     "bot": "qa",
+     "commands": [
+      "npm run e2e"
+     ]
+    }
+   ],
+   "last_used_ms": 1798101800000
+  },
+  {
+   "name": "NPM_TOKEN",
+   "set": false,
+   "store": "keychain",
+   "used_by": [
+    {
+     "bot": "developer",
+     "commands": [
+      "npm publish …"
+     ]
+    }
+   ],
+   "last_used_ms": null
+  }
+ ],
+ "servers": [
+  {
+   "id": "browser",
+   "reach": "npx @playwright/mcp",
+   "instances": "per-run",
+   "running": false,
+   "tools": 21,
+   "last_error": null,
+   "connect": {
+    "kind": "nothing"
+   },
+   "connected": true
+  },
+  {
+   "id": "calendar",
+   "reach": "https://calendar.example/mcp",
+   "instances": "shared",
+   "running": false,
+   "tools": null,
+   "last_error": null,
+   "connect": {
+    "kind": "sign_in"
+   },
+   "connected": false
+  },
+  {
+   "id": "weather",
+   "reach": "npx weather-mcp",
+   "instances": "shared",
+   "running": false,
+   "tools": 4,
+   "last_error": "it stopped before it answered: the key is out of date",
+   "connect": {
+    "kind": "values",
+    "names": [
+     "WEATHER_KEY"
+    ]
+   },
+   "connected": true
+  }
  ]
 }

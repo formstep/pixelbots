@@ -21,7 +21,10 @@ struct DeskSettings: View {
                 if let problem { FailureLine(words: flowing(problem)) }
                 bots
                 routines
-                if store.isHere { DeskPhones(session: session, store: store) }
+                if store.isHere {
+                    DeskAccess(session: session, store: store)
+                    DeskPhones(session: session, store: store)
+                }
                 if let entry, let paired = entry.paired { away(entry, paired) }
             }
             .padding(.horizontal, Space.xl)
@@ -31,7 +34,7 @@ struct DeskSettings: View {
         }
         .scrollIndicators(.never)
         .underDeskHead("Settings") {}
-        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines, .phones] : [.bots, .routines]))
+        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines]))
     }
 
     @ViewBuilder

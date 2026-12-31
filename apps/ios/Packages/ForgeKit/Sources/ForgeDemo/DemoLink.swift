@@ -80,7 +80,7 @@ public final class DemoLink: DeskLink {
             let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
         // Long enough to see the code.
-        if method == .phonePairWait { try await Task.sleep(for: .seconds(6)) }
+        if [.phonePairWait, .serverConnectWait].contains(method) { try await Task.sleep(for: .seconds(6)) }
         if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
         return try desk.answer(to: method, asked)
     }

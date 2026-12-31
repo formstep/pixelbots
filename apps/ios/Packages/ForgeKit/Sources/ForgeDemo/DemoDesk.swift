@@ -24,6 +24,7 @@ struct DemoDesk {
         var version: Int?
         var bot: String?
         var content: String?
+        var server: String?
     }
 
     /// What waits for you besides what the mockups have.
@@ -42,6 +43,10 @@ struct DemoDesk {
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
             case .phoneStatus: file["phones"]
+            case .secretList: file["secrets"]
+            case .servers: file["servers"]
+            case .serverConnect:
+                asked.server == "calendar" ? ["sign_in": "https://calendar.example/allow"] : [:]
             case .phonePairStart:
                 ["pairing": "1d", "code": "FORGE1:MADEUP", "expires_ms": 1_800_000_000_000]
             case .phonePairWait: ["name": "Another iPhone", "digits": "482913"]
@@ -50,7 +55,8 @@ struct DemoDesk {
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
             case .runResume, .routineRunNow, .routineOn, .routineOff, .routinesPause, .routinesResume,
-                .cardTakeBack, .workflowPause, .workflowResume, .phonePairCancel, .phoneRemove:
+                .cardTakeBack, .workflowPause, .workflowResume, .phonePairCancel, .phoneRemove,
+                .secretSet, .secretDelete, .serverConnectWait, .serverDisconnect:
                 [String: Any]()
             }
         guard let given else { throw LinkError.noAnswer }

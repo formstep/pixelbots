@@ -79,14 +79,7 @@ struct DeskDoor: View {
     @State private var isReady = false
 
     var body: some View {
-        VStack(spacing: Space.xl) {
-            VStack(spacing: Space.m) { content }
-                .multilineTextAlignment(.center)
-            HStack(spacing: Space.s) { buttons }
-        }
-        .frame(width: Desk.alone)
-        .padding(Space.xxxl)
-        .background(Paint.panel)
+        DeskAsking { content } buttons: { buttons }
         .animation(Motion.fade, value: door.stage)
         .task { door.begin() }
         .task(id: door.stage) {
@@ -134,29 +127,20 @@ struct DeskDoor: View {
         }
     }
 
-    private var secret: some View {
-        SecureField(text: $pass) { Text("The relay's pass").foregroundStyle(Paint.muted) }
-            .textFieldStyle(.plain)
-            .type(.body)
-            .foregroundStyle(Paint.text)
-            .padding(.horizontal, Space.l)
-            .frame(minHeight: Space.tap)
-            .background(Paint.field, in: .capsule)
-            .overlay { Capsule().strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
-    }
+    private var secret: some View { SecretField(text: $pass, name: "The relay's pass") }
 
     @ViewBuilder private var buttons: some View {
         switch door.stage {
         case .needsRelay:
-            leave("Cancel")
-            go("Go on", isOn: !relay.allSatisfy(\.isWhitespace)) {
+            DeskLeave("Cancel", act: close)
+            DeskGo("Go on", isOn: !relay.allSatisfy(\.isWhitespace)) {
                 open(relay.trimmingCharacters(in: .whitespaces))
             }
         case .needsPass(let relay, _):
-            leave("Cancel")
-            go("Go on", isOn: !pass.isEmpty) { open(relay) }
+            DeskLeave("Cancel", act: close)
+            DeskGo("Go on", isOn: !pass.isEmpty) { open(relay) }
         case .shows(let code):
-            leave("Cancel")
+            DeskLeave("Cancel", act: close)
             Button("Copy the code") { Self.copy(code) }.buttonStyle(AnswerStyle())
         case .asks:
             // No key says yes: you look at the other one first.
@@ -164,25 +148,12 @@ struct DeskDoor: View {
             Button("Yes, let it in") { door.answer(true) }
                 .buttonStyle(AnswerStyle(isFirst: true))
                 .disabled(!isReady)
-        case .opening, .checking: leave("Cancel")
-        case .paired: go("Done", isOn: true, act: close)
+        case .opening, .checking: DeskLeave("Cancel", act: close)
+        case .paired: DeskGo("Done", act: close)
         case .refused, .failed:
-            leave("Close")
-            go("Try again", isOn: true) { door.open() }
+            DeskLeave("Close", act: close)
+            DeskGo("Try again") { door.open() }
         }
-    }
-
-    private func leave(_ words: LocalizedStringKey) -> some View {
-        Button(words, action: close).buttonStyle(AnswerStyle()).keyboardShortcut(.cancelAction)
-    }
-
-    private func go(
-        _ words: LocalizedStringKey, isOn: Bool, act: @escaping () -> Void
-    ) -> some View {
-        Button(words, action: act)
-            .buttonStyle(AnswerStyle(isFirst: true))
-            .keyboardShortcut(.defaultAction)
-            .disabled(!isOn)
     }
 
     private func open(_ relay: String) {

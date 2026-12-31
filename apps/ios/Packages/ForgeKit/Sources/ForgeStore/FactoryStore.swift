@@ -23,12 +23,14 @@ public enum Need: Hashable, Sendable {
     case files(project: String)
     case file(project: String, name: String, version: Int?)
     case memories(of: String)
-    case settings, atOnce, phones
+    case settings, atOnce, phones, secrets, servers
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
-    var goesStale: Bool { self == .usage || self == .phones || saysHowCardsStand || isDocument }
+    var goesStale: Bool {
+        [.usage, .phones, .secrets, .servers].contains(self) || saysHowCardsStand || isDocument
+    }
 
     /// A document changes with a commit, which is no event.
     private var isDocument: Bool {
@@ -44,7 +46,7 @@ public enum Need: Hashable, Sendable {
         case .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
             .documents, .document, .files, .file, .memories, .settings,
-            .atOnce, .phones:
+            .atOnce, .phones, .secrets, .servers:
             false
         }
     }
@@ -475,6 +477,8 @@ public final class FactoryStore: Identifiable {
             await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
         case .settings:
             await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
+        case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }
+        case .servers: await take(need, \.servers) { try await $0.call(.servers, factory) }
         case .phones: await take(need, \.phones) { try await $0.call(.phoneStatus, NoParams()) }
         case .atOnce: await take(need, \.atOnce) { try await $0.call(.atOnceGet, factory) }
         }

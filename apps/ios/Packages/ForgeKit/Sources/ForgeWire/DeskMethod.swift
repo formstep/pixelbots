@@ -26,11 +26,35 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case phonePairConfirm = "phone.pair.confirm"
     case phonePairCancel = "phone.pair.cancel"
     case phoneRemove = "phone.remove"
+    case secretList = "secret.list"
+    case secretSet = "secret.set"
+    case secretDelete = "secret.delete"
+    case servers = "mcp.servers"
+    case serverConnect = "mcp.connect"
+    case serverConnectWait = "mcp.connect_wait"
+    case serverDisconnect = "mcp.disconnect"
     case proposalGet = "proposal.get"
     case proposalEdit = "proposal.edit"
 
-    /// Whether somebody with a phone in their hand is waited for.
-    public var waitsForAPhone: Bool { self == .phonePairWait || self == .phonePairConfirm }
+    /// What an answer has to wait for beside forged itself.
+    public enum Wait: Sendable {
+        case nothing
+        /// Somebody with a phone in their hand.
+        case aPhone
+        /// A service that starts, which forged gives a minute.
+        case aStart
+        /// You, signing in in your browser, which forged gives ten.
+        case aSignIn
+    }
+
+    public var waitsFor: Wait {
+        switch self {
+        case .phonePairWait, .phonePairConfirm: .aPhone
+        case .serverConnect: .aStart
+        case .serverConnectWait: .aSignIn
+        default: .nothing
+        }
+    }
 
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
@@ -38,10 +62,11 @@ public enum DeskMethod: String, Sendable, CaseIterable {
         case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume,
             .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
-            .phonePairCancel, .phoneRemove:
+            .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
+            .serverConnectWait, .serverDisconnect:
             true
         case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
-            .phoneStatus:
+            .phoneStatus, .secretList, .servers:
             false
         }
     }
