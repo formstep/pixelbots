@@ -1,0 +1,4 @@
+[
+  {"id": 2, "kind": "product", "title": "Product", "path": "shop/PRODUCT.md", "pinned": false, "project": "shop", "by": null, "run": null, "at_ms": null},
+  {"id": 1, "kind": "glossary", "title": "Glossary", "path": "knowledge/GLOSSARY.md", "pinned": false, "by": null, "run": null, "at_ms": null}
+]

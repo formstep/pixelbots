@@ -159,10 +159,34 @@ import Testing
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        let answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        var answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        if place == "files:shop" { answers["artifact.list"] = "[]" }
         let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
+    }
+
+    @Test func projectDocumentsAreFilesAndNotFactoryKnowledge() async throws {
+        let (files, _) = try await stage("files:shop", Changed(answers: ["file.list": "[]"]))
+        var heard = try await files.heard()
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(heard.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+        #expect(!heard.contains { $0.label == "Glossary" })
+        let product = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Product") })
+        product.press()
+        try await files.settle()
+        heard = try await files.heard()
+        #expect(heard.contains { $0.label.contains("Small shops sell with it") })
+        #expect(!heard.contains { $0.label.contains("Version ") })
+
+        let (knowledge, _) = try await stage("knowledge", Changed())
+        let factory = try await knowledge.heard()
+        #expect(factory.contains { $0.label == "Glossary" })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Product") })
+        #expect(!factory.contains { $0.role == "AXButton" && $0.label.contains("Gift cards") })
+
+        let (project, _) = try await stage("project:shop", Changed())
+        #expect(try await project.heard().contains { $0.label == "All 7" })
     }
 
     /// Nobody asks for a run that Forge stopped under, so it would wait unseen.

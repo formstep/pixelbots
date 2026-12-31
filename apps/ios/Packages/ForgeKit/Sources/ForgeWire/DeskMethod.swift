@@ -193,7 +193,7 @@ public struct NamedRoutineParams: Codable, Hashable, Sendable {
 
 // MARK: Knowledge
 
-/// A document all projects share.
+/// A disk document: factory knowledge or one project's reading.
 public struct DocumentInfo: Decodable, Hashable, Sendable {
     public enum Kind: String, Sendable, CaseIterable {
         case glossary, decision, brief, product, design
@@ -205,6 +205,8 @@ public struct DocumentInfo: Decodable, Hashable, Sendable {
     /// `knowledge/GLOSSARY.md`, to show.
     public var path: String
     public var pinned: Bool
+    /// Organization only; it grants no file access. Older daemons omit it.
+    public var project: String?
     /// Who last committed it, and when; nobody yet if it isn't committed.
     public var by: String?
     public var atMs: Int?

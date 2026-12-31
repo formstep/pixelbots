@@ -650,6 +650,31 @@ mod tests {
     ";
 
     #[test]
+    fn existing_specs_and_pending_proposals_gain_no_guessed_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("old.db")).unwrap();
+        for sql in &MIGRATIONS[..64] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 64).unwrap();
+        // Only these old rows matter; their approval/run provenance isn't ownership.
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(
+            "INSERT INTO artifacts (kind, title, repo_path, origin_type, created_at)
+             VALUES ('brief', 'Old', 'knowledge/briefs/old.md', 'factory', 1);
+             INSERT INTO proposals (approval_id, kind, target_path, origin_run_id,
+                 tainted, base_sha256, content)
+             VALUES (1, 'brief', 'knowledge/briefs/pending.md', 'old-run', 0, '', '# Pending');",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        let artifact = crate::artifacts::list(&conn).unwrap();
+        assert_eq!(artifact[0].project, None);
+        let proposal = crate::proposals::by_approval(&conn, 1).unwrap().unwrap();
+        assert_eq!(proposal.project, None);
+    }
+
+    #[test]
     fn refuses_a_newer_database() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("x.db")).unwrap();

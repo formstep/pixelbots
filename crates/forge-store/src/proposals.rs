@@ -17,6 +17,8 @@ pub struct Proposal {
     /// The file it changes, from the factory folder.
     pub target_path: String,
     pub origin_run_id: Option<String>,
+    /// The proposing run's project, recorded for new briefs only.
+    pub project: Option<String>,
     pub tainted: bool,
     /// The SHA-256 of the file it was made to, in hex.
     pub base_sha256: String,
@@ -37,7 +39,7 @@ pub struct NewProposal<'a> {
 }
 
 const COLUMNS: &str =
-    "id, approval_id, kind, target_path, origin_run_id, tainted, base_sha256, content";
+    "id, approval_id, kind, target_path, origin_run_id, tainted, base_sha256, content, project";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Proposal> {
     Ok(Proposal {
@@ -49,14 +51,16 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Proposal> {
         tainted: r.get(5)?,
         base_sha256: r.get(6)?,
         content: r.get(7)?,
+        project: r.get(8)?,
     })
 }
 
 pub fn add(tx: &mut Tx<'_>, new: NewProposal<'_>) -> Result<Proposal> {
     tx.conn().execute(
         "INSERT INTO proposals
-             (approval_id, kind, target_path, origin_run_id, tainted, base_sha256, content)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (approval_id, kind, target_path, origin_run_id, tainted, base_sha256, content, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+             CASE WHEN ?2 = 'brief' THEN (SELECT project FROM runs WHERE id = ?4) END)",
         params![
             new.approval_id,
             new.kind,

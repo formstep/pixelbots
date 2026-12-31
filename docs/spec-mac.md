@@ -65,7 +65,14 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
   then Now, Done, Next and Files. Empty parts are absent. Done shows the three newest accepted results beside
   each other: the whole after picture, sentence and day; without a picture, the sentence takes its place. Its
   All link opens that project's comparisons. Next shows three, with All n at the end of the heading to unfold
-  the rest. Files is one heading with All n. Part names are small and muted.
+  the rest. Files is one heading with All n, counting kept files and project documents together, each once.
+  It includes the main project's PRODUCT.md and DESIGN.md and newly accepted specs with recorded project
+  ownership (§10.2). The combined list uses plain title rows, author and time when known: pinned documents
+  first, then newest write/commit first, undated documents last. A document opens the existing document
+  reader in place; only kept files have versions or a prompt attachment. Factory documents (glossary,
+  decisions, specs without a project) stay in Knowledge, never duplicated in Files. Older specs stay in
+  Knowledge; a deleted project's disk documents return there without moving on disk. These are display
+  groupings only: bot and phone permissions are unchanged. Part names are small and muted.
 - **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
   page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
 - **One work row** is the bot's face, the work's name and underneath how it stands. No card number, run or step
@@ -151,7 +158,7 @@ says so and takes no answer until you've seen it as it is.
 |---|---|---|
 | A project's Done / All | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
-| A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
+| A project's files | Its kept texts with older versions, and its disk documents without them (§10.2) | `file.*`, `artifact.*` |
 | A bot | Its face and purpose, questions under Now opening Chat, then its work timeline | `bot.list`, `approval.list`, `board.*`, `run.list` |
 | Settings: a bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
 | Settings: about a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |

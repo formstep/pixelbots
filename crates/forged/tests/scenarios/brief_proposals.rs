@@ -264,6 +264,14 @@ async fn an_accepted_brief_is_a_new_file_left_uncommitted() {
         (ApprovalStatus::Approved, None)
     );
     assert_eq!(std::fs::read_to_string(brief_md(&d)).unwrap(), TEXT);
+    let listed: Vec<forge_proto::ArtifactInfo> = client
+        .call(
+            method::ARTIFACT_LIST,
+            forge_proto::ArtifactListParams { factory: None },
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed[0].project.as_deref(), Some(crate::harness::MAIN));
     assert_eq!(
         git(d.factory_path(), &["status", "--porcelain"]),
         "?? knowledge/"

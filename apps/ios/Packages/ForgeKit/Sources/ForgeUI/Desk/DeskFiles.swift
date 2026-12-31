@@ -4,7 +4,7 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The files a project's bots wrote, and yours: the last written first.
+/// A project's kept files and disk documents, each opened in its own reader.
 struct DeskFiles: View {
     let session: Session
     let store: FactoryStore
@@ -13,33 +13,42 @@ struct DeskFiles: View {
 
     @Environment(\.deskDestination) private var destination
 
-    /// The file's number, which stays its own when the name changes.
-    @State private var chosen: Int?
+    /// Kept files and disk documents have independent, stable identities.
+    @State private var chosen: ProjectFiles.ID?
     /// An older version of it, once you chose one.
     @State private var version: Int?
 
     var body: some View {
         let files = store.shelf[files: project]
-        let shown = files.value?.first { $0.number == chosen } ?? files.value?.first
+        let documents = store.shelf.documents
+        let entries = ProjectFiles(project: project, files: files.value ?? [], documents: documents.value ?? []).entries
+        let selected = entries.first { $0.id == chosen } ?? entries.first
+        let shown: FileInfo? = if case .file(let file) = selected { file } else { nil }
         let loaded = shown.flatMap { store.shelf[file: params($0)].value }
         DeskReading(
-            isEmpty: files.value?.isEmpty == true,
+            isEmpty: files.value != nil && documents.value != nil && entries.isEmpty,
             empty: "What the bots write for this project stands here."
         ) {
-            DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { files in
-                ForEach(files, id: \.number) { file in
-                    let by = file.newest.by
-                    DeskReadingRow(
-                        title: inALine(file.name),
-                        under: "\(by.map(inALine) ?? "you") · \(session.moment.when(file.newest.atMs))",
-                        by: by.flatMap { store.looks[$0] }, isChosen: file.number == shown?.number
-                    ) {
-                        (chosen, version) = (file.number, nil)
-                    }
+            DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { _ in EmptyView() }
+            DeskLoaded(documents, from: Desk.halo) { session.retry([.documents]) } content: { _ in EmptyView() }
+            ForEach(entries) { entry in
+                let title = switch entry {
+                case .file(let file): inALine(file.name)
+                case .document(let document): Titled(document).words
+                }
+                let by = entry.by.map(inALine) ?? (entry.isKept ? "you" : nil)
+                let under = [by, entry.atMs.map(session.moment.when)].compactMap(\.self).joined(separator: " · ")
+                DeskReadingRow(
+                    title: title, under: under.isEmpty ? nil : under,
+                    by: entry.by.flatMap { store.looks[$0] }, isChosen: entry.id == selected?.id
+                ) {
+                    (chosen, version) = (entry.id, nil)
                 }
             }
         } shown: {
-            if let shown {
+            if case .document(let document) = selected {
+                DeskDocument(session: session, store: store, id: document.id, words: "").id(document.id)
+            } else if let shown {
                 DeskLoaded(store.shelf[file: params(shown)]) {
                     session.retry([need(shown)])
                 } content: { file in
@@ -65,7 +74,15 @@ struct DeskFiles: View {
         .modifier(
             KeptUp(
                 store: store,
-                needs: Set([.bots, .files(project: project)]).union(shown.map { [need($0)] } ?? [])))
+                needs: Set([.bots, .files(project: project), .documents]).union(needs(selected))))
+    }
+
+    private func needs(_ entry: ProjectFiles.Entry?) -> Set<Need> {
+        switch entry {
+        case .file(let file): [need(file)]
+        case .document(let document): [.document(document.id)]
+        case nil: []
+        }
     }
 
     private func need(_ file: FileInfo) -> Need {
@@ -118,6 +135,12 @@ struct DeskFiles: View {
         .buttonStyle(.plain)
         .hovered()
         .fixedSize()
+    }
+}
+
+extension ProjectFiles.Entry {
+    fileprivate var isKept: Bool {
+        if case .file = self { true } else { false }
     }
 }
 #endif
