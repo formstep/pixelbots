@@ -162,6 +162,8 @@ mod phone_pairing;
 mod phone_reads;
 #[path = "scenarios/phone_removing.rs"]
 mod phone_removing;
+#[path = "scenarios/phone_writes.rs"]
+mod phone_writes;
 #[path = "scenarios/plans.rs"]
 mod plans;
 #[path = "scenarios/planted.rs"]
@@ -210,6 +212,8 @@ mod reports;
 mod requests;
 #[path = "scenarios/restore.rs"]
 mod restore;
+#[path = "scenarios/results.rs"]
+mod results;
 #[path = "scenarios/retros.rs"]
 mod retros;
 #[path = "scenarios/review7.rs"]

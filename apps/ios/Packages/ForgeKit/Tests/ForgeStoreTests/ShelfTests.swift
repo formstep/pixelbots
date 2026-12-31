@@ -32,6 +32,47 @@ import Testing
         #expect(shelf[memories: "lead"].value?.memories.isEmpty == true)
     }
 
+    @Test func theMacAppReadsWhatTheBotsWorkCameTo() async throws {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        store.show([.results, .picture(ofCard: 97, .before), .picture(ofCard: 75, .after)])
+        await store.settled()
+        let results = try #require(store.shelf.results.value)
+        #expect(results.map(\.card) == [80, 97, 75])
+        #expect(results[1].has(.before) && results[1].has(.after) && !results[2].has(.after))
+        #expect(results[2].tried.map(\.worked) == [true, false])
+        let before = ResultPictureParams(factory: "acme", card: 97, side: .before)
+        #expect(store.shelf[picture: before].value?.data.starts(with: [0x89, 0x50, 0x4E, 0x47]) == true)
+        let none = ResultPictureParams(factory: "acme", card: 75, side: .after)
+        #expect(store.shelf[picture: none].value == nil && store.shelf[picture: none].problem != nil)
+    }
+
+    /// The one before of a result that has none now would stand beside the
+    /// wrong one of after.
+    @Test func aPictureGoesWithTheResultItWasOf() throws {
+        func result(_ sides: String) throws -> Loaded<[ResultInfo]> {
+            let json = """
+                [{ "card": 97, "title": "", "project": "shop", "bot": "qa", "run": 1, "words": "",
+                   "tried": [], "tainted": false, "at_ms": 1, "pictures": [\(sides)] }]
+                """
+            return Loaded(value: try Wire.decode([ResultInfo].self, from: Data(json.utf8)))
+        }
+        func picture(_ side: PictureSide) -> ResultPictureParams {
+            ResultPictureParams(factory: "acme", card: 97, side: side)
+        }
+        var shelf = Shelf()
+        shelf.results = try result(#""before", "after""#)
+        let bytes = try Wire.decode(
+            PictureData.self, from: Data(#"{ "mime_type": "image/png", "data": "" }"#.utf8))
+        for side in PictureSide.allCases {
+            shelf[picture: picture(side)] = Loaded(value: bytes)
+        }
+        shelf.results = try result(#""after""#)
+        #expect(shelf[picture: picture(.before)].value == nil)
+        #expect(shelf[picture: picture(.after)].value != nil)
+        shelf.results = Loaded(value: [])
+        #expect(shelf[picture: picture(.after)].value == nil)
+    }
+
     @Test func whatYouSetIsReadAgain() async throws {
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         #expect(await store.set(botsAtOnce: 4) == nil)
@@ -75,7 +116,7 @@ import Testing
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([
             .documents, .files(project: "shop"), .memories(of: "developer"), .snapshots, .workflows, .checks,
-            .status,
+            .status, .results, .picture(ofCard: 97, .after),
         ])
         await store.settled()
         _ = await store.set(botsAtOnce: 9)

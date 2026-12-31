@@ -9,6 +9,7 @@ pub use on_card::{
 use crate::{Result, StoreError, Tx, channels, named, unknown};
 use forge_core::approval::Notice;
 use forge_core::arrival::News;
+use forge_core::caller::Caller;
 use forge_core::chat::{Place, Visibility, card_refs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -93,6 +94,9 @@ struct Beside {
     news: Option<News>,
     limit_resets_at_ms: Option<i64>,
     limit_reset_said: Option<bool>,
+    /// The paired phone you wrote it on: its event says so, the message
+    /// doesn't.
+    phone: Option<u32>,
 }
 
 /// Claude Code's reset time, or Forge's retry time when none was said.
@@ -114,6 +118,15 @@ impl LimitReset {
 
 pub fn insert(tx: &mut Tx<'_>, m: NewMessage<'_>) -> Result<Message> {
     write(tx, m, Beside::default())
+}
+
+/// Insert `m`, which you wrote where `by` says.
+pub fn insert_from(tx: &mut Tx<'_>, m: NewMessage<'_>, by: Caller) -> Result<Message> {
+    let beside = Beside {
+        phone: by.phone(),
+        ..Beside::default()
+    };
+    write(tx, m, beside)
 }
 
 /// Insert Forge's notice `m` that says `news` of a card's work.
@@ -187,6 +200,7 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> 
         news,
         limit_resets_at_ms,
         limit_reset_said,
+        phone,
     } = beside;
     let said = news.as_ref().map(serde_json::to_string).transpose();
     let said = said.map_err(|e| StoreError::Corrupt(format!("a notice's news: {e}")))?;
@@ -236,7 +250,8 @@ fn write(tx: &mut Tx<'_>, m: NewMessage<'_>, beside: Beside) -> Result<Message> 
         news,
         limit_resets_at_ms,
     };
-    let data = serde_json::to_value(&message).unwrap_or_default();
+    let mut data = serde_json::to_value(&message).unwrap_or_default();
+    crate::events::say_via(&mut data, phone);
     tx.event("message.posted", &format!("channel:{}", m.channel), data)?;
     mentioned_cards(tx, &message)?;
     Ok(message)
@@ -575,6 +590,21 @@ mod tests {
             .write(3, |tx| share(tx, "zzz"))
             .await
             .expect_err("no such message");
+    }
+
+    /// Only the event of what you wrote on a phone says so.
+    #[tokio::test]
+    async fn what_you_wrote_on_a_phone_says_which_in_its_event() {
+        let (_dir, store) = store().await;
+        let (_, events) = store
+            .write(1, |tx| {
+                insert_from(tx, post("a", "all", "on the Mac"), Caller::Mac)?;
+                insert_from(tx, post("b", "all", "on the way"), Caller::Phone(3))
+            })
+            .await
+            .unwrap();
+        let via: Vec<_> = events.iter().map(|e| e.data.get("via").cloned()).collect();
+        assert_eq!(via, [None, Some(serde_json::json!({ "phone": 3 }))]);
     }
 
     /// What came after a message isn't in what a bot could see of the

@@ -99,7 +99,7 @@ extension PairingEnd {
         case let end as SocketEnd: self.init(end, relay: relay)
         case LinkError.refused(let refusal): self.init(refusal)
         case LinkError.noAnswer: self = .noAnswer
-        case LinkError.notConnected, PhoneError.Closed: self = .ranOut
+        case LinkError.notConnected, LinkError.cut, PhoneError.Closed: self = .ranOut
         case PhoneError.WrongKey: self = .wrongMac
         case PhoneError.Signing: self = .notKept
         default: self = .unreadable

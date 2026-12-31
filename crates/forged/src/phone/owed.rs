@@ -4,7 +4,7 @@
 //! A line is given out only once the one before is gone, so whoever sends it
 //! can ask at the last moment whether the phone may still have it.
 
-use super::reads::{Answer, Reading};
+use super::handlers::{Answer, Called};
 use forge_phone::{Error, LINE, WAITING};
 use forge_proto::{Response, RpcError, code};
 use std::collections::VecDeque;
@@ -28,7 +28,7 @@ pub(super) struct Owed {
 
 struct Call {
     id: u64,
-    answer: Reading,
+    answer: Called,
 }
 
 struct Line {
@@ -44,7 +44,7 @@ struct Kind {
 
 impl Owed {
     /// The call `id` is being worked on.
-    pub(super) fn call(&mut self, id: u64, answer: Reading) {
+    pub(super) fn call(&mut self, id: u64, answer: Called) {
         self.calls.push(Call { id, answer });
     }
 

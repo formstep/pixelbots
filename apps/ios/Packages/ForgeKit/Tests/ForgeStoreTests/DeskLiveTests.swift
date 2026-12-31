@@ -34,7 +34,7 @@ struct DeskLiveTests {
         defer { session.end() }
         store.show([
             .bots, .projects, .runs, .asks, .boards, .board(project: "shop"), .routines, .usage,
-            .card(1), .fires(of: "look"), .documents, .files(project: "shop"),
+            .card(1), .fires(of: "look"), .documents, .files(project: "shop"), .results,
             .memories(of: "developer"), .settings, .atOnce,
         ])
         await store.settled()

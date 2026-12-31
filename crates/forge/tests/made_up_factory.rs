@@ -4,7 +4,8 @@
 
 use forge_proto::{
     ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, CardDetail, FactorySummary, MacSettings,
-    MessageInfo, ProjectInfo, RoutineList, RunSummary, StepInfo, UsageLimits, UsageSummary,
+    MessageInfo, ProjectInfo, ResultInfo, RoutineFire, RoutineList, RunSummary, StepInfo,
+    UsageLimits, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -36,6 +37,9 @@ fn the_made_up_factory_is_in_the_wires_shape() {
     let mac = read("limits.json");
     is_wire::<UsageLimits>("usage.limits", &mac["usage.limits"]);
     is_wire::<MacSettings>("settings.get", &mac["settings.get"]);
+    // Only the Mac app's.
+    let desk = read("acme-desk.json");
+    is_wire::<Vec<ResultInfo>>("result.list", &desk["results"]);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         // The app makes each project's board out of this one.
@@ -67,6 +71,16 @@ fn the_made_up_factory_is_in_the_wires_shape() {
                 is_wire::<Vec<StepInfo>>(&format!("{file} run {run}"), steps);
                 let number: u64 = run.parse().expect("a run's number");
                 assert!(listed.iter().any(|r| r["number"] == number), "{run}");
+            }
+        }
+        // A routine's history is asked for by itself, too.
+        if let Some(fires) = factory.get("routine.history") {
+            answers += 1;
+            let listed = factory["routine.list"]["routines"].as_array();
+            let listed = listed.expect("routines");
+            for (routine, fires) in fires.as_object().expect("routines") {
+                is_wire::<Vec<RoutineFire>>(&format!("{file} routine {routine}"), fires);
+                assert!(listed.iter().any(|r| r["name"] == **routine), "{routine}");
             }
         }
         // The app makes each card's page out of its board, with what the file

@@ -1,10 +1,12 @@
-//! The read-only phone gate (docs/spec-relay.md §5.3, §5.4, §5.6).
+//! The phone gate (docs/spec-relay.md §5.3 to §5.6).
 //!
 //! This owns no transport or daemon access. `serving` asks it for each line
 //! before anything is done, and marks a hello answered only once its
-//! successful reply is queued. Pairing hellos never open reads; the pairing
-//! credentials are `pairing`'s, and other methods' params the handlers'.
+//! successful reply is queued. Pairing hellos never open calls; the pairing
+//! credentials are `pairing`'s, and other methods' params the handlers',
+//! but for a write's `request_id`.
 
+use super::writes::Write;
 use forge_proto::{Request, RpcError, code, method, phone};
 
 /// A hello checked for this phone surface, not an authenticated phone.
@@ -72,11 +74,13 @@ impl Hello {
     }
 }
 
-/// Only a checked hello or a listed read goes any further.
+/// Only a checked hello, a listed read or a listed write with its id goes
+/// any further.
 #[derive(Debug)]
 pub(super) enum Call<'a> {
     Hello(Hello),
     Read(&'a Request),
+    Write(Write),
 }
 
 /// The door a channel came in by, as the relay's `open` and the key proved
@@ -129,7 +133,7 @@ impl Session {
                 "a pairing channel can't make calls after its hello",
             )),
             State::Reading if req.method == method::HELLO => first_line(Door::Regular, req),
-            State::Reading => read(req),
+            State::Reading => listed(req),
         }
     }
 
@@ -169,11 +173,11 @@ fn first_line(door: Door, req: &Request) -> Result<Call<'_>, RpcError> {
     }
 }
 
-fn read(req: &Request) -> Result<Call<'_>, RpcError> {
+fn listed(req: &Request) -> Result<Call<'_>, RpcError> {
     match phone::access(&req.method) {
         Some(phone::Access::Read) => Ok(Call::Read(req)),
-        // Writes join with R5, not just because they're on the list.
-        Some(phone::Access::Write) | None => Err(RpcError::new(
+        Some(phone::Access::Write) => Write::read(req).map(Call::Write),
+        None => Err(RpcError::new(
             code::FORBIDDEN,
             format!("a phone can't call `{}`", req.method),
         )),
@@ -443,18 +447,54 @@ mod tests {
         }
     }
 
+    const REQUEST: &str = "00000000-0000-4000-8000-00000000000a";
+
+    /// Its id is taken out: the handlers' types would refuse it.
     #[test]
-    fn even_listed_writes_are_refused_while_the_phone_is_read_only() {
+    fn a_listed_write_with_its_id_reaches_the_server_after_hello() {
         let mut session = reading();
         for name in phone::WRITES {
-            let req = Request::new(
-                2,
-                *name,
-                json!({"request_id": "00000000-0000-4000-8000-000000000001"}),
-            );
-            let error = session.check(&req).unwrap_err();
-            assert_eq!(error.code, code::FORBIDDEN, "{name}");
-            assert_eq!(error.message, format!("a phone can't call `{name}`"));
+            let req = Request::new(2, *name, json!({"request_id": REQUEST, "run": 1}));
+            let Call::Write(write) = session.check(&req).unwrap() else {
+                panic!("{name} is a write");
+            };
+            assert_eq!(write.request_id, REQUEST);
+            assert_eq!(write.req, Request::new(2, *name, json!({"run": 1})));
+        }
+    }
+
+    #[test]
+    fn a_write_without_a_uuid_as_its_id_is_refused() {
+        let mut session = reading();
+        let upper = REQUEST.to_uppercase();
+        let bare = REQUEST.replace('-', "");
+        let braces = format!("{{{REQUEST}}}");
+        let urn = format!("urn:uuid:{REQUEST}");
+        let spaced = format!("{REQUEST} ");
+        for name in phone::WRITES {
+            let ids = [&upper, &bare, &braces, &urn, &spaced].map(|id| json!(id));
+            let others = [json!(""), json!("1"), json!(1), json!([REQUEST]), json!({})];
+            let none = [Value::Null, json!([]), json!(REQUEST), json!({})];
+            let named = ids.into_iter().chain(others).chain([Value::Null]);
+            let params = named.map(|id| json!({ "request_id": id, "run": 1 }));
+            for params in params.chain(none) {
+                let req = Request::new(2, *name, params);
+                let error = session.check(&req).unwrap_err();
+                assert_eq!(error.code, code::INVALID_PARAMS, "{req:?}");
+                assert_eq!(error.message, "a phone's write needs a request_id");
+            }
+        }
+    }
+
+    /// Before its hello was answered, and on a pairing's door.
+    #[test]
+    fn a_write_with_its_id_opens_no_door() {
+        for name in phone::WRITES {
+            let req = Request::new(2, *name, json!({ "request_id": REQUEST }));
+            for door in [Door::Regular, Door::Pairing] {
+                let error = Session::new(door).check(&req).unwrap_err();
+                assert_eq!(error.code, code::HELLO_REQUIRED, "{name}");
+            }
         }
     }
 
@@ -721,6 +761,14 @@ mod tests {
             }
         }
         for kind in ["project", "project.", "project.mad", "project.removed"] {
+            assert!(!event(kind), "{kind}");
+        }
+    }
+
+    /// A picture is bigger than what a phone's answer may hold (ADR 70).
+    #[test]
+    fn results_never_reach_a_phone() {
+        for kind in ["result.shown", "result.", "result", "results.shown"] {
             assert!(!event(kind), "{kind}");
         }
     }

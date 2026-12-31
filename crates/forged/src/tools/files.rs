@@ -98,7 +98,7 @@ fn key(real: &Path) -> String {
 }
 
 /// A file's bytes, if it's a file Forge reads whole.
-fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
+pub(super) fn read_all(file: &File, shown: &str) -> Result<Vec<u8>, String> {
     let meta = file
         .metadata()
         .map_err(|e| format!("`{shown}` can't be read: {e}"))?;

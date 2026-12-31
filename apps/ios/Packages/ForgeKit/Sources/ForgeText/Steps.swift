@@ -71,6 +71,7 @@ public struct Step: Hashable, Sendable {
         case "drop_memory": return ("drop", "memory \(on)")
         case "find_memories": return ("find", "memory: \(on)")
         case "leave_note": return ("leave", "note \(on)")
+        case "show_result": return ("show", "result: \(on)")
         case "list_kept_files": return ("list", "the project's files")
         case "read_kept_file": return ("read", "project file \(on)")
         case "write_kept_file": return ("write", "project file \(on)")

@@ -821,7 +821,8 @@ sent yet".
 
 ### Before the app can send (`.field.off`)
 
-Until milestone I7 the real factory can only be read. I7 removes this section and its two mockups.
+The app sends since 2026-12-31. The rest of I7 removes this section, its two mockups and their code; the
+signed answers stay off until I9.
 
 - **The prompt** keeps its shape, height and place, and says "Write on your Mac for now" in Body, `muted`,
   on every screen that has one. Its two discs are at 40%, its words aren't, as they're the reason. It takes

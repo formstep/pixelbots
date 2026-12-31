@@ -21,6 +21,7 @@ mod phone;
 mod project_files;
 mod projects;
 mod reader;
+mod results;
 mod routines;
 mod runs;
 mod secrets;
@@ -35,6 +36,7 @@ mod workflows;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
 use crate::workflows::Control;
+use forge_core::caller::Caller;
 use forge_proto::{RpcError, code, method};
 use forge_store::StoreError;
 use serde::Serialize;
@@ -74,6 +76,14 @@ impl Failure {
         Self::new(code::INTERNAL, message)
     }
 
+    /// Forge failed after some of the request was stored. Whatever `e` is,
+    /// it's no refusal: a phone's request that's refused is done again when
+    /// it's sent again (`crate::phone`).
+    #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
+    fn half_done(e: StoreError) -> Self {
+        Self::internal(e.to_string())
+    }
+
     pub fn into_rpc(self) -> RpcError {
         self.0
     }
@@ -104,8 +114,9 @@ impl From<anyhow::Error> for Failure {
 
 pub type Reply = Result<Value, Failure>;
 
-/// Handle one request (everything except `session.*`).
-pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Reply {
+/// Handle one request (everything except `session.*`), from `by`. What a
+/// phone may call at all is `crate::phone`'s to say, before it's here.
+pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Caller) -> Reply {
     let p = params_json;
     match name {
         method::PING => ok(forge_proto::PingResult {
@@ -131,7 +142,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::READER_STATUS => ok(reader::status(daemon)),
 
         method::CHANNEL_HISTORY => ok(chat::history(daemon, params(p)?).await?),
-        method::CHANNEL_POST => ok(chat::post(daemon, params(p)?).await?),
+        method::CHANNEL_POST => ok(chat::post(daemon, params(p)?, by).await?),
         method::SHELL_RECORD => ok(chat::shell_record(daemon, params(p)?).await?),
         method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?).await?),
@@ -149,14 +160,14 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
 
         method::RUN_LIST => ok(runs::list(daemon, params(p)?).await?),
         method::RUN_GET => ok(runs::get(daemon, params(p)?).await?),
-        method::RUN_CANCEL => ok(runs::cancel(daemon, params(p)?).await?),
+        method::RUN_CANCEL => ok(runs::cancel(daemon, params(p)?, by).await?),
         method::RUN_RESUME => ok(runs::resume(daemon, params(p)?).await?),
         method::RUN_DISCARD => ok(runs::discard(daemon, params(p)?).await?),
         method::EVENT_QUERY => ok(runs::events(daemon, params(p)?).await?),
 
         method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
         method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
-        method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?).await?),
+        method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?, by).await?),
         method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
         method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?).await?),
         method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
@@ -167,6 +178,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value) -> Rep
         method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
         method::FILE_LIST => ok(project_files::list(daemon, params(p)?).await?),
         method::FILE_GET => ok(project_files::get(daemon, params(p)?).await?),
+        method::RESULT_LIST => ok(results::list(daemon, params(p)?).await?),
+        method::RESULT_PICTURE => ok(results::picture(daemon, params(p)?).await?),
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),
@@ -236,7 +249,9 @@ async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
             ok(workflows::control(daemon, params(p)?, Control::Resume).await?)
         }
         method::WORKFLOW_CANCEL => {
-            ok(workflows::control(daemon, params(p)?, Control::Cancel).await?)
+            // No phone calls it: its own stops say where you wrote them.
+            let cancel = Control::Cancel(Caller::Mac);
+            ok(workflows::control(daemon, params(p)?, cancel).await?)
         }
 
         other => Err(Failure::new(
@@ -611,6 +626,17 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_fails_once_some_is_stored_is_never_said_as_a_refusal() {
+        for e in [
+            StoreError::Conflict("it ended".into()),
+            StoreError::NotFound("it's gone".into()),
+            StoreError::Closed,
+        ] {
+            assert_eq!(Failure::half_done(e).into_rpc().code, code::INTERNAL);
+        }
+    }
 
     /// A client reads it from history and from the ask's event alike.
     #[test]

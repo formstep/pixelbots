@@ -1241,12 +1241,18 @@ started with `-demo` (UI tests, App Review, a look without a Mac), and hands it 
 public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
     var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
-    var canSend: Bool { get }                    // false for LastingLink until milestone I7
+    var canSend: Bool { get }                    // false where the app only reads
+    var writesOnce: Bool { get }                 // by its request_id: LastingLink alone
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
 }
 ```
+
+A call that didn't work says which it was: refused in forged's words, no answer in time, the connection
+gone before the answer (`cut`: it may have been done), never sent (`notConnected`), or too long to send.
+Only a write that may have been done is "not confirmed" ([§10.2](#102-what-you-send)). Lines go in the
+order they were asked in, and a connection that doesn't take one is ended, unless the line was only too long.
 
 A link carries the JSON and doesn't look into it. An extension over `call` takes params and gives a result
 of `ForgeWire`'s types, and says so when the app can't read one.
@@ -1604,7 +1610,7 @@ while that's anything but "sent":
 | **Going:** sent, no result yet | a quiet mark | The result makes it a message of the chat (`PostResult.message`); the runs it started are kept for [§11.2](#112-what-each-opens) |
 | **Not confirmed:** the connection ended before its result | Not confirmed | Within 10 minutes of its first try it's sent again with the same `request_id` when the connection is back: forged does it once and gives the same result. Later it stays, with **Send again** (the same id) and **Delete** |
 | **Refused** | forged's words | **Send again** (the same id) and **Delete**. A long press copies its text ([chat-failed.html](design/ios/chat-failed.html)) |
-| `CONFLICT`, "forged stopped while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
+| `CONFLICT`, "Forge stopped or failed while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
 
 - **Pictures** go first, each `image.put` with its own `request_id`, two at a time; their ids are
   kept with the message. A put that's older than 24 hours when the message goes is made again,

@@ -9,7 +9,6 @@ import SwiftUI
 /// together as a row of faces.
 struct DeskSidebar: View {
     let session: Session
-    let hasResults: Bool
     @Binding var chosen: DeskPlace?
 
     @State private var showsQuiet = false
@@ -66,7 +65,7 @@ struct DeskSidebar: View {
         pick(.waiting) {
             DeskRow(name: "Waiting for you", symbol: "tray.fill", count: store.waiting)
         }
-        if hasResults {
+        if store.isHere {
             pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }
         }
         pick(.activity) { DeskRow(name: "Activity", symbol: "waveform.path.ecg") }

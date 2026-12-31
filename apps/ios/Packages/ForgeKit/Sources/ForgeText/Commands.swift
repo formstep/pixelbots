@@ -36,8 +36,8 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
     /// that's paired like one, may not ask for it.
     public var isForThisMac: Bool {
         switch self {
-        case .files, .memory, .knowledge, .pause, .resume, .starter, .putBack, .about: true
-        case .newProject, .newBot, .chat, .waiting, .board, .activity, .results, .used, .settings:
+        case .files, .memory, .knowledge, .results, .pause, .resume, .starter, .putBack, .about: true
+        case .newProject, .newBot, .chat, .waiting, .board, .activity, .used, .settings:
             false
         }
     }

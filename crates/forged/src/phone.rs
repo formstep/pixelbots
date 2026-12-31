@@ -2,14 +2,18 @@
 //! forged calls to pair one, list them and remove one.
 //!
 //! forged connects out to the relay you named, and only while a phone is
-//! paired or you're pairing one. A paired phone reads what the list in
-//! `forge_proto::phone` names, and changes nothing yet: writes are R5's.
+//! paired or you're pairing one. A paired phone calls what the lists in
+//! `forge_proto::phone` name, and nothing else. What it writes is done once
+//! (`writes`), and of what waits on you it answers a mention alone
+//! (`answers`).
 
+pub(crate) mod answers;
 mod awake;
 mod away;
 mod calls;
 mod channels;
 mod follows;
+mod handlers;
 mod here;
 mod keys;
 mod leftover;
@@ -19,7 +23,6 @@ mod paired;
 mod pairing;
 mod pass;
 mod pieces;
-mod reads;
 mod serving;
 mod standing;
 mod starting;
@@ -27,14 +30,15 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod tries;
+mod writes;
 
 use crate::daemon::{Daemon, DaemonConfig};
 use forge_proto::{
     PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, PhoneRemoved,
     PhoneStatus, RpcError, code,
 };
+use handlers::Handlers;
 use pairing::{AttemptId, NotOpen};
-use reads::Handlers;
 use serving::{Service, Within};
 use starting::{Start, WontStart};
 use state::{NotRemoved, Progress, Shared, State, errands};
@@ -57,7 +61,8 @@ const LEFT_WITHIN: Duration = Duration::from_secs(5);
 pub struct Phones {
     /// Or why `phone.toml` can't be used: then no phone is served.
     shared: Result<Arc<Shared>, String>,
-    /// What serves them, for whoever waits until it has ended.
+    /// What serves them and the writes they began, for whoever waits until
+    /// it has ended.
     serving: TaskTracker,
 }
 
@@ -223,7 +228,7 @@ pub async fn keep_connected(daemon: Arc<Daemon>) {
         let service = Service {
             within: Within::default(),
             late: awake::LATE,
-            reads: Arc::new(Handlers(Arc::clone(&daemon))),
+            calls: Arc::new(Handlers::new(Arc::clone(&daemon))),
         };
         serve(daemon, shared, service).await;
     }

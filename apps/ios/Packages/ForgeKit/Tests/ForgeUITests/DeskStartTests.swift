@@ -52,7 +52,7 @@ import Testing
 
     private func start(_ keeper: Keeper, here: @escaping () -> Session) async throws -> Stage {
         let forges = DeskForges(
-            here: here, demo: { (Session(link: DemoLink(), clock: .demo()), []) },
+            here: here, demo: { Session(link: DemoLink(), clock: .demo()) },
             away: Entry(keeper, clock: .demo()))
         return try await Stage(
             DeskStart(forges, keptIn: defaults).environment(\.isDesk, true), of: none, Self.window)

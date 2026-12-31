@@ -24,6 +24,7 @@ mod program;
 mod project_files;
 mod projects;
 mod reader;
+mod results;
 mod routines;
 mod secrets;
 mod settings;
@@ -97,6 +98,7 @@ pub use reader::{
     ReaderReadParams, ReaderSentOn, ReaderStatus, ReaderStep, ReaderStepParams, ReaderStepped,
     ReaderWhat,
 };
+pub use results::{PictureSide, ResultInfo, ResultListParams, ResultPictureParams, TriedInfo};
 pub use routines::{
     FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo,
     RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
@@ -125,9 +127,10 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 41;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
 /// bot, or what one is told), which an older client can't read, and a `plan`
 /// has the bots it makes (`new_bots`), which one would pass over.
@@ -294,7 +297,9 @@ pub mod code {
         /// The folder with your code that `factory.init` was given won't do;
         /// nothing was made.
         pub const INVALID_FOLDER: i64 = 8;
-        // 9 is kept for `TOO_MANY` (docs/spec-relay.md §5.7).
+        /// A phone wrote more in a minute than it may; the same request goes
+        /// through later.
+        pub const TOO_MANY: i64 = 9;
         /// The answer is longer than a phone takes: asking for less helps.
         pub const TOO_LONG: i64 = 10;
     }

@@ -21,6 +21,9 @@ struct DeskAsk: View {
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
                 talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
                 canSend: store.canSend, hasAnswersUnder: store.isHere)
+            if store.isHere, case .done(let done) = info.ask {
+                DeskAskedResult(store: store, done: done, run: info.run)
+            }
             if store.isHere {
                 DeskAnswers(info: info, store: store, isInChat: isInChat)
                     .disabled(seen.isAway)

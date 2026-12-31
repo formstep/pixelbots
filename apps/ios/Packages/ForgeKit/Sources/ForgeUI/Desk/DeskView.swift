@@ -9,7 +9,6 @@ import SwiftUI
 /// beside it. The screens are the iPhone app's own.
 public struct DeskView: View {
     let session: Session
-    let results: [Proof]
     private let first: DeskPlace
 
     @State private var whereabouts = Whereabouts()
@@ -25,10 +24,9 @@ public struct DeskView: View {
     private let draft: String?
     @State private var columns = NavigationSplitViewVisibility.all
 
-    /// `results` are the made-up factory's: forged has no method that gives
-    /// them yet. `opening` is what's shown first, as `DeskPlace` reads it.
-    public init(session: Session, results: [Proof] = [], opening: String? = nil) {
-        (self.session, self.results) = (session, results)
+    /// `opening` is what's shown first, as `DeskPlace` reads it.
+    public init(session: Session, opening: String? = nil) {
+        self.session = session
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
         first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
@@ -39,13 +37,13 @@ public struct DeskView: View {
     public var body: some View {
         // Its column can't be put away by accident: what waits is there.
         NavigationSplitView(columnVisibility: $columns) {
-            DeskSidebar(session: session, hasResults: !results.isEmpty, chosen: $chosen)
+            DeskSidebar(session: session, chosen: $chosen)
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
             NavigationStack(path: path) {
                 if let store = session.shown, let chosen {
-                    DeskRoot(session: session, store: store, results: results, place: chosen, card: beside)
+                    DeskRoot(session: session, store: store, place: chosen, card: beside)
                         .id(chosen)
                         .navigationDestination(for: Place.self) { place in
                             if case .card(let number) = place {
@@ -234,7 +232,6 @@ enum DeskPlace: Hashable {
 private struct DeskRoot: View {
     let session: Session
     let store: FactoryStore
-    let results: [Proof]
     let place: DeskPlace
     /// Beside a board, for a script that takes pictures.
     let card: Int?
@@ -250,7 +247,7 @@ private struct DeskRoot: View {
                 .onDesk("Activity", hasRail: true)
         case .used:
             UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
-        case .results: DeskResults(results: results, looks: store.looks)
+        case .results: DeskResults(store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
             DeskProject(session: session, store: store, name: name, opensWith: card, side: .board)

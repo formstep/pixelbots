@@ -303,6 +303,62 @@ async fn the_binary_prints_events_until_it_is_cut_off() {
     assert_eq!(error, "forge-fake-phone: the connection is closed\n");
 }
 
+/// Until the runs it started have ended, and nothing of others.
+#[tokio::test]
+async fn the_binary_posts_and_prints_the_reply_as_it_streams() {
+    let home = tempfile::tempdir().unwrap();
+    let relay = Relay::start(&[PASS]).await;
+    let secret = PairingSecret::new([5; 16]);
+    let mut mac = mac(&relay, secret).await;
+    let (phone, connected, _) = paired(&mut mac, secret).await;
+    phone.save(&home.path().join("fake-phone")).unwrap();
+    drop(connected);
+
+    let piece = |run: u64, text: &str| {
+        let params = json!({ "run": run, "reply": 1, "text": text });
+        json!({ "jsonrpc": "2.0", "method": "run.delta", "params": params }).to_string()
+    };
+    let end = |run: u64, kind: &str| {
+        let params = json!({ "kind": kind, "data": { "run": run } });
+        json!({ "jsonrpc": "2.0", "method": "event", "params": params }).to_string()
+    };
+    let ((), run) = both(
+        &mut mac,
+        async |mac| {
+            greet(mac).await;
+            let (ch, asked) = request(mac, "session.subscribe").await;
+            assert_eq!(asked["params"], json!({ "deltas": true }));
+            answer(mac, ch, &asked, &json!({}));
+            let (ch, asked) = request(mac, "channel.post").await;
+            let mut params = asked["params"].clone();
+            let id = params["request_id"].take();
+            let id = id.as_str().expect("an id");
+            assert_eq!(
+                id.split('-').map(str::len).collect::<Vec<_>>(),
+                [8, 4, 4, 4, 12]
+            );
+            let expected = json!({ "channel": "all", "text": "@developer hi", "request_id": null });
+            assert_eq!(params, expected);
+            // It may come before the answer.
+            mac.send(ch, &piece(7, "Hi "));
+            answer(mac, ch, &asked, &json!({ "runs": [{ "number": 7 }] }));
+            for line in [
+                piece(8, "another's"),
+                end(8, "run.completed"),
+                end(7, "run.started"),
+                piece(7, "there"),
+                end(7, "run.completed"),
+                piece(7, "."),
+            ] {
+                mac.send(ch, &line);
+            }
+        },
+        fake_phone(home.path(), &["post", "all", "@developer hi"]),
+    )
+    .await;
+    assert_eq!(printed(&run), "Hi there.\nrun #7 completed\n");
+}
+
 #[tokio::test]
 async fn the_binary_says_what_is_wrong() {
     let home = tempfile::tempdir().unwrap();

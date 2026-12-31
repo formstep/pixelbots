@@ -1,6 +1,6 @@
 ---
 name: ios-design
-description: How to design or change a screen of Forge's iPhone app, from the question the screen answers to a mockup ios-developer can build without guessing. Use whenever a card asks for a new screen, a new state, or a change to how the app looks or reads.
+description: How to design or change a screen of Forge's iPhone app or Mac app, from the question the screen answers to a mockup ios-developer can build without guessing. Use whenever a card asks for a new screen, a new state, or a change to how the app looks or reads.
 license: MIT
 metadata:
   owner: forge-dev
@@ -97,7 +97,7 @@ DESIGN.md.
 6. Strike what's said twice. Read the screen aloud: a word heard twice goes, unless it's the
    Mac's own line.
 7. Check each thing that's tapped is 44 by 44, and that two of them have 8 between.
-8. Give amber to the mark of what waits for the person, to its count on the Waiting tab and to the
+8. Give the accent, which is white in dark and near black in light, to the mark of what waits for the person, to its count on the Waiting tab and to the
    send button when it's ready, and to nothing else.
 
 ## 6. Draw every state
@@ -144,7 +144,7 @@ phones, other widths or larger text.
 
 For each picture, check in this order: the first thing the eye lands on is **First**; the left
 edges; the gaps between parts; text that touches, overlaps or is cut; what shows through at the
-top bar and over the dock; each state's mark and word; amber. Fix and render again until a pass
+top bar and over the dock; each state's mark and word; the accent. Fix and render again until a pass
 finds nothing. Say in your answer which pictures you looked at, and call a page that nobody has
 rendered yet "not rendered".
 
@@ -166,15 +166,35 @@ Your answer, in this order:
 4. The states you drew and the ones you ruled out.
 5. What you left out and why, and what a spec should change.
 
+## A screen of the Mac app
+
+The Mac app shares the package, the paint and the type; what each page does is in
+[docs/spec-mac.md](../../../docs/spec-mac.md), and how it looks is under "The Mac app" in DESIGN.md. Everything
+above holds, but for this:
+
+- **Read who it's for first:** somebody who may never have opened a terminal. No word of the machinery: no
+  run, trigger, taint or token where "work", "when", "from outside" or "used" says it.
+- **The window has a width, not a size.** Design for 1,180 points, then look at the narrowest the window goes to.
+- **Everything answers the pointer.** A thing you can click gets lighter under it, never darker or outlined
+  so that the text jumps, and what's chosen stays readable when the pointer is over it.
+- **No boxes.** A panel is for an ask alone. Elsewhere space and type hold things together.
+- **Glass is the prompt's and the search field's.** The light blue shade is the sidebar's.
+- **The first answer of an ask has the accent here.** A click is aimed, a tap at a glance isn't, so the phone's
+  rule stays the phone's.
+- **Motion is short and says something:** where a thing went, or that it opened. Nothing moves by itself but a
+  bot's eyes.
+- **Look at the window, not at a drawing.** There are no HTML mockups of it: build it, and take its picture in
+  dark and in light with the made-up factory (`-demo -open <place> -picture <file>`).
+
 ## Mistakes this app has made or nearly made
 
 - **Designing unseen.** The first look was drawn without opening one picture, and Onur called it
   awful.
 - **A bar louder than the page.** Three filled symbols with three words on glass outweighed
   everything they led to.
-- **Too much bold or colored at once:** semibold names, amber words in several rows, two amber
+- **Too much bold or colored at once:** semibold names, colored words in several rows, two accent
   marks in one bar. The color is in the mark, and the word is grey or near white.
-- **Amber on "Allow once".** No answer of an ask has the accent, ever.
+- **The accent on "Allow once".** No answer of an ask has the accent, ever.
 - **Face ID's symbol on one of two signed answers.** Both are signed, so both carry it.
 - **A summary over a list** ("4 waiting" above four rows).
 - **A bot's sentence outside an ask's box,** or Forge's inside.

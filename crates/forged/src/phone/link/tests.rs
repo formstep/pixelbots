@@ -4,8 +4,10 @@
 
 use super::*;
 use crate::phone::awake::LATE;
+use crate::phone::handlers::{Called, Calls};
 use crate::phone::paired::{Name, NewPhone, Paired};
-use crate::phone::reads::{Reading, Reads};
+use crate::phone::tests::no_write;
+use crate::phone::writes::Write;
 use crate::platform::secrets::Store;
 use crate::testing::config;
 use forge_core::Clock;
@@ -114,8 +116,12 @@ struct Near {
 /// No read may reach it, but where a test wants what's broken.
 struct Breaks;
 
-impl Reads for Breaks {
-    fn answer(&self, _: u32, _: Request) -> Reading {
+impl Calls for Breaks {
+    fn write(&self, _: u32, _: Write) -> Called {
+        no_write()
+    }
+
+    fn read(&self, _: u32, _: Request) -> Called {
         Box::pin(async { panic!("made to break") })
     }
 }
@@ -123,22 +129,26 @@ impl Reads for Breaks {
 /// Answers every read with 5 MiB: more than 80 pieces.
 struct Long;
 
-impl Reads for Long {
-    fn answer(&self, _: u32, _: Request) -> Reading {
+impl Calls for Long {
+    fn write(&self, _: u32, _: Write) -> Called {
+        no_write()
+    }
+
+    fn read(&self, _: u32, _: Request) -> Called {
         Box::pin(async { Ok(json!("x".repeat(5 << 20)).into()) })
     }
 }
 
 impl Near {
     async fn new() -> Self {
-        Self::reading(Arc::new(Breaks)).await
+        Self::doing(Arc::new(Breaks)).await
     }
 
     /// One whose phone gets a long answer while forged stops, by a relay
     /// that reads only when the test has it do so. Its task has asked for
     /// the last time whether it may go on.
     async fn leaving() -> (Self, Held) {
-        let mut near = Self::reading(Arc::new(Long)).await;
+        let mut near = Self::doing(Arc::new(Long)).await;
         let relay = HeldRelay::start();
         let way = &near.connection.way;
         let at = relay.named();
@@ -159,12 +169,12 @@ impl Near {
         (near, held)
     }
 
-    /// One where `reads` answers the phone's reads.
-    async fn reading(reads: Arc<dyn Reads>) -> Self {
+    /// One where `calls` does the phone's calls.
+    async fn doing(calls: Arc<dyn Calls>) -> Self {
         let service = Service {
             within: Within::default(),
             late: LATE,
-            reads,
+            calls,
         };
         let home = tempfile::tempdir().unwrap();
         let pass = Pass(Hex([0xa1; 32]));

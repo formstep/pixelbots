@@ -8,8 +8,9 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
 ## Positioning
 
-**Forge is a terminal app where a team of AI bots builds, tests, reviews and repairs your software.**
-You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
+**Forge is a Mac app where a team of AI bots builds, tests, reviews and repairs your software.**
+An iPhone app goes with it, and the terminal's screens go once the Mac app does all they do
+([ADR 69](forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md)). You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
 projects they work on together. You follow what happens and step in where they need your yes.
 
 ## Where it's going
@@ -30,14 +31,15 @@ have their commands and forms; each stays until asking a bot does the same.
 
 ## Users
 
-One person on one Mac, who owns the software the bots work on. They're at home in a terminal, and
-they have other work: they look in on Forge rather than sit in it. They come to it for one of three
-things:
+One person on one Mac, who owns what the bots work on. They may never have opened a terminal or read
+code, so a word on a screen is one they'd use themselves. They have other work: they look in on Forge
+rather than sit in it. They come to it for one of four things:
 
 - **To ask for something**, in a sentence, from any screen, and get on with their day.
 - **To see how it's going:** who works on what, what's done, what failed.
 - **To answer.** A bot wants to run a command, start work or change a shared file, and waits for
   them.
+- **To look at what came of it:** how it was, how it is now, and what the bot tried.
 
 Job to be done: "Let the bots do the work, show me how it's going at a glance, and ask me when it
 matters, with all I need to decide."
