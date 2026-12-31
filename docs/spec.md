@@ -524,7 +524,7 @@ The switch is this Mac's, in `after_limit.toml` in forged's own folder, never in
 
 `waiting: you` is a question of the bot's own to you (§5.5).
 
-A run waiting for you holds no slot.
+A run waiting for you holds no slot. Once you've answered and until it has one again it's `queued`, like one that hasn't begun: nothing of it waits for you, and it says so wherever its state is shown. Only the time a run works counts towards its time budget: not the time it waits for your answer, for another bot's, for Claude Code to start or for a slot.
 
 Workflow runs: `running · waiting_gate · waiting_you · completed · failed · cancelled · interrupted`.
 

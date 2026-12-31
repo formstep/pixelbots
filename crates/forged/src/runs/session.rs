@@ -534,12 +534,28 @@ impl Agent {
         self.go_on().await
     }
 
-    /// Go on after your answer: take a slot again, and run.
+    /// Go on after your answer: take a slot again, and run. Until one is
+    /// free the run is queued, as it waits for nobody's answer any more, and
+    /// that wait doesn't count towards its time budget either.
     async fn go_on(&mut self) -> Result<Option<End>, StoreError> {
-        let (daemon, host) = (&self.daemon, &self.host);
-        let Some(slots) = super::slots::acquire(daemon, host, self.line, &self.control).await
-        else {
-            return Ok(Some(self.stopped(None)));
+        let since = std::time::Instant::now();
+        let slots = {
+            let slots = super::slots::acquire(&self.daemon, &self.host, self.line, &self.control);
+            tokio::pin!(slots);
+            if let Ok(free) = tokio::time::timeout(Duration::ZERO, &mut slots).await {
+                free
+            } else {
+                super::queue_again(&self.daemon, &self.host, &self.run.id).await?;
+                slots.await
+            }
+        };
+        self.held += since.elapsed();
+        let Some(slots) = slots else {
+            return Ok(Some(match self.control.stop_kind() {
+                // Queued, it goes on by itself on the next daemon start.
+                StopKind::Suspend => End::Waiting,
+                StopKind::Cancel(_) => self.stopped(None),
+            }));
         };
         self.slots = Some(slots);
         let run_id = self.run.id.clone();

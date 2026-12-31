@@ -35,7 +35,7 @@ use forge_core::caller::Caller;
 use forge_core::config::Factory;
 use forge_core::conversation::ChatMessage;
 use forge_core::ids::IdGen;
-use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason, WorkspaceKind};
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
 pub use session::{asking, said_resets};
@@ -346,6 +346,10 @@ async fn drive(
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
     let line = Line::of(&host, &run).await?;
+    let is_answered = |why| !matches!(why, WaitReason::Question);
+    if run.status == RunStatus::Waiting && run.wait_reason.is_some_and(is_answered) {
+        queue_again(&daemon, &host, &run.id).await?;
+    }
     let (run, agent) = loop {
         // Before it takes a slot: the run it waits for may need one to go on.
         let its_turn = copies::turns::wait(&daemon, &host, &run, control.stopping()).await?;
@@ -644,6 +648,20 @@ async fn stop_before_start(
     })
     .await?;
     Ok(())
+}
+
+/// The run `id` has your answer, and waits only for its turn to go on: it's
+/// queued again, unless it's stopped meanwhile or asked you something else.
+async fn queue_again(daemon: &Daemon, host: &FactoryHost, id: &str) -> Result<(), StoreError> {
+    let id = id.to_string();
+    host.write(daemon.now_ms(), move |tx| {
+        let waits = runs::get(tx.conn(), &id)?.is_some_and(|run| run.status == RunStatus::Waiting);
+        if waits && !approvals::has_pending(tx.conn(), &id)? {
+            runs::set_status(tx, &id, RunStatus::Queued, None, None)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Keep the run `id` of `mode` as it is once stopped. A roll call that
