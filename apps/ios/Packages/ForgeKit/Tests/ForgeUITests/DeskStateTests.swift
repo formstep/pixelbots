@@ -108,6 +108,24 @@ import Testing
         #expect(says.count == 1, "\(says.map(\.label))")
     }
 
+    /// Where the app has a Forge to start, a button starts it, and nobody is
+    /// sent to a terminal.
+    @Test func aForgeThatStoppedIsStartedFromThePage() async throws {
+        let link = Changed()
+        let session = Session(link: link, clock: .demo(), grace: .zero)
+        let stage = try await Stage(
+            DeskView(session: session, opening: "chat").environment(\.startForge) { nil }, of: session, Self.window)
+        try await until { session.shown?.bots.value != nil }
+        #expect(try await !stage.heard().contains { $0.label == "Start Forge" })
+        link.lose()
+        try await until { session.reach != nil }
+        try await stage.settle()
+        try keep(stage, "stopped", "chat")
+        #expect(try await !stage.heard().contains { $0.label.contains("terminal") })
+        try #require(try await stage.heard().first { $0.label == "Start Forge" }).press()
+        try await until { session.reach == nil }
+    }
+
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",

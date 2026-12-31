@@ -9,37 +9,45 @@ import UniformTypeIdentifiers
 struct DeskAsleep: View {
     let session: Session
 
-    @State private var isStarting = false
-    @State private var problem: String?
+    @State private var starting = Starting()
     @Environment(\.startsForge) private var startForge
     @Environment(\.chooseForge) private var chooseForge
 
     var body: some View {
         DeskAlone {
             AppMark()
-            AloneTitle(isStarting ? "Starting Forge" : "Forge isn't running")
+            AloneTitle(starting.isOn ? "Starting Forge" : "Forge isn't running")
             AloneWords(
                 startForge == nil
                     ? "Run `forge` in a terminal to start it."
                     : "Your bots work in the background, also while this window is closed. "
                         + "Once started, Forge starts by itself when you log in.")
         } foot: {
-            if let problem { FailureLine(words: flowing(problem)) }
+            if let problem = starting.problem { FailureLine(words: flowing(problem)) }
             HStack(spacing: Space.s) {
                 if let chooseForge {
                     Button("Another Forge", action: chooseForge.does).buttonStyle(AnswerStyle(isQuiet: true))
                 }
                 if let startForge {
-                    DeskGo("Start Forge", isOn: !isStarting) {
-                        isStarting = true
-                        Task {
-                            problem = await startForge.does()
-                            isStarting = false
-                            session.retry([])
-                        }
-                    }
+                    DeskGo("Start Forge", isOn: !starting.isOn) { starting.start(startForge, session) }
                 }
             }
+        }
+    }
+}
+
+/// A forged that's being started, and why it didn't.
+@MainActor @Observable
+final class Starting {
+    private(set) var isOn = false
+    private(set) var problem: String?
+
+    func start(_ forged: Handed<@Sendable () async -> String?>, _ session: Session) {
+        isOn = true
+        Task {
+            problem = await forged.does()
+            isOn = false
+            session.retry([])
         }
     }
 }
@@ -96,7 +104,7 @@ struct DeskFirst: View {
         _ which: Folder
     ) -> some View {
         SettingsRow(symbol: symbol, name: name, why: "\(inALine(folder))") {
-            Button(change) { choosing = which }.buttonStyle(AnswerStyle(isQuiet: which == .place))
+            Button(change) { choosing = which }.buttonStyle(AnswerStyle(isQuiet: which == .place, hangs: which == .place))
         }
         .disabled(factory.isMaking)
     }

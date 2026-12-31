@@ -25,7 +25,7 @@ The first time, the window asks where your Forge is, and remembers the answer:
 - **Just look around.** A made-up factory. Nothing is connected to, and it isn't remembered.
 
 "Settings" has the way back to the question. Without `forged` running the window says so and has one
-button that starts it, if the app has a Forge inside: `forge daemon start`, which makes `forged` a login
+button that starts it, also over a page that was open when it stopped, if the app has a Forge inside: `forge daemon start`, which makes `forged` a login
 item as in the terminal.
 
 ## 3. From nothing to a factory

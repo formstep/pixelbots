@@ -37,9 +37,10 @@ extension Reach {
         return device.said(head)
     }
 
-    public func words(in calendar: Calendar, on device: Device) -> String {
+    /// `canStart` where a button beside them starts Forge.
+    public func words(in calendar: Calendar, on device: Device, canStart: Bool = false) -> String {
         guard device == .here, kind == .macAway else { return words(in: calendar) }
-        return ["Run forge in a terminal to start it.", age(in: calendar)]
+        return [canStart ? nil : "Run forge in a terminal to start it.", age(in: calendar)]
             .compactMap(\.self).joined(separator: " ")
     }
 }

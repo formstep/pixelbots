@@ -71,7 +71,7 @@ public struct DeskView: View {
         .environment(whereabouts)
         .environment(\.isDesk, true)
         .environment(\.device, session.isHere ? .here : .away)
-        .environment(\.reached, session.reach.map { Reached(reach: $0, calendar: session.clock.calendar) })
+        .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
         .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
@@ -336,6 +336,31 @@ extension View {
     }
 }
 
+/// That Forge isn't reached, and the button that starts it where it only
+/// isn't running.
+private struct DeskReach: View {
+    let reach: Reach
+    let session: Session
+
+    @State private var starting = Starting()
+    @Environment(\.startsForge) private var startForge
+    @Environment(\.device) private var device
+
+    var body: some View {
+        let start = device == .here && reach.kind == .macAway ? startForge : nil
+        HStack(spacing: Space.l) {
+            ReachLine(reach: reach, calendar: session.clock.calendar, canStart: start != nil)
+            Spacer(minLength: 0)
+            if let start {
+                Button("Start Forge") { starting.start(start, session) }
+                    .buttonStyle(AnswerStyle())
+                    .disabled(starting.isOn)
+            }
+        }
+        if let problem = starting.problem { FailureLine(words: flowing(problem)) }
+    }
+}
+
 /// Where you are, the way back, and what the page has beside its name.
 private struct DeskHead<Beside: View>: View {
     let title: String
@@ -350,7 +375,7 @@ private struct DeskHead<Beside: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             line
             if let reached {
-                ReachLine(reach: reached.reach, calendar: reached.calendar)
+                DeskReach(reach: reached.reach, session: reached.session)
                     .padding(.horizontal, Space.l)
                     .transition(.opacity)
             }

@@ -1029,7 +1029,7 @@ in `Tokens.swift`.
 
 **The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
 switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
-the page. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
+the page, with "Start Forge" at the right where it only isn't running. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
 (what waits, knowledge, files) has the list at the left, 280 wide, and what you read right beside it. Results are as
 wide as 1,200, a board as wide as the window. What a page is about stands at its top in `title1` with one line
 under it, and a bot's face before it where it's a bot's.
@@ -1050,7 +1050,7 @@ of its own gets the same veil in the color of its words. Grounds never touch: a 
 taller than itself. All of it takes 0.12 s. `FORGE_OVER=1` draws a page as if the pointer were over everything.
 
 **Buttons.** At most one in the accent (`AnswerStyle(isFirst:)`), the others gray, and what's rarely needed only its
-words. A menu shows what's chosen and two small arrows. A switch is the app's own, with the accent's track while it's
+words, which end where the controls over and under them do. A menu shows what's chosen and two small arrows. A switch is the app's own, with the accent's track while it's
 on, so that it's told from one that's off at a glance. Fields stand on the prompt's glass.
 
 **Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
@@ -1061,7 +1061,7 @@ letters and faces stand in one column. At the right is one word on how things st
 in the word. It fades out where it scrolls.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
-moves from its place: only colors and fades stay. A face only blinks.
+moves from its place: only colors and fades stay, and faces stand still.
 
 **Words.** They're "bots". A failure is said where the page would be, with "Try again". An empty page says what will
 stand there. A time under a day's name is only the time.

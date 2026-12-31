@@ -121,13 +121,15 @@ struct FailureLine: View {
 struct ReachLine: View {
     let reach: Reach
     let calendar: Calendar
+    /// Whether a button beside it starts Forge.
+    var canStart = false
 
     @Environment(\.device) private var device
     @Environment(\.isDesk) private var isDesk
     @Environment(\.measures) private var measures
 
     var body: some View {
-        let words = reach.words(in: calendar, on: device)
+        let words = reach.words(in: calendar, on: device, canStart: canStart)
         let text = RowText(
             title: Text(verbatim: reach.head(on: device)),
             second: words.isEmpty ? nil : SecondLine(.words(words)))

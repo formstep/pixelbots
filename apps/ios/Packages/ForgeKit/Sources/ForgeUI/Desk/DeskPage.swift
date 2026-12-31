@@ -140,7 +140,7 @@ struct DeskLoaded<Value: Sendable, Content: View>: View {
 /// Why the Mac isn't reached, which every page's head says.
 struct Reached {
     let reach: Reach
-    let calendar: Calendar
+    let session: Session
 }
 
 extension EnvironmentValues {

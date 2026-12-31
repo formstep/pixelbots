@@ -39,6 +39,7 @@ import Testing
         let reach = try #require(Reach(.macAway, at: .now, stoodAt: nil))
         #expect(reach.head(on: .here) == "Forge isn't running")
         #expect(reach.words(in: .current, on: .here) == "Run forge in a terminal to start it.")
+        #expect(reach.words(in: .current, on: .here, canStart: true).isEmpty)
         #expect(reach.head(on: .away) == "The Mac that runs Forge isn't connected")
     }
 
