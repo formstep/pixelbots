@@ -159,6 +159,42 @@ async fn a_bots_request_waits_for_you_and_approving_starts_the_bot_it_asks() {
     assert_eq!(runs(&client).await.len(), 2);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_and_previews_name_the_selected_model_including_active_bot_pins() {
+    let d = daemon(vec![FakeTurn::text("@qa please test it.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    run(&client, &mut notes, "@developer export orders").await;
+    for (command, expected) in [
+        (":model codex gpt-6.1-sol", "gpt-6.1-sol"),
+        (":model @qa codex gpt-6.3-astra", "gpt-6.3-astra"),
+        (":model claude sonnet", "sonnet"),
+        (":model @qa claude haiku", "haiku"),
+        (":model @qa default", "sonnet"),
+        (":model default", "opus"),
+    ] {
+        post(&client, "all", command).await;
+        let (_, ask) = requests(&client).await.remove(0);
+        assert_eq!(ask.model.as_deref(), Some(expected), "{command}");
+        let preview: forge_proto::PostPreview = client
+            .call(
+                method::CHANNEL_PREVIEW,
+                forge_proto::PostParams {
+                    factory: None,
+                    channel: "all".into(),
+                    text: "@qa test it".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            preview.runs[0].model.as_deref(),
+            Some(expected),
+            "{command}"
+        );
+    }
+    assert_eq!(runs(&client).await.len(), 1, "reading asks starts nothing");
+}
+
 /// The bot it starts reads the whole message, so you're shown all of it
 /// before you approve: its end too, and what its end hides.
 #[tokio::test(flavor = "multi_thread")]

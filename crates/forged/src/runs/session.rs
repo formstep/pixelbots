@@ -10,6 +10,7 @@
 //! note saying what happened.
 
 mod limit;
+mod replay;
 mod resume;
 mod saying;
 mod starting;
@@ -147,17 +148,15 @@ impl Agent {
         }
     }
 
-    /// What the session is told first. Codex starts over on a resume, so
-    /// it's told the task again.
+    /// What the session is told first. Codex gets a bounded replay, while
+    /// Claude Code's saved session keeps the older context.
     async fn opening(&mut self, start: &Start) -> Result<String, StoreError> {
-        let codex = crate::models::codex(self.selected_model.as_deref());
+        if crate::models::codex(self.selected_model.as_deref()) {
+            return replay::message(&self.run.bot, &self.conversation, start)
+                .map_err(|why| StoreError::Conflict(why.into()));
+        }
         Ok(match start {
             Start::New(_) => self.seed_message(),
-            Start::Resume(_) if codex => format!(
-                "{}\n{}",
-                self.seed_message(),
-                resume_note(&self.unseen_results())
-            ),
             Start::Resume(_) => {
                 let note = resume_note(&self.unseen_results());
                 self.journal(ChatMessage::user(note.clone())).await?;

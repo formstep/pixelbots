@@ -81,9 +81,21 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Wire<W, R> {
             if v.get("id").is_none() {
                 continue;
             }
-            if v["id"] != id || v.get("method").is_some() || v.get("error").is_some() {
+            if v["id"] != id || v.get("method").is_some() {
                 return Err(io::Error::other(format!(
-                    "{method} failed or unexpected server request"
+                    "{method}: unexpected server request or response id"
+                )));
+            }
+            if let Some(error) = v.get("error") {
+                // Only the response's reason and numeric code, never params or error data
+                // (which may echo the request containing the run's prompt).
+                let reason = error["message"].as_str().unwrap_or("no reason supplied");
+                let code = error["code"]
+                    .as_i64()
+                    .map(|c| format!(" ({c})"))
+                    .unwrap_or_default();
+                return Err(io::Error::other(format!(
+                    "{method} refused{code}: {reason}"
                 )));
             }
             return Ok(v["result"].clone());
@@ -103,5 +115,48 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Wire<W, R> {
             .request(2, "account/read", json!({"refreshToken":false}))
             .await?;
         Ok(account["account"]["type"] == "chatgpt")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn refusals_name_the_method_code_and_reason_not_the_request_or_error_data() {
+        for method in ["thread/start", "turn/start"] {
+            let reply = json!({"id":3,"error":{"code":-32600,"message":"input_too_large: maximum is 1048576 characters","data":{"request":"private request"}}}).to_string() + "\n";
+            let mut wire = Wire::new(Vec::new(), reply.as_bytes());
+            let err = wire
+                .request(3, method, json!({"text":"private prompt"}))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(method), "{err}");
+            assert!(err.contains("-32600"), "{err}");
+            assert!(
+                err.contains("input_too_large: maximum is 1048576 characters"),
+                "{err}"
+            );
+            assert!(!err.contains("private"), "{err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn mismatched_responses_and_server_requests_never_become_results() {
+        for reply in [
+            json!({"id":4,"result":{}}),
+            json!({"id":3,"method":"server/request","error":{"message":"not a response"}}),
+        ] {
+            let text = reply.to_string() + "\n";
+            let mut wire = Wire::new(Vec::new(), text.as_bytes());
+            let err = wire
+                .request(3, "thread/start", json!({}))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("unexpected server request"), "{err}");
+            assert!(!err.contains("not a response"), "{err}");
+        }
     }
 }
