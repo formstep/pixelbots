@@ -100,10 +100,7 @@ struct DeskMore: View {
             Button {
                 withAnimation(Motion.fade) { shown = left > 0 ? shown + Desk.cards : first }
             } label: {
-                Text(verbatim: left > 0 ? "Show \(min(left, Desk.cards)) more" : "Show fewer")
-                    .type(.subheadline)
-                    .foregroundStyle(Paint.muted)
-                    .padding(.vertical, Space.xs)
+                ShowMore(words: left > 0 ? "Show \(min(left, Desk.cards)) more" : "Show fewer", hasLead: false)
             }
             .buttonStyle(DeskRowStyle(hangs: true))
         }

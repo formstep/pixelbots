@@ -40,7 +40,7 @@ struct DeskSwitchStyle: ToggleStyle {
             configuration.label
                 .lighterWhenOver(ink)
                 .environment(\.isPressed, configuration.isPressed)
-                .contentShape([.interaction, .focusEffect], .capsule)
+                .pressable(in: Capsule(style: .circular))
         }
     }
 }

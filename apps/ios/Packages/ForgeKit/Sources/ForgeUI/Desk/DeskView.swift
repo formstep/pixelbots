@@ -396,7 +396,7 @@ struct DeskButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .hovered(Desk.rowCorner, wider: 0)
+        .hovered(wider: 0, taller: 0)
         .help(Text(spoken))
         .accessibilityLabel(Text(spoken))
     }

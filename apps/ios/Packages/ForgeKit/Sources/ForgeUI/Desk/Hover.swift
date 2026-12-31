@@ -2,10 +2,13 @@ import SwiftUI
 
 extension View {
     /// Shows on the Mac that the pointer is over something that can be
-    /// clicked: a ground a little wider than it, so nothing moves. A phone has
-    /// no pointer, and its screens stay as they are.
-    func hovered(_ corner: CGFloat = Desk.rowCorner, wider: CGFloat = Desk.halo) -> some View {
-        modifier(Hovered(corner: corner, wider: wider))
+    /// clicked: a ground a little wider than it, so nothing moves, and a little
+    /// taller, which rows that touch each other aren't. A phone has no
+    /// pointer, and its screens stay as they are.
+    func hovered(
+        _ corner: CGFloat = Desk.rowCorner, wider: CGFloat = Desk.halo, taller: CGFloat = Space.xs
+    ) -> some View {
+        modifier(Hovered(corner: corner, wider: wider, taller: taller))
     }
 
     /// The same for what has a ground of its own, in the shape it has: a veil
@@ -19,37 +22,37 @@ extension View {
 }
 
 extension View {
-    /// Rows that belong together stand on a panel in the Mac app, where a page
-    /// is wide. On the phone they're on the page.
-    func deskPanel() -> some View { modifier(DeskPanel()) }
+    /// Takes clicks in that shape, and has the keyboard's ring round it. On a
+    /// phone there's no ring to shape.
+    func pressable(in shape: some Shape) -> some View {
+        #if os(macOS)
+            contentShape([.interaction, .focusEffect], shape)
+        #else
+            contentShape(shape)
+        #endif
+    }
+
+    /// Keeps whether the pointer is over it.
+    func pointed(_ isOver: Binding<Bool>) -> some View { modifier(Pointed(isOver: isOver)) }
 }
 
-private struct DeskPanel: ViewModifier {
-    @Environment(\.isDesk) private var isDesk
+private struct Pointed: ViewModifier {
+    @Binding var isOver: Bool
+
+    @Environment(\.isAllPointedAt) private var isAll
 
     func body(content: Content) -> some View {
-        if isDesk {
-            content
-                // Under the pointer a row stays inside of it.
-                .environment(\.hoverRoom, EdgeInsets(top: 0, leading: Space.s, bottom: 0, trailing: Space.s))
-                .padding(.horizontal, Space.l)
-                .padding(.vertical, Space.s)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Paint.panel, in: .rect(cornerRadius: Corner.box))
-                .padding(.vertical, Space.s)
-        } else {
-            content
-        }
+        content.onHover { isOver = $0 }.onAppear { if isAll { isOver = true } }
     }
 }
 
 private struct Hovered: ViewModifier {
     let corner: CGFloat
     let wider: CGFloat
+    let taller: CGFloat
 
     @Environment(\.isDesk) private var isDesk
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.hoverRoom) private var room
     @State private var isOver = false
 
     func body(content: Content) -> some View {
@@ -59,10 +62,11 @@ private struct Hovered: ViewModifier {
                     RoundedRectangle(cornerRadius: corner)
                         .fill(Paint.text)
                         .opacity(isOver && isEnabled ? Desk.over : 0)
-                        .padding(room.map { $0.negative } ?? EdgeInsets(all: -wider))
+                        .padding(.horizontal, -wider)
+                        .padding(.vertical, -taller)
                         .animation(Desk.quick, value: isOver)
                 }
-                .onHover { isOver = $0 }
+                .pointed($isOver)
         } else {
             content
         }
@@ -86,7 +90,7 @@ private struct LighterWhenOver<Ground: Shape>: ViewModifier {
                     shape.fill(ink).opacity(veil).allowsHitTesting(false)
                         .animation(Desk.quick, value: veil)
                 }
-                .onHover { isOver = $0 }
+                .pointed($isOver)
         } else {
             content
         }
@@ -118,9 +122,9 @@ struct DeskRowStyle: ButtonStyle {
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }
-            .contentShape([.interaction, .focusEffect], shape)
+            .pressable(in: shape)
             .animation(Desk.quick, value: ground)
-            .onHover { isOver = $0 }
+            .pointed($isOver)
             .padding(.horizontal, hangs ? -Desk.halo : 0)
     }
 }
@@ -148,27 +152,16 @@ struct AnswerStyle: ButtonStyle {
             .lighterWhenOver(ink)
             .environment(\.isPressed, configuration.isPressed)
             .opacity(isEnabled ? 1 : Fixed.off)
-            .contentShape([.interaction, .focusEffect], .capsule)
+            .pressable(in: Capsule(style: .circular))
             .animation(Desk.quick, value: isLit)
-            .onHover { isOver = $0 }
-    }
-}
-
-extension EdgeInsets {
-    fileprivate init(all: CGFloat) {
-        self.init(top: all, leading: all, bottom: all, trailing: all)
-    }
-
-    fileprivate var negative: EdgeInsets {
-        EdgeInsets(top: -top, leading: -leading, bottom: -bottom, trailing: -trailing)
+            .pointed($isOver)
     }
 }
 
 extension EnvironmentValues {
-    /// How much wider than itself a row's ground gets, where there's less
-    /// room than usual.
-    @Entry fileprivate var hoverRoom: EdgeInsets?
     @Entry var isDeskChosen = false
+    /// For a picture: as if the pointer were over everything at once.
+    @Entry var isAllPointedAt = false
     /// Whether the button this is the label of is held down.
     @Entry var isPressed = false
 }

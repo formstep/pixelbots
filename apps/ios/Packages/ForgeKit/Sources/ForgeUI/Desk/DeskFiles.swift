@@ -72,9 +72,9 @@ struct DeskFiles: View {
     /// has any.
     private func head(_ file: FileDetail, _ title: String) -> some View {
         DeskPageHead(title: title) {
-            HStack(spacing: Space.l) {
+            HStack(spacing: Space.xl) {
                 if let card = file.shown.card {
-                    Opening(place: .card(card), spoken: "Card \(card)") {
+                    Opening(place: .card(card), spoken: "Card \(card)", taller: Space.xs) {
                         Text(verbatim: "From \(store.title(ofCard: card).map(inALine) ?? "#\(card)")")
                             .lineLimit(1)
                     }

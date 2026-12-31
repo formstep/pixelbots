@@ -123,13 +123,15 @@ struct ShowMore: View {
     var hasLead = true
 
     @Environment(\.leadSize) private var leads
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         Text(verbatim: words)
             .type(.subheadline)
             .foregroundStyle(Paint.muted)
             .padding(.leading, hasLead ? leads.width + Space.m : 0)
-            .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .leading)
+            .padding(.vertical, isDesk ? Space.xs : 0)
+            .frame(maxWidth: .infinity, minHeight: isDesk ? nil : Space.tap, alignment: .leading)
             .contentShape(.rect)
     }
 }

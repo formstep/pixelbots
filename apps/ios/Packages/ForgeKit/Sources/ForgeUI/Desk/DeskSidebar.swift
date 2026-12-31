@@ -325,7 +325,7 @@ private struct DeskFaces: View {
                     DeskFace(look: looks[bot.id], isChosen: chosen == .bot(bot.id))
                 }
                 .buttonStyle(.plain)
-                .hovered(Desk.tileCorner + Desk.divide, wider: Desk.divide)
+                .hovered(Desk.tileCorner + Desk.divide, wider: Desk.divide, taller: Desk.divide)
                 .help(Text(verbatim: name))
                 .accessibilityLabel(Text(verbatim: name))
             }
