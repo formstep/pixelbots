@@ -53,15 +53,17 @@ pub(super) async fn answer(
     let snapshot =
         signed::Snapshot::after_settling(daemon, host, approval, run, via.as_ref()).await?;
     let (id, asked) = (approval.id, ask.clone());
-    let (taken, begun) = host
+    let (taken, begun, guards) = host
         .write(daemon.now_ms(), move |tx| {
-            let (_places_stay, _copies_stay, _loads_stay) = (places_stay, copies_stay, loads_stay);
+            // The store owns its returned value until COMMIT finishes, even
+            // when the caller is cancelled. Callback locals drop too soon.
+            let guards = (places_stay, copies_stay, loads_stay);
             snapshot.holds(tx)?;
             // Work may have begun on the card since it was read, and closed it.
             let open = approvals::still_open(tx.conn(), id)?;
             // Kept even though your answer isn't taken, so it's no error yet.
             if let Some(stale) = starter.asked_anew(tx, &asked)? {
-                return Ok((Err(stale), Vec::new()));
+                return Ok((Err(stale), Vec::new(), guards));
             }
             let (taken, begun) = match &answer {
                 Answer::Done => starter.yes(tx, &open, &asked, via.as_ref())?,
@@ -70,9 +72,10 @@ pub(super) async fn answer(
                     (taken, works_on(tx, &starter, asked.card, bot, said)?)
                 }
             };
-            Ok((Ok(taken), begun))
+            Ok((Ok(taken), begun, guards))
         })
         .await?;
+    drop(guards);
     match taken {
         Ok(answered) => {
             board::drive(daemon, host, begun);

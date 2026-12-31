@@ -193,6 +193,16 @@ impl Store {
         rx.await.map_err(|_closed| StoreError::Closed)?
     }
 
+    /// Install SQLite test hooks on the actor's connection. Only enabled by
+    /// test dependencies, so tests can observe the real commit boundary.
+    #[cfg(feature = "test-hooks")]
+    pub async fn configure_for_test(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        self.run(f).await
+    }
+
     /// Read without a write transaction.
     pub async fn read<R: Send + 'static>(
         &self,

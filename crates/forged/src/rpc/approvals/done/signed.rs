@@ -196,6 +196,114 @@ mod tests {
         drop(host.places.try_lock().expect("acceptance released places"));
     }
 
+    /// SQLite's hook runs inside COMMIT, after the accepting callback has
+    /// returned. Settlement commits are ignored: only the arrival's commit
+    /// is held, so this exercises the real answer path and store actor.
+    #[tokio::test]
+    async fn acceptance_guards_survive_callback_return_and_caller_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (home, daemon, host) = forged_with_factory().await;
+        let approval = waiting(&host, &daemon, home.path()).await;
+        let id = approval.id;
+        let shown = as_sent((&daemon, &host), &approval, None).await;
+        let via = Via {
+            phone: 1,
+            signed: Some(Signed {
+                shown: answers::shown(FACTORY, &shown).unwrap().to_string(),
+                signature: "already verified".into(),
+            }),
+        };
+        let (committing, reached) = tokio::sync::oneshot::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        host.store
+            .configure_for_test(move |c| {
+                let arriving = Arc::new(AtomicBool::new(false));
+                let written = Arc::clone(&arriving);
+                c.update_hook(Some(move |_, _: &str, table: &str, _| {
+                    if table == "card_arrivals" {
+                        written.store(true, Ordering::SeqCst);
+                    }
+                }))?;
+                let mut committing = Some(committing);
+                c.commit_hook(Some(move || {
+                    if arriving.load(Ordering::SeqCst)
+                        && let Some(committing) = committing.take()
+                    {
+                        // A failed assertion must also unblock the store thread.
+                        let _ = committing.send(());
+                        let _ = resume.recv();
+                    }
+                    false
+                }))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let answering = {
+            let (daemon, host) = (Arc::clone(&daemon), Arc::clone(&host));
+            tokio::spawn(async move {
+                let Ask::Done(ask) = &approval.ask else {
+                    panic!("a Done ask")
+                };
+                let p =
+                    serde_json::from_value(serde_json::json!({"id":approval.id,"answer":"once"}))
+                        .unwrap();
+                answer(&daemon, &host, (&approval, None), ask, &p, Some(via)).await
+            })
+        };
+        reached.await.expect("the accepting callback returned");
+        assert_acceptance_held(&host);
+        assert_loading_held(&host).await;
+        answering.abort();
+        assert!(answering.await.unwrap_err().is_cancelled());
+        assert_acceptance_held(&host);
+        assert_loading_held(&host).await;
+        release.send(()).unwrap();
+        // This read queues behind COMMIT. A cancelled caller must not drop
+        // its returned guards until the approval and arrival are durable.
+        host.store
+            .read(move |c| {
+                assert_eq!(
+                    approvals::get(c, id)?.unwrap().status,
+                    forge_core::approval::ApprovalStatus::Approved
+                );
+                assert!(card_arrivals::of_card(c, 1)?.is_some());
+                assert!(runs::of_card(c, 2)?.is_empty());
+                Ok(())
+            })
+            .await
+            .unwrap();
+        drop(
+            host.places
+                .try_lock()
+                .expect("places released after commit"),
+        );
+        drop(
+            host.copies
+                .try_lock()
+                .expect("copies released after commit"),
+        );
+        drop(host.hold_loads().await);
+    }
+
+    fn assert_acceptance_held(host: &FactoryHost) {
+        host.places
+            .try_lock()
+            .expect_err("folder changes must await acceptance's commit");
+        host.copies
+            .try_lock()
+            .expect_err("copy changes must await acceptance's commit");
+    }
+
+    async fn assert_loading_held(host: &FactoryHost) {
+        tokio::select! {
+            biased;
+            _guard = host.hold_loads() => panic!("check settings must await acceptance's commit"),
+            () = std::future::ready(()) => {}
+        }
+    }
+
     /// A write during the final read/transaction gap must fail atomically,
     /// even if it appends no event. The same gate precedes yes in answer.
     #[tokio::test]
