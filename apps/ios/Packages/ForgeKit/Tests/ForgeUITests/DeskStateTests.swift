@@ -193,6 +193,30 @@ import Testing
         #expect(link.yeses == ["1 once"])
     }
 
+    /// Your answer takes the ask's place, and the lead begins under it.
+    @Test(arguments: [
+        ("once", "You said yes: lead may read your code.", "This is a small shop in Rust. What do you want help with first?"),
+        ("deny", "You said not now: lead asks before it reads any code.", "I haven't read your code. What does it do?"),
+    ])
+    func yourAnswerIsSaidOnceAndTheLeadBegins(_ answer: String, _ said: String, _ begins: String) async throws {
+        let ended = #""ended": {"kind": "read_code", "command": false, "how": {"answered": {"answer": "\#(answer)", "edited": false}}}"#
+        let history = """
+            [{"seq": 1, "id": "m", "channel": "all", "ts_ms": 1798108920000, "author": "forge", "author_kind": "forge",
+              "text": "May lead read your code in ~/code/shop?", \(ended),
+              "approval": {"asks": {"id": 1, "what": "May lead read your code in ~/code/shop?"}}},
+             {"seq": 2, "id": "n", "channel": "all", "ts_ms": 1798108930000, "author": "forge", "author_kind": "forge",
+              "text": "\(said)", \(ended), "approval": {"answers": {"id": 1}}},
+             {"seq": 3, "id": "o", "channel": "all", "ts_ms": 1798108990000, "author": "lead", "author_kind": "bot",
+              "text": "\(begins)"}]
+            """
+        let (stage, _) = try await stage("chat", Changed(answers: Self.new.merging(["channel.history": history]) { $1 }))
+        try keep(stage, "answered-\(answer)", "chat")
+        let heard = try await stage.heard()
+        #expect(heard.count { $0.label.contains(said) } == 1)
+        #expect(heard.contains { $0.label.contains(begins) })
+        #expect(!heard.contains { $0.label == "Yes" || $0.label == "Not now" || $0.label.contains(Self.begins) })
+    }
+
     /// Without code there's nothing to ask, and the prompt is the next step.
     @Test func aNewFactoryWithoutCodeSaysWhatToDo() async throws {
         let (stage, _) = try await stage("chat", Changed(answers: Self.new))
