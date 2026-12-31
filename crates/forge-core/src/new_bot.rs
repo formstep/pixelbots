@@ -142,7 +142,7 @@ impl NewBot {
     }
 
     /// What calls it, in lower case: its id and its name.
-    fn called(&self) -> [String; 2] {
+    pub fn called(&self) -> [String; 2] {
         [self.id.to_string(), self.name.to_lowercase()]
     }
 }

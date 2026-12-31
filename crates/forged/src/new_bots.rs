@@ -69,8 +69,9 @@ pub fn joined(
             ));
         }
         bot.fits(&loaded.factory, is_you)?;
-        if projects.get(id.as_str()).is_some() {
-            return Err(format!("there's a project called `{id}` already"));
+        let taken = |word: &String| projects.get(word).is_some();
+        if let Some(name) = bot.called().iter().find(|word| taken(word)) {
+            return Err(format!("there's a project called `{name}` already"));
         }
         if new[..at].iter().any(|other| other.is_called_as(bot)) {
             return Err(format!("two of the new bots would be called `{id}`"));
