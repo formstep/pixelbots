@@ -6,6 +6,8 @@ import ForgeWire
 public struct Shelf {
     /// As forged lists them.
     public internal(set) var documents = Loaded<[DocumentInfo]>()
+    public internal(set) var settings = Loaded<MacSettings>()
+    public internal(set) var atOnce = Loaded<AtOnce>()
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
     private var files: [FileParams: Loaded<FileDetail>] = [:]

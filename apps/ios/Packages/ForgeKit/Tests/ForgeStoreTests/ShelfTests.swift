@@ -31,12 +31,26 @@ import Testing
         #expect(shelf[memories: "lead"].value?.memories.isEmpty == true)
     }
 
+    @Test func whatYouSetIsReadAgain() async throws {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        #expect(await store.set(botsAtOnce: 4) == nil)
+        #expect(await store.set(goesOnAfterLimit: true) == nil)
+        #expect(await store.set("nightly-e2e", isOn: false) == nil)
+        #expect(await store.set(routinesPaused: true) == nil)
+        await store.settled()
+        #expect(store.shelf.atOnce.value?.most == 10)
+        #expect(store.shelf.settings.value?.goOnAfterLimit == true)
+        #expect(store.routines.value?.routines.first?.when == "every day at 17:45")
+    }
+
     /// A phone's link has no way to ask for them, so nothing goes out.
     @Test func overAPhonesLinkNothingIsAsked() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([.documents, .files(project: "shop"), .memories(of: "developer")])
         await store.settled()
+        _ = await store.set(botsAtOnce: 9)
+        _ = await store.set(routinesPaused: true)
         #expect(link.asked() == [])
         #expect(!store.shelf.documents.isSettled)
     }

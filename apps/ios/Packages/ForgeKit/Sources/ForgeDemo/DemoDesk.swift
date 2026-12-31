@@ -17,7 +17,7 @@ struct DemoDesk {
 
     /// The params that change an answer.
     struct Asked: Decodable {
-        var factory: String
+        var factory: String?
         var id: Int?
         var project: String?
         var name: String?
@@ -34,6 +34,10 @@ struct DemoDesk {
                 files.map { $0.info("file") }.filter { $0["project"] as? String == asked.project }
             case .fileGet: self.file(asked)
             case .memoryList: memories(of: asked.bot ?? "")
+            // Nothing is kept: the demo says yes, and stays as it is.
+            case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
+            case .settingsSet: ["go_on_after_limit": true]
+            case .routineOn, .routineOff, .routinesPause, .routinesResume: [String: Any]()
             }
         guard let given else { throw LinkError.noAnswer }
         return try JSONSerialization.data(withJSONObject: given)

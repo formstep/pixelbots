@@ -7,6 +7,54 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case fileList = "file.list"
     case fileGet = "file.get"
     case memoryList = "memory.list"
+    case settingsSet = "settings.set"
+    case atOnceGet = "settings.bots_at_once.get"
+    case atOnceSet = "settings.bots_at_once.set"
+    case routineOn = "routine.enable"
+    case routineOff = "routine.disable"
+    case routinesPause = "routine.pause_all"
+    case routinesResume = "routine.resume_all"
+
+    /// Whether it changes something on the Mac.
+    public var isWrite: Bool {
+        switch self {
+        case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume:
+            true
+        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet: false
+        }
+    }
+}
+
+// MARK: Settings
+
+/// How many of a factory's bots work at once on this Mac.
+public struct AtOnce: Decodable, Hashable, Sendable {
+    /// The number that holds now.
+    public var runs: Int
+    /// The highest you can set; the lowest is 1.
+    public var most: Int
+    /// Why the number kept on this Mac isn't the one that holds.
+    public var problem: String?
+}
+
+/// For `settings.bots_at_once.set`.
+public struct AtOnceParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var runs: Int
+
+    public init(factory: String, runs: Int) {
+        (self.factory, self.runs) = (factory, runs)
+    }
+}
+
+/// For `routine.enable` and `routine.disable`.
+public struct NamedRoutineParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var name: String
+
+    public init(factory: String, name: String) {
+        (self.factory, self.name) = (factory, name)
+    }
 }
 
 // MARK: Knowledge

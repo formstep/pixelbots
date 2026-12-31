@@ -16,15 +16,12 @@ struct DeskSidebar: View {
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Desk.divide) {
-                    if let store = session.shown { rows(store) }
-                }
+        VStack(spacing: 0) {
+            list
+            pick(.settings) { DeskRow(name: "Settings", symbol: "gearshape.fill") }
+                .keyboardShortcut(",")
                 .padding(.horizontal, Desk.rowSides)
-                .padding(.bottom, Space.l)
-            }
-            .scrollIndicators(.never)
+                .padding(.vertical, Space.s)
         }
         .background { DeskSide() }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -44,6 +41,19 @@ struct DeskSidebar: View {
         .toolbar(removing: .sidebarToggle)
         .ignoresSafeArea(.container, edges: .top)
         .modifier(DeskKeptUp(store: session.shown))
+    }
+
+    private var list: some View {
+        TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Desk.divide) {
+                    if let store = session.shown { rows(store) }
+                }
+                .padding(.horizontal, Desk.rowSides)
+                .padding(.bottom, Space.l)
+            }
+            .scrollIndicators(.never)
+        }
     }
 
     @ViewBuilder

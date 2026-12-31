@@ -100,6 +100,7 @@ enum DeskPlace: Hashable {
     case results
     /// The documents all projects share.
     case knowledge
+    case settings
     case project(String)
     case board(String)
     case files(String)
@@ -117,6 +118,7 @@ enum DeskPlace: Hashable {
         case ("used", nil): self = .used
         case ("results", nil): self = .results
         case ("knowledge", nil): self = .knowledge
+        case ("settings", nil): self = .settings
         case ("files", let name?): self = .files(name)
         case ("memory", let name?): self = .memory(name)
         case ("project", let name?): self = .project(name)
@@ -154,6 +156,7 @@ private struct DeskRoot: View {
         case .files(let name):
             DeskProject(session: session, store: store, name: name, side: .files)
         case .knowledge: DeskKnowledge(session: session, store: store)
+        case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
         case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
         }

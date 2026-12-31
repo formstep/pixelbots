@@ -1,0 +1,183 @@
+#if os(macOS)
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// What you set yourself: how much the bots do at once, what happens at a
+/// usage limit, their model, and what they do without being asked. The rest
+/// is the bots' to set up.
+struct DeskSettings: View {
+    let session: Session
+    let store: FactoryStore
+
+    /// Why the last change didn't work.
+    @State private var problem: String?
+    @State private var showsModels = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.xxl) {
+                if let problem { FailureLine(words: flowing(problem)) }
+                bots
+                routines
+            }
+            .padding(.horizontal, Space.xl)
+            .padding(.bottom, Space.xxxl)
+            .frame(maxWidth: Desk.settings, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.never)
+        .underDeskHead("Settings") {}
+        .modifier(KeptUp(store: store, needs: [.bots, .settings, .atOnce, .routines]))
+        .sheet(isPresented: $showsModels) {
+            ModelsDestination(
+                session: session, store: store, name: inALine(session.shownFactory?.name ?? "")
+            )
+            .frame(width: Desk.sheet.width, height: Desk.sheet.height)
+        }
+    }
+
+    @ViewBuilder
+    private var bots: some View {
+        let shelf = store.shelf
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsHead(name: "Bots")
+            SettingsRow(
+                name: "Working at once", why: "More get more done, and use your Mac and your plan faster."
+            ) {
+                if let atOnce = shelf.atOnce.value {
+                    Stepper(
+                        value: Binding(
+                            get: { atOnce.runs },
+                            set: { number in change { await store.set(botsAtOnce: number) } }),
+                        in: 1...max(1, atOnce.most)
+                    ) {
+                        Text(atOnce.runs, format: .number).type(.body).foregroundStyle(Paint.text)
+                    }
+                }
+            }
+            SettingsRow(
+                name: "Go on after a usage limit",
+                why: "Work that stopped starts again by itself once the limit resets."
+            ) {
+                if let settings = shelf.settings.value {
+                    SettingsSwitch(isOn: settings.goOnAfterLimit) { isOn in
+                        change { await store.set(goesOnAfterLimit: isOn) }
+                    }
+                }
+            }
+            SettingsRow(name: "Model", why: "What the bots think with, unless one has its own.") {
+                Button("Choose…") { showsModels = true }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var routines: some View {
+        if let list = store.routines.value, !list.routines.isEmpty {
+            let isPaused = list.pausedAtMs != nil
+            VStack(alignment: .leading, spacing: 0) {
+                SettingsHead(name: "Without being asked")
+                SettingsRow(name: "Let bots start by themselves", why: Self.why(list)) {
+                    SettingsSwitch(isOn: !isPaused) { isOn in
+                        change { await store.set(routinesPaused: !isOn) }
+                    }
+                }
+                ForEach(list.routines, id: \.name) { routine in
+                    SettingsRow(
+                        name: "\(inALine(routine.name).replacing("-", with: " ").sentence)",
+                        why: "\(says(routine))"
+                    ) {
+                        SettingsSwitch(isOn: routine.switch == .known(.on)) { isOn in
+                            change { await store.set(routine.name, isOn: isOn) }
+                        }
+                    }
+                    .opacity(isPaused ? Desk.off : 1)
+                    .disabled(isPaused)
+                }
+            }
+        }
+    }
+
+    private static func why(_ list: RoutineList) -> LocalizedStringKey {
+        if !list.here { return "Another Mac runs these." }
+        return list.pausedAtMs == nil ? "Turn it off to pause everything below." : "Everything below is paused."
+    }
+
+    /// `qa, every day at 02:00 · next tomorrow 02:00`
+    private func says(_ routine: RoutineInfo) -> String {
+        let who =
+            switch routine.action {
+            case .bot(let bot): bot
+            case .workflow(let name), .other(let name): name
+            }
+        var words = [inALine(who), routine.when.map(inALine)].compactMap(\.self).joined(separator: ", ")
+        if routine.switch == .known(.tripped) {
+            words += " · stopped by itself after failing too often"
+        }
+        return words
+    }
+
+    private func change(_ set: @escaping () async -> String?) {
+        Task { problem = await set() }
+    }
+}
+
+extension String {
+    /// With a capital at its beginning.
+    fileprivate var sentence: String { prefix(1).uppercased() + dropFirst() }
+}
+
+private struct SettingsHead: View {
+    let name: LocalizedStringKey
+
+    var body: some View {
+        Text(name)
+            .type(.headline)
+            .foregroundStyle(Paint.text)
+            .padding(.bottom, Space.s)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// What's set, one line on what it does, and its control at the right.
+private struct SettingsRow<Control: View>: View {
+    let name: LocalizedStringKey
+    let why: LocalizedStringKey
+    @ViewBuilder let control: Control
+
+    var body: some View {
+        HStack(spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(name).type(.body).foregroundStyle(Paint.text)
+                Text(why).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            Spacer(minLength: 0)
+            control
+        }
+        .padding(.vertical, Space.m)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Paint.raised).frame(height: Space.hair)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// It shows what holds on the Mac, and moves at once when you click it.
+private struct SettingsSwitch: View {
+    let isOn: Bool
+    let set: (Bool) -> Void
+
+    @State private var shown = false
+
+    var body: some View {
+        Toggle("", isOn: Binding(get: { shown }, set: { shown = $0; set($0) }))
+            .toggleStyle(.switch)
+            // The knob is white, as the accent is.
+            .tint(Paint.good)
+            .labelsHidden()
+            .onChange(of: isOn, initial: true) { shown = isOn }
+    }
+}
+#endif

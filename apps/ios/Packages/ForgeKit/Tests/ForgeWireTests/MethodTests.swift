@@ -14,13 +14,13 @@ struct Methods {
     init() throws {
         phones = Set(Fixture.all.filter { $0.folder == "result" }.map(\.of))
         let proto = try Repository.text("crates/forge-proto/src/methods.rs")
-        forgeds = Set(proto.matches(of: /: &str = "([a-z_]+\.[a-z_]+)"/).map { String($0.1) })
+        forgeds = Set(proto.matches(of: /: &str = "([a-z_]+(?:\.[a-z_]+)+)"/).map { String($0.1) })
             .subtracting(["run.delta"])
     }
 
     /// The methods `source` names that a phone may not call.
     func refused(in source: String) -> [String] {
-        let quoted = source.matches(of: /"([a-z_]+\.[a-z_]+)"/).map { String($0.1) }
+        let quoted = source.matches(of: /"([a-z_]+(?:\.[a-z_]+)+)"/).map { String($0.1) }
         return quoted.filter { forgeds.contains($0) && !phones.contains($0) }
     }
 }
@@ -69,6 +69,7 @@ struct Methods {
     let methods = try Methods()
     let source = #"case move = "card.move"; let a = "project.list"; let b = "factory.loaded""#
     #expect(methods.refused(in: source) == ["card.move"])
+    #expect(methods.refused(in: #""phone.pair.start""#) == ["phone.pair.start"])
     #expect(methods.refused(in: #""project.new" "card.comment""#).first == "project.new")
 }
 

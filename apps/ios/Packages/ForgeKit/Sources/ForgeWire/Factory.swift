@@ -61,6 +61,8 @@ public struct RoutineInfo: Decodable, Hashable, Sendable {
     public var action: RoutineAction
     public var `switch`: Word<RoutineSwitch>
     public var nextMs: Int?
+    /// When it starts what it starts, in words: `every day at 17:45`.
+    public var when: String?
 }
 
 /// Something that happened to a routine, of `routine.history`.

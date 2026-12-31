@@ -21,6 +21,7 @@ public enum Need: Hashable, Sendable {
     case files(project: String)
     case file(project: String, name: String, version: Int?)
     case memories(of: String)
+    case settings, atOnce
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
@@ -40,7 +41,8 @@ public enum Need: Hashable, Sendable {
         switch self {
         case .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run,
-            .documents, .document, .files, .file, .memories:
+            .documents, .document, .files, .file, .memories, .settings,
+            .atOnce:
             false
         }
     }
@@ -454,6 +456,9 @@ public final class FactoryStore: Identifiable {
         case .memories(let bot):
             let its = MemoriesParams(factory: id, bot: bot)
             await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
+        case .settings:
+            await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
+        case .atOnce: await take(need, \.atOnce) { try await $0.call(.atOnceGet, factory) }
         }
     }
 
@@ -466,6 +471,22 @@ public final class FactoryStore: Identifiable {
             readAt[need] = clock.now()
         } catch {
             if let words = Self.words(for: error) { self[keyPath: path].problem = words }
+        }
+    }
+
+    /// Changes something only the Mac app may, and reads it again. Gives what
+    /// to say if it didn't work.
+    func change(
+        _ method: DeskMethod, _ params: some Encodable & Sendable, then need: Need
+    ) async -> String? {
+        guard let link = link as? any DeskLink else { return nil }
+        do {
+            _ = try await link.call(method, Wire.encode(params))
+            ask(need)
+            return nil
+        } catch {
+            ask(need)
+            return Self.words(for: error) ?? "Your Mac isn't reached."
         }
     }
 

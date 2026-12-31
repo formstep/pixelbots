@@ -75,7 +75,7 @@ public final class DemoLink: DeskLink {
 
     public func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
         guard let asked = try? Wire.decode(DemoDesk.Asked.self, from: params),
-            let desk = desks[asked.factory]
+            let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
         return try desk.answer(to: method, asked)
     }
