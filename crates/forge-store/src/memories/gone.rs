@@ -1,5 +1,5 @@
 //! Memories that are gone (ADR 67): replaced, dropped, let go to make room,
-//! or deleted by you when you still could.
+//! an earlier bot's, or deleted by you when you still could.
 //!
 //! No search or run has one. For [`GONE_KEPT_MS`] you see it on its bot's
 //! page ([`lately`]), and its bot can read it by its number. Then its text
@@ -22,10 +22,18 @@ pub enum How {
     MadeRoom,
     /// You deleted it, before a bot alone kept its memories up.
     Deleted,
+    /// Forge made a new bot with the id of the one that kept it.
+    EarlierBot,
 }
 
 impl How {
-    const ALL: [Self; 4] = [Self::Replaced, Self::Dropped, Self::MadeRoom, Self::Deleted];
+    const ALL: [Self; 5] = [
+        Self::Replaced,
+        Self::Dropped,
+        Self::MadeRoom,
+        Self::Deleted,
+        Self::EarlierBot,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -33,6 +41,7 @@ impl How {
             Self::Dropped => "dropped",
             Self::MadeRoom => "made_room",
             Self::Deleted => "deleted",
+            Self::EarlierBot => "earlier_bot",
         }
     }
 
@@ -58,12 +67,12 @@ pub struct Gone {
     pub replaced_by: Option<i64>,
 }
 
-/// What a run lets go of a memory for.
+/// What a memory goes for.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Going<'a> {
     pub how: How,
-    /// The run's id.
-    pub run: &'a str,
+    /// The id of the run it goes in, if it's one that lets it go.
+    pub run: Option<&'a str>,
     pub why: Option<&'a str>,
 }
 
@@ -139,7 +148,7 @@ pub fn drop_one(
     }
     let dropped = Going {
         how: How::Dropped,
-        run: run_id,
+        run: Some(run_id),
         why: Some(why),
     };
     go(tx, &memory, dropped)?;
@@ -171,11 +180,33 @@ pub(super) fn make_room(
     };
     let made_room = Going {
         how: How::MadeRoom,
-        run,
+        run: Some(run),
         why: None,
     };
     go(tx, least, made_room)?;
     Ok(true)
+}
+
+/// Let all go that an earlier bot called `bot` kept, as Forge makes a new one.
+///
+/// Memories are kept by a bot's id and outlive it, and nothing tells you that
+/// the new one would start with them. For the same write that makes the new
+/// one yours.
+pub fn earlier_bots(tx: &mut Tx<'_>, bot: &str) -> Result<()> {
+    let kept = query(
+        tx.conn(),
+        &format!("SELECT {COLUMNS} FROM {FROM} WHERE m.bot_id = ?1 AND m.deleted_at IS NULL"),
+        [bot],
+    )?;
+    for memory in &kept {
+        let going = Going {
+            how: How::EarlierBot,
+            run: None,
+            why: None,
+        };
+        go(tx, memory, going)?;
+    }
+    Ok(())
 }
 
 /// `memory` goes; announced as `memory.deleted`, with how and in which run.
@@ -186,7 +217,10 @@ pub(super) fn go(tx: &mut Tx<'_>, memory: &Memory, going: Going<'_>) -> Result<(
          WHERE id = ?1",
         params![memory.id, tx.now_ms(), how.as_str(), run, why],
     )?;
-    let number = runs::get(tx.conn(), run)?.map(|run| run.number);
+    let number = match run {
+        Some(run) => runs::get(tx.conn(), run)?.map(|run| run.number),
+        None => None,
+    };
     let mut data = event_data(memory);
     data["gone"] = json!(how.as_str());
     data["gone_run"] = json!(number);
@@ -352,6 +386,36 @@ mod tests {
             Ok(())
         });
         tried.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_earlier_bots_all_go_and_no_other_bots() {
+        let (_dir, store) = store().await;
+        let tried = store.write(10, |tx| {
+            two_runs(tx)?;
+            learned(tx, "shop", "Use npm.")?;
+            let marked = learned(tx, "web", "From a page.")?;
+            change(tx, marked, "tainted = 1")?;
+            save(tx, by_bot("developer", "Mine.", &[]))?.expect("room");
+
+            earlier_bots(tx, "qa")?;
+            assert_eq!(list(tx.conn(), "qa", 9)?, []);
+            assert_eq!(matching::search(tx.conn(), "qa", "npm", None, 9)?, []);
+            let went: Vec<_> = lately(tx.conn(), "qa", 10)?
+                .into_iter()
+                .map(|w| (w.memory.body, w.gone.how, w.gone.run))
+                .collect();
+            let gone = |body: &str| (body.to_string(), How::EarlierBot, None);
+            assert_eq!(went, [gone("From a page."), gone("Use npm.")]);
+            assert_eq!(list(tx.conn(), "developer", 9)?.len(), 1);
+            Ok(())
+        });
+        let ((), events) = tried.await.unwrap();
+        let last = events.last().expect("an event");
+        assert_eq!(
+            (&last.data["gone"], &last.data["gone_run"]),
+            (&json!("earlier_bot"), &json!(null))
+        );
     }
 
     #[tokio::test]

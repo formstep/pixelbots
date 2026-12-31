@@ -6,8 +6,9 @@
 //! They're only for a bot whose `bot.toml` says `bots = "ask"`, in a run your
 //! own typed message started that read nothing from outside: the gate says so
 //! first (`runs/agent/bots.rs`), and [`super::asking::put`] again as the
-//! ask is written. Reading is open to such a run whatever it has read. A call has no field for a permission: what a new bot may
-//! do is one of the shipped bots', and what another may do can't be named.
+//! ask is written. Reading is open to such a run whatever it has read. A call
+//! has no field for a permission: what a new bot may do is one of the shipped
+//! bots', and what another may do can't be named.
 
 use forge_core::config::BotToml;
 use forge_core::new_bot::{self, MAX_INSTRUCTIONS, MAX_NEW_BOTS, NewBot, Words};

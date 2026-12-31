@@ -6,7 +6,7 @@
 //! written over: you're asked again.
 
 use crate::bot_refusals::{
-    KEPT_RULES, change_bot, docs, docs_with, keeps_a_rule_for_docs, lead, on_disk, plan_with,
+    KEPT_RULES, change_bot, docs, docs_with, keeps_a_rule_for, lead, on_disk, plan_with,
     propose_bot,
 };
 use crate::harness::{
@@ -14,6 +14,7 @@ use crate::harness::{
     call, event, eventually, history, last_results, next_ask_of, post, project_of, projects,
     reload, resolve, runs,
 };
+use crate::memories::{kept_by, list};
 use crate::plans::{
     cards_of, done, in_a_repository, names, one, plan, propose, proposed, told, yes,
 };
@@ -22,7 +23,7 @@ use forge_core::new_bot::{NewBot, Words};
 use forge_core::starter;
 use forge_proto::{
     ApprovalKind, ApprovalNotice, ApprovalStatus, Ask, BotChangeAsk, BotInfo, CardColumn, DiffKind,
-    GrantScope, NewBotAsk, Notification, RunStatus, code, method,
+    GrantScope, MemoryWent, NewBotAsk, Notification, RunStatus, code, method,
 };
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -264,7 +265,7 @@ async fn a_new_bot_whose_name_has_kept_rules_meanwhile_isnt_made() {
         told(&d, &client, &mut notes, "someone for the docs").await;
         let id = approvals(&client).await[0].id;
         drop((client, notes));
-        keeps_a_rule_for_docs(&mut d, "always").await;
+        keeps_a_rule_for(&mut d, "docs", "always").await;
         let client = d.client().await;
         let before = on_disk(&d);
         let refused = yes(&client, id).await.expect_err("it would get the rule");
@@ -279,6 +280,29 @@ async fn a_new_bot_whose_name_has_kept_rules_meanwhile_isnt_made() {
             other => panic!("neither: {other:?}"),
         };
         assert!(stale.expect("it says why").contains(KEPT_RULES));
+    }
+}
+
+/// What an earlier `docs` remembered isn't the new one's, by itself or in a
+/// plan. It goes with your yes, not as you're asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_bot_starts_without_an_earlier_ones_memories() {
+    for call in [propose_bot(&docs()), propose(&plan_with(&[docs()], &[]))] {
+        let (d, _dir) = in_a_repository([call, done()], lead).await;
+        kept_by(&d, "docs", "Use npm.").await;
+        kept_by(&d, "qa", "Mine.").await;
+        let (client, mut notes) = d.watcher().await;
+        told(&d, &client, &mut notes, "someone for the docs").await;
+        let kept = async |bot| {
+            let list = list(&client, bot).await;
+            let gone: Vec<_> = list.gone.into_iter().map(|m| m.gone.how).collect();
+            (list.count, gone)
+        };
+        assert_eq!(kept("docs").await, (1, vec![]));
+        let id = approvals(&client).await[0].id;
+        yes(&client, id).await.expect("it's made");
+        assert_eq!(kept("docs").await, (0, vec![MemoryWent::EarlierBot]));
+        assert_eq!(kept("qa").await, (1, vec![]));
     }
 }
 

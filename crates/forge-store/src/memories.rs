@@ -212,7 +212,7 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         }
         let going = Going {
             how: How::Replaced,
-            run,
+            run: Some(run),
             why: None,
         };
         gone::go(tx, old, going)?;

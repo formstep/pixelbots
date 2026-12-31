@@ -122,6 +122,7 @@ fn gone_info(went: &Went, secrets: &Redactor) -> GoneMemory {
                 How::Dropped => MemoryWent::Dropped,
                 How::MadeRoom => MemoryWent::MadeRoom,
                 How::Deleted => MemoryWent::Deleted,
+                How::EarlierBot => MemoryWent::EarlierBot,
             },
             why: without(went.why.as_deref(), secrets),
             place: place(gone.card, gone.chat.as_deref()),
