@@ -82,14 +82,7 @@ pub async fn preview(
     narrow(&mut read, &p.narrowed)?;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
     let ids = loaded.as_ref().map_or_else(Vec::new, |f| ids(f, &read));
-    let count = move |c: &Connection| {
-        let left = ids.into_iter().map(|id| {
-            let count = memories::count(c, &id)?;
-            Ok((id, u32::try_from(count).unwrap_or(u32::MAX)))
-        });
-        left.collect::<Result<BTreeMap<_, _>, StoreError>>()
-    };
-    let left = host.store.read(count).await?;
+    let left = left(&host, ids).await?;
     Ok(shown(&read, &refused, loaded.as_ref(), &left, &host))
 }
 
@@ -275,6 +268,11 @@ async fn tried(
         .collect();
     let (mut refused, loaded) = trial::tried(daemon, host, read.in_factory()).await?;
     refused.extend(secrets);
+    if let Some(factory) = &loaded {
+        let (root, ids) = (host.path.clone(), ids(factory, read));
+        let looked = blocking("bots", move || Ok(new_bots::not_new(&root, &ids, None)));
+        refused.extend(looked.await?.err());
+    }
     Ok((refused, loaded))
 }
 
@@ -375,17 +373,7 @@ fn shown(
                         .map(|t| toml::to_string(&t.permissions).unwrap_or_default())
                         .unwrap_or_default()
                 }),
-                grants: host
-                    .local
-                    .grants(&b.config.bot.id)
-                    .iter()
-                    .map(|g| {
-                        toml::to_string(g)
-                            .unwrap_or_default()
-                            .trim()
-                            .replace('\n', ", ")
-                    })
-                    .collect(),
+                grants: kept_rules(host, &b.config.bot.id),
                 memories: left.get(b.config.bot.id.as_str()).copied().unwrap_or(0),
             })
             .collect()
@@ -434,6 +422,27 @@ fn shown(
             .collect(),
         refused: refused.to_vec(),
     }
+}
+
+/// The rules this Mac keeps for a bot `id`, which a new one would have, each
+/// on a line.
+fn kept_rules(host: &FactoryHost, id: &Slug) -> Vec<String> {
+    let rules = host.local.grants(id);
+    let line = |rule| toml::to_string(rule).unwrap_or_default();
+    let lines = rules.iter().map(line);
+    lines.map(|l| l.trim().replace('\n', ", ")).collect()
+}
+
+/// How many memories earlier bots with each of `ids` left.
+async fn left(host: &FactoryHost, ids: Vec<String>) -> Result<BTreeMap<String, u32>, StoreError> {
+    let count = move |c: &Connection| {
+        let left = ids.into_iter().map(|id| {
+            let count = memories::count(c, &id)?;
+            Ok((id, u32::try_from(count).unwrap_or(u32::MAX)))
+        });
+        left.collect::<Result<BTreeMap<_, _>, StoreError>>()
+    };
+    host.store.read(count).await
 }
 
 /// The bots of `factory` that are `read`'s.

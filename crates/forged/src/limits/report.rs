@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The most limits an answer may have. Claude Code gives three.
-const MOST: usize = 20;
+pub const MOST: usize = 20;
 
 /// The most characters of a word from the answer.
 const WORD: usize = 40;
@@ -91,7 +91,7 @@ fn name(kind: &str, model: Option<&str>) -> Result<String, Odd> {
 
 /// A word from the answer as it's shown: on one line, with nothing hidden
 /// in it, and not too long.
-fn word(text: &str) -> Result<String, Odd> {
+pub fn word(text: &str) -> Result<String, Odd> {
     // More than is kept of it isn't looked at.
     let text: String = text.chars().take(WORD * 4).collect();
     let word = in_a_line(&text.replace('_', " "));
@@ -107,7 +107,7 @@ fn word(text: &str) -> Result<String, Odd> {
     clippy::cast_sign_loss,
     reason = "it's between 0 and MOST_USED"
 )]
-fn percent(used: f64) -> Result<u32, Odd> {
+pub fn percent(used: f64) -> Result<u32, Odd> {
     if (0.0..=MOST_USED).contains(&used) {
         Ok(used as u32)
     } else {

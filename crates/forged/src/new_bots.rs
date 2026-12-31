@@ -14,8 +14,10 @@ use forge_core::approval::{ApprovalKind, ApprovalStatus, Ask};
 use forge_core::chat::YOU;
 use forge_core::config::MAX_GUARDED;
 use forge_core::new_bot::{MAX_NEW_BOTS, NewBot};
+use forge_core::template;
 use forge_store::memories::gone;
 use forge_store::{Connection, StoreError, Tx, approvals, factory_files};
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -78,8 +80,8 @@ pub fn joined(
             return Err(format!("two of the new bots would be called `{id}`"));
         }
         // One that isn't loaded: it waits for your trust, or isn't a bot.
-        if host.path.join(bot.dir()).symlink_metadata().is_ok() {
-            return Err(format!("the factory has a folder {} already", bot.dir()));
+        if let Some(folder) = folder_of(&host.path, id.as_str(), None)? {
+            return Err(format!("the factory has a folder {folder} already"));
         }
         // Your answers "always on this Mac" are kept by a bot's id and
         // outlive it: they'd be this one's too, and no ask says so.
@@ -93,9 +95,42 @@ pub fn joined(
     loaded.with_bots(new).map(Arc::new)
 }
 
-/// Refuse `bots` if the factory at `root` has a folder of one of their names.
-pub fn none_there(root: &Path, bots: &[BotFiles]) -> Result<(), String> {
-    free(&in_bots(root)?, bots)
+/// The folder of a bot `id` that the factory at `root` has, among its own or
+/// a template's other than `but`; the error is why it can't be known.
+fn folder_of(root: &Path, id: &str, but: Option<&str>) -> Result<Option<String>, String> {
+    let mut folders = vec![format!("bots/{id}")];
+    match std::fs::read_dir(root.join(template::FOLDER)) {
+        Ok(templates) => {
+            for template in templates {
+                let name = template
+                    .map_err(|e| format!("can't read {}: {e}", template::FOLDER))?
+                    .file_name();
+                // A bot is loaded from no other: a template's name is a slug.
+                let name = name.to_str().filter(|name| Some(*name) != but);
+                folders.extend(name.map(|name| format!("{}/{name}/bots/{id}", template::FOLDER)));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("can't read {}: {e}", template::FOLDER)),
+    }
+    let there = |folder: &String| root.join(folder).symlink_metadata().is_ok();
+    Ok(folders.into_iter().find(there))
+}
+
+/// Why bots `ids` can't be new in the factory at `root`, which loads
+/// without another of their ids: a folder of one, outside the template
+/// `but`, may be of a bot that came back and waits for your trust. It has
+/// its memories still.
+pub fn not_new(root: &Path, ids: &[String], but: Option<&str>) -> Result<(), String> {
+    for id in ids {
+        if let Some(folder) = folder_of(root, id, but)? {
+            return Err(format!(
+                "{folder} is in the factory folder already, and Forge doesn't use it: answer \
+                 the ask to trust it, or move it away, first"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn free(folder: &Folder, bots: &[BotFiles]) -> Result<(), String> {

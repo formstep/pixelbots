@@ -1,6 +1,7 @@
 //! A run's place among those running at once (spec §14.1): one of forged's,
 //! across every factory, and one of its factory's, of which [`at_once`]
-//! says how many there are. A run that waits for you holds neither. The
+//! says how many there are. A run that waits for you holds neither, and one
+//! that waits for one of them doesn't hold the other ([`both`]). The
 //! lead's answer to you takes neither: it has one place of its own in each
 //! factory ([`Line::Lead`]), so other bots' runs never keep it waiting.
 //!
@@ -72,10 +73,20 @@ impl FactorySlots {
     /// Wait for a place.
     async fn take(self: &Arc<Self>) -> Option<FactorySlot> {
         let permit = Arc::clone(&self.free).acquire_owned().await.ok()?;
-        Some(FactorySlot {
+        Some(self.held(permit))
+    }
+
+    /// A place, if one is free now.
+    fn take_free(self: &Arc<Self>) -> Option<FactorySlot> {
+        let permit = Arc::clone(&self.free).try_acquire_owned().ok()?;
+        Some(self.held(permit))
+    }
+
+    fn held(self: &Arc<Self>, permit: OwnedSemaphorePermit) -> FactorySlot {
+        FactorySlot {
             permit: Some(permit),
             of: Arc::clone(self),
-        })
+        }
     }
 
     fn limit(&self) -> MutexGuard<'_, Limit> {
@@ -178,10 +189,7 @@ pub async fn acquire(
 ) -> Option<Slots> {
     let place = async {
         Some(match line {
-            Line::Ordinary => Slots::Ordinary {
-                _forged: Arc::clone(&daemon.run_slots).acquire_owned().await.ok()?,
-                _factory: host.slots.take().await?,
-            },
+            Line::Ordinary => both(&daemon.run_slots, &host.slots).await?,
             Line::Lead => Slots::Lead {
                 _place: Arc::clone(&host.slots.lead).acquire_owned().await.ok()?,
             },
@@ -190,6 +198,28 @@ pub async fn acquire(
     tokio::select! {
         () = control.cancelled() => None,
         slots = place => slots,
+    }
+}
+
+/// Wait for one of forged's places and one of the factory's. Whichever isn't
+/// free is waited for with the other given back: held, a place of forged's
+/// would keep another factory's run from starting, and one of the factory's
+/// would let a run start after its number was lowered.
+async fn both(forged: &Arc<Semaphore>, factory: &Arc<FactorySlots>) -> Option<Slots> {
+    let slots = |forged, factory| Slots::Ordinary {
+        _forged: forged,
+        _factory: factory,
+    };
+    loop {
+        let its = factory.take().await?;
+        if let Ok(ours) = Arc::clone(forged).try_acquire_owned() {
+            return Some(slots(ours, its));
+        }
+        drop(its);
+        let ours = Arc::clone(forged).acquire_owned().await.ok()?;
+        if let Some(its) = factory.take_free() {
+            return Some(slots(ours, its));
+        }
     }
 }
 
@@ -202,7 +232,7 @@ mod tests {
     use forge_store::runs::{NewRun, StartedBy};
     use forge_store::{Tx, channels, snapshots};
     use std::path::Path;
-    use std::pin::pin;
+    use std::pin::{Pin, pin};
     use std::task::{Context, Poll, Waker};
 
     /// Whether a place is free now, and it if so.
@@ -416,6 +446,87 @@ mod tests {
             in_the_leads(developer_leads).await,
             leads_are("another bot")
         );
+    }
+
+    /// Runs that wait for a place, each polled as its task would be.
+    struct Waiting(Vec<Pin<Box<dyn Future<Output = Option<Slots>>>>>);
+
+    impl Waiting {
+        fn new(forged: &Arc<Semaphore>, factory: &Arc<FactorySlots>, runs: usize) -> Self {
+            let run = |_| {
+                let (forged, factory) = (Arc::clone(forged), Arc::clone(factory));
+                Box::pin(async move { both(&forged, &factory).await }) as Pin<Box<_>>
+            };
+            Self((0..runs).map(run).collect())
+        }
+
+        /// What those hold that have their places now, once each had its
+        /// turn, and those it woke theirs.
+        fn started(&mut self) -> Vec<Slots> {
+            let mut started = Vec::new();
+            let mut cx = Context::from_waker(Waker::noop());
+            for _ in 0..3 {
+                self.0.retain_mut(|run| match run.as_mut().poll(&mut cx) {
+                    Poll::Ready(slots) => {
+                        started.extend(slots);
+                        false
+                    }
+                    Poll::Pending => true,
+                });
+            }
+            started
+        }
+    }
+
+    #[test]
+    fn runs_that_wait_for_their_factorys_place_hold_none_of_forgeds() {
+        let forged = Arc::new(Semaphore::new(6));
+        let (one, other) = (
+            Arc::new(FactorySlots::new(1)),
+            Arc::new(FactorySlots::new(4)),
+        );
+        let mut waiting = Waiting::new(&forged, &one, 7);
+        let running = waiting.started();
+        assert_eq!((running.len(), waiting.0.len()), (1, 6));
+        assert_eq!(Waiting::new(&forged, &other, 9).started().len(), 4);
+        drop(running);
+        assert_eq!(waiting.started().len(), 1, "the next one's turn");
+    }
+
+    #[test]
+    fn a_number_lowered_while_runs_wait_for_forgeds_places_holds_for_them() {
+        let forged = Arc::new(Semaphore::new(1));
+        let elsewhere = Arc::clone(&forged).try_acquire_owned().expect("free");
+        let factory = Arc::new(FactorySlots::new(3));
+        let mut waiting = Waiting::new(&forged, &factory, 3);
+        assert_eq!(waiting.started().len(), 0);
+        factory.set_limit(|| 1);
+        forged.add_permits(5);
+        drop(elsewhere);
+        let running = waiting.started();
+        assert_eq!(running.len(), 1, "as many as may now");
+        assert_eq!(waiting.started().len(), 0);
+        drop(running);
+        assert_eq!(waiting.started().len(), 1);
+    }
+
+    /// Stopped while it waits for either place, it keeps none.
+    #[test]
+    fn a_stopped_run_that_waits_leaves_both_places_free() {
+        let forged = Arc::new(Semaphore::new(1));
+        let factory = Arc::new(FactorySlots::new(1));
+        let its = take_now(&factory).expect("free");
+        let mut waiting = Waiting::new(&forged, &factory, 2);
+        assert_eq!(waiting.started().len(), 0);
+        drop(waiting);
+        drop(its);
+        let ours = Arc::clone(&forged).try_acquire_owned().expect("free");
+        let mut waiting = Waiting::new(&forged, &factory, 2);
+        assert_eq!(waiting.started().len(), 0);
+        // It has forged's place, and hasn't seen it yet.
+        drop(ours);
+        drop(waiting);
+        assert_eq!((forged.available_permits(), free(&factory)), (1, 1));
     }
 
     /// `max_concurrent_runs` has no say in it.
