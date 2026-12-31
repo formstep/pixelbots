@@ -142,6 +142,7 @@ fn went(gone: &Gone, secrets: &Redactor) -> String {
         (How::Dropped, _) => said.push_str("you dropped it"),
         (How::MadeRoom, _) => said.push_str("it was the least used, and made room for another"),
         (How::Deleted, _) => said.push_str("the person deleted it"),
+        (How::EarlierBot, _) => said.push_str("an earlier bot with your id kept it, not you"),
     }
     if let Some(run) = gone.run {
         let _ = write!(said, " in run #{run}");

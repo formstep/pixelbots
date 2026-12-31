@@ -49,6 +49,7 @@ pub fn went(gone: &MemoryGone) -> String {
         MemoryWent::Dropped => because("dropped"),
         MemoryWent::MadeRoom => "dropped: made room".into(),
         MemoryWent::Deleted => "deleted by you".into(),
+        MemoryWent::EarlierBot => "dropped: an earlier bot's".into(),
     }
 }
 
@@ -56,7 +57,7 @@ pub fn went(gone: &MemoryGone) -> String {
 pub fn went_when(gone: &MemoryGone, now_ms: i64) -> String {
     let how = match gone.how {
         MemoryWent::Replaced => "replaced",
-        MemoryWent::Dropped | MemoryWent::MadeRoom => "dropped",
+        MemoryWent::Dropped | MemoryWent::MadeRoom | MemoryWent::EarlierBot => "dropped",
         MemoryWent::Deleted => "deleted",
     };
     format!("{how} · {}", day(gone.at_ms, now_ms))
@@ -160,6 +161,7 @@ mod tests {
             (MemoryWent::Dropped, Some("so"), "dropped on #88: so"),
             (MemoryWent::MadeRoom, None, "dropped: made room"),
             (MemoryWent::Deleted, None, "deleted by you"),
+            (MemoryWent::EarlierBot, None, "dropped: an earlier bot's"),
         ] {
             assert_eq!(went(&gone(how, why)), said);
         }

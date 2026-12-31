@@ -214,6 +214,32 @@ mod tests {
         assert_eq!((gone.how, gone.at_ms), (How::Deleted, 7));
     }
 
+    /// The column that says how is made anew: each still says what it did.
+    #[test]
+    fn memories_that_went_before_a_new_bot_let_any_go_still_say_how() {
+        use crate::memories::{gone::How, list, of_bot};
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+        for sql in &MIGRATIONS[..57] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 57).unwrap();
+        conn.execute_batch(
+            "INSERT INTO memories (bot_id, body, tags, tainted, created_by, created_at,
+                 updated_at, deleted_at, gone)
+             VALUES ('qa', 'Kept.', '', 0, 'bot', 1, 1, NULL, NULL),
+                 ('qa', 'Dropped.', '', 0, 'bot', 1, 1, 7, 'dropped'),
+                 ('qa', 'Made room.', '', 0, 'bot', 1, 1, 7, 'made_room');",
+        )
+        .unwrap();
+        migrate(&mut conn, &dir.path().join("backups")).unwrap();
+        assert_eq!(list(&conn, "qa", 10).unwrap().len(), 1);
+        for (id, how) in [(2, How::Dropped), (3, How::MadeRoom)] {
+            let went = of_bot(&conn, "qa", id).unwrap().expect("still read");
+            assert_eq!(went.gone.expect("gone").how, how);
+        }
+    }
+
     /// What a card's run left the lead before there were findings starts no
     /// run as you upgrade: the lead's next one is given it, as it was to be.
     #[test]

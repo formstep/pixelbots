@@ -3,8 +3,9 @@
 //! and the ones you pick are written into the factory as its own.
 
 use crate::harness::{Daemon, approvals, git, history, post, rpc};
+use crate::memories::{list, written_by_you};
 use forge_proto::{
-    Ask, BotInfo, FactoryParams, StarterAddParams, StarterAdded, StarterSuggestParams,
+    Ask, BotInfo, FactoryParams, MemoryWent, StarterAddParams, StarterAdded, StarterSuggestParams,
     StarterSuggestions, code, method,
 };
 use std::collections::BTreeMap;
@@ -173,6 +174,33 @@ async fn the_bots_you_pick_are_added_as_the_factorys_own() {
         later.files,
         ["bots/architect/bot.toml", "bots/architect/system.md"]
     );
+}
+
+/// Memories are kept by a bot's id: what an earlier `developer` learned isn't
+/// the new one's, and you still see it for 30 days. One that can't be added
+/// takes nothing away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_you_add_starts_without_an_earlier_ones_memories() {
+    let d = only_a_lead().await;
+    let client = d.client().await;
+    written_by_you(&d, "Use npm.").await;
+    let kept = async || {
+        let list = list(&client, "developer").await;
+        let gone: Vec<_> = list.gone.into_iter().map(|m| m.gone.how).collect();
+        (list.count, gone)
+    };
+    client
+        .call::<_, StarterAdded>(method::STARTER_ADD, add(&["developer", "ghost"], &[]))
+        .await
+        .map_err(rpc)
+        .expect_err("there's no ghost");
+    assert_eq!(kept().await, (1, vec![]));
+
+    let _: StarterAdded = client
+        .call(method::STARTER_ADD, add(&["developer"], &[]))
+        .await
+        .expect("starter.add");
+    assert_eq!(kept().await, (0, vec![MemoryWent::EarlierBot]));
 }
 
 /// Nothing is read unless you name the folder, and never the factory's,

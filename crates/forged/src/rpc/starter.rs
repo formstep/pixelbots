@@ -19,6 +19,8 @@ use forge_core::starter;
 use forge_proto::{
     StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
 };
+use forge_store::Tx;
+use forge_store::memories::gone;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -187,9 +189,14 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
     blocking("bots", move || write(&root, &adding)).await?;
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
-    let wrote = files.clone();
-    host.write(daemon.now_ms(), move |tx| trust_yours(tx, &wrote, &[]))
-        .await?;
+    let (wrote, ids) = (files.clone(), p.bots.clone());
+    let yours = move |tx: &mut Tx<'_>| {
+        for id in &ids {
+            gone::earlier_bots(tx, id)?;
+        }
+        trust_yours(tx, &wrote, &[])
+    };
+    host.write(daemon.now_ms(), yours).await?;
     load(daemon, &host, |why| {
         format!("the bots are written, but the factory doesn't load now: {why}")
     })

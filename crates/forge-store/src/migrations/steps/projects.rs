@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 18] = [
+pub(super) const STEPS: [&str; 19] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -370,5 +370,14 @@ pub(super) const STEPS: [&str; 18] = [
     ALTER TABLE memories ADD COLUMN gone_why TEXT;
     CREATE UNIQUE INDEX memories_replaces ON memories(replaces) WHERE replaces IS NOT NULL;
     UPDATE memories SET gone = 'deleted' WHERE deleted_at IS NOT NULL;
+    ",
+    // 58: an earlier bot's memories go as a new bot gets its id. A column's
+    // CHECK can't be changed, so the column is made anew.
+    r"
+    ALTER TABLE memories RENAME COLUMN gone TO gone_before;
+    ALTER TABLE memories ADD COLUMN gone TEXT
+        CHECK (gone IN ('replaced', 'dropped', 'made_room', 'deleted', 'earlier_bot'));
+    UPDATE memories SET gone = gone_before;
+    ALTER TABLE memories DROP COLUMN gone_before;
     ",
 ];
