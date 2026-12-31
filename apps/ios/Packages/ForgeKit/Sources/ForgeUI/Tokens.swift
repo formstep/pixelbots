@@ -200,6 +200,8 @@ enum Desk {
     /// The list of what waits, and the page it's on with the ask beside it.
     static let asks: CGFloat = 260
     static let list: CGFloat = 1_000
+    /// The words of a glossary, beside what they mean.
+    static let term: CGFloat = 170
     /// A card beside its board.
     static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
     /// How much of a limit is used, as a ring, and a day's bar.

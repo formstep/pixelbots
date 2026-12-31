@@ -1,0 +1,66 @@
+import ForgeLink
+import ForgeWire
+import Foundation
+
+/// What only the Mac app asks the made-up factory for, from the file
+/// `<factory>-desk.json`: its documents, its files, and what its bots
+/// remember. A factory without that file has none of it.
+struct DemoDesk {
+    private let data: Data?
+
+    init(_ data: Data?) { self.data = data }
+
+    private var file: [String: Any] {
+        let read = data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return read as? [String: Any] ?? [:]
+    }
+
+    /// The params that change an answer.
+    struct Asked: Decodable {
+        var factory: String
+        var id: Int?
+        var project: String?
+        var name: String?
+        var version: Int?
+        var bot: String?
+    }
+
+    func answer(to method: DeskMethod, _ asked: Asked) throws -> Data {
+        let given: Any? =
+            switch method {
+            case .documentList: documents.compactMap { $0["artifact"] }
+            case .documentGet: documents.first { $0.info("artifact")["id"] as? Int == asked.id }
+            case .fileList:
+                files.map { $0.info("file") }.filter { $0["project"] as? String == asked.project }
+            case .fileGet: self.file(asked)
+            case .memoryList: memories(of: asked.bot ?? "")
+            }
+        guard let given else { throw LinkError.noAnswer }
+        return try JSONSerialization.data(withJSONObject: given)
+    }
+
+    private var documents: [[String: Any]] { file["documents"] as? [[String: Any]] ?? [] }
+    private var files: [[String: Any]] { file["files"] as? [[String: Any]] ?? [] }
+
+    private func file(_ asked: Asked) -> [String: Any]? {
+        let found = files.first {
+            let info = $0.info("file")
+            return info["project"] as? String == asked.project && info["name"] as? String == asked.name
+        }
+        guard let found, let versions = found["versions"] as? [[String: Any]],
+            let shown = versions.first(where: { asked.version == nil || $0["version"] as? Int == asked.version }),
+            let number = shown["version"] as? Int,
+            let text = found.info("texts")[String(number)]
+        else { return nil }
+        return ["file": found.info("file"), "shown": shown, "text": text, "versions": versions]
+    }
+
+    private func memories(of bot: String) -> [String: Any] {
+        let its = file.info("memories")[bot] as? [[String: Any]] ?? []
+        return ["memories": its, "count": its.count, "max": 200]
+    }
+}
+
+extension [String: Any] {
+    fileprivate func info(_ key: String) -> [String: Any] { self[key] as? [String: Any] ?? [:] }
+}

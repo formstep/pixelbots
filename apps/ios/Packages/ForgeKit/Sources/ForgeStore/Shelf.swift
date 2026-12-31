@@ -1,0 +1,35 @@
+import ForgeWire
+
+/// What there is to read in a factory beside its chats and cards: the
+/// documents, each project's files, and what each bot remembers. Only the Mac
+/// app asks for it.
+public struct Shelf {
+    /// As forged lists them.
+    public internal(set) var documents = Loaded<[DocumentInfo]>()
+    private var texts: [Int: Loaded<DocumentDetail>] = [:]
+    private var lists: [String: Loaded<[FileInfo]>] = [:]
+    private var files: [FileParams: Loaded<FileDetail>] = [:]
+    private var kept: [String: Loaded<MemoryList>] = [:]
+
+    public internal(set) subscript(document id: Int) -> Loaded<DocumentDetail> {
+        get { texts[id] ?? Loaded() }
+        set { texts[id] = newValue }
+    }
+
+    /// The last written first.
+    public internal(set) subscript(files project: String) -> Loaded<[FileInfo]> {
+        get { lists[project] ?? Loaded() }
+        set { lists[project] = newValue }
+    }
+
+    public internal(set) subscript(file file: FileParams) -> Loaded<FileDetail> {
+        get { files[file] ?? Loaded() }
+        set { files[file] = newValue }
+    }
+
+    /// The last written first.
+    public internal(set) subscript(memories bot: String) -> Loaded<MemoryList> {
+        get { kept[bot] ?? Loaded() }
+        set { kept[bot] = newValue }
+    }
+}

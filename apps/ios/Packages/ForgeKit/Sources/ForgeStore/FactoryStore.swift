@@ -15,17 +15,33 @@ public enum Need: Hashable, Sendable {
     case card(Int)
     /// What a run did.
     case run(Int)
+    // What only the Mac app asks for.
+    case documents
+    case document(Int)
+    case files(project: String)
+    case file(project: String, name: String, version: Int?)
+    case memories(of: String)
 
     /// Whether it also changes without an event that says so: what's used,
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
-    var goesStale: Bool { self == .usage || saysHowCardsStand }
+    var goesStale: Bool { self == .usage || saysHowCardsStand || isDocument }
+
+    /// A document changes with a commit, which is no event.
+    private var isDocument: Bool {
+        switch self {
+        case .documents, .document: true
+        default: false
+        }
+    }
 
     /// Whether how a card stands is in it.
     var saysHowCardsStand: Bool {
         switch self {
         case .board, .card: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run: false
+        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run,
+            .documents, .document, .files, .file, .memories:
+            false
         }
     }
 }
@@ -53,6 +69,8 @@ public final class FactoryStore: Identifiable {
     /// By number.
     private var cards: [Int: Loaded<CardDetail>] = [:]
     private var runsWhole: [Int: Loaded<RunDetail>] = [:]
+    /// What only the Mac app shows.
+    public private(set) var shelf = Shelf()
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
     public internal(set) var isConnected = false {
@@ -309,7 +327,20 @@ public final class FactoryStore: Identifiable {
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
         case "routine": [.routines]
+        // Neither event says of which project or bot.
+        case "file", "memory", "artifact": onShelf(kind)
         default: []
+        }
+    }
+
+    private func onShelf(_ kind: Substring) -> Set<Need> {
+        front.union(readAt.keys).filter { need in
+            switch need {
+            case .files, .file: kind == "file"
+            case .memories: kind == "memory"
+            case .documents, .document: kind == "artifact"
+            default: false
+            }
         }
     }
 
@@ -409,6 +440,20 @@ public final class FactoryStore: Identifiable {
         case .run(let number):
             let run = RunParams(factory: id, run: number)
             await load(need, \.[run: number]) { try await $0.call(.runGet, run) }
+        case .documents:
+            await take(need, \.documents) { try await $0.call(.documentList, factory) }
+        case .document(let number):
+            let one = DocumentParams(factory: id, id: number)
+            await take(need, \.[document: number]) { try await $0.call(.documentGet, one) }
+        case .files(let project):
+            let its = FilesParams(factory: id, project: project)
+            await take(need, \.[files: project]) { try await $0.call(.fileList, its) }
+        case .file(let project, let name, let version):
+            let one = FileParams(factory: id, project: project, name: name, version: version)
+            await take(need, \.[file: one]) { try await $0.call(.fileGet, one) }
+        case .memories(let bot):
+            let its = MemoriesParams(factory: id, bot: bot)
+            await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
         }
     }
 
@@ -421,6 +466,20 @@ public final class FactoryStore: Identifiable {
             readAt[need] = clock.now()
         } catch {
             if let words = Self.words(for: error) { self[keyPath: path].problem = words }
+        }
+    }
+
+    /// Something for the shelf, which only a link to this Mac's forged gives.
+    private func take<Value: Sendable>(
+        _ need: Need, _ path: WritableKeyPath<Shelf, Loaded<Value>>,
+        _ call: @Sendable (any DeskLink) async throws -> Value
+    ) async {
+        guard let link = link as? any DeskLink else { return }
+        do {
+            shelf[keyPath: path] = Loaded(value: try await call(link))
+            readAt[need] = clock.now()
+        } catch {
+            if let words = Self.words(for: error) { shelf[keyPath: path].problem = words }
         }
     }
 

@@ -61,6 +61,7 @@ struct DeskSidebar: View {
             pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }
         }
         pick(.activity) { DeskRow(name: "Activity", symbol: "waveform.path.ecg") }
+        pick(.knowledge) { DeskRow(name: "Knowledge", symbol: "book.closed.fill") }
         pick(.used) { DeskRow(name: "Used", symbol: "chart.bar.fill") }
 
         DeskHeader(words: "Projects")

@@ -65,6 +65,12 @@ public final class LastingLink: Link {
         guard let calls = calls.now else { throw LinkError.notConnected }
         return try await calls.call(method, params)
     }
+
+    /// For `LocalLink` alone.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        guard let calls = calls.now else { throw LinkError.notConnected }
+        return try await calls.call(method, params)
+    }
 }
 
 /// The calls of the connection that's open.

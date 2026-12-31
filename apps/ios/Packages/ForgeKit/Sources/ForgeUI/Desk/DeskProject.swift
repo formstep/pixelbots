@@ -4,13 +4,14 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project: its chat, or its cards side by side in their columns.
+/// A project: its chat, its cards side by side in their columns, or the files
+/// its bots wrote.
 struct DeskProject: View {
     let session: Session
     let store: FactoryStore
     let name: String
 
-    enum Side: Hashable { case chat, board }
+    enum Side: Hashable { case chat, board, files }
 
     /// Shown beside the board at first.
     var opensWith: Int?
@@ -29,12 +30,15 @@ struct DeskProject: View {
                     .frame(maxWidth: .infinity)
             case .board:
                 DeskBoard(session: session, store: store, name: name, chosen: $card)
+            case .files:
+                DeskFiles(session: session, store: store, project: name)
             }
         }
         .underDeskHead(inALine(name)) {
             Picker("Show", selection: $side) {
                 Text("Chat").tag(Side.chat)
                 Text("Board").tag(Side.board)
+                Text("Files").tag(Side.files)
             }
             .pickerStyle(.segmented)
             .labelsHidden()

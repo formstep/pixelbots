@@ -9,7 +9,7 @@ import Synchronization
 /// `Factories/`, in the wire's shape and read by the wire's types. The
 /// boards are made here, each of the factory's one list of cards, and its
 /// chats go on: what you write is there, and a bot answers it from a script.
-public final class DemoLink: Link {
+public final class DemoLink: DeskLink {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
     public let canSend = true
@@ -20,6 +20,7 @@ public final class DemoLink: Link {
     /// By factory and method, each answer as it is on the wire. The Mac's own
     /// have no factory.
     private let answers: [String: [String: Data]]
+    private let desks: [String: DemoDesk]
     private let chats: Mutex<[String: DemoChats]>
     /// Between two pieces of a reply.
     private let pace: Duration
@@ -48,6 +49,8 @@ public final class DemoLink: Link {
             .merging([Method.factoryList.rawValue: list ?? Data()]) { $1 }
         answers = Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.answers(of: $0)) })
             .merging(["": macs]) { $1 }
+        desks = Dictionary(
+            uniqueKeysWithValues: ids.map { ($0, DemoDesk(Self.file("\($0)-desk"))) })
         chats = Mutex(Dictionary(uniqueKeysWithValues: ids.map { ($0, Self.chats(of: $0)) }))
     }
 
@@ -68,6 +71,13 @@ public final class DemoLink: Link {
         } catch {
             throw LinkError.unreadable
         }
+    }
+
+    public func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        guard let asked = try? Wire.decode(DemoDesk.Asked.self, from: params),
+            let desk = desks[asked.factory]
+        else { throw LinkError.unreadable }
+        return try desk.answer(to: method, asked)
     }
 
     /// The params any method may have that change the answer.

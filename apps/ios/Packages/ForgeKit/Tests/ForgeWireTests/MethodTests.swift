@@ -37,13 +37,31 @@ struct Methods {
     for method in Method.allCases {
         #expect(methods.phones.contains(method.rawValue), "\(method)")
     }
+    // The Mac app's own are in one file, which `theMacAppsOwnMethods` is for.
     let package = try Repository.swift(under: "apps/ios/Packages/ForgeKit/Sources")
+        .filter { $0.path != "DeskMethod.swift" }
     let phone = try Repository.swift(under: "apps/ios/Packages/ForgePhone/Sources")
     let app = try Repository.swift(under: "apps/ios/App")
     #expect(package.contains { $0.path == "Method.swift" })
     #expect(phone.contains { $0.path == "RelayConnector.swift" })
     for file in package + phone + app {
         #expect(methods.refused(in: file.text) == [], "\(file.path)")
+    }
+}
+
+/// What only the Mac app calls is refused to a phone by forged, and a phone's
+/// link can't even ask: `RelayConnector` and the iPhone app name none of it.
+@Test func theMacAppsOwnMethodsAreForgedsAndNoPhones() throws {
+    let methods = try Methods()
+    for method in DeskMethod.allCases {
+        #expect(methods.forgeds.contains(method.rawValue), "\(method)")
+        #expect(!methods.phones.contains(method.rawValue), "\(method) belongs in Method")
+    }
+    for file in try Repository.swift(under: "apps/ios/Packages/ForgePhone/Sources")
+        + Repository.swift(under: "apps/ios/App")
+    {
+        #expect(!file.text.contains("DeskLink"), "\(file.path)")
+        #expect(!file.text.contains("DeskMethod"), "\(file.path)")
     }
 }
 

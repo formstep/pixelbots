@@ -33,6 +33,26 @@ extension Link {
     }
 }
 
+/// A link to the forged on this Mac, which takes more than a phone may ask.
+public protocol DeskLink: Link {
+    /// As `call` for the methods both have.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data
+}
+
+extension DeskLink {
+    /// Throws a `LinkError`.
+    public func call<P: Encodable & Sendable, R: Decodable & Sendable>(
+        _ method: DeskMethod, _ params: P
+    ) async throws -> R {
+        let result: Data = try await call(method, Wire.encode(params))
+        do {
+            return try Wire.decode(R.self, from: result)
+        } catch {
+            throw LinkError.unreadable
+        }
+    }
+}
+
 public enum LinkState: Hashable, Sendable {
     case connecting
     case open(Hello)

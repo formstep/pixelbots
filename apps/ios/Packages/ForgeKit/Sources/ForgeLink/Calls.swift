@@ -77,7 +77,7 @@ public actor Calls {
     /// Says hello, with what pairs the phone the first time.
     func hello(_ params: HelloParams) async throws -> Hello {
         let limit = params.pair == nil ? patience.hello : patience.pairing
-        let result = try await call(.hello, Wire.encode(params), within: limit)
+        let result = try await call(ForgeWire.Method.hello.rawValue, Wire.encode(params), within: limit)
         do {
             return try Wire.decode(Hello.self, from: result)
         } catch {
@@ -108,11 +108,16 @@ public actor Calls {
     /// Gives the result in JSON: what the Mac sent, but parsed and written
     /// again, so not byte for byte. Throws a `LinkError`.
     public func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
-        try await call(method, params, within: patience.answer(to: method))
+        try await call(method.rawValue, params, within: patience.answer(to: method))
+    }
+
+    /// What a phone may not ask, for the link to the forged on this Mac.
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        try await call(method.rawValue, params, within: patience.read)
     }
 
     private func call(
-        _ method: ForgeWire.Method, _ params: Data, within limit: Duration
+        _ method: String, _ params: Data, within limit: Duration
     ) async throws -> Data {
         try await withCheckedThrowingContinuation { answer in
             guard !isOver else {
@@ -131,18 +136,18 @@ public actor Calls {
                 answer.resume(throwing: LinkError.notConnected)
                 return
             }
-            send(request(.ping, Data("{}".utf8), within: patience.pong, answer))
+            send(request(ForgeWire.Method.ping.rawValue, Data("{}".utf8), within: patience.pong, answer))
         }
     }
 
     private func request(
-        _ method: ForgeWire.Method, _ params: Data, within limit: Duration,
+        _ method: String, _ params: Data, within limit: Duration,
         _ answer: CheckedContinuation<Data, any Error>
     ) -> Request {
         last += 1
         let params = String(decoding: params, as: UTF8.self)
         let line =
-            #"{"jsonrpc":"2.0","id":\#(last),"method":"\#(method.rawValue)","params":\#(params)}"#
+            #"{"jsonrpc":"2.0","id":\#(last),"method":"\#(method)","params":\#(params)}"#
         return Request(id: last, line: line, limit: limit, answer: answer)
     }
 

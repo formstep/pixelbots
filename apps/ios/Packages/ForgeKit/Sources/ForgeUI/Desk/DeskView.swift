@@ -98,9 +98,13 @@ enum DeskPlace: Hashable {
     case used
     /// What the bots finished, to look at.
     case results
+    /// The documents all projects share.
+    case knowledge
     case project(String)
     case board(String)
+    case files(String)
     case bot(String)
+    case memory(String)
 
     /// `waiting`, `board:shop`, `bot:qa`: how a script that takes pictures
     /// names one.
@@ -112,6 +116,9 @@ enum DeskPlace: Hashable {
         case ("activity", nil): self = .activity
         case ("used", nil): self = .used
         case ("results", nil): self = .results
+        case ("knowledge", nil): self = .knowledge
+        case ("files", let name?): self = .files(name)
+        case ("memory", let name?): self = .memory(name)
         case ("project", let name?): self = .project(name)
         case ("board", let name?): self = .board(name)
         case ("bot", let name?): self = .bot(name)
@@ -144,8 +151,11 @@ private struct DeskRoot: View {
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
             DeskProject(session: session, store: store, name: name, opensWith: card, side: .board)
-        case .bot(let bot):
-            BotScreen(session: session, store: store, bot: bot, tab: .bots).onDesk(inALine(bot))
+        case .files(let name):
+            DeskProject(session: session, store: store, name: name, side: .files)
+        case .knowledge: DeskKnowledge(session: session, store: store)
+        case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
+        case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
         }
     }
 }
