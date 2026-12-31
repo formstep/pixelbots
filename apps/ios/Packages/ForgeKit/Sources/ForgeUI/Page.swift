@@ -148,6 +148,7 @@ struct Scrolling<Content: View>: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         // At the accessibility sizes the reach line would take half the
@@ -196,7 +197,8 @@ struct Scrolling<Content: View>: View {
     }
 
     @ViewBuilder private var reach: some View {
-        if let reach = session.reach {
+        // The Mac app says it once, in the page's head.
+        if !isDesk, let reach = session.reach {
             ReachLine(reach: reach, calendar: session.clock.calendar)
         }
     }
@@ -212,8 +214,6 @@ struct Opening<Label: View>: View {
     let place: Place?
     /// What VoiceOver reads of it.
     let spoken: String
-    /// Whether it has a ground of its own, which says where the pointer is.
-    var hasGround = false
     @ViewBuilder let label: Label
 
     @Environment(Whereabouts.self) private var whereabouts
@@ -226,7 +226,7 @@ struct Opening<Label: View>: View {
                 label
             }
             .buttonStyle(.plain)
-            .hovered(wider: hasGround ? 0 : Desk.halo)
+            .hovered()
             // The button is the one element: another round it would be met
             // as a second.
             .accessibilityLabel(Text(verbatim: spoken))

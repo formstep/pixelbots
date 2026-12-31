@@ -24,10 +24,7 @@ struct DeskProject: View {
         Group {
             switch side {
             case .chat:
-                ChatScreen(session: session, store: store, talk: .project(name))
-                    .scrollIndicators(.never)
-                    .frame(maxWidth: Desk.page)
-                    .frame(maxWidth: .infinity)
+                ChatScreen(session: session, store: store, talk: .project(name)).deskColumn()
             case .board:
                 DeskBoard(session: session, store: store, name: name, chosen: $card)
             case .files:
@@ -73,10 +70,7 @@ private struct DeskBoard: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
-            let clock = session.clock
-            let seen = Seen(
-                store, at: Moment(clock.now(), calendar: clock.calendar),
-                isAway: session.reach != nil)
+            let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
             if let board = store[board: name].value {
                 let lanes = Self.lanes(BoardList(board).columns)
                 GeometryReader { room in
@@ -95,7 +89,9 @@ private struct DeskBoard: View {
                 }
             } else if let problem = store[board: name].problem {
                 FailureLine(words: flowing(problem)) { store.retry([.board(project: name)]) }
-                    .padding(Space.xl)
+                    .padding(.horizontal, Space.l)
+            } else if session.reach == nil {
+                Skeleton(hasLead: false).padding(.horizontal, Space.l)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -156,19 +152,8 @@ private struct DeskColumn: View {
             .accessibilityAddTraits(.isHeader)
             let shown = column.first(most)
             ForEach(shown, id: \.number) { DeskCard(card: $0, seen: seen) }
-            let left = column.cards.count - shown.count
-            if left > 0 || most > Desk.cards {
-                Button {
-                    withAnimation(Motion.fade) { most = left > 0 ? most + Desk.cards : Desk.cards }
-                } label: {
-                    Text(verbatim: left > 0 ? "Show \(min(left, Desk.cards)) more" : "Show fewer")
-                        .type(.subheadline)
-                        .foregroundStyle(Paint.muted)
-                }
-                .buttonStyle(DeskRowStyle())
-                .fixedSize()
-                .padding(.leading, Desk.rowIn)
-            }
+            DeskMore(shown: $most, of: column.cards.count, first: Desk.cards)
+                .padding(.horizontal, Space.m)
         }
     }
 }

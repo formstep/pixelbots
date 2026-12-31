@@ -99,6 +99,9 @@ private struct LighterWhenOver<Ground: Shape>: ViewModifier {
 /// chosen row is as blue as its icon.
 struct DeskRowStyle: ButtonStyle {
     var isChosen = false
+    /// Whether its ground hangs out at both sides, so that on a page its words
+    /// stand at the same edge as all others.
+    var hangs = false
 
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOver = false
@@ -111,13 +114,14 @@ struct DeskRowStyle: ButtonStyle {
             }
         configuration.label
             .environment(\.isDeskChosen, isChosen)
-            .padding(.horizontal, Desk.rowIn)
+            .padding(.horizontal, hangs ? Desk.halo : Desk.rowIn)
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }
             .contentShape([.interaction, .focusEffect], shape)
             .animation(Desk.quick, value: ground)
             .onHover { isOver = $0 }
+            .padding(.horizontal, hangs ? -Desk.halo : 0)
     }
 }
 

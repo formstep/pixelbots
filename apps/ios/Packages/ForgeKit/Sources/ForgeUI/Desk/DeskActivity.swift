@@ -15,39 +15,27 @@ struct DeskActivity: View {
     var body: some View {
         let runs = store.runs.value ?? []
         let days = days(runs)
-        VStack(alignment: .leading, spacing: Space.xxl) {
+        VStack(alignment: .leading, spacing: 0) {
             if store.overview(at: seen.moment).isSpent {
                 Text(verbatim: seen.told(.spent).title)
                     .type(.subheadline)
                     .foregroundStyle(Paint.text)
+                    .padding(.bottom, Space.xl)
             }
             if days.isEmpty, store.runs.value != nil {
                 EmptyLine("Nothing has happened yet.")
             }
             ForEach(days, id: \.name) { day in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: day.name)
-                        .type(.headline)
-                        .foregroundStyle(Paint.text)
-                        .padding(.leading, Desk.rowIn)
-                        .padding(.bottom, Space.m)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(day.moments, id: \.id) { moment in
-                        MomentRow(
-                            moment: moment, look: seen.looks[moment.bot],
-                            isLast: moment.id == day.moments.last?.id)
-                            .railed(moment.id)
-                    }
+                SectionLabel(name: day.name, isFirst: day.name == days.first?.name)
+                ForEach(day.moments, id: \.id) { moment in
+                    MomentRow(
+                        moment: moment, look: seen.looks[moment.bot], isLast: moment.id == day.moments.last?.id)
+                        .railed(moment.id)
                 }
             }
             if !runs.isEmpty {
-                Opening(place: .runs, spoken: "Every run") {
-                    Text("Every run")
-                        .type(.subheadline)
-                        .foregroundStyle(Paint.muted)
-                        .padding(.vertical, Space.s)
-                }
-                .padding(.leading, Desk.rowIn)
+                Opening(place: .runs, spoken: "Every run") { ShowMore(words: "Every run", hasLead: false) }
+                    .padding(.top, Space.xl)
             }
         }
         .onChange(of: days, initial: true) { rail?.stops = Self.stops(days) }
@@ -165,7 +153,7 @@ private struct MomentRow: View {
                 }
             }
         }
-        .buttonStyle(DeskRowStyle())
+        .buttonStyle(DeskRowStyle(hangs: true))
         .accessibilityElement(children: .combine)
     }
 

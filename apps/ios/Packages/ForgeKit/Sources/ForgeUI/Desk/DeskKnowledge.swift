@@ -15,25 +15,28 @@ struct DeskKnowledge: View {
 
     var body: some View {
         let documents = store.shelf.documents
+        let retry = { session.retry([.bots, .documents]) }
         let knowledge = Knowledge(documents.value ?? [])
         let shown = chosen ?? knowledge.first?.id
         let groups = knowledge.groups(with: words)
-        DeskReading {
-            DeskSearch(prompt: "Find", words: $words).padding(.bottom, Space.s)
-            if let problem = documents.problem { EmptyLine("\(problem)") }
-            if documents.value?.isEmpty == true {
-                EmptyLine("Nothing is written down yet.")
-            } else if groups.isEmpty, documents.value != nil {
-                EmptyLine("No document is called that.")
-            }
-            ForEach(groups, id: \.name) { group in
-                DeskGroupName(words: group.name)
-                ForEach(group.documents, id: \.id) { document in
-                    DeskReadingRow(
-                        title: Titled(document).words, symbol: document.kind.symbol,
-                        isChosen: document.id == shown
-                    ) {
-                        chosen = document.id
+        DeskReading(
+            isEmpty: documents.value?.isEmpty == true,
+            empty: "Nothing is written down yet. Your bots write here what everybody should know."
+        ) {
+            DeskSearch(prompt: "Find", words: $words)
+            DeskLoaded(documents, retry: retry) { _ in
+                if groups.isEmpty {
+                    EmptyLine("No document is called that.").padding(.leading, Desk.rowIn)
+                }
+                ForEach(groups, id: \.name) { group in
+                    DeskGroupName(words: group.name)
+                    ForEach(group.documents, id: \.id) { document in
+                        DeskReadingRow(
+                            title: Titled(document).words, symbol: document.kind.symbol,
+                            isChosen: document.id == shown
+                        ) {
+                            chosen = document.id
+                        }
                     }
                 }
             }
@@ -62,7 +65,7 @@ extension Word<DocumentInfo.Kind> {
         }
     }
 
-    /// What it is, over its name.
+    /// What it is, under its name.
     fileprivate var name: String {
         switch self {
         case .known(.glossary): "What the words mean"
@@ -86,9 +89,7 @@ private struct DeskDocument: View {
     @State private var problem: String?
 
     var body: some View {
-        let read = store.shelf[document: id]
-        if let problem = read.problem { EmptyLine("\(problem)") }
-        if let document = read.value {
+        DeskLoaded(store.shelf[document: id]) { session.retry([.document(id)]) } content: { document in
             let info = document.artifact
             let glossary = info.kind == .known(.glossary) ? Glossary(document.text) : nil
             head(info)
@@ -104,41 +105,34 @@ private struct DeskDocument: View {
         Task { problem = await store.pin(document, !document.pinned) }
     }
 
-    /// What it is, its name, and who changed it last.
+    /// Its name; under it what it is, and who changed it last and when.
     private func head(_ document: DocumentInfo) -> some View {
-        let moment = Moment(session.clock.now(), calendar: session.clock.calendar)
         let titled = Titled(document)
-        return VStack(alignment: .leading, spacing: Space.s) {
-            Text(verbatim: [document.kind.name, titled.number].compactMap(\.self).joined(separator: " "))
-                .type(.footnote)
-                .foregroundStyle(Paint.muted)
-            Text(verbatim: titled.words)
-                .type(.largeTitle)
-                .foregroundStyle(Paint.text)
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: Space.s) {
-                if let by = document.by {
-                    FaceView(look: store.looks[by], pixel: Pixel.name)
-                    Text(verbatim: inALine(by))
-                }
-                if let at = document.atMs { Text(verbatim: moment.when(at)) }
+        let kind = [document.kind.name, titled.number].compactMap(\.self).joined(separator: " ")
+        let by = [document.by.map(inALine), document.atMs.map(session.moment.when)]
+            .compactMap(\.self).joined(separator: " · ")
+        let pins: LocalizedStringKey = document.pinned ? "Take its pin off" : "Pin it to the top"
+        return DeskPageHead(title: titled.words) {
+            HStack(spacing: Space.xs) {
+                Text(verbatim: by.isEmpty ? kind : "\(kind) ·")
+                if let bot = document.by { FaceView(look: store.looks[bot], pixel: Pixel.name) }
+                Text(verbatim: by)
                 Button { pin(document) } label: {
                     Image(systemName: document.pinned ? "pin.fill" : "pin")
                         .frame(width: Desk.tile, height: Desk.tile)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .hovered()
-                .help(document.pinned ? "Take its pin off" : "Pin it to the top")
-                .accessibilityLabel(document.pinned ? "Take its pin off" : "Pin it to the top")
-                if let problem { Text(verbatim: problem).foregroundStyle(Paint.bad) }
+                .hovered(Desk.tileCorner, wider: 0)
+                .padding(.leading, Space.xs)
+                .help(pins)
+                .accessibilityLabel(pins)
             }
-            .type(.footnote)
+            .type(.subheadline)
             .foregroundStyle(Paint.muted)
             .help(Text(verbatim: inALine(document.path)))
+            if let problem { FailureLine(words: flowing(problem)) }
         }
-        .textSelection(.enabled)
-        .padding(.bottom, Space.xxl)
     }
 }
 

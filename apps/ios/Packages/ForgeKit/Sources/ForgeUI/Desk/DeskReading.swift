@@ -3,26 +3,35 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A list and what's chosen in it, side by side: how documents and files are
-/// read. Each scrolls by itself.
+/// A list and what's chosen in it, side by side: how what waits, documents
+/// and files are read. Each scrolls by itself.
 struct DeskReading<Items: View, Shown: View>: View {
+    /// Whether there's nothing to list, and what's said then in place of both.
+    var isEmpty = false
+    let empty: LocalizedStringKey
     @ViewBuilder let list: Items
     @ViewBuilder let shown: Shown
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Desk.divide) { list }
-                    .padding(.horizontal, Space.l)
-                    .padding(.bottom, Space.xl)
+            if !isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Desk.divide) { list }
+                        // The words of its rows begin where the page's name does.
+                        .padding(.leading, Space.l - Desk.rowIn)
+                        .padding(.trailing, Space.s)
+                        .padding(.bottom, Space.xl)
+                }
+                .frame(width: Desk.asks)
             }
-            .frame(width: Desk.asks)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) { shown }
-                    .padding(.horizontal, Space.xl)
-                    .padding(.bottom, Space.xxxl)
-                    .frame(maxWidth: Desk.page, alignment: .leading)
-                    .frame(maxWidth: .infinity)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if isEmpty { EmptyLine(empty) } else { shown }
+                }
+                .padding(.horizontal, Space.margin)
+                .padding(.bottom, Space.xxxl)
+                .frame(maxWidth: Desk.page, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
         }
         .scrollIndicators(.never)
@@ -73,21 +82,21 @@ struct DeskReadingRow: View {
     }
 
     private var words: some View {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: title)
-                    .type(.callout)
-                    .foregroundStyle(Paint.text)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                if let under {
-                    HStack(spacing: Space.xs) {
-                        if by != nil { FaceView(look: by, pixel: Pixel.name) }
-                        Text(verbatim: under).lineLimit(1)
-                    }
-                    .type(.footnote)
-                    .foregroundStyle(Paint.muted)
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(verbatim: title)
+                .type(.callout)
+                .foregroundStyle(Paint.text)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let under {
+                HStack(spacing: Space.xs) {
+                    if by != nil { FaceView(look: by, pixel: Pixel.name) }
+                    Text(verbatim: under).lineLimit(1)
                 }
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
             }
+        }
     }
 }
 

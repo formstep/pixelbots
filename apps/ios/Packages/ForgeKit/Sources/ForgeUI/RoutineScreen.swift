@@ -65,18 +65,22 @@ struct RoutineScreen: View {
         Page(
             session, store, tab, needs: [.routines, .fires(of: name), .bots],
             problems: [problem, list.problem, fires.problem],
-            isRead: list.value != nil, hasLead: false
+            isRead: list.value != nil, hasLead: false, alsoReads: { problem = nil }
         ) { _ in
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: readable(name))
-                    .type(.title2)
-                    .foregroundStyle(Paint.text)
-                    .accessibilityAddTraits(.isHeader)
-                if let routine, routine.switch != .known(.on) {
-                    SecondLineView(line: SecondLine(.status(.of(routine: routine.switch))))
+            if isDesk {
+                #if os(macOS)
+                    DeskPageHead(title: readable(name)) { stands(routine) }
+                #endif
+            } else {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(verbatim: readable(name))
+                        .type(.title2)
+                        .foregroundStyle(Paint.text)
+                        .accessibilityAddTraits(.isHeader)
+                    stands(routine)
                 }
+                .padding(.top, Space.xs)
             }
-            .padding(.top, Space.xs)
         } content: { seen in
             if let routine {
                 VStack(alignment: .leading, spacing: Space.l) {
@@ -86,11 +90,19 @@ struct RoutineScreen: View {
                     Facts(facts: facts(of: routine, seen))
                     actions(routine)
                 }
-                .padding(.top, Space.l)
+                .padding(.top, isDesk ? 0 : Space.l)
                 history(fires.value ?? [], seen)
             } else {
                 EmptyLine("\(readable(name)) isn't there any more.")
             }
+        }
+    }
+
+    /// Said only of one that isn't on.
+    @ViewBuilder
+    private func stands(_ routine: RoutineInfo?) -> some View {
+        if let routine, routine.switch != .known(.on) {
+            SecondLineView(line: SecondLine(.status(.of(routine: routine.switch))))
         }
     }
 

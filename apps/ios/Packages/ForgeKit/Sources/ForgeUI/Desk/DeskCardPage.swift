@@ -112,7 +112,7 @@ private struct CardFacts: View {
                     }
             }
             if let problem {
-                Text(verbatim: problem).type(.footnote).foregroundStyle(Paint.bad)
+                Text(verbatim: problem).type(.footnote).foregroundStyle(Paint.text)
             }
             fact("With") {
                 HStack(spacing: Space.s) {
@@ -157,7 +157,7 @@ private struct CardFacts: View {
                         }
                     }
                 } label: {
-                    Text(verbatim: card.workflow.map(readable) ?? "The usual way")
+                    DeskChoiceLabel(words: card.workflow.map(readable) ?? "The usual way")
                         .foregroundStyle(Paint.text)
                 }
                 .menuStyle(.button)

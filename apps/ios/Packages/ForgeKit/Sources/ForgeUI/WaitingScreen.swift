@@ -22,7 +22,6 @@ struct WaitingScreen: View {
     @State private var isResting = false
 
     @Environment(Whereabouts.self) private var whereabouts
-    @Environment(\.isDesk) private var isDesk
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     private static let rest: Duration = .seconds(2)
@@ -35,23 +34,19 @@ struct WaitingScreen: View {
             needs: store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards]),
             writer: Writer(store, (held ?? top).map(Writer.Target.ask) ?? .page()),
             problems: [store.asks.problem, store.bots.problem],
-            isRead: store.asks.value != nil, hasPrompt: !isDesk, isWriting: $isWriting, isAtEnd: $isAtEnd
+            isRead: store.asks.value != nil, isWriting: $isWriting, isAtEnd: $isAtEnd
         ) { _ in
             PageName(.waiting)
         } content: { seen in
             if asks.isEmpty {
                 EmptyLine("Nothing waits for you.")
             }
-            if isDesk {
-                beside(asks, seen)
-            } else {
-                VStack(spacing: Space.m) {
-                    ForEach(asks, id: \.id) { ask in
-                        panel(ask, seen)
-                    }
+            VStack(spacing: Space.m) {
+                ForEach(asks, id: \.id) { ask in
+                    panel(ask, seen)
                 }
-                .animation(isStill ? nil : Motion.fade, value: ids)
             }
+            .animation(isStill ? nil : Motion.fade, value: ids)
         }
         .onChange(of: ids) { old, new in
             guard !Set(old).isSubset(of: new) else { return }
@@ -79,37 +74,8 @@ struct WaitingScreen: View {
     /// end: that one can't come up to the bar. None for Forge's own ask.
     private var top: Asker? {
         let asks = store.waitingAsks
-        if isDesk { return shown(of: asks).flatMap(store.asker) }
         let ask = isAtEnd ? asks.last : asks.first { !passed.contains($0.id) }
         return ask.flatMap(store.asker)
-    }
-
-    private func shown(of asks: [ApprovalInfo]) -> ApprovalInfo? {
-        // The oldest until you choose one.
-        asks.first { $0.id == whereabouts.ask } ?? asks.first
-    }
-
-    /// The asks in a line or two each, and the chosen one whole.
-    @ViewBuilder
-    private func beside(_ asks: [ApprovalInfo], _ seen: Seen) -> some View {
-        if let shown = shown(of: asks) {
-            HStack(alignment: .top, spacing: Space.xxl) {
-                VStack(spacing: Space.xs) {
-                    ForEach(asks, id: \.id) { ask in
-                        let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
-                        AskRow(
-                            page: page, look: page.bot.flatMap { seen.looks[$0] },
-                            isChosen: ask.id == shown.id
-                        ) { whereabouts.ask = ask.id }
-                    }
-                }
-                .frame(width: Desk.asks)
-                #if os(macOS)
-                    DeskAsk(info: shown, store: store, seen: seen).id(shown.id)
-                #endif
-            }
-            .animation(isStill ? nil : Motion.fade, value: shown.id)
-        }
     }
 
     private func panel(_ ask: ApprovalInfo, _ seen: Seen) -> some View {
@@ -126,46 +92,6 @@ struct WaitingScreen: View {
         .modifier(PastTheBar { isPast in
             if isPast { passed.insert(ask.id) } else { passed.remove(ask.id) }
         })
-    }
-}
-
-/// An ask in the list of them: whose, what, and where.
-private struct AskRow: View {
-    let page: AskPage
-    let look: Look?
-    let isChosen: Bool
-    let choose: () -> Void
-
-    @Environment(\.measures) private var measures
-
-    var body: some View {
-        Button(action: choose) {
-            HStack(alignment: .top, spacing: Space.m) {
-                Group {
-                    if page.bot == nil {
-                        LeadSymbol(symbol: .asks, paint: .accentFill)
-                    } else {
-                        FaceView(look: look, pixel: Pixel.tab)
-                    }
-                }
-                .frame(width: Desk.tile)
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    Text.coded(page.head, measures, in: .subheadlineSemibold)
-                        .type(.subheadlineSemibold)
-                        .foregroundStyle(Paint.text)
-                    if let place = page.place {
-                        Text(verbatim: place)
-                            .type(.footnote)
-                            .foregroundStyle(Paint.muted)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, Space.xs)
-        }
-        .buttonStyle(DeskRowStyle(isChosen: isChosen))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

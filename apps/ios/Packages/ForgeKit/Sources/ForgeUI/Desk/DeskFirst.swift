@@ -62,7 +62,7 @@ struct DeskFirst: View {
             AloneWords("It's a folder with your bots in it: what they're told, what they may do and what they've learned.")
         } foot: {
             VStack(spacing: Space.xl) {
-                VStack(spacing: 0) {
+                SettingsRows {
                     row(
                         "folder", "Your code",
                         factory.code.map { NewFactory.written($0) } ?? "None yet. You can add it later.",
@@ -134,7 +134,7 @@ struct DeskFirstBots: View {
                 AloneTitle("Who should join?")
                 if let problem = first.problem { FailureLine(words: flowing(problem)) }
                 ScrollView {
-                    VStack(spacing: 0) { ForEach($first.picks) { PickRow(pick: $0) } }
+                    Ruled { ForEach($first.picks) { PickRow(pick: $0) } }
                 }
                 .frame(maxHeight: Desk.picks)
                 .fixedSize(horizontal: false, vertical: true)
@@ -188,7 +188,6 @@ private struct PickRow: View {
         .toggleStyle(.switch)
         .tint(Paint.good)
         .padding(.vertical, Space.m)
-        .overlay(alignment: .bottom) { Rectangle().fill(Paint.raised).frame(height: Space.hair) }
     }
 }
 #endif

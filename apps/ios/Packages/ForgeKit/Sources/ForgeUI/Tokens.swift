@@ -186,8 +186,9 @@ enum Fixed {
 /// What the Mac app's window has of its own: its text is smaller than a
 /// phone's, and a line that's read is no wider than is easy to read.
 enum Desk {
-    /// The widest a chat and a page are.
-    static let page: CGFloat = 780
+    /// The widest a chat and a page are, with the margins at both sides: a
+    /// line of text is then as long as is easy to read.
+    static let page: CGFloat = 720
     /// Two pictures beside each other need more.
     static let results: CGFloat = 1_200
     /// The least a lane of a board gets before the board scrolls sideways.
@@ -204,14 +205,13 @@ enum Desk {
     static let head: CGFloat = 34
     static let button: CGFloat = 28
     static let lights: CGFloat = 68
-    /// The list of what waits, and the page it's on with the ask beside it.
+    /// A list with what's chosen in it beside it: what waits, documents, files.
     static let asks: CGFloat = 260
-    static let list: CGFloat = 1_000
     /// A creature's pixel in the sidebar's rows, and in a line of words.
     static let facePixel: CGFloat = 3
     static let wordPixel: CGFloat = 1
-    /// The settings, and how faint what's paused is.
-    static let settings: CGFloat = 620
+    /// A sheet with rows of its own.
+    static let sheet: CGFloat = 560
     /// The one thing in a window that has no factory yet.
     static let alone: CGFloat = 420
     /// The most the list of bots to pick from takes before it scrolls.
@@ -219,6 +219,7 @@ enum Desk {
     /// A code that a phone scans, and the light around it.
     static let code: CGFloat = 220
     static let codeRoom: CGFloat = 14
+    /// How faint what's paused is.
     static let off: Double = 0.45
     /// The most of the list over the prompt that shows at once.
     static let offers: CGFloat = 320

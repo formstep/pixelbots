@@ -24,10 +24,12 @@ struct DeskAccess: View {
         // Bots set these up, so there's nothing to say until one has.
         if !servers.isEmpty || !secrets.isEmpty || failed != nil {
             VStack(alignment: .leading, spacing: 0) {
-                SettingsHead(name: "Services and keys")
+                SectionLabel(name: "Services and keys")
                 if let why = problem ?? failed { FailureLine(words: flowing(why)) }
-                ForEach(servers, id: \.id) { server in row(server) }
-                ForEach(secrets, id: \.name) { secret in row(secret) }
+                SettingsRows {
+                    ForEach(servers, id: \.id) { server in row(server) }
+                    ForEach(secrets, id: \.name) { secret in row(secret) }
+                }
             }
             .confirmationDialog(
                 Text(verbatim: "Disconnect \(inALine(leaving?.id ?? "")) on this Mac?"),
@@ -77,10 +79,6 @@ struct DeskAccess: View {
                 .buttonStyle(AnswerStyle(isQuiet: secret.set))
         }
     }
-}
-
-extension Session {
-    fileprivate var moment: Moment { Moment(clock.now(), calendar: clock.calendar) }
 }
 
 extension SecretInfo: Identifiable {

@@ -69,6 +69,7 @@ public struct DeskView: View {
         .environment(whereabouts)
         .environment(\.isDesk, true)
         .environment(\.device, session.isHere ? .here : .away)
+        .environment(\.reached, session.reach.map { Reached(reach: $0, calendar: session.clock.calendar) })
         .environment(\.run) { run($0, in: $1) }
         .environment(\.enlarge) { enlarged = $0 }
         .environment(
@@ -234,7 +235,7 @@ private struct DeskRoot: View {
         case .chat:
             ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
         case .waiting:
-            WaitingScreen(session: session, store: store).onDesk("Waiting for you", wide: Desk.list)
+            DeskWaiting(session: session, store: store)
         case .activity:
             ActivityScreen(session: session, store: store, tab: .bots)
                 .onDesk("Activity", hasRail: true)
@@ -283,15 +284,22 @@ extension View {
     /// A phone's screen in the window: no wider than is easy to read, on the
     /// same ground from side to side.
     @ViewBuilder
-    func onDesk(_ title: String, wide: CGFloat = Desk.page, hasRail: Bool = false) -> some View {
+    func onDesk(
+        _ title: String, wide: CGFloat = Desk.page, hasRail: Bool = false, saysName: Bool = true,
+        @ViewBuilder beside: () -> some View = { EmptyView() }
+    ) -> some View {
+        if hasRail {
+            deskColumn(wide).besideRail().underDeskHead(title, saysName: saysName, beside: beside)
+        } else {
+            deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
+        }
+    }
+
+    /// In the middle of the window, and all of it scrolls.
+    func deskColumn(_ wide: CGFloat = Desk.page) -> some View {
         // A bar would stand at the column's edge, in the middle of the window
         // and over a timeline's rail.
-        let page = scrollIndicators(.never).frame(maxWidth: wide).frame(maxWidth: .infinity)
-        if hasRail {
-            page.besideRail().underDeskHead(title) {}
-        } else {
-            page.underDeskHead(title) {}
-        }
+        scrollIndicators(.never).frame(maxWidth: wide).frame(maxWidth: .infinity)
     }
 
     /// The page's own head over it, in place of the window's bar: that one
@@ -318,8 +326,26 @@ private struct DeskHead<Beside: View>: View {
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.sidebar) private var sidebar
+    @Environment(\.reached) private var reached
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line
+            if let reached {
+                ReachLine(reach: reached.reach, calendar: reached.calendar)
+                    .padding(.horizontal, Space.l)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.bottom, Space.m)
+        .background(Paint.canvas)
+        .animation(isStill ? nil : Motion.fade, value: reached == nil)
+        .contentShape(.rect)
+        .gesture(WindowDragGesture())
+    }
+
+    private var line: some View {
         ZStack {
             HStack(spacing: Space.s) {
                 if !sidebar.wrappedValue {
@@ -342,11 +368,12 @@ private struct DeskHead<Beside: View>: View {
         }
         .padding(.horizontal, Space.l)
         .frame(height: Desk.head)
-        .padding(.bottom, Space.m)
-        .background(Paint.canvas)
-        .contentShape(.rect)
-        .gesture(WindowDragGesture())
     }
+}
+
+extension Session {
+    /// This moment, as this Mac's clock and calendar have it.
+    var moment: Moment { Moment(clock.now(), calendar: clock.calendar) }
 }
 
 /// A button of a head: a symbol, as large as is easy to hit.

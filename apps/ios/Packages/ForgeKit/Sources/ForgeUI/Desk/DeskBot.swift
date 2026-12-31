@@ -17,16 +17,11 @@ struct DeskBot: View {
     var body: some View {
         Group {
             switch side {
-            case .work:
-                BotScreen(session: session, store: store, bot: bot, tab: .bots)
-                    .scrollIndicators(.never)
-                    .frame(maxWidth: Desk.page)
-                    .frame(maxWidth: .infinity)
-            case .memory:
-                DeskMemory(session: session, store: store, bot: bot)
+            case .work: BotScreen(session: session, store: store, bot: bot, tab: .bots)
+            case .memory: DeskMemory(session: session, store: store, bot: bot)
             }
         }
-        .underDeskHead(inALine(bot), saysName: side == .memory) {
+        .onDesk(inALine(bot), saysName: false) {
             if store.isHere {
                 Picker("Show", selection: $side) {
                     Text("Work").tag(Side.work)
@@ -36,6 +31,22 @@ struct DeskBot: View {
                 .labelsHidden()
                 .fixedSize()
             }
+        }
+    }
+}
+
+/// Who a bot is, over what it works on and what it remembers.
+struct DeskBotHead: View {
+    let bot: BotInfo
+    let look: Look?
+    let works: Bool
+
+    var body: some View {
+        DeskPageHead(title: inALine(bot.id), look: look, isLooking: works, hasFace: true) {
+            Text(verbatim: inALine(bot.description))
+                .type(.body)
+                .foregroundStyle(Paint.muted)
+                .textSelection(.enabled)
         }
     }
 }
@@ -52,40 +63,35 @@ private struct DeskMemory: View {
 
     var body: some View {
         let read = store.shelf[memories: bot]
-        let list = read.value
-        let groups = list?.groups(with: words) ?? []
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let problem = read.problem { EmptyLine("\(problem)") }
-                if let list {
-                    if list.memories.isEmpty {
-                        EmptyLine("\(inALine(bot)) hasn't noted anything yet.")
-                    } else if groups.isEmpty {
-                        EmptyLine("No note says that.")
-                    }
-                }
-                ForEach(groups, id: \.whose) { group in
-                    SectionLabel(name: group.whose.heading, isFirst: group.whose == groups.first?.whose)
-                    ForEach(group.memories, id: \.id) { memory in
-                        Note(text: memory.text, under: under(memory))
-                    }
-                }
-                if words.isEmpty, let gone = list?.gone, !gone.isEmpty { went(gone) }
-            }
-            .padding(.horizontal, Space.xl)
-            .padding(.bottom, Space.xxxl)
-            .frame(maxWidth: Desk.page, alignment: .leading)
-            .frame(maxWidth: .infinity)
+        let known = store.bots.value?.first { $0.id == bot }
+        Page(
+            session, store, .bots, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
+            problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
+        ) { seen in
+            if let known { DeskBotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }
+        } content: { _ in
+            if let list = read.value { notes(list) }
         }
-        .scrollIndicators(.never)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let list, list.memories.count > Desk.cards {
-                DeskSearch(prompt: "Find a note", words: $words)
-                    .padding(.horizontal, Space.xl)
-                    .frame(maxWidth: Desk.page)
+    }
+
+    @ViewBuilder
+    private func notes(_ list: MemoryList) -> some View {
+        let groups = list.groups(with: words)
+        if list.memories.count > Desk.cards {
+            DeskSearch(prompt: "Find a note", words: $words).padding(.bottom, Space.xl)
+        }
+        if list.memories.isEmpty {
+            EmptyLine("\(inALine(bot)) hasn't noted anything yet. Tell it below what to remember.")
+        } else if groups.isEmpty {
+            EmptyLine("No note says that.")
+        }
+        ForEach(groups, id: \.whose) { group in
+            SectionLabel(name: group.whose.heading, isFirst: group.whose == groups.first?.whose)
+            ForEach(group.memories, id: \.id) { memory in
+                Note(text: memory.text, under: under(memory))
             }
         }
-        .modifier(KeptUp(store: store, needs: [.bots, .memories(of: bot)]))
+        if words.isEmpty, !list.gone.isEmpty { went(list.gone) }
     }
 
     /// Those that went in the last 30 days, folded: what the bot no longer
@@ -97,6 +103,7 @@ private struct DeskMemory: View {
                 ShowMore(words: "\(gone.count) gone lately", hasLead: false)
             }
             .buttonStyle(.plain)
+            .hovered()
             .padding(.top, Space.m)
         } else {
             SectionLabel(name: "Gone lately")
@@ -106,9 +113,7 @@ private struct DeskMemory: View {
         }
     }
 
-    private var moment: Moment {
-        Moment(session.clock.now(), calendar: session.clock.calendar)
-    }
+    private var moment: Moment { session.moment }
 
     /// `2 h · learned on #84: Excel split the amounts`
     private func under(_ memory: MemoryInfo) -> String {

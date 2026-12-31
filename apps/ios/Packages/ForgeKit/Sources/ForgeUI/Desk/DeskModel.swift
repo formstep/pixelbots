@@ -15,15 +15,11 @@ struct DeskModel: View {
         Button { isOpen = true } label: {
             HStack(spacing: Space.s) {
                 if editor?.saving == true { ProgressView().controlSize(.small) }
-                Text(verbatim: shown).type(.body).foregroundStyle(Paint.text)
-                Image(systemName: "chevron.up.chevron.down")
-                    .imageScale(.small)
-                    .foregroundStyle(Paint.muted)
+                DeskChoiceLabel(words: shown).type(.body).foregroundStyle(Paint.text)
             }
-            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .hovered(Desk.rowCorner)
+        .hovered()
         .disabled(editor?.current == nil || editor?.saving == true)
         .popover(isPresented: $isOpen, arrowEdge: .bottom) { list }
         .task {
@@ -59,6 +55,7 @@ struct DeskModel: View {
             }
             .padding(Space.s)
             .frame(width: Desk.models)
+            .background(Paint.panel)
         }
     }
 

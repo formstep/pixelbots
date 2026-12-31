@@ -42,6 +42,7 @@ public struct Standing: Hashable, Sendable {
     public static let asksYou = Standing(.asks, "asks you", .accent)
     /// A run that ended by itself, and a card in Done.
     public static let done = Standing(.done, "done", .muted)
+    public static let failed = Standing(.failed, "failed", .bad)
 
     /// A limit of Claude's from 90% on, and at 100%.
     public static let nearlyUsed = Standing(.warns, "nearly used", .bad)
@@ -65,7 +66,7 @@ public struct Standing: Hashable, Sendable {
         // A card whose work ended by itself: it waits for your word that
         // it's done.
         case .known(.finished): Standing(.asks, "finished", .accent)
-        case .known(.failed): Standing(.failed, "failed", .bad)
+        case .known(.failed): failed
         case .known(.stopped): Standing(.stopped, "stopped", .bad)
         case .known(.notStarted): Standing(.stopped, "not started", .bad)
         case .known(.paused): Standing(.stopped, "paused", .bad)

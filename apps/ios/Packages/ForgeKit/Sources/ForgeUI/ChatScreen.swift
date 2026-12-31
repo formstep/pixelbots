@@ -208,7 +208,8 @@ struct ChatScreen: View {
     @ViewBuilder
     private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let reach = session.reach {
+            // The Mac app says it once, in the page's head.
+            if !isDesk, let reach = session.reach {
                 ChatReach(reach: reach, calendar: session.clock.calendar)
             }
             if let problem, !isGone {

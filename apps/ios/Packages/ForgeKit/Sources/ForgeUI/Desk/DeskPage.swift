@@ -1,0 +1,107 @@
+#if os(macOS)
+import ForgeStore
+import ForgeText
+import SwiftUI
+
+/// What a page is about, at its top: a bot's face where it's one's, the name,
+/// and a line on it.
+struct DeskPageHead<Under: View>: View {
+    let title: String
+    var look: Look?
+    var isLooking = false
+    var hasFace = false
+    @ViewBuilder let under: Under
+
+    var body: some View {
+        HStack(spacing: Space.xl) {
+            if hasFace {
+                FaceView(look: look, pixel: Pixel.page, isLooking: isLooking, isAwake: true)
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: held(title))
+                    .type(.title1)
+                    .foregroundStyle(Paint.text)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                under
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, Space.xxl)
+    }
+}
+
+/// What's chosen, in the label of what opens the others.
+struct DeskChoiceLabel: View {
+    let words: String
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            Text(verbatim: words)
+            Image(systemName: "chevron.up.chevron.down")
+                .imageScale(.small)
+                .foregroundStyle(Paint.muted)
+        }
+        .contentShape(.rect)
+    }
+}
+
+/// Rows under each other with a line between two of them, and none after the
+/// last.
+struct Ruled<Rows: View>: View {
+    /// How far in the line begins: where the rows' words do.
+    var from: CGFloat = 0
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: rows) { rows in
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id {
+                        Rectangle().fill(Paint.raised).frame(height: Space.hair).padding(.leading, from)
+                    }
+                    row
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// What was read; until then why it wasn't, with another try, or rows without
+/// words once it takes long enough to be seen.
+struct DeskLoaded<Value: Sendable, Content: View>: View {
+    let read: Loaded<Value>
+    let retry: () -> Void
+    @ViewBuilder let content: (Value) -> Content
+
+    @Environment(\.reached) private var reached
+
+    init(
+        _ read: Loaded<Value>, retry: @escaping () -> Void,
+        @ViewBuilder content: @escaping (Value) -> Content
+    ) {
+        (self.read, self.retry, self.content) = (read, retry, content)
+    }
+
+    var body: some View {
+        if let problem = read.problem { FailureLine(words: flowing(problem), retry: retry) }
+        if let value = read.value {
+            content(value)
+        } else if read.problem == nil, reached == nil {
+            Skeleton(hasLead: false)
+        }
+    }
+}
+
+/// Why the Mac isn't reached, which every page's head says.
+struct Reached {
+    let reach: Reach
+    let calendar: Calendar
+}
+
+extension EnvironmentValues {
+    /// None while it is reached.
+    @Entry var reached: Reached?
+}
+#endif

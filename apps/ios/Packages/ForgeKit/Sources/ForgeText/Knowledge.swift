@@ -80,10 +80,18 @@ public struct Titled: Hashable, Sendable {
 extension String {
     /// Without a first heading that says the document's own name again.
     public func withoutTitle(_ title: String) -> String {
+        guard let own = headed, own.title == inALine(title) else { return self }
+        return own.rest
+    }
+
+    /// The heading a Markdown text begins with, and what's under it.
+    public var headed: (title: String, rest: String)? {
         let text = drop(while: \.isWhitespace)
-        guard text.hasPrefix("# ") else { return self }
+        guard text.hasPrefix("# ") else { return nil }
         let line = text.prefix { !$0.isNewline }
-        guard inALine(String(line.dropFirst(2))) == inALine(title) else { return self }
-        return String(text.dropFirst(line.count).drop(while: \.isNewline))
+        return (
+            inALine(String(line.dropFirst(2))),
+            String(text.dropFirst(line.count).drop(while: \.isNewline))
+        )
     }
 }

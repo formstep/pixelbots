@@ -17,26 +17,28 @@ struct DeskPhones: View {
     var body: some View {
         let status = store.shelf.phones.value
         VStack(alignment: .leading, spacing: 0) {
-            SettingsHead(name: "Phones and other Macs")
+            SectionLabel(name: "Phones and other Macs")
             if let problem { FailureLine(words: flowing(problem)) }
             ForEach(status.map { PhoneWords.warnings(of: $0, moment) } ?? [], id: \.self) {
                 FailureLine(words: $0)
             }
-            ForEach(status?.phones ?? [], id: \.number) { phone in
-                SettingsRow(
-                    symbol: "iphone", name: "\(inALine(phone.name))",
-                    why: "\(PhoneWords.seen(phone, moment))"
-                ) {
-                    Button("Remove…") { leaving = phone }.buttonStyle(AnswerStyle(isQuiet: true))
+            SettingsRows {
+                ForEach(status?.phones ?? [], id: \.number) { phone in
+                    SettingsRow(
+                        symbol: "iphone", name: "\(inALine(phone.name))",
+                        why: "\(PhoneWords.seen(phone, moment))"
+                    ) {
+                        Button("Remove…") { leaving = phone }.buttonStyle(AnswerStyle(isQuiet: true))
+                    }
                 }
-            }
-            SettingsRow(
-                symbol: "plus", name: "Let another one in",
-                why: "It gets a code from here, and you compare six digits."
-            ) {
-                Button("Pair…") { door = store.openDoor() }
-                    .buttonStyle(AnswerStyle())
-                    .disabled(!store.isConnected || status == nil)
+                SettingsRow(
+                    symbol: "plus", name: "Let another one in",
+                    why: "It gets a code from here, and you compare six digits."
+                ) {
+                    Button("Pair…") { door = store.openDoor() }
+                        .buttonStyle(AnswerStyle())
+                        .disabled(!store.isConnected || status == nil)
+                }
             }
         }
         .confirmationDialog(
@@ -57,7 +59,7 @@ struct DeskPhones: View {
         }
     }
 
-    private var moment: Moment { Moment(session.clock.now(), calendar: session.clock.calendar) }
+    private var moment: Moment { session.moment }
 
     private var isLeaving: Binding<Bool> {
         Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })

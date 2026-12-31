@@ -45,7 +45,7 @@ struct DeskPutBack: View {
     }
 
     private func row(_ snapshot: SnapshotInfo) -> some View {
-        let moment = Moment(session.clock.now(), calendar: session.clock.calendar)
+        let moment = session.moment
         let place = [snapshot.repo.split(separator: "/").last.map(String.init), snapshot.branch]
             .compactMap(\.self).map(inALine).joined(separator: " · ")
         return DeskSheetRow {
@@ -77,7 +77,7 @@ struct DeskAbout: View {
         let checks = store.shelf.checks
         DeskSheet(name: "Forge") {
             if let status {
-                let moment = Moment(session.clock.now(), calendar: session.clock.calendar)
+                let moment = session.moment
                 Text(verbatim: "Version \(inALine(status.version)), running since \(moment.when(status.startedAtMs))")
                     .type(.subheadline).foregroundStyle(Paint.muted)
             }
@@ -132,15 +132,14 @@ struct DeskSheet<Under: View, Rows: View, Buttons: View>: View {
                 under
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) { rows }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Ruled { rows }
             }
             .scrollIndicators(.never)
             .frame(maxHeight: Desk.picks)
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.s) { buttons }.frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(width: Desk.page)
+        .frame(width: Desk.sheet)
         .padding(Space.xxl)
         .background(Paint.panel)
     }
@@ -157,7 +156,6 @@ struct DeskSheetRow<Words: View, Control: View>: View {
             control
         }
         .padding(.vertical, Space.m)
-        .overlay(alignment: .bottom) { Rectangle().fill(Paint.raised).frame(height: Space.hair) }
         .accessibilityElement(children: .contain)
     }
 }

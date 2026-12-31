@@ -12,12 +12,14 @@ struct RunScreen: View {
     let tab: Tabs
 
     @State private var problem: String?
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let read = store[run: number]
         Page(
             session, store, tab, needs: [.run(number), .runs, .asks, .bots],
-            problems: [problem, read.problem], isRead: read.value != nil, hasLead: false
+            problems: [problem, read.problem], isRead: read.value != nil, hasLead: false,
+            alsoReads: { problem = nil }
         ) { seen in
             if let detail = read.value {
                 let page = RunPage(detail, listed: listed, store.leader)
@@ -37,14 +39,18 @@ struct RunScreen: View {
     private func body(of page: RunPage, _ run: RunSummary) -> some View {
         VStack(alignment: .leading, spacing: Space.l) {
             ForEach(page.warnings, id: \.self) { words in
-                Text(verbatim: words).type(.subheadline).foregroundStyle(Paint.bad)
-                    .textSelection(.enabled)
+                if isDesk {
+                    FailureLine(words: words).padding(.vertical, -Space.m)
+                } else {
+                    Text(verbatim: words).type(.subheadline).foregroundStyle(Paint.bad)
+                        .textSelection(.enabled)
+                }
             }
             if !page.facts.isEmpty { Facts(facts: page.facts) }
             RunActions(store: store, run: run, problem: $problem)
         }
-        .padding(.top, Space.l)
-        if let card = run.card {
+        .padding(.top, isDesk ? 0 : Space.l)
+        if !isDesk, let card = run.card {
             Opening(place: .card(card), spoken: "Card \(card)") {
                 Row(hasLead: false) {
                 } main: {
@@ -71,7 +77,23 @@ private struct RunHead: View {
     let look: Look?
     let seen: Seen
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
+        if isDesk {
+            #if os(macOS)
+                DeskPageHead(
+                    title: title, look: look, isLooking: run.standing == .known(.working), hasFace: true
+                ) {
+                    second
+                }
+            #endif
+        } else {
+            phones
+        }
+    }
+
+    private var phones: some View {
         HStack(alignment: .top, spacing: Space.l) {
             FaceView(
                 look: look, pixel: Pixel.page, isLooking: run.standing == .known(.working),
@@ -81,14 +103,18 @@ private struct RunHead: View {
                     .type(.title2)
                     .foregroundStyle(Paint.text)
                     .accessibilityAddTraits(.isHeader)
-                SecondLineView(
-                    line: SecondLine(
-                        .words(inALine(run.bot)), .status(run.state),
-                        .words(run.isActive ? since : seen.moment.when(run.updatedAtMs))))
+                second
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, Space.xs)
+    }
+
+    private var second: some View {
+        SecondLineView(
+            line: SecondLine(
+                .words(inALine(run.bot)), .status(run.state),
+                .words(run.isActive ? since : seen.moment.when(run.updatedAtMs))))
     }
 
     private var since: String {
@@ -96,28 +122,38 @@ private struct RunHead: View {
     }
 }
 
-/// What you can do about a run: stop one that goes on, and let one that
-/// stopped on its way go on or give it up.
+/// What you can do about a run in the Mac app: stop one that goes on, let one
+/// that stopped on its way go on or give it up, and see its card.
 private struct RunActions: View {
     let store: FactoryStore
     let run: RunSummary
     @Binding var problem: String?
 
     @Environment(\.isDesk) private var isDesk
+    @Environment(Whereabouts.self) private var whereabouts
     @State private var asks = false
 
     var body: some View {
         #if os(macOS)
-            if isDesk, store.isHere, !run.hasEnded {
+            let canAct = store.isHere && !run.hasEnded
+            if isDesk, canAct || run.card != nil {
                 HStack(spacing: Space.s) {
-                    if run.canGoOn {
-                        Button("Go on") { act { await store.goOn(with: run) } }
-                            .buttonStyle(AnswerStyle(isFirst: true))
+                    if canAct {
+                        Group {
+                            if run.canGoOn {
+                                Button("Go on") { act { await store.goOn(with: run) } }
+                                    .buttonStyle(AnswerStyle(isFirst: true))
+                            }
+                            Button(run.isActive ? "Stop…" : "Give it up…") { asks = true }
+                        }
+                        .disabled(!store.isConnected)
                     }
-                    Button(run.isActive ? "Stop" : "Give it up") { asks = true }
-                        .buttonStyle(AnswerStyle())
+                    if let card = run.card {
+                        Button("Open card") { whereabouts.push(.card(card)) }
+                            .help(Text(verbatim: "#\(card)"))
+                    }
                 }
-                .disabled(!store.isConnected)
+                .buttonStyle(AnswerStyle())
                 .confirmationDialog(
                     Text(verbatim: "Stop \(inALine(run.bot))'s run?"), isPresented: $asks,
                     titleVisibility: .visible
@@ -139,18 +175,23 @@ private struct StepRow: View {
     let step: Step
 
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
             Text(verbatim: step.verb)
-                .foregroundStyle(step.isFailed ? Paint.bad : .muted)
+                .foregroundStyle(step.isFailed && !isDesk ? Paint.bad : .muted)
                 .frame(width: measures.subheadline.size * Fixed.factName, alignment: .leading)
             Text(verbatim: unbroken(step.on))
                 .font(measures.mono(.footnote))
                 .foregroundStyle(Paint.text)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if step.isFailed { Text("failed").foregroundStyle(Paint.bad) }
+            if step.isFailed, isDesk {
+                SecondLineView(line: SecondLine(.status(.failed)))
+            } else if step.isFailed {
+                Text("failed").foregroundStyle(Paint.bad)
+            }
         }
         .type(.subheadline)
         // What can be selected would go unheard in a combined one.

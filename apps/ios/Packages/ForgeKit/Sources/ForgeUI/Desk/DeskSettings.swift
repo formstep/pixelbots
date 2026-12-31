@@ -16,45 +16,40 @@ struct DeskSettings: View {
     @Environment(\.pairedForge) private var entry
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.xxl) {
-                if let problem { FailureLine(words: flowing(problem)) }
-                bots
-                routines
-                if store.isHere {
-                    DeskAccess(session: session, store: store)
-                    DeskPhones(session: session, store: store)
-                }
-                if let entry, let paired = entry.paired { away(entry, paired) }
+        let shelf = store.shelf
+        let isRead = store.isHere
+            ? shelf.settings.value != nil && shelf.atOnce.value != nil : store.routines.isSettled
+        Page(
+            session, store, .bots,
+            needs: store.isHere
+                ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines],
+            problems: store.isHere
+                ? [shelf.settings.problem, shelf.atOnce.problem, store.routines.problem] : [store.routines.problem],
+            isRead: isRead, hasPrompt: false
+        ) { _ in
+            if let problem { FailureLine(words: flowing(problem)) }
+        } content: { _ in
+            bots
+            routines
+            if store.isHere {
+                DeskAccess(session: session, store: store)
+                DeskPhones(session: session, store: store)
             }
-            .padding(.horizontal, Space.xl)
-            .padding(.bottom, Space.xxxl)
-            .frame(maxWidth: Desk.settings, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            if let entry, let paired = entry.paired { away(entry, paired) }
         }
-        .scrollIndicators(.never)
-        .underDeskHead("Settings") {}
-        .modifier(KeptUp(store: store, needs: store.isHere ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines]))
+        .onDesk("Settings")
     }
 
     @ViewBuilder
     private var bots: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsHead(name: "Bots")
-            if store.isHere { limits }
-            SettingsRow(symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it.") {
-                DeskModel(store: store)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var limits: some View {
         let shelf = store.shelf
-            SettingsRow(
-                symbol: "person.2", name: "Working at once", why: "More get more done, and use your Mac and your plan faster."
-            ) {
-                if let atOnce = shelf.atOnce.value {
+        SectionLabel(name: "Bots", isFirst: true)
+        SettingsRows {
+            if let atOnce = shelf.atOnce.value {
+                SettingsRow(
+                    symbol: "person.2", name: "Working at once",
+                    why: "More get more done, and use your Mac and your plan faster."
+                ) {
                     Stepper(
                         value: Binding(
                             get: { atOnce.runs },
@@ -65,29 +60,34 @@ struct DeskSettings: View {
                     }
                 }
             }
-            SettingsRow(
-                symbol: "arrow.clockwise", name: "Go on after a usage limit",
-                why: "Work that stopped starts again by itself once the limit resets."
-            ) {
-                if let settings = shelf.settings.value {
+            if let settings = shelf.settings.value {
+                SettingsRow(
+                    symbol: "arrow.clockwise", name: "Go on after a usage limit",
+                    why: "Work that stopped starts again by itself once the limit resets."
+                ) {
                     SettingsSwitch(isOn: settings.goOnAfterLimit) { isOn in
                         change { await store.set(goesOnAfterLimit: isOn) }
                     }
                 }
             }
+            SettingsRow(
+                symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it."
+            ) {
+                DeskModel(store: store)
+            }
+        }
     }
 
     /// The Mac that runs this Forge, where it's another one.
+    @ViewBuilder
     private func away(_ entry: Entry, _ paired: Entry.Paired) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsHead(name: "The Mac that runs Forge")
-            if entry.couldntForget { FailureLine(words: DeskForget.failed) }
-            SettingsRow(
-                symbol: "desktopcomputer", name: "\(inALine(paired.mac))",
-                why: "What isn't here is set up on that Mac."
-            ) {
-                DeskForget(entry: entry, paired: paired)
-            }
+        SectionLabel(name: "The Mac that runs Forge")
+        if entry.couldntForget { FailureLine(words: DeskForget.failed) }
+        SettingsRow(
+            symbol: "desktopcomputer", name: "\(inALine(paired.mac))",
+            why: "What isn't here is set up on that Mac."
+        ) {
+            DeskForget(entry: entry, paired: paired)
         }
     }
 
@@ -95,8 +95,8 @@ struct DeskSettings: View {
     private var routines: some View {
         if let list = store.routines.value, !list.routines.isEmpty {
             let isPaused = list.pausedAtMs != nil
-            VStack(alignment: .leading, spacing: 0) {
-                SettingsHead(name: "Without being asked")
+            SectionLabel(name: "Without being asked")
+            SettingsRows {
                 if store.isHere {
                     SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
                         SettingsSwitch(isOn: !isPaused) { isOn in
@@ -106,8 +106,8 @@ struct DeskSettings: View {
                 }
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
-                        symbol: "clock", name: "\(readable(routine.name))", why: "\(says(routine))",
-                        opens: .routine(routine.name)
+                        symbol: "clock", look: look(routine), name: "\(readable(routine.name))",
+                        why: "\(says(routine))", opens: .routine(routine.name)
                     ) {
                         let isOn = routine.switch == .known(.on)
                         if store.isHere {
@@ -123,6 +123,12 @@ struct DeskSettings: View {
                 }
             }
         }
+    }
+
+    /// The face of the bot that a routine starts.
+    private func look(_ routine: RoutineInfo) -> Look? {
+        guard case .bot(let bot) = routine.action else { return nil }
+        return store.looks[bot]
     }
 
     private static func why(_ list: RoutineList) -> LocalizedStringKey {
@@ -149,21 +155,19 @@ struct DeskSettings: View {
     }
 }
 
-struct SettingsHead: View {
-    let name: LocalizedStringKey
+/// Settings under each other, with a line between two from where their words
+/// begin.
+struct SettingsRows<Rows: View>: View {
+    @ViewBuilder let rows: Rows
 
-    var body: some View {
-        Text(name)
-            .type(.headline)
-            .foregroundStyle(Paint.text)
-            .padding(.bottom, Space.s)
-            .accessibilityAddTraits(.isHeader)
-    }
+    var body: some View { Ruled(from: Desk.tile + Space.m) { rows } }
 }
 
 /// What's set, one line on what it does, and its control at the right.
 struct SettingsRow<Control: View>: View {
     let symbol: String
+    /// A bot's face in the symbol's place, for what it does.
+    var look: Look?
     let name: LocalizedStringKey
     let why: LocalizedStringKey
     /// The page that says more of it.
@@ -184,16 +188,16 @@ struct SettingsRow<Control: View>: View {
             control
         }
         .padding(.vertical, Space.m)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Paint.raised).frame(height: Space.hair)
-                .padding(.leading, Desk.tile + Space.m)
-        }
         .accessibilityElement(children: .contain)
     }
 
     private var words: some View {
         HStack(spacing: Space.m) {
-            DeskTile { Image(systemName: symbol).imageScale(.small) }
+            if let look {
+                FaceView(look: look, pixel: Pixel.tab).frame(width: Desk.tile)
+            } else {
+                DeskTile { Image(systemName: symbol).imageScale(.small) }
+            }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(name).type(.body).foregroundStyle(Paint.text)
                 Text(why).type(.footnote).foregroundStyle(Paint.muted)
