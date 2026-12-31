@@ -1,6 +1,7 @@
 //! What a paired phone writes (docs/spec-relay.md §5.5, §5.8, §6.1), through
 //! a relay on this Mac: once each, said to be from the phone, and of what
-//! waits on you only a mention. Every key, pass and address is made here.
+//! waits on you without a signature only a mention; what it signs is in
+//! [`crate::phone_answers`]. Every key, pass and address is made here.
 
 use crate::card_work::{export, ready};
 use crate::done_asks::next_done;
@@ -24,7 +25,7 @@ use tokio::time::timeout;
 const REPLY: &str = "Hi! The orders are in orders.csv.";
 
 /// Phone 1, paired and connected, and the relay it needs.
-async fn connected(d: &Daemon) -> (Relay, FakePhone, Connected) {
+pub async fn connected(d: &Daemon) -> (Relay, FakePhone, Connected) {
     let relay = Relay::start(&[PASS]).await;
     let phone = paired_phone(d, &relay).await;
     let connected = phone.connect().await.expect("in");
@@ -32,7 +33,7 @@ async fn connected(d: &Daemon) -> (Relay, FakePhone, Connected) {
 }
 
 /// Write from the phone, each time as something new.
-async fn write(
+pub async fn write(
     phone: &mut Connected,
     method: &str,
     mut params: Value,
@@ -43,7 +44,7 @@ async fn write(
 }
 
 /// Post from the phone.
-async fn says(phone: &mut Connected, place: &str, text: &str) -> PostResult {
+pub async fn says(phone: &mut Connected, place: &str, text: &str) -> PostResult {
     let params = json!({ "channel": place, "text": text });
     let posted = write(phone, method::CHANNEL_POST, params).await;
     serde_json::from_value(posted.expect("posted")).expect("what a post gives")
@@ -56,7 +57,7 @@ async fn stops(phone: &mut Connected, run: u64) {
     assert_eq!(stopped.number, run);
 }
 
-fn refusal(said: Result<Value, PhoneError>) -> (i64, String) {
+pub fn refusal(said: Result<Value, PhoneError>) -> (i64, String) {
     match said {
         Err(PhoneError::Refused { code, message }) => (code, message),
         other => panic!("not refused: {other:?}"),
@@ -64,7 +65,7 @@ fn refusal(said: Result<Value, PhoneError>) -> (i64, String) {
 }
 
 /// The phone an event says it came from.
-fn via(event: &EventRecord) -> Option<u64> {
+pub fn via(event: &EventRecord) -> Option<u64> {
     let via = event.data.get("via")?;
     assert_eq!(via.as_object().map(serde_json::Map::len), Some(1), "{via}");
     Some(via["phone"].as_u64().expect("a number"))
@@ -230,7 +231,7 @@ async fn a_phone_dismisses_a_mention() {
 
 /// Neither way, nor with another command; it still waits for the Mac.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_permission_ask_cant_be_answered_from_a_phone() {
+async fn a_permission_ask_cant_be_answered_from_a_phone_that_signed_nothing() {
     let mut d = Daemon::start([command("echo hi"), FakeTurn::text("Done.")]).await;
     let _dir = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
@@ -239,10 +240,10 @@ async fn a_permission_ask_cant_be_answered_from_a_phone() {
     let id = next_ask(&mut notes).await;
     let before = events(&client).await.len();
     let keep = "a phone answers once or deny; keep a rule on the Mac";
-    let here = "answer this on the Mac";
+    let unsigned = "this answer needs Face ID on the phone";
     for (answer, command, why) in [
-        ("once", None, here),
-        ("deny", None, here),
+        ("once", None, unsigned),
+        ("deny", None, unsigned),
         ("run", None, keep),
         ("mac", None, keep),
         ("team", None, keep),

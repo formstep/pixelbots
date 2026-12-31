@@ -1,5 +1,5 @@
-//! `phone.status` and `phone.remove`: the phones paired with this Mac
-//! (docs/spec-relay.md §4.6, §5.9). Yours alone; neither a bot's session nor
+//! `phone.status`, `phone.remove` and `phone.set`: the phones paired with
+//! this Mac (docs/spec-relay.md §4.6, §5.9). Yours alone; neither a bot's session nor
 //! a phone can call them.
 //!
 //! No key, no door and not the relay's pass is ever in what they answer.
@@ -17,7 +17,8 @@ pub struct PhoneStatus {
     /// When another Mac last took this Mac's place at the relay, as one with
     /// a copy of its keys does.
     pub another_mac_ms: Option<i64>,
-    /// Whether a phone may answer what waits on you, once it can.
+    /// Whether a phone may answer permission, budget, run start and gate
+    /// asks, each signed after Face ID.
     pub signed_answers: bool,
     pub phones: Vec<PhoneInfo>,
     /// Those of them by whose door connecting failed often of late, by
@@ -97,6 +98,13 @@ pub struct PhoneRemoved {
     pub name: String,
     /// What's left to do, also of removals before this one.
     pub unfinished: Vec<PhoneUnfinished>,
+}
+
+/// `phone.set`: whether phones may give signed answers. It answers nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneSetParams {
+    pub signed_answers: bool,
 }
 
 #[cfg(test)]
@@ -180,8 +188,20 @@ mod tests {
     }
 
     #[test]
-    fn a_paired_phone_may_neither_list_the_phones_nor_remove_one() {
+    fn the_switch_is_named_with_what_its_set_to() {
+        let off = PhoneSetParams {
+            signed_answers: false,
+        };
+        on_the_wire(&off, &json!({ "signed_answers": false }));
+        refused::<PhoneSetParams>(json!({}));
+        refused::<PhoneSetParams>(json!({ "signed_answers": null }));
+        refused::<PhoneSetParams>(json!({ "signed_answers": true, "relay": "x.example" }));
+    }
+
+    #[test]
+    fn a_paired_phone_may_neither_list_the_phones_nor_change_anything_of_them() {
         assert_eq!(phone::access(method::PHONE_STATUS), None);
         assert_eq!(phone::access(method::PHONE_REMOVE), None);
+        assert_eq!(phone::access(method::PHONE_SET), None);
     }
 }

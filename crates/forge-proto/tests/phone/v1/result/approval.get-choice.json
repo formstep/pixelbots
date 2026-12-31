@@ -1,0 +1,17 @@
+{
+  "id": 818,
+  "status": "approved",
+  "run": 152,
+  "requested_by": "developer",
+  "channel": "#80",
+  "ask": {
+    "kind": "question",
+    "about": "which date the export has",
+    "question": "The order has two dates.\n\nWhich one goes in the file?",
+    "choices": ["When it was placed", "When it was sent"],
+    "tainted": true
+  },
+  "answer": null,
+  "said": { "choice": 2 },
+  "created_at_ms": 1798376470000
+}

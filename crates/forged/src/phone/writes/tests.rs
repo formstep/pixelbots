@@ -3,10 +3,9 @@
 
 use super::*;
 use crate::testing::{forged_with_factory, new_run};
-use forge_core::approval::{Ask, MentionAsk};
+use forge_core::approval::{Ask, MentionAsk, Via};
 use forge_core::chat::LEAD_CHAT;
 use forge_core::run::RunStatus;
-use forge_proto::method;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::messages::{self, Message};
 use forge_store::runs::{self, NewRun, StartedBy};
@@ -353,5 +352,5 @@ async fn a_phone_dismisses_a_mention_and_the_ask_says_on_which() {
     mac.does(answer("deny")).await.unwrap();
     let read = move |c: &forge_store::Connection| approvals::get(c, id);
     let kept = mac.host.store.read(read).await.unwrap().unwrap();
-    assert_eq!(kept.via, Some(1));
+    assert_eq!(kept.via, Via::of(Caller::Phone(1)));
 }

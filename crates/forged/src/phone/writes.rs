@@ -17,7 +17,7 @@ use crate::rpc::{self, Failure};
 use forge_core::caller::Caller;
 use forge_core::digest::sha256_hex;
 use forge_core::ids::is_uuid;
-use forge_proto::{Request, RpcError, code};
+use forge_proto::{Request, RpcError, code, method};
 use forge_store::phone_requests::{self, Known, RequestKey};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -102,9 +102,10 @@ impl Writes {
         let factory = write.req.params.get("factory").and_then(Value::as_str);
         let host = rpc::host(daemon, factory).map_err(Failure::into_rpc)?;
         let digest = write.digest();
+        let request_id = write.request_id;
         let key = RequestKey {
             phone: number,
-            request_id: write.request_id,
+            request_id: request_id.clone(),
         };
         let turn = self.turn(&host, &key);
         let _until_done = turn.lock().await;
@@ -132,7 +133,12 @@ impl Writes {
             }
         }
         let Request { method, params, .. } = write.req;
-        let done = rpc::handle(daemon, &method, params, Caller::Phone(number)).await;
+        let done = if method == method::APPROVAL_RESOLVE {
+            // Its signature is over the id, too.
+            rpc::resolve_from_phone(daemon, params, number, request_id).await
+        } else {
+            rpc::handle(daemon, &method, params, Caller::Phone(number)).await
+        };
         let done = done.map_err(Failure::into_rpc);
         if let Err(why) = &done
             && why.code == code::INTERNAL

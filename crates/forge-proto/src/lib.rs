@@ -78,8 +78,8 @@ pub use methods::{
 pub use methods::{method, notify};
 pub use notices::{ApprovalNotice, AskEnded, Ending};
 pub use paired::{
-    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneStatus,
-    PhoneUnfinished,
+    PhoneConnection, PhoneFailed, PhoneInfo, PhoneRemoveParams, PhoneRemoved, PhoneSetParams,
+    PhoneStatus, PhoneUnfinished,
 };
 pub use pairing::{
     PhonePairAsks, PhonePairConfirmParams, PhonePairConfirmed, PhonePairParams,
@@ -127,9 +127,10 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 42: `phone.set`, which an older client never calls.
 /// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
 /// bot, or what one is told), which an older client can't read, and a `plan`

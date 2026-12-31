@@ -181,6 +181,8 @@ mod tests {
             "echo y | forge phone pair",
             "forge phone list",
             "forge phone remove 1",
+            "forge phone answers on",
+            "forge phone answers off",
         ] {
             assert_eq!(prepared(&ws, line).err().as_deref(), Some(only), "{line}");
         }

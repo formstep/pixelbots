@@ -245,6 +245,8 @@ pub mod method {
         pub const PHONE_STATUS: &str = "phone.status";
         /// Remove one for good: from then on it's refused everything.
         pub const PHONE_REMOVE: &str = "phone.remove";
+        /// Turn the answers that phones sign on or off.
+        pub const PHONE_SET: &str = "phone.set";
     }
 }
 

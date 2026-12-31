@@ -35,6 +35,7 @@ mod workflows;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::phone::answers::Answerer;
 use crate::workflows::Control;
 use forge_core::caller::Caller;
 use forge_proto::{RpcError, code, method};
@@ -165,11 +166,27 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::RUN_DISCARD => ok(runs::discard(daemon, params(p)?).await?),
         method::EVENT_QUERY => ok(runs::events(daemon, params(p)?).await?),
 
-        method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
-        method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
-        method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?, by).await?),
+        method::APPROVAL_LIST => match by {
+            Caller::Mac => ok(approvals::list(daemon, params(p)?).await?),
+            Caller::Phone(_) => ok(approvals::to_phone::list(daemon, params(p)?).await?),
+        },
+        method::APPROVAL_GET => match by {
+            Caller::Mac => ok(approvals::get(daemon, params(p)?).await?),
+            Caller::Phone(_) => ok(approvals::to_phone::get(daemon, params(p)?).await?),
+        },
+        method::APPROVAL_RESOLVE => {
+            let by = match by {
+                Caller::Mac => Answerer::Mac,
+                // One that's signed comes by [`resolve_from_phone`].
+                Caller::Phone(number) => Answerer::Phone {
+                    number,
+                    signed: None,
+                },
+            };
+            ok(approvals::resolve(daemon, params(p)?, by).await?)
+        }
         method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
-        method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?).await?),
+        method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?, by).await?),
         method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
         method::MEMORY_LIST => ok(memory::list(daemon, params(p)?).await?),
         method::MEMORY_SEARCH => ok(memory::search(daemon, params(p)?).await?),
@@ -204,6 +221,24 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
+        other => more(daemon, other, p).await,
+    }
+}
+
+/// `approval.resolve` of phone `number`, which may be signed; the signature
+/// is over the write's `request_id` too.
+pub async fn resolve_from_phone(
+    daemon: &Arc<Daemon>,
+    params: Value,
+    number: u32,
+    request_id: String,
+) -> Reply {
+    ok(approvals::to_phone::resolve(daemon, params, (number, request_id)).await?)
+}
+
+/// Routines, usage, phones, templates, the starter, settings and workflows.
+async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
+    match name {
         method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
         method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
         method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),
@@ -215,19 +250,13 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
         method::USAGE_LIMITS => ok(usage::limits(daemon)),
 
-        other => more(daemon, other, p).await,
-    }
-}
-
-/// Phones, templates, the starter, settings and workflows.
-async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
-    match name {
         method::PHONE_PAIR_START => ok(phone::start(daemon, params(p)?).await?),
         method::PHONE_PAIR_WAIT => ok(phone::wait(daemon, params(p)?).await?),
         method::PHONE_PAIR_CONFIRM => ok(phone::confirm(daemon, params(p)?).await?),
         method::PHONE_PAIR_CANCEL => ok(phone::cancel(daemon, params(p)?).await?),
         method::PHONE_STATUS => ok(phone::status(daemon).await?),
         method::PHONE_REMOVE => ok(phone::remove(daemon, params(p)?).await?),
+        method::PHONE_SET => ok(phone::set(daemon, params(p)?).await?),
 
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),

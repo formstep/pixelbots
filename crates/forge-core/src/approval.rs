@@ -11,6 +11,7 @@ mod ending;
 mod permission;
 pub mod plan;
 mod question;
+mod via;
 
 pub use bot::{BotChangeAsk, NewBotAsk};
 pub use cards::{CardAsked, EditAsk, MoveAsk, SetsOff, StartAsk, Was};
@@ -21,6 +22,7 @@ pub use ending::{AskEnded, Ending};
 pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 pub use plan::{PlanAsk, ProjectChangeAsk};
 pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
+pub use via::{Signed, Via};
 
 use crate::budget::Exhausted;
 use crate::chat::Trust;

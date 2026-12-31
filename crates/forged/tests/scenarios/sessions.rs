@@ -221,6 +221,7 @@ fn pairing() -> Vec<(&'static str, Value)> {
         (method::PHONE_PAIR_CANCEL, json!({ "pairing": pairing })),
         (method::PHONE_STATUS, Value::Null),
         (method::PHONE_REMOVE, json!({ "number": 1 })),
+        (method::PHONE_SET, json!({ "signed_answers": true })),
     ]
 }
 

@@ -8,11 +8,13 @@
 //! the app's tests read too.
 
 mod hello;
+mod signing;
 
 pub use hello::{
     HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, NotPaired, PHONE_VERSION, Pair, Paired,
     Update, WhyNotPaired,
 };
+pub use signing::{PhoneApproval, SignedAnswer};
 
 use crate::method;
 
@@ -54,7 +56,9 @@ pub const READS: &[&str] = &[
 pub const WRITES: &[&str] = &[
     method::CHANNEL_POST,
     method::RUN_CANCEL,
+    // Which asks, and which of them signed, is forged's to say.
     method::APPROVAL_RESOLVE,
+    method::QUESTION_ANSWER,
 ];
 
 /// What a phone's call of `method` does; `None` if it may not call it.
@@ -99,7 +103,12 @@ mod tests {
             "approval.list",
             "approval.get",
         ];
-        let writes = ["channel.post", "run.cancel", "approval.resolve"];
+        let writes = [
+            "channel.post",
+            "run.cancel",
+            "approval.resolve",
+            "question.answer",
+        ];
         for &name in method::ALL {
             let may = if reads.contains(&name) {
                 Some(Access::Read)
@@ -131,6 +140,7 @@ mod tests {
             "card.comment",
             "phone.pair.start",
             "phone.remove",
+            "phone.set",
         ] {
             assert_eq!(access(name), None, "{name:?}");
         }

@@ -114,10 +114,10 @@ mod tests {
         }
     }
 
-    /// It reads one with `approval.list`. Answering joins what a phone may
-    /// call with the step that builds it there (the relay's spec, §5.4).
+    /// Once, by its `request_id` (the relay's spec, §7.3).
     #[test]
-    fn a_paired_phone_may_not_answer_a_question_yet() {
-        assert_eq!(phone::access(method::QUESTION_ANSWER), None);
+    fn a_paired_phone_may_answer_a_question() {
+        let access = phone::access(method::QUESTION_ANSWER);
+        assert_eq!(access, Some(phone::Access::Write));
     }
 }
