@@ -288,6 +288,61 @@ import Testing
         #expect(nextLink.closes == 0)
     }
 
+    /// A stop ends its being new: a try you make after one is closed as you
+    /// leave.
+    @Test(arguments: [Why.notLetIn, .wrongMac, .update(.app, words: "old")])
+    func aPhoneJustPairedThatIsRefusedIsClosedLikeAnyOther(why: Why) async throws {
+        set { $0.mac = nil }
+        await start()
+        entry.pair(with: "FORGE1:x")
+        await entry.settled()
+        let session = try #require(entry.paired?.session)
+        nextLink.lose(why)
+        try await until { session.stop?.isTrying == false }
+        #expect(nextLink.closes == 0, "you're there to read it")
+        entry.tryAgain()
+        try await until { session.stop?.isTrying == true }
+        entry.wentToBack()
+        #expect(nextLink.connects == 2 && nextLink.closes == 1)
+    }
+
+    /// Refused while you're gone, it's closed there and then.
+    @Test func aPhoneJustPairedThatIsRefusedWhileYouAreGoneIsClosed() async throws {
+        set { $0.mac = nil }
+        await start()
+        entry.pair(with: "FORGE1:x")
+        await entry.settled()
+        let session = try #require(entry.paired?.session)
+        entry.wentToBack()
+        #expect(nextLink.closes == 0)
+        nextLink.lose(.notLetIn)
+        try await until { nextLink.closes == 1 }
+        entry.cameToFront()
+        #expect(session.stop?.kind == .notLetIn && nextLink.connects == 1, "it still says so")
+    }
+
+    /// The Mac has forgotten it by then, so nothing is left to wait for.
+    @Test func aPhoneJustPairedStopsTryingOnceItsTimeIsOver() async throws {
+        let world = World(newFor: .milliseconds(50))
+        world.session.start()
+        world.session.leave()
+        #expect(world.link.connects == 1 && world.link.closes == 0)
+        world.link.lose(.macAway)
+        try await world.until { world.link.closes == 1 }
+        world.session.comeBack()
+        #expect(world.link.connects == 2)
+    }
+
+    @Test func aPhoneWhoseTimeIsOverInFrontIsClosedAsYouLeave() async throws {
+        let world = World(newFor: .milliseconds(50))
+        world.session.start()
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isNew }
+        #expect(world.link.closes == 0, "it goes on trying while you're there")
+        world.session.leave()
+        #expect(world.link.closes == 1)
+    }
+
     /// Nor does what the last try said go.
     @Test func aStopIsStillOneWhenTheAppComesBack() async throws {
         await start()

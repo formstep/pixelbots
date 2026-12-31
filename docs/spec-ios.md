@@ -1547,7 +1547,8 @@ its result stays on screen saying so.
 
 The app is connected only while it's in front and unlocked. The one exception is a phone's first
 connection after pairing: the Mac forgets a phone that isn't back within 30 seconds (R§4.5), so
-leaving the app doesn't end that one, and it's closed once it has opened.
+leaving the app doesn't end that one yet. While the app is away it's closed once it has opened,
+once it ends in one of the stops below, or after those 30 seconds, whichever comes first.
 
 1. `URLSessionWebSocketTask` to `wss://<relay>/v1/phone` with the headers of R§3.3
    (`Forge-Place`, `Forge-Door`, `User-Agent: forge-ios/<version>`). `ws` only for `localhost`
