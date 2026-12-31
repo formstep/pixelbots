@@ -415,7 +415,7 @@ diamond doesn't say that something waits.
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
-| An answer that's signed | `faceid` |
+| An answer that's signed, on the iPhone and on a Mac | `faceid`, `touchid` |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
   it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
