@@ -75,7 +75,7 @@ that fails: what's under it will change anyway.
 
 [references/checks.md](references/checks.md) has each with how to see it in a picture. In short:
 
-- **Color:** the accent only on the tray of what waits for the person, its count and the send button when
+- **Color:** the accent only on the field of what waits for the person, its count and the send button when
   it's ready, never on a word or a tab's symbol. In a status only the mark has a color. No answer of an
   ask has it on the iPhone. A bot's hue on its face and name only.
 - **Type:** each line in the text style DESIGN.md gives it; three weights, with names in a list
@@ -113,8 +113,8 @@ Answer "looks right", or a list. One finding is one line with four parts:
 > **Where** (screen, variant, part) · **what it is** · **what it should be** (DESIGN.md's or the
 > stylesheet's name, or the spec's section) · **how sure** (measured, or by eye)
 
-- "Bots, dark, developer's row: 'asks you' is in the accent. The word should be `text`, with only
-  `tray` in `accent-fill` (DESIGN.md, Status). By eye."
+- "Bots, dark, developer's row: 'needs you' is in the accent. The word should be `text`, with only
+  `field` in `accent-fill` (DESIGN.md, Status). By eye."
 - "Activity, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
   scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
 - "Ask (command), dark: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
