@@ -19,6 +19,10 @@ use serde_json::{Value, json};
 
 /// The most of a picture, in bytes: its base64 fits in one answer.
 const MAX_PICTURE: usize = 2 * 1024 * 1024;
+/// The most of its width times its height: a whole page on a sharp screen,
+/// several screens long. A flat picture of a hundred times that is a small
+/// file, and takes gigabytes to draw.
+const MAX_PIXELS: u64 = 40_000_000;
 const MAX_WORDS: usize = 200;
 const MAX_TRIED: usize = 8;
 
@@ -125,7 +129,7 @@ fn checked(
     let read = |path: &Option<String>| match (path, ws) {
         (None, _) => Ok(None),
         (Some(_), None) => Err("this run has no project folder to read a picture from.".into()),
-        (Some(path), Some(ws)) => picture(ws, path).map(Some),
+        (Some(path), Some(ws)) => picture(ws, path, secrets).map(Some),
     };
     Ok(NewResult {
         run_id,
@@ -154,7 +158,7 @@ fn line(what: &str, text: &str, secrets: &Redactor) -> Result<String, String> {
 }
 
 /// A picture as it is on disk now, checked as `read_file` checks a path.
-fn picture(ws: &Workspace, path: &str) -> Result<Picture, String> {
+fn picture(ws: &Workspace, path: &str, secrets: &Redactor) -> Result<Picture, String> {
     let (file, real) = ws.open_read(path).map_err(|e| format!("{e}."))?;
     let shown = ws.relative(&real);
     let bytes = read_all(&file, &shown)?;
@@ -166,6 +170,20 @@ fn picture(ws: &Workspace, path: &str) -> Result<Picture, String> {
             "`{shown}` is {} bytes; a picture has at most {MAX_PICTURE}. Make it smaller.",
             bytes.len()
         ));
+    }
+    match size::of(&bytes) {
+        None => return Err(format!("`{shown}` doesn't say how big it is.")),
+        Some((width, height)) if u64::from(width) * u64::from(height) > MAX_PIXELS => {
+            return Err(format!(
+                "`{shown}` is {width} by {height}; a picture has at most {MAX_PIXELS} pixels. \
+                 Make it smaller."
+            ));
+        }
+        Some(_) => {}
+    }
+    // Text can stand in a picture's file, behind its first bytes.
+    if secrets.holds_secret(&String::from_utf8_lossy(&bytes)) {
+        return Err(format!("`{shown}` holds a secret."));
     }
     Ok(Picture {
         mime_type: mime_type.into(),
@@ -188,5 +206,6 @@ pub fn put(tx: &mut Tx<'_>, new: &NewResult) -> Result<(String, bool), StoreErro
     })
 }
 
+mod size;
 #[cfg(test)]
 mod tests;

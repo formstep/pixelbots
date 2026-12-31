@@ -17,7 +17,9 @@ the folder and went with it.
 3. It has no permission of its own, since it changes nothing but what you see. Its pictures are files, so the bot must
    be one that reads files without asking. Where the rules say `ask`, the call is refused rather than asked about: an
    ask for a picture would cost more attention than the picture saves.
-4. The path is checked by the code that `read_file` uses, and the file must begin as a PNG or a JPEG does.
+4. The path is checked by the code that `read_file` uses, and the file must begin as a PNG or a JPEG does, say
+   how big it is, have at most 40 million pixels, since a small file can take gigabytes to draw, and hold no secret as
+   text.
 5. Only you read results, and for now only on the Mac the factory is on.
 
 ## Alternatives
@@ -30,6 +32,7 @@ the folder and went with it.
 ## Consequences
 
 - What a result says is the bot's word. It isn't a check, and nothing in Forge treats it as one.
-- Up to 200 MB of pictures are in the factory's database, and so in each of its backups.
+- Up to 40 MB of pictures are in the factory's database, and so in each of its backups: at most 320 MB with the seven
+  daily ones, and 40 MB more with each one from before an upgrade. When they pass that, the oldest results go.
 - A phone and a Mac paired from outside don't have results yet: a picture is bigger than what a phone's answer may
   hold, and what leaves the Mac needs a decision of its own.

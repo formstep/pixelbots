@@ -1,7 +1,8 @@
 use super::*;
 use crate::tools::files::tests::{Fixture, fixture};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x05\0\0\0\x02\xd0rest";
+const JPEG: &[u8] = b"\xff\xd8\xff\xe0\0\x04ab\xff\xc0\0\x0b\x08\x02\xd0\x05\0rest";
 const TOKEN: &str = "tok-4f9a2c7e1b";
 
 fn args(value: Value) -> ShowResultArgs {
@@ -16,7 +17,7 @@ fn show(f: &Fixture, value: Value) -> Result<NewResult, String> {
 fn with_pictures() -> Fixture {
     let f = fixture();
     std::fs::write(f.root.join("before.png"), PNG).unwrap();
-    std::fs::write(f.root.join("after.jpg"), b"\xff\xd8\xff\xe0rest").unwrap();
+    std::fs::write(f.root.join("after.jpg"), JPEG).unwrap();
     f
 }
 
@@ -61,7 +62,17 @@ fn no_other_file_is_taken_for_a_picture() {
     let mut big = PNG.to_vec();
     big.resize(MAX_PICTURE + 1, 0);
     std::fs::write(f.root.join("big.png"), big).unwrap();
+    // A flat one of 40,000 by 40,000 is a small file.
+    let mut huge = PNG.to_vec();
+    huge[16..24].copy_from_slice(&[0, 0, 0x9c, 0x40, 0, 0, 0x9c, 0x40]);
+    std::fs::write(f.root.join("huge.png"), huge).unwrap();
+    std::fs::write(f.root.join("cut.png"), &PNG[..20]).unwrap();
+    let keys = [PNG, b"\nKEY=", TOKEN.as_bytes(), b"\n"].concat();
+    std::fs::write(f.root.join("keys.png"), keys).unwrap();
     for path in [
+        "huge.png",
+        "cut.png",
+        "keys.png",
         "../outside/x.png",
         "link.png",
         ".git/x.png",

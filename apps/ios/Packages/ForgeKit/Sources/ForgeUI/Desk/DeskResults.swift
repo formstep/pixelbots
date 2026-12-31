@@ -39,7 +39,7 @@ private struct ResultView: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     HStack(spacing: Space.s) {
                         FaceView(look: store.looks[result.bot], pixel: Pixel.name)
-                        Text(verbatim: "\(inALine(result.bot)) finished \(inALine(result.title))")
+                        Text(verbatim: "\(inALine(result.bot)) shows \(inALine(result.title))")
                             .type(.subheadline)
                             .foregroundStyle(Paint.muted)
                     }
@@ -136,7 +136,7 @@ private struct ResultPictures: View {
 
     var body: some View {
         Group {
-            if let problem = data(.after).problem ?? data(.before).problem {
+            if let problem = data(.after)?.problem ?? data(.before)?.problem {
                 EmptyLine("\(problem)")
             } else if let after, let before {
                 Compared(before: before, after: after)
@@ -156,17 +156,19 @@ private struct ResultPictures: View {
                 store.want(.picture(ofCard: result.card, side))
             }
         }
-        .onChange(of: data(.before).value, initial: true) { _, its in before = its.flatMap(Self.picture) }
-        .onChange(of: data(.after).value, initial: true) { _, its in after = its.flatMap(Self.picture) }
+        .onChange(of: data(.before)?.value, initial: true) { _, its in before = its.flatMap(Self.picture) }
+        .onChange(of: data(.after)?.value, initial: true) { _, its in after = its.flatMap(Self.picture) }
     }
 
-    private func data(_ side: PictureSide) -> Loaded<PictureData> {
-        store.shelf[picture: ResultPictureParams(factory: store.id, card: result.card, side: side)]
+    /// Nothing for a side it doesn't have: what's there is of one it replaced.
+    private func data(_ side: PictureSide) -> Loaded<PictureData>? {
+        guard result.has(side) else { return nil }
+        return store.shelf[picture: ResultPictureParams(factory: store.id, card: result.card, side: side)]
     }
 
     private var isUnreadable: Bool {
-        data(.after).value != nil && after == nil
-            || result.has(.before) && data(.before).value != nil && before == nil
+        data(.after)?.value != nil && after == nil
+            || result.has(.before) && data(.before)?.value != nil && before == nil
     }
 
     private static func picture(_ its: PictureData) -> NSImage? { NSImage(data: its.data) }
@@ -195,23 +197,24 @@ private struct Tried: View {
                 columns: [GridItem(.adaptive(minimum: Desk.check), spacing: Space.m, alignment: .top)],
                 alignment: .leading, spacing: Space.m
             ) {
-                ForEach(tried, id: \.self) { row($0) }
+                ForEach(tried.indices, id: \.self) { row(tried[$0]) }
             }
         }
         .padding(.top, Space.m)
     }
 
-    /// `It used what it built, step by step, as you would. All 3 worked.`
+    /// `It says it used what it built, as you would, and all 3 worked.` It's
+    /// the bot's word: Forge checked none of it.
     private var sum: String {
         let failed = tried.count { !$0.worked }
         let came =
             switch (failed, tried.count) {
-            case (0, 1): "It worked."
-            case (0, 2): "Both worked."
-            case (0, let all): "All \(all) worked."
-            case (let some, let all): "\(some) of \(all) didn't work."
+            case (0, 1): "it worked"
+            case (0, 2): "both worked"
+            case (0, let all): "all \(all) worked"
+            case (let some, let all): "\(some) of \(all) didn't work"
             }
-        return "It used what it built, step by step, as you would. \(came)"
+        return "It says it used what it built, as you would, and \(came)."
     }
 
     private func row(_ one: TriedInfo) -> some View {

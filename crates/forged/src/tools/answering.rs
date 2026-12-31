@@ -62,6 +62,9 @@ fn refused(mode: RunMode, tool: Option<Tool>) -> Option<&'static str> {
         RunMode::Setup | RunMode::Onboarding if tool == Some(Tool::ReadCardComments) => {
             Some("Not run: card comments are only for runs working on a card.")
         }
+        RunMode::Setup | RunMode::Onboarding if tool == Some(Tool::ShowResult) => {
+            Some("Not run: a result is only for runs working on a card.")
+        }
         _ if reads => None,
         RunMode::Question if tool == Some(Tool::AskBot) => None,
         RunMode::Question => Some(questions::ANSWER_ONLY),
@@ -146,17 +149,15 @@ mod tests {
     }
 
     #[test]
-    fn the_card_reader_never_widens_a_restricted_run_mode() {
+    fn what_is_of_a_card_never_widens_a_restricted_run_mode() {
         for &mode in RunMode::ALL {
             let works = matches!(
                 mode,
                 RunMode::Interactive | RunMode::Automated | RunMode::WorkflowStep
             );
-            assert_eq!(
-                refused(mode, Some(Tool::ReadCardComments)).is_none(),
-                works,
-                "{mode}"
-            );
+            for tool in [Tool::ReadCardComments, Tool::ShowResult] {
+                assert_eq!(refused(mode, Some(tool)).is_none(), works, "{mode}");
+            }
         }
     }
 

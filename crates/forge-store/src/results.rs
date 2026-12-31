@@ -10,8 +10,9 @@ use crate::{Result, Tx, json as list_of, runs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
-/// What the pictures of all a factory's results may take.
-const MAX_ALL_BYTES: i64 = 200 * 1024 * 1024;
+/// What the pictures of all a factory's results may take: about a hundred
+/// of them. Each daily copy of the database has them too.
+const MAX_ALL_BYTES: i64 = 40 * 1024 * 1024;
 
 /// A picture as it was when the bot showed it.
 #[derive(Debug, Clone, PartialEq, Eq)]

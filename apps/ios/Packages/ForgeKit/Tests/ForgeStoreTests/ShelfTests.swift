@@ -46,6 +46,31 @@ import Testing
         #expect(store.shelf[picture: none].value == nil && store.shelf[picture: none].problem != nil)
     }
 
+    /// The one before of a result that has none now would stand beside the
+    /// wrong one of after.
+    @Test func aPictureGoesWithTheResultItWasOf() throws {
+        func result(_ sides: [PictureSide]) -> Loaded<[ResultInfo]> {
+            Loaded(value: [
+                ResultInfo(
+                    card: 97, title: "", project: "shop", bot: "qa", run: 1, words: "", tried: [],
+                    tainted: false, atMs: 1, pictures: sides.map(Word.known))
+            ])
+        }
+        func picture(_ side: PictureSide) -> ResultPictureParams {
+            ResultPictureParams(factory: "acme", card: 97, side: side)
+        }
+        var shelf = Shelf()
+        shelf.results = result([.before, .after])
+        for side in PictureSide.allCases {
+            shelf[picture: picture(side)] = Loaded(value: PictureData(mimeType: "image/png", data: Data()))
+        }
+        shelf.results = result([.after])
+        #expect(shelf[picture: picture(.before)].value == nil)
+        #expect(shelf[picture: picture(.after)].value != nil)
+        shelf.results = Loaded(value: [])
+        #expect(shelf[picture: picture(.after)].value == nil)
+    }
+
     @Test func whatYouSetIsReadAgain() async throws {
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         #expect(await store.set(botsAtOnce: 4) == nil)

@@ -9,7 +9,7 @@ use forge_proto::{PictureSide, ResultInfo, ToolImage, code, method};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnow";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x05\0\0\0\x02\xd0now";
 
 fn show(before: Option<&str>) -> FakeTurn {
     let mut args = json!({
@@ -64,7 +64,7 @@ async fn you_look_at_what_a_cards_work_came_to() {
     let after = json!({ "card": 1, "side": "after" });
     let picture: ToolImage = call(&client, method::RESULT_PICTURE, after).await;
     assert_eq!(picture.mime_type, "image/png");
-    assert_eq!(picture.data, "iVBORw0KGgpub3c=");
+    assert_eq!(picture.data, "iVBORw0KGgoAAAANSUhEUgAABQAAAALQbm93");
     for (card, side) in [(1, "before"), (2, "after")] {
         let asked = json!({ "card": card, "side": side });
         let refused = refusal(&client, method::RESULT_PICTURE, asked).await;

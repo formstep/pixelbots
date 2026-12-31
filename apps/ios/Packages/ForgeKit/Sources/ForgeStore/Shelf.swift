@@ -18,7 +18,17 @@ public struct Shelf {
     public internal(set) var checks = Loaded<[Check]>()
     public internal(set) var status = Loaded<DaemonStatus>()
     /// The last shown first.
-    public internal(set) var results = Loaded<[ResultInfo]>()
+    public internal(set) var results = Loaded<[ResultInfo]>() {
+        // A picture no result has any more is of one that was replaced, or
+        // that's gone.
+        didSet {
+            guard let shown = results.value else { return }
+            let having = Dictionary(shown.map { ($0.card, $0) }) { first, _ in first }
+            pictures = pictures.filter {
+                $0.value.value == nil || having[$0.key.card]?.has($0.key.side) == true
+            }
+        }
+    }
     private var pictures: [ResultPictureParams: Loaded<PictureData>] = [:]
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
