@@ -2,6 +2,7 @@ use super::*;
 use forge_core::command::parse;
 use nix::sys::signal::Signal;
 
+mod git_files;
 mod redirects;
 
 struct Fixture {

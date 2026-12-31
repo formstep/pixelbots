@@ -440,7 +440,17 @@ fn check_files(pipeline: &[&Segment], ws: &Workspace, from: &[&Path]) -> Result<
             ));
         }
         let checked = |folder: &Path, name: &String| {
-            ws.resolve_new(&ws.relative(&folder.join(name)))
+            // The folder git runs in, or the workspace's own, spelled another
+            // way (`././.`): as a repository that's the run's own, which
+            // `git push` could then lose a branch of.
+            let named = folder.join(name);
+            let own = [folder, ws.root()];
+            let resolved = if own.iter().any(|at| named.components().eq(at.components())) {
+                Err(PathError::Invalid(name.clone()))
+            } else {
+                ws.starting_at(folder).resolve_new(name)
+            };
+            resolved
                 .map(drop)
                 .map_err(|why| format!("`{shown}`: {why}"))
         };
