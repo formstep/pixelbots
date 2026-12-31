@@ -11,8 +11,6 @@ use super::report::{self, Limit};
 use crate::runs::claude::{self, Has, Process, Surroundings};
 use serde_json::Value;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, Take};
 use tokio::process::ChildStdout;
@@ -70,7 +68,7 @@ struct Session {
 
 impl Session {
     fn start(at: &Surroundings<'_>) -> io::Result<Self> {
-        empty(at.dir)?;
+        super::empty(at.dir)?;
         let mut process = claude::ask_usage(at)?;
         let output = BufReader::new(process.stdout()?.take(MOST));
         Ok(Self { process, output })
@@ -130,19 +128,11 @@ fn check(has: &Has) -> Result<(), Unread> {
     }
 }
 
-/// Make `dir` an empty folder only you can open.
-fn empty(dir: &Path) -> io::Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    std::fs::DirBuilder::new().mode(0o700).create(dir)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     /// What `claude` is started with, as a stand-in writes it down.
     struct Started {

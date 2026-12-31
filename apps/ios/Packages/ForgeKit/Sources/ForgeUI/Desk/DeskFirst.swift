@@ -113,6 +113,8 @@ struct DeskFirstBots: View {
     @Bindable var first: FirstBots
     let close: () -> Void
 
+    @State private var narrows: FirstBots.Pick?
+
     var body: some View {
         DeskAsking {
             switch first.stage {
@@ -134,7 +136,11 @@ struct DeskFirstBots: View {
                 AloneTitle("Who should join?")
                 if let problem = first.problem { FailureLine(words: flowing(problem)) }
                 ScrollView {
-                    Ruled { ForEach($first.picks) { PickRow(pick: $0) } }
+                    Ruled {
+                        ForEach($first.picks) { pick in
+                            PickRow(pick: pick) { narrows = pick.wrappedValue }
+                        }
+                    }
                 }
                 .frame(maxHeight: Desk.picks)
                 .fixedSize(horizontal: false, vertical: true)
@@ -166,27 +172,38 @@ struct DeskFirstBots: View {
         }
         .animation(Motion.fade, value: first.stage)
         .task { first.begin() }
+        .sheet(item: $narrows) { pick in
+            DeskRules(bot: pick.bot.name, rules: pick.rules) { await first.narrow(pick.id, to: $0) }
+        }
     }
 }
 
 /// A bot that could join: its job, and what it may do.
 private struct PickRow: View {
     @Binding var pick: FirstBots.Pick
+    let narrow: () -> Void
 
     var body: some View {
-        Toggle(isOn: $pick.isTicked) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: inALine(pick.bot.name)).type(.headline).foregroundStyle(Paint.text)
-                Text(verbatim: inALine(pick.bot.job)).type(.subheadline).foregroundStyle(Paint.text)
-                Text(verbatim: inALine(pick.bot.permissions)).type(.footnote).foregroundStyle(Paint.muted)
-                if let why = pick.bot.why {
-                    Text(verbatim: inALine(why)).type(.footnote).foregroundStyle(Paint.muted)
+        VStack(alignment: .leading, spacing: Space.s) {
+            Toggle(isOn: $pick.isTicked) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(verbatim: inALine(pick.bot.name)).type(.headline).foregroundStyle(Paint.text)
+                    Text(verbatim: inALine(pick.bot.job)).type(.subheadline).foregroundStyle(Paint.text)
+                    Text(verbatim: inALine(pick.bot.permissions)).type(.footnote).foregroundStyle(Paint.muted)
+                    if let why = pick.bot.why {
+                        Text(verbatim: inALine(why)).type(.footnote).foregroundStyle(Paint.muted)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .toggleStyle(DeskSwitchStyle())
+            Button("Let it do less…", action: narrow)
+                .buttonStyle(.plain)
+                .type(.footnote)
+                .foregroundStyle(pick.narrowed == nil ? Paint.muted : .text)
+                .hovered()
+                .accessibilityLabel(Text(verbatim: "Let \(inALine(pick.bot.name)) do less"))
         }
-        .toggleStyle(.switch)
-        .tint(Paint.good)
         .padding(.vertical, Space.m)
     }
 }

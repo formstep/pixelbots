@@ -86,6 +86,8 @@ public final class FactoryStore: Identifiable {
     /// everything. From another Mac it does what a paired phone may.
     public var isHere: Bool { link is any DeskLink }
     public var canSend: Bool { link.canSend }
+    /// Your answers from another device than the Mac.
+    public let answers: PhoneAnswers
 
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.
@@ -129,9 +131,10 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock) {
+    init(id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil) {
         self.id = id
         self.link = link
+        self.answers = answers ?? PhoneAnswers(link)
         self.clock = clock
     }
 

@@ -644,21 +644,24 @@
     "job": "Looks for what customers ask for",
     "permissions": "reads the web, comments on cards; asks before anything else",
     "ticked": false,
-    "why": "for finding what to build"
+    "why": "for finding what to build",
+    "bot_toml": "[bot]\nid = \"scout\"\nname = \"Scout\"\n\n[permissions]\nmode = \"standard\"\n"
    },
    {
     "id": "tester",
     "name": "Tester",
     "job": "Runs the tests and tries what's new",
     "permissions": "reads files, runs cargo test; asks before other commands",
-    "ticked": true
+    "ticked": true,
+    "bot_toml": "[bot]\nid = \"tester\"\nname = \"Tester\"\n\n[permissions]\nmode = \"standard\"\n"
    },
    {
     "id": "writer",
     "name": "Writer",
     "job": "Keeps the documentation right",
     "permissions": "reads files, changes docs/; asks before it commits",
-    "ticked": true
+    "ticked": true,
+    "bot_toml": "[bot]\nid = \"writer\"\nname = \"Writer\"\n\n[permissions]\nmode = \"standard\"\n"
    }
   ]
  },
@@ -751,79 +754,147 @@
   "factories": [],
   "active_runs": 2
  },
-  "results": [
+ "results": [
+  {
+   "card": 80,
+   "title": "Refund a part of an order",
+   "project": "shop",
+   "bot": "developer",
+   "run": 147,
+   "words": "You can now refund single things of an order, not only all of it.",
+   "tried": [
     {
-      "card": 80,
-      "title": "Refund a part of an order",
-      "project": "shop",
-      "bot": "developer",
-      "run": 147,
-      "words": "You can now refund single things of an order, not only all of it.",
-      "tried": [
-        {
-          "words": "Refunded one bowl of three things",
-          "worked": true
-        },
-        {
-          "words": "The customer's mail says which one",
-          "worked": true
-        }
-      ],
-      "tainted": false,
-      "at_ms": 1798106100000,
-      "pictures": [
-        "before",
-        "after"
-      ]
+     "words": "Refunded one bowl of three things",
+     "worked": true
     },
     {
-      "card": 97,
-      "title": "Gift cards",
-      "project": "shop",
-      "bot": "developer",
-      "run": 148,
-      "words": "You can now buy a gift card on the shop's first page.",
-      "tried": [
-        {
-          "words": "Bought a €25 card",
-          "worked": true
-        },
-        {
-          "words": "Paid with it at the checkout",
-          "worked": true
-        },
-        {
-          "words": "It arrived by email",
-          "worked": true
-        }
-      ],
-      "tainted": false,
-      "at_ms": 1798106400000,
-      "pictures": [
-        "before",
-        "after"
-      ]
-    },
-    {
-      "card": 75,
-      "title": "A receipt by mail",
-      "project": "shop",
-      "bot": "developer",
-      "run": 121,
-      "words": "Everybody who leaves an address gets the receipt by mail.",
-      "tried": [
-        {
-          "words": "Bought something and got the mail",
-          "worked": true
-        },
-        {
-          "words": "An address with a typo is asked for again",
-          "worked": false
-        }
-      ],
-      "tainted": false,
-      "at_ms": 1797875100000,
-      "pictures": []
+     "words": "The customer's mail says which one",
+     "worked": true
     }
-  ]
+   ],
+   "tainted": false,
+   "at_ms": 1798106100000,
+   "pictures": [
+    "before",
+    "after"
+   ]
+  },
+  {
+   "card": 97,
+   "title": "Gift cards",
+   "project": "shop",
+   "bot": "developer",
+   "run": 148,
+   "words": "You can now buy a gift card on the shop's first page.",
+   "tried": [
+    {
+     "words": "Bought a €25 card",
+     "worked": true
+    },
+    {
+     "words": "Paid with it at the checkout",
+     "worked": true
+    },
+    {
+     "words": "It arrived by email",
+     "worked": true
+    }
+   ],
+   "tainted": false,
+   "at_ms": 1798106400000,
+   "pictures": [
+    "before",
+    "after"
+   ]
+  },
+  {
+   "card": 75,
+   "title": "A receipt by mail",
+   "project": "shop",
+   "bot": "developer",
+   "run": 121,
+   "words": "Everybody who leaves an address gets the receipt by mail.",
+   "tried": [
+    {
+     "words": "Bought something and got the mail",
+     "worked": true
+    },
+    {
+     "words": "An address with a typo is asked for again",
+     "worked": false
+    }
+   ],
+   "tainted": false,
+   "at_ms": 1797875100000,
+   "pictures": []
+  }
+ ],
+ "template": {
+  "name": "web-care",
+  "author": "Mira Holt",
+  "version": "1.2.0",
+  "description": "Keeps a website fast and readable: one bot measures it, one looks after the words.",
+  "url": "https://git.example/mira/bots",
+  "folder": "web-care",
+  "commit": "4f2a91c07de85b1c36f9a2d4470be1385c6ea912",
+  "digest": "sha256:made-up",
+  "bots": [
+   {
+    "id": "speed",
+    "name": "Speed",
+    "description": "Measures every page after a change and says what got slower",
+    "permissions": "mode = \"standard\"\nread = [\"**\"]\nrun = [\"npx lighthouse *\"]\n",
+    "grants": []
+   },
+   {
+    "id": "words",
+    "name": "Words",
+    "description": "Reads new pages and suggests simpler sentences",
+    "permissions": "mode = \"read-only\"\n",
+    "grants": [
+     "run `npx prettier *`"
+    ],
+    "memories": 3
+   }
+  ],
+  "skills": [
+   "page-speed"
+  ],
+  "routines": [
+   "weekly-speed"
+  ],
+  "mcp": [
+   {
+    "server": "browser",
+    "in_factory": true
+   },
+   {
+    "server": "analytics",
+    "in_factory": false
+   }
+  ],
+  "files": [
+   {
+    "path": "bots/speed/bot.toml",
+    "text": "[bot]\nid = \"speed\"\nname = \"Speed\"\n\n[permissions]\nmode = \"standard\"\nread = [\"**\"]\nrun = [\"npx lighthouse *\"]\n"
+   },
+   {
+    "path": "bots/speed/system.md",
+    "text": "You measure pages.\n\nSay the number before and after.\n"
+   },
+   {
+    "path": "bots/words/bot.toml",
+    "text": "[bot]\nid = \"words\"\nname = \"Words\"\n\n[permissions]\nmode = \"read-only\"\n"
+   },
+   {
+    "path": "routines/weekly-speed.toml",
+    "text": "every = \"monday 09:00\"\nbot = \"speed\"\n"
+   },
+   {
+    "path": "template.toml",
+    "text": "[template]\nname = \"web-care\"\nversion = \"1.2.0\"\n"
+   }
+  ],
+  "refused": []
+ }
 }

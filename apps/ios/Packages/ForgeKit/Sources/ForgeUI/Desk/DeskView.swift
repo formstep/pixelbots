@@ -15,6 +15,7 @@ public struct DeskView: View {
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
     @State private var firstBots: FirstBots?
+    @State private var installing: Installing?
     @State private var aside: DeskAside?
     /// A card shown over the first place, for a script that takes pictures.
     private let pushed: Place?
@@ -115,6 +116,9 @@ public struct DeskView: View {
         .sheet(item: $firstBots) { first in
             DeskFirstBots(first: first) { firstBots = nil }
         }
+        .sheet(item: $installing) { installing in
+            DeskTemplate(installing: installing) { self.installing = nil }
+        }
     }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
@@ -143,6 +147,7 @@ public struct DeskView: View {
             case nil: break
             }
         case .starter: firstBots = store.firstBots()
+        case .install: installing = store.installing(called.words)
         case .putBack: aside = .putBack
         case .about: aside = .about
         case .pause, .resume:

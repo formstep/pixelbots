@@ -22,6 +22,12 @@ extension Ask.Target {
 extension AskPage {
     mutating func ask(_ permission: Ask.Permission, _ who: String) {
         answers = .signed("Allow once", "Deny")
+        onlyOnMac =
+            if case .command = permission.target {
+                "Keeping a rule or changing the command is done on your Mac."
+            } else {
+                "Keeping a rule is done on your Mac."
+            }
         let reason = permission.reason.map(flowing).flatMap {
             $0.isEmpty ? nil : Fact("reason", $0, .theirs)
         }

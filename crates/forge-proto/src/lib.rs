@@ -114,8 +114,8 @@ pub use status::{
 pub use templates::{
     ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
     StarterSuggestions, TemplateBot, TemplateBotChange, TemplateChange, TemplateFile, TemplateInfo,
-    TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplateMcp, TemplatePreview,
-    TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
+    TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplateMcp, TemplateNewBot,
+    TemplatePreview, TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
 pub use tools::{ToolCallParams, ToolCallResult, ToolImage, ToolInfo, ToolList};
 pub use usage::{UsageSummary, UsageSummaryParams, Used, UsedInDay};

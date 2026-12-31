@@ -8,7 +8,7 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
-mod codex;
+pub mod codex;
 mod control;
 mod conversation;
 mod journal;

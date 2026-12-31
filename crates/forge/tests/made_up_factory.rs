@@ -2,10 +2,11 @@
 //! (docs/spec-ios.md §14). This reads each of its answers into
 //! `forge-proto`'s type and back, so it holds what forged would send.
 
+use forge_proto::phone::PhoneApproval;
 use forge_proto::{
-    ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, CardDetail, FactorySummary, MacSettings,
-    MessageInfo, ProjectInfo, ResultInfo, RoutineFire, RoutineList, RunSummary, StepInfo,
-    UsageLimits, UsageSummary,
+    ALL, BoardInfo, BoardSummary, BotInfo, CardDetail, FactorySummary, MacSettings, MessageInfo,
+    ProjectInfo, ResultInfo, RoutineFire, RoutineList, RunSummary, StepInfo, UsageLimits,
+    UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -50,7 +51,8 @@ fn the_made_up_factory_is_in_the_wires_shape() {
         check("bot.list", is_wire::<Vec<BotInfo>>);
         check("project.list", is_wire::<Vec<ProjectInfo>>);
         check("run.list", is_wire::<Vec<RunSummary>>);
-        check("approval.list", is_wire::<Vec<ApprovalInfo>>);
+        // As a phone is sent them: with what its answer signs.
+        check("approval.list", is_wire::<Vec<PhoneApproval>>);
         check("board.list", is_wire::<Vec<BoardSummary>>);
         check("board.show", is_wire::<BoardInfo>);
         check("routine.list", is_wire::<RoutineList>);

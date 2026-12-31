@@ -6,7 +6,9 @@
 //! as Forge's.
 
 use crate::text::{clean, closed_up, one_line, short};
-use forge_proto::{ChangedBy, TemplateChange, TemplateInstalled, TemplatePreview, TemplateUpdate};
+use forge_proto::{
+    ChangedBy, TemplateChange, TemplateInstalled, TemplateNewBot, TemplatePreview, TemplateUpdate,
+};
 use std::path::Path;
 
 /// How a line of a preview reads.
@@ -151,7 +153,8 @@ fn heading(p: &TemplatePreview) -> String {
 }
 
 /// Each bot, numbered if there are several, with its permissions (and
-/// what you narrowed in them) and any grant it would have on this Mac.
+/// what you narrowed in them), any grant it would have on this Mac and how
+/// many memories of an earlier bot go.
 fn bots(p: &TemplatePreview) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Heading, format!("Bots, {}", p.bots.len()))];
     for (i, b) in p.bots.iter().enumerate() {
@@ -177,18 +180,35 @@ fn bots(p: &TemplatePreview) -> Vec<Line> {
                 lines.push(line(4, Tone::File, text));
             }
         }
-        if !b.grants.is_empty() {
-            let kept = format!(
-                "and your grants on this Mac for a bot named {}, which it would have too:",
-                one_line(&b.id)
-            );
-            lines.push(line(4, Tone::Warn, kept));
-            for g in &b.grants {
-                lines.push(line(6, Tone::Warn, one_line(g)));
-            }
-        }
+        left_behind(&b.id, &b.grants, b.memories, "install", &mut lines);
     }
     lines
+}
+
+/// What an earlier bot of a new one's id left: the rules the new one would
+/// have, and the memories that go when you `do_it`.
+fn left_behind(id: &str, grants: &[String], memories: u32, do_it: &str, lines: &mut Vec<Line>) {
+    if !grants.is_empty() {
+        let kept = format!(
+            "and your grants on this Mac for a bot named {}, which it would have too:",
+            one_line(id)
+        );
+        lines.push(line(4, Tone::Warn, kept));
+        for g in grants {
+            lines.push(line(6, Tone::Warn, one_line(g)));
+        }
+    }
+    let (memories, go) = match memories {
+        0 => return,
+        1 => ("1 memory".to_string(), "goes"),
+        n => (format!("{n} memories"), "go"),
+    };
+    let said = format!(
+        "{memories} of an earlier bot named {} {go} when you {do_it}: the new one starts with \
+         none",
+        one_line(id)
+    );
+    lines.push(line(4, Tone::Warn, said));
 }
 
 /// A bot's permissions as you narrowed them: each line the template's
@@ -299,6 +319,15 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
         );
         lines.push(line(0, Tone::Warn, said));
         as_changed(&bot.before, &bot.after, 4, &mut lines);
+    }
+    let from_before = |bot: &&TemplateNewBot| !bot.grants.is_empty() || bot.memories > 0;
+    for bot in u.new_bots.iter().filter(from_before) {
+        lines.push(line(
+            0,
+            Tone::Warn,
+            format!("{} is new:", one_line(&bot.id)),
+        ));
+        left_behind(&bot.id, &bot.grants, bot.memories, "update", &mut lines);
     }
     if !u.switched_off.is_empty() {
         let names: Vec<String> = u.switched_off.iter().map(|a| one_line(a)).collect();

@@ -5,7 +5,8 @@
 //! unless you take the template's by name. Shown first, nothing written;
 //! applied only as shown.
 //!
-//! Applying switches off the routines it adds or changes before it
+//! Applying switches off the routines it adds or changes and drops the
+//! memories earlier bots left under the ids of its new ones before it
 //! writes anything, then writes and removes files one at a time (each
 //! whole), then `forge.lock`, then trusts the guarded files it wrote. A
 //! crash between leaves routines off, or files nobody trusted, which the
@@ -13,19 +14,23 @@
 //! already is the same on both sides.
 
 use super::super::factory_edit::{blocking, in_force, load, opened, rewrite, trust_yours};
-use super::super::{Failure, host, trial};
-use super::{Read, in_full, lock, read};
+use super::super::{Failure, host, loaded, trial};
+use super::{Read, in_full, kept_rules, left, lock, read};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::inside::folder::parted;
-use forge_core::config::{Factory, is_guarded};
+use crate::new_bots;
+use forge_core::Slug;
+use forge_core::config::{Bot, Factory, is_guarded};
 use forge_core::routine::{Action, Switch};
 use forge_core::template::update::{Changed, sort, update_digest};
 use forge_core::template::{self, Locked, check_at};
 use forge_proto::{
-    ChangedBy, TemplateBotChange, TemplateChange, TemplateUpdate, TemplateUpdateParams,
+    ChangedBy, TemplateBotChange, TemplateChange, TemplateNewBot, TemplateUpdate,
+    TemplateUpdateParams,
 };
+use forge_store::memories::gone;
 use forge_store::routines;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -47,6 +52,8 @@ struct Plan {
     switched_off: Vec<String>,
     refused: Vec<String>,
     bots: Vec<TemplateBotChange>,
+    /// The bots it brings that your copy hasn't.
+    new_bots: Vec<TemplateNewBot>,
 }
 
 impl Plan {
@@ -187,6 +194,7 @@ async fn planned(
         switched_off: Vec::new(),
         refused: Vec::new(),
         bots: Vec::new(),
+        new_bots: Vec::new(),
     };
     for (path, changed) in &plan.sorted {
         if !plan.taken(path, *changed) {
@@ -249,13 +257,42 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
         .collect();
     let (refused, tried) = trial::tried_without(daemon, host, files, gone).await?;
     plan.refused.extend(refused);
-    let before = host.loaded().ok();
-    let before = before.as_ref().map(|l| &l.factory);
-    plan.bots = bots_changed(&plan.locked.name, before, tried.as_ref());
+    // It loaded above. Were it gone since, each of the template's bots would
+    // look new, and lose its memories.
+    let before = loaded(host)?;
+    let before = &before.factory;
+    plan.bots = bots_changed(&plan.locked.name, Some(before), tried.as_ref());
     if let Some(after) = &tried {
         plan.switched_off = changed_routines(plan, after);
+        let ids = bots_added(plan, before, after);
+        let (root, names, but) = (
+            host.path.clone(),
+            ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            plan.locked.name.to_string(),
+        );
+        let new = names.clone();
+        let looked = blocking("bots", move || {
+            Ok(new_bots::not_new(&root, &new, Some(&but)))
+        });
+        plan.refused.extend(looked.await?.err());
+        let left = left(host, names).await?;
+        let new = ids.into_iter().map(|id| TemplateNewBot {
+            grants: kept_rules(host, &id),
+            memories: left.get(id.as_str()).copied().unwrap_or(0),
+            id: id.to_string(),
+        });
+        plan.new_bots = new.collect();
     }
     Ok(())
+}
+
+/// The template's bots in `after` that `before` hasn't, by id. One that
+/// waits for your trust isn't loaded either: `in_force` refused for it.
+fn bots_added(plan: &Plan, before: &Factory, after: &Factory) -> Vec<Slug> {
+    let its = |b: &&Bot| b.template.as_ref() == Some(&plan.locked.name);
+    let had = |id: &Slug| before.bots.contains_key(id);
+    let ids = after.bots.values().filter(its).map(|b| &b.config.bot.id);
+    ids.filter(|id| !had(id)).cloned().collect()
 }
 
 /// The routines, in `after`, that the update adds or changes: the
@@ -365,9 +402,15 @@ async fn applied(
         return Err(not_as_shown());
     }
     let off = plan.switched_off.clone();
+    let new: Vec<String> = plan.new_bots.iter().map(|b| b.id.clone()).collect();
     host.write(daemon.now_ms(), move |tx| {
         for name in &off {
             routines::switch(tx, name, Switch::Off)?;
+        }
+        // An earlier bot's memories, before a new one's files are there:
+        // `new_bots::forget_memories` says why.
+        for id in &new {
+            gone::earlier_bots(tx, id)?;
         }
         Ok(())
     })
@@ -530,6 +573,7 @@ fn shown(
         digest: plan.digest.clone(),
         files,
         bots: plan.bots.clone(),
+        new_bots: plan.new_bots.clone(),
         switched_off: plan.switched_off.clone(),
         base_unread,
         refused: plan.refused.clone(),

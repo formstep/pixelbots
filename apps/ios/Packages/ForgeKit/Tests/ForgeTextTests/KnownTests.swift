@@ -65,8 +65,8 @@ func anAskThatHoldsMoreTakesNoAnswer(kind: String) throws {
             JSONSerialization.jsonObject(with: Data(ask.utf8)) as? [String: Any])
         json["surprise"] = 1
         let more = page(try Asks.info(Asks.text(json)))
-        #expect(more.answers == nil && more.under(canSend: false).isEmpty)
-        #expect(!more.isOff(canSend: false))
+        #expect(more.answers == nil && more.under(.notYet, canSend: false).isEmpty)
+        #expect(!more.isOff(.notYet, canSend: false))
         #expect(
             more.onMac
                 == .init(

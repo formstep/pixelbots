@@ -84,6 +84,19 @@ printf '\n[routines]\nhost = "%s"\n' "$(scutil --get LocalHostName)" >>forge.tom
   mac project new shop --folder shop
   mac card create "Export button" --project shop --assignee developer --description "A button."
 } >/dev/null
+# Somebody else's bots, to add.
+shared=$home/shared/retro
+mkdir -p "$shared/bots/recap" "$shared/routines"
+printf '[template]\nname = "retro"\nauthor = "Made Up"\nversion = "1.0.0"\ndescription = "Retros."\n' \
+  >"$shared/template.toml"
+printf '[bot]\nid = "recap"\nname = "Recap"\n\n[permissions]\nfiles = { read = "always", write = "ask" }\n' \
+  >"$shared/bots/recap/bot.toml"
+echo "Run retros, one a week." >"$shared/bots/recap/system.md"
+printf '[routine]\nname = "look-back"\n[trigger]\non = "commit"\n[action]\nbot = "recap"\ninstruction = "Look back."\n' \
+  >"$shared/routines/look-back.toml"
+git init -q -b main "$home/shared"
+git -C "$home/shared" add -A
+git -C "$home/shared" -c user.email=made@up.example -c user.name="Made Up" commit -qm "retro"
 export FORGE_DESK_SOCKET=$home/f/forged.sock
 if [ $# -gt 0 ]; then
   "$@"

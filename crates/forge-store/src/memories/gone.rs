@@ -190,8 +190,8 @@ pub(super) fn make_room(
 /// Let all go that an earlier bot called `bot` kept, as Forge makes a new one.
 ///
 /// Memories are kept by a bot's id and outlive it, and nothing tells you that
-/// the new one would start with them. For the same write that makes the new
-/// one yours.
+/// the new one would start with them. For the write that makes the new one
+/// yours, or one before its files are there.
 pub fn earlier_bots(tx: &mut Tx<'_>, bot: &str) -> Result<()> {
     let kept = query(
         tx.conn(),

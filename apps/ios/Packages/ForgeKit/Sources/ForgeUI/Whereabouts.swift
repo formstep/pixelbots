@@ -35,6 +35,9 @@ final class Whereabouts {
     /// The ask shown beside the list of what waits, in the Mac app.
     var ask: Int?
 
+    /// The ask you're answering in words. The dock is out of the way then.
+    var answers: Int?
+
     /// The chat that opens with the cursor in its prompt.
     private(set) var writesOn: Talk?
 
