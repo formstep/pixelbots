@@ -66,10 +66,15 @@ struct RoutineScreen: View {
             session, store, tab, needs: [.routines, .fires(of: name), .bots],
             problems: [problem, list.problem, fires.problem],
             isRead: list.value != nil, hasLead: false, alsoReads: { problem = nil }
-        ) { _ in
+        ) { seen in
             if isDesk {
                 #if os(macOS)
-                    DeskPageHead(title: readable(name)) { stands(routine) }
+                    let bot = routine.flatMap { if case .bot(let bot) = $0.action { bot } else { nil } }
+                    DeskPageHead(
+                        title: readable(name), look: bot.flatMap { seen.looks[$0] }, hasFace: bot != nil
+                    ) {
+                        stands(routine)
+                    }
                 #endif
             } else {
                 VStack(alignment: .leading, spacing: Space.xs) {

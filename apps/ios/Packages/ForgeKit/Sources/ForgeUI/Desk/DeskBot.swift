@@ -100,7 +100,7 @@ private struct DeskMemory: View {
     private func went(_ gone: [GoneMemory]) -> some View {
         if !showsGone {
             Button { showsGone = true } label: {
-                ShowMore(words: "\(gone.count) gone lately", hasLead: false)
+                ShowMore(words: "Show \(gone.count) gone lately", hasLead: false)
             }
             .buttonStyle(.plain)
             .hovered()

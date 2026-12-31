@@ -40,10 +40,8 @@ struct DeskOffers: View {
             .onChange(of: picked) { reader.scrollTo(picked) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: Corner.field))
-        .overlay {
-            RoundedRectangle(cornerRadius: Corner.field).strokeBorder(Paint.raised, lineWidth: Space.hair)
-        }
+        // As round as its rows, and as far out as they're in.
+        .modifier(PromptGround(corner: Desk.rowCorner + Space.s))
         .onChange(of: offers) { self.picked = 0 }
         .background {
             Keys { key in

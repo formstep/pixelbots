@@ -53,14 +53,13 @@ struct DeskSidebar: View {
                 .padding(.bottom, Space.l)
             }
             .scrollIndicators(.never)
+            .modifier(FadesOff())
         }
     }
 
     @ViewBuilder
     private func rows(_ store: FactoryStore) -> some View {
-        let clock = session.clock
-        let seen = Seen(
-            store, at: Moment(clock.now(), calendar: clock.calendar), isAway: session.reach != nil)
+        let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
         pick(.chat) {
             DeskRow(name: "Chat", symbol: "bubble.left.fill", isNew: store.hasNewsInFactorysChat)
         }
@@ -155,7 +154,8 @@ private struct DeskFactory: View {
                         .frame(width: Desk.mark, height: Desk.mark)
                         .rotationEffect(.degrees(45))
                         .frame(width: Desk.tile, height: Desk.tile)
-                    Text(verbatim: inALine(shown.name)).type(.headline)
+                    Text(verbatim: inALine(shown.name)).type(.headline).foregroundStyle(Paint.text)
+                        .lineLimit(1)
                     Spacer(minLength: Space.s)
                     if (session.factories.value?.count ?? 0) > 1 || chooseForge != nil {
                         Image(systemName: "chevron.up.chevron.down")
@@ -285,15 +285,16 @@ private struct DeskBotRow: View {
     var body: some View {
         let state = works ? Standing.working : bot.state
         HStack(spacing: Space.s) {
-            DeskFace(look: look, isLooking: works)
+            FaceView(look: look, pixel: Desk.facePixel, isLooking: works, isAwake: true)
+                .frame(width: Desk.tile)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Space.s) {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
                     Spacer(minLength: Space.s)
-                    if let state {
-                        Text(verbatim: state == .asksYou ? "needs you" : state.word)
-                            .type(.footnote)
-                            .foregroundStyle(Paint(markOf: state))
+                    if state == .asksYou {
+                        Text("needs you").type(.footnote).foregroundStyle(Paint.text)
+                    } else if let state {
+                        SecondLineView(line: SecondLine(.status(state)))
                     }
                 }
                 if let on {
@@ -330,7 +331,8 @@ private struct DeskFaces: View {
                 .accessibilityLabel(Text(verbatim: name))
             }
         }
-        .padding(.horizontal, Desk.rowIn)
+        // Under the faces of the rows over them.
+        .padding(.horizontal, Desk.rowIn - Space.xs)
         .padding(.vertical, Space.xs)
     }
 }
@@ -371,14 +373,14 @@ struct DeskTile<Content: View>: View {
     }
 }
 
+/// A free bot's face, whole.
 private struct DeskFace: View {
     let look: Look?
-    var isLooking = false
-    var isChosen = false
+    let isChosen: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tileCorner)
-        FaceView(look: look, pixel: Desk.facePixel, isLooking: isLooking, isAwake: true)
+        FaceView(look: look, pixel: Desk.facePixel, isAwake: true)
             .frame(width: Desk.face, height: Desk.face)
             .overlay { if isChosen { shape.strokeBorder(Paint.accentFill, lineWidth: Desk.divide) } }
     }
@@ -409,6 +411,42 @@ private struct DeskSide: View {
                     startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea()
+    }
+}
+
+/// A list that goes on past an edge fades there, as nothing else says that it
+/// does. A fade in the ground's color would show on the Mac's material.
+private struct FadesOff: ViewModifier {
+    private struct Edges: Equatable {
+        var top = false
+        var foot = false
+    }
+
+    @State private var goesOn = Edges()
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Edges.self) {
+                Edges(
+                    top: $0.contentOffset.y + $0.contentInsets.top >= Space.hair,
+                    foot: $0.contentSize.height - $0.visibleRect.maxY >= Space.hair)
+            } action: { goesOn = $1 }
+            .mask {
+                VStack(spacing: 0) {
+                    edge(goesOn.top, from: .top)
+                    Color.black
+                    edge(goesOn.foot, from: .bottom)
+                }
+                .animation(Desk.quick, value: goesOn)
+            }
+    }
+
+    private func edge(_ fades: Bool, from side: UnitPoint) -> some View {
+        LinearGradient(
+            colors: [.black.opacity(fades ? 0 : 1), .black], startPoint: side,
+            endPoint: side == .top ? .bottom : .top
+        )
+        .frame(height: Space.xl)
     }
 }
 

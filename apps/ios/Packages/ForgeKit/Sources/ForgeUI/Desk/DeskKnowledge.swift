@@ -172,7 +172,7 @@ extension Glossary.Term {
     fileprivate var letter: String { inALine(name).prefix(1).uppercased() }
 }
 
-/// A field to look for something, on the prompt's glass.
+/// A field to look for something.
 struct DeskSearch: View {
     let prompt: LocalizedStringKey
     @Binding var words: String
@@ -189,7 +189,7 @@ struct DeskSearch: View {
         .type(.body)
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.s)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .modifier(PromptGround(corner: Space.tap / 2))
     }
 }
 #endif

@@ -61,15 +61,14 @@ private struct DeskTasks: View {
     private func row(_ task: DeskTask) -> some View {
         let told = seen.told(ofBots: task.card)
         return VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 Text(verbatim: inALine(task.card.title))
                     .type(.body)
                     .foregroundStyle(Paint.text)
                     .lineLimit(1)
-                Spacer(minLength: Space.s)
-                Text(verbatim: inALine(task.project)).type(.subheadline).foregroundStyle(Paint.muted)
-                    .lineLimit(1)
-                Text(verbatim: "·").type(.subheadline).foregroundStyle(Paint.muted)
+                Spacer(minLength: Space.l)
+                Text(verbatim: "\(inALine(task.project)) ·")
+                    .type(.subheadline).foregroundStyle(Paint.muted).lineLimit(1)
                 if task.card.isDone {
                     Text(verbatim: seen.moment.when(task.card.updatedAtMs))
                         .type(.subheadline).foregroundStyle(Paint.muted)

@@ -376,13 +376,16 @@ struct Prompt: View {
     }
 }
 
-/// The prompt's ground: the system's glass, so that what's written passes
-/// under it. The tests' pictures have none, as it's drawn by the screen.
-private struct PromptGround: ViewModifier {
+/// The ground of the prompt, and of every other field in the Mac app: the
+/// system's glass, so that what's written passes under it. The tests'
+/// pictures have none, as it's drawn by the screen.
+struct PromptGround: ViewModifier {
+    var corner = Corner.field
+
     @Environment(\.isDesk) private var isDesk
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Corner.field, style: .circular)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .circular)
         if isDesk || isPhone {
             content
                 .glassEffect(.regular.interactive(), in: shape)

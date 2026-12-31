@@ -437,7 +437,7 @@ struct ChatScreen: View {
         VStack(alignment: .trailing, spacing: Space.s) {
             Bubble(
                 reading: reading, parts: row.parts, bots: bots,
-                time: seen.moment.when(message.tsMs), wide: wide
+                time: time(message.tsMs, seen), wide: wide
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
             if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
@@ -476,20 +476,25 @@ struct ChatScreen: View {
         }
     }
 
+    /// The Mac app has room for the day over its messages, and says it there.
+    private func time(_ ms: Int, _ seen: Seen) -> String {
+        isDesk ? seen.moment.clock(ms) : seen.moment.when(ms)
+    }
+
     /// Who wrote it and when, and what it did before.
     @ViewBuilder
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
             Who(
                 name: inALine(message.author), look: seen.looks[message.author],
-                time: seen.moment.when(message.tsMs))
+                time: time(message.tsMs, seen))
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
             Who(
                 name: inALine(reply.bot), look: seen.looks[reply.bot],
-                time: run(of: reply).map { seen.moment.when($0.createdAtMs) },
+                time: run(of: reply).map { time($0.createdAtMs, seen) },
                 // Nobody knows how a run stands that isn't listed yet.
                 isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }

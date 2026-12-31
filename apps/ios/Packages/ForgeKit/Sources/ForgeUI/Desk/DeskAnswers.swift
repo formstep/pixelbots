@@ -253,11 +253,7 @@ struct DeskField: View {
             }
         }
         .frame(minHeight: Space.tap)
-        .background(Paint.field, in: .rect(cornerRadius: Space.tap / 2, style: .circular))
-        .overlay {
-            RoundedRectangle(cornerRadius: Space.tap / 2, style: .circular)
-                .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
-        }
+        .modifier(PromptGround(corner: Space.tap / 2))
         .animation(Desk.quick, value: canSend)
         .accessibilityLabel(Text(verbatim: hint))
     }

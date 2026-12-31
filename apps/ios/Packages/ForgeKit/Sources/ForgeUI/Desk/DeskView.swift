@@ -52,7 +52,7 @@ public struct DeskView: View {
                                 DeskCardPage(session: session, store: store, number: number)
                             } else {
                                 PushedScreen(session: session, place: place, tab: whereabouts.tab)
-                                    .onDesk(barTitle(place, factory: session.shownFactory?.name ?? "") ?? "")
+                                    .onDesk(title(of: place))
                             }
                         }
                 } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
@@ -152,6 +152,15 @@ public struct DeskView: View {
             Task { _ = await store.set(routinesPaused: called.command == .pause) }
         }
         return nil
+    }
+
+    /// What's in its head too is said there in other words.
+    private func title(of place: Place) -> String {
+        switch place {
+        case .run(let number): "Run #\(number)"
+        case .routine: "Routine"
+        default: barTitle(place, factory: session.shownFactory?.name ?? "") ?? ""
+        }
     }
 
     private func go(to place: DeskPlace) {

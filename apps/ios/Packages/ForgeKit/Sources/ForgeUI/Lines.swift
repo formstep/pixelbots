@@ -61,12 +61,21 @@ struct FailureLine: View {
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.device) private var device
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let line = measures.subheadline.line
-        HStack(alignment: .top, spacing: Space.m) {
-            LeadSymbol(symbol: .failed, paint: .failed)
-                .frame(height: line)
+        HStack(alignment: .top, spacing: isDesk ? Space.s : Space.m) {
+            if isDesk {
+                // Where the words of the page begin, and not in a lead's middle.
+                Symbol.failed.drawn(measures.leadSize * Fixed.skeletonLead)
+                    .foregroundStyle(Paint.failed)
+                    .frame(height: line)
+                    .accessibilityHidden(true)
+            } else {
+                LeadSymbol(symbol: .failed, paint: .failed)
+                    .frame(height: line)
+            }
             if size.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Space.m) {
                     said

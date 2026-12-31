@@ -148,7 +148,8 @@ private struct MomentRow: View {
                         .fill(Paint.raised)
                         .frame(width: Desk.divide)
                         .padding(.top, Desk.tile + Space.s + Space.xs)
-                        .padding(.bottom, -Space.xs)
+                        // Down to the next row's face, as far from it as from this one.
+                        .padding(.bottom, -Space.s - Space.xs)
                         .padding(.leading, Desk.clock + Space.l + (Desk.tile - Desk.divide) / 2)
                 }
             }

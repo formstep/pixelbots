@@ -23,7 +23,7 @@ import Testing
         let heard = { try await stage.heard().map(\.label) }
         #expect(try await heard().contains { $0.contains("learned on #85") })
         #expect(try await !heard().contains { $0.contains("separated by commas") })
-        try #require(try await stage.heard().first { $0.label == "1 gone lately" }).press()
+        try #require(try await stage.heard().first { $0.label == "Show 1 gone lately" }).press()
         try await Task.sleep(for: .milliseconds(200))
         let after = try await heard()
         #expect(after.contains("Gone lately"))

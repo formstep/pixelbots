@@ -11,7 +11,7 @@ struct LimitRings: View {
                 VStack(spacing: Space.m) {
                     UsedRing(percent: line.percent, isNearlyUsed: line.standing != nil)
                     VStack(spacing: Space.xs) {
-                        Text(verbatim: line.name)
+                        Text(verbatim: line.name.prefix(1).uppercased() + line.name.dropFirst())
                             .type(.subheadlineSemibold)
                             .foregroundStyle(Paint.text)
                         // The word says what the ring's color does.

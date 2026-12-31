@@ -60,8 +60,7 @@ struct SecretField: View {
             .foregroundStyle(Paint.text)
             .padding(.horizontal, Space.l)
             .frame(minHeight: Space.tap)
-            .background(Paint.field, in: .capsule)
-            .overlay { Capsule().strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+            .modifier(PromptGround(corner: Space.tap / 2))
             .accessibilityLabel(Text(verbatim: name))
     }
 }
