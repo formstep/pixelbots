@@ -50,7 +50,7 @@ private final class StagedOwner: OwnerCheck {
         var body: some View { EntryView(entry: entry).environment(\.scenePhase, phase.now) }
     }
 
-    /// Where the app's mark is drawn, the only amber there is.
+    /// Where the diamond of the app's mark is drawn.
     private func mark(_ drawn: Drawn, _ setting: Setting) -> CGRect {
         let whole = CGRect(origin: .zero, size: setting.screen)
         return whole.insetBy(
