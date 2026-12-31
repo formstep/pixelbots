@@ -4,12 +4,18 @@ extension View {
     /// Shows on the Mac that the pointer is over something that can be
     /// clicked: a ground a little wider than it, so nothing moves. A phone has
     /// no pointer, and its screens stay as they are.
-    func hovered(_ corner: CGFloat = Corner.box, wider: CGFloat = Desk.halo) -> some View {
+    func hovered(_ corner: CGFloat = Desk.rowCorner, wider: CGFloat = Desk.halo) -> some View {
         modifier(Hovered(corner: corner, wider: wider))
     }
 
-    /// The same for what has a ground of its own, which gets lighter.
-    func lighterWhenOver() -> some View { modifier(LighterWhenOver()) }
+    /// The same for what has a ground of its own, in the shape it has: a veil
+    /// in the color of what's written on it, so that white, black and gray all
+    /// answer. In a button's label it answers a press too.
+    func lighterWhenOver(
+        _ ink: Paint = .text, in shape: some Shape = Capsule(style: .circular)
+    ) -> some View {
+        modifier(LighterWhenOver(ink: ink, shape: shape))
+    }
 }
 
 extension View {
@@ -63,16 +69,23 @@ private struct Hovered: ViewModifier {
     }
 }
 
-private struct LighterWhenOver: ViewModifier {
+private struct LighterWhenOver<Ground: Shape>: ViewModifier {
+    let ink: Paint
+    let shape: Ground
+
     @Environment(\.isDesk) private var isDesk
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isPressed) private var isPressed
     @State private var isOver = false
 
     func body(content: Content) -> some View {
         if isDesk {
+            let veil = !isEnabled ? 0 : isPressed ? Desk.chosen : isOver ? Desk.over : 0
             content
-                .brightness(isOver && isEnabled ? Desk.over : 0)
-                .animation(Desk.quick, value: isOver)
+                .overlay {
+                    shape.fill(ink).opacity(veil).allowsHitTesting(false)
+                        .animation(Desk.quick, value: veil)
+                }
                 .onHover { isOver = $0 }
         } else {
             content
@@ -82,29 +95,57 @@ private struct LighterWhenOver: ViewModifier {
 
 /// A row of the Mac app's sidebar or of a list. The chosen one has the
 /// brightest ground and its tile is the accent's, the one under the pointer
-/// is a little lighter. It's drawn here since the system's own ground of a chosen row is as blue as its icon.
+/// is a little lighter. It's drawn here since the system's own ground of a
+/// chosen row is as blue as its icon.
 struct DeskRowStyle: ButtonStyle {
     var isChosen = false
 
+    @Environment(\.isEnabled) private var isEnabled
     @State private var isOver = false
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Desk.rowCorner)
+        let ground =
+            if isChosen || configuration.isPressed { Desk.chosen } else if isOver && isEnabled { Desk.over } else {
+                0.0
+            }
         configuration.label
             .environment(\.isDeskChosen, isChosen)
             .padding(.horizontal, Desk.rowIn)
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background { shape.fill(Paint.text).opacity(ground) }
+            .contentShape([.interaction, .focusEffect], shape)
+            .animation(Desk.quick, value: ground)
+            .onHover { isOver = $0 }
+    }
+}
+
+/// A button of the Mac app: the first is the accent's, the others are gray.
+struct AnswerStyle: ButtonStyle {
+    var isFirst = false
+    /// Only its words, until the pointer is over them.
+    var isQuiet = false
+
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isOver = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isLit = isQuiet && isEnabled && (isOver || configuration.isPressed)
+        let ink: Paint = isFirst ? .onAccent : isQuiet && !isLit ? .muted : .text
+        configuration.label
+            .type(.subheadlineSemibold)
+            .foregroundStyle(ink)
+            .padding(.horizontal, isQuiet ? Space.m : Space.l)
+            .frame(minHeight: Desk.answer)
             .background {
-                if isChosen {
-                    shape.fill(Paint.text).opacity(Desk.chosen)
-                } else {
-                    shape.fill(Paint.text)
-                        .opacity(isOver || configuration.isPressed ? Desk.over : 0)
-                }
+                if !isQuiet { Capsule(style: .circular).fill(isFirst ? Paint.accentFill : .raised) }
             }
-            .contentShape(.rect(cornerRadius: Desk.rowCorner))
-            .animation(Desk.quick, value: isOver)
+            .lighterWhenOver(ink)
+            .environment(\.isPressed, configuration.isPressed)
+            .opacity(isEnabled ? 1 : Fixed.off)
+            .contentShape([.interaction, .focusEffect], .capsule)
+            .animation(Desk.quick, value: isLit)
             .onHover { isOver = $0 }
     }
 }
@@ -124,4 +165,6 @@ extension EnvironmentValues {
     /// room than usual.
     @Entry fileprivate var hoverRoom: EdgeInsets?
     @Entry var isDeskChosen = false
+    /// Whether the button this is the label of is held down.
+    @Entry var isPressed = false
 }

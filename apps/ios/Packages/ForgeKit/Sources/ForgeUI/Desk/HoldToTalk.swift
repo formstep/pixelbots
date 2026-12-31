@@ -15,9 +15,9 @@ struct HoldToTalk: View {
             .frame(width: Fixed.disc, height: Fixed.disc)
             .background(talk.isOn ? Paint.accentFill : .raised, in: .circle)
             .symbolEffect(.pulse, isActive: talk.isOn)
+            .lighterWhenOver(talk.isOn ? .onAccent : .text)
             .frame(width: Space.tap, height: Space.tap)
             .contentShape(.circle)
-            .lighterWhenOver()
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in if !talk.isOn { talk.begin(after: text) { text = $0 } } }

@@ -488,18 +488,20 @@ struct Disc: View {
     let spoken: LocalizedStringKey
     var act: (() -> Void)?
 
+    private var ink: Paint { act == nil ? .muted : .onAccent }
+
     var body: some View {
         Button {
             act?()
         } label: {
             symbol.drawn(Fixed.discSymbol)
-                .foregroundStyle(act == nil ? Paint.muted : .onAccent)
+                .foregroundStyle(ink)
                 .frame(width: Fixed.disc, height: Fixed.disc)
                 .background(act == nil ? Paint.raised : .accentFill, in: .circle)
+                .lighterWhenOver(ink)
                 .frame(width: Space.tap, height: Space.tap)
         }
         .buttonStyle(AsDrawn())
-        .lighterWhenOver()
         .disabled(act == nil)
         .accessibilityLabel(Text(spoken))
     }
@@ -508,7 +510,7 @@ struct Disc: View {
 /// The system's own styles dim a button that's off.
 struct AsDrawn: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        configuration.label.environment(\.isPressed, configuration.isPressed)
     }
 }
 
@@ -518,6 +520,7 @@ struct FaintWhenOff: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .environment(\.isPressed, configuration.isPressed)
             .opacity(isEnabled ? 1 : Fixed.off)
     }
 }

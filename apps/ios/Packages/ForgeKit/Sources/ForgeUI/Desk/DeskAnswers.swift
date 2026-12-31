@@ -215,10 +215,10 @@ private struct DeskChoice: View {
             .padding(.vertical, Space.m)
             .padding(.horizontal, Space.l)
             .background(Paint.raised, in: .rect(cornerRadius: Corner.box))
-            .contentShape(.rect(cornerRadius: Corner.box))
+            .lighterWhenOver(in: .rect(cornerRadius: Corner.box))
+            .contentShape([.interaction, .focusEffect], .rect(cornerRadius: Corner.box))
         }
         .buttonStyle(FaintWhenOff())
-        .lighterWhenOver()
     }
 }
 
@@ -275,29 +275,6 @@ private struct KeptSecret: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// An answer: the first is the accent's, the others are on the panel.
-struct AnswerStyle: ButtonStyle {
-    var isFirst = false
-    /// Not an answer: only its words.
-    var isQuiet = false
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .type(.subheadlineSemibold)
-            .foregroundStyle(isFirst ? Paint.onAccent : isQuiet ? .muted : .text)
-            .padding(.horizontal, isQuiet ? Space.m : Space.l)
-            .frame(minHeight: Desk.answer)
-            .background {
-                if !isQuiet { Capsule().fill(isFirst ? Paint.accentFill : .raised) }
-            }
-            .opacity(isEnabled ? 1 : Fixed.off)
-            .contentShape(.capsule)
-            .lighterWhenOver()
     }
 }
 

@@ -57,10 +57,10 @@ struct PreviousLane: View {
             .padding(.vertical, Space.m)
             .frame(minWidth: Space.tap, minHeight: Space.tap)
             .background(Paint.raised, in: .capsule)
+            .lighterWhenOver()
             .contentShape(.capsule)
         }
         .buttonStyle(FaintWhenOff())
-        .lighterWhenOver()
         .accessibilityLabel(label)
         .accessibilityHint(isAway && !canFind ? "Connect to look further back" : "Shows the earlier message you wrote")
     }

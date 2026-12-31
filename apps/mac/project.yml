@@ -37,6 +37,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.forge.mac
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual
+        # What the system draws in the accent itself (the ring around what has
+        # the keyboard, a menu's chosen row) is gray and not the Mac's blue. A
+        # Mac whose owner chose a color for all apps keeps that one.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Forge
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Forge listens while you hold the microphone in the prompt, and turns what you say into text on this Mac.

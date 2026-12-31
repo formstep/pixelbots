@@ -48,7 +48,7 @@ private func written(_ hex: UInt32, _ cover: Double) -> String {
 }
 
 /// WCAG's contrast of what the code has.
-private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+func contrast(_ a: UInt32, _ b: UInt32) -> Double {
     let light = { (hex: UInt32) -> Double in
         let part = { (shift: UInt32) -> Double in
             let c = Double(hex >> shift & 0xFF) / 255
