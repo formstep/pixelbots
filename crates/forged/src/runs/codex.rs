@@ -304,6 +304,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn thread_and_turn_refusals_stop_before_dispatch_with_codexs_reason() {
+        for id in [3, 4] {
+            let mut script = vec![
+                json!({"id":1,"result":{}}),
+                json!({"id":2,"result":{"account":{"type":"chatgpt"}}}),
+            ];
+            if id == 4 {
+                script.push(
+                    json!({"id":3,"result":{"thread":{"id":"t"},"isolatedDynamicTools":true,
+                    "modelProvider":"openai","model":"gpt-test","instructionSources":[]}}),
+                );
+            }
+            script.push(json!({"id":id,"error":{"code":-32600,"message":"input_too_large","data":"private request"}}));
+            let script = script
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+            let (calls, mut received) = mpsc::unbounded_channel();
+            let (events, _events) = mpsc::channel(8);
+            let mut client = Client {
+                wire: Wire::new(Vec::new(), script.as_bytes()),
+                calls,
+                events,
+            };
+            let err = client
+                .run("gpt-test", None, "private system", "private prompt", &[])
+                .await
+                .unwrap_err()
+                .to_string();
+            let method = if id == 3 {
+                "thread/start"
+            } else {
+                "turn/start"
+            };
+            assert_eq!(err, format!("{method} refused (-32600): input_too_large"));
+            assert!(matches!(
+                received.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+            let sent = String::from_utf8(client.wire.input).unwrap();
+            assert_eq!(sent.contains("turn/start"), id == 4);
+        }
+    }
+
+    #[tokio::test]
     async fn refuses_unexpected_server_requests_before_dispatch() {
         let request = json!({"id":5,"method":"item/tool/call","params":{
             "threadId":"t","turnId":"u","tool":"read","arguments":{},"callId":"call"
