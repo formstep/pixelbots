@@ -198,6 +198,23 @@ func aRelayThatSendsTextIsLeft() async throws {
     #expect(pings.every == .seconds(25) && pings.within == .seconds(10))
 }
 
+/// The Mac's lines go in pieces of 64 KiB, so one of exactly that is what a
+/// long answer is made of. No relay sends a longer one.
+@Test(.timeLimit(.minutes(1)))
+func theLongestPieceComesAndALongerOneIsNoRelays() async throws {
+    let longest = Int(relayWire().longestMessage)
+    let piece = Data(repeating: 7, count: longest)
+    let relay = try await TextRelay(piece: piece)
+    let socket = RelaySocket(try way(to: relay.address).request(as: "x"))
+    #expect(try await socket.receive() == piece)
+    socket.close()
+
+    let other = try await TextRelay(piece: Data(repeating: 7, count: longest + 1))
+    let refusing = RelaySocket(try way(to: other.address).request(as: "x"))
+    await #expect(throws: SocketEnd.nonsense) { try await refusing.receive() }
+    refusing.close()
+}
+
 /// A network that's gone ends no socket by itself.
 @Test(.timeLimit(.minutes(1)))
 func aRelayThatAnswersNoPingIsLeft() async throws {

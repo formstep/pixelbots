@@ -7,12 +7,25 @@ public struct EventRecord: Decodable, Hashable, Sendable {
     public var kind: String
     /// Such as `run:152` or `channel:all`.
     public var subject: String
+    /// All else it says that the app goes by.
+    public var data: More?
 
-    public init(seq: Int, factory: String, kind: String, subject: String) {
+    public struct More: Decodable, Hashable, Sendable {
+        /// The project whose board a card is on from now on, if it's moved
+        /// to another's.
+        public var toProject: String?
+
+        public init(toProject: String? = nil) {
+            self.toProject = toProject
+        }
+    }
+
+    public init(seq: Int, factory: String, kind: String, subject: String, data: More? = nil) {
         self.seq = seq
         self.factory = factory
         self.kind = kind
         self.subject = subject
+        self.data = data
     }
 }
 

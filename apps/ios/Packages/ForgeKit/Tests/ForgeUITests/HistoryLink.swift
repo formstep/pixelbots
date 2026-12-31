@@ -73,10 +73,10 @@ final class HistoryLink: Link {
             if let failure = hand.withLock(\.failure), failure.before == before {
                 throw LinkError.refused(RpcError(code: 3, message: failure.words))
             }
-            if history.limit > largest {
-                throw LinkError.refused(RpcError(
-                    code: 3, message: "the answer is too long for a phone; ask for less"))
-            }
+        }
+        if history.limit > largest {
+            throw LinkError.refused(RpcError(
+                code: 10, message: "the answer is too long for a phone; ask for less"))
         }
         return data(before: history.before, limit: history.limit)
     }

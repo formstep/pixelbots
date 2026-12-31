@@ -118,8 +118,11 @@ ios_package() {
 # The app's way to the Mac: the Rust in it, built for an iPhone, the simulator
 # and this Mac, and the Swift around it. Then the app itself, for no simulator in
 # particular: ForgeKit's tests run on this Mac, where what an iPhone lacks builds.
+# `live` is the whole way: a phone, this commit's relay and this commit's forged,
+# all on this machine. `relay` installed the packages it needs.
 ios_app() {
   bash apps/ios/scripts/build-phone.sh && bash apps/ios/scripts/test.sh phone || return 1
+  cargo build --workspace --bins --locked && bash apps/ios/scripts/test.sh live || return 1
   command -v xcodegen >/dev/null || { echo "xcodegen isn't installed: brew install xcodegen"; return 1; }
   (cd apps/ios && xcodegen generate --quiet &&
     xcodebuild -quiet -project Forge.xcodeproj -scheme Forge -configuration Debug \

@@ -64,6 +64,10 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
     /// The relay whose pass `phone.pair.start` needs.
     public var needsPassFor: String?
 
+    /// Whether the answer would be longer than a phone may be sent
+    /// (`error_code::TOO_LONG`): less of the same may fit.
+    public var isTooLong: Bool { code == 10 }
+
     public init(
         code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil
     ) {
