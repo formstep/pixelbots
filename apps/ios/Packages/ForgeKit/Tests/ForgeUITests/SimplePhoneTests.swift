@@ -158,13 +158,27 @@ import Testing
         }
     }
 
+    @Test func aPhonePromptKeepsTheDraftAndRefusesEmptyOrOversizeSends() async throws {
+        let demo = try await Demo()
+        for draft in [" \n ", String(repeating: "a", count: Starts.most + 1)] {
+            demo.store.chat(.lead).draft = draft
+            let stage = try await Stage(
+                FirstScreen(session: demo.session, tab: .chats), of: demo.session)
+            let send = try #require(try await stage.heard().first { $0.label == "Send" && $0.role == "AXButton" })
+            #expect(!send.isOn)
+            send.press()
+            try await stage.settle()
+            #expect(demo.store.chat(.lead).draft == draft)
+            #expect(demo.store.chat(.lead).outgoing.isEmpty)
+        }
+    }
+
     @Test func theChatHasThreeTabsAndTheQuestionCount() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
             let stage = try await Stage(
                 FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting)
             let heard = try await stage.heard()
-            try stage.picture().keep("simple-chat-\(setting.name)")
             let bar = try #require(heard.first { $0.role == "AXTabGroup" })
             let tabs = heard.filter { $0.role == "AXButton" && bar.frame.contains($0.frame) }
             #expect(tabs.map(\.label) == ["Chat, 3", "Projects", "Bots"])
@@ -172,7 +186,16 @@ import Testing
             #expect(!heard.contains { $0.label.contains("pinned") || $0.label == "Waiting, 3" })
             #expect(heard.contains { $0.label == "3 questions wait" && $0.role == "AXButton" })
             let prompt = try #require(heard.first { $0.role == "AXTextField" })
+            #expect(prompt.label == "Message lead, or a bot with @")
             #expect(prompt.frame.height > 0 && prompt.frame.maxY < bar.frame.minY)
+            let picture = try stage.picture()
+            try picture.keep("simple-chat-\(setting.name)")
+            #expect(picture.has(.text, in: bar.frame), "The selected tab is drawn, not just in VoiceOver")
+            #expect(abs(picture.promptHeight(setting.scheme) - Phone.promptHeight) <= 1)
+            let send = try #require(heard.first { $0.label == "Send" && $0.role == "AXButton" })
+            #expect(abs(send.frame.midY - prompt.frame.midY) <= 1,
+                "The discs stay beside the words, not below them")
+            #expect(send.frame.minX >= prompt.frame.maxX)
         }
     }
 }

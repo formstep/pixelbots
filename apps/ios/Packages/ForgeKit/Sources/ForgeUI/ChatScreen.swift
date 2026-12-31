@@ -613,6 +613,9 @@ struct ChatScreen: View {
 
     private var hint: Hint? {
         let general = Hint(store.leader, bots: store.bots.value)
+        if !isDesk, talk == .lead, general != nil, let lead = store.leader.called {
+            return .message(inALine(lead))
+        }
         guard case .card = talk, !isGone else {
             return switch talk {
             case .bot: nil

@@ -10,6 +10,8 @@ import SwiftUI
 enum Hint: Hashable {
     /// To the lead, or to the bot you name.
     case lead(String)
+    /// The phone's one chat, with the lead named above it.
+    case message(String)
     /// The factory has no lead.
     case nameABot
     /// To a project, or to the bot you name.
@@ -39,6 +41,7 @@ enum Hint: Hashable {
     func shown(isLarge: Bool) -> String {
         switch self {
         case .lead(let lead): "Write to \(lead)" + (isLarge ? "" : " · @ another bot")
+        case .message(let lead): "Message \(lead) · @ a bot"
         case .nameABot: "Name a bot with @"
         case .project(let project): "Write to \(project)" + (isLarge ? "" : " · @ a bot")
         case .bot(let bot): "Write to \(bot)"
@@ -64,6 +67,7 @@ enum Hint: Hashable {
     var spoken: String {
         switch self {
         case .lead(let lead): "Write to \(lead), or to another bot with @"
+        case .message(let lead): "Message \(lead), or a bot with @"
         case .project(let project): "Write to the project \(project), or to a bot with @"
         case .nameABot, .bot, .about, .missing, .whatToDo, .note: shown(isLarge: false)
         }
@@ -244,7 +248,7 @@ struct Dock: View {
             )
             .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
-        .padding(.horizontal, Space.l)
+        .padding(.horizontal, isDesk ? Space.l : Phone.dockInset)
     }
 
     /// A chat's own, or the one that follows you between the pages.
@@ -345,12 +349,16 @@ struct Prompt: View {
     var body: some View {
         let isLarge = size.isAccessibilitySize
         let isEmpty = text.isEmpty
-        // A phone's has the words over its buttons always.
-        let isStacked = !isDesk || isLarge && !isEmpty
+        // The Mac keeps its existing large-text arrangement; the phone's
+        // discs stay beside the words, as in the 402-point drawing.
+        let isStacked = isDesk && isLarge && !isEmpty
         let isResting = isLarge && !isEmpty && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
-        PromptLayout(isStacked: isStacked, isCentered: isLarge, talksAtEnd: !isDesk) {
+        let layout = isDesk
+            ? AnyLayout(PromptLayout(isStacked: isStacked, isCentered: isLarge))
+            : AnyLayout(PhonePromptLayout())
+        layout {
             leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
@@ -380,7 +388,7 @@ struct Prompt: View {
             .padding(.vertical, Fixed.promptWords)
             Disc(symbol: .send, spoken: "Send", act: canSend ? send : nil)
         }
-        .padding(Self.inset)
+        .padding(isDesk ? Self.inset : (Phone.promptHeight - Space.tap) / 2)
         // Behind the words and the buttons, so a drag that starts on one of
         // them is theirs.
         .modifier(PromptGround())
@@ -562,20 +570,14 @@ struct FaintWhenOff: ButtonStyle {
     }
 }
 
-/// The button to talk where there is one, the words, the send button. Side by side, or at the
-/// accessibility sizes, once you write, the words over the two buttons. One
-/// layout for both, as the words would lose the keyboard if they were moved
-/// from one stack to another. A phone's is always the second: the words on
-/// top, and under them the button to talk beside the one that sends, at the
-/// trailing end. The leading end is left for what attaches a file.
+/// The Mac's button to talk, words and Send. One layout keeps the field's
+/// identity when its large-text arrangement changes; moving between stacks
+/// would otherwise lose the keyboard.
 private struct PromptLayout: Layout {
     let isStacked: Bool
     /// Whether the buttons stand beside the middle of the words and not
     /// beside their last line.
     let isCentered: Bool
-    /// Whether the button to talk stands beside the one that sends.
-    var talksAtEnd = false
-
     /// What stands before the words, beside them.
     private func lead(_ parts: Subviews) -> CGFloat {
         isStacked ? 0 : parts.count > 2 ? Space.tap : Space.s
@@ -607,8 +609,7 @@ private struct PromptLayout: Layout {
         let isBeside = isCentered && !isStacked
         let top = isBeside ? bounds.midY - Space.tap / 2 : bounds.maxY - Space.tap
         if subviews.count > 2 {
-            let x = talksAtEnd ? bounds.maxX - 2 * Space.tap : bounds.minX
-            subviews[0].place(at: CGPoint(x: x, y: top), proposal: .unspecified)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
         }
         subviews[subviews.count - 1].place(
             at: CGPoint(x: bounds.maxX - Space.tap, y: top), proposal: .unspecified)

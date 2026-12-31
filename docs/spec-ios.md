@@ -86,8 +86,13 @@ name or `@bot `, preserves the draft after it and focuses the field without send
 stack is retained. The existing bot page uses that button instead of a prompt on the phone.
 The bot strip has 48-point faces and 68 by 92 choices; other names and marks don't dim.
 
+Chat now has the one-line, 52-point prompt with the microphone and Send beside its words.
+Its hint is “Message lead · @ a bot”, using the actual lead's name. It grows to six lines,
+keeps the draft and recipient preview, and hides the tabs while writing. Empty or oversized
+words still cannot be sent. The Mac's prompt is unchanged.
+
 Still to be built in the following #331 slices: Done and complete project results with #329,
-finished work and picture viewing, the new chat head and prompt, and removal of the obsolete
+finished work and picture viewing, the new chat head and symbol, and removal of the obsolete
 screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
 the questions over the prompt. The old component and screen descriptions below remain only
 for those parts not replaced yet; they do not reintroduce the removed tabs.
@@ -526,6 +531,11 @@ posted and when the run ends: that's when the fold can have changed. A phone isn
   outside" under the row.
 
 ### 5.4 The message field
+
+**#331's staged phone:** Chat alone has the prompt, as described in §2 and drawn in
+[iphone-chat.png](design/simple/iphone-chat.png). The microphone and Send stand beside the
+words, not below them. The legacy ask pages retain their existing fields until #328;
+the older descriptions below do not add prompts to project or work pages.
 
 Mockups: [project-chat.html](design/ios/project-chat.html),
 [project-mention.html](design/ios/project-mention.html) (bots' names while you type `@`),
