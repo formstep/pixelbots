@@ -455,6 +455,13 @@ doesn't grow with the text, except beside a name, where it's the nearest whole n
 | The list of bots | 5 | 40 by 35 |
 | A bot's own page | 8 | 64 by 56 |
 
+**In the Mac app the same face is twice as fine:** sixteen pixels wide with the outline it has here, a
+lighter edge at the top, a darker one at the foot, dark eyes with a glint, and a mouth. Its hues are
+livelier (`CreatureTones`), the same in light and dark, and there are twelve more shapes, for a factory
+with more than twelve bots. **It never leaves its place.** Now and then it blinks, looks aside or twitches
+an ear, each at times of its own. While its bot works it does so more often and opens its mouth.
+With Reduce Motion, and in a line of words, it's still.
+
 - **In a row it begins `space-xs` under the row's top line** and ends with the second line, so it
   belongs to both. It doesn't move when the title wraps.
 - **The face says who, the second line says what.** No state changes its shape or its color, and no

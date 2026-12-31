@@ -413,7 +413,9 @@ pub struct MeSetParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Face {
     /// 0 to 11: robot, hound, mouse, cat, block, squid, bear, fox, chick,
-    /// dome, bug, beetle.
+    /// dome, bug, beetle. Then, for a factory with more than twelve bots, 12 to
+    /// 23, which have no names; a client that has only twelve takes them modulo
+    /// that.
     pub shape: u8,
     /// 0 to 11: sky, violet, teal, rose, lime, orchid, indigo, ice, straw,
     /// plum, moss, lilac.

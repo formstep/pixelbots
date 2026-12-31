@@ -263,7 +263,7 @@ private struct DeskQuiet: View {
     }
 }
 
-/// A bot at something: its face on a tile of its hue, and what it's at.
+/// A bot at something: its face, and what it's at.
 private struct DeskBotRow: View {
     let bot: BotInfo
     let look: Look?
@@ -365,11 +365,9 @@ private struct DeskFace: View {
     var isChosen = false
 
     var body: some View {
-        let hue = look.map { Paint($0.hue) } ?? .muted
         let shape = RoundedRectangle(cornerRadius: Desk.tileCorner)
-        FaceView(look: look, pixel: Pixel.name, isLooking: isLooking)
+        FaceView(look: look, pixel: Desk.facePixel, isLooking: isLooking, isAwake: true)
             .frame(width: Desk.tile, height: Desk.tile)
-            .background { shape.fill(hue).opacity(Desk.hue) }
             .overlay { if isChosen { shape.strokeBorder(Paint.accentFill, lineWidth: Desk.divide) } }
     }
 }

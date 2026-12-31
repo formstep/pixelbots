@@ -88,7 +88,7 @@ private struct BotHead: View {
 
     var body: some View {
         HStack(spacing: Space.l) {
-            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate)
+            FaceView(look: look, pixel: Pixel.page, isLooking: works || isPageLate, isAwake: true)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: inALine(bot.id))
                     .type(.title2)

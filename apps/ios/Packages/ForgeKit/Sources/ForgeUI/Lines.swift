@@ -1,4 +1,5 @@
 import ForgeStore
+import ForgeText
 import SwiftUI
 
 // What stands where a list would, or over it (docs/spec-ios.md §4.1 to §4.4).
@@ -218,6 +219,20 @@ enum Motion {
     static let keyboard = Animation.spring(duration: 0.27, bounce: 0)
     /// How long a looking face stays as it is, in seconds.
     static let look: TimeInterval = 0.44
+    /// What a bot's face in the Mac app does, one after the other: little,
+    /// and seldom. While its bot works it does so more often.
+    static let awake: [(Creature.Moment, TimeInterval)] = [
+        (.still, 4.6), (.shut, 0.15), (.still, 6.2), (.shut, 0.15), (.still, 3.1), (.right, 0.9),
+        (.still, 5.4), (.shut, 0.15), (.still, 2.7), (.ear, 0.18),
+    ]
+    static let atWork: [(Creature.Moment, TimeInterval)] = [
+        (.still, 1.9), (.left, 0.8), (.still, 1.4), (.shut, 0.15), (.still, 1.7), (.mouth, 0.35),
+        (.still, 0.3), (.mouth, 0.35), (.still, 1.6), (.right, 0.8), (.still, 0.9), (.ear, 0.18),
+        (.still, 0.25), (.ear, 0.18), (.still, 1.2), (.shut, 0.15),
+    ]
+    /// How far one does it from the next.
+    static let apart: TimeInterval = 1.37
+    static let late: TimeInterval = 0.002
     /// How long a measured height must stand still before it counts.
     static let layout = Duration.milliseconds(100)
 }

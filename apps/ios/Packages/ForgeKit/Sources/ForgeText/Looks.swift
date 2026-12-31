@@ -5,14 +5,18 @@ import ForgeWire
 public struct Look: Hashable, Sendable {
     public var shape: FaceShape
     public var hue: Hue
+    /// The same bot in the Mac app, which has twice as many.
+    public var creature: Creature
 
     public init(shape: FaceShape, hue: Hue) {
         (self.shape, self.hue) = (shape, hue)
+        creature = .all[FaceShape.allCases.firstIndex(of: shape) ?? 0]
     }
 
     public init(_ face: Face) {
         shape = numbered(face.shape)
         hue = numbered(face.hue)
+        creature = .numbered(face.shape)
     }
 }
 

@@ -200,6 +200,9 @@ enum Desk {
     /// The list of what waits, and the page it's on with the ask beside it.
     static let asks: CGFloat = 260
     static let list: CGFloat = 1_000
+    /// A creature's pixel in the sidebar's rows, and in a line of words.
+    static let facePixel: CGFloat = 3
+    static let wordPixel: CGFloat = 1
     /// The settings, the sheet over them, and how faint what's paused is.
     static let settings: CGFloat = 620
     static let sheet = CGSize(width: 460, height: 560)

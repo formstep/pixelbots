@@ -56,8 +56,11 @@ private func written(_ pixels: Pixels) -> [String] {
 @Test func aNumberFromANewerForgeIsTakenModulo() {
     #expect(Look(Face(shape: 3, hue: 4)) == Look(shape: .cat, hue: .lime))
     #expect(Look(Face(shape: 11, hue: 11)) == Look(shape: .beetle, hue: .lilac))
-    #expect(Look(Face(shape: 12, hue: 25)) == Look(shape: .robot, hue: .violet))
-    #expect(Look(Face(shape: .max, hue: .max)) == Look(shape: .cat, hue: .rose))
+    #expect(Look(Face(shape: 24, hue: 25)) == Look(shape: .robot, hue: .violet))
+    #expect(Look(Face(shape: .max, hue: .max)).hue == .rose)
+    // The Mac app has a creature of its own for each of the second twelve.
+    let ghost = Look(Face(shape: 12, hue: 0))
+    #expect(ghost.shape == .robot && ghost.creature == Creature.all[12])
 }
 
 @Test func aBotHasTheFaceTheMacSends() {

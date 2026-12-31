@@ -146,3 +146,43 @@ enum Paint: String, CaseIterable, ShapeStyle {
             }
     }
 }
+
+/// The colors of a bot's face in the Mac app, the same in light and dark: its
+/// hue, livelier than its name's, with the tones made of it.
+struct CreatureTones {
+    private let body: UInt32
+
+    init(_ hue: Hue) {
+        body =
+            switch hue {
+            case .sky: 0x5AA7F0
+            case .violet: 0xA184F2
+            case .teal: 0x3CC9B8
+            case .rose: 0xF284B4
+            case .lime: 0xA9D155
+            case .orchid: 0xD97BE4
+            case .indigo: 0x7484F5
+            case .ice: 0x8FDDF2
+            case .straw: 0xF0D75E
+            case .plum: 0xBE6A9E
+            case .moss: 0x7FB457
+            case .lilac: 0xBDB3F5
+            }
+    }
+
+    subscript(ink: Creature.Ink) -> Color {
+        switch ink {
+        case .body: Self.color(body)
+        case .light: Self.color(body).mix(with: .white, by: 0.34)
+        case .shade: Self.color(body).mix(with: Self.color(0x0D0833), by: 0.26)
+        case .dark: Self.color(0x14141E)
+        case .glint: .white
+        }
+    }
+
+    private static func color(_ value: UInt32) -> Color {
+        Color(
+            .sRGB, red: Double(value >> 16 & 0xFF) / 0xFF, green: Double(value >> 8 & 0xFF) / 0xFF,
+            blue: Double(value & 0xFF) / 0xFF)
+    }
+}
