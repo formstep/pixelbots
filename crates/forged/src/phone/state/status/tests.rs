@@ -226,6 +226,41 @@ fn a_flood_at_the_pairing_door_is_a_few_lines_in_each_hour_and_counts_for_no_pho
     assert_eq!(failed(&mut state, next_hour), []);
 }
 
+/// Any key is proven there, so a stranger gets this far too. What's left out
+/// is in the number of the next line.
+#[test]
+fn a_flood_at_the_pairing_door_with_a_proven_key_is_a_few_lines_in_each_hour_too() {
+    let home = tempfile::tempdir().unwrap();
+    let mut state = paired(home.path(), 1);
+    let log = InMemory::default();
+    let to = log.clone();
+    let subscriber = subscriber(move || to.clone(), Store::files(home.path()));
+    let next_hour = 3600;
+    tracing::subscriber::with_default(subscriber, || {
+        for _ in 0..1_000 {
+            state.pairing_broke("it sent too much at once", at(next_hour - 1));
+        }
+        // It hides no failed handshake.
+        state.pairing_handshake_failed("a test", at(next_hour - 1));
+        state.pairing_broke("it said nothing in time", at(next_hour));
+    });
+    let text = log.text();
+    let said: Vec<_> = text
+        .lines()
+        .filter_map(|line| line.split_once("a pairing's "))
+        .map(|(_, said)| said.to_string())
+        .collect();
+    let mut expected: Vec<_> = (1..=10)
+        .chain([20, 40, 80, 160, 320, 640])
+        .map(|times| format!("channel was closed: it sent too much at once this_hour={times}"))
+        .collect();
+    expected.push("handshake failed: a test this_hour=1".into());
+    expected.push("channel was closed: it said nothing in time this_hour=1".into());
+    assert_eq!(said, expected);
+    assert_eq!(state.pairings_broken(), 1_001, "each is counted");
+    assert_eq!(state.failures(), 0, "none is the phone's");
+}
+
 /// With the relay away, and then with a file that can't be written.
 #[test]
 fn what_a_removal_has_left_to_do_is_said_until_its_done() {

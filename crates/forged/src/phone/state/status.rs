@@ -64,6 +64,15 @@ impl State {
         }
     }
 
+    /// A channel by the pairing door broke for this reason, once a key was
+    /// proven. Any key is taken there, so it has the same limit.
+    pub(in crate::phone) fn pairing_broke(&mut self, why: &str, now: Timestamp) {
+        let this_hour = self.tries.pairing_broke(now);
+        if tries::is_logged(this_hour) {
+            tracing::info!(this_hour, "a pairing's channel was closed: {why}");
+        }
+    }
+
     /// How many handshakes are counted as failed, by whichever phone's door.
     #[cfg(test)]
     pub(in crate::phone) fn failures(&self) -> u32 {
@@ -74,6 +83,12 @@ impl State {
     #[cfg(test)]
     pub(in crate::phone) fn pairing_failures(&self) -> u32 {
         self.tries.at_pairing()
+    }
+
+    /// How many broke there once a key was proven.
+    #[cfg(test)]
+    pub(in crate::phone) fn pairings_broken(&self) -> u32 {
+        self.tries.broken_at_pairing()
     }
 
     /// What removals still have to do.

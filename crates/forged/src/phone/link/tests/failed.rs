@@ -1,11 +1,24 @@
 //! Which ends of a channel count as a handshake that failed by a phone's
 //! door (docs/spec-relay.md §5.7): each that somebody at the other end
-//! brings about before the phone's key is proven, and no other.
+//! brings about before the phone's key is proven, and no other. And which
+//! are told the state at the pairing door, where any key counts as proven.
 
 use super::*;
+use crate::log::{InMemory, subscriber};
 use crate::phone::pairing::AttemptId;
+use tracing::subscriber::DefaultGuard;
 
 impl Near {
+    /// What this thread logs from now on, until the guard goes: not what the
+    /// state does, which has a thread of its own.
+    fn logs(&self) -> (InMemory, DefaultGuard) {
+        let log = InMemory::default();
+        let to = log.clone();
+        let secrets = self.connection.daemon.cfg.secrets.clone();
+        let subscriber = subscriber(move || to.clone(), secrets);
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
     /// How many are counted, by whichever phone's door.
     async fn failures(&self) -> u32 {
         let shared = &self.connection.shared;
@@ -16,6 +29,12 @@ impl Near {
     async fn pairing_failures(&self) -> u32 {
         let shared = &self.connection.shared;
         shared.with(|state, _| state.pairing_failures()).await
+    }
+
+    /// How many broke by the pairing door once a key was proven.
+    async fn pairings_broken(&self) -> u32 {
+        let shared = &self.connection.shared;
+        shared.with(|state, _| state.pairings_broken()).await
     }
 
     /// Somebody has the door and not the key.
@@ -32,6 +51,17 @@ impl Near {
             self.phone_takes().await;
         }
         self.phone_sends().await;
+    }
+
+    /// Shake hands until the Mac's end of channel 1 has seen a key.
+    async fn proves_a_key(&mut self) {
+        self.shakes_hands().await;
+        let is_proven = async {
+            while !self.connection.channels.is_proven(1) {
+                sleep(Duration::from_millis(1)).await;
+            }
+        };
+        timeout(SOON, is_proven).await.expect("its key is proven");
     }
 
     /// Say hello on channel 1, which is open.
@@ -82,11 +112,7 @@ async fn whoever_leaves_or_is_replaced_before_it_proved_a_key_counts() {
 async fn sending_too_much_has_a_warning_of_its_own_only_once_the_key_is_proven() {
     for is_proven in [false, true] {
         let mut near = Near::new().await;
-        let log = crate::log::InMemory::default();
-        let to = log.clone();
-        let secrets = near.connection.daemon.cfg.secrets.clone();
-        let subscriber = crate::log::subscriber(move || to.clone(), secrets);
-        let _logging = tracing::subscriber::set_default(subscriber);
+        let (log, _logging) = near.logs();
         near.connection.opened(1, DOOR).await;
         if is_proven {
             near.is_in().await;
@@ -203,11 +229,7 @@ async fn pairing(near: &Near) -> (AttemptId, Id) {
 #[tokio::test]
 async fn a_handshake_that_fails_at_the_pairing_door_is_told_the_state() {
     let mut near = Near::new().await;
-    let log = crate::log::InMemory::default();
-    let to = log.clone();
-    let secrets = near.connection.daemon.cfg.secrets.clone();
-    let subscriber = crate::log::subscriber(move || to.clone(), secrets);
-    let _logging = tracing::subscriber::set_default(subscriber);
+    let (log, _logging) = near.logs();
     let (_, door) = pairing(&near).await;
     near.connection.opened(1, door).await;
     near.connection.opened(2, door).await;
@@ -243,13 +265,7 @@ async fn what_ends_otherwise_at_the_pairing_door_is_no_failed_handshake() {
     let mut near = Near::new().await;
     let (_, door) = pairing(&near).await;
     near.connection.opened(1, door).await;
-    near.shakes_hands().await;
-    let is_proven = async {
-        while !near.connection.channels.is_proven(1) {
-            sleep(Duration::from_millis(1)).await;
-        }
-    };
-    timeout(SOON, is_proven).await.expect("any key will do");
+    near.proves_a_key().await;
     near.connection.channels.end(1, End::Left).await;
     assert_eq!(near.pairing_failures().await, 0, "its key is proven");
 
@@ -272,6 +288,124 @@ async fn what_ends_otherwise_at_the_pairing_door_is_no_failed_handshake() {
     near.connection.shared.leaving.cancel();
     assert_eq!(near.closes().await, [1]);
     assert_eq!(near.pairing_failures().await, 0, "forged stops");
+}
+
+/// Any key counts as proven there, so whoever has the code may bring these
+/// about as often as they like too. What's told the state has its limit in
+/// the state's log, and there's no line beside that.
+#[tokio::test]
+async fn what_breaks_at_the_pairing_door_once_a_key_is_proven_is_told_the_state() {
+    // The last one pauses the time, and connecting to a relay then is soon
+    // too late.
+    for what in ["no TLS", "too much", "nothing"] {
+        let mut near = Near::new().await;
+        let (log, _logging) = near.logs();
+        let (_, door) = pairing(&near).await;
+        near.connection.opened(1, door).await;
+        near.proves_a_key().await;
+        match what {
+            "no TLS" => near.connection.piece(1, b"GET /".to_vec()).await,
+            "too much" => {
+                while near.channels() == [1] {
+                    near.connection.piece(1, vec![0x16]).await;
+                }
+            }
+            _ => tokio::time::pause(),
+        }
+        assert!(near.closes().await.contains(&1), "{what}");
+        let said = log.text();
+        assert!(!said.contains("channel was closed"), "{what}: {said}");
+        assert_eq!(near.pairings_broken().await, 1, "{what}");
+        assert_eq!(near.pairing_failures().await, 0, "{what}");
+        assert_eq!(near.failures().await, 0, "{what}");
+    }
+}
+
+/// It left as any channel is left, or the Mac ended it.
+#[tokio::test]
+async fn what_ends_otherwise_there_once_a_key_is_proven_isnt_counted() {
+    for what in [
+        "it closed it",
+        "it left",
+        "a newer one came",
+        "its door closed",
+        "the connection went",
+        "forged stops",
+    ] {
+        let mut near = Near::new().await;
+        let (_, door) = pairing(&near).await;
+        near.connection.opened(1, door).await;
+        near.proves_a_key().await;
+        let channels = &mut near.connection.channels;
+        match what {
+            "it closed it" => {
+                near.phone.close();
+                near.phone_sends().await;
+                assert!(near.closes().await.contains(&1));
+            }
+            "it left" => channels.end(1, End::Left).await,
+            "a newer one came" => channels.end(1, End::Replaced).await,
+            "its door closed" => channels.end(1, End::Shut).await,
+            "the connection went" => channels.end_all().await,
+            _ => {
+                near.connection.shared.leaving.cancel();
+                assert!(near.closes().await.contains(&1));
+            }
+        }
+        assert_eq!(near.channels(), [0; 0], "{what}");
+        assert_eq!(near.pairings_broken().await, 0, "{what}");
+        assert_eq!(near.pairing_failures().await, 0, "{what}");
+    }
+}
+
+/// Its task may end well just before the link ends it for what came after.
+/// Only a paired phone has a line for that.
+#[tokio::test]
+async fn sending_too_much_behind_the_channels_end_has_no_line_at_the_pairing_door() {
+    for is_paired in [false, true] {
+        let mut near = Near::new().await;
+        let (log, _logging) = near.logs();
+        let door = if is_paired {
+            DOOR
+        } else {
+            pairing(&near).await.1
+        };
+        near.connection.opened(1, door).await;
+        near.proves_a_key().await;
+        near.phone.close();
+        near.phone_sends().await;
+        while near.connection.channels.piece(1, vec![0x16]).is_ok() {}
+        let close = async {
+            while near.connection.queue.recv().await != Some(Out::Say(FromMac::Close { ch: 1 })) {}
+        };
+        timeout(SOON, close).await.expect("its task ends");
+        near.connection.channels.end(1, End::TooMuch).await;
+        let said = log.text();
+        let warned = "a phone's channel was closed: it sent too much at once number=1";
+        assert_eq!(said.contains(warned), is_paired, "{said}");
+        assert_eq!(said.contains("channel was closed"), is_paired, "{said}");
+    }
+}
+
+/// Nobody else proves its key, so its line needs no count and no limit.
+#[tokio::test]
+async fn what_a_paired_phone_breaks_has_its_own_line_and_no_count() {
+    let mut near = Near::new().await;
+    let (log, _logging) = near.logs();
+    near.connection.opened(1, DOOR).await;
+    near.proves_a_key().await;
+    near.connection.piece(1, b"GET /".to_vec()).await;
+    assert!(near.closes().await.contains(&1));
+    let said = log.text();
+    let line = said
+        .lines()
+        .find(|line| line.contains("channel was closed"));
+    let line = line.expect("it's logged");
+    let begins = "a phone's channel was closed: no safe connection";
+    assert!(line.contains(begins), "{line}");
+    assert!(line.ends_with("number=1 is_in=true"), "{line}");
+    assert_eq!(near.failures().await, 0);
+    assert_eq!(near.pairings_broken().await, 0);
 }
 
 /// Whoever has the code may try as often as they like for its 2 minutes.

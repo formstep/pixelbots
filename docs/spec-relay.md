@@ -1276,7 +1276,9 @@ code, the digits, or the text of a message, a question or an answer.
 Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
 when their number has doubled, with the number: whoever has a copied door can't fill the log. Those at
 the pairing door have the same limit and a count of their own, which goes on from one pairing to the
-next.
+next. Any key counts as proven there, so a channel by it that breaks after its handshake (broken TLS,
+10 seconds passed, too much sent) has that limit too, with a third count. A paired phone's channel
+that breaks once its key is proven has a line each time: nobody else can prove it.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `run.cancelled`, `approval.resolved`) carry

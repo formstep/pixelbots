@@ -921,6 +921,26 @@ nothing else is said):
 | One whose task ends by itself isn't | `link::tests::failed::a_handshake_that_fails_at_the_pairing_door_is_told_the_state` |
 | One that proved its key counts; one that ended with the pairing does | `link::tests::failed::what_ends_otherwise_at_the_pairing_door_is_no_failed_handshake` |
 
+## A stranger at the open pairing can't fill the log (card #278)
+
+Any key counts as proven at the pairing door, so whoever proved one and then broke the channel had a
+line each time. `channels::Fault` now says which ends the state is told of: a handshake that failed by
+a phone's door, one by the pairing door, and a channel that broke there once a key was proven (broken
+TLS, 10 seconds without a hello, too much sent). The last has a count of its own under the same
+limit, and its line is `a pairing's channel was closed`, with `this_hour`. What a phone that proved
+its key logs is as it was.
+
+The first is the code from before the card. The others were broken together. Each had its test seen
+failing (exit 101), and was restored (`phone::`):
+
+| Broken check | Test catching it |
+|---|---|
+| A proven key at the pairing door has a line each time, as before the card | `link::tests::failed::what_breaks_at_the_pairing_door_once_a_key_is_proven_is_told_the_state` |
+| Each of them is logged by the state | `state::status::tests::a_flood_at_the_pairing_door_with_a_proven_key_is_a_few_lines_in_each_hour_too` |
+| One that closed its channel and then sent too much has a line | `link::tests::failed::sending_too_much_behind_the_channels_end_has_no_line_at_the_pairing_door` |
+| One that closed its channel counts | `link::tests::failed::what_ends_otherwise_there_once_a_key_is_proven_isnt_counted` |
+| A paired phone's is told the state in place of its line | `link::tests::failed::what_a_paired_phone_breaks_has_its_own_line_and_no_count` |
+
 ## The acceptance run
 
 `crates/forged/tests/phone_accepted.rs` does R3's "usable when" (spec-relay §12) with the real
