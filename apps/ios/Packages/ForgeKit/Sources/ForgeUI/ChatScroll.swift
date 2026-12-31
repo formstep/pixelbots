@@ -94,6 +94,10 @@ final class ChatScroll {
     @ObservationIgnored private var read: [ChatAnchor: CGRect] = [:]
     @ObservationIgnored private var groupOf: [String: ChatAnchor] = [:]
     @ObservationIgnored private var seeksNewest = false
+    /// How often in a row a jump to the end didn't get there.
+    @ObservationIgnored private var misses = 0
+    @ObservationIgnored private var nextTry: Task<Void, Never>?
+    private static let missesAtOnce = 4
     /// None before there are any lines to lay out.
     @ObservationIgnored private var rows: [String]?
     @ObservationIgnored private var began: String?
@@ -407,7 +411,24 @@ final class ChatScroll {
         if seeksNewest {
             atOnce { position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom) }
         } else if abs(off) > 1 {
-            jumpToEnd()
+            missesEnd()
+        } else {
+            misses = 0
+        }
+    }
+
+    /// Goes to the end again, a few times at once and then in a turn of its
+    /// own. Where a long text comes over what's shown, each jump makes SwiftUI
+    /// guess its height anew. It went to and fro between two places, neither
+    /// of them the end, and the app stood still (card #251).
+    private func missesEnd() {
+        misses += 1
+        guard misses > Self.missesAtOnce else { return jumpToEnd() }
+        guard nextTry == nil else { return }
+        nextTry = Task { [weak self] in
+            guard let self else { return }
+            (nextTry, misses) = (nil, 0)
+            if follows, !motion.isOn { jumpToEnd() }
         }
     }
 

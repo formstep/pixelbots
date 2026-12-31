@@ -67,6 +67,8 @@ struct PreviousPictures {
         }
         _ = writeMore()
         _ = try await stage.heard()
+        // It's still opening the first time.
+        _ = try await stage.heard()
         try await stage.scrollUp(by: 300)
         try await expectJump(stage, to: 75)
         let before = try #require(try await stage.heard().first { $0.label.contains("Message 75.") })

@@ -299,6 +299,22 @@ struct ChatScrollTests {
         #expect(scroll.faded == 1)
     }
 
+    /// A guess that goes to and fro has kept the app at it for good, all in
+    /// one turn (card #251).
+    @Test func anEndThatIsntReachedIsLeftForTheNextTurn() async throws {
+        let scroll = ChatScroll()
+        var jumps = 0
+        for step in 0..<20 {
+            scroll.position = ScrollPosition(idType: ChatAnchor.self)
+            scroll.stands(
+                geometry(at: 600, high: step.isMultiple(of: 2) ? 9_000 : 8_000), startsAtTop: false)
+            if scroll.position.edge == .bottom { jumps += 1 }
+        }
+        #expect(jumps == 4)
+        try await until { scroll.position.edge == .bottom }
+        #expect(scroll.follows)
+    }
+
     private func geometry(
         at y: CGFloat, high: CGFloat = 1_200, view: CGFloat = 600
     ) -> ScrollGeometry {

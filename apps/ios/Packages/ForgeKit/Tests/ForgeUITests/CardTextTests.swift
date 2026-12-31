@@ -370,6 +370,27 @@ import Testing
         try String(decoding: JSONEncoder().encode(text), as: UTF8.self)
     }
 
+    /// A long text that came in over what's said made the app stand still
+    /// (card #251).
+    @Test func whatsSaidWaitsForTheCardsText() async throws {
+        let text = String(repeating: "## A part\n\nWhat it asks for, in some words.\n\n", count: 250)
+        let link = StagedLink(answers: [
+            .cardShow: try shown(text, by: Self.lead, tainted: false, runs: true),
+            .channelHistory: "[\(message(1, by: "developer", "It prints twice now."))]",
+            .approvalList: "[]", .runList: "[]",
+        ], held: [.cardShow], isWriting: false)
+        let stage = try await stage(link)
+        try await until { link.calls.contains(.channelHistory) }
+        #expect(try await !stage.heard().contains { $0.label.contains("It prints twice now.") })
+        link.release(.cardShow)
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try await stage.heard()
+        let said = try #require(
+            try await stage.heard().first { $0.label.contains("It prints twice now.") })
+        #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
+        #expect(said.frame.minX == Space.margin)
+    }
+
     private func message(_ seq: Int, by author: String, _ text: String) -> String {
         """
         {"seq": \(seq), "id": "m\(seq)", "channel": "#99", "ts_ms": 1798109000000,
