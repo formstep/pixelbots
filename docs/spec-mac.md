@@ -111,8 +111,10 @@ first, in the system's own dialog, "Delete shop?". It begins "This can't be undo
 many of them are open, and how many files, as `project.deletion` counts them, and that Forge's older backups of the whole
 factory go too. Cancel is the default button: Return and Esc delete nothing. If forged refuses, the dialog is "Can't
 delete shop": it says why and what to do in the app, for the reason forged's error names (`in_the_way`), and only
-closes. A reason the app doesn't know is said in forged's words. Then `project.delete` does it. Both calls are a
-`DeskMethod`: a Forge on another Mac has neither.
+closes. A reason the app doesn't know is said in forged's words. Then `project.delete` does it. If no answer to that
+comes, the app doesn't say that it failed, as forged first commits what's in the cards' copies and may still be at it:
+the dialog is "Not known yet", and the list is read again. Both calls are a `DeskMethod`: a Forge on another Mac has
+neither.
 
 **Where it's shown when it goes,** here, in the shell or in another window: a window goes to the factory's chat. An
 iPhone stays where it is and says "shop isn't there any more.", or that of its card (I§4.4). Both hear it by the event

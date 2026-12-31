@@ -10,8 +10,8 @@
 //! Its folders on disk, and what SQLite and the older copies of the database
 //! still hold, go after it, by the daemon: [`unfinished`] says whose.
 
-use super::find;
-use crate::{Connection, Result, StoreError, Tx, cards, json, named};
+use super::{must_exist, must_find};
+use crate::{Connection, Result, Tx, cards, json, named};
 use forge_core::Slug;
 use forge_core::approval::ApprovalStatus;
 use forge_core::board::Column;
@@ -52,6 +52,11 @@ pub enum InTheWay {
     Asks {
         id: i64,
     },
+    /// Git can't commit what's in this card's copy, which would be lost. The
+    /// daemon finds this one, as only it looks at files.
+    Uncommitted {
+        card: i64,
+    },
 }
 
 /// Its cards.
@@ -85,9 +90,13 @@ fn its_asks() -> String {
     )
 }
 
+/// Which asks would put another project's card into it (`MoveAsk::into`).
+/// They're in the way while they're open, but the card's own once answered.
+const MOVES_A_CARD_HERE: &str = "payload ->> '$.moving.into' = ?1";
+
 /// What deleting the project `name` would take.
 pub fn contents(conn: &Connection, name: &Slug) -> Result<Contents> {
-    must_find(conn, name)?;
+    must_exist(conn, name.as_str())?;
     let sql = "SELECT (SELECT COUNT(*) FROM cards WHERE project = ?1),
              (SELECT COUNT(*) FROM cards WHERE project = ?1 AND column_key NOT IN (?2, ?3)),
              (SELECT COUNT(*) FROM project_files WHERE project = ?1 AND removed_at IS NULL)";
@@ -144,7 +153,8 @@ pub fn in_the_way(conn: &Connection, name: &Slug) -> Result<Option<InTheWay>> {
         return Ok(coming);
     }
     let sql = format!(
-        "SELECT id FROM approvals WHERE status = ?2 AND {} ORDER BY id LIMIT 1",
+        "SELECT id FROM approvals
+         WHERE status = ?2 AND ({} OR {MOVES_A_CARD_HERE}) ORDER BY id LIMIT 1",
         its_asks()
     );
     let of = params![name.as_str(), ApprovalStatus::Pending.as_str()];
@@ -339,40 +349,58 @@ const ERASE: &str = "
     DROP TABLE temp.gone_files;
 ";
 
-fn must_find(conn: &Connection, name: &Slug) -> Result<super::Project> {
-    find(conn, name)?.ok_or_else(|| {
-        StoreError::NotFound(format!(
-            "there's no project `{name}`; `forge project list` shows which there are"
-        ))
-    })
-}
-
 /// A deleted project of which something may still be on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unfinished {
     pub id: i64,
-    /// What its folders in Forge's are called: a run's or a workflow run's
-    /// id, or `card-80`.
+    /// Whether the database's file and the older copies of it are rid of it.
+    pub erased: bool,
+    /// What its folders in Forge's that may still be there are called: a
+    /// run's or a workflow run's id, or `card-80`.
     pub folders: Vec<String>,
 }
 
 /// Those there are, the first deleted first.
 pub fn unfinished(conn: &Connection) -> Result<Vec<Unfinished>> {
-    let mut st = conn.prepare_cached("SELECT id, folders FROM deletes_unfinished ORDER BY id")?;
+    let sql = "SELECT id, erased, folders FROM deletes_unfinished ORDER BY id";
+    let mut st = conn.prepare_cached(sql)?;
     let row = |r: &Row<'_>| {
         Ok(Unfinished {
             id: r.get(0)?,
-            folders: json(r, 1)?,
+            erased: r.get(1)?,
+            folders: json(r, 2)?,
         })
     };
     let rows = st.query_map([], row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Nothing is left of the one that's `id`.
-pub fn finished(tx: &mut Tx<'_>, id: i64) -> Result<()> {
-    tx.conn()
-        .execute("DELETE FROM deletes_unfinished WHERE id = ?1", [id])?;
+/// The database's file and its older copies are rid of those that are `ids`,
+/// so nothing makes them be written or removed for these again.
+pub fn erased(tx: &mut Tx<'_>, ids: &[i64]) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE deletes_unfinished SET erased = 1
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(ids).to_string()],
+    )?;
+    forget_finished(tx)
+}
+
+/// The folders of the one that's `id` are gone.
+pub fn folders_gone(tx: &mut Tx<'_>, id: i64) -> Result<()> {
+    tx.conn().execute(
+        "UPDATE deletes_unfinished SET folders = '[]' WHERE id = ?1",
+        [id],
+    )?;
+    forget_finished(tx)
+}
+
+/// One of which nothing is left needn't be known any more.
+fn forget_finished(tx: &mut Tx<'_>) -> Result<()> {
+    tx.conn().execute(
+        "DELETE FROM deletes_unfinished WHERE erased = 1 AND folders = '[]'",
+        [],
+    )?;
     Ok(())
 }
 

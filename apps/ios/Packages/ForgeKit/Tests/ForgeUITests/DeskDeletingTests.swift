@@ -1,11 +1,43 @@
 #if os(macOS)
 import AppKit
 import ForgeDemo
+import ForgeWire
 import SwiftUI
 import Testing
 
+@testable import ForgeLink
 @testable import ForgeStore
 @testable import ForgeUI
+
+/// The made-up factory, where a call about deleting fails.
+private final class FailingLink: DeskLink {
+    private let demo = DemoLink(hasPast: true)
+    private let failing: DeskMethod
+    private let error: LinkError
+
+    init(_ failing: DeskMethod, _ error: LinkError) { (self.failing, self.error) = (failing, error) }
+
+    /// As forged refuses it where Git can't commit a card's work.
+    static func uncommitted() throws -> FailingLink {
+        let json = """
+            {"code": 4, "message": "`forge card show 44` says why",
+             "data": {"in_the_way": "uncommitted", "card": 44}}
+            """
+        return FailingLink(.projectDeletion, .refused(try Wire.decode(RpcError.self, from: Data(json.utf8))))
+    }
+
+    var states: AsyncStream<LinkState> { demo.states }
+    var notes: AsyncStream<Note> { demo.notes }
+    func connect() { demo.connect() }
+    func close() { demo.close() }
+    func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        try await demo.call(method, params)
+    }
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        if method == failing { throw error }
+        return try await demo.call(method, params)
+    }
+}
 
 /// Deleting the open project in the Mac app's window: ⌘⌫, the system's own
 /// dialog, and where the window goes after.
@@ -16,8 +48,10 @@ import Testing
     private nonisolated static let enter: UInt16 = 36
     private nonisolated static let escape: UInt16 = 53
 
-    private func open(_ place: String, _ scheme: ColorScheme = .dark) async throws -> (Stage, FactoryStore) {
-        let session = Session(link: DemoLink(hasPast: true), clock: .demo(), grace: .zero)
+    private func open(
+        _ place: String, _ scheme: ColorScheme = .dark, link: any DeskLink = DemoLink(hasPast: true)
+    ) async throws -> (Stage, FactoryStore) {
+        let session = Session(link: link, clock: .demo(), grace: .zero)
         let stage = try await Stage(
             DeskView(session: session, opening: place), of: session, Self.window.with { $0.scheme = scheme })
         try await until { session.shown?.projects.value != nil && session.shown?.bots.value != nil }
@@ -159,6 +193,55 @@ import Testing
         let name = project.replacing(" ", with: "-")
         try stage.dialogPicture().keep("w-delete-\(name)-\(scheme)")
         try stage.picture().keep("w-delete-under-\(name)-\(scheme)")
+    }
+
+    /// Asks for mobile till, and says yes if it may.
+    private func sayYes(_ scheme: ColorScheme = .dark, link: any DeskLink) async throws -> Stage {
+        let (stage, _) = try await open("project:mobile till", scheme, link: link)
+        try stage.press(Self.backspace, .command)
+        try await until { stage.dialog != nil }
+        if let delete = try stage.dialogParts().buttons.first(where: { $0.title == "Delete" }) {
+            delete.performClick(nil)
+            try await until { try stage.dialog != nil && stage.dialogParts().buttons.map(\.title) == ["Close"] }
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        return stage
+    }
+
+    @Test(arguments: [ColorScheme.dark, .light])
+    func workThatCantBeCommittedIsForItsBot(_ scheme: ColorScheme) async throws {
+        let stage = try await sayYes(scheme, link: FailingLink.uncommitted())
+        let (buttons, words) = try stage.dialogParts()
+        #expect(buttons.map(\.title) == ["Close"])
+        #expect(words.contains("Can't delete mobile till"), "\(words)")
+        let why =
+            "Card #44 has work that can't be committed, and it would be lost. The card says why. "
+            + "Ask its bot there to put that right, then try again."
+        #expect(words.contains(why), "\(words)")
+        try stage.dialogPicture().keep("w-delete-uncommitted-\(scheme)")
+    }
+
+    @Test(arguments: [ColorScheme.dark, .light])
+    func withoutAnAnswerToYourYesItIsntKnown(_ scheme: ColorScheme) async throws {
+        let stage = try await sayYes(scheme, link: FailingLink(.projectDelete, .noAnswer))
+        let (buttons, words) = try stage.dialogParts()
+        #expect(buttons.map(\.title) == ["Close"])
+        #expect(words.contains("Not known yet"), "\(words)")
+        let why =
+            "Forge didn't answer, so mobile till may be deleted or not. "
+            + "If it's still in the list in a few minutes, try again."
+        #expect(words.contains(why), "\(words)")
+        try stage.dialogPicture().keep("w-delete-unknown-\(scheme)")
+    }
+
+    /// On this Mac it's Forge that doesn't answer, not "your Mac".
+    @Test(arguments: [
+        (DeskMethod.projectDeletion, LinkError.noAnswer, "Can't delete mobile till", "Forge didn't answer."),
+        (.projectDelete, .notConnected, "That didn't work", "Forge isn't reached."),
+    ])
+    func aFailureNamesForge(_ method: DeskMethod, _ error: LinkError, _ title: String, _ why: String) async throws {
+        let words = try await sayYes(link: FailingLink(method, error)).dialogParts().words
+        #expect(words.contains(title) && words.contains(why), "\(words)")
     }
 
     /// As when it's deleted in the shell.

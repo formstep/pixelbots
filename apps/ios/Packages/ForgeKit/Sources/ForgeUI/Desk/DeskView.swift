@@ -71,7 +71,7 @@ public struct DeskView: View {
         .tint(Paint.accentFill)
         .environment(whereabouts)
         .environment(\.isDesk, true)
-        .environment(\.device, session.isHere ? .here : .away)
+        .environment(\.device, device)
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
         .environment(\.enlarge, Handed { enlarged = $0 })
@@ -105,7 +105,10 @@ public struct DeskView: View {
         .onChange(of: projects) { before, now in
             if let open = chosen?.project, before.contains(open), !now.contains(open) { go(to: .chat) }
         }
-        .modifier(DeskDeleting(deleting: deleting, store: session.shown, open: whereabouts.project(at: chosen)))
+        // Outside of the environment above, so it's told the device.
+        .modifier(
+            DeskDeleting(
+                deleting: deleting, store: session.shown, open: whereabouts.project(at: chosen), device: device))
         .task { session.start() }
         // The Dock says it while the window is behind others.
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
@@ -123,6 +126,8 @@ public struct DeskView: View {
             DeskTemplate(installing: installing) { self.installing = nil }
         }
     }
+
+    private var device: Device { session.isHere ? .here : .away }
 
     private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
 

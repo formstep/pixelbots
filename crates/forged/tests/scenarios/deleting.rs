@@ -9,7 +9,7 @@ use crate::harness::{
     Daemon, MAIN, call, command, event, events, eventually, git, history, may_write, next_ask,
     next_ask_of, post, projects, refusal, resolve, rpc, run_detail, works_in, writes,
 };
-use crate::routines::project;
+use crate::routines::{commit, project};
 use forge::Client;
 use forge_llm::FakeTurn;
 use forge_proto::{
@@ -164,6 +164,72 @@ async fn a_deleted_project_is_gone_and_its_folder_and_branches_arent() {
     assert_eq!(listed.lines().count(), 1, "{listed}");
     let still = crate::move_cards::card(&client, stays.number).await;
     assert_eq!(still, stays);
+}
+
+/// Work that Git can't commit is lost by no delete: here a merge in the
+/// card's copy isn't finished. Asking says so once it's known, and no longer
+/// than it's so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_whose_card_has_work_that_cant_be_committed_isnt_deleted() {
+    let turns = [
+        writes("src/zoo.rs", "zebra\n"),
+        FakeTurn::text("One."),
+        command("git merge --abort"),
+        FakeTurn::text("The merge is given up."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    git(dir.path(), &["config", "user.name", "You"]);
+    git(dir.path(), &["config", "user.email", "you@example.com"]);
+    git(dir.path(), &["checkout", "-q", "-b", "yours"]);
+    commit(dir.path(), "src/yours.rs", "fn yours() {}\n");
+    git(dir.path(), &["checkout", "-q", "main"]);
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = zoo(&client).await.number;
+    moved(&client, card, "ready").await;
+    next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    moved(&client, card, "backlog").await;
+    let copy = folder_of(&client, card).await;
+    git(&copy, &["merge", "--no-ff", "--no-commit", "yours"]);
+
+    // Nobody has looked at the copy since.
+    let zoo = json!({ "name": "zoo" });
+    let _: ProjectDeletion = call(&client, method::PROJECT_DELETION, zoo.clone()).await;
+    for method in [method::PROJECT_DELETE, method::PROJECT_DELETION] {
+        let refused: Result<Value, _> = client.call(method, zoo.clone()).await;
+        let refused = rpc(refused.expect_err(method));
+        assert_eq!(refused.code, code::CONFLICT, "{method}");
+        assert_eq!(
+            refused.message,
+            format!(
+                "`zoo` can't be deleted yet: card #{card} has work that can't be committed, and \
+                 it would be lost: `forge card show {card}` says why and where it is; commit it \
+                 there first, or remove that folder"
+            )
+        );
+        let data = json!({ "in_the_way": "uncommitted", "card": card });
+        assert_eq!(refused.data, Some(data), "{method}");
+    }
+    assert!(copy.join("src/yours.rs").exists(), "it's all still there");
+    let told = history(&client, &format!("#{card}")).await;
+    let why = "not committed: a merge in its copy isn't finished";
+    let times = told.iter().filter(|said| said.text == why).count();
+    assert_eq!(times, 1, "the card says why, once");
+
+    // As the Mac app says: its bot puts that right, asked on the card, once
+    // you let it run the command.
+    post(&client, &format!("#{card}"), "@developer put that right").await;
+    let ask = next_ask(&mut notes).await;
+    let yes = resolve(&client, ask, GrantScope::Once, None).await;
+    yes.expect("taken");
+    next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    moved(&client, card, "backlog").await;
+    assert!(!copy.join("src/yours.rs").exists(), "the merge is given up");
+    for method in [method::PROJECT_DELETION, method::PROJECT_DELETE] {
+        let _: ProjectDeletion = call(&client, method, zoo.clone()).await;
+    }
+    on_the_branch(dir.path(), card, "src/zoo.rs").await;
 }
 
 /// Nothing is stopped by a delete: what's in the way is said, with what ends

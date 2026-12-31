@@ -7,12 +7,15 @@ public enum Deletion: Hashable, Sendable {
     case refused(project: String, why: String)
     /// What went wrong after your yes.
     case failed(String)
+    /// You said yes, and no answer came: it may be gone or not.
+    case unknown(project: String)
 
     public var title: String {
         switch self {
         case .goes(let what): "Delete \(inALine(what.name))?"
         case .refused(let project, _): "Can't delete \(inALine(project))"
         case .failed: "That didn't work"
+        case .unknown: "Not known yet"
         }
     }
 
@@ -24,6 +27,9 @@ public enum Deletion: Hashable, Sendable {
                 + "backups of this factory, with all its projects; a new one is made without this project. "
                 + "The folder on this Mac, its branches and the bots stay."
         case .refused(_, let why), .failed(let why): flowing(why)
+        case .unknown(let project):
+            "Forge didn't answer, so \(inALine(project)) may be deleted or not. "
+                + "If it's still in the list in a few minutes, try again."
         }
     }
 
@@ -50,6 +56,11 @@ extension RpcError {
                 "The work of card #\($0) is coming in. Let that end first, or take your yes back on the card."
             }
         case .asks: "Something in it waits for your answer. Give it first, under \"Waiting for you\"."
+        case .uncommitted:
+            card.map {
+                "Card #\($0) has work that can't be committed, and it would be lost. The card says why. "
+                    + "Ask its bot there to put that right, then try again."
+            }
         }
     }
 }

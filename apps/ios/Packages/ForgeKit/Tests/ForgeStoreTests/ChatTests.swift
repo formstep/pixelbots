@@ -394,7 +394,8 @@ private func piece(_ text: String, run: String = "r", reply: Int = 0) -> RunDelt
 /// The made-up factory answers, as the card asks.
 @MainActor
 @Test func theLeadAnswersPieceByPieceInTheMadeUpFactory() async throws {
-    let session = Session(link: DemoLink(pace: .milliseconds(1)), clock: .demo(), grace: .zero)
+    // Slow enough that the pieces are still seen while every other test runs.
+    let session = Session(link: DemoLink(pace: .milliseconds(20)), clock: .demo(), grace: .zero)
     session.start()
     func until(_ isSo: () -> Bool) async throws {
         for _ in 0..<5_000 where !isSo() { try await Task.sleep(for: .milliseconds(1)) }

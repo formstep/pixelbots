@@ -224,6 +224,7 @@ mod tests {
         let (_dir, store) = store().await;
         store
             .write(10, |tx| {
+                crate::testing::project(tx, "csv-export")?;
                 let source = insert_run(tx, "r")?;
                 let own = leave(tx, "r", "Exports need semicolons.")?;
                 assert_eq!((own.project, own.found_by), (Some(source.project), None));

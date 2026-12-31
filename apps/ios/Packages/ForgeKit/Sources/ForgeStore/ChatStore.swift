@@ -299,6 +299,13 @@ public final class ChatStore {
         outgoing.removeAll { $0.id == id }
     }
 
+    /// Its project was deleted: what you wrote here is for nobody, and never
+    /// goes to one that gets the same name. One on its way isn't kept again.
+    func letsGoOfWhatYouWrote() {
+        for message in outgoing { try? outbox.remove(message.id) }
+        outgoing = []
+    }
+
     nonisolated static let notKept = "This couldn't be saved here, so it wasn't sent."
 
     private func keeps(_ message: Outgoing) -> Bool {

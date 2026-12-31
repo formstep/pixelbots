@@ -30,22 +30,41 @@ use tokio::sync::OwnedMutexGuard;
 #[derive(Debug)]
 pub struct Ended {
     copy: Copy,
-    /// The run whose work it is.
-    run: Option<String>,
     left: Left,
     changed: Option<FilesChanged>,
     /// The id of the notice that says on the card why the work isn't
-    /// committed, unless it's said there already.
+    /// committed, if it isn't.
     notice: Option<String>,
+    telling: Telling,
     /// `None` if whoever has it ended sees to that.
     _one_at_a_time: Option<OwnedMutexGuard<()>>,
+}
+
+/// What a card is told with why its work isn't committed.
+#[derive(Debug, Default)]
+struct Telling {
+    /// The run whose work it is.
+    run: Option<String>,
+    /// The reason the card says already, which isn't said again.
+    said: Option<String>,
+}
+
+impl Telling {
+    fn tell(&self, tx: &mut Tx<'_>, id: &str, card: i64, why: &str) -> Result<(), StoreError> {
+        if self.said.as_deref() == Some(why) {
+            return Ok(());
+        }
+        let place = Place::Card(card).to_string();
+        let news = News::NotCommitted { why: why.into() };
+        post_news(tx, id, &place, &in_words(&news), news, self.run.as_deref())
+    }
 }
 
 impl Ended {
     /// Write it down: the commit as the run's move, before the branch has it
     /// (ADR 13), and how the copy is.
     pub fn record(&self, tx: &mut Tx<'_>) -> Result<(), StoreError> {
-        if let (Some(run), Left::Written(work)) = (&self.run, &self.left) {
+        if let (Some(run), Left::Written(work)) = (&self.telling.run, &self.left) {
             let moved = Move {
                 name: full(&self.copy.branch),
                 sha: work.sha.clone(),
@@ -53,9 +72,7 @@ impl Ended {
             run_moves::put(tx, run, &[moved])?;
         }
         if let (Some(id), Left::Uncommitted(why)) = (&self.notice, &self.left) {
-            let card = Place::Card(self.copy.card).to_string();
-            let news = News::NotCommitted { why: why.clone() };
-            post_news(tx, id, &card, &in_words(&news), news, self.run.as_deref())?;
+            self.telling.tell(tx, id, self.copy.card, why)?;
         }
         card_copies::worked(tx, self.copy.card, &self.left, self.changed).map(drop)
     }
@@ -68,7 +85,9 @@ impl Ended {
             let Some(copy) = read.await.map_err(said)? else {
                 return Ok(());
             };
-            land(daemon, host, copy).await.map(drop)
+            land_telling(daemon, host, copy, self.telling)
+                .await
+                .map(drop)
         };
         if let Err(e) = landed.await {
             tracing::error!(card, error = %e, "a card's commit isn't on its branch yet");
@@ -126,9 +145,7 @@ pub(super) async fn settle(
     let said = copy.problem.clone();
     let mut ended = ended(daemon, host, copy, last.last(), None).await?;
     // The run's end said it, and this is tried again and again.
-    if matches!(&ended.left, Left::Uncommitted(why) if said.as_ref() == Some(why)) {
-        ended.notice = None;
-    }
+    ended.telling.said = ended.telling.said.or(said);
     keep(daemon, host, ended).await
 }
 
@@ -243,6 +260,7 @@ async fn ended(
     one_at_a_time: Option<OwnedMutexGuard<()>>,
 ) -> Result<Ended, StoreError> {
     // One a stopped forged wrote goes first: this one follows it.
+    let had_one = copy.unlanded.is_some();
     let (left, copy) = match land(daemon, host, copy.clone()).await {
         Ok(landed) => (commit(daemon, host, &landed, run).await?, landed),
         Err(why) => (Left::Uncommitted(why), copy),
@@ -260,10 +278,15 @@ async fn ended(
         Left::Uncommitted(_) => Some(daemon.ids.new_uuid().to_string()),
         Left::Nothing { .. } | Left::Written(_) => None,
     };
+    let telling = Telling {
+        run: run.map(|run| run.id.clone()),
+        // Said just now, if the branch didn't take that one.
+        said: copy.problem.clone().filter(|_| had_one),
+    };
     Ok(Ended {
         notice,
         copy,
-        run: run.map(|run| run.id.clone()),
+        telling,
         left,
         changed,
         _one_at_a_time: one_at_a_time,
@@ -446,8 +469,17 @@ pub async fn step_landed(
 
 /// Have the branch of `copy` take the commit written for it, if there's one:
 /// the copy after that. If the branch has moved since, what's in the commit
-/// is still in the copy's files, and is said to be uncommitted.
+/// is still in the copy's files, and the card says that it's uncommitted.
 pub(super) async fn land(daemon: &Daemon, host: &FactoryHost, copy: Copy) -> Result<Copy, String> {
+    land_telling(daemon, host, copy, Telling::default()).await
+}
+
+async fn land_telling(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    copy: Copy,
+    telling: Telling,
+) -> Result<Copy, String> {
     let Some(unlanded) = copy.unlanded.clone() else {
         return Ok(copy);
     };
@@ -473,10 +505,11 @@ pub(super) async fn land(daemon: &Daemon, host: &FactoryHost, copy: Copy) -> Res
         // The next commit there finds it done.
         tracing::warn!(card = copy.card, error = %e, "a solved merge isn't forgotten yet");
     }
-    let card = copy.card;
+    let (card, id) = (copy.card, daemon.ids.new_uuid().to_string());
     let kept = host.write(daemon.now_ms(), move |tx| {
         if let Err(why) = landed {
             let why = format!("the branch didn't take it: {why}");
+            telling.tell(tx, &id, card, &why)?;
             return card_copies::worked(tx, card, &Left::Uncommitted(why), None).map(Some);
         }
         card_copies::landed(tx, card, &unlanded.sha)?;

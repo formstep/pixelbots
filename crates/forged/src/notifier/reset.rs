@@ -316,9 +316,14 @@ mod tests {
         ) {
             let host = self.host(factory);
             let resets_at_ms = reset.at_ms();
+            let main = host.projects().main().name.clone();
             let stopped = host.write(at_ms, move |tx| {
                 forge_store::snapshots::put(tx, "snap", "{}")?;
-                let run = forge_store::runs::insert(tx, new_run(id, "developer", "all"))?;
+                let new = forge_store::runs::NewRun {
+                    project: main.as_str(),
+                    ..new_run(id, "developer", "all")
+                };
+                let run = forge_store::runs::insert(tx, new)?;
                 forge_store::runs::set_status(tx, id, RunStatus::Running, None, None)?;
                 at_limit::waits_for_reset(tx, id, resets_at_ms + MINUTE)?;
                 post_limit(tx, &format!("{id} stopped"), &run, reset)
