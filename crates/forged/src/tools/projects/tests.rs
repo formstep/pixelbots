@@ -111,6 +111,84 @@ async fn a_change_has_only_what_it_changes_as_it_was_and_would_be() {
     }
 }
 
+/// As it's written the run is read again: one that isn't your own request
+/// now, or that read something from outside meanwhile, proposes no bot, by
+/// itself or in a plan, and no new instructions. This is behind the gate,
+/// which refuses the call first.
+#[tokio::test]
+async fn a_bot_is_put_in_waiting_only_for_your_request_as_it_is_now() {
+    let docs = BotArgs {
+        id: "docs".into(),
+        name: "Docs".into(),
+        job: "Writes the documentation".into(),
+        instructions: "Step by step.".into(),
+        like: "qa".into(),
+    };
+    let docs = super::super::bots::new(&docs, &secrets()).expect("a bot");
+    let slug = |id: &str| Slug::new(id).expect("an id");
+    let by = || "lead".to_string();
+    let plan = |tainted| {
+        Asking::Plan(PlanAsk {
+            by: by(),
+            project: slug("handbook"),
+            instructions: "The handbook.".into(),
+            new_bots: vec![docs.clone()],
+            bots: vec![slug("docs")],
+            folder: None,
+            cards: Vec::new(),
+            pace: Pace::SideBySide,
+            sets_off: Vec::new(),
+            tainted,
+        })
+    };
+    let asks = [
+        Asking::NewBot(NewBotAsk {
+            by: by(),
+            bot: docs.clone(),
+        }),
+        Asking::BotChange(BotChangeAsk {
+            by: by(),
+            bot: slug("qa"),
+            file: "bots/qa/system.md".into(),
+            instructions: Was {
+                was: "Test.\n".into(),
+                now: "Test it all.\n".into(),
+            },
+            again: false,
+        }),
+        plan(false),
+        // As the gate would have worked it out after that.
+        plan(true),
+    ];
+    let changes = [
+        ("UPDATE runs SET tainted = 1 WHERE id = 'r'", TAINTED),
+        (
+            "UPDATE runs SET trigger_message = 's' WHERE id = 'r'",
+            NOT_ASKED,
+        ),
+    ];
+    for what in asks {
+        for (change, told) in changes {
+            let (_dir, store) = super::super::board::tests::store().await;
+            let w = ToAsk {
+                what: what.clone(),
+                by: Proposer {
+                    bot: by(),
+                    run_id: "r".into(),
+                    channel: "all".into(),
+                    notice_id: "n".into(),
+                },
+            };
+            let written = store.write(1, move |tx| {
+                tx.conn().execute_batch(change)?;
+                put(tx, &w)
+            });
+            let (written, _) = written.await.expect("told");
+            assert_eq!(written, (told.to_string(), false), "{what:?}");
+        }
+    }
+}
+
 /// An ask shows so many lines of a change: one with more would be approved
 /// in part unseen.
 #[tokio::test]
