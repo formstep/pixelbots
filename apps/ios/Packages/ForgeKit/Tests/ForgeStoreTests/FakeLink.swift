@@ -150,11 +150,12 @@ final class World {
         let now = Mutex(Date(timeIntervalSince1970: 1_798_109_040))
     }
 
-    init(grace: Duration = .zero) {
+    /// The phone is new for as long as `newFor` says, if it does.
+    init(grace: Duration = .zero, newFor: Duration? = nil) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let clock = WallClock(calendar: calendar) { [time] in time.now.withLock { $0 } }
-        session = Session(link: link, clock: clock, grace: grace)
+        session = Session(link: link, clock: clock, grace: grace, newFor: newFor)
     }
 
     static func open() async throws -> World {

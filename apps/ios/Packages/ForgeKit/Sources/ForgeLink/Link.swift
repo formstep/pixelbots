@@ -1,8 +1,8 @@
 import ForgeWire
 import struct Foundation.Data
 
-/// The way to a Mac (docs/spec-ios.md §8.3). The relay's comes with
-/// milestone I6; until then the made-up factory is behind it.
+/// The way to a Mac (docs/spec-ios.md §8.3): the relay's is `LastingLink`,
+/// and the made-up factory has its own.
 public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }
@@ -13,6 +13,8 @@ public protocol Link: Sendable {
     /// Gives the result in JSON, not byte for byte as the Mac sent it. Throws
     /// a `LinkError`.
     func call(_ method: Method, _ params: Data) async throws -> Data
+    /// Connects now, and again by itself whenever the connection ends for a
+    /// reason that doesn't stop it.
     func connect()
     func close()
 }
@@ -53,6 +55,16 @@ public enum Why: Hashable, Sendable {
     case update(Side, words: String)
     /// The app closed it.
     case left
+    /// Not known yet, and it's tried again.
+    case unknown
+
+    /// Whether the app doesn't go on by itself after it.
+    public var stops: Bool {
+        switch self {
+        case .notLetIn, .wrongMac, .update: true
+        case .macAway, .relayAway, .offline, .tooMany, .left, .unknown: false
+        }
+    }
 }
 
 public enum Note: Hashable, Sendable {

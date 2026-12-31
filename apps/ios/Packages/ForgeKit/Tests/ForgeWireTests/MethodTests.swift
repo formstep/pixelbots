@@ -41,7 +41,7 @@ struct Methods {
     let phone = try Repository.swift(under: "apps/ios/Packages/ForgePhone/Sources")
     let app = try Repository.swift(under: "apps/ios/App")
     #expect(package.contains { $0.path == "Method.swift" })
-    #expect(phone.contains { $0.path == "RelayLink.swift" })
+    #expect(phone.contains { $0.path == "RelayConnector.swift" })
     for file in package + phone + app {
         #expect(methods.refused(in: file.text) == [], "\(file.path)")
     }
