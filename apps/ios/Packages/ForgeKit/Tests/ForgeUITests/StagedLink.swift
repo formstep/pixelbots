@@ -97,12 +97,14 @@ final class StagedLink: Link {
     /// Everything it was called for.
     var calls: [Method] { asked.withLock { $0.map(\.method) } }
     /// The messages it was given to post.
-    var posts: [PostParams] {
-        get throws {
-            try asked.withLock { all in
-                try all.filter { $0.method == .channelPost }
-                    .map { try Wire.decode(PostParams.self, from: $0.params) }
-            }
+    var posts: [PostParams] { get throws { try given(.channelPost) } }
+    /// Those it was asked about before.
+    var previews: [PostParams] { get throws { try given(.channelPreview) } }
+
+    private func given(_ method: Method) throws -> [PostParams] {
+        try asked.withLock { all in
+            try all.filter { $0.method == method }
+                .map { try Wire.decode(PostParams.self, from: $0.params) }
         }
     }
 

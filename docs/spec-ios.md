@@ -514,8 +514,11 @@ Mockups of what comes next: [projects-writing.html](design/ios/projects-writing.
   the lead is known it's "Write to the lead · @ another bot". At the accessibility text sizes what follows the
   first name goes.
 - **Where it goes:** to the project from its page; from Waiting to the card the ask arose on, or to the
-  factory's chat when it's on none; else to the factory's chat, where the bots it names answer. For a bot's
-  page, or an ask on somebody else's card, the app puts `@developer` before the text unless you wrote it.
+  factory's chat when it's on none; else to the factory's chat, where the bots it names answer. On a bot's
+  page, or at an ask on somebody else's card, the app puts that bot's name before the text if you name
+  nobody outside code: on qa's page "@developer Please check" goes to developer alone. The name gets a line of
+  its own where, on the first line, it would change how what follows is read, as before a code block. The Mac
+  is asked about the same text that's sent.
 - **What's attached:** the last line of what's written on Activity and Used says where it's from, as the Mac
   writes it: `from factory`. One from the tabs, a project's page or a bot's has none.
 - **Before you send,** the line above the field says what sending starts, as in a project, from
@@ -759,7 +762,8 @@ the project where it's at work first.
 
 - **The order in a project:** what goes on, what stopped or is finished, what waits, the backlog, what's done.
   The five newest done ones show, and "Show all 12".
-- **What you write here** goes to the factory's chat, addressed to that bot.
+- **What you write here** goes to the factory's chat, for that bot unless you name another
+  ([§5.4](#54-the-message-field)).
 - **Without a card:** "What lead works on stands here."
 - **What it may do, its instructions and its tokens** aren't here: they aren't on the wire for a phone.
 

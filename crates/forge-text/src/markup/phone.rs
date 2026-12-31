@@ -266,3 +266,30 @@ fn the_iphone_app_reads_a_message_the_same() {
     );
     forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
 }
+
+/// How many of the texts the terminal and forged compare are the app's too.
+const ADDRESSED: usize = 900;
+
+/// What's written on a bot's page is for that bot unless it names another,
+/// and the app says so before it's sent: it has to find the same names.
+#[test]
+fn the_iphone_app_names_a_pages_bot_the_same() {
+    let cases = forge_testkit::random::card_texts()
+        .take(ADDRESSED)
+        .map(|text| {
+            let text = text.trim();
+            let whole = if !crate::mention_spans(text).is_empty() {
+                text.to_string()
+            } else if crate::code::prefix_on_own_line(text) {
+                format!("@tester\n{text}")
+            } else {
+                format!("@tester {text}")
+            };
+            serde_json::json!({ "text": text, "whole": whole })
+        });
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../forge/tests/phone/recipients.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+}

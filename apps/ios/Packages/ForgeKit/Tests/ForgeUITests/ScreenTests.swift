@@ -574,7 +574,7 @@ private func drawn(_ lead: Lead) -> String {
         #expect(writer.at == "in the factory's chat")
         #expect(writer.whole("Why?") == "@qa Why?")
         #expect(writer.whole("Why, @qa?") == "Why, @qa?")
-        #expect(writer.whole("As @qa-two did") == "@qa As @qa-two did", "that's another bot")
+        #expect(writer.whole("As @qa-two did") == "As @qa-two did", "you named another bot")
         #expect(writer.whole("me@qa.com") == "@qa me@qa.com", "that's no bot")
         #expect(writer.whole("!ls") == "!ls", "the Mac wouldn't take it as words")
         #expect(Writer(store, .page(from: "from factory")).whole("Why?") == "Why?\nfrom factory")
