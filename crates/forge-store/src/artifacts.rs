@@ -20,6 +20,8 @@ pub struct Artifact {
     /// [origin](ArtifactKind::origin) names.
     pub path: String,
     pub pinned: bool,
+    /// A newly accepted brief's project, independent of its disk location.
+    pub project: Option<String>,
 }
 
 /// A document found in its folder.
@@ -32,7 +34,7 @@ pub struct Found {
     pub title: String,
 }
 
-const COLUMNS: &str = "id, kind, title, repo_path, pinned";
+const COLUMNS: &str = "id, kind, title, repo_path, pinned, project";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Artifact> {
     Ok(Artifact {
@@ -41,6 +43,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Artifact> {
         title: r.get(2)?,
         path: r.get(3)?,
         pinned: r.get(4)?,
+        project: r.get(5)?,
     })
 }
 
@@ -80,6 +83,21 @@ pub fn pin(tx: &mut Tx<'_>, id: i64, pinned: bool) -> Result<Artifact> {
         json!({ "id": id, "pinned": pinned }),
     )?;
     Ok(a)
+}
+
+/// Register a newly accepted brief in the same transaction as its answer.
+/// The project was captured when proposed; provenance from older proposals
+/// is deliberately not used to guess ownership.
+pub fn accepted_brief(tx: &mut Tx<'_>, proposal: &crate::proposals::Proposal) -> Result<()> {
+    let title = forge_core::files::title(&proposal.target_path, &proposal.content);
+    tx.conn().execute(
+        "INSERT INTO artifacts (kind, title, repo_path, origin_type, created_at, project)
+         VALUES ('brief', ?1, ?2, 'factory', ?3, ?4)
+         ON CONFLICT(repo_path) WHERE origin_type = 'factory'
+         DO UPDATE SET project = excluded.project, title = excluded.title",
+        params![title, proposal.target_path, tx.now_ms(), proposal.project],
+    )?;
+    Ok(())
 }
 
 /// Keep the rows in step with what's in the folders now.
@@ -132,6 +150,54 @@ mod tests {
             kind,
             title: title.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn brief_ownership_survives_scans_but_not_its_projects_deletion() {
+        let (_dir, store) = store().await;
+        let ((before, after), _) = store
+            .write(2, |tx| {
+                crate::testing::project(tx, "other")?;
+                let proposal = crate::proposals::Proposal {
+                    id: 1,
+                    approval_id: 1,
+                    kind: "brief".into(),
+                    target_path: "knowledge/briefs/export.md".into(),
+                    origin_run_id: None,
+                    project: Some("other".into()),
+                    tainted: false,
+                    base_sha256: String::new(),
+                    content: "# Export\n".into(),
+                };
+                accepted_brief(tx, &proposal)?;
+                let found = [
+                    found("knowledge/briefs/export.md", ArtifactKind::Brief, "Export"),
+                    found("knowledge/briefs/old.md", ArtifactKind::Brief, "Old spec"),
+                    found("knowledge/GLOSSARY.md", ArtifactKind::Glossary, "Glossary"),
+                ];
+                sync(tx, &found)?;
+                let before = list(tx.conn())?;
+                let deleted = crate::projects::deleting::delete(
+                    tx,
+                    &forge_core::Slug::new("other").unwrap(),
+                )?;
+                deleted.unwrap();
+                sync(tx, &found)?;
+                Ok((before, list(tx.conn())?))
+            })
+            .await
+            .unwrap();
+        let brief = before.iter().find(|a| a.title == "Export").unwrap();
+        assert_eq!(brief.project.as_deref(), Some("other"));
+        assert!(
+            before
+                .iter()
+                .filter(|a| a.id != brief.id)
+                .all(|a| a.project.is_none())
+        );
+        assert_eq!(after.len(), 3, "deletion doesn't delete disk documents");
+        assert!(after.iter().all(|a| a.project.is_none()));
+        assert!(after.iter().any(|a| a.id == brief.id));
     }
 
     #[tokio::test]
