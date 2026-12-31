@@ -7,7 +7,9 @@
 //! an MCP server's tools where the server is (spec §11).
 
 pub mod answering;
+pub mod asking;
 pub mod board;
+pub mod bots;
 pub mod briefs;
 pub mod card_comments;
 pub mod command;
@@ -24,6 +26,7 @@ pub mod questions;
 pub mod skills;
 
 pub use board::{BoardCall, BoardWrite};
+pub use bots::{BotProposal, BotsCall};
 pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
 pub use memory::find::FindMemoriesArgs;
 pub use memory::{DropMemoryArgs, MemoryDrop, MemorySave, SaveMemoryArgs};
@@ -80,6 +83,9 @@ pub enum Tool {
     FactoryOverview,
     ProposeProject,
     ChangeProject,
+    ReadBot,
+    ProposeBot,
+    ChangeBot,
     CreateCardInProject,
     MoveCardToProject,
 }
@@ -112,7 +118,10 @@ pub enum Access {
     /// `projects = "ask"` in `bot.toml`, in a run your own message started
     /// (ADR 50).
     Projects,
-    /// That, and `[permissions.board]` for the same on its own board.
+    /// `bots = "ask"` in `bot.toml`, in a run your own message started
+    /// (ADR 51).
+    Bots,
+    /// What [`Self::Projects`] needs, and `[permissions.board]` for the same on its own board.
     AnyBoard(BoardAction),
 }
 
@@ -126,7 +135,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 36] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -158,6 +167,9 @@ impl Tool {
         Self::FactoryOverview,
         Self::ProposeProject,
         Self::ChangeProject,
+        Self::ReadBot,
+        Self::ProposeBot,
+        Self::ChangeBot,
         Self::CreateCardInProject,
         Self::MoveCardToProject,
     ];
@@ -166,8 +178,8 @@ impl Tool {
     /// here, so a new tool doesn't build until each is said.
     fn facts(self) -> (&'static str, Access, Effect) {
         use Access::{
-            AnyBoard, Ask, Board, Command, CurrentCard, Files, Lead, Own, ProjectFiles, Projects,
-            Skills, You,
+            AnyBoard, Ask, Board, Bots, Command, CurrentCard, Files, Lead, Own, ProjectFiles,
+            Projects, Skills, You,
         };
         use Effect::{Changes, Reads};
         match self {
@@ -208,6 +220,9 @@ impl Tool {
             // Each proposal is itself the ask.
             Self::ProposeProject => ("propose_project", Projects, Changes),
             Self::ChangeProject => ("change_project", Projects, Changes),
+            Self::ReadBot => ("read_bot", Bots, Reads),
+            Self::ProposeBot => ("propose_bot", Bots, Changes),
+            Self::ChangeBot => ("change_bot", Bots, Changes),
             Self::CreateCardInProject => (
                 "create_card_in_project",
                 AnyBoard(BoardAction::CreateCard),
@@ -274,6 +289,9 @@ impl Tool {
             Self::FactoryOverview => overview::spec(),
             Self::ProposeProject => projects::propose_spec(),
             Self::ChangeProject => projects::change_spec(),
+            Self::ReadBot => bots::read_spec(),
+            Self::ProposeBot => bots::propose_spec(),
+            Self::ChangeBot => bots::change_spec(),
             Self::CreateCardInProject => board::elsewhere::new_spec(),
             Self::MoveCardToProject => board::elsewhere::move_spec(),
             Self::ReadCardComments => card_comments::spec(),
@@ -325,6 +343,8 @@ pub enum Call {
     Knowledge(knowledge::Args),
     /// A project proposed, or a change to one (ADR 50).
     Projects(ProjectsCall),
+    /// A bot read, proposed, or told something else (ADR 51).
+    Bots(BotsCall),
     /// A question to another bot (spec §5.5).
     Ask(AskBotArgs),
     /// A question to you (spec §5.5).
@@ -425,6 +445,15 @@ impl Call {
             Tool::ReadCardComments => Self::Own(OwnCall::CardComments(args(name, arguments)?)),
             Tool::ProposeProject => Self::Projects(ProjectsCall::Propose(args(name, arguments)?)),
             Tool::ChangeProject => Self::Projects(ProjectsCall::Change(args(name, arguments)?)),
+            Tool::ReadBot => Self::Bots(BotsCall::Read(args(name, arguments)?)),
+            Tool::ProposeBot => {
+                let new = BotProposal::New(args(name, arguments)?);
+                Self::Bots(BotsCall::Propose(new))
+            }
+            Tool::ChangeBot => {
+                let change = BotProposal::Change(args(name, arguments)?);
+                Self::Bots(BotsCall::Propose(change))
+            }
         })
     }
 
@@ -475,6 +504,9 @@ impl Call {
             Self::AskYou(_) => Tool::AskYou,
             Self::Projects(ProjectsCall::Propose(_)) => Tool::ProposeProject,
             Self::Projects(ProjectsCall::Change(_)) => Tool::ChangeProject,
+            Self::Bots(BotsCall::Read(_)) => Tool::ReadBot,
+            Self::Bots(BotsCall::Propose(BotProposal::New(_))) => Tool::ProposeBot,
+            Self::Bots(BotsCall::Propose(BotProposal::Change(_))) => Tool::ChangeBot,
             Self::Mcp(_) => return None,
         })
     }
@@ -511,6 +543,7 @@ impl Call {
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Projects(p) => Cow::Borrowed(p.target()),
+            Self::Bots(b) => Cow::Borrowed(b.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::DropMemory(m)) => Cow::Owned(format!("{}: {}", m.number, m.why)),
             Self::Own(OwnCall::FindMemories(m)) => match (&m.words, m.number) {
@@ -610,9 +643,9 @@ pub enum Write {
     Board(Box<BoardWrite>),
     /// A skill change or a brief put in Waiting.
     Proposal(proposals::Proposed),
-    /// A project, or a change to one, put in Waiting; boxed, as it carries
-    /// all of a plan.
-    Projects(Box<projects::ToAsk>),
+    /// A project, a bot, or a change to one, put in Waiting; boxed, as it
+    /// carries all of a plan.
+    Ask(Box<asking::ToAsk>),
     /// A memory saved.
     Memory(MemorySave),
     /// A memory dropped.
@@ -728,7 +761,8 @@ mod tests {
                 Tool::FindMemories,
                 Tool::ListKeptFiles,
                 Tool::ReadKeptFile,
-                Tool::FactoryOverview
+                Tool::FactoryOverview,
+                Tool::ReadBot
             ]
         );
     }

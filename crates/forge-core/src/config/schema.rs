@@ -5,7 +5,7 @@
 //! errors everywhere.
 
 use crate::ids::Slug;
-use crate::permissions::{Mode, ProjectsRule};
+use crate::permissions::{BotsRule, Mode, ProjectsRule};
 use crate::run::RunMode;
 use serde::{Deserialize, Serialize};
 
@@ -279,6 +279,9 @@ pub struct PermissionsSection {
     /// Whether the bot may propose projects and change them; never if left
     /// out, and never without your yes to each.
     pub projects: ProjectsRule,
+    /// Whether the bot may propose a bot, or new instructions for one: as
+    /// `projects`.
+    pub bots: BotsRule,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -496,7 +499,15 @@ mod tests {
         assert_eq!(bot("").unwrap().permissions.projects, ProjectsRule::Never);
         let asks = bot("projects = \"ask\"").expect("its one rule");
         assert_eq!(asks.permissions.projects, ProjectsRule::Ask);
+        assert_eq!(asks.permissions.bots, BotsRule::Never, "a rule of its own");
+        let asks = bot("bots = \"ask\"").expect("its one rule");
+        assert_eq!(asks.permissions.bots, BotsRule::Ask);
+        assert_eq!(asks.permissions.projects, ProjectsRule::Never);
         for refused in [
+            "bots = \"always\"",
+            "bots = \"sometimes\"",
+            "bots = [\"qa\"]",
+            "board = { bots = \"ask\" }",
             "projects = \"always\"",
             "projects = \"sometimes\"",
             "board = { projects = \"ask\" }",
@@ -507,7 +518,9 @@ mod tests {
         ] {
             let why = bot(refused).expect_err(refused).to_string();
             assert!(
-                why.contains("unknown field") || why.contains("unknown variant"),
+                ["unknown field", "unknown variant", "wanted string"]
+                    .iter()
+                    .any(|said| why.contains(said)),
                 "{refused}: {why}"
             );
         }

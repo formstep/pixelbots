@@ -13,6 +13,7 @@ rest. Its rules are the `[permissions]` of its `bot.toml` (see [bots.md](bots.md
 | `board` | `create_card`, `comment`, `move_card`, `edit_card`, `ready_card` and proposals (see [board-and-routines.md](board-and-routines.md#ask-a-bot-to-change-a-card)) | ask; `ready_card` and proposals never |
 | `mcp` | an MCP server's tools (see [connections.md](connections.md)) | ask |
 | `projects` | proposing a project or a change to one, and the boards of every project, when you ask for it yourself (see [connections.md](connections.md#projects)); only `ask` or left out | never |
+| `bots` | proposing a new bot, or new instructions for one, when you ask for it yourself (see [bots.md](bots.md#let-the-lead-add-one)); only `ask` or left out | never |
 
 Forge reads every command itself and checks each part: in `cargo test && rm -rf build`, the
 rule `cargo test …` allows the first part and `rm …` decides the second, so one `never` refuses
@@ -91,6 +92,10 @@ A project the lead proposes, or a change to one, is an ask you answer with `y` o
 keep. What you see is all that's made, so read a long one to its end with `pgup` and `pgdn`; `y` waits
 until then. If it can't be made any more, it says why and takes only `n`. See
 [connections.md](connections.md#projects).
+
+A bot the lead proposes, or new instructions for one, is answered in the same way. What the new bot
+`may` do, what it `asks` before and what it `never` does are Forge's words, from the rules your yes
+writes; what it `is told` is the lead's text. See [bots.md](bots.md#let-the-lead-add-one).
 
 Asks survive a restart: a run waits for your answer however long it takes.
 

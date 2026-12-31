@@ -25,7 +25,7 @@ pub enum Place {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
     Place(Place),
-    /// `+ new project`, which asks the lead for one (`new_project`). It's no
+    /// `+ new project`, which asks the lead for one (`wanted`). It's no
     /// place: beside it the page of the place you came from stays.
     NewProject,
 }

@@ -10,6 +10,7 @@
 //! The run then goes on by itself, checking the call again before running
 //! it.
 
+mod bot;
 mod brief;
 mod budget;
 mod cards;
@@ -29,19 +30,16 @@ mod term;
 mod trust;
 
 pub(super) use done::files_changed;
+use permission::{permission_info, rules_shown};
 
-use super::{Failure, admitting, board, host};
-use crate::asks::{Told, shown};
+use super::{Failure, admitting, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::redaction;
 use crate::rpc::{stored, wire};
-use forge_core::approval::{
-    ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, PermissionAsk, YesNo,
-};
-use forge_core::command::Shown;
+use forge_core::approval::{ApprovalStatus, Ask, AskedWrite, YesNo};
 use forge_core::diff::{Change, DiffKind};
-use forge_core::redact::{MARK, Redactor};
+use forge_core::redact::Redactor;
 use forge_core::run::RunStatus;
 use forge_core::text::{Lines, marked};
 use forge_proto::{ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, code};
@@ -50,10 +48,6 @@ use forge_store::runs;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-
-/// Why nothing of a line a secret runs across can be kept.
-const CROSSES: &str = "a secret runs across this command's `;`, `|`, `&&`, `||`, a redirect \
-                       or a program's name, so it can't run, and no rule can be kept from it";
 
 pub async fn list(daemon: &Daemon, p: ApprovalListParams) -> Result<Vec<ApprovalInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
@@ -119,6 +113,12 @@ async fn describe(
         Ask::ProjectChange(c) if shown.status == forge_proto::ApprovalStatus::Pending => {
             plan::describe(daemon, host, shown, secrets, plan::Waiting::Change(c)).await;
         }
+        Ask::NewBot(b) if shown.status == forge_proto::ApprovalStatus::Pending => {
+            bot::describe(daemon, host, shown, b, secrets);
+        }
+        Ask::BotChange(c) if shown.status == forge_proto::ApprovalStatus::Pending => {
+            bot::describe_change(host, shown, c, secrets).await;
+        }
         Ask::RunStart(r) => request::describe(host, shown, r).await,
         Ask::SkillChange(s) => skill::describe(host, shown, s, secrets).await,
         Ask::Brief(b) => brief::describe(host, shown, b, secrets).await,
@@ -134,6 +134,8 @@ async fn describe(
         | Ask::Question(_)
         | Ask::Plan(_)
         | Ask::ProjectChange(_)
+        | Ask::NewBot(_)
+        | Ask::BotChange(_)
         | Ask::Done(_) => {}
     }
 }
@@ -224,6 +226,14 @@ pub async fn resolve(
         Ask::ProjectChange(ask) => {
             let yes = yes_no(&p, "project change", "change it", "leave it as it is")?;
             plan::answer_change(daemon, &host, (&approval, run.as_ref()), ask, yes).await
+        }
+        Ask::NewBot(ask) => {
+            let yes = yes_no(&p, "new bot", "make it", "make nothing")?;
+            bot::answer(daemon, &host, (&approval, run.as_ref()), ask, yes).await
+        }
+        Ask::BotChange(ask) => {
+            let yes = yes_no(&p, "bot change", "change it", "leave it as it is")?;
+            bot::answer_change(daemon, &host, (&approval, run.as_ref()), ask, yes).await
         }
     }
 }
@@ -437,6 +447,8 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
         Ask::Question(q) => W::Question(question::info(q, secrets)),
         Ask::Plan(p) => W::Plan(Box::new(plan::shown(p, secrets))),
         Ask::ProjectChange(c) => W::ProjectChange(Box::new(plan::change_shown(c, secrets))),
+        Ask::NewBot(b) => W::NewBot(Box::new(bot::shown(b, secrets))),
+        Ask::BotChange(c) => W::BotChange(Box::new(bot::change_shown(c, secrets))),
         Ask::Mention(m) => W::Mention(forge_proto::MentionAsk {
             bot: named(&m.bot),
             channel: named(&m.channel),
@@ -461,113 +473,15 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
     }
 }
 
-/// Each of `rules` as an ask shows it.
-fn rules_shown(rules: &[String], secrets: &Redactor) -> Vec<String> {
-    let each = rules.iter().map(|rule| shown::line(rule, secrets));
-    each.map(|rule| marked(&rule, Lines::One).into_owned())
-        .collect()
-}
-
-/// A permission ask, with every text in it [`as_shown`], and a command, a
-/// rule, a call's arguments and what it acts on as [`shown`] has them.
-/// Forge's reason there's no rule to keep is only marked. A command keeps
-/// its own line breaks and tabs, since your edit starts from it; clients
-/// mark them where they show it.
-fn permission_info(p: &PermissionAsk, secrets: &Redactor) -> forge_proto::PermissionAsk {
-    let one = |text: &str| as_shown(text, Lines::One, secrets);
-    let many = |texts: &[String]| texts.iter().map(|t| one(t)).collect();
-    let prose = |text: &str| as_shown(text, Lines::Many, secrets);
-    let in_one = |clear: &str| marked(clear, Lines::One).into_owned();
-    let named = |name: &str| name_shown(name, secrets);
-    let in_many = |clear: &str| marked(clear, Lines::Many).into_owned();
-    // A command line is read once for all that's shown of it.
-    let all = match &p.target {
-        AskTarget::Command { line, .. } => shown::all(line, secrets),
-        _ => Shown::default(),
-    };
-    let target = match &p.target {
-        AskTarget::Command {
-            line, asking, cwd, ..
-        } => forge_proto::AskTarget::Command {
-            line: in_many(&all.line),
-            asking: shown::asking(line, &all, asking, secrets)
-                .iter()
-                .map(|part| in_one(part))
-                .collect(),
-            cwd: named(cwd),
-            given: Told::by(&p.target)
-                .given()
-                .map(|(i, _, names)| forge_proto::GivenTo {
-                    command: in_many(all.commands.get(i).map_or(MARK, String::as_str)),
-                    secrets: names.iter().map(ToString::to_string).collect(),
-                })
-                .collect(),
-        },
-        AskTarget::File { op, path, write } => forge_proto::AskTarget::File {
-            op: super::file_op(*op),
-            path: named(path),
-            write: write.as_ref().map(asked_write),
-        },
-        AskTarget::Card {
-            project,
-            title,
-            description,
-            labels,
-            priority,
-            ready,
-        } => forge_proto::AskTarget::Card {
-            project: named(project),
-            title: one(title),
-            description: prose(description),
-            labels: many(labels),
-            priority: priority.map(board::card_priority),
-            ready: ready.as_ref().map(|r| forge_proto::ReadyAsk {
-                assignee: named(&r.assignee),
-                starts: one(&r.starts),
-            }),
-        },
-        AskTarget::Comment { card, text } => forge_proto::AskTarget::Comment {
-            card: wire(*card),
-            text: prose(text),
-        },
-        AskTarget::Move(asked) => {
-            forge_proto::AskTarget::Move(Box::new(cards::moved(asked, secrets)))
-        }
-        AskTarget::Edit(asked) => {
-            forge_proto::AskTarget::Edit(Box::new(cards::edited(asked, secrets)))
-        }
-        AskTarget::Tool {
-            server,
-            tool,
-            arguments,
-        } => forge_proto::AskTarget::Tool {
-            server: named(server),
-            tool: named(tool),
-            arguments: in_one(&shown::arguments(arguments, secrets)),
-        },
-    };
-    let keep = match &p.keep {
-        // No rule can be kept from a line a secret runs across, nor shown:
-        // it would tell a part of it. Nor is it run once: why is said.
-        _ if all.crosses => forge_proto::Keep::OnlyOnce(CROSSES.into()),
-        Keep::Rules(rules) => forge_proto::Keep::Rules(rules_shown(rules, secrets)),
-        Keep::OnlyOnce(why) => forge_proto::Keep::OnlyOnce(in_one(why)),
-    };
-    forge_proto::PermissionAsk {
-        tool: named(&p.tool),
-        target,
-        reason: p.reason.as_deref().map(one),
-        keep,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::permission::CROSSES;
     use super::*;
     use forge_core::approval::{
-        AfterDone, ApprovalKind, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile, GateAsk,
-        LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, PlanAsk, ProjectChangeAsk, ProposalAsk,
-        QuestionAsk, RunStartAsk, SkillChangeAsk, StaysAsk, TermAsk, TrustAsk, TrustChange,
+        AfterDone, ApprovalKind, AskTarget, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile,
+        GateAsk, Keep, LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, PermissionAsk, PlanAsk,
+        ProjectChangeAsk, ProposalAsk, QuestionAsk, RunStartAsk, SkillChangeAsk, StaysAsk, TermAsk,
+        TrustAsk, TrustChange,
     };
     use forge_core::budget::Exhausted;
     use forge_core::secret::SecretName;
@@ -768,7 +682,7 @@ mod tests {
                 tainted: false,
             }),
         ]);
-        asks.extend(hiding_projects());
+        asks.extend(hiding_projects().into_iter().chain(bot::hiding(HIDING)));
         asks
     }
 
@@ -796,6 +710,7 @@ mod tests {
             by: text(),
             project: slug("shop"),
             instructions: text(),
+            new_bots: vec![bot::hiding_bot(HIDING)],
             bots: vec![slug("qa")],
             folder: Some(PlanFolder {
                 name: slug("app"),

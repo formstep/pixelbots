@@ -32,6 +32,7 @@
 //! cargo test -p forge --locked --bin forge after_the_review_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_question_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_plan_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_new_bot_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_usage_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge your_previous_message_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge what_your_answers_leave_as_drawn -- --nocapture --test-threads 1
@@ -77,6 +78,7 @@ mod markdown;
 mod markdown_files;
 mod memory;
 mod mentions;
+mod new_bot;
 mod one_cursor;
 mod pages;
 mod plan;

@@ -26,6 +26,7 @@ pub(crate) const EVERYTHING: &str = "[context]\nskills = [\"test-design\"]\n\n[p
     { rule = \"forge browser goto …\", mode = \"always\" }]\n\
     files = { read = \"always\", write = \"always\", delete = \"always\" }\n\
     projects = \"ask\"\n\
+    bots = \"ask\"\n\
     board = { create_card = \"always\", ready_card = \"always\", comment = \"always\", \
     move_card = \"always\", edit_card = \"always\", propose_brief = \"always\", \
     propose_glossary_term = \"always\", propose_adr = \"always\" }\n\n\
@@ -65,6 +66,8 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
     let brief = json!({ "name": "export", "content": "# Export\n", "reason": "Asked." });
     let term = json!({ "term": "Order", "meaning": "A sale.", "avoid": [], "reason": "Said." });
     let adr = json!({ "name": "one-file", "content": "# One file\n", "reason": "Decided." });
+    let bot = json!({ "id": "docs", "name": "Docs", "job": "Writes", "instructions": "Write.",
+        "like": "developer" });
     vec![
         ("write_file", json!({ "path": "new.md", "content": "x" })),
         (
@@ -93,6 +96,11 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
         (
             "change_project",
             json!({ "project": MAIN, "instructions": "Mine now." }),
+        ),
+        ("propose_bot", bot),
+        (
+            "change_bot",
+            json!({ "bot": "lead", "instructions": "Mine now." }),
         ),
         (
             "create_card_in_project",

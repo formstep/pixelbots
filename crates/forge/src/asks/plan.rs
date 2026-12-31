@@ -8,13 +8,24 @@ use crate::text::{all_of, clean};
 use forge_proto::{GrantScope, PlanAsk, PlanCard, PlanThen, ProjectChangeAsk};
 
 /// What `ask` is, with who proposes it: `lead proposes the project
-/// csv-export`.
+/// csv-export and a new bot`.
 pub fn plan_title(ask: &PlanAsk) -> String {
     format!(
-        "{} proposes the project {}",
+        "{} proposes the project {}{}",
         clean(&ask.by),
-        clean(&ask.project)
+        clean(&ask.project),
+        and_new_bots(ask)
     )
+}
+
+/// The bots a plan brings, as its title ends: ` and a new bot`, ` and 3 new
+/// bots`; nothing for none.
+fn and_new_bots(ask: &PlanAsk) -> String {
+    match ask.new_bots.len() {
+        0 => String::new(),
+        1 => " and a new bot".into(),
+        more => format!(" and {more} new bots"),
+    }
 }
 
 /// The same of a change.
@@ -27,7 +38,12 @@ pub fn change_title(ask: &ProjectChangeAsk) -> String {
 }
 
 pub(super) fn plan_words(ask: &PlanAsk) -> String {
-    format!("{}proposes the project {}", mark(ask.tainted), ask.project)
+    format!(
+        "{}proposes the project {}{}",
+        mark(ask.tainted),
+        ask.project,
+        and_new_bots(ask)
+    )
 }
 
 pub(super) fn change_words(ask: &ProjectChangeAsk) -> String {
@@ -170,6 +186,7 @@ mod tests {
             by: "lead".into(),
             project: "csv-export".into(),
             instructions: String::new(),
+            new_bots: Vec::new(),
             bots: Vec::new(),
             folder: None,
             path: None,

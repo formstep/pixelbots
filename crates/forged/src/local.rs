@@ -311,6 +311,16 @@ impl Local {
         })
     }
 
+    /// Drop every personal grant for the bots with these `ids`, as Forge
+    /// makes new ones with them.
+    pub fn forget_grants(&self, ids: &[String]) -> anyhow::Result<()> {
+        self.update(|state| {
+            let stays = |bot: &Slug| !ids.iter().any(|id| id == bot.as_str());
+            state.grants.retain(|bot, _| stays(bot));
+            Ok(())
+        })
+    }
+
     /// Change the state and write the file; nothing changes if `change`
     /// refuses or writing fails.
     fn update<T, E: From<anyhow::Error>>(

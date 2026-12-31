@@ -129,6 +129,7 @@ pub(crate) fn worked() -> App {
         card: None,
         notes: 0,
         proposes_projects: false,
+        proposes_bots: false,
     };
     app.update(Msg::Bots(vec![
         bot("lead", BotStatus::Queued, 2),

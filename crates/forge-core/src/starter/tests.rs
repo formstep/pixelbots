@@ -72,11 +72,16 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
 }
 
 /// Its tools say what they do; when to use which is the lead's to know. The
-/// words are what `/new-project` begins a message with (`tui/new_project.rs`).
+/// words are what `/new-project` and `/new-bot` begin a message with
+/// (`tui/wanted.rs`).
 #[test]
-fn the_lead_is_told_when_to_propose_a_project_and_to_write_on_the_cards_there_are() {
+fn the_lead_is_told_when_to_propose_a_project_or_a_bot_and_to_write_on_the_cards_there_are() {
     let (_, told) = bot("lead").unwrap();
     for says in [
+        "`propose_bot`",
+        "\"New bot:\"",
+        "Before you propose one, know what it should do, for whom, and how someone sees",
+        "What a bot may do isn't yours to change",
         "at most two questions",
         "One card is enough",
         "`propose_project`",
@@ -97,7 +102,7 @@ fn the_lead_is_told_when_to_propose_a_project_and_to_write_on_the_cards_there_ar
 /// waits for you.
 #[test]
 fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
-    use crate::permissions::{Mode, ProjectsRule};
+    use crate::permissions::{BotsRule, Mode, ProjectsRule};
     for id in BOTS {
         let (toml, _) = bot(id).unwrap();
         let read: BotToml = toml::from_str(toml).unwrap();
@@ -113,13 +118,13 @@ fn only_lead_changes_and_readies_cards_and_no_starter_bot_holds_a_secret() {
             ),
             "{id}"
         );
-        // Only lead proposes projects, each of which you say yes to.
-        let projects = if lead {
-            ProjectsRule::Ask
+        // Only lead proposes projects and bots, each of which you say yes to.
+        let proposes = if lead {
+            (ProjectsRule::Ask, BotsRule::Ask)
         } else {
-            ProjectsRule::Never
+            (ProjectsRule::Never, BotsRule::Never)
         };
-        assert_eq!(p.projects, projects, "{id}");
+        assert_eq!((p.projects, p.bots), proposes, "{id}");
         assert_eq!(p.board.propose_brief, None, "{id}");
         let knowledge = (*id == "domain-expert").then_some(Mode::Ask);
         assert_eq!(

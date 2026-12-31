@@ -1,11 +1,13 @@
 //! Asks in words (spec §8.4, §7.3, §8.6), the same in the TUI and the CLI.
 //! What a bot wrote is cleaned of terminal escapes (spec §16.8).
 
+mod bot;
 mod cards;
 mod done;
 mod plan;
 mod question;
 
+pub use bot::{bot_change_title, called, may_do, new_bot_title, retold_warning};
 pub use cards::{
     CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
     starts_tainted, starts_who,
@@ -98,6 +100,8 @@ pub fn what(a: &ApprovalInfo) -> String {
         Ask::Question(q) => format!("{}asks you: {}", mark(q.tainted), q.about),
         Ask::Plan(p) => plan::plan_words(p),
         Ask::ProjectChange(c) => plan::change_words(c),
+        Ask::NewBot(b) => bot::new_bot_words(b),
+        Ask::BotChange(c) => bot::bot_change_words(c),
     };
     clean(&text)
 }
@@ -398,8 +402,8 @@ impl Answer {
 ///   be edited first.
 /// - Whether a card is done: yes, unless there's nowhere to bring its work,
 ///   or your words on what's missing, if there's a bot to work on with them.
-/// - A project a bot proposes, or a change to one: yes, unless it can't be
-///   made any more as it's shown, and no.
+/// - A project or a bot a bot proposes, or a change to one: yes, unless it
+///   can't be made any more as it's shown, and no.
 /// - A bot's question: one of its choices, or your own words.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
@@ -447,6 +451,8 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
         Ask::Question(q) => question::answers(q),
         Ask::Plan(p) => plan::plan_answers(p),
         Ask::ProjectChange(c) => plan::change_answers(c),
+        Ask::NewBot(b) => bot::new_bot_answers(b),
+        Ask::BotChange(c) => bot::bot_change_answers(c),
     }
 }
 

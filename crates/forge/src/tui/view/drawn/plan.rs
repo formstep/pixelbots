@@ -19,14 +19,15 @@ use forge_proto::{
 };
 use ratatui::crossterm::event::KeyCode;
 
-type Size = (u16, u16);
-type State = (&'static str, fn(Size) -> App, &'static str);
+pub(super) type Size = (u16, u16);
+/// Its name, how it comes about, and rows of it at 80×24.
+pub(super) type State = (&'static str, fn(Size) -> App, &'static str);
 
 fn waiting(plan: PlanAsk, size: Size) -> App {
     in_waiting(plan_ask(31, plan), size)
 }
 
-fn read_to_the_end(mut app: App) -> App {
+pub(super) fn read_to_the_end(mut app: App) -> App {
     for _ in 0..12 {
         press(&mut app, KeyCode::PageDown);
     }
@@ -294,7 +295,12 @@ const STATES: &[State] = &[
 
 #[test]
 fn a_plan_as_drawn() {
-    for (name, state, sketch) in STATES {
+    as_drawn(STATES);
+}
+
+/// Print each of `states` at every size, and hold it to its sketch at 80×24.
+pub(super) fn as_drawn(states: &[State]) {
+    for (name, state, sketch) in states {
         for size in [(60, 20), SMALL, BIG, (164, 44)] {
             for (t, colors) in [(Theme::color(), "color"), (Theme::plain(), "NO_COLOR")] {
                 let app = state(size);

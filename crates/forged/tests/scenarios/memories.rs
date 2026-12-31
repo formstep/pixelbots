@@ -63,12 +63,17 @@ pub async fn list(client: &Client, bot: &str) -> MemoryList {
 
 /// A memory of developer's that you wrote, from when you still could.
 pub async fn written_by_you(d: &Daemon, text: &'static str) {
+    kept_by(d, "developer", text).await;
+}
+
+/// The same, of `bot`'s, which needn't be there.
+pub async fn kept_by(d: &Daemon, bot: &'static str, text: &'static str) {
     let insert = move |tx: &mut forge_store::Tx<'_>| {
         let now = tx.now_ms();
         let sql = "INSERT INTO memories (bot_id, user_actor_id, body, tags, tainted, created_by, \
                    created_at, updated_at, general) \
-                   VALUES ('developer', 'you', ?1, '', 0, 'you', ?2, ?2, 1)";
-        Ok(tx.conn().execute(sql, (text, now))?)
+                   VALUES (?1, 'you', ?2, '', 0, 'you', ?3, ?3, 1)";
+        Ok(tx.conn().execute(sql, (bot, text, now))?)
     };
     d.store().write(1, insert).await.expect("yours");
 }

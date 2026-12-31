@@ -28,7 +28,7 @@ use forge_core::chat::{
     Chat, LEAD_CHAT, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
 };
 use forge_core::config::Factory;
-use forge_core::permissions::ProjectsRule;
+use forge_core::permissions::{BotsRule, ProjectsRule};
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::standing::Standing;
 use forge_proto::{
@@ -620,6 +620,7 @@ pub async fn bots(daemon: &Daemon, p: FactoryParams) -> Result<Vec<BotInfo>, Fai
                     .find_map(|(to, n)| (to == id).then_some(*n))
                     .unwrap_or(0),
                 proposes_projects: b.config.permissions.projects == ProjectsRule::Ask,
+                proposes_bots: b.config.permissions.bots == BotsRule::Ask,
             }
         })
         .collect())

@@ -146,16 +146,18 @@ fn a_board_action_the_template_left_out_stays_out() {
 }
 
 #[test]
-fn proposing_projects_may_only_be_taken_away() {
+fn proposing_projects_or_bots_may_only_be_taken_away() {
     let board = r#"board = { comment = "always", create_card = "ask" }"#;
-    let with = |rule: &str| format!("projects = \"{rule}\"\n{board}");
-    says(
-        &refused(board, &with("ask")),
-        "projects would be `ask`, not `never`",
-    );
-    allowed(board, &with("never"));
-    let proposes = bot(&changed(board, &with("ask")));
-    assert_eq!(narrowed(&proposes, &bot(THEIRS)), Ok(()));
+    for what in ["projects", "bots"] {
+        let with = |rule: &str| format!("{what} = \"{rule}\"\n{board}");
+        says(
+            &refused(board, &with("ask")),
+            &format!("{what} would be `ask`, not `never`"),
+        );
+        allowed(board, &with("never"));
+        let proposes = bot(&changed(board, &with("ask")));
+        assert_eq!(narrowed(&proposes, &bot(THEIRS)), Ok(()));
+    }
 }
 
 #[test]
