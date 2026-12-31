@@ -233,7 +233,6 @@ pub(in crate::tui) const FIXTURES: &[Fixture] = &[
         crate::tui::dialog::tests::discarding_by_command,
     ),
     ("a warning on runs", crate::tui::dialog::tests::discarding),
-    ("deleting a memory", crate::tui::dialog::tests::forgetting),
     ("deleting a secret", crate::tui::dialog::tests::unsetting),
     (
         "disconnecting a server",

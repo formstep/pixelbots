@@ -170,17 +170,42 @@ private final class Hands: Connector {
     @Test func theWaitsStartOverOnceAConnectionLasted() async throws {
         link.connect()
         try await opens(as: 1)
-        await ends(.lost, .macAway)
+        await ends(.lost, .unknown)
         try await waits(.seconds(1), then: 2)
         // One that opens and is gone again soon doesn't count.
         try await opens(as: 2)
-        await ends(.lost, .macAway)
+        await ends(.lost, .unknown)
         try await waits(.seconds(2), then: 3)
         try await opens(as: 3)
         hands.passes()
         try await aMoment()
-        await ends(.lost, .macAway)
+        await ends(.lost, .unknown)
         try await waits(.seconds(1), then: 4)
+    }
+
+    /// The relay may have gone, or the network: the Mac isn't blamed.
+    @Test func anOpenConnectionThatsLostSaysNothingOfTheMac() async throws {
+        link.connect()
+        try await opens(as: 1)
+        await ends(.lost, .unknown)
+        let ends: [(Ending, Why)] = [
+            (.unreached, .unknown), (.unreached, .relayAway), (.lost, .macAway),
+        ]
+        for (at, (ending, why)) in ends.enumerated() {
+            try await until { hands.isWaiting }
+            hands.passes()
+            try await isMade(at + 2)
+            #expect(await says() == [.connecting])
+            await self.ends(ending, why)
+        }
+        // One that was open when you left says nothing of the next.
+        link.connect()
+        try await opens(as: 5)
+        link.close()
+        link.connect()
+        #expect(await says(2) == [.closed(.left), .connecting])
+        try await isMade(6)
+        await self.ends(.lost, .macAway)
     }
 
     @Test func aMacThatComesBackIsConnectedToAtOnceButNotWithoutEnd() async throws {
@@ -251,8 +276,25 @@ private final class Hands: Connector {
         // Once it's let in, it comes back by itself again.
         link.connect()
         try await opens(as: tries.count + 2)
-        await ends(.lost, .macAway)
+        await ends(.lost, .unknown)
         try await waits(.seconds(1), then: tries.count + 3)
+    }
+
+    /// Being offline doesn't hide it, nor does a network bring a try.
+    @Test(arguments: stops) func aMacThatDoesntLetItInSaysSoOfflineToo(why: Why) async throws {
+        hands.network.yield(PhoneNetwork(name: "en0"))
+        link.connect()
+        try await opens(as: 1)
+        hands.network.yield(nil)
+        #expect(await says() == [.closed(.offline)])
+        link.connect()
+        try await isMade(2)
+        #expect(await says() == [.connecting])
+        await ends(.known(why), why)
+        hands.network.yield(PhoneNetwork(name: "en0"))
+        hands.network.yield(PhoneNetwork(name: "pdp_ip0"))
+        try await aMoment()
+        #expect(hands.made == 2 && !hands.isWaiting)
     }
 
     // MARK: Asking and leaving

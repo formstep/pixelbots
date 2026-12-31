@@ -79,7 +79,6 @@ use forge_proto::{
     DaemonStatus, FactoryParams, PostResult, ProjectInfo, ShellRecordParams, SubscribeParams,
     SubscribeResult, method, notify,
 };
-use memory::{MemoryCall, MemoryEdit};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -488,7 +487,7 @@ fn set_aside<T>(
     Ok(out)
 }
 
-/// Edit a skill change's or a memory's text in your editor, the terminal
+/// Edit a skill change's or a bot's text in your editor, the terminal
 /// given back after as it was; what to send, if you changed it. What went
 /// wrong is a note.
 async fn editing(
@@ -501,7 +500,6 @@ async fn editing(
     release_mouse();
     let done = match what {
         Editing::Proposal(id) => edit_proposal(terminal, gate, session, id).await,
-        Editing::Memory(memory) => edit_memory(terminal, gate, memory),
         Editing::Template { bot, text } => edit_template(terminal, gate, app, bot, &text),
         Editing::Starter { bot, text } => edit_starter(terminal, gate, app, &bot, &text),
     };
@@ -526,20 +524,6 @@ async fn editing(
         }
         Ok(edit) => edit,
     })
-}
-
-/// Open a memory's text, or nothing for a new one, in your editor on your
-/// terminal; what you save is kept.
-fn edit_memory(
-    terminal: &mut DefaultTerminal,
-    gate: &KeyGate,
-    memory: MemoryEdit,
-) -> anyhow::Result<Option<Request>> {
-    let editor = editor::yours();
-    let saved = set_aside(terminal, gate, || {
-        editor::edit_with(&editor, &memory.text, ".md")
-    })??;
-    Ok(saved.map(|text| Request::Memory(MemoryCall::Save(MemoryEdit { text, ..memory }))))
 }
 
 /// Open a template's bot's `bot.toml` in your editor on your terminal;

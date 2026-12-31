@@ -1,8 +1,8 @@
 import ForgeWire
 import struct Foundation.Data
 
-/// The way to a Mac (docs/spec-ios.md §8.3). The relay's comes with
-/// milestone I6; until then the made-up factory is behind it.
+/// The way to a Mac (docs/spec-ios.md §8.3): the relay's is `LastingLink`,
+/// and the made-up factory has its own.
 public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }

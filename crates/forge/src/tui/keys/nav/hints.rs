@@ -87,7 +87,7 @@ pub(super) fn into(app: &App) -> Option<&'static str> {
             ("read", read)
         }
         Screen::Work => ("cards", app.board.is_here() && !app.has_work()),
-        Screen::Memory => ("memories", false),
+        Screen::Memory => ("memories", app.memory.is_empty()),
         Screen::Waiting => ("answer", app.waiting() == 0),
         Screen::Knowledge => {
             let list = app.knowledge.list.as_ref();

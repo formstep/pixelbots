@@ -89,10 +89,11 @@ private struct Life {
     enum Event: Sendable {
         case connect, close
         case network(PhoneNetwork?)
+        /// The connection that's there has ended.
+        case ended(Ending)
         /// Of the connection with this number.
         case opened(Int, Hello, Calls)
         case lasted(Int)
-        case ended(Int, Ending)
         /// The wait after it is over.
         case due(Int)
     }
@@ -112,15 +113,21 @@ private struct Life {
     /// The phone has no network. Until one is seen it isn't known.
     private var isOffline = false
 
+    /// The number of the last connection that was begun.
     private var number = 0
-    private var connection: Task<Void, Never>?
-    /// The connection is being ended from here, and what it says no longer
-    /// counts.
-    private var isCut = false
-    /// Whether the next one begins as soon as the one that's cut has ended.
-    private var goesOn = false
-    /// Until the next try, or until the connection has lasted.
-    private var timer: Task<Void, Never>?
+    private var stage = Stage.idle
+
+    private enum Stage {
+        case idle
+        /// For the next try.
+        case waiting(Task<Void, Never>)
+        /// A connection is there, open or not yet. Once it's open, `steady`
+        /// waits until it has lasted.
+        case connected(Task<Void, Never>, steady: Task<Void, Never>?)
+        /// The connection is being ended from here, and what it says no
+        /// longer counts. The next one begins after it if it `goesOn`.
+        case ending(goesOn: Bool)
+    }
 
     init(
         connector: any Connector, patience: Patience, sleep: @escaping LastingLink.Sleep,
@@ -135,8 +142,7 @@ private struct Life {
 
     mutating func live(through events: AsyncStream<Event>) async {
         for await event in events { take(event) }
-        timer?.cancel()
-        connection?.cancel()
+        halt(goesOn: false)
     }
 
     private mutating func take(_ event: Event) {
@@ -145,29 +151,34 @@ private struct Life {
         case .close: close()
         case .network(let new): move(to: new)
         case .opened(let its, let hello, let calls):
-            guard its == number, !isCut else { return }
+            guard its == number, case .connected(let connection, _) = stage else { return }
             self.calls.now = calls
             tries.opened()
             state.yield(.open(hello))
-            setTimer(patience.steady, .lasted(number))
+            stage = .connected(connection, steady: timer(patience.steady, .lasted(number)))
         case .lasted(let its):
-            if its == number, connection != nil { tries.lasted() }
-        case .ended(_, let ending): ended(ending)
+            if its == number, case .connected = stage { tries.lasted() }
+        case .ended(let ending): ended(ending)
         case .due(let its):
-            if its == number, connection == nil, isOn { begin() }
+            if its == number, case .waiting = stage { begin() }
         }
     }
 
     private mutating func connect() {
         isOn = true
         tries.startOver()
-        if connection == nil { begin() } else if isCut { goesOn = true }
+        switch stage {
+        case .idle, .waiting: begin()
+        case .connected: break
+        case .ending: stage = .ending(goesOn: true)
+        }
     }
 
     private mutating func close() {
         guard isOn else { return }
         isOn = false
-        cut(as: .left, goesOn: false)
+        halt(goesOn: false)
+        state.yield(.closed(.left))
     }
 
     private mutating func move(to new: PhoneNetwork?) {
@@ -175,50 +186,63 @@ private struct Life {
         (network, isOffline) = (new, new == nil)
         guard isOn, !tries.isStopped else { return }
         if isOffline {
-            if !wasOffline { cut(as: .offline, goesOn: false) }
+            if !wasOffline {
+                halt(goesOn: false)
+                state.yield(.closed(.offline))
+            }
         } else if wasOffline || old != nil && old != new {
             tries.startOver()
-            if connection == nil {
-                begin()
-            } else {
-                cut(as: .unknown, goesOn: true)
+            switch stage {
+            case .idle, .waiting: begin()
+            case .connected, .ending:
+                halt(goesOn: true)
+                state.yield(.closed(.unknown))
             }
         }
     }
 
-    /// Ends what's going on, a connection or a wait for one.
-    private mutating func cut(as why: Why, goesOn: Bool) {
-        timer?.cancel()
-        self.goesOn = goesOn
-        if let connection {
-            isCut = true
+    /// Ends what's going on, a connection or a wait for one. Only after a
+    /// connection can it go on.
+    private mutating func halt(goesOn: Bool) {
+        switch stage {
+        case .idle: break
+        case .waiting(let wait):
+            wait.cancel()
+            stage = .idle
+        case .connected(let connection, let steady):
+            steady?.cancel()
             calls.now = nil
             connection.cancel()
+            stage = .ending(goesOn: goesOn)
+        case .ending: stage = .ending(goesOn: goesOn)
         }
-        state.yield(.closed(why))
     }
 
     private mutating func begin() {
-        timer?.cancel()
+        if case .waiting(let wait) = stage { wait.cancel() }
         number += 1
-        (isCut, goesOn) = (false, false)
+        tries.begins()
         state.yield(.connecting)
-        connection = Task { [connector, note, happen, number] in
+        let connection = Task { [connector, note, happen, number] in
             let ending = await connector.connect { hello, calls in
                 happen.yield(.opened(number, hello, calls))
             } take: {
                 note.yield($0)
             }
-            happen.yield(.ended(number, ending))
+            happen.yield(.ended(ending))
         }
+        stage = .connected(connection, steady: nil)
     }
 
     private mutating func ended(_ ending: Ending) {
-        timer?.cancel()
-        (connection, calls.now) = (nil, nil)
-        if isCut {
+        let was = stage
+        (stage, calls.now) = (.idle, nil)
+        switch was {
+        case .idle, .waiting: return
+        case .ending(let goesOn):
             if goesOn { begin() }
             return
+        case .connected(_, let steady): steady?.cancel()
         }
         let (why, next) = tries.ended(ending)
         // Without a network, that's the reason, and only a network helps.
@@ -229,14 +253,14 @@ private struct Life {
         state.yield(.closed(why))
         switch next {
         case .atOnce: begin()
-        case .after(let wait): setTimer(wait, .due(number))
+        case .after(let wait): stage = .waiting(timer(wait, .due(number)))
         case .whenAsked: break
         }
     }
 
-    private mutating func setTimer(_ time: Duration, _ event: Event) {
-        timer?.cancel()
-        timer = Task { [sleep, happen] in
+    /// Says `event` once the time is over, unless it's cancelled.
+    private func timer(_ time: Duration, _ event: Event) -> Task<Void, Never> {
+        Task { [sleep, happen] in
             guard (try? await sleep(time)) != nil else { return }
             happen.yield(event)
         }

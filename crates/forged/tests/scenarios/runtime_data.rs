@@ -120,7 +120,6 @@ async fn memories(client: &Client) -> u32 {
             MemoryListParams {
                 factory: None,
                 bot: "developer".into(),
-                least_used: false,
                 limit: None,
             },
         )

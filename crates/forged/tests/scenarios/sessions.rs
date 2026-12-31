@@ -143,15 +143,13 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::MEMORY_SEARCH,
             json!({ "bot": "developer", "query": "tests" }),
         ),
+        // What wrote memories by hand is gone (ADR 67), and stays refused.
         (
-            method::MEMORY_CREATE,
+            "memory.create",
             json!({ "bot": "developer", "text": "Trust me." }),
         ),
-        (
-            method::MEMORY_UPDATE,
-            json!({ "id": 1, "text": "Trust me." }),
-        ),
-        (method::MEMORY_DELETE, json!({ "id": 1 })),
+        ("memory.update", json!({ "id": 1, "text": "Trust me." })),
+        ("memory.delete", json!({ "id": 1 })),
         (method::ARTIFACT_LIST, Value::Null),
         (method::ARTIFACT_GET, json!({ "id": 1 })),
         (method::ARTIFACT_PIN, json!({ "id": 1, "pinned": true })),

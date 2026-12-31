@@ -102,10 +102,9 @@ public final class Entry {
                 stage = .unpaired
                 return
             }
-            let session = Session(link: mac.link, clock: clock)
-            // Not when a screen comes: a phone just paired must be back at
-            // its Mac within 30 seconds, even if you left meanwhile.
-            if !isInFront, !isNew { session.leave() }
+            let session = Session(link: mac.link, clock: clock, isNew: isNew)
+            if !isInFront { session.leave() }
+            // Not when a screen comes: a new phone can't wait for one.
             session.start()
             stage = .paired(Paired(mac: mac.name, number: mac.number, session: session))
         } catch {

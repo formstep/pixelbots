@@ -15,6 +15,8 @@ struct Tries {
     private var unreached = 0
     /// Whether the last one ended with `again`.
     private var wasAgain = false
+    /// Whether the one that's there has opened.
+    private var isOpen = false
     /// Whether the Mac didn't let it in, isn't the Mac, or doesn't fit. Until
     /// a connection opens, nothing is tried by itself.
     private(set) var isStopped = false
@@ -24,7 +26,9 @@ struct Tries {
     /// The waits begin with the shortest again.
     mutating func startOver() { waited = 0 }
 
-    mutating func opened() { isStopped = false }
+    mutating func begins() { isOpen = false }
+
+    mutating func opened() { (isOpen, isStopped) = (true, false) }
 
     /// The connection has been open for `patience.steady`.
     mutating func lasted() { (waited, wasAgain) = (0, false) }
@@ -36,7 +40,7 @@ struct Tries {
         unreached = ending == .unreached ? unreached + 1 : 0
         let why = why(ending, isAtOnce: isAtOnce)
         if why.stops { isStopped = true }
-        if isStopped || why == .left { return (why, .whenAsked) }
+        if isStopped { return (why, .whenAsked) }
         if isAtOnce { return (why, .atOnce) }
         if why == .tooMany { return (why, .after(patience.tooMany)) }
         return (why, .after(wait()))
@@ -48,8 +52,9 @@ struct Tries {
         case .again: isAtOnce ? .unknown : .macAway
         // One miss says little, unless somebody asked for this one try.
         case .unreached: unreached > 1 || isStopped ? .relayAway : .unknown
-        // The relay is there, so it's the Mac that isn't had.
-        case .lost: .macAway
+        // The relay was there, so it's the Mac that isn't had. An open one
+        // may as well have lost the relay or the network: the next try tells.
+        case .lost: isOpen ? .unknown : .macAway
         }
     }
 

@@ -3,7 +3,7 @@
 //! and the general ones, and never another project's.
 
 use crate::harness::{Daemon, MAC, MAIN, event, last_results, post, project_of, tainted};
-use crate::memories::{WHY, create, find, list, recalled, save};
+use crate::memories::{WHY, find, list, recalled, save, written_by_you};
 use crate::routines;
 use crate::routines_by_hand::by_hand;
 use forge::Client;
@@ -102,7 +102,7 @@ async fn an_older_memory_says_that_its_project_isnt_known() {
     let (client, mut notes) = d.watcher().await;
     project_of(&client, "web", &["developer"]).await;
     let first = said_in(&client, &mut notes, "all", "@developer remember this").await;
-    create(&client, "developer", SAY).await.expect("yours");
+    written_by_you(&d, SAY).await;
     let before = |tx: &mut forge_store::Tx<'_>| {
         let sql = "UPDATE memories SET project = NULL WHERE id = 1";
         Ok(tx.conn().execute(sql, [])?)

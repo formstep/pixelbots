@@ -394,7 +394,8 @@ private final class StagedKeeper: MacKeeper {
         let reach = { (why: Why) in Reach(why, at: .now, stoodAt: nil) }
         #expect(FactoryMenu.offers(way, reach(.macAway))?.mac == "studio-mac")
         for why in [Why.relayAway, .offline, .tooMany] {
-            #expect(FactoryMenu.offers(way, try #require(reach(why))) == nil, "\(why)")
+            let said = try #require(reach(why))
+            #expect(FactoryMenu.offers(way, said) == nil, "\(why)")
         }
         #expect(FactoryMenu.offers(way, nil) == nil, "not before it's said")
         #expect(FactoryMenu.offers(nil, reach(.macAway)) == nil, "the made-up factory has none")
