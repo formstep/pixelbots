@@ -19,8 +19,7 @@ import Testing
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
-            "chat", "results", "bots", "knowledge", "used", "settings", "project:shop",
-            "files:shop", "bot:developer", "memory:developer", "about:developer", "card:83", "card:80",
+            "chat", "project:shop", "done:shop", "bot:developer", "card:83", "card:80",
         ]
 
     @Test(.enabled(if: said["FORGE_SHOTS"] != nil), arguments: places, [ColorScheme.dark, .light])
@@ -45,22 +44,20 @@ import Testing
 
     private nonisolated static let isOver = said["FORGE_OVER"] != nil
 
-    @Test func theSidebarHasOnlyChatResultsProjectsAndBots() async throws {
+    @Test func botsAndTheLeadStandAboveProjectsWithoutChatOrResultsRows() async throws {
         let heard = try await stage("chat") { _ in }.heard()
-        for place in ["Chat", "Results", "shop", "Bots", "developer", "New project", "New bot"] {
-            #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")
-        }
-        for place in ["Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
+        let lead = try #require(heard.first { $0.role == "AXButton" && $0.label.hasPrefix("lead, chat,") })
+        let shop = try #require(heard.first { $0.role == "AXButton" && $0.label == "shop" })
+        #expect(lead.frame.minY < shop.frame.minY)
+        #expect(heard.filter { $0.role == "AXButton" && $0.label.hasPrefix("lead") }.count == 1)
+        for place in ["Chat", "Results", "Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
             #expect(!heard.contains { $0.role == "AXButton" && $0.label == place }, "\(place)")
         }
-        #expect(!heard.contains { $0.role == "AXButton" && $0.label.hasPrefix("lead") })
-        // Native menu buttons keep their label to themselves in this AX tree.
-        #expect(heard.contains { $0.role == "AXMenuButton" && $0.frame.maxX <= Desk.sidebar.most })
     }
 
     private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {
         let session = Session(
-            link: ["results", "card:80"].contains(place) ? FinishedDeskLink() : DemoLink(hasPast: true),
+            link: RevisedDeskLink(),
             clock: .demo())
         let stage = try await Stage(
             DeskView(session: session, opening: place).environment(\.isAllPointedAt, Self.isOver),

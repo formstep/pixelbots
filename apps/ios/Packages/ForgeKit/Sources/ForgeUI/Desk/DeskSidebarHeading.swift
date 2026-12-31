@@ -19,8 +19,10 @@ struct DeskSidebarHeading: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            Button(adding, systemImage: "plus", action: add)
-                .labelStyle(.iconOnly)
+            Button(action: add) {
+                Symbol.add.drawn(Desk.icon)
+            }
+                .accessibilityLabel(Text(adding))
                 .buttonStyle(.plain)
                 .foregroundStyle(Paint.muted)
                 .help(Text(adding))

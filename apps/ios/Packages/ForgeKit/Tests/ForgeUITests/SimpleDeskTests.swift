@@ -92,14 +92,14 @@ import Testing
     }
 
     @Test func resultsOmitUnacceptedWork() async throws {
-        let (stage, session) = try await stage("results")
+        let (stage, session) = try await stage("done:shop")
         try await until { session.shown?[card: 80].isSettled == true }
         #expect(try await !stage.heard().contains { $0.label.contains("You can now refund single things") })
     }
 
     @Test func twoComparisonsFitAndEachPictureIs332Wide() async throws {
         let session = Session(link: FinishedDeskLink(), clock: .demo())
-        let stage = try await Stage(DeskView(session: session, opening: "results"), of: session, window)
+        let stage = try await Stage(DeskView(session: session, opening: "done:shop"), of: session, window)
         try await until { session.shown?[card: 97].value != nil }
         try await Task.sleep(for: .milliseconds(700))
         let pictures = try await stage.heard().filter { $0.role == "AXButton" && ["Before", "After"].contains($0.label) }

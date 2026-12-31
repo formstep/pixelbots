@@ -9,12 +9,16 @@ import SwiftUI
 struct DeskResults: View {
     let session: Session
     let store: FactoryStore
+    let project: String
+
+    @Environment(\.deskDestination) private var destination
 
     var body: some View {
         let results = store.shelf.results
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
-                DeskLoaded(results) { store.retry([.results]) } content: { results in
+                DeskLoaded(results) { store.retry([.results]) } content: { all in
+                    let results = all.filter { $0.project == project }
                     if results.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
@@ -35,8 +39,16 @@ struct DeskResults: View {
             .padding(.top, Space.xxl)
             .padding(.bottom, Space.xxl)
         }
-        .onDesk("Results", wide: Desk.results)
-        .modifier(KeptUp(store: store, needs: Set((results.value ?? []).map { Need.card($0.card) }).union([.bots, .results])))
+        .onDesk("", wide: Desk.results, saysName: false) {
+            HStack {
+                Button { destination.does(.project(project)) } label: {
+                    Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                }
+                .buttonStyle(AnswerStyle(isQuiet: true))
+                Spacer()
+            }
+        }
+        .modifier(KeptUp(store: store, needs: Set((results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) }).union([.bots, .results])))
     }
 }
 

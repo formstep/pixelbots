@@ -13,6 +13,7 @@ public struct DeskView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
+    @State private var lastProject: String?
     @State private var enlarged: Enlarged?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
@@ -36,7 +37,9 @@ public struct DeskView: View {
     public var body: some View {
         // Its column can't be put away by accident: what waits is there.
         NavigationSplitView(columnVisibility: $columns) {
-            DeskSidebar(session: session, chosen: $chosen, deleting: deleting)
+            DeskSidebar(
+                session: session, chosen: $chosen, deleting: deleting, project: sidebarProject,
+                chatIsOpen: chosen == .chat && (whereabouts.open[whereabouts.tab]?.isEmpty ?? true))
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
@@ -88,7 +91,8 @@ public struct DeskView: View {
                 whereabouts.writeHere(on: .lead)
             }
         }
-        .onChange(of: chosen) { before, _ in
+        .onChange(of: chosen) { before, now in
+            if case .bot = now {} else { lastProject = now?.project }
             whereabouts.open = [:]
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
@@ -128,6 +132,18 @@ public struct DeskView: View {
         }
     }
 
+    private var sidebarProject: String? {
+        for place in (whereabouts.open[whereabouts.tab] ?? []).reversed() {
+            switch place {
+            case .project(let name), .chat(let name): return name
+            case .card(let number), .asked(let number):
+                if let project = session.shown?[card: number].value?.card.project { return project }
+            default: break
+            }
+        }
+        return chosen?.project ?? lastProject
+    }
+
     private var device: Device { session.isHere ? .here : .away }
 
     private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
@@ -153,7 +169,7 @@ public struct DeskView: View {
         case .chat: go(to: .chat)
         case .waiting: go(to: .waiting)
         case .activity: go(to: .activity)
-        case .results: go(to: .results)
+        case .results: return "Open a project's Done to see what is finished."
         case .knowledge: go(to: .knowledge)
         case .used: go(to: .used)
         case .settings: go(to: .settings)
@@ -214,8 +230,8 @@ enum DeskPlace: Hashable {
     case activity
     case bots
     case used
-    /// What the bots finished, to look at.
-    case results
+    /// All the accepted results of this project, from its Done section.
+    case projectResults(String)
     /// The documents all projects share.
     case knowledge
     case settings
@@ -229,7 +245,7 @@ enum DeskPlace: Hashable {
     /// The project whose chat, board or files it is.
     var project: String? {
         switch self {
-        case .project(let name), .board(let name), .files(let name): name
+        case .project(let name), .board(let name), .files(let name), .projectResults(let name): name
         default: nil
         }
     }
@@ -252,7 +268,7 @@ enum DeskPlace: Hashable {
         case ("activity", nil): self = .activity
         case ("bots", nil): self = .bots
         case ("used", nil): self = .used
-        case ("results", nil): self = .results
+        case ("done", let name?): self = .projectResults(name)
         case ("knowledge", nil): self = .knowledge
         case ("settings", nil): self = .settings
         case ("files", let name?): self = .files(name)
@@ -285,7 +301,7 @@ private struct DeskRoot: View {
         case .used:
             UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
                 .environment(\.isDeskSettingsChild, true)
-        case .results: DeskResults(session: session, store: store)
+        case .projectResults(let name): DeskResults(session: session, store: store, project: name)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
             DeskProject(session: session, store: store, name: name)

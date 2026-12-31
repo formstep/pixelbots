@@ -24,6 +24,20 @@ final class FinishedDeskLink: DeskLink {
             }
             return try JSONSerialization.data(withJSONObject: pending)
         }
+        if method == .boardShow,
+            var board = try JSONSerialization.jsonObject(with: answer) as? [String: Any],
+            let cards = board["cards"] as? [[String: Any]]
+        {
+            board["cards"] = cards.map { info in
+                var card = info
+                if [80, 97].contains(card["number"] as? Int ?? 0) {
+                    card["column"] = "done"
+                    card["standing"] = NSNull()
+                }
+                return card
+            }
+            return try JSONSerialization.data(withJSONObject: board)
+        }
         if method == .cardShow,
             var detail = try JSONSerialization.jsonObject(with: answer) as? [String: Any],
             var card = detail["card"] as? [String: Any],
