@@ -11,6 +11,7 @@ use super::folds;
 use super::places::{Place, View};
 use super::settings::lines::Line;
 use super::waiting::Item;
+use super::wanted::Wanted;
 use super::work;
 use ratatui::layout::{Position, Rect};
 use std::cell::{Cell, RefCell};
@@ -23,8 +24,8 @@ use std::ops::Range;
 pub enum Target {
     /// A place of the sidebar.
     Place(Place),
-    /// The sidebar's `+ new project`.
-    NewProject,
+    /// The sidebar's row that asks for something new.
+    New(Wanted),
     /// A view of the place you're in, in the header.
     View(View),
     /// What waits on you: the count in the header.

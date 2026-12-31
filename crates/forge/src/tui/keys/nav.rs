@@ -17,6 +17,7 @@ use crate::tui::page_prompt::Said;
 use crate::tui::places::{Place, Stop, View};
 use crate::tui::screens::Part;
 use crate::tui::view::{self, Reading};
+use crate::tui::wanted::Wanted;
 use forge_proto::LEAD_CHAT;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::collections::HashMap;
@@ -34,9 +35,9 @@ pub struct Moves {
     /// Whether the wheel turned the sidebar, which then doesn't follow the
     /// place you're in until you go to another.
     pub turned: bool,
-    /// Whether the arrows took you to `+ new project`, until you go to a
-    /// place or into the page (`App::on_new_project`).
-    pub on_new_project: bool,
+    /// The `+` row the arrows took you to, until you go to a place or into
+    /// the page (`App::on_new`).
+    pub on_new: Option<Wanted>,
     /// Each place you were in, as you left it.
     left: HashMap<Place, Left>,
     /// Since when you've been on the place you went to with the arrows, until
@@ -85,7 +86,7 @@ impl App {
             self.leave_card();
         }
         self.moves.turned = false;
-        self.moves.on_new_project = false;
+        self.moves.on_new = None;
         self.back_to_the_answers();
         self.screen = screen;
         self.hold_the_lit();
@@ -241,8 +242,8 @@ impl App {
     }
 
     /// The row `by` further down the sidebar, or up; none past its ends.
-    /// What its place shows is loaded once you rest there. `+ new project`
-    /// has no page, so the one you see stays.
+    /// What its place shows is loaded once you rest there. A `+` row has no
+    /// page, so the one you see stays.
     pub(in crate::tui) fn step_place(&mut self, by: isize) {
         let stops = self.stops();
         let lit = self.stop_lit();
@@ -256,13 +257,14 @@ impl App {
             return;
         }
         self.moves.turned = false;
-        self.moves.on_new_project = stops[to] == Stop::NewProject;
+        self.moves.on_new = None;
         match &stops[to] {
             // Back on the place whose page stayed, it's as you left it.
             Stop::Place(place) if *place != self.place_lit() => {
                 self.turn_to_place(place, self.focus());
             }
-            Stop::Place(_) | Stop::NewProject => {}
+            Stop::Place(_) => {}
+            Stop::New(wanted) => self.moves.on_new = Some(*wanted),
         }
         self.moves.held = Some(self.now_ms);
     }
@@ -336,12 +338,15 @@ impl App {
     pub(super) fn navigating(&mut self, key: KeyEvent) -> Vec<Effect> {
         let over_the_screen = !self.page_on_screen();
         let beside = self.panes.has_sidebar();
+        match (key.code, self.on_new()) {
+            (KeyCode::Enter, Some(wanted)) => return self.open_wanted(wanted),
+            // The views are of the page beside it.
+            (KeyCode::Left | KeyCode::Right, Some(_)) => return Vec::new(),
+            _ => {}
+        }
         match key.code {
             KeyCode::Up if beside || over_the_screen => self.step_place(-1),
             KeyCode::Down if beside || over_the_screen => self.step_place(1),
-            KeyCode::Enter if self.on_new_project() => return self.open_new_project(),
-            // The views are of the page beside it.
-            KeyCode::Left | KeyCode::Right if self.on_new_project() => {}
             KeyCode::Left if !over_the_screen => return self.step_view(-1),
             KeyCode::Right if !over_the_screen => return self.step_view(1),
             // A page's views are the step between.

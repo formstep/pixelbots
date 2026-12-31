@@ -139,7 +139,7 @@ pub(super) fn change(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, c: &Proje
         card.named("bots", &bots.now.join(", "));
         card.named("were", &bots.was.join(", "));
     }
-    card.diff(c.instructions.as_deref().unwrap_or_default());
+    card.diff_of_words(c.instructions.as_deref().unwrap_or_default());
     let stale = c.stale.as_deref();
     foot(card, app, a, from, Long::default(), stale, UNREAD_CHANGE);
 }
@@ -158,7 +158,7 @@ pub(super) fn new_bot(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, b: &NewB
 pub(super) fn bot_change(card: &mut Card<'_>, app: &App, a: &ApprovalInfo, c: &BotChangeAsk) {
     head(card, &bot_change_title(c), retold_warning(c));
     let from = card.rows.len();
-    card.diff(&c.instructions);
+    card.diff_of_words(&c.instructions);
     let stale = c.stale.as_deref();
     foot(card, app, a, from, Long::default(), stale, UNREAD_RETOLD);
 }

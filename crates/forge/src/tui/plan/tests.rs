@@ -1,3 +1,5 @@
+pub(crate) mod bot;
+
 use crate::tui::app::{App, Effect, Msg, Request, Screen};
 use crate::tui::keys::asks::tests::{ask, settle};
 use crate::tui::keys::tests::{hint_line, in_shop, press, with_bots};

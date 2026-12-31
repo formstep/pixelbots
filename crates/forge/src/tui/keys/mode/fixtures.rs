@@ -22,6 +22,7 @@ use crate::tui::settings::Setting;
 use crate::tui::settings::lines::Line;
 use crate::tui::settings::lines::tests::{on_factory, select as select_line};
 use crate::tui::settings::tests::{on_settings, select};
+use crate::tui::wanted::Wanted;
 use crate::tui::work::tests::at_work;
 use forge_proto::RunStatus;
 use ratatui::crossterm::event::KeyCode;
@@ -167,7 +168,7 @@ fn wide(mut app: App) -> App {
 
 /// `app`, among the places, once the arrows took it to `+ new project`.
 fn on_new_project(mut app: App) -> App {
-    while !app.on_new_project() {
+    while app.on_new() != Some(Wanted::Project) {
         press(&mut app, KeyCode::Down);
     }
     app

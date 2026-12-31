@@ -280,23 +280,22 @@ async fn a_name_that_is_anothers_or_a_path_is_refused() {
     }
 }
 
-/// A folder of its name that isn't in force waits for your trust, or is no
-/// bot: Forge writes over neither.
+/// A folder of its name that's no bot in force is yours: Forge doesn't write
+/// in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bot_isnt_proposed_over_a_folder_that_is_there() {
-    let with_a_folder = |f: &Path| {
-        lead(f);
-        forge_testkit::write(f, "bots/docs/notes.md", "Mine.");
-    };
     let turns = [propose_bot(&docs()), done()];
-    let (d, _dir) = in_a_repository(turns, with_a_folder).await;
+    let (d, _dir) = in_a_repository(turns, lead).await;
     let (client, mut notes) = d.watcher().await;
+    // Put there while Forge is on: the factory in use has no such bot.
+    forge_testkit::write(d.factory_path(), "bots/docs/notes.md", "Mine.");
     let told = told(&d, &client, &mut notes, "someone for the docs").await;
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].starts_with("Nothing was"), "{told:?}");
-    let all = approvals(&client).await;
-    let about = all.iter().filter(|a| a.requested_by == "lead").count();
-    assert_eq!(about, 0, "{all:?}");
+    let why = "the factory has a folder bots/docs already";
+    assert!(
+        told.len() == 1 && told[0].starts_with("Nothing was proposed: ") && told[0].contains(why),
+        "{told:?}"
+    );
+    assert_eq!(approvals(&client).await, []);
     assert_eq!(on_disk(&d)["docs/notes.md"], "Mine.");
 }
 

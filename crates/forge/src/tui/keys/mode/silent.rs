@@ -73,9 +73,9 @@ const SILENT: &[Silent] = &[
         at: |app| app.focus() == Focus::Places,
     },
     Silent {
-        why: "it writes under the page beside + new project, which isn't that row's",
+        why: "it writes under the page beside a + row, which isn't that row's",
         keys: "tab",
-        at: |app| app.on_new_project() && app.page_on_screen(),
+        at: |app| app.on_new().is_some() && app.page_on_screen(),
     },
     Silent {
         why: "in a chat ⏎ goes to the prompt too, and is named",

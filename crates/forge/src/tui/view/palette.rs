@@ -427,7 +427,7 @@ mod tests {
             assert!(text.contains(want), "no {want:?} in:\n{text}");
         }
         // Two columns at the canvas's size: a group sits beside the first.
-        let first = text.lines().find(|l| l.contains("/projects")).unwrap();
+        let first = text.lines().find(|l| l.contains("/new-project")).unwrap();
         assert_eq!(first.matches(" /").count(), 2, "\n{text}");
     }
 

@@ -474,8 +474,10 @@ async fn new_instructions_change_only_what_a_bot_is_told() {
         assert_eq!(ask.file, format!("bots/{bot}/system.md"));
         let lines = ask.instructions.iter();
         let lines: Vec<(DiffKind, &str)> = lines.map(|l| (l.kind, l.text.as_str())).collect();
+        // The harness writes that file without one; Forge writes one.
+        let was = format!("{was}⟨no line end⟩");
         let changes = [
-            (DiffKind::Removed, was),
+            (DiffKind::Removed, was.as_str()),
             (DiffKind::Added, "Use an empty file too."),
         ];
         assert_eq!(lines, changes);

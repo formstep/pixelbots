@@ -65,7 +65,7 @@ impl App {
         if self.out_of_the_page() {
             return;
         }
-        self.moves.on_new_project = false;
+        self.moves.on_new = None;
         if was_out {
             self.forms_unseen();
         }
@@ -124,7 +124,8 @@ impl App {
             wanted => wanted,
         };
         let beside = self.panes.has_sidebar();
-        let without_views = || self.on_new_project() || self.views_of(&self.place_lit()).is_empty();
+        let without_views =
+            || self.on_new().is_some() || self.views_of(&self.place_lit()).is_empty();
         match wanted {
             Focus::Places if beside || !self.has_other_stops() => Focus::Navigating,
             Focus::Navigating if !beside && without_views() => Focus::Places,
