@@ -66,6 +66,12 @@ public struct DeskView: View {
         .environment(\.run, Handed(does: run))
         .environment(\.deskConversation, Handed(does: talk))
         .environment(\.deskDestination, Handed(does: go))
+        .environment(\.openReference, Handed { @MainActor reference in
+            switch reference {
+            case .project(let name): go(to: .project(name))
+            case .card(let number): whereabouts.open(.card(number))
+            }
+        })
         .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
             \.sidebar,
@@ -277,7 +283,7 @@ private struct DeskRoot: View {
         case .bots:
             DeskBot(session: session, store: store)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used today")
+            UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
                 .environment(\.isDeskSettingsChild, true)
         case .results: DeskResults(session: session, store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
@@ -424,7 +430,7 @@ private struct DeskHead<Beside: View>: View {
                     SidebarButton().padding(.leading, Desk.lights)
                 }
                 if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                    DeskButton(symbol: "chevron.left", spoken: "Back") {
+                    DeskButton(symbol: .back, spoken: "Back") {
                         whereabouts.open[whereabouts.tab]?.removeLast()
                     }
                     .keyboardShortcut("[")
@@ -455,13 +461,13 @@ extension Session {
 
 /// A button of a head: a symbol, as large as is easy to hit.
 struct DeskButton: View {
-    let symbol: String
+    let symbol: Symbol
     let spoken: LocalizedStringKey
     let act: () -> Void
 
     var body: some View {
         Button(action: act) {
-            Image(systemName: symbol)
+            symbol.drawn(Desk.icon)
                 .foregroundStyle(Paint.muted)
                 .frame(width: Desk.button, height: Desk.button)
                 .contentShape(.rect)
@@ -478,7 +484,7 @@ struct SidebarButton: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     var body: some View {
-        DeskButton(symbol: "sidebar.left", spoken: "Show or hide the sidebar") {
+        DeskButton(symbol: .sidebar, spoken: "Show or hide the sidebar") {
             withAnimation(isStill ? nil : .default) { sidebar.wrappedValue.toggle() }
         }
         .keyboardShortcut("s", modifiers: [.command, .control])

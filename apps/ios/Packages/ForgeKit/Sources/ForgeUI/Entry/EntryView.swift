@@ -191,17 +191,12 @@ struct EntryScreen: View {
     }
 }
 
-/// Until the Keychain was read: nothing, and after a while the app's mark.
+/// Until the Keychain was read: the app's mark, where the launch screen had
+/// it, so nothing jumps.
 private struct ReadingKeys: View {
-    @State private var isLate = false
-
     var body: some View {
         AppMark()
-            .opacity(isLate ? 1 : 0)
-            .animation(Motion.fade, value: isLate)
-            .accessibilityHidden(!isLate)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
-            .late($isLate, while: true)
     }
 }

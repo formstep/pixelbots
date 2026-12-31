@@ -79,7 +79,7 @@ struct DeskModels: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if isChosen { Image(systemName: "checkmark").foregroundStyle(Paint.text) }
+                if isChosen { Symbol.done.drawn(Desk.icon).foregroundStyle(Paint.text) }
             }
             .padding(.vertical, Desk.divide)
         }

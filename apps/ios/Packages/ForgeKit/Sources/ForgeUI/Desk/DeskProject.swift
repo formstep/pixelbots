@@ -36,7 +36,7 @@ struct DeskProject: View {
     private var project: some View {
         let read = store[board: name]
         return Page(
-            session, store, .projects, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
+            session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
                 .union(store.isHere ? [.files(project: name)] : []),
             problems: [read.problem, store.projects.problem], isRead: read.value != nil,
             hasPrompt: false

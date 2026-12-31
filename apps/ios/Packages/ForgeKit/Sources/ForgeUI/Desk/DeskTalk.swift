@@ -11,8 +11,10 @@ struct DeskTalk: View {
     var body: some View {
         HStack {
             Spacer()
-            Button(label, systemImage: "bubble.left") {
+            Button {
                 conversation.does(DeskConversation(words: words))
+            } label: {
+                Label { Text(label) } icon: { Symbol.chat.drawn(Desk.icon) }
             }
             .buttonStyle(AnswerStyle())
         }

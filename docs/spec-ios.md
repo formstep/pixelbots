@@ -39,7 +39,7 @@ this order of care:
 3. **See.** Each project's cards, what each bot works on, and what goes on in the factory (ADR 41).
 
 The app shows, and bots make the changes (ADR 38). It has no screen that sets anything up: what
-you'd change, you ask a bot for, in the prompt at the foot of every screen.
+you'd change, you ask a bot for, in the prompt on Chats, in a chat or on a bot's page.
 
 **Left out of the first version**, and where each goes instead:
 
@@ -57,48 +57,58 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 
 ## 2. How it's laid out
 
+The layout is the one Onur asked for on 2026-12-31: a list of conversations, a chat as the heart,
+and the Mac app's pages Results, Activity and Used, with how the bots work left to the Mac. Sections
+of [§5](#5-the-screens) that still describe a screen as it was before say so at their top.
+
 ```text
-┌ acme ⌄ ────────────────────┐     top left, on a tab's first screen: the factory, a menu
-│                            │
-│   the tab's screen         │
-│                            │
-│ ( +  Write to lead · @… ↑ )│     the prompt, on every screen
-└──── ▣ 3 ─── ▢ ───── ▢ ─────┘     the three tabs: Waiting, Projects, Bots
+┌ acme ⌄ ────────────────────┐     top left on each first screen: the factory, a menu
+│ ◉ lead ⚲          10:33    │     the lead's chat, pinned
+│ ◉ shop            10:31    │     the projects
+│ ◉ developer   ▦ working    │     the bots but the lead
+│ ╭ Write to lead      ◖ ↑ ╮ │     on Chats: the prompt, over the tabs
+└─ (◍)   ▣3   ▨   ∿   ◔  ────┘     the tabs: Chats, Waiting, Results, Activity, Used
 ```
 
-- **Three tabs: Waiting, Projects, Bots,** as three symbols at the foot of every screen, the chosen one
-  marked. Waiting is first and where the app opens, and its symbol has the number of asks that wait in
-  this factory. The Bots tab has a dot when the factory's chat has something new. Each tab keeps its own
-  place: going to Bots and back to Projects leaves the card you were on open. A tap on the chosen tab goes
-  to its first screen, and there to its top. The tabs are the app's own and not Apple's tab bar, so that
-  they're quiet under the prompt, also in a chat, as in Claude's app (Onur, 2026-12-24). The app gives them
-  what Apple's has: a name for VoiceOver, a large label on a long press, and 44 points to tap.
-- **The prompt stands over the tabs,** on every screen: you write from where you are (ADR 38). In
-  a chat it writes there, and a card is a chat too. On a project's page it writes to the project, on a
-  bot's page to that bot, on Waiting to the bot whose ask is at the top. Anywhere else it writes to the lead
-  or the bot you name ([§5.4](#54-the-message-field)). While the keyboard is up the tabs are gone and the
-  prompt stands on the keyboard.
-- **A sheet, the first run, the lock and a whole picture** have neither prompt nor tabs.
-- **What waits is a page of its own,** the first tab, with every ask whole
-  ([§5.6](#56-what-waits)). There's no mark for it in the bar: the count on the tab is on every screen that
-  has tabs. What waits is also marked where it stands: on a project's row, a bot's row, a card, a line of
-  Activity, a notice in a chat.
-- **Three places to write:** the factory's chat, a project, a card (ADR 51). All three are the same screen
-  ([§5.3](#53-a-chat)). The factory's chat is the first row of the Bots tab, "Chat". It's nobody's own:
-  the lead answers what names no bot.
-- **A project is one page** ([§5.7](#57-a-project)): its chat as the first row, then its cards. Its chat and
-  a card are pushed from it, so back leads to the project. A card or a chat opened from somewhere else (an
-  ask, a link in a chat, a bot's page, a run) is pushed on the tab you're on.
+- **Five tabs at the foot of each one's first screen: Chats, Waiting, Results, Activity, Used.**
+  They're symbols alone, drawn by the app after Claude's own, which Onur gave as the pattern on
+  2026-12-31: the chosen one filled on a quiet capsule, the others grey outlines, and no bar
+  behind them. Chats is first and where the app opens. Waiting has the number of asks that wait
+  in this factory. Each tab keeps its own place, and a tap on the chosen tab goes to its first
+  screen, and there to its top. Each has its name for VoiceOver and as the large label on a long
+  press.
+- **Chats is a list of conversations:** the factory's chat first, pinned and shown as the lead's
+  ([§5.2](#52-chats)); the projects where something goes on; one row for the quiet ones; then
+  the bots but the lead, which the first row is. A project's row opens its chat, a bot's row its
+  page; the lead's page opens from the face over its chat.
+- **Three places to write:** the factory's chat, a project, a card (ADR 51). All three are the same
+  screen ([§5.3](#53-a-chat)). The factory's chat is nobody's own: the lead answers what names no
+  bot. A bot's page has a prompt too, which writes to the factory's chat with that bot addressed.
+- **The prompt stands on Chats, over the tabs, where it writes to the lead; at the foot of a
+  chat; and on a bot's page.** Nowhere else. The words are on top, and under them the button to
+  talk and the button to send; nothing attaches a file yet. The tabs aren't there while a chat,
+  a bot's page or an ask is open, nor while you write.
+- **What waits is a tab of its own,** one row for each ask ([§5.6](#56-what-waits)). A row opens
+  the ask's page, where it's whole and answered ([§6](#6-asks)). What waits is also marked where it
+  stands: on a project's row, a bot's row, a card, a line of Activity, and as a card in the chat
+  it arose in, which opens the same page. An ask is never answered from a list or from a chat.
+- **Results, Activity and Used are the Mac app's pages** ([§5.9](#59-results-activity-and-used)),
+  each a tab.
+- **A project is its chat.** Its cards are one step behind the button at the chat's top, and a
+  card is pushed from there or from wherever it's named.
 - **A bot is shown by its id, the lead too,** wherever the app names one.
   Which bot leads is `answers` of the main project (`project.list`).
-- **The factory's name, top left** on each tab's first screen, is a menu: **Activity** and **Used**, which
-  push a page on the tab you're on ([§5.9](#59-activity-and-used)), the factories on this Mac, and
-  **Settings** ([§5.13](#513-settings), [§5.14](#514-several-factories)). With one factory it still shows.
-- **The first screen of each tab starts with its name.** The tabs are symbols alone, so nothing else says
-  it. It scrolls away with the list.
-- **A pushed screen** has a back button top left and its title in the middle (a project's name, `#61`, a
-  page's name, or nothing where the screen's first line says it).
-- **A sheet** (an ask, a project's instructions, Settings, a picture) has a close button.
+- **The factory's name, top left on each tab's first screen,** is a menu: the factories on this
+  Mac, **Settings** and pairing again ([§5.13](#513-settings), [§5.14](#514-several-factories)).
+  With one factory it still shows.
+- **No first screen has its name in the page.** The chosen tab says where you are, and the first
+  thing on the page what it is.
+- **A pushed screen** has the system's back button top left. A chat has the face of who answers in
+  the middle of the top, with the chat's name under it.
+- **A sheet** (Settings, pasting the pairing code) has a close button.
+- **Not on the phone:** runs and their steps, routines, the steps a bot took before it wrote,
+  tokens, and the choice of a model. A chat says that a bot is working, lets you stop it, and says
+  how it ended. The rest is the Mac's ([§5.11](#511-routines), [§5.12](#512-runs)).
 
 ## 3. What it leans on
 
@@ -390,7 +400,9 @@ Every way out but the first deletes the two keys just made (R§14, point 9).
 
 **Notifications** are asked for later, when there's a reason ([§11.1](#111-asking)).
 
-### 5.2 Projects
+### 5.2 Chats
+
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
 
 Mockups: [projects.html](design/ios/projects.html),
 [projects-quiet.html](design/ios/projects-quiet.html),
@@ -423,6 +435,8 @@ tab ([§5.10](#510-the-bots-and-a-bot)).
   and its prompt says "Name a bot with @".
 
 ### 5.3 A chat
+
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
 
 Mockups: [factory-chat.html](design/ios/factory-chat.html),
 [chat.html](design/ios/chat.html),
@@ -509,8 +523,11 @@ Mockups: [project-chat.html](design/ios/project-chat.html),
   then `channel.post { channel, text, pictures, request_id }`. The bubble is there at once; each
   picture has a ring until its `image.put` is answered.
 - **What you wrote and didn't send** is kept for each chat, so leaving a chat loses nothing.
-- **Text that starts with `/` or `!`** is sent as text (R§5.4). The line above the field says so
-  while you type it: "Slash commands and ! work on your Mac. This goes as text."
+- **Text that starts with `/` or `!`** is sent as text (R§5.4), with the ordinary recipient preview
+  and no special notice.
+- **`#`** offers projects and cards in the existing horizontal chips, without faces. Typing filters
+  project names and card numbers or titles. A tap inserts the reference; it never sends or opens it.
+  Only the phone's existing project/board calls supply the list.
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
@@ -570,6 +587,8 @@ drawn "Allow" button too, and nothing on this screen answers anything.
 
 ### 5.6 What waits
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [waiting.html](design/ios/waiting.html) and [waiting-end.html](design/ios/waiting-end.html) (top and end),
 [waiting-long.html](design/ios/waiting-long.html),
 [waiting-mac-only.html](design/ios/waiting-mac-only.html),
@@ -598,6 +617,8 @@ comes in at the end and moves nothing you're reading.
 The count on the tab has all of it, wherever it's answered.
 
 ### 5.7 A project
+
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
 
 Mockups: [project.html](design/ios/project.html), [project-long.html](design/ios/project-long.html) and
 [project-end.html](design/ios/project-end.html) (a long one, and a project's end),
@@ -638,6 +659,8 @@ don't fit a phone's width, and a list keeps every title whole.
 
 ### 5.8 A card
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-asks.html),
 [card-waiting.html](design/ios/card-waiting.html),
 [card-text-yours.html](design/ios/card-text-yours.html),
@@ -672,7 +695,9 @@ its bot works on with that.
 The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
 (ADR 27).
 
-### 5.9 Activity and Used
+### 5.9 Results, Activity and Used
+
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
 
 Two pages from the menu behind the factory's name, each pushed on the tab you're on.
 
@@ -743,6 +768,8 @@ lines about a broken connection aren't here ([§16](#16-what-was-asked-of-adr-42
 
 ### 5.10 The bots, and a bot
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [bots.html](design/ios/bots.html),
 [bots-new.html](design/ios/bots-new.html),
 [bots-states.html](design/ios/bots-states.html) (nine bots, in every state),
@@ -785,6 +812,8 @@ the project where it's at work first.
 
 ### 5.11 Routines
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [routines.html](design/ios/routines.html), [routine.html](design/ios/routine.html).
 
 **The list,** from Activity: `routine.list` → `routines[]`, `here`, `host`, `paused_at_ms`. A row:
@@ -811,6 +840,8 @@ has both, on the same page.
 
 ### 5.12 Runs
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [runs.html](design/ios/runs.html), [run.html](design/ios/run.html),
 [run-failed.html](design/ios/run-failed.html).
 
@@ -834,6 +865,8 @@ and under it the bot, its state and when.
 
 ### 5.13 Settings
 
+*This section still describes the screen as it was before 2026-12-31; [§2](#2-how-its-laid-out) holds where they differ.*
+
 Mockups: [settings.html](design/ios/settings.html),
 [settings-forget.html](design/ios/settings-forget.html). A sheet, from the factory menu.
 
@@ -853,7 +886,7 @@ Mockups: [settings.html](design/ios/settings.html),
 Mockup: [factories.html](design/ios/factories.html).
 
 The menu under the factory's name, in three parts: **Activity**, with how many need a look, and **Used**
-([§5.9](#59-activity-and-used)); the factories; **Settings**. The factories are `factory.list` → `id`, `name`,
+([§5.9](#59-results-activity-and-used)); the factories; **Settings**. The factories are `factory.list` → `id`, `name`,
 `state`, `problem`.
 
 - **A row:** the factory's name and, when asks wait there, "4 wait for you" under it (`approval.list`
@@ -1184,7 +1217,7 @@ the SF Symbols are imitated in them.
 |---|---|---|
 | First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-camera-missing](design/ios/pair-camera-missing.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
 | Waiting | [waiting](design/ios/waiting.html), [waiting-end](design/ios/waiting-end.html), [waiting-long](design/ios/waiting-long.html), [waiting-mac-only](design/ios/waiting-mac-only.html), [waiting-writing](design/ios/waiting-writing.html), [waiting-mac-away](design/ios/waiting-mac-away.html), [waiting-loading](design/ios/waiting-loading.html), [waiting-failed](design/ios/waiting-failed.html), [waiting-empty](design/ios/waiting-empty.html) | [§5.6](#56-what-waits), [§6](#6-asks) |
-| Projects | [projects](design/ios/projects.html), [projects-new](design/ios/projects-new.html), [projects-quiet](design/ios/projects-quiet.html), [projects-writing](design/ios/projects-writing.html), [projects-mac-away](design/ios/projects-mac-away.html), [projects-loading](design/ios/projects-loading.html), [projects-failed](design/ios/projects-failed.html) | [§5.2](#52-projects), [§4](#4-rules-every-screen-follows) |
+| Projects | [projects](design/ios/projects.html), [projects-new](design/ios/projects-new.html), [projects-quiet](design/ios/projects-quiet.html), [projects-writing](design/ios/projects-writing.html), [projects-mac-away](design/ios/projects-mac-away.html), [projects-loading](design/ios/projects-loading.html), [projects-failed](design/ios/projects-failed.html) | [§5.2](#52-chats), [§4](#4-rules-every-screen-follows) |
 | A project | [project](design/ios/project.html), [project-long](design/ios/project-long.html), [project-end](design/ios/project-end.html), [project-empty](design/ios/project-empty.html), [project-loading](design/ios/project-loading.html), [project-failed](design/ios/project-failed.html), [project-mac-away](design/ios/project-mac-away.html), [project-sent](design/ios/project-sent.html), [project-about](design/ios/project-about.html) | [§5.7](#57-a-project), [§5.4](#54-the-message-field) |
 | A project's chat, the message field | [project-chat](design/ios/project-chat.html), [project-lines](design/ios/project-lines.html), [project-chat-empty](design/ios/project-chat-empty.html), [project-mention](design/ios/project-mention.html), [project-writing](design/ios/project-writing.html), [project-pictures](design/ios/project-pictures.html) | [§5.3](#53-a-chat), [§5.4](#54-the-message-field) |
 | The factory's chat | [factory-chat](design/ios/factory-chat.html), [factory-chat-empty](design/ios/factory-chat-empty.html), [factory-chat-loading](design/ios/factory-chat-loading.html), [factory-chat-failed](design/ios/factory-chat-failed.html), [chat](design/ios/chat.html) | [§5.3](#53-a-chat) |
@@ -1195,7 +1228,7 @@ the SF Symbols are imitated in them.
 | The other asks | [ask-mention](design/ios/ask-mention.html), [ask-done](design/ios/ask-done.html), [ask-on-mac](design/ios/ask-on-mac.html), [ask-unknown](design/ios/ask-unknown.html) | [§6.5](#65-a-mention), [§6.6](#66-an-ask-answered-on-the-mac), [§6.7](#67-an-ask-the-app-doesnt-know) |
 | A card | [card](design/ios/card.html), [card-asks](design/ios/card-asks.html), [card-waiting](design/ios/card-waiting.html), [card-text-yours](design/ios/card-text-yours.html), [card-text-outside](design/ios/card-text-outside.html), [card-text-someone](design/ios/card-text-someone.html), [card-text-long](design/ios/card-text-long.html), [card-finished](design/ios/card-finished.html), [card-not-done](design/ios/card-not-done.html), [card-failed](design/ios/card-failed.html), [card-mac-away](design/ios/card-mac-away.html), [card-loading](design/ios/card-loading.html), [card-gone](design/ios/card-gone.html) | [§5.8](#58-a-card) |
 | Bots, a bot | [bots](design/ios/bots.html), [bots-new](design/ios/bots-new.html), [bots-states](design/ios/bots-states.html), [bots-mac-away](design/ios/bots-mac-away.html), [bots-loading](design/ios/bots-loading.html), [bots-failed](design/ios/bots-failed.html), [bot](design/ios/bot.html), [bot-end](design/ios/bot-end.html), [bot-empty](design/ios/bot-empty.html), [bot-writing](design/ios/bot-writing.html), [bot-sent](design/ios/bot-sent.html) | [§5.10](#510-the-bots-and-a-bot) |
-| The menu, Activity, Used | [factories](design/ios/factories.html), [activity](design/ios/activity.html), [activity-end](design/ios/activity-end.html), [activity-empty](design/ios/activity-empty.html), [used](design/ios/used.html), [used-near](design/ios/used-near.html), [used-reached](design/ios/used-reached.html), [used-unread](design/ios/used-unread.html), [used-old](design/ios/used-old.html), [used-loading](design/ios/used-loading.html), [used-mac-away](design/ios/used-mac-away.html) | [§5.14](#514-several-factories), [§5.9](#59-activity-and-used) |
+| The menu, Activity, Used | [factories](design/ios/factories.html), [activity](design/ios/activity.html), [activity-end](design/ios/activity-end.html), [activity-empty](design/ios/activity-empty.html), [used](design/ios/used.html), [used-near](design/ios/used-near.html), [used-reached](design/ios/used-reached.html), [used-unread](design/ios/used-unread.html), [used-old](design/ios/used-old.html), [used-loading](design/ios/used-loading.html), [used-mac-away](design/ios/used-mac-away.html) | [§5.14](#514-several-factories), [§5.9](#59-results-activity-and-used) |
 | Routines, runs | [routines](design/ios/routines.html), [routine](design/ios/routine.html), [runs](design/ios/runs.html), [run](design/ios/run.html), [run-failed](design/ios/run-failed.html) | [§5.11](#511-routines), [§5.12](#512-runs) |
 | Settings | [settings](design/ios/settings.html), [settings-forget](design/ios/settings-forget.html) | [§5.13](#513-settings) |
 | The app lock, not let in, another Mac, an update | [locked](design/ios/locked.html), [not-let-in](design/ios/not-let-in.html), [not-your-mac](design/ios/not-your-mac.html), [update](design/ios/update.html) | [§5.15](#515-the-app-lock), [§5.16](#516-not-let-in), [§10.1](#101-the-connections-life), [§4.7](#47-something-new) |
@@ -1916,7 +1949,7 @@ forged checks and not only the app (R§6.2).
 1. **A file's change, whole, for a phone.** `approval.get` would give a phone a write's `diff` uncut,
    up to the line's 6 MiB, so that a long write could be answered from it.
 2. **`mcp.servers` on the read list,** names and whether each is connected, so Activity can
-   say that a connection is broken, as the Mac's does ([§5.9](#59-activity-and-used)). It would show a
+   say that a connection is broken, as the Mac's does ([§5.9](#59-results-activity-and-used)). It would show a
    phone more of the Mac than the first version needs.
 3. **Whether a write was done, without doing it:** a read such as `request.get { request_id }`, so
    the app could settle a "Not confirmed" message by itself after any time

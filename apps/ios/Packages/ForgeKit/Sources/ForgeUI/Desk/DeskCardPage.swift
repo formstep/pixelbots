@@ -14,7 +14,7 @@ struct DeskCardPage: View {
     var body: some View {
         let read = store[card: number]
         Page(
-            session, store, .projects,
+            session, store, .chats,
             needs: store.isHere
                 ? [.card(number), .chat(.card(number)), .bots, .runs, .results]
                 : [.card(number), .chat(.card(number)), .bots, .runs],

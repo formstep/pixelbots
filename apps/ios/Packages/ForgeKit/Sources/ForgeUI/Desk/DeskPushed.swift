@@ -30,13 +30,15 @@ struct DeskPushed: View {
         case .routines, .routine:
             DeskSettings(session: session, store: store)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used today")
+            UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
         case .message(let talk, let id):
-            MessageScreen(session: session, store: store, tab: .bots, talk: talk, text: store.longText(id, in: talk))
+            MessageScreen(session: session, store: store, tab: .chats, talk: talk, text: store.longText(id, in: talk))
                 .onDesk("Message")
+        case .ask:
+            PushedScreen(session: session, place: place, tab: .chats).onDesk("Waiting for you")
         case .quiet:
             Page(
-                session, store, .projects, needs: [.projects], problems: [store.projects.problem],
+                session, store, .chats, needs: [.projects], problems: [store.projects.problem],
                 isRead: store.projects.isSettled, hasPrompt: false
             ) { _ in } content: { _ in
                 ForEach(store.quietProjects, id: \.name) { project in

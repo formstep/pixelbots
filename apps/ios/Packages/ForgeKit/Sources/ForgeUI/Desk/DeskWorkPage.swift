@@ -32,7 +32,7 @@ struct DeskWorkPage: View {
                 if let result {
                     if result.tainted { DeskOutside() }
                     if result.has(.after) {
-                        ResultPictures(
+                        DeskResultPictures(
                             store: store, result: result,
                             pictureWidth: (Desk.workPage - 2 * Space.margin - Space.l) / 2)
                     }

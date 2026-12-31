@@ -3,7 +3,7 @@ import SwiftUI
 
 struct DeskSettingsLink: View {
     let name: LocalizedStringKey
-    let symbol: String
+    let symbol: Symbol
     let place: DeskPlace
 
     @Environment(\.deskDestination) private var destination
@@ -11,7 +11,7 @@ struct DeskSettingsLink: View {
     var body: some View {
         Button { destination.does(place) } label: {
             HStack(spacing: Space.m) {
-                DeskTile { Image(systemName: symbol) }
+                DeskTile { symbol.drawn(Desk.icon) }
                 Text(name).type(.body).foregroundStyle(Paint.text)
                 Spacer(minLength: Space.m)
                 Image(systemName: "chevron.right").foregroundStyle(Paint.muted)

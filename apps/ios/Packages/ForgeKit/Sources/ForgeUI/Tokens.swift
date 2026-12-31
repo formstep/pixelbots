@@ -50,10 +50,11 @@ enum Typeface: CaseIterable {
         }
     }
 
-    /// The system's serif, New York, where words are read at length and for
-    /// a page's name. Everything else is the sans.
-    var isSerif: Bool {
-        self == .reading || self == .title2
+    /// Whether words that are stressed lean in it: where words are read at
+    /// length. The sans has no italic of its own, so on a phone they lean only
+    /// as far as the system makes them.
+    var leans: Bool {
+        self == .reading
     }
 }
 
@@ -168,12 +169,11 @@ enum Fixed {
     /// square where the app's own leave room.
     static let aloneSymbol: CGFloat = 44
     static let aloneSystemSymbol: CGFloat = 36
-    /// The app's mark: how wide it is, how round, and the same of the
-    /// diamond in it.
+    /// The app's mark: how wide it is, how round, and a pixel of
+    /// the letter in it.
     static let mark: CGFloat = 88
     static let markCorner: CGFloat = 22
-    static let diamond: CGFloat = 24
-    static let diamondCorner: CGFloat = 3
+    static let markPixel: CGFloat = 4
     /// Between two digits of pairing, in ems.
     static let digitRoom: CGFloat = 0.06
     /// The least height of the field for the pairing code, and the most
@@ -196,9 +196,7 @@ enum Desk {
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
     static let results: CGFloat = page
-    /// The simpler Mac Results page shows two comparisons in the window.
     static let resultPicture: CGFloat = 332
-    /// A work page has the wider column drawn in mac-work-finished.png.
     static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.
     static let picture: CGFloat = 1.6
@@ -208,6 +206,9 @@ enum Desk {
     static let lane: CGFloat = 200
     /// How many cards of a column show at first, and how many more each time.
     static let cards = 10
+    /// How a card stands, beside it, and from how wide a page on.
+    static let facts: CGFloat = 200
+    static let factsFrom: CGFloat = 760
     /// The least room of something that was tried, beside the next one.
     static let check: CGFloat = 240
     /// The head over a page and the sidebar, a button in it, and the room of
@@ -247,16 +248,26 @@ enum Desk {
     /// No click answers the ask that took another's place for that long.
     static let rest: Duration = .milliseconds(600)
     static let editor = CGSize(width: 720, height: 560)
-    /// Three Next rows before the rest unfold, as in mac-project.png.
+    /// Cards of a bot that show at first, of each kind.
     static let few = 3
+    /// A card beside its board.
+    static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
     /// How much of a limit is used, as a ring, and a day's bar.
     static let ring: CGFloat = 96
     static let ringLine: CGFloat = 5
     static let bar: CGFloat = 4
     static let fills = Animation.smooth(duration: 0.6)
+    /// The room of a timeline's rail, its marks (at the day, at a thing of
+    /// it, and where you are), and how high each stands.
+    static let rail: CGFloat = 60
+    static let tick: (
+        day: CGFloat, small: CGFloat, here: CGFloat, high: CGFloat, apart: CGFloat, dayApart: CGFloat
+    ) = (12, 6, 20, 2, 9, 22)
     /// A time at a timeline's side.
     static let clock: CGFloat = 38
     static let moves = Animation.smooth(duration: 0.2)
+    /// With no more bots than that, each stands in the sidebar with its name.
+    static let named = 4
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 240, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// A line down a page, and the gap between rows that light up.
@@ -273,6 +284,10 @@ enum Desk {
     static let rowSides: CGFloat = 8
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
+    /// A pixel of the app's letter over the sidebar.
+    static let mark: CGFloat = 1
+    /// An icon in a tile or a button: as large as Fluent drew it for.
+    static let icon: CGFloat = 16
     /// What shows that the pointer is over something: how much of the text's
     /// color, how far its ground goes past the thing, as in every row, and how
     /// fast it comes and goes.
@@ -398,13 +413,6 @@ struct Measures: Equatable {
 
     private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
         if isDesk { return .system(size: scale(face).size, weight: weight) }
-        if face.isSerif {
-            let font =
-                isPhone
-                ? Font.system(face.style, design: .serif)
-                : .system(size: scale(face).size, design: .serif)
-            return font.weight(weight)
-        }
         Faces.register()
         let name = Faces.name(weight, isBold: isBold)
         // It grows as the system's text style does.

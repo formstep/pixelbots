@@ -3,8 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project on one page: its chat, its cards under their columns, and how
-/// its instructions begin (docs/spec-ios.md §5.7).
+/// A project's cards under their columns, and how its instructions begin
+/// (docs/spec-ios.md §5.7). Its chat is the screen this one is pushed from.
 struct ProjectScreen: View {
     let session: Session
     let store: FactoryStore
@@ -15,32 +15,18 @@ struct ProjectScreen: View {
     @State private var whole: Set<String> = []
     @State private var showsAbout = false
 
-    /// How much of the newest message shows at the accessibility sizes.
-    private static let mostLinesOfChat = 3
-
     var body: some View {
         let board = store[board: name]
         let project = store.project(name)
         let isGone = store.projects.value != nil && project == nil
         Page(
             session, store, tab,
-            needs: isGone
-                ? [.projects] : [.bots, .projects, .asks, .board(project: name), .newest(in: name)],
-            writer: isGone ? nil : Writer(store, .project(name)),
+            needs: isGone ? [.projects] : [.bots, .projects, .asks, .board(project: name)],
             problems: isGone
                 ? [store.projects.problem]
-                : [
-                    board.problem, store.projects.problem, store.bots.problem,
-                    store.asks.problem, store[newest: name].problem,
-                ],
-            isRead: isGone || board.value != nil && store.bots.isSettled
-        ) { seen in
-            if !isGone {
-                NameRow(
-                    place: .chat(name), lead: .symbol(.chat, .muted), name: "Chat",
-                    second: seen.second(ofChat: name), mostLargeLines: Self.mostLinesOfChat,
-                    isNew: store.hasNews(in: name))
-            }
+                : [board.problem, store.projects.problem, store.bots.problem, store.asks.problem],
+            isRead: isGone || board.value != nil && store.bots.isSettled, hasPrompt: false
+        ) { _ in
         } content: { seen in
             if isGone {
                 EmptyLine("\(inALine(name)) isn't there any more.")
@@ -64,15 +50,16 @@ struct ProjectScreen: View {
             EmptyLine("No cards yet. Write to \(inALine(name)) for a first one.")
         } else {
             ForEach(list.columns) { column in
-                self.column(column, seen)
+                self.column(column, seen, isFirst: column.id == list.columns.first?.id)
             }
         }
     }
 
     @ViewBuilder
-    private func column(_ column: BoardList.Column, _ seen: Seen) -> some View {
+    private func column(_ column: BoardList.Column, _ seen: Seen, isFirst: Bool) -> some View {
         let count = column.cards.count
-        SectionLabel(name: "\(column.name) \(count)")
+        // The first stands as near under the bar as on every other page.
+        SectionLabel(name: "\(column.name) \(count)", isFirst: isFirst)
         let cards = whole.contains(column.id) ? column.cards : column.folded
         ForEach(cards, id: \.number) { card in
             row(card, seen)
@@ -91,13 +78,11 @@ struct ProjectScreen: View {
     private func row(_ card: CardInfo, _ seen: Seen) -> some View {
         let second = seen.second(of: card)
         let title = inALine(card.title)
-        return Opening(
-            place: .card(card.number), spoken: "#\(card.number) \(title), \(second.spoken)"
-        ) {
+        return Opening(place: .card(card.number), spoken: "\(title), \(second.spoken)") {
             Row {
                 LeadView(lead: seen.lead(of: card), beside: second)
             } main: {
-                RowText(title: .numbered(card.number, title), second: second)
+                RowText(title: Text(verbatim: held(title)), second: second)
             } tail: {
             }
         }

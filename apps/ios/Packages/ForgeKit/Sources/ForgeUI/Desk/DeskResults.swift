@@ -62,7 +62,7 @@ private struct ResultView: View {
             .buttonStyle(.plain)
             .hovered()
             if result.tainted { DeskOutside() }
-            if result.has(.after) { ResultPictures(store: store, result: result) }
+            if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
 }
@@ -74,7 +74,7 @@ private struct ResultShown: View {
 
     var body: some View {
         if result.tainted { DeskOutside() }
-        if result.has(.after) { ResultPictures(store: store, result: result) }
+        if result.has(.after) { DeskResultPictures(store: store, result: result) }
         if !result.tried.isEmpty {
             Tried(bot: inALine(result.bot), tried: result.tried)
         }
@@ -121,7 +121,7 @@ struct DeskAskedResult: View {
 }
 
 /// The pictures of a result, asked for once it comes into view.
-struct ResultPictures: View {
+struct DeskResultPictures: View {
     let store: FactoryStore
     let result: ResultInfo
     var pictureWidth: CGFloat = Desk.resultPicture

@@ -98,6 +98,10 @@ final class ChatScroll {
     @ObservationIgnored private var misses = 0
     @ObservationIgnored private var nextTry: Task<Void, Never>?
     private static let missesAtOnce = 4
+    /// How many groups a jump went on by itself.
+    @ObservationIgnored private var steps = 0
+    @ObservationIgnored private var nextStep: Task<Void, Never>?
+    private static let mostSteps = 30
     /// None before there are any lines to lay out.
     @ObservationIgnored private var rows: [String]?
     @ObservationIgnored private var began: String?
@@ -107,7 +111,25 @@ final class ChatScroll {
     @ObservationIgnored private var viewport: CGRect?
     /// Where the reader was before the viewport got another size. SwiftUI puts
     /// that right in a step of its own.
-    @ObservationIgnored private var placed: CGFloat?
+    @ObservationIgnored private var placed: Placed?
+
+    /// What stood at the top of the viewport, and how far the chat was
+    /// scrolled. SwiftUI keeps the one or the other: where the viewport itself
+    /// moves, as in the Mac app, the first. Under a phone's bar that grows it
+    /// has been seen to go to the first and then back to the second, each in
+    /// a step of its own, and neither is the reader's.
+    private struct Placed {
+        let place: CGFloat
+        let offset: CGFloat
+
+        init(_ geometry: ScrollGeometry) {
+            (place, offset) = (geometry.place, geometry.contentOffset.y)
+        }
+
+        func isWhere(_ geometry: ScrollGeometry) -> Bool {
+            abs(geometry.place - place) <= 1 || abs(geometry.contentOffset.y - offset) <= 1
+        }
+    }
 
     func viewport(_ frame: CGRect) {
         let before = viewport
@@ -255,7 +277,7 @@ final class ChatScroll {
     func hasArrived(at id: String) -> Bool {
         guard !motion.isOn, let frame = frames[id], let viewport, let geometry else { return false }
         return isAtStart(of: id)
-            || frame.minY > viewport.minY && geometry.offEnd >= -Space.hair
+            || (viewport.minY..<viewport.maxY).contains(frame.minY) && geometry.offEnd >= -Space.hair
     }
 
     /// The jump is over, and whoever moves the chat now is the reader.
@@ -275,9 +297,41 @@ final class ChatScroll {
     /// estimates and reserved chrome have settled. No timer or row-count
     /// estimate decides arrival.
     func alignMessage(_ id: String) {
-        guard !motion.isOn, frames[id] != nil else { return }
+        guard !motion.isOn else { return }
+        guard way(to: id) == nil else { return walks(to: id) }
+        guard frames[id] != nil else { return }
         move = .jump(from: geometry?.contentOffset.y)
         atOnce { position.scrollTo(id: id, anchor: .top) }
+    }
+
+    /// Beside one very high message SwiftUI's guess of where another stands is
+    /// far off, and it stays where it came to. Then the chat goes on from one
+    /// group to the next: that one stands where it's guessed. A turn later, as
+    /// the groups are measured only after the scroll tells that it moved.
+    private func walks(to id: String) {
+        guard nextStep == nil, steps < Self.mostSteps else { return }
+        nextStep = Task { [weak self] in
+            guard let self else { return }
+            nextStep = nil
+            guard case .jump = move, !motion.isOn else { return }
+            guard let next = way(to: id) else { return alignMessage(id) }
+            steps += 1
+            atOnce { position = ScrollPosition(id: next, anchor: .top) }
+        }
+    }
+
+    /// The group beside those in view on the way to a message. None once its
+    /// own is among them.
+    private func way(to id: String) -> ChatAnchor? {
+        guard let rows, let there = ranks[id], let first = rows.firstIndex(where: isInView),
+            let last = rows.lastIndex(where: isInView), !(first...last).contains(there)
+        else { return nil }
+        return groupOf[rows[there < first ? first - 1 : last + 1]]
+    }
+
+    private func isInView(_ row: String) -> Bool {
+        guard let viewport, let group = groupOf[row].flatMap({ groups[$0] }) else { return false }
+        return group.maxY > viewport.minY && group.minY < viewport.maxY
     }
 
     private func atOnce(_ move: () -> Void) {
@@ -319,11 +373,11 @@ final class ChatScroll {
         guard !takesAsOurs(moved) else { return }
         guard before.containerSize == now.containerSize, before.contentInsets == now.contentInsets
         else {
-            placed = placed ?? before.place
+            placed = placed ?? Placed(before)
             return
         }
         defer { if moved != 0 { placed = nil } }
-        if let placed, moved != 0, abs(now.place - placed) <= 1 { return }
+        if let placed, moved != 0, placed.isWhere(now) { return }
         if moved < -1, now.offEnd - before.offEnd < -1, !now.isAtEnd {
             // Until it once stood at the end it's still being opened.
             guard !follows || startsAtTop || abs(before.offEnd) <= 1 else { return }
@@ -407,10 +461,14 @@ final class ChatScroll {
     /// opens has been seen to stop at the top and never report completion.
     private func keepsEnd(_ off: CGFloat, startsAtTop: Bool) {
         guard follows, !startsAtTop else { return }
+        let sought = seeksNewest
         seeksNewest = missesNewest && (seeksNewest || abs(off) <= 1)
         if seeksNewest {
             atOnce { position = ScrollPosition(id: ChatAnchor.newest, anchor: .bottom) }
-        } else if abs(off) > 1 {
+        } else if sought || abs(off) > 1 {
+            // Found, it's the end again and no longer a name. With the name
+            // kept, SwiftUI doesn't tell whoever scrolls up from there which
+            // group is in view, and then holds none as older messages come.
             missesEnd()
         } else {
             misses = 0
@@ -477,6 +535,7 @@ final class ChatScroll {
     /// once for everyone: nothing shows yet that an animated jump lands.
     func toMessage<ID: Hashable & Sendable>(_ id: ID) {
         browse()
+        steps = 0
         move = .jump(from: geometry?.contentOffset.y)
         // A fresh request each time. Reusing the old position can resolve to
         // the chat's start once older rows came.
