@@ -283,7 +283,7 @@ final class Stage {
     struct Heard {
         var role: String
         var label: String
-        /// What's written, where something can be.
+        /// What's written, where something can be; 1 or 0 for a switch.
         var value: String?
         /// A heading's, from 1. None where the app says none.
         var level: Int?
@@ -335,7 +335,8 @@ final class Stage {
             x: frame.minX, y: host.bounds.height - frame.maxY, width: frame.width,
             height: frame.height)
         let isSelected = element.isAccessibilitySelected()
-        let value = element.accessibilityValue() as? String
+        let its = element.accessibilityValue()
+        let value = its as? String ?? (its as? NSNumber)?.stringValue
         // The protocol has no name for a heading's level.
         let ask = NSSelectorFromString("accessibilityAttributeValue:")
         let level = object.responds(to: ask)

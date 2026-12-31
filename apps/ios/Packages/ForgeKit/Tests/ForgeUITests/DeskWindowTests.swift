@@ -18,7 +18,7 @@ import Testing
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
-            "chat", "waiting", "activity", "knowledge", "used", "settings", "project:shop",
+            "chat", "waiting", "results", "activity", "knowledge", "used", "settings", "project:shop",
             "board:shop", "files:shop", "bot:developer", "memory:developer", "card:83", "run:145",
             "routine:nightly-e2e",
         ]
@@ -33,7 +33,7 @@ import Testing
     @Test func everyPlaceIsAClickAway() async throws {
         let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
         for place in [
-            "Chat", "Waiting for you", "Activity", "Knowledge", "Used", "Settings", "New project",
+            "Chat", "Waiting for you", "Results", "Activity", "Knowledge", "Used", "Settings", "New project",
             "New bot",
         ] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")
