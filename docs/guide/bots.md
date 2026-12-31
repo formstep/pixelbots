@@ -193,7 +193,9 @@ replaced or dropped can still be read for 30 days, and then its text is deleted.
 makes room. A bot you add from the starter or a template, or say yes to when a bot proposes it, begins with
 no memories, also if an earlier bot had its id: that one's are listed with what's gone. What you answered
 "always on this Mac" for the earlier one is dropped as you add a bot from the starter; a template's preview
-shows it, and the new bot has it too. One marked `!` was saved after its bot read something from outside:
+shows it, and the new bot has it too. The same goes for a bot that a template's update brings. If the folder
+of a bot with that id is back and waits for your trust, nothing is added until you answer or move it away.
+One marked `!` was saved after its bot read something from outside:
 later runs are told its number and not its words.
 
 You see everything a bot keeps and change none of it by hand. `/memory docs-writer` opens its page: its

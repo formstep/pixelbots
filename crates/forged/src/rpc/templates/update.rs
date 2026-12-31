@@ -14,7 +14,7 @@
 //! already is the same on both sides.
 
 use super::super::factory_edit::{blocking, in_force, load, opened, rewrite, trust_yours};
-use super::super::{Failure, host, trial};
+use super::super::{Failure, host, loaded, trial};
 use super::{Read, in_full, kept_rules, left, lock, read};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -257,9 +257,11 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
         .collect();
     let (refused, tried) = trial::tried_without(daemon, host, files, gone).await?;
     plan.refused.extend(refused);
-    let before = host.loaded().ok();
-    let before = before.as_ref().map(|l| &l.factory);
-    plan.bots = bots_changed(&plan.locked.name, before, tried.as_ref());
+    // It loaded above. Were it gone since, each of the template's bots would
+    // look new, and lose its memories.
+    let before = loaded(host)?;
+    let before = &before.factory;
+    plan.bots = bots_changed(&plan.locked.name, Some(before), tried.as_ref());
     if let Some(after) = &tried {
         plan.switched_off = changed_routines(plan, after);
         let ids = bots_added(plan, before, after);
@@ -284,10 +286,11 @@ async fn checked(daemon: &Daemon, host: &FactoryHost, plan: &mut Plan) -> Result
     Ok(())
 }
 
-/// The template's bots in `after` that `before` hasn't, by id.
-fn bots_added(plan: &Plan, before: Option<&Factory>, after: &Factory) -> Vec<Slug> {
+/// The template's bots in `after` that `before` hasn't, by id. One that
+/// waits for your trust isn't loaded either: `in_force` refused for it.
+fn bots_added(plan: &Plan, before: &Factory, after: &Factory) -> Vec<Slug> {
     let its = |b: &&Bot| b.template.as_ref() == Some(&plan.locked.name);
-    let had = |id: &Slug| before.is_some_and(|f| f.bots.contains_key(id));
+    let had = |id: &Slug| before.bots.contains_key(id);
     let ids = after.bots.values().filter(its).map(|b| &b.config.bot.id);
     ids.filter(|id| !had(id)).cloned().collect()
 }

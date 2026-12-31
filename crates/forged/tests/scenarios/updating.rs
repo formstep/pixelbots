@@ -745,3 +745,30 @@ async fn a_bot_that_came_back_loses_nothing_to_one_an_update_brings() {
     assert!(refused.message.contains(said), "{}", refused.message);
     assert_eq!(list(&client, "notes").await.count, 1);
 }
+
+/// A bot of the template that waits for your trust isn't loaded, and isn't
+/// new either: there's no update before you answered, and its memories stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_whose_bot_waits_for_your_trust_isnt_updated() {
+    let repo = tempfile::tempdir().unwrap();
+    let (mut d, client) = installed(repo.path(), &[]).await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    drop(client);
+    let mine = "[bot]\nid = \"retro-bot\"\nname = \"Mine\"\n[context]\nskills = [\"retro\"]\n";
+    forge_testkit::write(
+        d.factory_path(),
+        "templates/retro/bots/retro-bot/bot.toml",
+        mine,
+    );
+    d.restart().await;
+    let client = d.client().await;
+    commit(repo.path(), &[("skills/retro/more.md", "More.")], &[]);
+    let u = shown(&client, &[]).await;
+    let refused = apply(&client, &u, &[]).await.expect_err("it waits");
+    assert!(
+        refused.message.contains("waits for your answer"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(list(&client, "retro-bot").await.count, 1);
+}
