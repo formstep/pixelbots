@@ -53,12 +53,20 @@ Projects nothing goes on in are one row, "4 quiet projects".
 
 On the iPhone one page: the faces in a row, each with its mark, then one timeline: Now, Today, Yesterday. A tap on a face leaves only that bot's work and says in one line what the bot is for; a second tap brings all back.
 On the Mac the sidebar's faces are that row: a bot's page has its face, its name, that line and its timeline; a click on the word "Bots" shows everybody's.
+**The Mac's sidebar shows every bot, and the ones that matter now large.** Large, with its name and what it does: the open project's bots, any bot at work, and any that needs you or got stuck.
+The others are small faces next to each other under them, on as many lines as it takes. A small face shows its name when the pointer is on it, has it for VoiceOver, and opens the bot's page with a click.
+In Chat and Results no project is open, so only the bots at work, needing you or stuck are large. Opening a bot's page changes nothing in the list, so nothing jumps under the pointer.
+A bot grows or shrinks in place with a short movement, none with Reduce Motion.
+
 A question from a bot isn't in the timeline: it's a row under Now with "needs you", and a tap opens the chat with that question up.
 
 ## Results
 
 Everything that's finished, the newest first: one sentence on what a person can do now, the project and the day, and before and after side by side if there are pictures.
 On the Mac the pictures are 332 wide, so that two results fit in the window. What still waits for your yes isn't here.
+
+**A click or tap on a picture shows it large,** wherever it stands: in Results, on a piece of work, in "Is it done?" and in the chat. Before and After are then one step apart:
+arrow keys on the Mac, a swipe on the iPhone, with the word "Before" or "After" over it. Escape, a click beside it or a swipe down closes it, and you're where you were. A question stays open behind it.
 
 ## A piece of work
 

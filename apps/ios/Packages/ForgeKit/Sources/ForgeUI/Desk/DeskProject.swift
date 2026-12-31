@@ -174,10 +174,16 @@ private struct DeskCard: View {
         // A second click on it puts it away.
         Button { chosen.wrappedValue = isChosen ? nil : card.number } label: {
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(verbatim: title)
-                    .type(.subheadlineSemibold)
-                    .foregroundStyle(Paint.text)
-                    .multilineTextAlignment(.leading)
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Text(verbatim: "#\(card.number)")
+                        .type(.footnote)
+                        .foregroundStyle(Paint.muted)
+                        .fixedSize()
+                    Text(verbatim: title)
+                        .type(.subheadlineSemibold)
+                        .foregroundStyle(Paint.text)
+                        .multilineTextAlignment(.leading)
+                }
                 stands
             }
             .frame(maxWidth: .infinity, alignment: .leading)
