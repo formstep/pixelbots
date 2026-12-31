@@ -26,6 +26,20 @@ pub fn open_done(conn: &Connection, number: i64) -> Result<Option<Approval>> {
         .optional()?)
 }
 
+/// Whether your last answer about card `number` is that it isn't done.
+pub(crate) fn last_said_not_done(conn: &Connection, number: i64) -> Result<bool> {
+    let last: Option<bool> = conn
+        .prepare_cached(
+            "SELECT status = 'rejected' FROM approvals
+             WHERE kind = 'done' AND status IN ('approved', 'rejected')
+                 AND json_extract(payload, '$.card') = ?1
+             ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([number], |r| r.get(0))
+        .optional()?;
+    Ok(last == Some(true))
+}
+
 /// Ask whether a card is done, now that its work has ended; `run` is the
 /// last that a bot did on it, if one did. It takes the place of one that's
 /// open.

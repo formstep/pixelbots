@@ -394,11 +394,8 @@ fn change_status(
         crate::reports::changes::run(tx, &run)?;
     }
     // A step's end isn't its workflow's.
-    if to == RunStatus::Completed
-        && run.mode != RunMode::WorkflowStep
-        && let Some(card) = run.card
-    {
-        crate::cards::finished::ended(tx, card, None)?;
+    if to == RunStatus::Completed && run.mode != RunMode::WorkflowStep {
+        crate::cards::finished::run_ended(tx, &run)?;
     }
     Ok(run)
 }

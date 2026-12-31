@@ -117,7 +117,8 @@ If it doesn't come in, nothing of yours has changed, and the card says why:
 
 A card you move to Done yourself is only moved: nothing is merged, and its branch stays. If its work was
 about to come in and then doesn't, you get a notification, and the card says why. To bring it in after
-all, move the card to Ready: its bot goes on, and you're asked again.
+all, move the card to Ready: its bot goes on, and you're asked again. If the card has no bot, give it one
+first.
 
 ### Ask a bot to change a card
 

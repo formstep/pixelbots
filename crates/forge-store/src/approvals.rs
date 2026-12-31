@@ -13,6 +13,7 @@ mod done;
 mod ended;
 mod question;
 
+pub(crate) use done::last_said_not_done;
 pub use done::{ask_done, close_done, not_done, open_done};
 pub use ended::ended_of;
 pub use question::{Questions, questions};
