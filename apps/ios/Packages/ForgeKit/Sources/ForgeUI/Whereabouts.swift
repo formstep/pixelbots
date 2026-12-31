@@ -43,13 +43,25 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
-    /// The ask shown beside the list of what waits, in the Mac app.
+    /// Question navigation lasts for this window, not for a chat view's life.
+    @ObservationIgnored private var questionQueues: [String: Questions] = [:]
+
+    func questions(in store: FactoryStore) -> Questions {
+        if let queue = questionQueues[store.id] { return queue }
+        let queue = Questions()
+        questionQueues[store.id] = queue
+        return queue
+    }
+
+    #if os(macOS)
+        /// An explicitly loaded local file carried into the one Chat prompt.
+        var deskFile: FileContext?
+    #endif
+
+    /// A legacy Waiting link still names the exact question to open.
     var ask: Int?
     /// Or the run shown there, if you chose one.
     var leftRun: Int?
-
-    /// The card shown beside its board, in the Mac app.
-    var beside: Int?
 
     /// The ask you're answering in words. The dock is out of the way then.
     var answers: Int?
@@ -108,7 +120,10 @@ final class Whereabouts {
 
     /// Another factory is shown: each tab is at its first screen.
     func show(_ shown: String?) {
-        (open, beside) = ([:], nil)
+        open = [:]
+        #if os(macOS)
+            deskFile = nil
+        #endif
         // What was written before the first one came goes on in it.
         if factory == nil, let before = drafts.removeValue(forKey: nil) {
             drafts[shown] = before
@@ -122,6 +137,8 @@ enum Place: Hashable {
     /// A project's cards, by its name.
     case project(String)
     case next(String)
+    /// All finished work reached from one project's Done section.
+    case projectResults(String)
     /// And its chat.
     case chat(String)
     case factorysChat

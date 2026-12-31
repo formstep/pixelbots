@@ -27,14 +27,22 @@ public enum Method: String, Sendable, CaseIterable {
     case usageSummary = "usage.summary"
     case usageLimits = "usage.limits"
     case settingsGet = "settings.get"
+    case resultList = "result.list"
+    case resultPicture = "result.picture"
+    case factoryWorkState = "factory.work_state"
+    case factoryPause = "factory.pause"
+    case factoryResume = "factory.resume"
 
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .channelPost, .runCancel, .approvalResolve, .questionAnswer: true
+        case .channelPost, .runCancel, .approvalResolve, .questionAnswer, .factoryPause,
+            .factoryResume:
+            true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
-            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet:
+            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet, .resultList,
+            .resultPicture, .factoryWorkState:
             false
         }
     }

@@ -93,8 +93,27 @@ private struct StillOwner: OwnerCheck {
         #expect(signed.requestId.onTheWire == its.requestId && signed.answer == its.answer)
         #expect(signed.ask == 41 && signed.factory == "acme")
         #expect(world.session.answers.taken == 1 && world.session.answers.refused == 0)
+        #expect(world.session.answers.lastTaken?.ask == asked)
+        #expect(world.session.answers.lastTaken?.answer == given)
+        #expect(world.session.answers.lastTaken?.factory == "acme")
         // It's read again: whether it still waits is the Mac's to say.
         #expect(world.link.asked().last == "approval.list acme")
+    }
+
+    @Test func aDoneYesSignsItsWarningsButNotDoneWordsNeverResolveIt() async throws {
+        let world = try await world()
+        var done = try ask(42, world)
+        done.shown = String(repeating: "ab", count: 32)
+        let store = try world.acme
+        for no in [PhoneAnswers.Given.deny, .words("the header is missing"), .choice(1)] {
+            await world.session.answers.give(no, to: done, in: store)
+        }
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+        await world.session.answers.give(.once, to: done, in: store)
+        let sent = try Wire.decode(AnswerParams.self, from: #require(world.link.written.first))
+        #expect(sent.id == done.id && sent.answer == .once && sent.words == nil)
+        #expect(sent.signed?.shown == done.shown && key.signs.first?.shown == done.shown)
+        #expect(key.signs.count == 1)
     }
 
     @Test func aMentionNeedsNoFace() async throws {
@@ -127,6 +146,7 @@ private struct StillOwner: OwnerCheck {
         let first = Task { await answers.give(.once, to: asked, in: store) }
         try await world.until { world.link.isHolding }
         #expect(answers.standing(of: 41, in: store).going == .once)
+        #expect(answers.lastTaken == nil)
         #expect(!answers.standing(of: 41, in: store).takesAnswers)
         await answers.give(.deny, to: asked, in: store)
         world.link.letGo()
@@ -169,12 +189,12 @@ private struct StillOwner: OwnerCheck {
 
     /// Written out: one that got among the signed ones by mistake has to be
     /// found here.
-    private static let signed: Set<String> = ["permission", "budget", "run_start", "gate"]
+    private static let signed: Set<String> = ["permission", "budget", "run_start", "gate", "done"]
 
     /// Every kind there is, whole as forged sends it, by a phone that can
     /// sign.
     @Test(arguments: Asks.all.keys.sorted())
-    func onlyFourKindsAreEverSigned(name: String) async throws {
+    func onlyTheListedKindsAreEverSigned(name: String) async throws {
         struct Sent: Decodable { let kind: String }
         for text in try #require(Asks.all[name]) {
             let world = try await world()

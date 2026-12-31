@@ -16,7 +16,7 @@ use crate::host::FactoryHost;
 use crate::rpc::{self, Failure};
 use forge_core::digest::sha256_hex;
 use forge_core::ids::is_uuid;
-use forge_proto::{Request, RpcError, code};
+use forge_proto::{Request, RpcError, code, method};
 use forge_store::phone_requests::{self, Known, RequestKey};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -99,6 +99,15 @@ impl Writes {
             return Err(RpcError::new(code::TOO_MANY, why));
         }
         let factory = write.req.params.get("factory").and_then(Value::as_str);
+        // These controls must name their factory before their request_id
+        // can be journaled in that factory's store (never the default's).
+        if matches!(
+            write.req.method.as_str(),
+            method::FACTORY_PAUSE | method::FACTORY_RESUME
+        ) && factory.is_none_or(str::is_empty)
+        {
+            return Err(invalid("name the factory explicitly"));
+        }
         let host = rpc::host(daemon, factory).map_err(Failure::into_rpc)?;
         let digest = write.digest();
         let request_id = write.request_id;

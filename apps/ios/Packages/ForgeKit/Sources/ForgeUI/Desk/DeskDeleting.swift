@@ -64,10 +64,9 @@ extension View {
 }
 
 extension Whereabouts {
-    /// The project or the bot you're at. A card or a run opened over it, or a
-    /// card beside its board, is what you're at then.
+    /// Work opened over a project or bot is what you're at, not its parent.
     func deletable(at chosen: DeskPlace?) -> Deletable? {
-        open[tab, default: []].isEmpty && beside == nil ? chosen?.deletable : nil
+        open[tab, default: []].isEmpty ? chosen?.deletable : nil
     }
 }
 

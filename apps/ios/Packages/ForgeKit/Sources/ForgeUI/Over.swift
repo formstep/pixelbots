@@ -86,7 +86,12 @@ struct Writer {
     /// stays as it's written.
     func whole(_ draft: String) -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if case .project = target, store.isHere, let file { return "\(text)\n\(file.line)" }
+        if store.isHere, let file {
+            switch target {
+            case .project, .chat(.lead, _): return "\(text)\n\(file.line)"
+            default: break
+            }
+        }
         if case .page(let from?) = target { return "\(text)\n\(from)" }
         guard let bot = named, !text.hasPrefix("/"), !text.hasPrefix("!") else { return text }
         return addressed(text, to: bot)

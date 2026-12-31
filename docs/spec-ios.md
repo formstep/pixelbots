@@ -171,12 +171,28 @@ rules to hold (R§14, point 9). Where each is used here:
 **The methods the app calls** are the phone's list, `forge_proto::phone` (R§5.4): `session.hello`,
 `session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
 `channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
-`routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`; and
+`routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`,
+`result.list`, `result.picture`; and
 the writes `channel.post`, `run.cancel`, `approval.resolve`, `question.answer`. `image.get`,
 `image.put` and `phone.push` join it with the step that builds each.
 `channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
 name, a card as `#62`, `all` for the factory's chat. A test reads every method name out of the app's sources and
 fails on one that isn't on the list ([§12.1](#121-what-runs-where)).
+
+**Results and the Done preview** (card #329, [the simpler apps](design/simple/README.md)).
+`result.list { factory, limit }` reads only completed runs' results on cards in Done, without a
+pending Done ask. `result.picture { factory, card, side, offset, sha256? }` also permits a preview
+for a current pending Done ask. Neither accepts a path or an attachment id. Both require the
+shown factory explicitly. Pictures arrive in pieces of 192 KiB at most, 2 MiB in all; each says
+`mime_type`, `offset`, `total`, `sha256` and base64 `data` (R§5.4). `ForgeWire` reads those shapes;
+`ResultPictures` joins only contiguous pieces with the same total, MIME type and hash, bounds
+its allocation, and checks the whole hash before handing a `PictureData` to the caller. A changed
+result, unavailable side, or lost connection fails the read without showing a partial picture.
+The Mac's socket keeps its whole-image reply. No `result.shown` events reach the phone. Card,
+run and approval events invalidate Results and its known previews (all previews when the event
+names no card), including reads in flight. Results and previews also expire after a minute,
+so replacements with no phone-visible event are read again on revisiting or while on screen.
+This card adds no screens; their arrangement is the picked simpler design.
 
 ---
 
@@ -1002,7 +1018,8 @@ act as you on your Mac. Each part below names its mockups.
 
 What a phone may answer is R§6.1, settled by Onur on 2026-12-24: a `mention` and a `question`
 freely; a `permission`, a `budget`, a `run_start` and a `gate` with `once` or `deny`, signed after
-Face ID, while the Mac's switch is on; every other kind is shown and answered on the Mac.
+Face ID, while the Mac's switch is on. Card #329 adds `done` with a signed `once` under that same
+switch; a no is still a message in the card's chat. Every other kind is shown and answered on the Mac.
 
 ### 6.1 What every ask keeps
 
@@ -1066,7 +1083,7 @@ A question without choices shows the field at once. A question has no "deny". Wh
 
 ### 6.3 A signed ask
 
-A `permission`, a `budget`, a `run_start` or a `gate`. Mockups:
+A `permission`, a `budget`, a `run_start`, a `gate`, or a Done yes (below). Mockups:
 [ask-command.html](design/ios/ask-command.html),
 [ask-command-light.html](design/ios/ask-command-light.html),
 [ask-command-mac-only.html](design/ios/ask-command-mac-only.html),
@@ -1165,28 +1182,21 @@ when `more` is over 0), and the Mac's line on why it matters. In place of answer
 > **Answer this on your Mac**
 > What your bots may do is never decided from a phone.
 
-**A finished card** (`done`, [ask-done.html](design/ios/ask-done.html)): "reviewer finished #80. Is it
-done?", with what the bot said last in the box, and as facts what it `changed`, what `done` brings about and
-what it `starts`. Its yes is the Mac's alone, as it brings the card's changes into your files: "Say it's done
-on your Mac", "That brings its changes into your files." Its no isn't: **Not yet** opens the card with the
-cursor in its prompt. It sends nothing itself; what you write there does ([§5.8](#58-a-card)).
+**A finished card** (`done`; card #329, [the simpler apps](design/simple/README.md)) now takes a
+signed `once` after Face ID, as the other signed kinds do. `PhoneAnswers` uses the ask's `shown`,
+not a locally made hash, and the same switch, key, stale-ask, retry and request-id rules. It
+never sends `deny` or words with this resolve: what's missing goes through the existing card
+chat (`channel.post`), which answers not-done and has the bot work on. No bot to work on means
+there is nobody to receive that follow-up.
 
-**Work that didn't come in twice in a row** has another heading: "#80 didn't come in, twice in a row. Try
-again?" Why stands under it, the fact `done` is called `try again`, and the yes is "Answer this on your Mac".
-After one time the heading is the usual one, with when and why it didn't come in under it.
-
-Some cases say less:
-
-- **A yes that changes none of your files** (the card changed nothing, it takes a pull request, your folder is
-  on another branch or on none or stays behind, or files of yours are in the way): only "Say it's done on your
-  Mac".
-- **A card without a branch** (`branch` is null): the same. `changed` has the files its runs edited, and `done`
-  only what it starts; if that's nothing, there's no `done`.
-- **Forge can't tell how its work comes in** (a `branch` without `comes_in`): the same. `done` says "brings it
-  into main" and nothing of checks or of your files.
-- **No bot to work on with it** (`works_on` is null): no **Not yet**, as nobody would get what you write.
-- **Nowhere to bring it** (the branch is gone, or the folder isn't linked any more): no yes, on the Mac either.
-  Only **Not yet** is offered, with "It takes no yes until there's a place to bring it."
+Before a yes the phone must show what the Mac shows: what the bot said, `tainted` if a run read
+outside content, changed files, what starts, `missed` (including repeated work that didn't come
+in), and `branch.comes_in` (checks, where the work goes, your files and anything in the way).
+The hash binds all of it. A branch not brought in by pull request and without `comes_in` gets
+no `shown`, so no phone yes is possible. A card without a branch may still take a signed yes:
+it brings in no files but can start work. A gone branch or unlinked folder still cannot take a
+yes. Before/after come from the result-picture preview, not from a file read. This backend card
+adds no ask screens; the picked simpler design governs those and preserves these warnings.
 
 ### 6.7 An ask the app doesn't know
 

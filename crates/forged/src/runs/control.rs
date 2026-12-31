@@ -86,13 +86,17 @@ impl RunControl {
         self.answers.lock().expect("run control lock poisoned")
     }
 
-    /// Ask the run to stop; the first reason given wins.
-    pub fn stop(&self, kind: StopKind) {
-        self.kind
+    /// Ask the run to stop; the first reason given wins. False means the
+    /// caller must keep its newer cancellation in the store itself: the
+    /// driver is already suspending and won't carry that cancellation.
+    pub fn stop(&self, kind: StopKind) -> bool {
+        let kept = *self
+            .kind
             .lock()
             .expect("run control lock poisoned")
             .get_or_insert(kind);
         self.token.cancel();
+        kept == kind
     }
 
     pub(super) fn stop_kind(&self) -> StopKind {
@@ -197,8 +201,11 @@ mod tests {
         assert!(!control.is_stopped());
         assert!(!done(control.cancelled()));
 
-        control.stop(StopKind::Suspend);
-        control.stop(cancel(Caller::Mac));
+        assert!(control.stop(StopKind::Suspend));
+        assert!(
+            !control.stop(cancel(Caller::Mac)),
+            "the caller must keep the cancel itself"
+        );
         assert!(control.is_stopped());
         assert!(done(control.cancelled()));
         assert_eq!(control.stop_kind(), StopKind::Suspend);

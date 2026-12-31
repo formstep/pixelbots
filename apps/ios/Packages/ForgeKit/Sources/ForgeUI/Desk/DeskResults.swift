@@ -7,24 +7,51 @@ import SwiftUI
 
 /// What the bots finished, each as its bot shows it: the last first.
 struct DeskResults: View {
+    let session: Session
     let store: FactoryStore
+    let project: String
+
+    @Environment(\.deskDestination) private var destination
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         let results = store.shelf.results
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
-                DeskLoaded(results) { store.retry([.results]) } content: { results in
+                DeskLoaded(results) { store.retry([.results]) } content: { all in
+                    let results = all.filter { $0.project == project }
                     if results.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
-                    ForEach(results, id: \.card) { ResultView(store: store, result: $0) }
+                    let finished = results.filter { store[card: $0.card].value?.card.isDone == true }
+                        .sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
+                    ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
+                    ForEach(results, id: \.card) { result in
+                        if let problem = store[card: result.card].problem {
+                            FailureLine(words: flowing(problem)) { store.retry([.card(result.card)]) }
+                        }
+                    }
+                    if finished.isEmpty, !results.isEmpty, results.allSatisfy({ store[card: $0.card].value != nil }) {
+                        EmptyLine("Finished work appears here once you say it is done.")
+                    }
                 }
             }
-            .padding(.horizontal, Space.l)
+            .padding(.horizontal, Space.margin)
+            .padding(.top, Space.xxl)
             .padding(.bottom, Space.xxl)
         }
-        .onDesk("Results", wide: Desk.results)
-        .modifier(KeptUp(store: store, needs: [.bots, .results]))
+        .onDesk("", wide: Desk.results, saysName: false) {
+            if whereabouts.open[whereabouts.tab]?.isEmpty ?? true {
+                HStack {
+                    Button { destination.does(.project(project)) } label: {
+                        Label { Text(verbatim: inALine(project)) } icon: { Symbol.back.drawn(Desk.icon) }
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
+                    Spacer()
+                }
+            }
+        }
+        .modifier(KeptUp(store: store, needs: Set((results.value ?? []).filter { $0.project == project }.map { Need.card($0.card) }).union([.bots, .results])))
     }
 }
 
@@ -32,29 +59,25 @@ struct DeskResults: View {
 private struct ResultView: View {
     let store: FactoryStore
     let result: ResultInfo
+    let moment: Moment
 
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            HStack(alignment: .bottom, spacing: Space.l) {
+            Button { whereabouts.push(.card(result.card)) } label: {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    HStack(spacing: Space.s) {
-                        FaceView(look: store.looks[result.bot], pixel: Pixel.name)
-                        Text(verbatim: "\(inALine(result.bot)) shows \(inALine(result.title))")
-                            .type(.subheadline)
-                            .foregroundStyle(Paint.muted)
-                    }
-                    Text(verbatim: inALine(result.words))
-                        .type(.title2)
-                        .foregroundStyle(Paint.text)
+                    Text(verbatim: inALine(result.words)).type(.title2).foregroundStyle(Paint.text)
+                    Text(verbatim: result.caption(at: moment)).type(.footnote).foregroundStyle(Paint.muted)
                 }
-                Spacer(minLength: 0)
-                Button("Open card") { whereabouts.push(.card(result.card)) }
-                    .buttonStyle(AnswerStyle())
-                    .help(Text(verbatim: "#\(result.card)"))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
             }
-            ResultShown(store: store, result: result)
+            .buttonStyle(.plain)
+            .hovered()
+            if result.tainted { DeskOutside() }
+            if result.has(.after) { DeskResultPictures(store: store, result: result) }
         }
     }
 }
@@ -66,7 +89,7 @@ private struct ResultShown: View {
 
     var body: some View {
         if result.tainted { DeskOutside() }
-        if result.has(.after) { ResultPictures(store: store, result: result) }
+        if result.has(.after) { DeskResultPictures(store: store, result: result) }
         if !result.tried.isEmpty {
             Tried(bot: inALine(result.bot), tried: result.tried)
         }
@@ -113,9 +136,10 @@ struct DeskAskedResult: View {
 }
 
 /// The pictures of a result, asked for once it comes into view.
-private struct ResultPictures: View {
+struct DeskResultPictures: View {
     let store: FactoryStore
     let result: ResultInfo
+    var pictureWidth: CGFloat = Desk.resultPicture
 
     @State private var before: NSImage?
     @State private var after: NSImage?
@@ -131,16 +155,16 @@ private struct ResultPictures: View {
             if let problem = data(.after)?.problem ?? data(.before)?.problem {
                 EmptyLine("\(problem)")
             } else if let after, let before {
-                Compared(before: before, after: after)
+                Compared(before: before, after: after, pictureWidth: pictureWidth)
             } else if let after, !result.has(.before) {
-                Single(picture: after)
+                Single(picture: after, pictureWidth: pictureWidth)
             } else if isUnreadable {
                 EmptyLine("The picture can't be shown.")
             } else {
                 RoundedRectangle(cornerRadius: Corner.box)
                     .fill(Paint.raised)
                     .aspectRatio(Desk.picture, contentMode: .fit)
-                    .frame(maxWidth: Desk.picture * Desk.pictureHigh)
+                    .frame(maxWidth: pictureWidth)
                     .accessibilityLabel(Text("The picture is on its way"))
             }
         }
@@ -230,6 +254,7 @@ private struct Tried: View {
 private struct Compared: View {
     let before: NSImage
     let after: NSImage
+    let pictureWidth: CGFloat
 
     @Environment(\.enlarge) private var enlarge
 
@@ -245,13 +270,13 @@ private struct Compared: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(name)
-                .type(.subheadlineSemibold)
-                .foregroundStyle(Paint.text)
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
                 .accessibilityHidden(true)
             Button {
                 enlarge.does(Enlarged(before: before, after: after, isBefore: isBefore))
             } label: {
-                Framed(picture: picture)
+                Framed(picture: picture, pictureWidth: pictureWidth)
             }
             .buttonStyle(.plain)
             .hovered(Corner.box + Space.xs, wider: Space.xs)
@@ -265,12 +290,13 @@ private struct Compared: View {
 /// The picture of something that wasn't there before.
 private struct Single: View {
     let picture: NSImage
+    let pictureWidth: CGFloat
 
     @Environment(\.enlarge) private var enlarge
 
     var body: some View {
         Button { enlarge.does(Enlarged(before: nil, after: picture, isBefore: false)) } label: {
-            Framed(picture: picture)
+            Framed(picture: picture, pictureWidth: pictureWidth)
         }
         .buttonStyle(.plain)
         .hovered(Corner.box + Space.xs, wider: Space.xs)
@@ -285,12 +311,13 @@ private struct Single: View {
 /// can be as dark as the page.
 private struct Framed: View {
     let picture: NSImage
+    let pictureWidth: CGFloat
 
     var body: some View {
         Image(nsImage: picture)
             .resizable()
             .scaledToFit()
-            .frame(maxWidth: picture.widest)
+            .frame(maxWidth: min(pictureWidth, picture.widest))
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)

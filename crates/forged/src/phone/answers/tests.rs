@@ -8,6 +8,8 @@ use forge_proto::{
     AskedWrite, Budget, BudgetAsk, EditAsk, FileOp, GateAsk, Keep, MentionAsk, PermissionAsk,
 };
 
+mod done;
+
 const ANSWERS: [GrantScope; 5] = [
     GrantScope::Once,
     GrantScope::Run,
@@ -57,6 +59,8 @@ fn a_phone_answers_once_or_deny_and_only_the_kinds_that_are_its() {
             let keeps_a_rule = !matches!(scope, GrantScope::Once | GrantScope::Deny);
             let why = if keeps_a_rule {
                 "a phone answers once or deny; keep a rule on the Mac"
+            } else if kind == ApprovalKind::Done && scope == GrantScope::Deny {
+                "say what's missing in the card's chat"
             } else {
                 "answer this on the Mac"
             };
@@ -74,7 +78,9 @@ fn a_phone_answers_once_or_deny_and_only_the_kinds_that_are_its() {
     let its = its.flat_map(|(kind, row)| {
         [GrantScope::Once, GrantScope::Deny].map(|scope| (kind, scope, row))
     });
-    let its: Vec<_> = its.collect();
+    let its: Vec<_> = its
+        .chain([(ApprovalKind::Done, GrantScope::Once, Row::Signed)])
+        .collect();
     assert_eq!(taken.len(), its.len(), "{taken:?}");
     for one in its {
         assert!(taken.contains(&one), "{one:?}");

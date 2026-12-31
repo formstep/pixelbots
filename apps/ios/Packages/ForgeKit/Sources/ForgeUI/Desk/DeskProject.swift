@@ -4,225 +4,84 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project: its chat, its cards side by side in their columns, or the files
-/// its bots wrote.
+/// Everything of one project: Now, Done, Next, Files.
 struct DeskProject: View {
     let session: Session
     let store: FactoryStore
     let name: String
 
-    enum Side: Hashable { case chat, board, files }
-
-    /// Shown beside the board at first.
-    var opensWith: Int?
-    @State var side = Side.chat
-
+    @State private var showsNext = false
+    @State private var showsFiles = false
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
-        @Bindable var whereabouts = whereabouts
         Group {
-            switch side {
-            case .chat:
-                ChatScreen(session: session, store: store, talk: .project(name)).deskColumn()
-            case .board:
-                DeskBoard(session: session, store: store, name: name, chosen: $whereabouts.beside)
-            case .files:
-                DeskFiles(session: session, store: store, project: name)
-            }
-        }
-        .underDeskHead(inALine(name)) {
-            Picker("Show", selection: $side) {
-                Text("Chat").tag(Side.chat)
-                Text("Board").tag(Side.board)
-                if store.isHere { Text("Files").tag(Side.files) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-        }
-        // The board stays there, so that you go from card to card.
-        .inspector(isPresented: showsCard) {
-            Group {
-                if let card = whereabouts.beside {
-                    DeskCardBeside(session: session, store: store, number: card) { whereabouts.beside = nil }
-                        .id(card)
+            if showsFiles {
+                DeskFiles(session: session, store: store, project: name) { showsFiles = false }
+            } else {
+                project.onDesk(inALine(name), saysName: false) {
+                    DeskTalk(label: "Talk about \(inALine(name))", words: "\(name) ")
                 }
             }
-            .inspectorColumnWidth(min: Desk.beside.least, ideal: Desk.beside.ideal, max: Desk.beside.most)
         }
-        .onChange(of: side) { whereabouts.beside = nil }
-        .task { if let opensWith { whereabouts.beside = opensWith } }
     }
 
-    private var showsCard: Binding<Bool> {
-        Binding(get: { whereabouts.beside != nil }, set: { if !$0 { whereabouts.beside = nil } })
-    }
-}
-
-/// The columns side by side, as wide as the window has room for. What's still
-/// to do is first, all in one lane: the ready cards, and the backlog under them.
-private struct DeskBoard: View {
-    let session: Session
-    let store: FactoryStore
-    let name: String
-    @Binding var chosen: Int?
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
-            let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
-            if let board = store[board: name].value {
-                let lanes = Self.lanes(BoardList(board).columns)
-                GeometryReader { room in
-                    let rest = room.size.width - 2 * Space.l - CGFloat(lanes.count - 1) * Space.l
-                    let wide = max(Desk.lane, rest / CGFloat(max(lanes.count, 1)))
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: Space.l) {
-                            ForEach(lanes, id: \.first?.id) { lane in
-                                DeskLane(columns: lane, seen: seen).frame(width: wide)
-                            }
-                        }
-                        .padding(.horizontal, Space.l)
+    private var project: some View {
+        let read = store[board: name]
+        return Page(
+            session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
+                .union(store.isHere ? [.files(project: name), .results] : []),
+            problems: [read.problem, store.projects.problem, store.isHere ? store.shelf.results.problem : nil],
+            isRead: read.value != nil, hasPrompt: false
+        ) { _ in
+            DeskProjectHead(store: store, name: name)
+        } content: { _ in
+            if let board = read.value {
+                let columns = BoardList(board).columns.filter { $0.actsAs != .known(.done) }
+                let going = columns.filter { ![.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
+                let now = going.filter(\.waitsForYou)
+                    + going.filter { !$0.waitsForYou && $0.state == .working }
+                    + going.filter { !$0.waitsForYou && $0.state != .working }
+                let next = columns.filter { [.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
+                let done = (store.shelf.results.value ?? []).filter { result in
+                    result.project == name && board.cards.contains { $0.number == result.card && $0.isDone }
+                }.sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
+                if !now.isEmpty {
+                    DeskProjectPart(name: "Now", isFirst: true)
+                    ForEach(now, id: \.number) { card in work(card, isNext: false) }
+                }
+                if !done.isEmpty {
+                    DeskProjectPart(
+                        name: "Done", count: (store.shelf.results.value?.count ?? 0) < ResultsParams.maximum ? done.count : nil,
+                        isFirst: now.isEmpty) {
+                        whereabouts.push(.projectResults(name))
                     }
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    DeskProjectDone(store: store, results: done, moment: session.moment)
                 }
-            } else if let problem = store[board: name].problem {
-                FailureLine(words: flowing(problem)) { store.retry([.board(project: name)]) }
-                    .padding(.horizontal, Space.l)
-                    .frame(maxWidth: Desk.page)
-            } else if session.reach == nil {
-                Skeleton(hasLead: false).padding(.horizontal, Space.l).frame(maxWidth: Desk.page)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Paint.canvas)
-        .environment(\.cardBeside, $chosen)
-        .modifier(KeptUp(store: store, needs: [.bots, .projects, .runs, .asks, .board(project: name)]))
-    }
-}
-
-extension EnvironmentValues {
-    /// The card that's shown beside its board.
-    @Entry fileprivate var cardBeside = Binding<Int?>.constant(nil)
-}
-
-extension DeskBoard {
-    fileprivate static func lanes(_ columns: [BoardList.Column]) -> [[BoardList.Column]] {
-        let isToDo = { (column: BoardList.Column) in
-            [.known(.ready), .known(.backlog)].contains(column.actsAs)
-        }
-        let toDo = columns.filter(isToDo)
-        return (toDo.isEmpty ? [] : [toDo]) + columns.filter { !isToDo($0) }.map { [$0] }
-    }
-}
-
-/// Columns under each other, which scroll as one.
-private struct DeskLane: View {
-    let columns: [BoardList.Column]
-    let seen: Seen
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.xl) {
-                ForEach(columns) { DeskColumn(column: $0, seen: seen) }
-            }
-            .padding(.bottom, Space.xl)
-        }
-        .scrollIndicators(.never)
-    }
-}
-
-private struct DeskColumn: View {
-    let column: BoardList.Column
-    let seen: Seen
-
-    /// How many show; each click brings as many more.
-    @State private var most = Desk.cards
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                Text(verbatim: column.name).foregroundStyle(Paint.text)
-                Text(verbatim: "\(column.cards.count)").foregroundStyle(Paint.muted)
-            }
-            .type(.subheadlineSemibold)
-            .padding(.horizontal, Space.m)
-            .padding(.bottom, Space.xs)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            let shown = column.first(most)
-            ForEach(shown, id: \.number) { DeskCard(card: $0, seen: seen) }
-            DeskMore(shown: $most, of: column.cards.count, first: Desk.cards)
-                .padding(.horizontal, Space.m)
-        }
-    }
-}
-
-/// What it is, whose it is, and how it stands; the same in every column. One
-/// that waits for you has an outline.
-private struct DeskCard: View {
-    let card: CardInfo
-    let seen: Seen
-
-    @State private var isOver = false
-    @Environment(\.cardBeside) private var chosen
-
-    var body: some View {
-        let title = inALine(card.title)
-        let isChosen = chosen.wrappedValue == card.number
-        let shape = RoundedRectangle(cornerRadius: Corner.box)
-        // A second click on it puts it away.
-        Button { chosen.wrappedValue = isChosen ? nil : card.number } label: {
-            VStack(alignment: .leading, spacing: Space.s) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    Text(verbatim: "#\(card.number)")
-                        .type(.footnote)
-                        .foregroundStyle(Paint.muted)
-                        .fixedSize()
-                    Text(verbatim: title)
-                        .type(.subheadlineSemibold)
-                        .foregroundStyle(Paint.text)
-                        .multilineTextAlignment(.leading)
+                if !next.isEmpty {
+                    DeskProjectPart(name: "Next", count: next.count, isFirst: now.isEmpty && done.isEmpty) {
+                        showsNext.toggle()
+                    }
+                    ForEach(showsNext ? next : Array(next.prefix(Desk.few)), id: \.number) { card in
+                        work(card, isNext: true)
+                    }
                 }
-                stands
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Space.m)
-            .background(isOver || isChosen ? Paint.raised : .panel, in: shape)
-            .overlay {
-                if isChosen {
-                    shape.strokeBorder(Paint.text, lineWidth: Space.hair)
-                } else if card.waitsForYou {
-                    shape.strokeBorder(Paint.edge, lineWidth: Space.hair)
+                if store.isHere, let files = store.shelf[files: name].value, !files.isEmpty {
+                    DeskProjectPart(name: "Files", count: files.count) { showsFiles = true }
+                }
+                if let problem = store.shelf[files: name].problem, store.isHere {
+                    FailureLine(words: flowing(problem)) { store.retry([.files(project: name)]) }
                 }
             }
-            .contentShape(shape)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            Text(verbatim: "#\(card.number) \(title), \(seen.second(of: card).spoken)"))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .pointed($isOver)
-        .animation(Desk.quick, value: isOver)
     }
 
-    /// `(face) developer        (field) needs you`
-    private var stands: some View {
-        HStack(spacing: Space.s) {
-            if case .bot(let bot) = card.assignee {
-                FaceView(look: seen.looks[bot], pixel: Pixel.name)
-            }
-            Text(verbatim: seen.assignee(card.assignee))
-            Spacer(minLength: Space.xs)
-            if card.waitsFor?.isEmpty == false {
-                Text("waits")
-            } else if let state = card.state {
-                StateMark(standing: state)
-            }
-        }
-        .type(.footnote)
-        .foregroundStyle(Paint.muted)
-        .lineLimit(1)
+    private func work(_ card: CardInfo, isNext: Bool) -> some View {
+        let words = DeskWorkWords(card: card, isNext: isNext)
+        return DeskWorkRow(
+            store: store, title: card.title, bot: words.bot, under: words.under,
+            mark: words.mark, works: card.state == .working
+        ) { whereabouts.push(.card(card.number)) }
     }
 }
 #endif

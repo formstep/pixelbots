@@ -46,20 +46,55 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 
 ## 4. The window
 
-- **The side** has the factory's name (and the others, to change to), then its chat, what waits with how
-  many, results, activity, knowledge and what's used; the projects, each with how many cards are left;
-  the bots (those at something in rows, the others as faces side by side; with four bots or fewer each has a
-  row with its name); and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
-  the command begun. Projects nothing goes on in are one row that opens in place.
-- **How something stands** is a mark and a word, "needs you" or "failed". While a bot works, the side and a board's
-  cards show the mark alone, five small tiles that move, and the word is its tooltip
-  ([DESIGN.md](../apps/ios/DESIGN.md#marks)).
-- **A page** has its own head with its name and the way back. A card opened from a board stands beside
-  it, and can be opened as a page.
-- **Only what a phone may see** is there for a Forge on another Mac: no results, knowledge, files,
-  memories, secrets or routine switches.
+The chosen design is [the simpler apps](design/simple/README.md), with its `mac-*.png` drawings. It takes
+precedence over earlier screen descriptions. The iPhone changes are separate from this Mac implementation.
+
+- **The sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
+  Its present name and face open the one Chat (also ⌘1); its white waiting count stands alone, never beside a
+  second needs-you mark. There is no Chat or Results row and no duplicate lead. `+` beside Projects and Bots
+  begins the corresponding sentence in Chat. Quiet projects unfold in place. Bots itself opens everyone's timeline.
+- **The bots that matter now are large:** the open project's bots, any at work, and any needing you or stuck,
+  with their names and what they do. The others are small named-on-hover faces, wrapping without a cutoff or fade.
+  Clicking a bot preserves that sizing context, so nothing jumps under the pointer. In Chat no project is open.
+- **The factory's name** opens Used today, Settings, and other factories when there are any. **Pause all work
+  is omitted until #330 supplies a real factory-wide pause.** Pausing routines alone must never carry that label
+  (operator, #327).
+- **The marks** are `PixelMark`: the empty field when a bot needs you, ahead of moving tiles while it works;
+  the broken block for work that got stuck. A sidebar mark stands alone with a tooltip and VoiceOver name.
+- **A project** is its name, linked faces of its bots and the first sentence of its `about` (operator, #327),
+  then Now, Done, Next and Files. Empty parts are absent. Done shows the three newest accepted results beside
+  each other: the whole after picture, sentence and day; without a picture, the sentence takes its place. Its
+  All link opens that project's comparisons. Next shows three, with All n at the end of the heading to unfold
+  the rest. Files is one heading with All n. Part names are small and muted.
+- **A bot** is its face, name, one line on what it is for, then Now and its timeline by day. On that bot's
+  page the work rows have no repeated face. Questions are rows under Now; clicking one opens that question in Chat.
+- **One work row** is the bot's face, the work's name and underneath how it stands. No card number, run or step
+  is shown. A card link by number still works.
+- **All results of a project**, not a global page, has accepted finished work newest first: its sentence,
+  project and day, and before and after beside each other, 332 points wide. The app asks result.list for 200.
+  Below 200 factory results, Done says All n; at 200 it says All without a guessed count, with no limit notice
+  (operator, #327). Project-scoped pagination is deferred to #334.
+- **Pictures** on a work page, in a Done question and among a project's comparisons share one large viewer:
+  Before or After above it, arrows to change, Escape or a click beside it to close. The page or question stays
+  behind it. Clicking a project's Done thumbnail opens the work page instead.
+- **One piece of work** is the same page from Chat, Projects, Bots or a link. Its second line links to its
+  project and bot, and its project is marked in the sidebar. Back names the origin (including the lead's
+  present name), and Back, ⌘[ or Escape returns to the same position and draft. Under way it has its name,
+  what was asked, and Now with the bot's last words and Stop. Finished, its result sentence is the title,
+  followed by pictures, What was tried and What was asked. The unfinished layout is `iphone-work.png` in
+  the column of `mac-work-finished.png` (operator, #327). The card chat, inspector and facts are gone.
+- **Settings** keeps the existing controls and groups Knowledge, services and keys, phones and other Macs,
+  what bots may do (including instructions, skills and model), memory, routines and usage. These no longer
+  have sidebar destinations. Activity is the bots' timeline, not a separate page; routines have switches,
+  not a history page.
+- **Only what a phone may see** is there for a factory on another Mac: no results, knowledge, files,
+  memories, secrets or routine switches. A local Mac view never grants another Mac an extra call.
 
 ## 5. Talking
+
+**Only Chat has a prompt**, addressed to the lead. Talk to developer, Talk about shop and Talk about this
+open Chat with `@developer `, `shop ` and `#83 ` begun, respectively, preserving an existing draft after that
+prefix and focusing the prompt. No project, bot, work, usage or Settings page has a prompt.
 
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 
@@ -75,11 +110,11 @@ The prompt is the iPhone's (I§5.4), and it takes commands and names as you type
 - In an empty chat prompt, ↑ recalls your last message, then older ones; ↓ goes forward again,
   then back to empty. Editing ends recall. Nothing is sent, the cursor stands at the end, and an
   open pop-up gets the arrows first. Recall is in memory, scoped to that factory and chat.
-- Under a loaded project-file reader, the prompt shows `With export.md · Version 3  ×` above
-  it, with the recipient preview kept. Sending appends exactly `from projects · file 7` as the last
-  line, using the file's number, never its name, version or selected lines. The chat draws it as
-  it draws that text today. × leaves the context out of this message. There is no context without
-  a loaded file, on Knowledge, Board or Waiting, or on a phone or a Mac paired like one.
+- A loaded local project-file reader has no prompt. Talk about shop opens Chat with that project's name
+  begun and the selected file carried along. Chat shows `With export.md · Version 3  ×` above its prompt,
+  keeping the recipient preview. Sending appends exactly `from projects · file 7`, using only its stable
+  number, never its name, version or selected lines. × leaves it out of this message. No loaded file means
+  no attachment; Knowledge, a phone and a Mac paired like one never supply it. Changing factory clears it.
 - **Hold to talk:** while the button is held, Apple's recognizer turns what you say into text in the
   prompt, on this Mac. Nothing is sent until you send it (I§5.4).
 
@@ -87,8 +122,25 @@ There are no shell commands (`!`) in the app.
 
 ## 6. Answering
 
-An ask stands whole, on the page of what waits and in the chat it came from (I§6.1). On this Mac you can
-give every answer the terminal has:
+Questions stand over the lead chat's prompt, in its place, using the shared question component in ForgeKit
+([the simpler design](design/simple/README.md), Onur's choice of 2026-12-31). There is no Mac Waiting page.
+The lead's sidebar row carries the count, including work that needs a look without an ask. Items are oldest
+first; one is shown at a time with “2 of 3”, Previous question, Next question and Later (with one alone, only Later). The bot's face,
+canonical head, warnings, literal box, facts and notes stay together. A bot's reason stays in the box in
+quotation marks. A long ask scrolls inside its panel; long choices or a growing answer may scroll too,
+never crowding out the last readable line of what they cover. Answers remain off until its exact contents have been seen to the end and its arrival rest has ended.
+A changed ask loses its read proof immediately, says “This ask changed. Read it again.” and rests again.
+Unknown or incomplete content never gains an answer by moving into the prompt.
+
+Later restores the prompt and leaves a neutral accent button with PixelMark's empty field and “1 question
+waits” (or “2 questions wait”). It lasts for this window's session in that factory; new questions do not undo
+it. A new item comes up automatically only on arrival with an empty, unfocused prompt. Neither arrival nor
+an explicit question link deletes a draft. A bot/work's needs-you link, an old Waiting link or a notification
+that names an ask opens Chat with that exact question selected, even if the ask list is still loading.
+
+Left/right arrows move between questions only while the question's field is empty; Escape means Later.
+Return never answers a permission, including a denial in words. The answers have the same neutral style.
+On this Mac you can give every answer the terminal has:
 
 - **Allow once,** or **deny,** with words to the bot if you like.
 - **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
@@ -99,29 +151,36 @@ give every answer the terminal has:
 - **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
   no with words.
 
-Runs that wait without an ask stand under the asks: one that Forge stopped under, one your plan's limit
-stopped once that has reset, and one whose Claude Code says nothing. Each says why it stands still, and you
-let it go on or give it up there.
+Work that waits without an ask uses the same queue and prompt slot: one that Pixelbots stopped under,
+one your plan's limit stopped once that has reset, and one whose Claude Code says nothing. Each says why
+it stands still and keeps its existing Go on/Give it up controls. A paired Mac keeps the phone's eligibility
+and Touch ID signing; moving its controls does not grant local-Mac abilities.
 
-Nothing an ask covers is cut, and no answer is given by a key alone. An ask that changed while it was open
-says so and takes no answer until you've seen it as it is.
+A field for your own words is present only where the canonical ask accepts them: questions, permission
+denials and unfinished work. Other kinds omit it (Onur, 2026-12-31). It never turns a message into a yes.
+A successful answer leaves one quiet line in this window's lead chat; a refusal remains in the Mac's words
+under the same ask, without a success line. An ask removed elsewhere loses its controls rather than letting
+an old click answer the next one. The existing backend chat history remains authoritative across launches.
+
+Nothing an ask covers is cut, and no permission is answered by a key alone. No shortcut or already-open
+More popover bypasses connectivity, the arrival rest, reading the end, or the latest exact ask check.
 
 ## 7. What only this Mac has
 
 | Page | What it does | Calls |
 |---|---|---|
-| Results | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
+| A project's Done / All | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
-| A bot | What it waits for you with, first, and a click opens that in Waiting; then its cards: now, next, done | `bot.list`, `approval.list`, `board.*` |
-| A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
-| About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
+| A bot | Its face and purpose, questions under Now opening Chat, then its work timeline | `bot.list`, `approval.list`, `board.*`, `run.list` |
+| Settings: a bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
+| Settings: about a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
 | `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
 | `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
 
 **Deleting a project** (§4.4, ADR 71). "Delete…" is in the context menu of the project's row in the side, and ⌘⌫ does
-it for the project whose chat, board or files are open. With a card opened over it as a page, or beside its board,
+it for the project whose page or files are open. With work opened over it as a page,
 the key does nothing, and in a prompt with something written it deletes that text, as everywhere on a Mac. Both ask
 first, in the system's own dialog, "Delete shop?". It begins "This can't be undone." and says how many cards go, how
 many of them are open, and how many files, as `project.deletion` counts them, and that Forge's older backups of the whole
@@ -143,8 +202,8 @@ When it goes here or elsewhere on this Mac, its page returns to the factory's ch
 **A secret** is typed into a field that never shows it, goes to the Keychain, and isn't shown again. **A
 service** that needs a sign-in opens its own page in your browser.
 
-A card's workflow can be chosen on its page, until work on it has started. But for deleting a project or a bot,
-everything else about a card, a bot or a project is changed by asking a bot (ADR 38).
+But for deleting a project or a bot, changes to a card, bot or project are asked for in Chat (ADR 38).
+The work page has no workflow picker or other card facts.
 
 ## 8. A Forge on another Mac
 

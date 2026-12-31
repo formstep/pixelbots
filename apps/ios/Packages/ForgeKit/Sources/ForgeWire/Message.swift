@@ -34,6 +34,11 @@ public struct ApprovalNotice: Decodable, Hashable, Sendable {
 
     /// The ask, if it asks you. None is anything else, as your answer.
     public var asks: Asked?
+    public struct Answered: Decodable, Hashable, Sendable {
+        public var id: Int
+    }
+    /// Lets a local acknowledgment yield to the durable chat line.
+    public var answers: Answered?
 }
 
 /// What posting a message would start, without posting it.

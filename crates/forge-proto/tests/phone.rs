@@ -49,6 +49,8 @@ const EVENTS: &[&str] = &[
     "card.started",
     "channel.created",
     "factory.loaded",
+    "factory.paused",
+    "factory.resumed",
     "message.posted",
     "message.shared",
     "project.changed",
@@ -156,6 +158,9 @@ fn params(method: &str, json: &Value) -> Result<Value, String> {
         method::BOT_LIST | method::PROJECT_LIST | method::BOARD_LIST | method::ROUTINE_LIST => {
             again::<FactoryParams>
         }
+        method::FACTORY_WORK_STATE | method::FACTORY_PAUSE | method::FACTORY_RESUME => {
+            again::<forge_proto::WorkParams>
+        }
         method::CHANNEL_HISTORY => again::<HistoryParams>,
         method::CHANNEL_PREVIEW | method::CHANNEL_POST => again::<PostParams>,
         method::BOARD_SHOW => again::<BoardParams>,
@@ -168,6 +173,8 @@ fn params(method: &str, json: &Value) -> Result<Value, String> {
         method::APPROVAL_GET => again::<ApprovalParams>,
         method::APPROVAL_RESOLVE => again::<ApprovalResolveParams>,
         method::QUESTION_ANSWER => again::<QuestionAnswerParams>,
+        method::RESULT_LIST => again::<phone::ResultListParams>,
+        method::RESULT_PICTURE => again::<phone::ResultPictureParams>,
         _ => return Err("no type for these params".into()),
     };
     read(json)
@@ -180,6 +187,9 @@ fn result(method: &str, json: &Value) -> Result<Value, String> {
         method::SUBSCRIBE => again::<SubscribeResult>,
         method::PING => again::<PingResult>,
         method::FACTORY_LIST => again::<Vec<FactorySummary>>,
+        method::FACTORY_WORK_STATE | method::FACTORY_PAUSE | method::FACTORY_RESUME => {
+            again::<forge_proto::WorkState>
+        }
         method::BOT_LIST => again::<Vec<BotInfo>>,
         method::PROJECT_LIST => again::<Vec<ProjectInfo>>,
         method::CHANNEL_HISTORY => again::<Vec<MessageInfo>>,
@@ -200,6 +210,8 @@ fn result(method: &str, json: &Value) -> Result<Value, String> {
         method::APPROVAL_GET => again::<phone::PhoneApproval>,
         method::APPROVAL_RESOLVE => again::<ApprovalInfo>,
         method::QUESTION_ANSWER => again::<Answered>,
+        method::RESULT_LIST => again::<Vec<forge_proto::ResultInfo>>,
+        method::RESULT_PICTURE => again::<phone::ResultPicturePiece>,
         _ => return Err("no type for this result".into()),
     };
     read(json)

@@ -13,14 +13,10 @@ struct DeskReferencePreviewTests {
         let demo = try await Demo()
         let whereabouts = Whereabouts()
         let text = "@qa Check #83"
-        if inFiles {
-            whereabouts.draft = text
-        } else {
-            demo.store.chat(.lead).draft = text
-        }
+        demo.store.chat(.lead).draft = text
         let screen = Group {
             if inFiles {
-                DeskFiles(session: demo.session, store: demo.store, project: "shop")
+                DeskView(session: demo.session, opening: "files:shop")
             } else {
                 ChatScreen(session: demo.session, store: demo.store, talk: .lead)
             }
@@ -36,6 +32,9 @@ struct DeskReferencePreviewTests {
             try await until {
                 demo.store.shelf[file: .init(factory: demo.store.id, project: "shop", name: info.name)].value != nil
             }
+            #expect(try await !stage.heard().contains { $0.role == "AXTextField" && $0.label.hasPrefix("Write") })
+            try #require(try await stage.heard().first { $0.label == "Talk about shop" }).press()
+            demo.store.chat(.lead).draft = text
         }
         try await Task.sleep(for: .milliseconds(700))
         let heard = try await stage.heard()

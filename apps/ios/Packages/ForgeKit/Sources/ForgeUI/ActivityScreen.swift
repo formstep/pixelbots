@@ -33,11 +33,7 @@ struct ActivityScreen: View {
             problems: problems, isRead: isRead, hasPrompt: isDesk
         ) { _ in
         } content: { seen in
-            if isDesk {
-                DeskActivity(store: store, seen: seen)
-            } else {
-                PhoneActivity(store: store, seen: seen)
-            }
+            PhoneActivity(store: store, seen: seen)
         }
     }
 }

@@ -19,11 +19,12 @@ mod github;
 mod mcp;
 mod me;
 mod memory;
+mod pause;
 mod phone;
 mod project_files;
 mod projects;
 mod reader;
-mod results;
+pub(crate) mod results;
 mod routines;
 mod runs;
 mod secrets;
@@ -59,17 +60,17 @@ impl Failure {
     }
 
     /// The request can't be right, whatever the factory holds.
-    fn invalid(message: impl Into<String>) -> Self {
+    pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::new(code::INVALID_PARAMS, message)
     }
 
     /// The request doesn't go with how things are now.
-    fn conflict(message: impl Into<String>) -> Self {
+    pub(crate) fn conflict(message: impl Into<String>) -> Self {
         Self::new(code::CONFLICT, message)
     }
 
     /// What the request names isn't there.
-    fn not_found(message: impl Into<String>) -> Self {
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
         Self::new(code::NOT_FOUND, message)
     }
 
@@ -101,7 +102,7 @@ impl From<StoreError> for Failure {
     fn from(e: StoreError) -> Self {
         let code = match &e {
             StoreError::NotFound(_) => code::NOT_FOUND,
-            StoreError::Conflict(_) => code::CONFLICT,
+            StoreError::Conflict(_) | StoreError::Paused => code::CONFLICT,
             _ => code::INTERNAL,
         };
         Self::new(code, e.to_string())
@@ -198,8 +199,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::ARTIFACT_PIN => ok(artifacts::pin(daemon, params(p)?).await?),
         method::FILE_LIST => ok(project_files::list(daemon, params(p)?).await?),
         method::FILE_GET => ok(project_files::get(daemon, params(p)?).await?),
-        method::RESULT_LIST => ok(results::list(daemon, params(p)?).await?),
-        method::RESULT_PICTURE => ok(results::picture(daemon, params(p)?).await?),
+        method::RESULT_LIST => results::list(daemon, p, by).await,
+        method::RESULT_PICTURE => results::picture(daemon, p, by).await,
         method::BOARD_SHOW => ok(board::show(daemon, params(p)?).await?),
         method::BOARD_LIST => ok(board::list(daemon, params(p)?).await?),
         method::CARD_SHOW => ok(board::card(daemon, params(p)?).await?),
@@ -224,7 +225,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
-        other => more(daemon, other, p).await,
+        other => more(daemon, other, p, by).await,
     }
 }
 
@@ -244,8 +245,11 @@ pub async fn write_from_phone(
 }
 
 /// Routines, usage, phones, templates, settings and workflows.
-async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
+async fn more(daemon: &Arc<Daemon>, name: &str, p: Value, by: Caller) -> Reply {
     match name {
+        method::FACTORY_WORK_STATE => ok(pause::state(daemon, params(p)?, by).await?),
+        method::FACTORY_PAUSE => ok(pause::pause(daemon, params(p)?, by).await?),
+        method::FACTORY_RESUME => ok(pause::resume(daemon, params(p)?, by).await?),
         method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
         method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
         method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),

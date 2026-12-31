@@ -22,7 +22,7 @@ struct UsedScreen: View {
         Page(
             session, store, tab, needs: [.bots, .projects, .runs, .usage],
             writer: Writer(store, .page(from: "from factory")), problems: [shared], isRead: true,
-            hasLead: false, hasPrompt: isDesk, alsoReads: session.readLimits
+            hasLead: false, hasPrompt: false, alsoReads: session.readLimits
         ) { _ in
         } content: { seen in
             let limits = limits(seen, isSaid: shared != nil)

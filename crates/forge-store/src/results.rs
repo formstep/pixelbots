@@ -139,18 +139,50 @@ fn row(r: &Row<'_>) -> rusqlite::Result<Shown> {
     })
 }
 
+const SELECT_SHOWN: &str = "SELECT r.card, c.title, c.project, u.bot, u.number, r.words, r.tried,
+    r.tainted, r.created_at,
+    EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'before'),
+    EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'after')
+    FROM results r JOIN cards c ON c.number = r.card JOIN runs u ON u.id = r.run_id";
+
 /// The newest `limit` results, the last shown first.
 pub fn list(conn: &Connection, limit: u32) -> Result<Vec<Shown>> {
-    let mut st = conn.prepare_cached(
-        "SELECT r.card, c.title, c.project, u.bot, u.number, r.words, r.tried, r.tainted,
-             r.created_at,
-             EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'before'),
-             EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'after')
-         FROM results r JOIN cards c ON c.number = r.card JOIN runs u ON u.id = r.run_id
-         ORDER BY r.created_at DESC, r.card DESC LIMIT ?1",
-    )?;
+    let mut st = conn.prepare_cached(&format!(
+        "{SELECT_SHOWN} ORDER BY r.created_at DESC, r.card DESC LIMIT ?1"
+    ))?;
     let rows = st.query_map([limit], row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Results of completed runs on cards in Done, not still waiting for a yes.
+/// Filtering precedes the limit, so unfinished newer work hides nothing.
+pub fn finished_list(conn: &Connection, limit: u32) -> Result<Vec<Shown>> {
+    let mut st = conn.prepare_cached(&format!(
+        "{SELECT_SHOWN} WHERE c.column_key = 'done' AND u.status = 'completed'
+         AND NOT EXISTS (SELECT 1 FROM approvals WHERE kind = 'done' AND status = 'pending'
+             AND json_extract(payload, '$.card') = r.card)
+         ORDER BY r.created_at DESC, r.card DESC LIMIT ?1"
+    ))?;
+    let rows = st.query_map([limit], row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A completed run's result picture for a phone, or a pending Done preview.
+///
+/// Only cards in Done or with a current pending Done ask. Reads result
+/// bytes, never the files or attachments they once came from.
+pub fn finished_picture(conn: &Connection, card: i64, side: Side) -> Result<Option<Picture>> {
+    let visible: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM results r JOIN runs u ON u.id = r.run_id
+         JOIN cards c ON c.number = r.card WHERE r.card = ?1 AND u.status = 'completed'
+         AND (c.column_key = 'done' OR EXISTS (SELECT 1 FROM approvals
+             WHERE kind = 'done' AND status = 'pending' AND json_extract(payload, '$.card') = r.card)))",
+        [card], |r| r.get(0),
+    )?;
+    if !visible {
+        return Ok(None);
+    }
+    picture(conn, card, side)
 }
 
 /// One of the pictures of `card`'s result, if it has it.

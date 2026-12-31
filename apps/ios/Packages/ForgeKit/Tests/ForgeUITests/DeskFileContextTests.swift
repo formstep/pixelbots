@@ -40,6 +40,7 @@ struct DeskFileContextTests {
         #expect(Writer(store, .project("shop")).whole("Why?") == "Why?")
         #expect(Writer(store, .page(), file: file).whole("Why?") == "Why?")
         #expect(Writer(store, .chat(.project("shop"), .project), file: file).whole("Why?") == "Why?")
+        #expect(Writer(store, .chat(.lead, .factorysChat), file: file).whole("Why?") == "Why?\nfrom projects · file 7")
         let away = try await Demo(link: StagedLink(isWriting: false)).store
         #expect(Writer(away, .project("shop"), file: file).whole("Why?") == "Why?")
     }
@@ -73,21 +74,21 @@ struct DeskFileContextTests {
         #expect(try local.chat.posts.last?.text == "Why?")
     }
 
-    @Test func loadedReaderIncludesItAndRemovingItChangesPreviewAndPost() async throws {
+    @Test func aLoadedReaderHandsContextToChatAndRemovalChangesPreviewAndPost() async throws {
         let local = FileLink()
         let link = local.chat
         let demo = try await Demo(link: local)
-        let whereabouts = Whereabouts()
         let stage = try await Stage(
-            DeskFiles(session: demo.session, store: demo.store, project: "shop")
-                .environment(whereabouts).environment(\.isDesk, true),
-            of: demo.session, Setting(name: "desk", screen: CGSize(width: 1_180, height: 780)))
+            DeskView(session: demo.session, opening: "files:shop"),
+            of: demo.session, Setting(name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0))
         try await until { demo.store.shelf[files: "shop"].value != nil }
         let info = try #require(demo.store.shelf[files: "shop"].value?.first)
         let params = FileParams(factory: demo.store.id, project: "shop", name: info.name)
         try await until { demo.store.shelf[file: params].value != nil }
         let file = try #require(demo.store.shelf[file: params].value)
-        whereabouts.draft = "Why?"
+        #expect(try await !stage.heard().contains { $0.role == "AXTextField" && $0.label.hasPrefix("Write") })
+        try #require(try await stage.heard().first { $0.label == "Talk about shop" }).press()
+        demo.store.chat(.lead).draft = "Why?"
         try await until { try link.previews.contains { $0.text == "Why?\nfrom projects · file \(info.number)" } }
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("With \(info.name) · Version \(file.shown.version)") })
@@ -96,10 +97,10 @@ struct DeskFileContextTests {
         try #require(try await stage.heard().first { $0.label == "Send" && $0.isOn }).press()
         try await until { try !link.posts.isEmpty }
         #expect(try link.posts.last?.text == "Why?")
-        #expect(try link.posts.last?.channel == "shop")
+        #expect(try link.posts.last?.channel == "all")
         // Leaving it out covers one message, not every later one.
         #expect(try await stage.heard().contains { $0.label == "Remove file" })
-        whereabouts.draft = "@all stop"
+        demo.store.chat(.lead).draft = "@all stop"
         try #require(try await stage.heard().first { $0.label == "Send" && $0.isOn }).press()
         try await until { try link.posts.count == 2 }
         #expect(try link.posts.last?.text == "@all stop\nfrom projects · file \(info.number)")

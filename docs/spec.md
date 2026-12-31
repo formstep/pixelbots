@@ -550,7 +550,7 @@ There is one rule for workspaces:
 proposed → queued → running ⇄ waiting (permission · gate · budget · provider · go_on · you)
                        → completed | failed | cancelled
 proposed → rejected                  (can't be resumed; it takes a new request)
-running  → suspended                 (daemon shutting down cleanly; resumes by itself)
+running  → suspended                 (clean shutdown or factory pause; resumes when permitted)
 running  → interrupted               (daemon died; you resume or discard)
 ```
 
@@ -575,12 +575,37 @@ Workflow runs: `running · waiting_gate · waiting_you · completed · failed ·
 
 Every run has a token budget, a tool-call budget, a wall-clock limit and a per-tool timeout, from `forge.toml` and overridable per bot and per workflow step. A run that reaches a budget pauses (`waiting: budget`) and asks you whether to continue; one of a roll call (§6.2) ends. Every run can be cancelled: with `^c` where it talks, `forge run cancel`, or a message that's only a stop (§6.2). When the context window fills up, Claude Code compacts the session's older turns into a summary.
 
+### 7.3.1 Pause all work
+
+A person's **Pause all work** applies to one whole factory. `forge pause` sets it and
+`forge resume` lifts it (`--factory` selects the factory). It is kept in the factory's database,
+so restarting forged never lifts it. Only a person, on this Mac or a paired Mac or phone, can
+set or lift it; a bot's session, including the lead's, is refused.
+
+While paused, no run starts or resumes, regardless of its authorization or the chain that led
+to it: messages (including approved bot requests), Ready cards and their follow-ups, routines,
+workflow steps (checks included), peer questions, answered waits and Claude limit resets all wait. Queued runs
+stay queued. Existing drivers receive the same suspension signal as during an install; runs
+already waiting for an answer keep that wait. Resume takes up suspended and queued work once;
+it does not answer an ask, override a limit or resume an interrupted run.
+
+You can still write in chat and on cards. Your message and the work it asks for are saved;
+the existing system-notice row says **Everything is paused. Bots answer when you resume.**
+Cancelling work remains possible. Routine switches and the routines-only pause stay independent.
+
+`factory.work_state` exposes one value, `paused_at_ms` (null while not paused).
+`factory.pause` and `factory.resume` return that same state. Paired devices name the factory
+explicitly; writes carry their normal `request_id` and replay protection. The events
+`factory.paused` and `factory.resumed` carry this value too. The single admission function takes
+the factory's stored state and the run's project, in the transaction that claims the run;
+today it considers only the factory pause. Project pause is not implemented or on the wire.
+
 ### 7.4 Journal and resume
 
 - Before every step, Forge writes the step as **started**; after it, **finished** with its result. Large outputs go to a blob store; the model sees the first and last 16 KB plus a reference it can page through.
 - On restart, a step that was started but not finished becomes **outcome unknown**. Its result tells the model: *Forge stopped while this was running; check the state before retrying.* Side-effecting tools are never retried automatically.
 - At run start the effective configuration (bot definition, instructions, skill texts, permissions, model settings, workflow definition) is saved as a content-addressed **config snapshot**. Resuming offers the original snapshot or the current factory; the run screen shows what changed since (files the run read, factory commit).
-- Suspended runs resume by themselves. Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you. A roll call's run (§6.2) that was going on isn't taken up again, as its answer would come too late: it has failed. One that hadn't begun starts when forged is back.
+- Suspended runs resume by themselves, unless the factory is paused (§7.3.1). Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you. A roll call's run (§6.2) that was going on isn't taken up again, as its answer would come too late: it has failed. One that hadn't begun starts when forged is back.
 - What follows a card's run (§6.2) is decided as that run ends, in the same transaction, from the messages and runs that are stored: which of yours came after what the run had read is the event log's order. So a message at that moment, or forged stopping then, gives one run, neither none nor two. A card's interrupted run is still the card's: what you write there waits until you resume or discard it.
 
 ### 7.5 Authorization: who may start a run
@@ -646,7 +671,7 @@ In the terminal `n` on such an ask puts the keys in the prompt of the page you'r
 
 In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits. You get one for each finished card too, with its ask (§10.1), whoever started its work: `#80 is finished: done? Open Forge to answer.` And you get one if the work of a card that you put in Done didn't come in, or came in without your files, as nothing asks you about that card.
 
-**Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change.
+**Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change. A paired phone may give a signed `once` after Face ID while `forge phone answers` is on, signing the whole current ask including the outside-content mark, what didn't come in and what a yes brings in. After settling the copy, forged revalidates the signed description, holds its folder/check and copy/checkout state through acceptance, and refuses an intervening store change without accepting the yes or starting anything. Arrival still checks Git changes made outside forged. A branch whose arrival cannot be described gets no `shown` and no phone yes. A phone's no is what you write in the card's chat (`channel.post`), not `approval.resolve` with unsigned words. The phone's switch, signature, stale-ask and replay checks are those of [spec-relay.md](spec-relay.md) §6.
 
 **Whether the lead may read your code** is asked by Forge once, with a new factory (§13.1). It's answered `once` or `deny`, on the Mac only, and forged refuses any other answer, words with it, and a phone's.
 
@@ -868,7 +893,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 - **Words** are one line of at most 200 characters, and there are at most eight things it tried. A secret or a hidden character in one refuses the call; what's shown is cleared of the secrets known then.
 - **What it says is the bot's word.** Forge doesn't look at whether a picture shows what the words say. If the run had read untrusted content, the result is marked.
 - **One a card:** shown again, the new one takes its place. When all pictures of a factory pass 40 MB the oldest results go, never the one just shown.
-- **`result.list` and `result.picture`** are yours on this Mac. A bot's session can't call them, nor can a phone.
+- **`result.list` and `result.picture`** are yours, never a bot's session's. A paired phone may read them for an explicitly named factory: its list includes only completed runs' results on cards already in Done, not work still waiting for a yes. A picture is available for such a card or as a preview for its current pending Done ask, and only from a completed run's stored result. It is addressed by card and before/after, never by a file path or an attachment id. The phone receives bounded pieces (192 KiB of bytes per reply, 2 MiB in all) with a content hash that keeps successive pieces together; the Mac's socket keeps its existing whole-image reply ([spec-relay.md](spec-relay.md) §5.4). Result events still do not reach a phone.
 
 ---
 
@@ -976,7 +1001,7 @@ Method groups (`group.verb`, paginated lists):
 |---|---|
 | session | hello, subscribe, ping |
 | daemon | status, restart, doctor |
-| factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept |
+| factory | list, register, init, validate, reload, status, commit, pull, migrate, trust.list, trust.accept; work_state, pause, resume (human-only, including paired devices, §7.3.1) |
 | project | list (each with what it's about, its bots, who answers there, how many cards are open (in Ready or later and not Done), whether something waits there, and when it was last written in or had a card come into Ready), new, change, deletion (what a delete would take, in numbers, or why it's refused), delete, env.refresh. The two for deleting are yours, on the Mac's socket only: no bot's session and no phone (§4.4) |
 | folder | list, link, unlink (this Mac's folders) |
 | channel | history, preview (what a post would start), post, share. The name is from before projects: each takes any place (§3), in a field `channel`: `all`, `shop`, `#80`. `history` still reads an old chat with a bot (`@qa`); nothing is posted to one |

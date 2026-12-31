@@ -30,6 +30,7 @@ pub mod memories;
 pub mod messages;
 mod migrations;
 pub mod notes;
+pub mod pause;
 pub mod permission_decisions;
 pub mod phone_requests;
 pub mod project_files;
@@ -66,6 +67,9 @@ pub enum StoreError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// Admission was deferred, not a failed run or a refused message.
+    #[error("all work is paused; resume the factory to let it go on")]
+    Paused,
     #[error("the store has stopped")]
     Closed,
     #[error("{0}")]
@@ -191,6 +195,16 @@ impl Store {
         // Both errors mean the store thread is gone; there's nothing more to say.
         self.jobs.send(job).map_err(|_closed| StoreError::Closed)?;
         rx.await.map_err(|_closed| StoreError::Closed)?
+    }
+
+    /// Install SQLite test hooks on the actor's connection. Only enabled by
+    /// test dependencies, so tests can observe the real commit boundary.
+    #[cfg(feature = "test-hooks")]
+    pub async fn configure_for_test(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        self.run(f).await
     }
 
     /// Read without a write transaction.

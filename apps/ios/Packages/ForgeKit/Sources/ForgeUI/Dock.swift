@@ -156,6 +156,7 @@ struct Dock: View {
     @Environment(\.phoneTalk) private var phoneTalk
     @Environment(\.tabMarks) private var marks
     @Environment(\.run) private var run
+    @Environment(\.questionContext) private var questionContext
     @Environment(\.openReference) private var openReference
 
     init(
@@ -173,12 +174,18 @@ struct Dock: View {
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
-            if isLeadHome, !isDesk, marks.waiting > 0 {
-                PhoneQuestionsButton(count: marks.waiting)
-            }
-            if !isDesk, let phoneTalk, let store = writer?.store {
+            if let questionContext {
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                    if let hint { prompt(hint) }
+                }
+            } else if !isDesk, let phoneTalk, let store = writer?.store {
                 PhoneTalkButton(about: phoneTalk, store: store)
-            } else if let hint { prompt(hint) }
+            } else {
+                if isLeadHome, !isDesk, marks.waiting > 0 {
+                    PhoneQuestionsButton(count: marks.waiting)
+                }
+                if let hint { prompt(hint) }
+            }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
             if hasTabs, !isRaised, !isDesk {
@@ -204,7 +211,7 @@ struct Dock: View {
             recall.edited(draft)
             if !draft.isEmpty { landed = nil }
         }
-        .onChange(of: writer?.file) { omittedFile = nil }
+        .onChange(of: offeredFile) { omittedFile = nil }
         .onChange(of: writer?.talk) { recall = Recall() }
         .onChange(of: writer?.store.id) { recall = Recall() }
         .onChange(of: whereabouts.writesOn, initial: true) {
@@ -261,9 +268,19 @@ struct Dock: View {
         writer.flatMap { $0.isPage ? nil : $0.store.chat($0.talk) }
     }
 
+    private var offeredFile: FileContext? {
+        #if os(macOS)
+            if isDesk, writer?.store.isHere == true, writer?.talk == .lead, writer?.isPage == false {
+                return whereabouts.deskFile
+            }
+        #endif
+        return writer?.file
+    }
+
     /// Preview and send use the very same context. A phone never adds it.
     private var writing: Writer? {
         guard var writer else { return nil }
+        writer.file = offeredFile
         if !isDesk || !writer.store.isHere || writer.file == omittedFile { writer.file = nil }
         return writer
     }

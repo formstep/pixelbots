@@ -73,6 +73,13 @@ public final class PhoneAnswers {
     /// How often the Mac took an answer, and how often it or this device
     /// didn't.
     public private(set) var taken = 0
+    /// An acknowledged answer, not a disappearance or a local optimistic tap.
+    public struct Taken: Hashable, Sendable {
+        public let factory: String
+        public let ask: ApprovalInfo
+        public let answer: Given
+    }
+    public private(set) var lastTaken: Taken?
     public private(set) var refused = 0
     /// Whether iOS asks for your face, or did a moment ago: its dialog stands
     /// over the app, which isn't left by that.
@@ -180,6 +187,7 @@ public final class PhoneAnswers {
             guard factory.isConnected else { throw LinkError.notConnected }
             _ = try await writes.during { try await link.call(request.method, request.params) }
             taken += 1
+            lastTaken = Taken(factory: factory.id, ask: request.ask, answer: request.answer)
             await readAgain(factory)
             entries[key] = nil
         } catch let error as LinkError where error.isCut && link.writesOnce {
@@ -335,7 +343,7 @@ extension Ask {
     /// Whether a phone signs its answer (docs/spec-relay.md §6.1).
     var isSigned: Bool {
         switch self {
-        case .permission, .budget, .runStart, .gate: true
+        case .permission, .budget, .runStart, .gate, .done: true
         default: false
         }
     }
@@ -352,6 +360,9 @@ extension ApprovalInfo {
     func takes(_ answer: PhoneAnswers.Given) -> Bool {
         switch (ask, answer) {
         case (.mention, .once), (.mention, .deny): true
+        // A no needs words. Those go through card chat, not an unsigned
+        // addition to the yes/no signature (spec-relay §6.1).
+        case (.done, .deny): false
         case (_, .once), (_, .deny): ask.isSigned && shown != nil
         case (.question(let question), .choice(let choice)):
             (1...max(1, question.choices.count)).contains(choice) && !question.choices.isEmpty
