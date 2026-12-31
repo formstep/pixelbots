@@ -47,14 +47,15 @@ forge
 The first time, Forge asks which code the bots work on, and where your *factory* goes: the folder
 that says who your bots are and what they may do. Both are filled in already, so press `⏎` twice.
 
-### 3. Pick your bots
+### 3. Say what you want
 
-Forge asks if it may look at your project and what you'd like help with, then suggests bots that
-fit. `space` ticks one, `p` shows what it may do, and `⏎` adds the ones you ticked.
+Your factory starts with one bot, `lead`, which plans the work. Forge asks if `lead` may read your code;
+it's under `waiting`. Then `lead` asks what you want help with and proposes the first bots. Nothing is made
+until you say yes.
 
 ### 4. Ask for something
 
-Just write, and `lead` answers, the bot that plans the work. Or name the bot you want, and press `⏎` again when Forge asks if it should start:
+Just write, and `lead` answers. Or name the bot you want, and press `⏎` again when Forge asks if it should start:
 
 ```text
 @developer how do I run the tests here? Run them and tell me what fails.
