@@ -1195,6 +1195,30 @@ phone. Whoever adds one adds it to the test beside the list too.
   answered with that code.
 - Every factory registered on this Mac can be named; `factory.list` shows them.
 
+**Results (card #329).** `result.list` takes `{ factory, limit? }`; `factory` is required, not
+inferred from another open view. It returns the Mac's `ResultInfo` shape (redacted words, taint
+mark, card/project/bot/run, time, tried, and which picture sides), never local paths. Filtering
+precedes `limit` (at most 200): only a completed run's result on a card already in Done, without
+a pending Done ask. Work still waiting for your yes is not in Results.
+
+`result.picture` takes `{ factory, card, side, offset?, sha256? }`. It reads only that factory's
+stored result picture, never a file or another kind of picture. It is available only from a
+completed run, on a card in Done or one with a current pending Done ask (the before/after preview).
+A missing or unavailable result/side is `NOT_FOUND`. Unknown fields (including paths and picture
+ids), a missing factory, and invalid offsets are refused. Each reply is
+`{ mime_type, offset, total, sha256, data }`: base64 of at most **192 KiB** of raw bytes, at most
+**2 MiB** in all. Start at offset zero; later offsets are multiples of 196608 below `total`,
+with the first reply's `sha256`. A missing continuation hash is `INVALID_PARAMS`; a different
+hash is `CONFLICT`, "this result picture changed; read it again". This bounds every reply far
+below 6 MiB without truncating an image. Every stored result already fits 2 MiB, so no reduced
+copy is needed to fit the phone limit. The app joins only matching pieces and verifies the whole
+hash before showing a picture. It discards partial reads on an error. No path from the original
+file is returned, and `result.shown` is still not an event sent to a phone.
+
+These are additions within phone version 1: an older phone keeps its existing calls and asks;
+it doesn't gain a Done answer until its app knows that signed kind. Local socket result calls
+are unchanged (whole `ToolImage` pictures); bots still cannot call either method.
+
 **What that leaves out, plainly.** A phone can't change a bot, a permission, a routine, a secret, a
 project or the trust in factory files; can't start a workflow; can't read a file, git, memory or
 the event log; can't pair or remove a phone. It can write to a bot, and a message from a phone is
@@ -1457,6 +1481,7 @@ Settled by Onur on 2026-12-24 (ADR 42). forged refuses the rest whatever the app
 | `mention` | `approval.resolve` with `once` or `deny` |
 | `question` | `question.answer` ([§7.3](#73-answering)) |
 | `permission`, `budget`, `run_start`, `gate` | `approval.resolve` with `once` or `deny`, signed after Face ID ([§6.2](#62-the-signature)), while the Mac's switch is on |
+| `done` | `approval.resolve` with `once`, signed after Face ID while that same switch is on. A no goes in the card's chat (`channel.post`); `deny` here is `FORBIDDEN`, "say what's missing in the card's chat". |
 | `trust`, `proposal`, `skill_change`, `mcp_tools`, `brief`, `term`, `decision`, `read_code`, and any kind added later | shown. `FORBIDDEN`, "answer this on the Mac" |
 
 Refused for every kind:
@@ -1465,11 +1490,11 @@ Refused for every kind:
   keep a rule on the Mac";
 - an edited command (`command` in the params): `FORBIDDEN`, "a phone can't edit a command".
 
-Refused for the third row: `words` with an answer, `FORBIDDEN`, "a phone's answer takes no words; say
+Refused for both signed rows: `words` with an answer, `FORBIDDEN`, "a phone's answer takes no words; say
 why on the Mac". The bot would read them, and they aren't in what the phone signs.
 
 **The switch** is `signed_answers` in `phone.toml`, on unless you turn it off with
-`forge phone answers off` or in the settings. Off, the third row is answered like the fourth:
+`forge phone answers off` or in the settings. Off, both signed rows are answered like the Mac-only row:
 `FORBIDDEN`, "this Mac takes that answer on the Mac only". The hello tells the app
 ([§5.3](#53-hello-and-versions)), so it shows those asks without the buttons.
 
@@ -1493,7 +1518,10 @@ shown = SHA-256("forge-phone ask v1" ‖ 0x00 ‖ the JSON of
 
 An ask that isn't sent whole has no `shown`, and so can't be answered from a phone: a write or a
 card's changed description whose diff leaves lines out (`more` over 0), or a write whose diff isn't
-there at all. A card's text and a comment are always sent whole. What you approve on a phone is what
+there at all. A card's text and a comment are always sent whole. A `done` ask with a branch that
+isn't brought in by pull request and lacks `comes_in` has no `shown` either: forged couldn't say
+what a yes would bring in. The hash covers the same Done description the Mac gets, including
+`tainted`, `missed`, and the branch's arrival description. What you approve on a phone is what
 you could read there. `shown` is there while the switch is off too.
 
 The JSON is forged's own writing of those six fields, in that order, as this phone's version gets

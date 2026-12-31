@@ -27,6 +27,8 @@ board, are in SQLite (ADR 46).
 
 ## 2. Pick up here (2026-12-31)
 
+**Phone Results / Done** (card #329, `forge/card-329`): backend plus Swift wire/store only; no screens. A phone lists completed results in Done and previews pending Done pictures in bounded pieces, with explicit factory scope. A Done yes is Face ID signed under the existing answers switch; not-done remains card chat. This boundary change waits for Onur before `main`, then reviewer. The runner's inherited-descriptor failures (card #304) keep the full Rust gate red; do not weaken those tests.
+
 **The Mac app takes the terminal screens' place** (ADR 69, Onur's goal of 2026-12-31): a window over the
 same ForgeKit as the iPhone app, [spec-mac.md](spec-mac.md), in `apps/mac/`. It's built and does what the
 screens do but for the list in its §9. The order Onur gave: port everything, take the screens out

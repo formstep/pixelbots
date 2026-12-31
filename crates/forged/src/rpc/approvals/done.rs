@@ -13,7 +13,7 @@ use crate::host::FactoryHost;
 use crate::rpc::wire;
 use crate::{copies, redaction};
 use forge_core::Slug;
-use forge_core::approval::{DoneAsk, DoneChanged, EditedFile, LastSaid};
+use forge_core::approval::{DoneAsk, DoneChanged, EditedFile, LastSaid, Via};
 use forge_core::redact::Redactor;
 use forge_core::text::Lines;
 use forge_proto::{
@@ -37,6 +37,7 @@ pub(super) async fn answer(
     (approval, run): (&Approval, Option<&Run>),
     ask: &DoneAsk,
     p: &ApprovalResolveParams,
+    via: Option<Via>,
 ) -> Result<ApprovalInfo, Failure> {
     let secrets = redaction::for_factory(daemon, host).await;
     let starter = Arc::new(Starter::new(daemon, host, secrets).map_err(Failure::conflict)?);
@@ -52,7 +53,7 @@ pub(super) async fn answer(
                 return Ok((Err(stale), Vec::new()));
             }
             let (taken, begun) = match &answer {
-                Answer::Done => starter.yes(tx, &open, &asked)?,
+                Answer::Done => starter.yes(tx, &open, &asked, via.as_ref())?,
                 Answer::NotDone(said, bot) => {
                     let taken = done::no(tx, &open)?;
                     (taken, works_on(tx, &starter, asked.card, bot, said)?)
@@ -385,7 +386,7 @@ mod tests {
         host.write(2, between).await.expect("written");
         let yes = serde_json::json!({ "id": read.id, "answer": "once" });
         let yes = serde_json::from_value(yes).expect("an answer");
-        let refused = answer(&daemon, &host, (&read, None), &ask, &yes).await;
+        let refused = answer(&daemon, &host, (&read, None), &ask, &yes, None).await;
         let Failure(refused) = refused.expect_err("it isn't as it was");
         let now = move |c: &forge_store::Connection| {
             Ok((

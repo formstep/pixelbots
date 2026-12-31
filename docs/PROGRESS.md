@@ -880,6 +880,8 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 
 ## Needs you
 
+- **Phone Results and signed Done yes** (card #329, `forge/card-329`): backend and Swift wire/store support, no screens. Results lists only completed work in Done; a pending Done ask may preview its result pictures. A signed yes uses the existing Face ID and `forge phone answers` boundary; not-done stays card chat, as Onur chose on this card. New phone calls require an explicit factory and pictures arrive in bounded pieces. Waits for Onur's yes before `main`, then reviewer; no installation or activation authorized. Formatting, workspace clippy and the targeted Rust/Swift phone checks pass. Workspace descriptor tests still find an inherited socket in this runner (card #304 owns that); a final full retry exceeded the runner's ten-minute limit in the backstop stress test. The full Rust gate is not green.
+
 - **The Mac app and all that came with it, into `main`** (2026-12-31; on `operator/mac-app` and
   `dogfood-run`). Most of it is code that limits bots or lets a phone in, so it goes in by your yes, and into
   the bots' Forge after that:

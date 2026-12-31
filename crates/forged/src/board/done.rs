@@ -20,7 +20,7 @@ use crate::host::FactoryHost;
 use crate::redaction;
 use forge_core::approval::{
     AfterDone, Agreed, DoneAsk, DoneBranch, DoneChanged, LastSaid, Resolution, SetsOff, StartAsk,
-    StaysAsk, YesNo,
+    StaysAsk, Via, YesNo,
 };
 use forge_core::arrival::Missed;
 use forge_core::board::columns::{BoardColumn, Spot};
@@ -186,9 +186,10 @@ impl Starter {
         tx: &mut Tx<'_>,
         approval: &Approval,
         ask: &DoneAsk,
+        via: Option<&Via>,
     ) -> Result<(Approval, Vec<Run>), StoreError> {
         let yes = Resolution::yes_no(YesNo::Yes);
-        let taken = approvals::answer(tx, approval.id, &yes, "you")?;
+        let taken = approvals::answer_from(tx, approval.id, &yes, via)?;
         let merged_here = ask.branch.as_ref().filter(|b| !b.by_pull_request);
         let copy = card_copies::of_card(tx.conn(), ask.card)?;
         let (Some(branch), Some(copy)) = (merged_here, copy) else {

@@ -178,7 +178,9 @@ pub async fn resolve(
             let yes = yes_no(&p, "gate", "pass it", "stop it there")?;
             gate::answer(daemon, &host, &approval, ask, (yes, via)).await
         }
-        Ask::Done(ask) => done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p).await,
+        Ask::Done(ask) => {
+            done::answer(daemon, &host, (&approval, run.as_ref()), ask, &p, via).await
+        }
         Ask::Question(_) => Err(question::isnt_resolved(p.id)),
         Ask::Plan(ask) => {
             let yes = yes_no(&p, "plan", "make it", "make nothing")?;

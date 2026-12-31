@@ -168,6 +168,8 @@ fn params(method: &str, json: &Value) -> Result<Value, String> {
         method::APPROVAL_GET => again::<ApprovalParams>,
         method::APPROVAL_RESOLVE => again::<ApprovalResolveParams>,
         method::QUESTION_ANSWER => again::<QuestionAnswerParams>,
+        method::RESULT_LIST => again::<phone::ResultListParams>,
+        method::RESULT_PICTURE => again::<phone::ResultPictureParams>,
         _ => return Err("no type for these params".into()),
     };
     read(json)
@@ -200,6 +202,8 @@ fn result(method: &str, json: &Value) -> Result<Value, String> {
         method::APPROVAL_GET => again::<phone::PhoneApproval>,
         method::APPROVAL_RESOLVE => again::<ApprovalInfo>,
         method::QUESTION_ANSWER => again::<Answered>,
+        method::RESULT_LIST => again::<Vec<forge_proto::ResultInfo>>,
+        method::RESULT_PICTURE => again::<phone::ResultPicturePiece>,
         _ => return Err("no type for this result".into()),
     };
     read(json)

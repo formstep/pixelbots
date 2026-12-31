@@ -8,7 +8,13 @@
 //! the app's tests read too.
 
 mod hello;
+mod results;
 mod signing;
+
+pub use results::{
+    RESULT_PICTURE_BYTES, RESULT_PIECE_BYTES, ResultListParams, ResultPictureParams,
+    ResultPicturePiece,
+};
 
 pub use hello::{
     HelloParams, HelloResult, MIN_PHONE_VERSION, Mismatch, NotPaired, PHONE_VERSION, Pair, Paired,
@@ -50,6 +56,8 @@ pub const READS: &[&str] = &[
     method::SETTINGS_GET,
     method::APPROVAL_LIST,
     method::APPROVAL_GET,
+    method::RESULT_LIST,
+    method::RESULT_PICTURE,
 ];
 
 /// The methods a phone may call that change something.
@@ -102,6 +110,8 @@ mod tests {
             "settings.get",
             "approval.list",
             "approval.get",
+            "result.list",
+            "result.picture",
         ];
         let writes = [
             "channel.post",

@@ -583,10 +583,10 @@ public final class FactoryStore: Identifiable {
             await take(need, \.[about: bot]) { try await $0.call(.botAbout, its) }
         case .results:
             let its = ResultsParams(factory: id, limit: Self.most)
-            await take(need, \.results) { try await $0.call(.resultList, its) }
+            await takeFromLink(need, \.results) { try await $0.call(Method.resultList, its) }
         case .picture(let card, let side):
             let one = ResultPictureParams(factory: id, card: card, side: side)
-            await take(need, \.[picture: one]) { try await $0.call(.resultPicture, one) }
+            await takeFromLink(need, \.[picture: one]) { try await ResultPictures.read(one, over: $0) }
         case .settings:
             await take(need, \.settings) { try await $0.call(.settingsGet, NoParams()) }
         case .secrets: await take(need, \.secrets) { try await $0.call(.secretList, factory) }
@@ -637,6 +637,19 @@ public final class FactoryStore: Identifiable {
         } catch {
             ask(need)
             return Self.words(for: error) ?? Self.notReached
+        }
+    }
+
+    /// Results are shared by phone and Mac, though their picture replies differ.
+    private func takeFromLink<Value: Sendable>(
+        _ need: Need, _ path: WritableKeyPath<Shelf, Loaded<Value>>,
+        _ call: @Sendable (any Link) async throws -> Value
+    ) async {
+        do {
+            shelf[keyPath: path] = Loaded(value: try await call(link))
+            readAt[need] = clock.now()
+        } catch {
+            if let words = Self.words(for: error) { shelf[keyPath: path].problem = words }
         }
     }
 
