@@ -75,16 +75,16 @@ that fails: what's under it will change anyway.
 
 [references/checks.md](references/checks.md) has each with how to see it in a picture. In short:
 
-- **Color:** the accent only on the diamond of what waits for the person and on the send button when
-  it's ready, never on a word or a tab. In a status only the mark has a color. No answer of an
-  ask has it. A bot's hue on its spark and name only.
+- **Color:** the accent only on the tray of what waits for the person, its count and the send button when
+  it's ready, never on a word or a tab's symbol. In a status only the mark has a color. No answer of an
+  ask has it on the iPhone. A bot's hue on its face and name only.
 - **Type:** each line in the text style DESIGN.md gives it; three weights, with names in a list
   regular; sentence case; the Mac's own words lower case; a command monospaced.
 - **Space:** one left edge; the gaps from the scale; nothing touching.
 - **Rows:** the same row on all three tabs. No line under it, no card, and an arrow only where
   DESIGN.md has one.
-- **Sparks:** the terminal's character, bold, in one cell, centered on the row's first line. The
-  second line says the state, not the spark.
+- **Faces:** the bot's own, every pixel sharp, with room to the row's edge and to the words. The
+  second line says the state, not the face.
 - **The dock:** the prompt over three symbols, on tabs and on pushed screens. The chosen tab is
   filled, on a capsule.
 - **Under the bar and over the dock:** what scrolls has faded out before the bar's title and
@@ -114,13 +114,13 @@ Answer "looks right", or a list. One finding is one line with four parts:
 > stylesheet's name, or the spec's section) · **how sure** (measured, or by eye)
 
 - "Bots, dark, developer's row: 'asks you' is in the accent. The word should be `text`, with only
-  `diamond.fill` in `accent-fill` (DESIGN.md, Status). By eye."
-- "Factory, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
+  `tray` in `accent-fill` (DESIGN.md, Status). By eye."
+- "Activity, dark, scrolled: the top half of 'nightly-e2e' shows at the prompt's edge. What
   scrolls is gone before the prompt begins (DESIGN.md, Bars and materials). By eye."
 - "Ask (command), dark: 'Allow once' is cut to 'Allow o…'. A button's label wraps and the button
   grows (DESIGN.md, Buttons). By eye."
-- "Board, dark: a row's text starts at 180 pixels, 60 points. It should be 52 (`margin`, `lead`
-  and `space-m`), as on Bots. Measured."
+- "A project, dark: a row's text starts at 210 pixels, 70 points. It should be 64 (`margin`, `lead`
+  and `space-m`), as on Activity. Measured."
 
 Order the list by harm: an ask shown wrong first, then a message that could go to the wrong bot,
 then a wrong word or state, then what's cut or overlapping, then color, then space. Name the
@@ -136,7 +136,7 @@ tell ios-developer how to write the code. Say what the screen should show.
   and the tabs aren't stand-ins: their sizes and colors count.
 - **The height and curve of a fade.** They're iOS's. What it must hide isn't.
 - **A line that fades** as it nears the bar or the dock. That's where the list happens to stand.
-- **A working bot's spark in another of its eight frames** than the mockup's `✶`.
+- **A face caught in a blink,** or looking aside: the mockup's stands still.
 - **Text that renders a point wider or narrower** than the browser drew it, and wraps one word
   differently, when nothing is cut.
 - **The safe area's size.**
