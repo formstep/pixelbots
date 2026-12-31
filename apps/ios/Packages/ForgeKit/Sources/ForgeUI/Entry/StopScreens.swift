@@ -59,7 +59,7 @@ struct StopScreen: View {
                 Button("Forget", role: .destructive, action: forget)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(verbatim: Self.forgets(paired.number))
+                Text(verbatim: Self.forgets)
             }
     }
 
@@ -70,9 +70,8 @@ struct StopScreen: View {
     private static let couldntForget =
         "This phone couldn't delete its keys. Try again, and restart the phone if that doesn't help."
 
-    static func forgets(_ number: Int) -> String {
-        "This phone's keys for it are deleted. If your Mac still lists this phone, run forge phone remove \(number) there."
-    }
+    static let forgets =
+        "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there."
 
     /// Why the last try didn't even reach the Mac.
     private var reach: String? {

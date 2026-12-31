@@ -103,7 +103,7 @@ import Testing
         // The Mac's yes counts even as you leave: it's kept.
         entry.cancel()
         await entry.settled()
-        #expect(stage == "laptop" && entry.paired?.number == 4)
+        #expect(stage == "laptop")
         #expect(entry.pairing == nil && entry.ended == nil && !entry.isLeaving)
         #expect(nextLink.connects == 1, "at once, or the Mac forgets it")
     }

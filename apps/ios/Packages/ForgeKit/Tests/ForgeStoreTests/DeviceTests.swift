@@ -14,10 +14,8 @@ import Testing
     @Test func noneSpeaksOfAPhoneOrOfYourMac() throws {
         for device in [Device.here, .away] {
             for end in Self.ends {
-                // The command is called so on every Mac.
                 let words = try #require(end.words(on: device))
-                    .replacing("`forge phone pair`", with: "")
-                for word in ["phone", "Face ID", "your Mac", "Your Mac", "iOS"] {
+                for word in ["phone", "Face ID", "your Mac", "Your Mac", "iOS", "terminal"] {
                     #expect(!words.contains(word), "\(end): \(words)")
                 }
             }
@@ -27,6 +25,22 @@ import Testing
                 #expect(!words.contains("phone") && !words.contains("our Mac"), "\(words)")
             }
         }
+    }
+
+    /// The other Mac is named once in each, and its app has the code.
+    @Test func aFailedPairingSaysWhereTheNextCodeIs() {
+        let there = " Get a new code there."
+        let onIt = "et a new code on the Mac that runs Forge."
+        let says: [(PairingEnd, String)] = [
+            (.badCode, "That code is used up or wrong. G" + onIt),
+            (.ranOut, "The code ran out, or the Mac that runs Forge went away." + there),
+            (.tooMany, "The relay had too many tries. Wait a minute, then g" + onIt),
+            (.noAnswer, "The Mac that runs Forge didn't answer." + there),
+            (.unreadable, "This app can't read what the Mac that runs Forge answered." + there),
+            (.notKept, "This Mac couldn't save the pairing. G" + onIt),
+            (.left, "Pairing stopped because this Mac went to sleep. G" + onIt),
+        ]
+        for (end, words) in says { #expect(end.words(on: .away) == words) }
     }
 
     @Test func thePhonesStayAsTheyAre() throws {

@@ -87,6 +87,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [welcome-failed](welcome-failed.html) | A code that's used up or wrong |
 | [pair-scan](pair-scan.html) | Scanning the code |
 | [pair-camera-off](pair-camera-off.html) | The camera isn't allowed |
+| [pair-camera-missing](pair-camera-missing.html) | The camera doesn't start |
 | [pair-paste](pair-paste.html) | Pasting the code, a sheet |
 | [pair-confirm](pair-confirm.html) | The six digits, waiting for the Mac |
 | [pair-wrong-mac](pair-wrong-mac.html) | The code came from another Mac |
