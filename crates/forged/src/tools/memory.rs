@@ -104,10 +104,11 @@ pub fn spec() -> (&'static str, Value) {
     (
         "Save a short note to your memory, for your later runs. Save one when the person \
          corrected you, when a review found something, or when something failed and you found out \
-         why. Keep only what would help on another card: what you did on this one belongs in \
-         your reply, which the card keeps. Where a test, a lint or a script would catch it, that \
-         beats a memory, and where a skill of yours should have said it, propose the change. Say \
-         when it applies and what to do then, in your own words: one thing per memory, never a \
+         why. Keep what will help in later work, not a record of this run: on a card, your reply \
+         already tells that. Where a test, a lint or a script would catch it, that beats a \
+         memory: add it, or if you can't, say so in your reply. Where a skill of yours should \
+         have said it, propose the change. Say when it applies and what to do then, in your own \
+         words: one thing per memory, never a \
          secret or a whole file. Your memories are private to you, and of the project \
          this run is in: your runs there start with the ones that fit. If you have others like \
          it, nothing is saved yet: you're shown them, and save it again with `replaces`, \
