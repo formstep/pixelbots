@@ -70,6 +70,7 @@ struct DeskLiveTests {
         let store = try #require(session.stores["shop"])
         session.choose("shop")
         try await until { store.isConnected && store.bots.value?.map(\.id) == ["lead"] }
+        store.show([.chat(.lead)])
         try await until { store.isNew }
         let first = try #require(store.firstBots())
         first.begin()
