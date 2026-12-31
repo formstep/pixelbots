@@ -85,9 +85,14 @@ fn says_from_outside(a: &ApprovalInfo) -> bool {
         Ask::Question(q) => q.tainted,
         Ask::Plan(p) => p.tainted,
         Ask::ProjectChange(c) => c.tainted,
-        Ask::Budget(_) | Ask::Trust(_) | Ask::Proposal(_) | Ask::McpTools(_) | Ask::Gate(_) => {
-            false
-        }
+        // No run that had proposes a bot.
+        Ask::NewBot(_)
+        | Ask::BotChange(_)
+        | Ask::Budget(_)
+        | Ask::Trust(_)
+        | Ask::Proposal(_)
+        | Ask::McpTools(_)
+        | Ask::Gate(_) => false,
     }
 }
 
@@ -119,6 +124,8 @@ fn words(a: &ApprovalInfo) -> String {
         Ask::Question(_) => "asks you",
         Ask::Plan(_) => "make a project?",
         Ask::ProjectChange(_) => "change a project?",
+        Ask::NewBot(_) => "make a bot?",
+        Ask::BotChange(_) => "change a bot?",
     };
     words.into()
 }

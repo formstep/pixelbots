@@ -74,18 +74,27 @@ impl Starter {
     /// Ready to start cards with the factory's current config, or why the
     /// factory can't be used.
     pub fn new(daemon: &Daemon, host: &FactoryHost, secrets: Redactor) -> Result<Self, String> {
-        let loaded = host.loaded()?;
-        Ok(Self {
+        Ok(Self::with(daemon, host, host.loaded()?, secrets))
+    }
+
+    /// The same, with the factory's config as `loaded` says.
+    pub fn with(
+        daemon: &Daemon,
+        host: &FactoryHost,
+        loaded: Arc<Loaded>,
+        secrets: Redactor,
+    ) -> Self {
+        Self {
             runs_routines: watching::run_here(daemon, &loaded.factory),
+            flows: Starting::with(daemon, host, Arc::clone(&loaded)),
             loaded,
             places: host.workplaces(),
             ids: Arc::clone(&daemon.ids),
             you: daemon.me.handle(),
             secrets,
-            flows: Starting::of(daemon, host)?,
             by: None,
             on_no_branch: held::on_no_branch(host),
-        })
+        }
     }
 
     /// A look prepared against another revision of the factory cannot claim work.

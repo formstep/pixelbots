@@ -20,9 +20,10 @@ pub use question::{Questions, questions};
 use crate::cards::finished;
 use crate::{Result, StoreError, Tx, named};
 use forge_core::approval::{
-    ApprovalKind, ApprovalStatus, Ask, AskEnded, BriefAsk, BudgetAsk, Closed, DecisionAsk, DoneAsk,
-    GateAsk, McpToolsAsk, MentionAsk, PermissionAsk, PlanAsk, ProjectChangeAsk, ProposalAsk,
-    QuestionAsk, Resolution, RunStartAsk, SkillChangeAsk, TermAsk, TrustAsk,
+    ApprovalKind, ApprovalStatus, Ask, AskEnded, BotChangeAsk, BriefAsk, BudgetAsk, Closed,
+    DecisionAsk, DoneAsk, GateAsk, McpToolsAsk, MentionAsk, NewBotAsk, PermissionAsk, PlanAsk,
+    ProjectChangeAsk, ProposalAsk, QuestionAsk, Resolution, RunStartAsk, SkillChangeAsk, TermAsk,
+    TrustAsk,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
@@ -87,6 +88,8 @@ fn payload(ask: &Ask) -> Result<String> {
         Ask::Question(a) => serde_json::to_string(a),
         Ask::Plan(a) => serde_json::to_string(a),
         Ask::ProjectChange(a) => serde_json::to_string(a),
+        Ask::NewBot(a) => serde_json::to_string(a),
+        Ask::BotChange(a) => serde_json::to_string(a),
     };
     json.map_err(|e| StoreError::Corrupt(format!("an ask that can't be stored: {e}")))
 }
@@ -115,6 +118,10 @@ fn read_ask(kind: ApprovalKind, payload: &str) -> std::result::Result<Ask, Strin
         ApprovalKind::Plan => serde_json::from_str::<Box<PlanAsk>>(payload).map(Ask::Plan),
         ApprovalKind::ProjectChange => {
             serde_json::from_str::<Box<ProjectChangeAsk>>(payload).map(Ask::ProjectChange)
+        }
+        ApprovalKind::NewBot => serde_json::from_str::<Box<NewBotAsk>>(payload).map(Ask::NewBot),
+        ApprovalKind::BotChange => {
+            serde_json::from_str::<Box<BotChangeAsk>>(payload).map(Ask::BotChange)
         }
         other => return Err(format!("a {other} ask isn't built yet")),
     };

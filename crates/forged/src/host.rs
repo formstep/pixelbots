@@ -11,7 +11,7 @@ use crate::runs::slots::FactorySlots;
 use crate::runs::{self, RunControl, StopKind};
 use crate::trust;
 use crate::workplaces::Workplaces;
-use crate::{after_limit, at_once};
+use crate::{after_limit, at_once, new_bots};
 use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::arrival::News;
@@ -21,6 +21,7 @@ use forge_core::config::{
 };
 use forge_core::digest::sha256_hex;
 use forge_core::face::Face;
+use forge_core::new_bot::NewBot;
 use forge_core::project::first_name;
 use forge_core::run::{RunMode, RunStatus, WaitReason};
 use forge_core::text::in_a_line;
@@ -58,6 +59,37 @@ impl Loaded {
         let gone = || StoreError::Conflict(format!("the bot `{id}` isn't in the factory"));
         self.factory.bots.get(id).ok_or_else(gone)
     }
+
+    /// The same factory with the bots `new`, as it will load once their
+    /// files are in it and trusted, or why it wouldn't.
+    pub fn with_bots(&self, new: &[NewBot]) -> Result<Self, String> {
+        let mut factory = self.factory.clone();
+        let mut faces = self.faces.clone();
+        for bot in new {
+            let others: Vec<Face> = faces.values().copied().collect();
+            faces.insert(bot.id.to_string(), Face::pick(bot.id.as_str(), &others));
+            factory.bots.insert(bot.id.clone(), bot.loaded()?);
+        }
+        let (snapshot, _) = snapshot_of(&factory);
+        Ok(Self {
+            factory,
+            snapshot,
+            faces,
+        })
+    }
+
+    /// Keep what its snapshot names, for a run that begins before the
+    /// factory has loaded so.
+    pub fn keep(&self, tx: &mut Tx<'_>) -> Result<(), StoreError> {
+        let (_, body) = snapshot_of(&self.factory);
+        snapshots::put(tx, &self.snapshot, &body).map(drop)
+    }
+}
+
+/// The id of `factory`'s snapshot, and all it holds.
+fn snapshot_of(factory: &Factory) -> (String, String) {
+    let body = serde_json::to_string(factory).unwrap_or_default();
+    (sha256_hex(body.as_bytes()), body)
 }
 
 #[derive(Debug)]
@@ -155,6 +187,8 @@ impl FactoryHost {
             slots: Arc::new(slots),
             factory_file: tokio::sync::Mutex::new(()),
         });
+        // Before the load, which would ask you whether to trust them.
+        new_bots::clear_left(&host).await?;
         if host.reload(daemon).await.is_err() {
             tracing::warn!(factory = id, "factory is degraded");
         }
@@ -246,6 +280,12 @@ impl FactoryHost {
         after_limit::after_start(daemon, self).await;
     }
 
+    /// No load begins while this is held: files Forge writes and trusts in
+    /// two steps are never read between them, where they'd be asked about.
+    pub async fn hold_loads(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.loading.lock().await
+    }
+
     /// Load and validate the factory folder again. On success the new config
     /// is used by runs that start from now on.
     ///
@@ -282,8 +322,7 @@ impl FactoryHost {
             }
         };
 
-        let body = serde_json::to_string(&factory).unwrap_or_default();
-        let snapshot = sha256_hex(body.as_bytes());
+        let (snapshot, body) = snapshot_of(&factory);
         let lead = factory.team().lead.to_string();
         let snap = snapshot.clone();
         let bots: Vec<String> = factory.bots.keys().map(ToString::to_string).collect();

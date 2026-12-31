@@ -1,5 +1,5 @@
-//! Reading a project a bot proposes, or a change to one, on its card (spec
-//! §8.4, §17.3): `pgup`/`pgdn` and the wheel read on in it where it's taller
+//! Reading a project or a bot a bot proposes, or a change to one, on its
+//! card (spec §8.4, §17.3): `pgup`/`pgdn` and the wheel read on in it where it's taller
 //! than its room, and a yes is taken only once its end was in view, so that
 //! none is given to what you couldn't have seen.
 
@@ -7,6 +7,14 @@ use super::app::{App, Effect};
 use super::view::{self, Reading, Shows};
 use forge::asks::Act;
 use forge_proto::{Ask, GrantScope};
+
+/// Whether `ask` is one of those whose card is read on in.
+pub(super) fn is_read_in(ask: &Ask) -> bool {
+    matches!(
+        ask,
+        Ask::Plan(_) | Ask::ProjectChange(_) | Ask::NewBot(_) | Ask::BotChange(_)
+    )
+}
 
 impl App {
     /// Which rows of the plan that has the card show, if it's taller than
@@ -21,8 +29,7 @@ impl App {
     /// Whether `act` waits for the end of the ask on the card, which hasn't
     /// been in view.
     pub(super) fn waits_to_be_read(&self, id: u64, ask: &Ask, act: Act) -> bool {
-        let is_read_in = matches!(ask, Ask::Plan(_) | Ask::ProjectChange(_));
-        if !is_read_in || act != Act::Answer(GrantScope::Once) || self.asks.was_read(id) {
+        if !is_read_in(ask) || act != Act::Answer(GrantScope::Once) || self.asks.was_read(id) {
             return false;
         }
         match view::plan_shows(self) {

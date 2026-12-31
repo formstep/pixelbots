@@ -9,10 +9,10 @@
 //! factory loads with the bots, or nothing is written. What's written is
 //! trusted as yours and left uncommitted, for you to commit.
 
-use super::factory_edit::{blocking, load, made, trust_yours};
+use super::factory_edit::{blocking, load, trust_yours};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
-use crate::inside::folder::Folder;
+use crate::new_bots::{self, BotFiles};
 use forge_core::config::{BotToml, Factory, narrowing_taken};
 use forge_core::launch;
 use forge_core::starter;
@@ -175,7 +175,7 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
     .await?;
 
     let adding = chosen(&p, &loaded.factory)?;
-    let files: Vec<(String, String)> = adding.iter().flat_map(Adding::files).collect();
+    let files: Vec<(String, String)> = adding.iter().flat_map(BotFiles::by_path).collect();
     let (refused, _) = trial::tried(daemon, &host, files.clone()).await?;
     if !refused.is_empty() {
         return Err(Failure::conflict(format!(
@@ -184,11 +184,12 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
         )));
     }
     let root = host.path.clone();
-    blocking("bots", move || write(&root, &adding)).await?;
+    let write = move || new_bots::write(&root, &adding).map_err(Failure::conflict);
+    blocking("bots", write).await?;
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
-    let wrote = files.clone();
-    host.write(daemon.now_ms(), move |tx| trust_yours(tx, &wrote, &[]))
+    let yours = files.clone();
+    host.write(daemon.now_ms(), move |tx| trust_yours(tx, &yours, &[]))
         .await?;
     load(daemon, &host, |why| {
         format!("the bots are written, but the factory doesn't load now: {why}")
@@ -202,10 +203,10 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
 
 /// The bots `p` adds to `factory`, each as the starter has it or as you
 /// narrowed it; or every reason it can't add them.
-fn chosen(p: &StarterAddParams, factory: &Factory) -> Result<Vec<Adding>, Failure> {
+fn chosen(p: &StarterAddParams, factory: &Factory) -> Result<Vec<BotFiles>, Failure> {
     let mut problems = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut adding: Vec<Adding> = Vec::new();
+    let mut adding: Vec<BotFiles> = Vec::new();
     for id in &p.bots {
         let Some((toml, system)) = starter::bot(id) else {
             problems.push(format!("the starter has no bot `{}`", id.escape_default()));
@@ -230,7 +231,7 @@ fn chosen(p: &StarterAddParams, factory: &Factory) -> Result<Vec<Adding>, Failur
             },
             _ => toml,
         };
-        adding.push(Adding {
+        adding.push(BotFiles {
             id: id.clone(),
             toml: toml.to_string(),
             system: system.to_string(),
@@ -252,59 +253,6 @@ fn chosen(p: &StarterAddParams, factory: &Factory) -> Result<Vec<Adding>, Failur
     }
 }
 
-/// A starter bot to add, as it'll be written.
-struct Adding {
-    id: String,
-    toml: String,
-    system: String,
-}
-
-impl Adding {
-    /// Its files, by path in the factory.
-    fn files(&self) -> [(String, String); 2] {
-        let id = &self.id;
-        [
-            (format!("bots/{id}/bot.toml"), self.toml.clone()),
-            (format!("bots/{id}/system.md"), self.system.clone()),
-        ]
-    }
-}
-
-/// Write each of `adding` into the factory at `root` as `bots/<id>/`: all
-/// of it, or nothing. Half of it would wait for your trust, and be in the
-/// way of the next try. Nothing is written if a folder of one of their
-/// names is there now.
-fn write(root: &Path, adding: &[Adding]) -> Result<(), Failure> {
-    let bots = made(root, "bots", "bots")?;
-    if let Some(there) = adding.iter().find(|a| bots.has(&a.id)) {
-        return Err(Failure::conflict(format!(
-            "bots/{} is in the factory folder already; nothing was written",
-            there.id
-        )));
-    }
-    let mut put = Vec::new();
-    let written = put_in(&bots, adding, &mut put);
-    if written.is_err() {
-        for id in put {
-            if let Err(e) = bots.remove_whole(id) {
-                tracing::warn!(bot = id, error = %e, "a bot that wasn't added stays");
-            }
-        }
-    }
-    written
-}
-
-/// [`write`], saying in `put` which bots are in `bots` so far.
-fn put_in<'a>(bots: &Folder, adding: &'a [Adding], put: &mut Vec<&'a str>) -> Result<(), Failure> {
-    for a in adding {
-        let files = [("bot.toml", &*a.toml), ("system.md", &*a.system)];
-        bots.put_whole(&a.id, files)
-            .map_err(|e| Failure::conflict(format!("bots/{} can't be written: {e}", a.id)))?;
-        put.push(&a.id);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,38 +270,5 @@ mod tests {
         let elsewhere = tempfile::tempdir().unwrap();
         let (read, why) = looked_at(&folder, factory.path(), Some(elsewhere.path()), Some(true));
         assert_eq!((read.expect("read").projects.len(), why), (1, None));
-    }
-
-    /// Bots are added all or not at all: half of them would wait for your
-    /// trust, and be refused as there already when you try again.
-    #[test]
-    fn bots_that_cant_all_be_written_leave_none() {
-        let adding = |ids: &[&str]| -> Vec<Adding> {
-            let each = ids.iter().map(|id| Adding {
-                id: (*id).into(),
-                toml: "[bot]\n".into(),
-                system: "Work.".into(),
-            });
-            each.collect()
-        };
-        let factory = tempfile::tempdir().unwrap();
-        let root = factory.path();
-        forge_testkit::write(root, "bots/lead/bot.toml", "yours");
-        // The last one's folder is there by the time it's written.
-        write(root, &adding(&["qa", "ops", "qa"])).expect_err("bots/qa is in the way");
-        let bots = || {
-            let there = std::fs::read_dir(root.join("bots")).unwrap();
-            let mut names: Vec<_> = there.map(|e| e.unwrap().file_name()).collect();
-            names.sort();
-            names
-        };
-        assert_eq!(bots(), ["lead"]);
-
-        let adding = adding(&["qa", "ops"]);
-        write(root, &adding).expect("they're added now");
-        assert_eq!(bots(), ["lead", "ops", "qa"]);
-        let again = write(root, &adding).expect_err("there already");
-        assert!(again.into_rpc().message.contains("nothing was written"));
-        assert_eq!(bots(), ["lead", "ops", "qa"], "those there stay");
     }
 }

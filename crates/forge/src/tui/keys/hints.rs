@@ -681,8 +681,9 @@ fn answers(app: &App, card: &ApprovalInfo) -> Vec<Hint> {
     let on_the_card = |key: String, does| Hint::new(key, does).going(Goes::OnTheCard);
     // What a yes starts may be long, and its card names it all.
     let short = match ask {
-        Ask::Plan(_) => Some(["make it", "not this"]),
+        Ask::Plan(_) | Ask::NewBot(_) => Some(["make it", "not this"]),
         Ask::ProjectChange(_) => Some(["change it", "leave it"]),
+        Ask::BotChange(_) => Some(["change them", "leave them"]),
         _ => None,
     };
     if let Some([yes, no]) = short {

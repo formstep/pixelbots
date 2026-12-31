@@ -443,6 +443,7 @@ pub(crate) mod tests {
                 card: None,
                 notes: 0,
                 proposes_projects: *id == "lead",
+                proposes_bots: *id == "lead",
             })
             .collect();
         app.update(Msg::Bots(bots));

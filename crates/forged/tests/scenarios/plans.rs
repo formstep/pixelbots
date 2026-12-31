@@ -26,7 +26,7 @@ type Notes = UnboundedReceiver<Notification>;
 
 const RULE: &str = "[permissions]\nprojects = \"ask\"";
 const NO_RULE: &str = "No rule lets this bot propose or change projects.";
-const NOT_ASKED: &str = "Only a run the person started with their own message proposes or changes a \
+pub(crate) const NOT_ASKED: &str = "Only a run the person started with their own message proposes or changes a \
                          project.";
 const ONLY_ANSWERS: &str = "Not run: you're answering another bot's question here";
 
@@ -40,7 +40,7 @@ fn lead(f: &Path) {
     bot_toml(f, "lead", RULE);
 }
 
-fn propose(plan: &Value) -> FakeTurn {
+pub(crate) fn propose(plan: &Value) -> FakeTurn {
     FakeTurn::call("", "propose_project", plan)
 }
 
@@ -50,17 +50,17 @@ fn change(project: &str, change: Value) -> FakeTurn {
     FakeTurn::call("", "change_project", &change)
 }
 
-fn done() -> FakeTurn {
+pub(crate) fn done() -> FakeTurn {
     FakeTurn::text("Done.")
 }
 
 /// A card for `bot` of its own work, after those before it.
-fn one(title: &str, bot: &str, after: &[u32]) -> Value {
+pub(crate) fn one(title: &str, bot: &str, after: &[u32]) -> Value {
     json!({ "title": title, "text": format!("Do: {title}"), "bot": bot, "after": after })
 }
 
 /// A plan in the folder `app`, with `cards`.
-fn plan(cards: &[Value]) -> Value {
+pub(crate) fn plan(cards: &[Value]) -> Value {
     json!({
         "name": "csv-export", "instructions": "Orders as CSV.", "bots": ["developer", "qa"],
         "folder": "app", "cards": cards
@@ -80,7 +80,7 @@ fn four() -> Value {
 }
 
 /// What was asked, once the lead's run that `text` starts proposed it.
-async fn proposed(client: &Client, notes: &mut Notes, text: &str) -> (u64, PlanAsk) {
+pub(crate) async fn proposed(client: &Client, notes: &mut Notes, text: &str) -> (u64, PlanAsk) {
     let asking = post(client, "all", text).await.runs[0].number;
     let asked = next_ask_of(client, notes, ApprovalKind::Plan).await;
     event(notes, "run.completed", &format!("run:{asking}")).await;
@@ -88,7 +88,7 @@ async fn proposed(client: &Client, notes: &mut Notes, text: &str) -> (u64, PlanA
     (id, the_plan(client, id).await)
 }
 
-async fn the_plan(client: &Client, id: u64) -> PlanAsk {
+pub(crate) async fn the_plan(client: &Client, id: u64) -> PlanAsk {
     match approval(client, id).await.ask {
         Ask::Plan(plan) => *plan,
         other => panic!("not a plan: {other:?}"),
@@ -96,22 +96,27 @@ async fn the_plan(client: &Client, id: u64) -> PlanAsk {
 }
 
 /// The run's end after `text`, and what its calls were told.
-async fn told(d: &Daemon, client: &Client, notes: &mut Notes, text: &str) -> Vec<String> {
+pub(crate) async fn told(
+    d: &Daemon,
+    client: &Client,
+    notes: &mut Notes,
+    text: &str,
+) -> Vec<String> {
     let run = post(client, "all", text).await.runs[0].number;
     event(notes, "run.completed", &format!("run:{run}")).await;
     all_results(d)
 }
 
-async fn yes(client: &Client, id: u64) -> Result<ApprovalInfo, forge_proto::RpcError> {
+pub(crate) async fn yes(client: &Client, id: u64) -> Result<ApprovalInfo, forge_proto::RpcError> {
     resolve(client, id, GrantScope::Once, None).await
 }
 
-fn names(projects: &[ProjectInfo]) -> Vec<&str> {
+pub(crate) fn names(projects: &[ProjectInfo]) -> Vec<&str> {
     projects.iter().map(|p| p.name.as_str()).collect()
 }
 
 /// The cards of project `name`, the first made first.
-async fn cards_of(client: &Client, name: &str) -> Vec<CardInfo> {
+pub(crate) async fn cards_of(client: &Client, name: &str) -> Vec<CardInfo> {
     let board: BoardInfo = call(client, method::BOARD_SHOW, json!({ "project": name })).await;
     let mut cards = board.cards;
     cards.sort_by_key(|card| card.number);
@@ -124,7 +129,7 @@ fn thens(plan: &PlanAsk) -> Vec<(PlanThen, Vec<u64>)> {
 }
 
 /// A daemon whose main project works in a Git repository, the folder `app`.
-async fn in_a_repository(
+pub(crate) async fn in_a_repository(
     turns: impl IntoIterator<Item = FakeTurn>,
     setup: impl FnOnce(&Path),
 ) -> (Daemon, tempfile::TempDir) {
@@ -274,24 +279,38 @@ fn is_about_projects(tool: &forge_core::conversation::ToolSpec) -> bool {
 }
 
 /// With the rule, but not by your own typed message, it's neither offered
-/// nor done: a card's run, a routine's, a workflow's and a question's.
+/// nor done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_your_own_message_didnt_start_proposes_nothing() {
+    let both = [
+        propose(&plan(&[])),
+        change(MAIN, json!({ "instructions": "Mine." })),
+    ];
+    refused_unless_you_asked(lead, &both, &[NOT_ASKED; 2], is_about_projects).await;
+}
+
+/// The `calls` of the lead of a factory with `setup`, in each run that your
+/// own typed message doesn't start: a card's, a routine's, a workflow's and
+/// a question's. Each is refused for its own of `whys`, nothing `about` them
+/// is offered, and you're asked nothing.
+pub(crate) async fn refused_unless_you_asked(
+    setup: fn(&Path),
+    calls: &[FakeTurn],
+    whys: &[&str],
+    about: fn(&forge_core::conversation::ToolSpec) -> bool,
+) {
+    assert_eq!(calls.len(), whys.len());
+    let refused = |told: &str, why: &str| told.starts_with(why) || told.starts_with(ONLY_ANSWERS);
     for from in ["card", "routine", "workflow", "question"] {
-        let both = [
-            propose(&plan(&[])),
-            change(MAIN, json!({ "instructions": "Mine." })),
-            done(),
-        ];
         let asks = json!({ "bot": "lead", "question": "What now?" });
         let mut turns = Vec::new();
         if from == "question" {
             turns.push(FakeTurn::call("", "ask_bot", &asks));
         }
-        turns.extend(both);
-        turns.push(done());
+        turns.extend(calls.iter().cloned());
+        turns.extend([done(), done()]);
         let (d, dir) = in_a_repository(turns, |f| {
-            lead(f);
+            setup(f);
             match from {
                 "routine" => {
                     crate::routines::name_host(f, crate::harness::MAC);
@@ -326,20 +345,23 @@ async fn a_run_your_own_message_didnt_start_proposes_nothing() {
                 post(&client, "all", "@developer ask the lead").await;
             }
         }
-        eventually(&format!("both calls are refused, {from}"), async || {
+        eventually(&format!("the calls are refused, {from}"), async || {
             let requests = d.fake.requests().into_iter();
-            let mut both = requests.map(|request| {
+            let mut each = requests.map(|request| {
                 let mut told = tool_results(&request.messages);
-                told.retain(|told| told.starts_with(NOT_ASKED) || told.starts_with(ONLY_ANSWERS));
+                told.retain(|told| whys.iter().any(|why| refused(told, why)));
                 told
             });
-            both.find(|told| told.len() == 2)
+            each.find(|told| {
+                let mut both = told.iter().zip(whys);
+                told.len() == whys.len() && both.all(|(told, why)| refused(told, why))
+            })
         })
         .await;
         let requests = d.fake.requests();
         let offered = requests
             .iter()
-            .any(|request| request.tools.iter().any(is_about_projects));
+            .any(|request| request.tools.iter().any(about));
         assert!(!offered, "{from}");
         assert_eq!(asked_by_runs(&client).await, [], "{from}");
         assert_eq!(names(&projects(&client).await), [MAIN], "{from}");
