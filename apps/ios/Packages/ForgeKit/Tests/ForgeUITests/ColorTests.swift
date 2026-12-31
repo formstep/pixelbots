@@ -185,6 +185,7 @@ private struct Rule {
         #expect(try [measures.leadSize] == rule.points("--lead-size"), "\(size)")
         #expect(try [measures.line] == rule.points("--line"), "\(size)")
         for (scale, name) in [
+            (measures.largeTitle, "largetitle"), (measures.title1, "title1"),
             (measures.title2, "title2"), (measures.body, "body"),
             (measures.callout, "callout"), (measures.subheadline, "subheadline"),
             (measures.footnote, "footnote"), (measures.caption, "caption"),
@@ -212,6 +213,10 @@ private struct Rule {
     #expect(try Rule(".faces").points("--lead") == [Fixed.botLead])
     let dot = try Rule(".tabs .tab .unread")
     #expect(try dot.points("left") + dot.points("top") == [Fixed.tabDot.width, Fixed.tabDot.height])
+    let mark = try Rule(".appmark")
+    #expect(try mark.points("width") + mark.points("border-radius") == [Fixed.mark, Fixed.markCorner])
+    #expect(try Rule(".big-symbol").points("font-size") == [Fixed.aloneSymbol])
+    #expect(try Rule(".paste-field").points("min-height") == [Fixed.codeField])
     // A face stands still as the text grows, but beside a name.
     for (selector, pixel) in [
         (".face", Pixel.name), (".tab .face", Pixel.tab),

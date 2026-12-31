@@ -5,7 +5,8 @@ import SwiftUI
 /// shorter than the system's medium detent, never taller than its large one,
 /// where it scrolls.
 struct Sheet<Content: View>: View {
-    let session: Session
+    /// None before there's a Mac.
+    let session: Session?
     let title: Text
     @ViewBuilder let content: Content
 
@@ -25,7 +26,7 @@ struct Sheet<Content: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let reach = session.reach {
+                    if let session, let reach = session.reach {
                         ReachLine(reach: reach, calendar: session.clock.calendar)
                     }
                     content

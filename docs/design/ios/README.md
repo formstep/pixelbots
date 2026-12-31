@@ -90,6 +90,13 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [pair-paste](pair-paste.html) | Pasting the code, a sheet |
 | [pair-confirm](pair-confirm.html) | The six digits, waiting for the Mac |
 | [pair-wrong-mac](pair-wrong-mac.html) | The code came from another Mac |
+| [welcome-paste-only](welcome-paste-only.html) | Until the app can scan: one button |
+| [welcome-face-id-off](welcome-face-id-off.html) | Face ID is turned off for Forge |
+| [pair-paste-empty](pair-paste-empty.html) | The sheet before a code is in it |
+| [pair-paste-wrong](pair-paste-wrong.html) | A text that's no code |
+| [pair-connecting](pair-connecting.html) | After Pair, before the digits |
+| [keys-closed](keys-closed.html) | iOS didn't open the Keychain at the start |
+| [pairing-unreadable](pairing-unreadable.html) | A pairing this app can't read |
 | [notifications-ask](notifications-ask.html) | The app's own question before iOS's |
 
 ### Outside the app, and its lock
@@ -111,6 +118,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [waiting-mac-only](waiting-mac-only.html) | One that's answered on the Mac |
 | [waiting-writing](waiting-writing.html) | Writing to the bot that asks |
 | [waiting-mac-away](waiting-mac-away.html) | The Mac is away: answers off |
+| [waiting-read-only](waiting-read-only.html) | Until I7: every answer is off, "Not yet" too |
 | [waiting-loading](waiting-loading.html) | First load |
 | [waiting-failed](waiting-failed.html) | It couldn't be read again |
 | [waiting-empty](waiting-empty.html) | Nothing waits |
@@ -175,6 +183,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [chat-ask](chat-ask.html) | On a card: an open fold with a step that failed, and an ask's notice |
 | [chat-long](chat-long.html) | Scrolled up in a project's chat: Markdown, a table, a long block (drawn with 5 of its 40 lines) and a long message |
 | [chat-failed](chat-failed.html) | A failed run, and a message the Mac refused |
+| [chat-read-only](chat-read-only.html) | Until I7: the prompt is off, and there's no Stop |
 | [picture](picture.html) | A picture, whole |
 | [picture-outside](picture-outside.html) | A picture made after reading content from outside |
 | [chat-previous](chat-previous.html), [chat-previous-landed](chat-previous-landed.html) | Previous message before and after landing: top lane, separate To newest, fold and ask unobscured |

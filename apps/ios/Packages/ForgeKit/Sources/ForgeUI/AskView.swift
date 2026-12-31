@@ -13,6 +13,8 @@ struct AskView: View {
     let talk: Talk?
     /// Whether an answer can be given now.
     let isOn: Bool
+    /// Whether this app can write to the Mac.
+    let canSend: Bool
 
     @Environment(\.measures) private var measures
 
@@ -29,9 +31,9 @@ struct AskView: View {
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
             if let answers = page.answers {
-                AskAnswers(answers: answers, isOn: isOn && !page.isOff)
+                AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
             }
-            ForEach(page.under + (page.isOff ? [AskPage.cantYet] : []), id: \.self) { words in
+            ForEach(page.under(canSend: canSend), id: \.self) { words in
                 Text(verbatim: words)
                     .type(.footnote)
                     .foregroundStyle(Paint.muted)

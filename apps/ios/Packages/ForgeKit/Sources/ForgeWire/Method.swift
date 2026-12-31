@@ -44,14 +44,25 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         case app, mac
     }
 
+    /// Why a phone wasn't paired (docs/spec-relay.md §4.5).
+    public enum Unpaired: String, Sendable, CaseIterable {
+        case badCode = "bad_code"
+        case refused
+        case notConfirmed = "not_confirmed"
+    }
+
     public var code: Int
     /// forged's own words, which are shown.
     public var message: String
     /// Only of a `versionMismatch`.
     public var update: Word<End>?
+    /// Only of a pairing that's `forbidden`.
+    public var why: Word<Unpaired>?
 
-    public init(code: Int, message: String, update: Word<End>? = nil) {
-        (self.code, self.message, self.update) = (code, message, update)
+    public init(
+        code: Int, message: String, update: Word<End>? = nil, why: Word<Unpaired>? = nil
+    ) {
+        (self.code, self.message, self.update, self.why) = (code, message, update, why)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -59,7 +70,8 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
         code = try fields.decode(Int.self, forKey: .code)
         message = try fields.decode(String.self, forKey: .message)
         // What else an error holds is its own, in a shape of its own.
-        update = try? fields.decode(Details.self, forKey: .data).update
+        let details = try? fields.decode(Details.self, forKey: .data)
+        (update, why) = (details?.update, details?.why)
     }
 
     private enum CodingKeys: CodingKey {
@@ -68,10 +80,12 @@ public struct RpcError: Error, Decodable, Hashable, Sendable {
 
     private struct Details: Decodable {
         var update: Word<End>?
+        var why: Word<Unpaired>?
     }
 
     public static let versionMismatch = 1
     public static let invalidFactory = 3
+    public static let forbidden = 7
 }
 
 public struct NoParams: Codable, Hashable, Sendable {

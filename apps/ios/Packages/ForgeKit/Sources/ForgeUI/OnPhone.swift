@@ -20,7 +20,40 @@ func copy(_ words: String) {
     #endif
 }
 
+/// The app's own page in iOS's Settings.
+@MainActor
+var settingsPage: URL? {
+    #if os(iOS)
+        URL(string: UIApplication.openSettingsURLString)
+    #else
+        nil
+    #endif
+}
+
 extension View {
+    /// The phone doesn't lock by itself while it `isOn`.
+    func keepsAwake(_ isOn: Bool) -> some View {
+        #if os(iOS)
+            onChange(of: isOn, initial: true) { _, isOn in
+                UIApplication.shared.isIdleTimerDisabled = isOn
+            }
+        #else
+            self
+        #endif
+    }
+
+    /// For what isn't written in a language.
+    func takesACode() -> some View {
+        #if os(iOS)
+            textInputAutocapitalization(.never)
+                .keyboardType(.asciiCapable)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+        #else
+            autocorrectionDisabled()
+        #endif
+    }
+
     /// What's lifted by a long press, with its corners.
     func lifts(as shape: some Shape) -> some View {
         #if os(iOS)

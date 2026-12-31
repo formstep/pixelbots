@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Synchronization
 
 @testable import ForgePhone
@@ -15,6 +16,8 @@ final class FakeVault: Vault {
         /// Says there's no pairing where there is one.
         var hidesItem = false
         var hasBiometry = true
+        /// Turned off for the app in Settings.
+        var isBiometryOff = false
         var refuses: Set<Step> = []
         /// How many more changes it takes before the app is killed.
         var lives: Int?
@@ -27,6 +30,8 @@ final class FakeVault: Vault {
     func hasBiometry() throws -> Bool {
         try state.withLock { state in
             try Self.pass(.biometry, &state)
+            let off = NSError(domain: LAErrorDomain, code: LAError.biometryNotAvailable.rawValue)
+            if state.isBiometryOff { return try Biometry.isSetUp(can: false, off, kind: .faceID) }
             return state.hasBiometry
         }
     }

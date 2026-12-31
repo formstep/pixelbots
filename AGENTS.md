@@ -25,7 +25,8 @@ command runner, how bots' Claude Code sessions start and what their tokens reach
 secrets, `forge-proto`, and what reaches forged from outside the Mac (`relay/`,
 `crates/forge-phone`, `apps/ios/phone`, `apps/ios/Packages/ForgePhone`)) changes only with a test
 for every case it refuses, and is never auto-merged. So do the iPhone app's ask screens and
-`marked` in its `ForgeText`, which decide what you see before you answer a bot.
+`marked` in its `ForgeText`, which decide what you see before you answer a bot, and its pairing
+(`ForgeStore/Entry.swift` and `ForgeUI/Entry/` in ForgeKit).
 
 ## Layout
 
