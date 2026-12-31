@@ -102,6 +102,34 @@ extension String {
     }
 }
 
+extension Called {
+    /// What asks for a project or a bot in the factory's chat, by how it
+    /// begins (ADR 50); none for the other commands. It's the lead who
+    /// proposes, or the first other bot that may.
+    public func asks(bots: [BotInfo], lead: String?) -> Result<String, NoProposer>? {
+        let begins: String
+        switch command {
+        case .newProject: begins = "New project"
+        case .newBot: begins = "New bot"
+        default: return nil
+        }
+        let may = bots.filter { $0.proposesProjects == true }.map(\.id)
+        guard let proposer = may.first(where: { $0 == lead }) ?? may.first else {
+            return .failure(NoProposer())
+        }
+        // A bot your words name would be asked in place of the lead.
+        let names = words.split(whereSeparator: \.isWhitespace).contains { word in
+            word.contains("@")
+        }
+        let to = proposer == lead && !names ? "" : "@\(proposer) "
+        return .success("\(to)\(begins): \(words)")
+    }
+
+    public struct NoProposer: Error, Hashable, Sendable {
+        public let said = "No bot here may propose one: `projects = \"ask\"` in its bot.toml lets it."
+    }
+}
+
 /// One thing that what you're typing could become.
 public enum Offer: Hashable, Sendable {
     case command(Command)

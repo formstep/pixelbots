@@ -2,7 +2,8 @@
   "bot.list": [
     {
       "id": "lead", "name": "lead", "description": "Plans the work and writes the cards",
-      "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0
+      "face": { "shape": 9, "hue": 0 }, "status": "idle", "standing": null, "run": null, "notes": 0,
+      "proposes_projects": true
     },
     {
       "id": "developer", "name": "developer", "description": "Writes the code and its tests",

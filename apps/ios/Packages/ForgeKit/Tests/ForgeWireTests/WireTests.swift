@@ -27,13 +27,14 @@ private let run = """
 @Test func aBotReadsAsForgedSendsIt() throws {
     let qa = """
         {"id": "qa", "name": "QA", "description": "Tests.", "face": {"shape": 5, "hue": 2},
-         "status": "running", "standing": "working", "run": 7, "notes": 0}
+         "status": "running", "standing": "working", "run": 7, "notes": 0,
+         "proposes_projects": true}
         """
     #expect(
         try read(BotInfo.self, qa)
             == BotInfo(
                 id: "qa", name: "QA", description: "Tests.", face: Face(shape: 5, hue: 2),
-                standing: .known(.working), run: 7))
+                standing: .known(.working), run: 7, proposesProjects: true))
 }
 
 /// As crates/forge-proto/src/projects.rs has it.

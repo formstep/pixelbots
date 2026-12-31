@@ -1,6 +1,7 @@
 import Testing
 
 @testable import ForgeText
+@testable import ForgeWire
 
 private let bots = ["lead", "developer", "designer", "qa"]
 private let projects = ["shop", "mobile till"]
@@ -61,4 +62,28 @@ private func taking(_ offer: Offer, _ text: String) -> String? {
         #expect(command.about(lead: "lead").count > 10)
         #expect(command.about(lead: "lead").count < 80, "one line")
     }
+}
+
+private func bot(_ id: String, proposes: Bool) -> BotInfo {
+    BotInfo(
+        id: id, name: id, description: "", face: Face(shape: 0, hue: 0),
+        proposesProjects: proposes ? true : nil)
+}
+
+@Test func aProjectIsAskedForInTheLeadsChat() {
+    let bots = [bot("developer", proposes: true), bot("lead", proposes: true)]
+    let asks = { (command: Command, words: String, bots: [BotInfo]) in
+        Called(command, words).asks(bots: bots, lead: "lead")
+    }
+    #expect(asks(.newProject, "a shop", bots) == .success("New project: a shop"))
+    #expect(asks(.newBot, "tests it", bots) == .success("New bot: tests it"))
+    // Else the bot that's named would be asked.
+    #expect(
+        asks(.newProject, "a shop with @developer", bots)
+            == .success("@lead New project: a shop with @developer"))
+    // The lead may not, and another may.
+    let other = [bot("lead", proposes: false), bot("planner", proposes: true)]
+    #expect(asks(.newProject, "a shop", other) == .success("@planner New project: a shop"))
+    #expect(asks(.newProject, "a shop", [bot("lead", proposes: false)]) == .failure(.init()))
+    #expect(asks(.waiting, "", bots) == nil)
 }

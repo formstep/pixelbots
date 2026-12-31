@@ -90,8 +90,8 @@ public struct DeskView: View {
         .task { session.start() }
     }
 
-    /// Goes where a command says, or has it done.
-    private func run(_ called: Called, in store: FactoryStore) {
+    /// Goes where a command says, or has it done. Gives why it can't be.
+    private func run(_ called: Called, in store: FactoryStore) -> String? {
         switch called.command {
         case .chat: go(to: .chat)
         case .waiting: go(to: .waiting)
@@ -104,14 +104,19 @@ public struct DeskView: View {
         case .files: go(to: .files(called.words))
         case .memory: go(to: .memory(called.words))
         case .newProject, .newBot:
-            go(to: .chat)
-            // The lead knows by its beginning what's asked for (ADR 50).
-            let asks = called.command == .newBot ? "New bot" : "New project"
-            Task { _ = await store.send("\(asks): \(called.words)", to: .lead) }
+            let asks = called.asks(bots: store.bots.value ?? [], lead: store.lead?.id)
+            switch asks {
+            case .success(let asks):
+                go(to: .chat)
+                Task { _ = await store.send(asks, to: .lead) }
+            case .failure(let why): return why.said
+            case nil: break
+            }
         case .pause, .resume:
             go(to: .settings)
             Task { _ = await store.set(routinesPaused: called.command == .pause) }
         }
+        return nil
     }
 
     private func go(to place: DeskPlace) {

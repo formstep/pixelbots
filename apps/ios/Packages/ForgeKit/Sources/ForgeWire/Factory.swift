@@ -23,6 +23,8 @@ public struct BotInfo: Decodable, Hashable, Sendable {
     public var standing: Word<Stands>?
     /// The number of its newest open run.
     public var run: Int?
+    /// Whether it may propose a project. Left out where it may not.
+    public var proposesProjects: Bool?
 }
 
 public struct ProjectInfo: Decodable, Hashable, Sendable {

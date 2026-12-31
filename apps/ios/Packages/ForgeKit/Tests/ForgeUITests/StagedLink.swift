@@ -21,7 +21,7 @@ final class StagedLink: Link {
     private let answers: Mutex<[Method: String]>
     private let held: Mutex<Set<Method>>
     private let refused = Mutex<[Method: String]>([:])
-    private let asked = Mutex<[Method]>([])
+    private let asked = Mutex<[(method: Method, params: Data)]>([])
 
     /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
     /// at a reply. Without `canSend` it's as the relay's is until milestone I7.
@@ -95,10 +95,19 @@ final class StagedLink: Link {
     func refuse(_ method: Method, _ words: String) { refused.withLock { $0[method] = words } }
 
     /// Everything it was called for.
-    var calls: [Method] { asked.withLock(\.self) }
+    var calls: [Method] { asked.withLock { $0.map(\.method) } }
+    /// The messages it was given to post.
+    var posts: [PostParams] {
+        get throws {
+            try asked.withLock { all in
+                try all.filter { $0.method == .channelPost }
+                    .map { try Wire.decode(PostParams.self, from: $0.params) }
+            }
+        }
+    }
 
     func call(_ method: Method, _ params: Data) async throws -> Data {
-        asked.withLock { $0.append(method) }
+        asked.withLock { $0.append((method, params)) }
         while held.withLock({ $0.contains(method) }) {
             try await Task.sleep(for: .milliseconds(20))
         }
