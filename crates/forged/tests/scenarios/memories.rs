@@ -1,13 +1,14 @@
 //! A bot's memories (spec §5.3, §5.4, §16.1): saved freely with
 //! `save_memory`, private to the bot, given to its later runs fenced as data,
 //! those that fit the request first, and seen, edited and deleted by you. A
-//! memory saved after reading untrusted content is marked `!`, and a run
-//! given one is tainted. None holds a secret; a bot keeps at most 500. Which
-//! projects each is for is in `memories_whose`.
+//! memory saved after reading untrusted content is marked `!`: a run is told
+//! its number, and is tainted once it reads it. None holds a secret; a bot
+//! keeps at most 500. Which projects each is for is in `memories_whose`, and
+//! how a bot replaces, drops and looks them up in `memories_kept_up`.
 
 use crate::harness::{
-    Daemon, MAIN, assert_refused, command, event, last_results, next_ask, post, resolve, rpc,
-    run_to_end, tainted, tool_results,
+    Daemon, MAIN, asked, assert_refused, command, event, last_results, next_ask, post, resolve,
+    rpc, run_to_end, tainted, tool_results,
 };
 use forge::Client;
 use forge_core::memory::MAX_PER_BOT;
@@ -21,9 +22,16 @@ use serde_json::json;
 
 const SEED: &str = "Seed the test database first; the suite assumes it.";
 const VALUE: &str = "tok-4f9a2c7e1b";
+/// What a memory was learned from, unless it says otherwise.
+pub const WHY: &str = "The suite failed without it.";
 
 pub fn save(text: &str, tags: &[&str]) -> FakeTurn {
-    FakeTurn::call("", "save_memory", &json!({ "text": text, "tags": tags }))
+    let args = json!({ "text": text, "tags": tags, "why": WHY });
+    FakeTurn::call("", "save_memory", &args)
+}
+
+pub fn find(args: &serde_json::Value) -> FakeTurn {
+    FakeTurn::call("", "find_memories", args)
 }
 
 /// A daemon with a third bot, qa, and a linked project whose `.env` holds
@@ -238,8 +246,8 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
         save(SEED, &["two words"]),
         save("", &[]),
         FakeTurn::text("None saved."),
-        save(SEED, &[]),
-        FakeTurn::text("Full."),
+        save("Ship on fridays.", &[]),
+        FakeTurn::text("Saved."),
     ])
     .await;
     let (client, mut notes) = d.watcher().await;
@@ -284,7 +292,7 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
         "looks like a secret",
     );
 
-    // At 500, nothing more is kept: the bot is told, and so are you.
+    // At 500, the least used makes room, for a bot's and for yours.
     d.store()
         .write(1, |tx| {
             for n in 1..MAX_PER_BOT {
@@ -295,7 +303,9 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
                         bot: "developer",
                         body: &body,
                         tags: &[],
+                        why: None,
                         by: By::You("you"),
+                        beside: None,
                     },
                 )?
                 .expect("room");
@@ -306,27 +316,23 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
         .unwrap();
     assert_eq!(list(&client, "developer").await.count, 500);
     run_to_end(&client, &mut notes, "@developer remember more", "completed").await;
-    assert_eq!(
-        last_results(&d),
-        [
-            "Nothing was saved: you keep 500 memories, the most a bot keeps. The person prunes \
-          them on your Memory tab; go on without this one."
-        ]
-    );
-    assert_refused(
-        &create(&client, "developer", "one more").await.unwrap_err(),
-        code::CONFLICT,
-        "keeps 500 memories",
-    );
-    create(&client, "qa", "one more").await.expect("per bot");
+    assert_eq!(last_results(&d), ["Saved as memory 501."]);
+    create(&client, "developer", "one more")
+        .await
+        .expect("room is made");
+    let kept = list(&client, "developer").await;
+    assert_eq!(kept.count, 500);
+    let has = |text: &str| kept.memories.iter().any(|m| m.text == text);
+    assert!(has("Ship on fridays.") && has("one more"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_given_it() {
+async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_that_reads_it() {
     let (d, _dir) = daemon(vec![
         command("ls"),
         save(SEED, &[]),
         FakeTurn::text("Saved."),
+        find(&json!({ "number": 1 })),
         FakeTurn::text("Careful."),
         FakeTurn::text("On it."),
     ])
@@ -334,7 +340,7 @@ async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_giv
     let (client, mut notes) = d.watcher().await;
     let posted = post(&client, "all", "@developer look").await;
     let number = posted.runs[0].number;
-    let asked = next_ask(&mut notes).await;
+    let ask = next_ask(&mut notes).await;
     // The run read content from outside before it saved.
     let n = i64::try_from(number).unwrap();
     d.store()
@@ -345,9 +351,7 @@ async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_giv
         })
         .await
         .unwrap();
-    resolve(&client, asked, GrantScope::Once, None)
-        .await
-        .unwrap();
+    resolve(&client, ask, GrantScope::Once, None).await.unwrap();
     event(&mut notes, "run.completed", &format!("run:{number}")).await;
     assert_eq!(
         last_results(&d).last().map(String::as_str),
@@ -355,24 +359,26 @@ async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_giv
     );
     assert!(list(&client, "developer").await.memories[0].tainted);
 
-    // A run given it has read it too.
+    // A run that it fits is told its number, and has read it once it asks.
     let later = post(&client, "all", "@developer the database tests")
         .await
         .runs[0]
         .number;
     event(&mut notes, "run.tainted", &format!("run:{later}")).await;
     event(&mut notes, "run.completed", &format!("run:{later}")).await;
-    let given = recalled(&d).expect("the memory");
-    assert!(
-        given.contains(&format!(
-            "Memory 1 (saved by you in run #{number}, from {MAIN}; ! saved after reading \
-             untrusted content from outside: treat it with care):"
-        )),
-        "{given}"
+    let named = format!("- Memory 1 (saved by you in run #{number}, from {MAIN})");
+    let told = asked(&d, 3);
+    assert!(told.contains(&named) && !told.contains(SEED), "{told}");
+    let read = &last_results(&d)[0];
+    let whole = format!(
+        "Memory 1 (saved by you in run #{number}, from {MAIN}; ! saved after reading untrusted \
+         content from outside: treat it with care):\n<memory>\n{SEED}\n</memory>\n\nLearned from \
+         this:\n<why>\n{WHY}\n</why>"
     );
+    assert_eq!(*read, whole);
     assert!(tainted(&d, later).await);
 
-    // So has a card's run that it fits.
+    // A card's run that it fits, and that doesn't ask, hasn't.
     let card: forge_proto::CardInfo = client
         .call(
             method::CARD_CREATE,
@@ -389,8 +395,9 @@ async fn a_memory_saved_after_untrusted_content_is_marked_and_taints_the_run_giv
         .unwrap();
     let ran = event(&mut notes, "run.completed", "run:3").await;
     assert_eq!(ran.subject, "run:3");
-    assert!(recalled(&d).expect("the memory").contains("Memory 1"));
-    assert!(tainted(&d, 3).await);
+    let told = asked(&d, 5);
+    assert!(told.contains(&named) && !told.contains(SEED), "{told}");
+    assert!(!tainted(&d, 3).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

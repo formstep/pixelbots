@@ -69,7 +69,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
 | **Knowledge** | What all projects share, all of it in Git: the glossary, the decisions, the specs, and the product and design documents (§10.2). A bot's runs are given the first three only if its config lists them. |
 | **Project file** | A text a project's bots write and read without asking, such as `websites.md` (§10.2). It belongs to that project alone and is kept in Forge's database, with its older versions. Not a file in the project's folder, which is code. |
-| **Memory** | A bot's private notes, saved by the bot during runs, each for one project or for every project, visible and editable by you. Local only. |
+| **Memory** | A bot's private notes, saved, replaced and dropped by the bot during runs, each for one project or for every project, visible and editable by you. Local only. |
 | **Template** | A Git folder that bundles bots, skills, routines and MCP needs, installed with `/install`. |
 
 ---
@@ -239,15 +239,30 @@ A run's context is built in this order, each part only if the bot's config lists
 
 ### 5.3 Memory
 
-Bots save memories with the `save_memory` tool, freely; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it and whether that run had read untrusted text: then it's marked `!`. Memories are local to your Mac and private to the bot, and never hold a secret.
+A bot saves short notes for its later runs with `save_memory`, freely, and keeps them up itself; you can view, edit and delete them on the bot's page, in `memory`. Each memory records the run that wrote it and whether that run had read untrusted text: then it's marked `!`. Memories are local to your Mac and private to the bot, and never hold a secret.
 
 **Whose it is** (ADR 67). A memory is of the project its run was in, and no run in another project is given it. A general one is for every project. A bot saves a general one (`every_project`) only in a run that your own typed message started and that has read nothing from outside. In any other run, such as a card's or a routine's, that's refused, and the bot is told to save it for the project. One you wrote is general. One a bot saved before Forge kept the project says `project not known`: Forge doesn't guess.
 
-**What a run is given:** up to 8 of its project, then up to 4 others, at most 6,000 characters, of which 1,500 are kept for the others. The others are the general ones and those whose project isn't known. In each group, those that share words with the request come first, the best match and then the newest first (SQLite full-text search), then the newest of the rest while there's room. One that's marked, or whose project isn't known, is given only if it shares words with the request. Each is fenced as data, with its number and whose it is (`from csv-export`, `for every project`, `project not known`), and being given a marked one marks the run (§16.1). Only those that share words with the request count as used.
+**What a run is given:** up to 8 of its project, then up to 4 others, at most 6,000 characters, of which 1,500 are kept for the others. The others are the general ones and those whose project isn't known. In each group, those that share words with the request come first, the best match and then the newest first (SQLite full-text search), then the newest of the rest while there's room. One whose project isn't known is given only if it shares words with the request. Each is fenced as data, with its number and whose it is (`from csv-export`, `for every project`, `project not known`). A marked one is told by its number alone, never its words: up to 4 that share words with the request, which doesn't mark the run. Only those that share words with the request count as used.
+
+**Looking them up.** With `find_memories` a bot looks up its own, in every project: by words, the 10 that match best, or one whole by its number, with why it was saved. Found by words, a marked one is only named. Read by its number, it marks the run (§16.1).
+
+**Why.** Each memory has a line from the bot on what it was learned from. Forge adds the run and its card.
+
+**How they change.**
+- **What's alike is pointed out.** When a bot saves one that shares at least half its words with others of its own, of any project, nothing is saved yet. It's shown up to 3 of them, a marked one by its number, and says what the new one is: `replaces` one of them, `same_as` one, or `new`. No model compares them.
+- **One that replaces another is a new memory** with a link to the old, for the same project. A project's memory never replaces a general one: both stand. One of another project is replaced only in a run that may save a general one.
+- **One that says the same** as a memory the run's project has already, or as a general one, isn't saved. It's saved with a link, and both stand, if the other is of another project or its project isn't known, if the new one is general and the other isn't, or if the other is marked and the run has read nothing from outside.
+- **`drop_memory` drops one,** with why. An unmarked one that's general or of another project is dropped only in a run that may save a general one. In any other, such as a card's, that's refused: the bot is told to say in its reply which one is wrong, so that you can tell it to forget it, and to save what holds in this project beside it. A run drops the unmarked ones of its own project, and those whose project isn't known, without your word, unless it has read something from outside. Tell the bot in the factory's chat, such as `@developer forget that the tests need Postgres`, and it does it in that run.
+- **What's gone** (replaced, dropped, deleted by you, or let go to make room) is in no list and given to no run. Its bot can read it by its number for 30 days, with what became of it. Then its text is deleted for good.
+- **A bot keeps at most 500.** The least used one makes room for a new one.
+- **A mark stays through every change.** One that replaces a marked one is marked, whichever run saves it. A marked one never becomes general. A marked run replaces and drops no unmarked memory: it saves its own beside it. A marked one never pushes out an unmarked one: with no marked one to go, it's refused. A run that has read nothing from outside may drop a marked one of any project by its number, and what you tell the bot in such a run is saved unmarked, as a new memory.
+
+A roll call and an answer to another bot can look memories up and change none.
 
 ### 5.4 Getting better over time
 
-- **Memories:** saved freely (§5.3).
+- **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why.
 - **Skills:** a bot may propose a change to a skill it uses. The change is shown as a diff in chat and waits for your OK, because skills are shared with the team through Git.
 - **Retros:** retro-bot writes on a card after it reaches Done or its workflow finishes: what went well, what slowed things down, numbered proposals (new skill, permission, prompt change). With your OK it invites the bots concerned to discuss. Accepting a proposal opens the matching form (`/new-skill`, `/edit-bot`); nothing changes until you confirm.
 
@@ -371,7 +386,7 @@ none.
 - In the TUI, typing `@` anywhere in a message lists who it could be (§17.3): the chat's bots first, each with its face and what it does, then the other bots, `@all` where it asks several, `@you` and your handle. It finds a bot by its id and by its name, shows the name where it isn't the id over again, and fills in the id. `tab` or `⏎` fills in the selected one; `esc` closes the list and leaves what you wrote.
 
 **Roll call.** Your `@all` in the factory's chat or a project's starts one run for each bot in it (mode `roll_call`, authorization `you_confirmed`) that only reads, and says one thing or nothing. So the chat stays quiet, and nothing a bot does there puts anything in front of you.
-- **It only reads:** the files in the project's folder and its own skills, where its rules allow that without asking, the project's own files (§10.2), and for the lead the overview (§6.1). It writes no file, neither in the folder nor one of the project's own, runs no command, uses no MCP server and no browser, asks no bot, makes no card, note, memory or proposal, and is no card's own run, whatever cards the message names. So `@all fix your own flaky tests` gets answers and no work: mention the bots that should do it. Notes other bots left for it wait for a run of its own.
+- **It only reads:** the files in the project's folder and its own skills, where its rules allow that without asking, its own memories (§5.3), the project's own files (§10.2), and for the lead the overview (§6.1). It writes no file, neither in the folder nor one of the project's own, runs no command, uses no MCP server and no browser, asks no bot, makes no card, note, memory or proposal, and is no card's own run, whatever cards the message names. So `@all fix your own flaky tests` gets answers and no work: mention the bots that should do it. Notes other bots left for it wait for a run of its own.
 - **It never asks you:** a call a rule says `ask` about, or that no rule covers, is refused, and the bot answers with what it knows. One that reaches a budget or your Claude usage limit, or that forged stops in the middle of, ends as failed. `@bot` and `@you` in its answer are text.
 - **It says one thing or nothing:** only its last reply is posted, with nothing streamed or said before it. A bot with nothing to say answers `[nothing to add]`, which is never posted; nor is an empty reply.
 - **What it's told:** that you asked every bot at once and they don't see each other's answers; to speak about its own work only, in one or two sentences of at most 40 words, and only of work of its own that was finished or went wrong lately, a problem that holds it up, or an answer that's its to give; that nothing has changed, what it said there before and what already waits for you aren't worth a message; and what Forge knows of its work, since it can't look that up: its cards that aren't done, its runs going on, its last three ordinary runs and what of its waits for you, newest first and bounded. What bots and programs wrote of these is fenced as untrusted (§16.1).
@@ -964,7 +979,7 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 | Routines and workflows | `routine_state`, `routine_fires` (unique per routine and event key), `workflow_runs`, `workflow_steps`, `worktrees`, `pull_requests`, `incidents` |
 | Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
 
-Columns are listed in Appendix A. Memories have no automatic expiry in v1; each bot keeps at most 500, and that view offers the least-used ones for pruning.
+Columns are listed in Appendix A. Each bot keeps at most 500 memories, and the least used one makes room for a new one. One that's replaced, dropped, deleted or let go keeps its row, so that no number is used twice; 30 days later forged's hourly upkeep deletes its text, tags and reasons (§5.3).
 
 ---
 
@@ -978,6 +993,7 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 - A run that has read external content is marked **tainted**. Its memories carry the `!` mark, its proposals are marked as tainted, it can't widen any permission, it can't send anything outside (email, comments on other repos) without asking, and it can't start other bots itself except as a workflow step, or by your yes to moving a card into Ready (§10.1). A routine of yours still starts on what such a run does to a card, as on any change (§9.1), and its run is tainted if the card is, or a message on it that it's given. A run asked on a card is tainted the same way by what it reads there, whoever asked.
 - A project that a tainted run proposes starts none of its cards' bots: the cards go to Backlog, marked, and the ask says so first. If a routine of yours starts on them, the ask names it (§10.1).
 - A version of a project's file (§10.2) is marked if its run was tainted as it was written, or if it replaces or puts back a marked one. Reading a marked version taints the run, and so does listing the names of marked files, since a name may be somebody else's words. So a run is told of one by its number, its bot and its card, and the event about it has no name.
+- A run is told of a marked memory by its number, who saved it, in which run, and its project, never by a word of its text, tags or reason, so that doesn't taint it. Reading one by its number does. A tainted run replaces and drops no unmarked memory, and what replaces a marked one is marked (§5.3).
 - What the lead is told of the factory (§6.1) never taints it, or one bad card would keep it from asking other bots. Words from a card, run, message or ask that's marked tainted are left out: its number, kind and state stand there, with `its words are left out: it read outside content`. Every other word a bot or a program wrote is fenced as untrusted, and secrets are taken out as everywhere (§16.2).
 - ops passes developer a **structured incident record** (error type, location, counts, first-seen time, a redacted sample), never raw log text.
 - Mentions found in external content go to Waiting; they never start runs directly.
@@ -1222,6 +1238,8 @@ never_paths = [
   "relay/**",                             # who may pass bytes to a Mac
   "crates/forge-phone/**", "apps/ios/phone/**",  # the keys, the TLS, the pairing code
   "apps/ios/Packages/ForgePhone/**",      # the iPhone app's end of it
+  "apps/ios/Packages/ForgeKit/Sources/ForgeStore/Entry.swift",  # when it pairs and forgets a Mac
+  "apps/ios/Packages/ForgeKit/Sources/ForgeUI/Entry/**",        # and what it shows as it does
   "crates/forged/src/phone.rs", "crates/forged/src/phone/**", "crates/forged/src/rpc/phone.rs",
   "forge/skills/**",                      # the rules bots are written and reviewed against
 ]
@@ -1261,7 +1279,7 @@ Timestamps are UTC milliseconds. Ids are UUIDv7. Large content is a `blob_ref`.
 - `proposals(id, kind skill|glossary_term|adr|routine|permission|bot|retro, target_path, diff_ref, origin_run_id, tainted, status, approval_id)`
 - `bot_faces(bot PK, shape, hue)`: which of the twelve shapes and the twelve hues each bot has, by number, from when forged first saw it until it's removed (§17.4)
 - `notes(id, from_bot, to_bot, body, origin_run_id, status sent|delivered|applied|expired, finding, delivered_run_id, created_at, applied_at)` (`finding` is 1 for what a card's run left the lead to pass on, and 0 again once it's an ordinary note)
-- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, general, tainted, created_by, created_at, updated_at, last_used_at, use_count, deleted_at)` + `memories_fts` (`general` is 1 for one that's for every project, which names none; 0 without a project is one whose project isn't known)
+- `memories(id, bot_id, user_actor_id, body, tags, source_run_id, project, general, tainted, created_by, created_at, updated_at, last_used_at, use_count, why, replaces, same_as, deleted_at, gone replaced|dropped|made_room|deleted, gone_run_id, gone_why)` + `memories_fts` (`general` is 1 for one that's for every project, which names none; 0 without a project is one whose project isn't known; `replaces` and `same_as` are numbers of other memories; 30 days after `deleted_at` the body, tags and reasons are empty)
 - `projects(name PK, about, folder, columns_json, bots_json, main, created_at)` (at most one has `main`; `folder` is a name in `local.toml`; `columns_json` is empty for the five)
 - `watched_refs(folder, ref, sha)`: what forged saw last of each folder's branches
 - `cards(number, project, column_key, column_id, title, description, priority, labels_json, assignee_actor_id, workflow_id, blocked_by_json, incident_id, version, created_by, created_at, updated_at)`

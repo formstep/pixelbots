@@ -1,9 +1,9 @@
 //! Memories (spec §5.3): a bot's private notes.
 //!
-//! A bot saves them during its runs with `save_memory`; you view, edit
+//! A bot saves, replaces and drops them during its runs; you view, edit
 //! and delete them. Local to this Mac and private to the bot; never in the
 //! factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
-//! are offered for pruning.
+//! makes room for a new one.
 
 use crate::redact::Redactor;
 use crate::text::{Lines, unseen};
@@ -12,6 +12,10 @@ use crate::text::{Lines, unseen};
 pub const MAX_PER_BOT: usize = 500;
 /// The longest a memory is, in characters: a note, not a document.
 pub const MAX_BODY: usize = 2000;
+/// The longest a bot's reason for a memory is, in characters: a line.
+pub const MAX_WHY: usize = 300;
+/// How long one that's replaced, dropped or deleted can still be read.
+pub const GONE_KEPT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// The most tags a memory has.
 pub const MAX_TAGS: usize = 8;
 /// The longest a tag is, in characters.
@@ -23,6 +27,8 @@ pub const MAX_TAG: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
     Memory,
+    /// Why a bot saves or drops a memory.
+    Why,
     Note,
     Question,
     /// A question to you.
@@ -33,9 +39,17 @@ impl Kept {
     /// Where a secret in it would go.
     fn place(self) -> &'static str {
         match self {
-            Self::Memory => "in memory",
+            Self::Memory | Self::Why => "in memory",
             Self::Note | Self::Question => "to another bot",
             Self::ToYou => "in a question",
+        }
+    }
+
+    /// The most characters it has.
+    fn most(self) -> usize {
+        match self {
+            Self::Why => MAX_WHY,
+            Self::Memory | Self::Note | Self::Question | Self::ToYou => MAX_BODY,
         }
     }
 }
@@ -44,6 +58,7 @@ impl std::fmt::Display for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Memory => "memory",
+            Self::Why => "reason",
             Self::Note => "note",
             Self::Question | Self::ToYou => "question",
         })
@@ -55,7 +70,7 @@ impl std::fmt::Display for Kept {
 pub enum Unkept {
     #[error("the {0} is empty")]
     Empty(Kept),
-    #[error("a {0} is at most {MAX_BODY} characters; keep the gist")]
+    #[error("a {0} is at most {most} characters; keep the gist", most = .0.most())]
     TooLong(Kept),
     #[error("the {0} holds a character you wouldn't see (U+{code:04X})", code = u32::from(*.1))]
     Unseen(Kept, char),
@@ -84,7 +99,7 @@ pub fn checked(
     if body.is_empty() {
         return Err(Unkept::Empty(what));
     }
-    if body.chars().count() > MAX_BODY {
+    if body.chars().count() > what.most() {
         return Err(Unkept::TooLong(what));
     }
     if let Some(c) = unseen(body, Lines::Many) {
@@ -117,6 +132,12 @@ pub fn checked(
 /// A note's or a question's text as it's kept ([`checked`], no tags).
 pub fn text(what: Kept, body: &str, secrets: &Redactor) -> Result<String, Unkept> {
     checked(what, body, &[], secrets).map(|(body, _)| body)
+}
+
+/// Why a bot saves or drops a memory, as it's kept: a [`text`] on one line.
+pub fn why(why: &str, secrets: &Redactor) -> Result<String, Unkept> {
+    let line = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    text(Kept::Why, &line, secrets)
 }
 
 #[cfg(test)]
@@ -177,6 +198,27 @@ mod tests {
             assert!(refused.contains(why), "{why}: {refused}");
         }
         checked(Kept::Memory, &"x".repeat(MAX_BODY), &[], &none()).expect("as long as it may be");
+    }
+
+    #[test]
+    fn a_reason_is_one_short_line_without_a_secret() {
+        let secrets = Redactor::new(["tok-4f9a2c7e1b".to_string()]);
+        assert_eq!(
+            why(" you said so\n\tin the chat ", &secrets),
+            Ok("you said so in the chat".to_string())
+        );
+        for (reason, refused) in [
+            (" \n".to_string(), "the reason is empty"),
+            (
+                "x".repeat(MAX_WHY + 1),
+                "a reason is at most 300 characters",
+            ),
+            ("a\u{202E}b".into(), "U+202E"),
+            ("it was tok-4f9a2c7e1b".into(), "secrets never go in memory"),
+        ] {
+            let said = why(&reason, &secrets).unwrap_err().to_string();
+            assert!(said.contains(refused), "{refused}: {said}");
+        }
     }
 
     #[test]

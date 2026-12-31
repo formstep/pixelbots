@@ -13,6 +13,8 @@ public final class RelayLink: Link {
 
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
+    /// Until milestone I7, which brings what a write needs.
+    public let canSend = false
 
     private let state: AsyncStream<LinkState>.Continuation
     private let note: AsyncStream<Note>.Continuation

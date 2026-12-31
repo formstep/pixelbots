@@ -26,8 +26,9 @@ private struct Studio {
     }
 }
 
-/// A `forge` that runs, and what it's told and says.
-private final class Forge {
+/// A `forge` that runs, and what it's told and says. One task at a time has
+/// it.
+private final class Forge: @unchecked Sendable {
     private let process = Process()
     private let typed = Pipe()
     private let printed = Pipe()
@@ -97,7 +98,7 @@ private struct Question {
 
     /// The code is there a moment before the relay has heard of its door.
     static func ask(
-        with code: PairingCode, name: String, _ key: SoftwareSigner
+        with code: PairingCode, name: String, _ key: any PhoneSigner
     ) async throws -> Asking {
         while true {
             do {
@@ -128,8 +129,24 @@ struct LiveTests {
             try await question.asking.answer()
         } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
-            return refusal.message == "pairing was refused on the Mac"
+            return refusal.code == RpcError.forbidden && refusal.why == .known(.refused)
         }
+    }
+
+    /// Whoever leaves as the handshake is signed: the connection is made, and
+    /// still no secret is sent.
+    @Test func whoeverLeavesAsItSignsSendsNoSecret() async throws {
+        let studio = try #require(Studio.here)
+        let question = try await Question(at: studio, name: "Test phone") { code in
+            let asking = Task {
+                try await Question.ask(with: code, name: "Who left", LeavingSigner())
+            }
+            await #expect(throws: CancellationError.self) { try await asking.value }
+        }
+        // The code wasn't used up, and the Mac heard of this phone alone.
+        #expect(!question.words.contains("Who left"))
+        try question.mac.type("n")
+        await #expect(throws: LinkError.self) { try await question.asking.answer() }
     }
 
     @Test func aPhoneIsPairedReadsAChatAndIsCutOffByItsRemoval() async throws {
@@ -181,6 +198,55 @@ struct LiveTests {
         await #expect(throws: LinkError.notConnected) {
             try await link.call(.botList, Data("{}".utf8))
         }
+    }
+
+    /// As the app does it: from a pasted text to a connection by what's kept.
+    @Test func aPastedCodePairsAndIsKept() async throws {
+        let studio = try #require(Studio.here)
+        let mac = try studio.forge("phone", "pair", "--relay", studio.relay)
+        let keeps = URL(filePath: studio.home).appending(path: "secrets/phone/relay-pass")
+        if !FileManager.default.fileExists(atPath: keeps.path) { try mac.type(studio.pass) }
+        guard case .code(let code) = PastedCode(try await mac.firstLine() + "\n") else {
+            Issue.record("the code isn't read")
+            return
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "forge-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pairings = try Pairings(in: FakeVault(), folder: folder)
+        let pairer = Pairer(pairings, name: "Pasted phone", client: "forge-ios/test")
+        let pairing = try await Self.pair(pairer, with: code) { digits in
+            let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+            let asks = try? await mac.says(until: "[y/N] ")
+            #expect(asks?.hasSuffix("Pasted phone asks to be paired. Does it show \(shown)? [y/N] ") == true)
+            try? mac.type("y")
+        }
+        #expect(try await pairings.current() == pairing)
+        let link = RelayLink(
+            pairing.way, signer: try await pairings.signer(for: pairing), client: "forge-ios/test")
+        link.connect()
+        guard case .open(let hello) = try await next(link) else {
+            Issue.record("it isn't let in")
+            return
+        }
+        #expect(hello.mac == pairing.mac)
+        #expect(try await mac.ended())
+        link.close()
+    }
+
+    /// The code is there a moment before the relay has heard of its door,
+    /// which a person who copies it never sees.
+    private static func pair(
+        _ pairer: Pairer, with code: PairingCode, show: @Sendable (String) async -> Void
+    ) async throws -> Pairing {
+        for _ in 0..<100 {
+            do {
+                return try await pairer.pair(with: code, show: show)
+            } catch PairingEnd.ranOut {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        throw PairingEnd.ranOut
     }
 
     /// What the app's screens ask for, read by the app's own types.

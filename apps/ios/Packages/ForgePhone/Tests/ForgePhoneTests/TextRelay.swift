@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// A WebSocket on this Mac that sends each phone a text and then keeps the
-/// socket open.
+/// A WebSocket on this Mac that sends each phone a text, if it has one, and
+/// then keeps the socket open.
 final class TextRelay: Sendable {
     private let listener: NWListener
     private let left: AsyncStream<Void>
@@ -11,17 +11,19 @@ final class TextRelay: Sendable {
     /// `127.0.0.1:<port>`
     let address: String
 
-    init() async throws {
+    /// `pongs` is whether it answers a ping.
+    init(_ words: String? = "hello", pongs: Bool = true) async throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        parameters.defaultProtocolStack.applicationProtocols.insert(
-            NWProtocolWebSocket.Options(), at: 0)
+        let webSocket = NWProtocolWebSocket.Options()
+        webSocket.autoReplyPing = pongs
+        parameters.defaultProtocolStack.applicationProtocols.insert(webSocket, at: 0)
         let listener = try NWListener(using: parameters)
         self.listener = listener
         (left, leaves) = AsyncStream.makeStream()
         let (states, state) = AsyncStream<NWListener.State>.makeStream()
         listener.stateUpdateHandler = { state.yield($0) }
-        listener.newConnectionHandler = { [leaves] in Self.serve($0, leaves) }
+        listener.newConnectionHandler = { [leaves] in Self.serve($0, words, leaves) }
         listener.start(queue: .global())
         for await now in states {
             if case .ready = now { break }
@@ -44,13 +46,16 @@ final class TextRelay: Sendable {
     }
 
     private static func serve(
-        _ connection: NWConnection, _ leaves: AsyncStream<Void>.Continuation
+        _ connection: NWConnection, _ words: String?, _ leaves: AsyncStream<Void>.Continuation
     ) {
         connection.start(queue: .global())
-        let text = NWConnection.ContentContext(
-            identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
-        connection.send(
-            content: Data("hello".utf8), contentContext: text, completion: .contentProcessed { _ in })
+        if let words {
+            let text = NWConnection.ContentContext(
+                identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
+            connection.send(
+                content: Data(words.utf8), contentContext: text,
+                completion: .contentProcessed { _ in })
+        }
         listen(to: connection, leaves)
     }
 

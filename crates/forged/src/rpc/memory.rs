@@ -16,7 +16,7 @@ use forge_proto::{
     MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
     MemoryUpdateParams,
 };
-use forge_store::memories::{self, By, Full, Memory, NewMemory};
+use forge_store::memories::{self, By, Memory, NewMemory};
 use std::sync::Arc;
 
 /// The most memories one call lists: all a bot keeps.
@@ -59,7 +59,7 @@ pub async fn search(daemon: &Daemon, p: MemorySearchParams) -> Result<MemoryList
     let (found, count) = host
         .store
         .read(move |c| {
-            let found = memories::search(c, &bot, &p.query, p.since_ms, limit)?;
+            let found = memories::matching::search(c, &bot, &p.query, p.since_ms, limit)?;
             Ok((found, memories::count(c, &bot)?))
         })
         .await?;
@@ -89,16 +89,16 @@ pub async fn create(daemon: &Arc<Daemon>, p: MemoryCreateParams) -> Result<Memor
                     bot: &bot,
                     body: &body,
                     tags: &tags,
+                    why: None,
                     by: By::You(&you),
+                    beside: None,
                 },
             )
         })
         .await?
-        .map_err(|Full| {
-            Failure::conflict(format!(
-                "the bot keeps {MAX_PER_BOT} memories, the most it may; delete some first"
-            ))
-        })?;
+        // Yours is never marked and names no other: the least used of any
+        // makes room for it.
+        .map_err(|_refused| Failure::conflict("the memory can't be kept"))?;
     Ok(info(&saved, &secrets))
 }
 
@@ -123,7 +123,7 @@ pub async fn delete(daemon: &Arc<Daemon>, p: MemoryParams) -> Result<MemoryInfo,
     admitting(daemon)?;
     let host: Arc<FactoryHost> = host(daemon, p.factory.as_deref())?;
     let gone = host
-        .write(daemon.now_ms(), move |tx| memories::delete(tx, p.id))
+        .write(daemon.now_ms(), move |tx| memories::gone::delete(tx, p.id))
         .await?;
     let secrets = redaction::for_factory(daemon, &host).await;
     Ok(info(&gone, &secrets))

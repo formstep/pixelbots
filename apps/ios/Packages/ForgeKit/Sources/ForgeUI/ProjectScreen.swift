@@ -61,7 +61,11 @@ struct ProjectScreen: View {
     @ViewBuilder
     private func cards(_ list: BoardList, _ seen: Seen) -> some View {
         if list.columns.isEmpty {
-            EmptyLine("No cards yet. Write to \(inALine(name)) for a first one.")
+            if session.canSend {
+                EmptyLine("No cards yet. Write to \(inALine(name)) for a first one.")
+            } else {
+                EmptyLine("No cards yet.")
+            }
         } else {
             ForEach(list.columns) { column in
                 self.column(column, seen)
@@ -144,7 +148,7 @@ struct AboutSheet: View {
 
     var body: some View {
         Sheet(session: session, title: Text(verbatim: inALine(project.name))) {
-            About(project: project, leader: leader)
+            About(project: project, leader: leader, canSend: session.canSend)
         }
     }
 }
@@ -153,6 +157,8 @@ struct AboutSheet: View {
 struct About: View {
     let project: ProjectInfo
     let leader: Leader
+    /// Whether you can write to the lead from here.
+    var canSend = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -176,7 +182,7 @@ struct About: View {
     }
 
     private var note: Text {
-        if let lead = leader.called {
+        if canSend, let lead = leader.called {
             Text(
                 "These are the project's instructions: every bot follows them here. Write to \(lead) to change them."
             )

@@ -59,7 +59,9 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
             Fact("as", "you, on your Mac"), Fact("covers", "this one call"), Fact("asked", "02:31"),
         ])
     #expect(asked.answers == .signed("Allow once", "Deny"))
-    #expect(asked.isOff && asked.onMac == nil && asked.bot == "qa")
+    #expect(asked.isOff(canSend: true) && asked.onMac == nil && asked.bot == "qa")
+    #expect(asked.under(canSend: true) == [AskPage.cantYet])
+    #expect(asked.under(canSend: false) == [AskPage.cantYet])
 }
 
 @Test func aCommandSaysWhichPartsAskAndWhatTheyreGiven() throws {
@@ -300,7 +302,7 @@ func aCardsDescriptionIsNoFile(new: Bool, empty: Bool, added: Int, removed: Int,
     #expect(asked.head == "qa asks which button to use")
     #expect(asked.box == [.words("Which one?\nThis?")] && asked.answers == .choices(["Black"]))
     #expect(fact(asked, "holds") == "#85, until you answer" && asked.warnings.count == 1)
-    #expect(asked.isOff)
+    #expect(asked.isOff(canSend: true))
     let inChat = try page(ask, AskPlace(chat: "the factory's chat"))
     #expect(inChat.place == "The factory's chat")
     #expect(fact(inChat, "holds") == "qa's run #148, until you answer")
@@ -340,10 +342,13 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
 /// It brings work into your files, which a phone never does.
 @Test func aCardsYesIsTheMacsAndItsNoIsHere() throws {
     let asked = try page(done(#", "said": {"bot": "reviewer", "text": "It reads well."}"#))
-    #expect(asked.answers == .notYet(card: 80) && !asked.isOff)
+    #expect(asked.answers == .notYet(card: 80) && !asked.isOff(canSend: true))
     #expect(asked.onMac?.head == "Say it's done on your Mac")
     #expect(asked.place == "shop · Refund" && asked.box == [.words("It reads well.")])
     #expect(asked.under == ["Say what's missing, and reviewer works on."])
+    #expect(asked.under(canSend: true) == asked.under)
+    // Where nothing can be sent it's off, and nothing asks you to write.
+    #expect(asked.isOff(canSend: false) && asked.under(canSend: false) == [AskPage.cantYet])
     // Nobody would work on with what you write.
     let nobody = try page(done(worksOn: "null"))
     #expect(nobody.answers == nil && nobody.under.isEmpty)
@@ -417,6 +422,9 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
             "Say what's missing, and reviewer works on.",
             "It takes no yes until there's a place to bring it.",
         ])
+    #expect(
+        asked.under(canSend: false)
+            == [AskPage.cantYet, "It takes no yes until there's a place to bring it."])
 }
 
 @Test func filesOfYoursInTheWayAreNamed() throws {
@@ -572,7 +580,8 @@ func aPlanIsAnsweredOnTheMac(kind: String) throws {
         ApprovalInfo.self,
         from: Data(Repository.text("crates/forge-proto/tests/phone/v1/ask/\(kind).json").utf8))
     let asked = AskPage(info, AskPlace(chat: "the factory's chat"), leader, moment)
-    #expect(asked.answers == nil && !asked.isOff && asked.under.isEmpty)
+    #expect(asked.answers == nil && !asked.isOff(canSend: false))
+    #expect(asked.under(canSend: false).isEmpty)
     #expect(
         asked.onMac
             == .init(

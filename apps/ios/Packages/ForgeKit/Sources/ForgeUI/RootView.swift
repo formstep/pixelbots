@@ -166,7 +166,7 @@ private struct NotBuilt: View {
             EmptyLine("This screen isn't built yet.")
                 .padding(.horizontal, Space.margin)
         }
-        .docked(nil)
+        .docked(nil, canSend: false)
         .background(Paint.canvas)
     }
 }

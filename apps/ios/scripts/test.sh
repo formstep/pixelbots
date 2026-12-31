@@ -6,6 +6,8 @@
 #   test.sh phone    ForgePhone, once build-phone.sh has made its framework
 #   test.sh live     ForgePhone pairs with a throwaway forged and reads a
 #                    chat, through the relay in workerd (live.mjs)
+#   test.sh hand     the same Mac, for you to pair the app in the Simulator
+#                    with (by-hand.sh)
 #   test.sh keys ID  the phone's keys and its Keychain, in the simulator with
 #                    this id, by an app of its own (ForgePhone/Keys); it
 #                    needs build-phone.sh for all, not for this Mac alone
@@ -39,6 +41,7 @@ case "${1:-}" in
     exec node scripts/live.mjs \
       swift test --package-path "$phone" --skip-build --filter LiveTests
     ;;
+  hand) exec node scripts/live.mjs bash scripts/by-hand.sh ;;
   keys)
     has_framework || exit 1
     [ -n "${2:-}" ] || {

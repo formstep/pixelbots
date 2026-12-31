@@ -274,6 +274,8 @@ async fn a_card_goes_on_the_runs_board_without_a_folder_too_and_comments_stay_on
             "move_card",
             "edit_card",
             "save_memory",
+            "drop_memory",
+            "find_memories",
             "leave_note",
             "list_kept_files",
             "read_kept_file",

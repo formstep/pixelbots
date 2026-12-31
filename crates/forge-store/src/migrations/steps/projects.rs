@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 17] = [
+pub(super) const STEPS: [&str; 18] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -353,5 +353,22 @@ pub(super) const STEPS: [&str; 17] = [
     ALTER TABLE memories ADD COLUMN general INTEGER NOT NULL DEFAULT 0
         CHECK (general IN (0, 1));
     UPDATE memories SET general = 1 WHERE created_by = 'you' AND tainted = 0;
+    ",
+    // 57: bots replace and drop their memories (ADR 67). Each says what it
+    // was learned from, which it took the place of and which says the same;
+    // one that's gone, how, in which run and why. All that went before this
+    // was deleted by you.
+    r"
+    ALTER TABLE memories ADD COLUMN why TEXT;
+    ALTER TABLE memories ADD COLUMN replaces INTEGER
+        REFERENCES memories(id) ON DELETE SET NULL;
+    ALTER TABLE memories ADD COLUMN same_as INTEGER
+        REFERENCES memories(id) ON DELETE SET NULL;
+    ALTER TABLE memories ADD COLUMN gone TEXT
+        CHECK (gone IN ('replaced', 'dropped', 'made_room', 'deleted'));
+    ALTER TABLE memories ADD COLUMN gone_run_id TEXT REFERENCES runs(id);
+    ALTER TABLE memories ADD COLUMN gone_why TEXT;
+    CREATE UNIQUE INDEX memories_replaces ON memories(replaces) WHERE replaces IS NOT NULL;
+    UPDATE memories SET gone = 'deleted' WHERE deleted_at IS NOT NULL;
     ",
 ];

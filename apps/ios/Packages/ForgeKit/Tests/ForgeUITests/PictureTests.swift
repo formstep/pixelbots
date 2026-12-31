@@ -349,10 +349,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         [{"name": "shop", "about": "The web shop", "bots": [], "answers": "lead", "open": 0,
           "waits": false, "last_at_ms": 0, "quiet": false, "main": true}]
         """
-    private static let noCards = """
+    static let noCards = """
         {"columns": [{"column": "backlog", "starts": []}], "cards": []}
         """
-    private static let noRoutines = """
+    static let noRoutines = """
         {"host": null, "here": true, "this_mac": "m", "paused_at_ms": null, "routines": []}
         """
 

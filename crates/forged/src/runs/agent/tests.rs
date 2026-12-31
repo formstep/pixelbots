@@ -89,7 +89,10 @@ fn call(tool: &str, args: &Value) -> ToolCall {
 async fn a_run_that_has_ended_writes_nothing_more() {
     for (tool, args) in [
         ("create_card", json!({ "title": "Flaky test" })),
-        ("save_memory", json!({ "text": "Seed the db first." })),
+        (
+            "save_memory",
+            json!({ "text": "Seed the db first.", "why": "It failed." }),
+        ),
         (
             "leave_note",
             json!({ "bot": "lead", "text": "The db is seeded." }),

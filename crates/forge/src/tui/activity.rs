@@ -150,6 +150,10 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         }
         "propose_adr" => ("propose", format!("decision {on}")),
         "save_memory" => ("save", format!("memory: {on}")),
+        // Forged says `5: it's wrong` of one that's dropped, and the words
+        // or the number of what's looked up.
+        "drop_memory" => ("drop", format!("memory {on}")),
+        "find_memories" => ("find", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
         "list_kept_files" => ("list", "the project's files".to_string()),
         "read_kept_file" => ("read", format!("{PROJECT_FILE}{on}")),
@@ -360,6 +364,8 @@ pub(crate) mod tests {
                 "propose term Order: a purchase",
             ),
             ("save_memory", "uses SQLite", "save memory: uses SQLite"),
+            ("drop_memory", "5: it's wrong", "drop memory 5: it's wrong"),
+            ("find_memories", "tests", "find memory: tests"),
             ("leave_note", "for qa: look", "leave note for qa: look"),
             ("list_kept_files", "", "list the project's files"),
             ("read_kept_file", "plan.md", "read project file plan.md"),

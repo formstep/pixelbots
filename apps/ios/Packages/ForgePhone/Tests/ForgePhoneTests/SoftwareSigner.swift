@@ -14,3 +14,15 @@ final class SoftwareSigner: PhoneSigner {
         try key.signature(for: message).derRepresentation
     }
 }
+
+/// One whose phone leaves just as it signs the handshake.
+final class LeavingSigner: PhoneSigner {
+    private let key = SoftwareSigner()
+
+    func publicKey() -> Data { key.publicKey() }
+
+    func sign(message: Data) throws -> Data {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try key.sign(message: message)
+    }
+}

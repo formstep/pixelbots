@@ -174,6 +174,41 @@ func aRelayThatSendsTextIsLeft() async throws {
     #expect(await relay.wasLeft())
 }
 
+@Test func aRelayIsPingedAsOftenAsTheSpecSays() {
+    let pings = RelaySocket.Pings()
+    #expect(pings.every == .seconds(25) && pings.within == .seconds(10))
+}
+
+/// A network that's gone ends no socket by itself.
+@Test(.timeLimit(.minutes(1)))
+func aRelayThatAnswersNoPingIsLeft() async throws {
+    let relay = try await TextRelay(nil, pongs: false)
+    let socket = RelaySocket(
+        try way(to: relay.address).request(as: "x"),
+        pings: .init(every: .milliseconds(100), within: .milliseconds(200)))
+    await #expect(throws: SocketEnd.lost) { try await socket.receive() }
+    #expect(await relay.wasLeft())
+}
+
+@Test(.timeLimit(.minutes(1)))
+func aRelayThatAnswersItsPingsIsKept() async throws {
+    let relay = try await TextRelay(nil)
+    let socket = RelaySocket(
+        try way(to: relay.address).request(as: "x"),
+        pings: .init(every: .milliseconds(50), within: .seconds(5)))
+    let ended = Mutex(false)
+    let reading = Task {
+        _ = try? await socket.receive()
+        ended.withLock { $0 = true }
+    }
+    try await Task.sleep(for: .milliseconds(600))
+    let hasEnded = ended.withLock(\.self)
+    #expect(!hasEnded)
+    socket.close()
+    await reading.value
+    #expect(await relay.wasLeft())
+}
+
 @Test func anEndIsSaidAsWhatItMeans() {
     let update = { RpcError(code: 1, message: "old", update: $0) }
     let ends: [(any Error, Why)] = [
