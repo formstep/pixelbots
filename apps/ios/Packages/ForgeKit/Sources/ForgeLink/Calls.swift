@@ -71,6 +71,9 @@ public actor Calls {
         return isSilent ? LinkError.noAnswer : why
     }
 
+    /// Ends the connection.
+    func end() async { await lines.close() }
+
     /// Says hello, with what pairs the phone the first time.
     func hello(_ params: HelloParams) async throws -> Hello {
         let limit = params.pair == nil ? patience.hello : patience.pairing
