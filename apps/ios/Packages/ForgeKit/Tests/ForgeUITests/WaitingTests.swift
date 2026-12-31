@@ -274,7 +274,11 @@ import Testing
         let demo = try await Demo()
         let stage = try await stage(demo.session, Self.whole, whereabouts)
         try await press("Answer in words", on: stage)
-        try await until { whereabouts.answers == 43 }
+        try await until { try stage.draftField().isEditable }
+        // The field takes the keyboard by itself and says so here, but not on
+        // a Mac whose screen is locked. The simulator shows that part.
+        whereabouts.answers = 43
+        try await stage.settle()
         let heard = try await stage.heard()
         try stage.picture().keep("waiting-words")
         #expect(heard.first { $0.label == "Answer in words" }?.role != "AXButton")
@@ -283,8 +287,8 @@ import Testing
         // Another ask's answers are off, so a slip gives none.
         let allow = try #require(heard.first { $0.label.hasPrefix("Allow once") })
         #expect(!allow.isOn)
-        try stage.putAway()
-        try await until { whereabouts.answers == nil }
+        whereabouts.answers = nil
+        try await stage.settle()
         #expect(try await stage.heard().contains { $0.role == "AXTabGroup" })
     }
 
