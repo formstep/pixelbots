@@ -37,14 +37,13 @@ final class Talking {
         times += 1
         let (before, time) = (hearing, times)
         hearing = Task {
-            await before?.value
             do {
-                try await hear(text, ears)
+                try await hear(text, ears, time, after: before)
             } catch {
+                await before?.value
                 say(Self.problem(error))
             }
-            listening = nil
-            if time == times { isOn = false }
+            if time == times { (listening, isOn) = (nil, false) }
         }
     }
 
@@ -58,16 +57,22 @@ final class Talking {
     /// Until it's over, for a test.
     func finished() async { await hearing?.value }
 
-    private func hear(_ text: Binding<String>, _ ears: Ears) async throws {
+    private func hear(
+        _ text: Binding<String>, _ ears: Ears, _ time: Int, after before: Task<Void, Never>?
+    ) async throws {
         guard await ears.mayHear() else { throw Problem.microphone }
-        // You may have let go while the system asked.
-        guard isOn else {
-            if wasShort { say(.short) }
+        // You may have let go while the system asked, and begun again.
+        guard isOn, time == times else {
+            await before?.value
+            if wasShort, time == times { say(.short) }
             return
         }
         let listening = try ears.listen()
         self.listening = listening
         defer { listening.close() }
+        // It listens already. What you said before that stands in the prompt
+        // first.
+        await before?.value
         let written = text.wrappedValue
         let start = written.isEmpty || written.last?.isWhitespace == true ? written : written + " "
         var stands = written
@@ -78,7 +83,7 @@ final class Talking {
             (stands, heard) = (start + said, true)
             text.wrappedValue = stands
         }
-        if wasShort, !heard { say(.short) }
+        if wasShort, !heard, time == times { say(.short) }
     }
 
     private func say(_ problem: Problem) { (self.problem, saysProblem) = (problem, true) }

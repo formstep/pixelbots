@@ -7,6 +7,7 @@ final class Microphone: Listening {
     let sound: AsyncStream<Sound>
     private let more: AsyncStream<Sound>.Continuation
     private let engine = AVAudioEngine()
+    private var isClosed = false
     #if os(iOS)
     private var interruptions: Task<Void, Never>?
     #endif
@@ -47,6 +48,9 @@ final class Microphone: Listening {
     }
 
     func close() {
+        // Once: the sound may be somebody else's by now.
+        guard !isClosed else { return }
+        isClosed = true
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         more.finish()

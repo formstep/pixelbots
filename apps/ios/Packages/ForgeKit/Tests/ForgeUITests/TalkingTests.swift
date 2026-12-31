@@ -37,6 +37,48 @@ struct TalkingTests {
         try stage.picture().keep("talk-none")
     }
 
+    /// Which one of yours you talk in can't be told, so it's the first, or
+    /// none.
+    @Test(arguments: [
+        (["nb-NO", "en-NO"], nil), (["en-GB", "nb-NO"], "en-GB"), (["de-CH"], nil), ([], nil),
+    ] as [([String], String?)])
+    func onlyYourFirstLanguageCounts(yours: [String], its: String?) async {
+        let found = await Hearing.language(of: yours) { locale in
+            locale.language.languageCode == .english ? locale : nil
+        }
+        #expect(found?.identifier(.bcp47) == its)
+    }
+
+    /// The app is left while the button is held.
+    @Test func leavingTheAppStopsListening() async throws {
+        let (demo, room, phase) = (try await Demo(), Room("A draft"), Phase())
+        let stage = try await Stage(
+            Held(room: room, phase: phase), of: demo.session, .dark, Whereabouts(), ears: nil)
+        await room.hold()
+        #expect(room.talk.isOn && room.all.map(\.isClosed) == [false])
+        phase.now = .inactive
+        try await stage.settle()
+        #expect(room.talk.isOn, "a call that's only announced ends nothing")
+        phase.now = .background
+        try await stage.settle()
+        await room.talk.finished()
+        #expect(!room.talk.isOn && room.all.map(\.isClosed) == [true])
+    }
+
+    @Observable
+    @MainActor
+    fileprivate final class Phase { var now = ScenePhase.active }
+
+    private struct Held: View {
+        let room: Room
+        let phase: Phase
+
+        var body: some View {
+            HoldToTalk(text: room.words, talk: room.talk, ears: room.ears)
+                .environment(\.scenePhase, phase.now)
+        }
+    }
+
     private func at(_ tab: Tabs) -> Whereabouts {
         let whereabouts = Whereabouts()
         whereabouts.tap(tab)
@@ -68,6 +110,8 @@ struct TalkingTests {
         private var ends: any Error & Sendable
         private let fails: Bool
         let mayHear: Bool
+        /// Whether what makes words of it is still at the last time.
+        var isBusy = false
         lazy var talk = Talking { [unowned self] in now }
 
         init(_ text: String = "", mayHear: Bool = true, fails: (any Error & Sendable)? = nil) {
@@ -90,6 +134,7 @@ struct TalkingTests {
                     if let failure { throw failure }
                     await self.hears(take)
                     for await _ in sound {}
+                    while await self.isBusy { await Task.yield() }
                 })
         }
 
@@ -183,6 +228,40 @@ struct TalkingTests {
             #expect(room.talk.problem == problem && room.talk.saysProblem && !room.talk.isOn)
             #expect(room.all.map(\.isClosed) == [true] && room.text == "A draft")
         }
+    }
+
+    /// Making words of the first time can take long, as while the language is
+    /// fetched. What you say meanwhile is heard.
+    @Test func itListensAtOnceWhileTheLastIsStillMadeWordsOf() async {
+        let room = Room()
+        await room.hold()
+        room.isBusy = true
+        room.now += .seconds(1)
+        room.talk.end()
+        room.talk.begin(room.words, room.ears)
+        for _ in 0..<1_000 where room.all.count < 2 { await Task.yield() }
+        #expect(room.all.map(\.isClosed) == [true, false] && room.talk.isOn)
+        room.say("one")
+        #expect(room.text == "one")
+        room.now += .seconds(1)
+        room.talk.end()
+        #expect(room.all[1].isClosed && !room.talk.isOn)
+        room.isBusy = false
+        await room.talk.finished()
+        #expect(room.text == "one" && !room.talk.saysProblem)
+    }
+
+    /// As a call does.
+    @Test func soundThatEndsFromOutsideEndsItAndKeepsTheWords() async {
+        let room = Room()
+        await room.hold()
+        room.say("hello")
+        room.all[0].close()
+        await room.talk.finished()
+        #expect(!room.talk.isOn && room.text == "hello" && !room.talk.saysProblem)
+        // The finger is still on the button, and lets go.
+        await room.letGo()
+        #expect(room.all.count == 1 && !room.talk.saysProblem)
     }
 
     @Test func theNextTimeStartsOnceTheLastIsHeard() async {
