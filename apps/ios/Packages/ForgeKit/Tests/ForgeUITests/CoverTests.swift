@@ -117,7 +117,8 @@ private final class StagedOwner: OwnerCheck {
                 try stage.picture().keep(
                     "settings-\(hasPasscode ? "lock" : "no-passcode")-\(setting.name)")
                 let labels = heard.map(\.label)
-                #expect(labels.contains("This phone") && labels.contains("acme"), "\(labels)")
+                // A factory's own settings are the Mac's.
+                #expect(labels.contains("This phone") && !labels.contains("acme"), "\(labels)")
                 // A Mac's switch has no name in its tree, so only its row is
                 // here.
                 let its = try #require(
@@ -130,5 +131,6 @@ private final class StagedOwner: OwnerCheck {
         // The Mac app and the made-up factory have no lock.
         let bare = try await Stage(SettingsSheet(session: session), of: none).heard()
         #expect(!bare.contains { $0.label.contains("Face ID") || $0.label == "This phone" })
+        #expect(bare.contains { $0.label == "Nothing to set here. A factory's settings are on your Mac." })
     }
 }

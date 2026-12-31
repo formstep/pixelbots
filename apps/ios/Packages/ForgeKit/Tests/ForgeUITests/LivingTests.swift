@@ -230,26 +230,43 @@ import Testing
         #expect(try stage.picture().has(.raised, in: rows))
     }
 
-    /// In a list a face is at work where its row says "working". The list of
-    /// bots is the bots themselves: there the others are awake.
+    /// In a list a face is at work where its row says "working". On Chats the
+    /// rows of the lead and of the bots are the bots themselves: there the
+    /// others are awake.
     @Test(arguments: [(Scene.chats, CreatureView.Life.awake), (.shop, .still), (.activity, .still)])
     func inAListAFaceIsAtWorkWhereItsRowSaysWorking(scene: Scene, others: CreatureView.Life) async throws {
         let demo = try await Demo()
         let rows = { (stage: Stage) in
             try await stage.heard().filter { row in
                 row.role == "AXButton" && row.frame.minX == Space.margin && row.frame.maxY < 700
-                    && !row.label.hasPrefix("Chat")
+                    && !(scene == .chats && row.label.contains("cards left"))
             }
         }
         let labels = try await rows(stage(scene.place, scene.tab, demo.session, setting(shut: nil))).map(\.label)
-        let wanted = labels.map { $0.contains(", working") ? .working : others }
+        let wanted = labels.map { label in
+            label.contains(", working") || label.contains(" is working on: ") ? .working : others
+        }
         #expect(wanted.contains(.working) && wanted.contains(others))
         let lives = try await lives(on: scene.place, scene.tab, demo.session) { stage in
+            // On Activity a face stands after the time.
             try await rows(stage).map {
-                CGRect(x: $0.frame.minX, y: $0.frame.minY, width: Fixed.botLead, height: $0.frame.height)
+                CGRect(x: $0.frame.minX, y: $0.frame.minY, width: 90, height: $0.frame.height)
             }
         }
         #expect(lives == wanted, "\(labels)")
+    }
+
+    /// They stand for the project and not for themselves, also at work.
+    @Test func theFacesOfAProjectAreStill() async throws {
+        let demo = try await Demo()
+        let its = try await lives(on: nil, .chats, demo.session) { stage in
+            let heard = try await stage.heard()
+            return try ["shop, ", "checkout, "].map { name in
+                let row = try #require(heard.first { $0.label.hasPrefix(name) }).frame
+                return CGRect(x: row.minX, y: row.minY, width: Phone.plate, height: row.height)
+            }
+        }
+        #expect(its == [.still, .still])
     }
 
     /// Over a reply being written it's at work, and before its first word in
@@ -282,12 +299,18 @@ import Testing
             x: line.minX, y: line.minY, width: CGFloat(Pixels.width) * Pixel.name, height: line.height)
     }
 
-    /// Where a bot's face stands on its page.
+    /// Where a bot's face stands on its page: in the middle, over its name.
     private func face(of bot: String, on stage: Stage) async throws -> CGRect {
-        let name = try #require(try await stage.heard().first { $0.label == bot }).frame
-        let side = CGFloat(Pixels.width) * Pixel.page
-        try #require(name.minX == Space.margin + side + Space.l)
-        return CGRect(x: Space.margin, y: Stage.bar, width: side, height: side)
+        let heard = try await stage.heard()
+        let name = try #require(heard.first { $0.label == bot && $0.role == "AXHeading" }).frame
+        // The reach line is over it while the Mac isn't there.
+        let top = heard.filter { $0.frame.maxY < name.minY }.map(\.frame.maxY).max() ?? Stage.bar
+        let size = CGSize(
+            width: CGFloat(Pixels.width) * Pixel.page, height: CGFloat(Pixels.height) * Pixel.page)
+        try #require(name.midX == Setting.dark.screen.width / 2 && name.minY - top >= size.height)
+        return CGRect(
+            x: name.midX - size.width / 2, y: name.minY - Space.m - size.height, width: size.width,
+            height: size.height)
     }
 
     private func stage(

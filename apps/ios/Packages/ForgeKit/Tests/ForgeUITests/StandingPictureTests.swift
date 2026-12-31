@@ -62,15 +62,15 @@ extension Pictures {
             .projectList: Self.oneProject,
         ])
         let session = try await Demo(link: link).session
-        for setting in Setting.drawn {
+        let whole = Setting.dark.with { ($0.name, $0.screen.height) = ("whole", 1_200) }
+        for setting in Setting.drawn + [whole] {
             let stage = try await stage(.chats, session, setting)
             let heard = try await stage.heard()
-            if setting.size == .large, setting.name != "375" {
-                let said = heard.filter { $0.role == "AXButton" }.map(\.label)
+            if setting.name == whole.name {
+                let bots = try #require(heard.first { $0.label == "Bots" }).frame.maxY
+                let said = heard.filter { $0.frame.minY >= bots && $0.frame.minX == Space.margin }
                 #expect(
-                    said.prefix(9) == [
-                        "Chat, Ask for a project, or anything else",
-                        "lead, Plans the work and writes the cards",
+                    said.map(\.label) == [
                         "developer, card 83, Semicolons, not commas, working",
                         "mobile, card 86, Pair on the same network, queued",
                         "qa, The factory's chat, asks you",
@@ -78,8 +78,8 @@ extension Pictures {
                         "designer, card 40, Apple Pay on the web, waits for Claude",
                         "writer, nightly-notes, working",
                         "support, card 84, Retry a failed payment, failed",
+                        "retro-bot, Looks back after finished work",
                     ])
-                #expect(said.contains("retro-bot, Looks back after finished work"), "behind the prompt")
             }
             try stage.picture().keep("bots-states-\(setting.name)")
         }
@@ -109,33 +109,35 @@ extension Pictures {
             """, .projectList: Self.oneProject,
         ])
         let session = try await Demo(link: link).session
-        let of = { (labels: [String]) in labels.filter { $0.hasPrefix("#7") } }
+        let rows = { (heard: [Stage.Heard]) in
+            heard.filter { $0.role == "AXButton" && $0.frame.minX == Space.margin }.map(\.label)
+        }
         for setting in Setting.drawn {
             let project = try await stage(.shop, session, setting)
-            let onBoard = try await of(project.heard().map(\.label))
+            let onBoard = try await rows(project.heard())
             try project.picture().keep("project-states-\(setting.name)")
             let bot = try await stage(
                 Scene(name: "bot-states", tab: .chats, place: .bot("developer")), session, setting)
-            let onBots = try await of(bot.heard().map(\.label))
+            let onBots = try await rows(bot.heard())
             try bot.picture().keep("bot-states-\(setting.name)")
             guard setting.size == .large else { continue }
             #expect(
-                onBoard == [
-                    "#70 Export the orders, developer, can go on",
-                    "#71 Tax rates, developer, comes in",
-                    "#72 Faster search, developer, comes in after #71",
-                    "#73 Print a receipt, developer, Claude Code doesn't start",
-                    "#74 Gift cards, developer, didn't come in",
-                    "#75 Opening hours, developer, can't start",
-                    "#76 Two tills, developer, waits for #75", "#77 Dark mode, no bot yet",
+                onBoard.prefix(8) == [
+                    "Export the orders, developer, can go on",
+                    "Tax rates, developer, comes in",
+                    "Faster search, developer, comes in after #71",
+                    "Print a receipt, developer, Claude Code doesn't start",
+                    "Gift cards, developer, didn't come in",
+                    "Opening hours, developer, can't start",
+                    "Two tills, developer, waits for #75", "Dark mode, no bot yet",
                 ], "\(setting.name)")
             // A time follows only what the last run's time belongs to.
             #expect(
                 onBots == [
-                    "#70 Export the orders, can go on, 5 min", "#71 Tax rates, comes in",
-                    "#72 Faster search, comes in after #71",
-                    "#73 Print a receipt, Claude Code doesn't start", "#74 Gift cards, didn't come in",
-                    "#75 Opening hours, can't start", "#76 Two tills, waits for #75",
+                    "Export the orders, can go on, 5 min", "Tax rates, comes in",
+                    "Faster search, comes in after #71",
+                    "Print a receipt, Claude Code doesn't start", "Gift cards, didn't come in",
+                    "Opening hours, can't start", "Two tills, waits for #75",
                 ], "\(setting.name)")
         }
     }

@@ -200,7 +200,7 @@ import Testing
         let side = CGRect(
             x: comment.frame.maxX - Space.m, y: comment.frame.midY - Space.xs, width: Space.s,
             height: Space.s)
-        #expect(drawn.isOnly(.panel, in: side, setting.scheme))
+        #expect(drawn.isOnly(.raised, in: side, setting.scheme))
         #expect(drawn.isOnly(.canvas, in: under(text.frame), setting.scheme), "the text has none")
         let ends = ends(drawn, setting)
         try #require(ends.count == 1)
@@ -388,7 +388,7 @@ import Testing
         let said = try #require(
             try await stage.heard().first { $0.label.contains("It prints twice now.") })
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
-        #expect(said.frame.minX == Space.margin)
+        #expect(said.frame.minX == Space.margin + Space.l, "in a bubble")
     }
 
     private func message(_ seq: Int, by author: String, _ text: String) -> String {

@@ -27,8 +27,11 @@ import Testing
         return (link, try await Demo(link: link))
     }
 
-    private func stage(_ demo: Demo, _ setting: Setting = .dark) async throws -> Stage {
-        try await Stage(FirstScreen(session: demo.session, tab: .waiting), of: demo.session, setting)
+    /// The ask's page: it's answered nowhere else.
+    private func page(_ id: Int, _ demo: Demo) async throws -> Stage {
+        try await Stage(
+            PushedScreen(session: demo.session, place: .ask(id), tab: .waiting), of: demo.session,
+            at: .ask(id))
     }
 
     private func find(_ label: String, on stage: Stage) async throws -> Stage.Heard {
@@ -39,9 +42,9 @@ import Testing
 
     @Test func aMentionAndAQuestionAreAnsweredWithoutAKey() async throws {
         let (link, demo) = try await world(held: [.approvalResolve])
-        let stage = try await stage(demo)
+        let stage = try await page(1, demo)
         for answer in ["Seen", "Dismiss it"] { #expect(try await find(answer, on: stage).isOn) }
-        #expect(try await find("Red", on: stage).isOn)
+        #expect(try await find("Red", on: page(2, demo)).isOn)
         try stage.picture().keep("mention-dark")
 
         try await find("Seen", on: stage).press()
@@ -106,8 +109,8 @@ import Testing
             for setting in [Setting.dark, .light] {
                 let message = Outgoing(id: UUID(), text: words, state: state)
                 let view = OutgoingView(
-                    message: message, reading: Reading(words), bots: [], wide: 362,
-                    isConnected: isConnected, isTooOld: isTooOld, showAll: {}, send: {}, delete: {})
+                    message: message, reading: Reading(words), bots: [], isConnected: isConnected,
+                    isTooOld: isTooOld, showAll: {}, send: {}, delete: {})
                 let stage = try await Stage(
                     view.frame(maxWidth: .infinity, alignment: .trailing).padding(Space.margin),
                     of: session, setting)

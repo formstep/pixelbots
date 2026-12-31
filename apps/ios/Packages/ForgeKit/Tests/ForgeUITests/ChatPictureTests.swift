@@ -45,10 +45,11 @@ import Testing
             #expect(!heard.contains { $0.label == "To the newest message" })
         }
         let heard = try await stage(.card(86), demo.session).heard()
-        for label in ["mobile, 10:42", "read 3 files, ran 1 command", "working, 2 minutes"] {
+        for label in ["mobile, 10:42", "working, 2 minutes"] {
             #expect(heard.contains { $0.label.contains(label) }, "\(label)")
         }
-        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Stop mobile's run" })
+        #expect(!heard.contains { $0.label.contains("read 3 files") }, "how it works is the Mac's")
+        #expect(heard.contains { $0.role == "AXButton" && $0.label == "Stop mobile" })
         // The caret isn't heard.
         let written = heard.first { $0.label.contains("again to check both") }?.label ?? ""
         #expect(
@@ -61,7 +62,10 @@ import Testing
         let demo = try await Demo()
         let going = try await stage(.card(83), demo.session).heard()
         let head = "Semicolons, not commas, In progress, developer, then #88 and #91 start"
-        #expect(going.contains { $0.label == head && $0.frame.minY == Stage.bar })
+        // Right under the bar who answers, and under that the card's head.
+        let name = try #require(going.first { $0.label == "developer, opens its page" }).frame
+        let its = try #require(going.first { $0.label == head }).frame
+        #expect(name.minY == Stage.bar && its.minY == name.maxY + Space.s, "\(name), \(its)")
 
         let heard = try await stage(.card(85), demo.session).heard()
         #expect(heard.contains { $0.label == "qa asks to run cargo test --workspace --locked" })
@@ -75,6 +79,36 @@ import Testing
         #expect(waiting.contains { $0.label == "What the card asks for, written by lead" })
         #expect(!waiting.contains { $0.label.hasPrefix("lead, ") }, "it's no message of lead's")
         #expect(waiting.contains { $0.role == "AXTextField" && $0.label == "Leave a note" })
+    }
+
+    /// What waits is a card where it arose: Forge's sentence, and one button
+    /// that opens the ask's page. It's answered there only.
+    @Test func anAskInAChatOpensItsPageAndAnswersNothing() async throws {
+        let demo = try await Demo()
+        let what = "qa asks to run cargo test --workspace --locked"
+        for (place, setting) in [(Place.card(85), Setting.dark), (.chat("shop"), .light)] {
+            let whereabouts = Whereabouts()
+            let stage = try await stage(place, demo.session, setting, whereabouts)
+            let heard = try await stage.heard()
+            let said = try #require(heard.first { $0.label == what })
+            #expect(said.role != "AXButton")
+            let opens = heard.filter { $0.label == "Read and answer" }
+            #expect(opens.count == 1 && opens.allSatisfy { $0.role == "AXButton" && $0.isOn })
+            let prompt = try #require(heard.first { $0.role == "AXTextField" }).frame
+            let button = try #require(opens.first).frame
+            #expect(button.minY >= said.frame.maxY && button.maxY < prompt.minY)
+            #expect(button.height == Space.tap)
+            // Besides it only a run's Stop is under the sentence.
+            let under = heard.filter {
+                $0.role == "AXButton" && (said.frame.minY..<prompt.minY).contains($0.frame.minY)
+            }
+            #expect(under.allSatisfy { ["Read and answer", "Stop qa"].contains($0.label) }, "\(place)")
+            for answer in ["Allow", "Deny", "Not yet", "Answer in words", "Seen", "Dismiss"] {
+                #expect(!heard.contains { $0.label.hasPrefix(answer) }, "\(place), \(answer)")
+            }
+            opens.first?.press()
+            #expect(whereabouts.open == [.chats: [.ask(41)]])
+        }
     }
 
     /// docs/design/ios/card-finished.html: the question is the last thing
@@ -166,9 +200,9 @@ import Testing
         let empty = try await Demo(link: link)
         for setting in Setting.all {
             let stage = try await stage(.factorysChat, empty.session, setting)
-            #expect(
-                try await stage.heard().prefix(2).map(\.label)
-                    == ["lead", "Say what you want, and it proposes the work and the bots for it."])
+            let heard = try await stage.heard().map(\.label)
+            #expect(heard.first == "lead, opens its page")
+            #expect(heard.contains("Say what you want, and it proposes the work and the bots for it."))
             try stage.picture().keep("factory-chat-empty-\(setting.name)")
         }
     }
@@ -185,16 +219,18 @@ import Testing
         }
     }
 
-    /// It opens scrolled, so its code block fades out under the bar.
+    /// It opens scrolled, so its code block fades out under the name.
     @Test func aChatThatOpensAtItsEndHasTheFade() async throws {
         let demo = try await Demo()
+        let opened = try await stage(.old("qa"), demo.session)
+        let name = try #require(try await opened.heard().first { $0.label == "qa" }).frame
+        // Whole for its first third.
         let edge = CGRect(
-            x: Space.margin, y: Stage.bar, width: Setting.dark.screen.width - 2 * Space.margin,
-            height: Space.xs)
+            x: Space.margin, y: name.maxY + Space.s,
+            width: Setting.dark.screen.width - 2 * Space.margin, height: Space.s)
         let solid = try await stage(.old("qa"), demo.session, .dark.with { $0.isSolid = true })
         try #require(try solid.picture().has(.panel, in: edge), "no code is at the edge")
-        let drawn = try await stage(.old("qa"), demo.session).picture()
-        #expect(!drawn.has(.panel, in: edge))
+        #expect(try !opened.picture().has(.panel, in: edge))
     }
 
     /// A chat that has only just outgrown its room, by what you sent from its
@@ -232,7 +268,7 @@ import Testing
     @Test func aShortChatStartsAtTheTop() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
-            for (card, head) in [(86, "Pair on"), (88, "Tax rates")] {
+            for (card, head) in [(83, "Semicolons"), (88, "Tax rates")] {
                 let heard = try await stage(.card(card), demo.session, setting).heard()
                 let head = try #require(heard.first { $0.label.hasPrefix(head) })
                 let who = try #require(
@@ -247,8 +283,9 @@ import Testing
             """, .runList: "[]",
         ], isWriting: false)
         let heard = try await stage(.factorysChat, Demo(link: link).session).heard()
-        #expect(heard.first?.label == "Today")
-        #expect(heard.first.map { $0.frame.minY < Stage.bar + Space.xxl } == true)
+        #expect(heard.prefix(2).map(\.label) == ["lead, opens its page", "Today"])
+        let name = try #require(heard.first).frame.maxY + Space.s
+        #expect(heard[1].frame.minY < name + Space.xxl)
     }
 
     /// Messages far higher than the screen: a list that guesses their height
@@ -321,7 +358,9 @@ import Testing
             let prompt = try #require(heard.first { $0.role == "AXTextField" })
             try #require(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
             #expect(!heard.contains { $0.label == "To the newest message" })
-            #expect(try stage.picture().has(.text, in: last.frame))
+            let drawn = try stage.picture()
+            try drawn.keep("chat-followed-\(channel)-\(part)")
+            #expect(drawn.has(.text, in: last.frame), "\(last.frame)")
         }
         for _ in 0..<3 { try await expectFollowed(writeMore()) }
         try #require(chat.replies.count == 1)
@@ -377,8 +416,8 @@ import Testing
         let last = try #require(
             heard.first { $0.label == "The very last line." },
             "\(setting.name), \(when): \(heard.map { ($0.label.prefix(50), $0.frame) })")
-        let dock = try #require(heard.first { $0.role == "AXTabGroup" }).frame.minY
-        let over = dock - last.frame.maxY
+        // An old chat has nothing at its foot.
+        let over = setting.screen.height - setting.foot - last.frame.maxY
         #expect(over >= Space.xxl && over < Space.xxl + Space.tap, "\(setting.name), \(when): \(over)")
         let drawn = try stage.picture()
         #expect(drawn.has(.text, in: last.frame, setting.scheme), "\(setting.name), \(when)")
@@ -390,10 +429,8 @@ import Testing
     /// A tap on a bot that's offered writes its name whole.
     @Test func aTapOnABotWritesItsName() async throws {
         let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        whereabouts.tap(.chats)
-        whereabouts.draft = "Look at the header row @de"
-        let stage = try await stage(.project("shop"), demo.session, .dark, whereabouts)
+        demo.store.chat(.project("shop")).draft = "Look at the header row @de"
+        let stage = try await stage(.chat("shop"), demo.session)
         try #require(try await stage.heard().first { $0.label == "developer" }).press()
         let heard = try await stage.heard()
         let prompt = heard.first { $0.role == "AXTextField" }
@@ -442,10 +479,8 @@ import Testing
     func theLineOverThePromptSaysWhoStarts(name: String, text: String, says: [String]) async throws {
         let demo = try await Demo()
         for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {
-            let whereabouts = Whereabouts()
-            whereabouts.tap(.chats)
-            whereabouts.draft = text
-            let stage = try await stage(.project("shop"), demo.session, setting, whereabouts)
+            demo.store.chat(.project("shop")).draft = text
+            let stage = try await stage(.chat("shop"), demo.session, setting)
             try await stage.write()
             // The Mac is asked once you've stopped for a moment.
             try await Task.sleep(for: .milliseconds(400))
@@ -465,10 +500,9 @@ import Testing
             .narrow, .largest.with { ($0.name, $0.size) = ("ax5", .accessibility5) },
         ]
         for setting in settings.map({ $0.with { $0.foot = 291 } }) {
-            let whereabouts = Whereabouts()
-            whereabouts.tap(.chats)
-            whereabouts.draft = "@developer " + String(repeating: "one line of words\n", count: 12)
-            let stage = try await stage(.project("shop"), demo.session, setting, whereabouts)
+            demo.store.chat(.project("shop")).draft =
+                "@developer " + String(repeating: "one line of words\n", count: 12)
+            let stage = try await stage(.chat("shop"), demo.session, setting)
             try await stage.write()
             try await Task.sleep(for: .milliseconds(400))
             let heard = try await stage.heard()

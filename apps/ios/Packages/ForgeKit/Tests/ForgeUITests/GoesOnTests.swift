@@ -18,7 +18,7 @@ import Testing
         let state = try #require(heard.first { $0.label.hasPrefix("can go on, ") })
         let says = try #require(heard.first { $0.label == Self.there })
         #expect(says.frame.minY >= state.frame.maxY - Space.s && says.frame.minX == Space.margin)
-        let stop = try #require(heard.first { $0.label == "Stop developer's run" })
+        let stop = try #require(heard.first { $0.label == "Stop developer" })
         #expect(stop.isOn && stop.frame.maxY <= says.frame.midY, "it can still be stopped")
         #expect(!heard.contains { $0.label.hasSuffix("run go on") }, "no button that does nothing")
         try stage.picture().keep("card-can-go-on-\(setting.name)")

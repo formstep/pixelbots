@@ -7,7 +7,7 @@ import Testing
 @testable import ForgeUI
 @testable import ForgeWire
 
-/// What stands at every screen's foot: the prompt and the tabs.
+/// What stands at a screen's foot: the prompt and the tabs.
 extension Pictures {
     /// Where the hint doesn't fit on a line, the prompt grows by one.
     @Test func aHintIsNeverCut() async throws {
@@ -17,21 +17,21 @@ extension Pictures {
             $0.size = .accessibility5
         }
         for (setting, lines) in [
-            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 3), (tightest, 3),
+            (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 2), (tightest, 2),
         ] as [(Setting, CGFloat)] {
             let drawn = try await stage(.chats, session, setting).picture()
             let high = drawn.promptHeight(setting.scheme)
             // A Mac's line of Body is up to 2 lower than a phone's.
             let line = Measures(setting.size).line
             #expect(abs(high - setting.prompt - (lines - 1) * line) <= 2 * lines, "\(setting.name)")
-            try drawn.keep("projects-no-lead-hint-\(setting.name)")
+            try drawn.keep("chats-no-lead-hint-\(setting.name)")
         }
     }
 
     /// The count is amber on its tab, and grows sideways with its number.
     @Test func howManyWaitStandsOnTheTab() async throws {
         let session = try await Demo().session
-        let at = CGRect(x: 89 + Fixed.tabCount.width, y: 796 + Fixed.tabCount.height, width: 18, height: 18)
+        let at = CGRect(x: 95 + Fixed.tabCount.width, y: 796 + Fixed.tabCount.height, width: 18, height: 18)
         for scene in [Scene.waiting, .chats] {
             let drawn = try await stage(scene, session, .dark).picture()
             #expect(drawn.has(.accentFill, in: at) && drawn.has(.onAccent, in: at), "\(scene)")
@@ -43,18 +43,46 @@ extension Pictures {
     @Test func thePromptAndTheTabsMeasureWhatIsDrawn() async throws {
         let session = try await Demo().session
         let drawn = try await stage(.chats, session, .dark).picture()
-        // 34 of safe foot, tabs of 44, 12, and a prompt of 56.
-        #expect(drawn.isOnly(.field, in: CGRect(x: 65, y: 730, width: 8, height: 52)))
-        #expect(drawn.isOnly(.raised, in: CGRect(x: 26.5, y: 755, width: 5, height: 2)))
-        #expect(drawn.isOnly(.field, in: CGRect(x: 18, y: 755, width: 7, height: 2)))
-        // The capsule of Projects: 64 wide in the middle, 16 from its neighbors.
-        #expect(drawn.isOnly(.raised, in: CGRect(x: 170, y: 817, width: 12, height: 2)))
-        #expect(drawn.isOnly(.raised, in: CGRect(x: 195, y: 797, width: 12, height: 3)))
-        #expect(drawn.isOnly(.canvas, in: CGRect(x: 154, y: 797, width: 14, height: 42)))
+        // 34 of safe foot, tabs of 44, 12, and a prompt of 100.
+        let rows = try #require(drawn.promptRows(.dark))
+        #expect(rows.count == 100 * Drawn.scale && rows.lowerBound == 684 * Drawn.scale)
+        // The words are over the buttons, and the row's leading end is free.
+        #expect(drawn.has(.muted, in: CGRect(x: 30, y: 701, width: 200, height: 22)))
+        #expect(drawn.isOnly(.field, in: CGRect(x: 40, y: 734, width: 250, height: 47)))
+        // The button to talk beside the one that sends: discs of 36, 8 apart.
+        #expect(drawn.isOnly(.raised, in: CGRect(x: 298.5, y: 755, width: 5, height: 2)))
+        #expect(drawn.isOnly(.field, in: CGRect(x: 333, y: 755, width: 6, height: 2)))
+        #expect(drawn.isOnly(.raised, in: CGRect(x: 342.5, y: 755, width: 5, height: 2)))
+        #expect(drawn.isOnly(.field, in: CGRect(x: 377.5, y: 755, width: 7, height: 2)))
+        #expect(drawn.isOnly(.canvas, in: CGRect(x: 0, y: 785, width: 402, height: 10)))
+        // The capsule of Chats: 64 by 44, 10 from the next one's.
+        #expect(drawn.isOnly(.raised, in: CGRect(x: 23, y: 817, width: 8, height: 2)))
+        for y in [797.0, 836] {
+            #expect(drawn.isOnly(.raised, in: CGRect(x: 47, y: y, width: 12, height: 3)))
+        }
+        #expect(drawn.isOnly(.canvas, in: CGRect(x: 86, y: 797, width: 8, height: 42)))
+        // Of a tab that isn't chosen there's the symbol, and no word under it.
+        let results = CGRect(x: 169, y: 796, width: 64, height: 44)
+        let symbol = results.insetBy(dx: 19, dy: 9)
+        #expect(drawn.has(.muted, in: symbol))
+        let (over, rest) = results.divided(atDistance: 8, from: .minYEdge)
+        let under = rest.divided(atDistance: 8, from: .maxYEdge).slice
+        #expect(drawn.isOnly(.canvas, in: over) && drawn.isOnly(.canvas, in: under))
         // Without a home indicator the tabs stand 8 over the edge.
         let without = try await stage(.chats, session, .dark.with { $0.foot = 0 }).picture()
-        #expect(without.isOnly(.raised, in: CGRect(x: 195, y: 823, width: 12, height: 3)))
+        #expect(without.isOnly(.raised, in: CGRect(x: 47, y: 823, width: 12, height: 3)))
         #expect(without.isOnly(.canvas, in: CGRect(x: 0, y: 867, width: 402, height: 7)))
+    }
+
+    /// Where there's nobody to write to, the tabs stand as near the edge.
+    @Test func theTabsStandInOnePlaceOnEveryTab() async throws {
+        let session = try await Demo().session
+        for tab in Tabs.allCases {
+            let scene = Scene(name: "\(tab)", tab: tab)
+            let bar = try await stage(scene, session, .dark).heard().first { $0.role == "AXTabGroup" }
+            // From the first one's capsule to the last one's.
+            #expect(bar?.frame == CGRect(x: 21, y: 796, width: 360, height: 44), "\(tab)")
+        }
     }
 
     @Test func writingTakesTheTabsAwayAndThePromptGrowsToSixLines() async throws {
@@ -76,7 +104,7 @@ extension Pictures {
                 let heard = try await stage.heard()
                 #expect(!heard.contains { $0.role == "AXTabGroup" }, "\(setting.name)")
                 let drawn = try stage.picture()
-                try drawn.keep("projects-\(name)-\(setting.name)")
+                try drawn.keep("chats-\(name)-\(setting.name)")
                 let foot = setting.screen.height - Setting.keyboard
                 let under = CGRect(x: 0, y: foot - 7, width: setting.screen.width, height: 6)
                 #expect(drawn.isOnly(.canvas, in: under, setting.scheme), "8 over the keyboard")
@@ -131,7 +159,7 @@ extension Pictures {
             let setting = wide.with {
                 $0.name = isAway ? "xxxl-away" : "ax3-402"
                 $0.size = isAway ? .xxxLarge : .accessibility3
-                if isAway { $0.screen = CGSize(width: 393, height: 852) }
+                if isAway { $0.screen = CGSize(width: 420, height: 912) }
             }
             let whereabouts = at(.chats)
             whereabouts.draft = String(repeating: "one line of words\n", count: 12)
@@ -139,10 +167,9 @@ extension Pictures {
                 FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
             try await stage.write()
             let drawn = try stage.picture()
-            try drawn.keep("projects-full-\(setting.name)")
+            try drawn.keep("chats-full-\(setting.name)")
             let line = Measures(setting.size).line
-            let prompt = 6 * line + 2 * Fixed.promptWords + Fixed.prompt - Space.tap
-                + (setting.size.isAccessibilitySize ? Space.tap : 0)
+            let prompt = setting.prompt + 5 * line
             let dock = setting.screen.height - Setting.keyboard - Space.s - prompt
             var top = Stage.bar
             if isAway {
@@ -187,7 +214,7 @@ extension Pictures {
                 let drawn = try stage.picture()
                 try drawn.keep("\(tab)-rest-\(grown)-\(setting.name)")
                 let lines = CGFloat(isLarge ? atRest : grown)
-                let high = setting.prompt + (lines - 1) * line + (isLarge ? Space.tap : 0)
+                let high = setting.prompt + (lines - 1) * line
                 let measured = height(drawn, setting)
                 // A Mac's line of Body is up to 2 lower than a phone's.
                 #expect(abs(measured - high) <= 2 * lines, "\(setting.name), \(grown): \(measured), \(high)")

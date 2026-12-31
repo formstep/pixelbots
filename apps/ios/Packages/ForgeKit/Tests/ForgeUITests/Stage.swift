@@ -39,8 +39,9 @@ struct Setting {
     static let ax5 = Setting(name: "ax5", size: .accessibility5)
     static let drawn = all + [narrow, ax5]
 
-    /// How high the prompt is with one line of text.
-    var prompt: CGFloat { Fixed.prompt + Measures(size).line - Measures(.large).line }
+    /// How high a phone's prompt is with one line of text: the words, and the
+    /// buttons under them. It's 100 at the usual size.
+    var prompt: CGFloat { Fixed.prompt + 2 * Fixed.promptWords + Measures(size).line }
 
     func with(_ change: (inout Setting) -> Void) -> Setting {
         var setting = self
@@ -77,7 +78,11 @@ private struct Phone<Screen: View>: View {
                     Spacer()
                 }
                 .overlay {
-                    if let place, let title = barTitle(place, factory: session.shownFactory?.name ?? "") {
+                    // A chat has the faces of who answers there instead, which
+                    // the screen itself gives the system's bar.
+                    if let place, !place.hasItsOwnHead,
+                        let title = barTitle(place, factory: session.shownFactory?.name ?? "")
+                    {
                         BarTitleView(title: title)
                     }
                 }

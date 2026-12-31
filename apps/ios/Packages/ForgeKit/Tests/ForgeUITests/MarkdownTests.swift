@@ -249,8 +249,9 @@ import Testing
             let heard = try await stage(
                 "developer", "| Row |\n|---|\n| \(long) |\n\nAfter it.", setting).heard()
             let cell = try #require(heard.first { $0.label.contains(long) }).frame
-            let text = setting.screen.width - 2 * Space.margin
-            #expect(cell.minX == Space.margin, "\(setting.name)")
+            // With a table in it the bubble is as wide as the screen's text.
+            let text = setting.screen.width - 2 * (Space.margin + Space.l)
+            #expect(cell.minX == Space.margin + Space.l, "\(setting.name)")
             #expect(cell.width <= text && cell.width > text - Space.s, "\(cell.width) of \(text)")
         }
     }
@@ -428,7 +429,7 @@ import Testing
             #expect(all.frame.minX > Space.margin + Space.l, "in the bubble")
             #expect(!heard.contains { $0.label.contains("row 390 of") }, "only as far as it's shown")
             let drawn = try stage.picture()
-            #expect(drawn.has(.panel, in: all.frame, setting.scheme))
+            #expect(drawn.has(.raised, in: all.frame, setting.scheme))
             try drawn.keep("chat-markdown-long-\(setting.name)")
         }
     }
@@ -488,10 +489,9 @@ import Testing
             try end.keep("\(name)-end-\(setting.name)")
             end.expectFade(setting, name)
             // The bubble's foot, between its corners.
-            let tabs = try #require(heard.first { $0.label.hasPrefix("Projects") }).frame
             let foot = CGRect(
-                x: setting.screen.width / 2, y: tabs.minY - Space.xxl, width: Space.s,
-                height: Space.xxl)
+                x: setting.screen.width / 2, y: setting.screen.height - setting.foot - Space.xxl,
+                width: Space.s, height: Space.xxl)
             #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
             let over = foot.offsetBy(dx: 0, dy: -Space.s)
             #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")

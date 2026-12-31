@@ -10,10 +10,6 @@ import SwiftUI
 struct TopEdge<Content: View>: View {
     /// How much of the fade there is, from 0 to 1.
     let faded: CGFloat
-    /// How far down the fade reaches. Under a chat's name on a phone it's
-    /// longer, and whole at its start: no scrap of a line stands right under
-    /// the name.
-    var reach = Space.l
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -24,9 +20,9 @@ struct TopEdge<Content: View>: View {
         .frame(maxWidth: .infinity)
         .background(Paint.canvas, ignoresSafeAreaEdges: .top)
         .overlay(alignment: .bottom) {
-            Fade(from: .top, holds: reach > Space.l)
-                .frame(height: reach)
-                .offset(y: reach)
+            Fade(from: .top)
+                .frame(height: Space.l)
+                .offset(y: Space.l)
                 .opacity(faded)
         }
     }
@@ -77,8 +73,6 @@ struct BottomEdge: View {
 /// none: things end where it would start.
 private struct Fade: View {
     let from: UnitPoint
-    /// Whether its first third is all canvas.
-    var holds = false
 
     @Environment(\.accessibilityReduceTransparency) private var isSolid
 
@@ -87,13 +81,7 @@ private struct Fade: View {
             let to = from == .top ? UnitPoint.bottom : .top
             Rectangle()
                 .fill(Paint.canvas)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: holds ? 0.35 : 0),
-                            .init(color: .clear, location: 1),
-                        ], startPoint: from, endPoint: to))
+                .mask(LinearGradient(colors: [.black, .clear], startPoint: from, endPoint: to))
                 .allowsHitTesting(false)
         } else {
             Color.clear

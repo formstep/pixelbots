@@ -128,7 +128,7 @@ struct PreviousPictures {
     @Test func writingWithoutAReadableLineSuppressesBothPositionalControls() async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let chat = demo.store.chat(.lead)
-        let setting = Setting.narrow.with { $0.foot = Setting.keyboard }
+        let setting = Setting.dark.with { $0.foot = Setting.keyboard }
         let stage = try await stage(demo.session, setting)
         try await stage.write()
         try await stage.scrollUp(by: 300)
@@ -278,7 +278,7 @@ struct PreviousPictures {
                 x: first.frame.minX - Space.l + 1, y: first.frame.minY, width: Space.l - 2,
                 height: down.frame.minY - Space.m - Space.xxl - first.frame.minY)
             let picture = try stage.picture()
-            #expect(picture.isOnly(.panel, in: side), "step \(step)")
+            #expect(picture.isOnly(.raised, in: side), "step \(step)")
             #expect(words.allSatisfy { $0.frame.minX == first.frame.minX })
             try picture.keep("previous-long-\(step)-\(setting.name)")
             try await stage.scrollUp(by: -333.25)
@@ -459,6 +459,9 @@ struct PreviousPictures {
             $0.role == "AXButton" && $0.label.contains("Semicolons, not commas")
         })
         head.press()
+        // An animated scroll doesn't move in a window that's never shown: the
+        // chat is at its top once it's over, and until then nothing changes.
+        try await until { !link.older.isEmpty }
         let heard = try await stage.heard()
         #expect(link.older.first?.before == 51)
         let asks = try #require(
@@ -559,7 +562,8 @@ struct PreviousPictures {
         let picture = try stage.picture()
         let below = { CGRect(x: cut.frame.minX, y: top, width: cut.frame.width, height: $0) }
         #expect(!picture.has(.text, in: below(Space.xs), setting.scheme))
-        #expect(!picture.isOnly(.canvas, in: below(Space.l), setting.scheme), "it fades, and isn't gone")
+        // Whole for its first third, so that no scrap of a line is there.
+        #expect(!picture.isOnly(.canvas, in: below(Space.xxl), setting.scheme), "it fades, and isn't gone")
         try picture.keep("previous-cut-\(setting.name)")
     }
 
