@@ -125,6 +125,23 @@ pub fn front_matter(text: &str) -> Result<(String, String), SkillError> {
     Ok((name, description))
 }
 
+/// What a `SKILL.md` says after its front matter; all of it if it has none.
+pub fn after_front_matter(text: &str) -> &str {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|l| l.trim_end() == "---") else {
+        return text;
+    };
+    let mut end = first.len();
+    for line in lines {
+        end += line.len();
+        if line.trim_end() == "---" {
+            return text[end..].trim_start_matches(['\r', '\n']);
+        }
+    }
+    text
+}
+
 /// A plain or quoted scalar's text.
 fn unquoted(value: &str) -> String {
     for quote in ['"', '\''] {
@@ -215,6 +232,24 @@ mod tests {
             ),
         ] {
             assert_eq!(read_skill(&id("s"), text), Err(why), "{text}");
+        }
+    }
+
+    #[test]
+    fn what_a_skill_says_begins_after_its_front_matter() {
+        for (text, said) in [
+            ("---\nname: a\n---\n\n# How\n", "# How\n"),
+            (
+                "\u{FEFF}---\r\nname: a\r\n---\r\nHow\r\n---\r\n",
+                "How\r\n---\r\n",
+            ),
+            ("---\nname: a\n---", ""),
+            // None, or one that doesn't end: nothing is left out.
+            ("How\n---\n", "How\n---\n"),
+            ("---\nname: a\n", "---\nname: a\n"),
+            ("", ""),
+        ] {
+            assert_eq!(after_front_matter(text), said, "{text:?}");
         }
     }
 }

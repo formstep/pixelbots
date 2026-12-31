@@ -13,6 +13,7 @@ mod guarded;
 mod load;
 mod narrowing;
 mod read;
+mod said;
 mod schema;
 mod skills;
 mod team;
@@ -28,12 +29,15 @@ pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
+pub use said::{Said, grant_said, said};
 pub use schema::{
     AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,
     ContextSection, Defaults, Effort, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
     McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
 };
-pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
+pub use skills::{
+    MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, after_front_matter, front_matter, read_skill,
+};
 pub use team::{LEAD, Team};
 
 use crate::board::BoardAction;

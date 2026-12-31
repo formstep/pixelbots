@@ -230,6 +230,19 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
     }
 }
 
+/// The `SKILL.md` of `skill`, whole; none if it can't be read. Blocking: file
+/// system work.
+pub fn whole(root: &Path, skill: &Skill) -> Option<String> {
+    if is_builtin(root, skill) {
+        return forge_core::browser::builtin_skill(skill.id.as_str()).map(ToString::to_string);
+    }
+    let folder = root.join(skill.dir());
+    inside::holds(root, &folder)
+        .ok()
+        .filter(|holds| *holds)
+        .and_then(|_| inside::read(&folder, SKILL_MD, MAX_SKILL).ok())
+}
+
 /// Whether `skill` is Forge's own: one built in, which the factory at
 /// `root` has no folder for.
 fn is_builtin(root: &Path, skill: &Skill) -> bool {
@@ -264,6 +277,19 @@ mod tests {
             skill: skill.into(),
             file: file.map(String::from),
         }
+    }
+
+    #[test]
+    fn a_skill_is_shown_whole_and_never_one_from_outside_the_factory() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("skills/tests")).unwrap();
+        std::fs::write(root.path().join("skills/tests/SKILL.md"), "Mine.").unwrap();
+        std::fs::write(outside.path().join("SKILL.md"), "outside").unwrap();
+        symlink(outside.path(), root.path().join("skills/far")).unwrap();
+        let whole = |id| whole(root.path(), &skill(id));
+        assert_eq!(whole("tests").as_deref(), Some("Mine."));
+        assert_eq!((whole("far"), whole("gone")), (None, None));
     }
 
     #[test]

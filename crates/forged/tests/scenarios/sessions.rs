@@ -138,6 +138,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::PROPOSAL_EDIT,
             json!({ "id": ask, "content": "---\nname: x\ndescription: y\n---\n" }),
         ),
+        // What another bot is told and may do is yours to read, as is what it
+        // remembers.
+        (method::BOT_ABOUT, json!({ "bot": "developer" })),
         (method::MEMORY_LIST, json!({ "bot": "developer" })),
         (
             method::MEMORY_SEARCH,

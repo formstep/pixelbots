@@ -214,6 +214,7 @@ enum DeskPlace: Hashable {
     case files(String)
     case bot(String)
     case memory(String)
+    case about(String)
 
     /// `waiting`, `board:shop`, `bot:qa`: how a script that takes pictures
     /// names one.
@@ -229,6 +230,7 @@ enum DeskPlace: Hashable {
         case ("settings", nil): self = .settings
         case ("files", let name?): self = .files(name)
         case ("memory", let name?): self = .memory(name)
+        case ("about", let name?): self = .about(name)
         case ("project", let name?): self = .project(name)
         case ("board", let name?): self = .board(name)
         case ("bot", let name?): self = .bot(name)
@@ -266,6 +268,7 @@ private struct DeskRoot: View {
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
         case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
+        case .about(let bot): DeskBot(session: session, store: store, bot: bot, side: .about)
         }
     }
 }

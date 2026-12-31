@@ -94,6 +94,7 @@ says so and takes no answer until you've seen it as it is.
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
+| About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
 | `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
 | `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
@@ -127,7 +128,6 @@ Both need a relay. There's none for everybody yet (R§3.9).
 - The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
   terminal's screens do.
 - Updating a template that's installed (`forge template update`): the terminal's screens never had it.
-- A bot's instructions and skills, to read.
 
 ## 10. How it's built
 

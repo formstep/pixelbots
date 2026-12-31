@@ -12,6 +12,7 @@ import Testing
         let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
         store.show([
             .documents, .document(1), .files(project: "shop"), .memories(of: "developer"), .memories(of: "lead"),
+            .about("developer"), .about("lead"),
             .file(project: "shop", name: "refunds-explained.md", version: nil),
             .file(project: "shop", name: "refunds-explained.md", version: 1),
         ])
@@ -30,6 +31,11 @@ import Testing
         #expect(shelf[file: old].value?.text != shelf[file: newest].value?.text)
         #expect(shelf[memories: "developer"].value?.memories.count == 4)
         #expect(shelf[memories: "lead"].value?.memories.isEmpty == true)
+        let about = try #require(shelf[about: "developer"].value)
+        #expect(about.skills.map { $0.text != nil } == [true, true, false])
+        #expect(about.rules.filter(\.byYou).map(\.what) == ["npm run lint"])
+        #expect(about.rules.first { $0.what == "push" }?.mode == .known(.ask))
+        #expect(shelf[about: "lead"].value?.told == "")
     }
 
     @Test func theMacAppReadsWhatTheBotsWorkCameTo() async throws {
@@ -115,7 +121,7 @@ import Testing
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
         store.show([
-            .documents, .files(project: "shop"), .memories(of: "developer"), .snapshots, .workflows, .checks,
+            .documents, .files(project: "shop"), .memories(of: "developer"), .about("developer"), .snapshots, .workflows, .checks,
             .status, .results, .picture(ofCard: 97, .after),
         ])
         await store.settled()

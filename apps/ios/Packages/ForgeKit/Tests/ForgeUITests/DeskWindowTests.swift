@@ -20,7 +20,7 @@ import Testing
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
             "chat", "waiting", "results", "activity", "knowledge", "used", "settings", "project:shop",
-            "board:shop", "files:shop", "bot:developer", "memory:developer", "card:83", "run:145",
+            "board:shop", "files:shop", "bot:developer", "memory:developer", "about:developer", "card:83", "run:145",
             "routine:nightly-e2e",
         ]
 

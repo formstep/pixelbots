@@ -7,6 +7,7 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case fileList = "file.list"
     case fileGet = "file.get"
     case memoryList = "memory.list"
+    case botAbout = "bot.about"
     case resultList = "result.list"
     case resultPicture = "result.picture"
     case settingsSet = "settings.set"
@@ -80,7 +81,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
             .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd, .templateInstall,
             .documentPin, .gitRestore, .cardEdit:
             true
-        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet,
+        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .botAbout, .atOnceGet,
+            .proposalGet,
             .phoneStatus, .secretList, .servers, .starterSuggest, .templatePreview,
             .snapshots, .workflows, .doctor, .status, .resultList, .resultPicture:
             false
@@ -350,7 +352,7 @@ public struct MemoryList: Decodable, Hashable, Sendable {
     public var max: Int
 }
 
-/// For `memory.list`.
+/// For `memory.list` and `bot.about`.
 public struct MemoriesParams: Codable, Hashable, Sendable {
     public var factory: String
     public var bot: String

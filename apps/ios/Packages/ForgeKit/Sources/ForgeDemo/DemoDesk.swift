@@ -43,6 +43,7 @@ struct DemoDesk {
                 files.map { $0.info("file") }.filter { $0["project"] as? String == asked.project }
             case .fileGet: self.file(asked)
             case .memoryList: memories(of: asked.bot ?? "")
+            case .botAbout: file.info("about")[asked.bot ?? ""] ?? Self.plain
             case .resultList: file["results"] as? [Any] ?? []
             case .resultPicture: Self.picture(asked)
             // Nothing is kept: the demo says yes, and stays as it is.
@@ -106,6 +107,11 @@ struct DemoDesk {
             let text = found.info("texts")[String(number)]
         else { return nil }
         return ["file": found.info("file"), "shown": shown, "text": text, "versions": versions]
+    }
+
+    /// A bot without a word on it.
+    private static var plain: [String: Any] {
+        ["told": "", "skills": [Any](), "rules": [Any](), "policies": [Any]()]
     }
 
     private func memories(of bot: String) -> [String: Any] {

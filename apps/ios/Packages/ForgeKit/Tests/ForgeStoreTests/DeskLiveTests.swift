@@ -35,7 +35,7 @@ struct DeskLiveTests {
         store.show([
             .bots, .projects, .runs, .asks, .boards, .board(project: "shop"), .routines, .usage,
             .card(1), .fires(of: "look"), .documents, .files(project: "shop"), .results,
-            .memories(of: "developer"), .settings, .atOnce,
+            .memories(of: "developer"), .about("developer"), .settings, .atOnce,
         ])
         await store.settled()
         #expect(store.bots.value?.contains { $0.id == "developer" } == true)
@@ -45,6 +45,9 @@ struct DeskLiveTests {
         #expect(store[fires: "look"].value == [])
         #expect(store.shelf[files: "shop"].value?.isEmpty == true)
         #expect(store.shelf[memories: "developer"].value?.gone.isEmpty == true)
+        let about = try #require(store.shelf[about: "developer"].value)
+        #expect(!about.told.isEmpty && about.rules.contains { $0.what == "read files" })
+        #expect(about.rules.allSatisfy { RuleAbout.Mode(rawValue: $0.mode.text) != nil })
         #expect(store.shelf.settings.value != nil)
         #expect(store.shelf.atOnce.value != nil)
         for problem in [

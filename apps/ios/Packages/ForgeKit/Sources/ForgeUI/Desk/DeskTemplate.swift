@@ -137,7 +137,6 @@ private struct TemplatePage: View {
     let template: Template
     let narrow: (Template.Bot) -> Void
 
-    @State private var open: Set<String> = []
 
     var body: some View {
         if !template.refused.isEmpty {
@@ -189,19 +188,7 @@ private struct TemplatePage: View {
             .accessibilityAddTraits(.isHeader)
             .padding(.top, Space.xl)
         ForEach(template.files, id: \.path) { file in
-            let isOpen = open.contains(file.path)
-            Button { open.formSymmetricDifference([file.path]) } label: {
-                HStack(spacing: Space.s) {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right").imageScale(.small)
-                        .foregroundStyle(Paint.muted)
-                        .accessibilityHidden(true)
-                    Text(verbatim: inALine(file.path)).type(.callout).foregroundStyle(Paint.text)
-                    Spacer(minLength: 0)
-                }
-            }
-            .buttonStyle(DeskRowStyle(hangs: true))
-            .accessibilityValue(isOpen ? "open" : "closed")
-            if isOpen { TemplateText(text: file.text) }
+            DeskFold(file.path) { TemplateText(text: file.text) }
         }
     }
 

@@ -70,7 +70,7 @@ import Testing
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
         "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
-        "bot:developer", "memory:developer", "routine:nightly-e2e",
+        "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
     ]
 
     private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
@@ -102,7 +102,7 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "board:shop": "board.show", "settings": "settings.get",
+        "memory:developer": "memory.list", "about:developer": "bot.about", "board:shop": "board.show", "settings": "settings.get",
         "activity": "run.list", "results": "result.list",
     ]
 
@@ -124,6 +124,7 @@ import Testing
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
         "results": ("result.list", "[]", "When a bot finishes something you can see"),
         "activity": ("run.list", "[]", "Nothing has happened yet"),
     ]

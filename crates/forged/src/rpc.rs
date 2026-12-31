@@ -3,6 +3,7 @@
 //!
 //! `session.*` lives in `server`, because it's about the connection.
 
+mod about;
 mod approvals;
 mod arrivals;
 mod artifacts;
@@ -148,6 +149,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::MESSAGE_SHARE => ok(chat::share(daemon, params(p)?).await?),
         method::CHANNEL_PREVIEW => ok(chat::preview(daemon, &params(p)?).await?),
         method::BOT_LIST => ok(chat::bots(daemon, params(p)?).await?),
+        method::BOT_ABOUT => ok(about::bot(daemon, params(p)?).await?),
         method::ME_GET => ok(me::get(daemon)),
         method::ME_SET => ok(me::set(daemon, params(p)?).await?),
 

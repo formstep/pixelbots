@@ -896,5 +896,46 @@
    }
   ],
   "refused": []
- }
+ },
+  "about": {
+    "developer": {
+      "told": "You write the code of acme's projects, one card at a time.\n\n## How you work\n\n- Read the card and what it links before you change a line.\n- Make the smallest change that does what the card says, with a test that fails without it.\n- Run the tests yourself. Say plainly what you didn't try.\n\n## When you're stuck\n\nAsk on the card. Never guess at what a customer paid.",
+      "model": "opus",
+      "skills": [
+        {
+          "id": "test-design",
+          "description": "How to choose what to test, and how to name it.",
+          "text": "# Choosing a test\n\n1. Say what would break for a customer.\n2. Write the test that would have caught it.\n3. Name it after what it proves: `refund_keeps_the_currency`.\n"
+        },
+        {
+          "id": "exports",
+          "description": "How acme's CSV exports are read by Excel.",
+          "text": "Semicolons between columns, and a byte order mark at the start of the file.\n"
+        },
+        {
+          "id": "old-checkout",
+          "description": "What the first checkout did, for old orders.",
+          "text": null
+        }
+      ],
+      "rules": [
+        { "mode": "always", "what": "read files", "is_command": false, "by_you": false },
+        { "mode": "always", "what": "change files", "is_command": false, "by_you": false },
+        { "mode": "ask", "what": "delete files", "is_command": false, "by_you": false },
+        { "mode": "always", "what": "read Git's history", "is_command": false, "by_you": false },
+        { "mode": "always", "what": "commit", "is_command": false, "by_you": false },
+        { "mode": "ask", "what": "push", "is_command": false, "by_you": false },
+        { "mode": "never", "what": "run Git's hooks", "is_command": false, "by_you": false },
+        { "mode": "always", "what": "npm test …", "is_command": true, "by_you": false },
+        { "mode": "always", "what": "docker compose up …", "is_command": true, "by_you": false },
+        { "mode": "never", "what": "npm publish …", "is_command": true, "by_you": false },
+        { "mode": "always", "what": "comment on cards", "is_command": false, "by_you": false },
+        { "mode": "ask", "what": "make cards", "is_command": false, "by_you": false },
+        { "mode": "always", "what": "npm run lint", "is_command": true, "by_you": true }
+      ],
+      "policies": [
+        "Nobody pushes to main."
+      ]
+    }
+  }
 }

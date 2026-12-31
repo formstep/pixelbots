@@ -47,6 +47,7 @@ pub mod method {
         pub const CHANNEL_PREVIEW: &str = "channel.preview";
 
         pub const BOT_LIST: &str = "bot.list";
+        pub const BOT_ABOUT: &str = "bot.about";
 
         pub const SHELL_RECORD: &str = "shell.record";
         pub const MESSAGE_SHARE: &str = "message.share";
