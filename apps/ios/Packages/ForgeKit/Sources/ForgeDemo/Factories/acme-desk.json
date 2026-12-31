@@ -1,5 +1,31 @@
 {
- "phones": {"relay": "relay.acme.example", "connection": {"state": "connected", "since_ms": 1798101800000}, "another_mac_ms": null, "signed_answers": true, "phones": [{"number": 1, "name": "Kim's iPhone", "paired_ms": 1797583400000, "seen_ms": 1798101800000, "is_here": true}, {"number": 2, "name": "Laptop", "paired_ms": 1797929000000, "seen_ms": 1798015400000, "is_here": false}], "failed": [], "unfinished": []},
+ "phones": {
+  "relay": "relay.acme.example",
+  "connection": {
+   "state": "connected",
+   "since_ms": 1798101800000
+  },
+  "another_mac_ms": null,
+  "signed_answers": true,
+  "phones": [
+   {
+    "number": 1,
+    "name": "Kim's iPhone",
+    "paired_ms": 1797583400000,
+    "seen_ms": 1798101800000,
+    "is_here": true
+   },
+   {
+    "number": 2,
+    "name": "Laptop",
+    "paired_ms": 1797929000000,
+    "seen_ms": 1798015400000,
+    "is_here": false
+   }
+  ],
+  "failed": [],
+  "unfinished": []
+ },
  "documents": [
   {
    "artifact": {
@@ -428,6 +454,7 @@
     "by": "lead",
     "project": "gift-cards",
     "instructions": "Customers buy a gift card in the web shop and spend it at the till. Amounts are in kroner, and a card is never worth less than zero.",
+    "new_bots": [],
     "bots": [
      "developer",
      "mobile",
@@ -472,6 +499,29 @@
    },
    "answer": null,
    "created_at_ms": 1798108780000
+  },
+  {
+   "id": 48,
+   "status": "pending",
+   "run": 153,
+   "requested_by": "lead",
+   "channel": "all",
+   "ask": {
+    "kind": "new_bot",
+    "by": "lead",
+    "bot": {
+     "id": "writer",
+     "name": "Writer",
+     "job": "Writes the help pages customers read",
+     "may": "read your files and their history, comment on cards",
+     "asks": "before it changes a file, commits, runs a command or does anything else",
+     "never": "deletes a file or pushes",
+     "instructions": "You write the help pages of the shop and the till.\n\n- Say what to press, step by step.\n- Open the page you describe before you write about it.\n- One picture for each step that has one."
+    },
+    "stale": null
+   },
+   "answer": null,
+   "created_at_ms": 1798109020000
   },
   {
    "id": 46,

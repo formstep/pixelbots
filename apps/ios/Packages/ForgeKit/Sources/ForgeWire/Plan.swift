@@ -10,6 +10,9 @@ extension Ask {
         /// What every bot in it is told.
         public var instructions: String
         public var bots: [String]
+        /// Those of them a yes makes. Never left out, so that a plan that
+        /// makes some doesn't pass for one that makes none.
+        public var newBots: [NewBot]
         /// The folder it works in, by name; without one it works without files.
         public var folder: String?
         /// Where that is on the Mac.
@@ -60,6 +63,44 @@ extension Ask {
         public var instructions: [DiffLine]?
         public var bots: Was<[String]>?
         public var tainted: Bool
+        /// As a plan's.
+        public var stale: String?
+    }
+
+    /// A bot that isn't there yet: all that a yes makes of it.
+    public struct NewBot: Decodable, Hashable, Sendable {
+        public var id: String
+        public var name: String
+        /// The proposing bot's words, as are its name and instructions.
+        public var job: String
+        /// What it may do without asking, asks before and never does, in
+        /// Forge's words.
+        public var may: String
+        public var asks: String
+        public var never: String?
+        /// Whole.
+        public var instructions: String
+    }
+
+    public struct NewBotAsk: Decodable, Hashable, Sendable {
+        public var by: String
+        public var bot: NewBot
+        /// As a plan's.
+        public var stale: String?
+    }
+
+    /// New instructions for a bot there is. Nothing else of it changes.
+    public struct BotChange: Decodable, Hashable, Sendable {
+        public var by: String
+        public var bot: String
+        /// What a yes writes, from the factory's folder.
+        public var file: String
+        /// Whole, line by line.
+        public var instructions: [DiffLine]
+        /// Whether you're asked anew: they changed after you were asked.
+        public var again: Bool
+        /// Whether they changed since: a yes changes nothing then.
+        public var changed: Bool
         /// As a plan's.
         public var stale: String?
     }

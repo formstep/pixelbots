@@ -579,7 +579,7 @@ private func fixture(_ kind: String) throws -> ApprovalInfo {
 }
 
 /// A yes to one makes a project and starts bots, so no phone gives it.
-@Test(arguments: ["plan", "project_change"])
+@Test(arguments: ["plan", "project_change", "new_bot", "bot_change"])
 func aPlanIsAnsweredOnTheMac(kind: String) throws {
     let asked = AskPage(try fixture(kind), AskPlace(chat: "the factory's chat"), leader, moment)
     #expect(asked.answers == nil && !asked.isOff(canSend: false))
@@ -615,6 +615,48 @@ func aPlanIsAnsweredOnTheMac(kind: String) throws {
     #expect(asked.box.count == 1)
     #expect(asked.facts.first == Fact("bots", "developer, qa\nwere developer"))
     #expect(asked.warnings.first?.hasPrefix("lead had read something from outside") == true)
+}
+
+@Test func aNewBotSaysAllItMayDoAndIsTold() throws {
+    let asked = AskPage(try fixture("new_bot"), AskPlace(), leader, moment)
+    #expect(asked.head == "lead proposes a new bot" && asked.bot == "lead")
+    #expect(
+        asked.box == [
+            .planned(
+                "new bot · docs", title: "Writes the documentation",
+                text: "You write the documentation of shop.\n\nShow what to press, step by step.")
+        ])
+    #expect(asked.facts.prefix(2) == [
+        Fact(
+            "rules",
+            "may read your files and their history, comment on cards\n"
+                + "asks before it changes a file, commits, runs a command or does anything else\n"
+                + "never deletes a file or pushes"),
+        Fact("starts", "nothing"),
+    ])
+}
+
+/// A plan says of each bot it makes what a proposal of that bot alone says.
+@Test func aPlanSaysTheBotsItMakes() throws {
+    let asked = try page(try #require(Asks.all["plan"]?.first))
+    #expect(asked.head == "lead proposes the project csv and a new bot")
+    #expect(
+        asked.box.contains(
+            .planned("new bot · docs, called Handbook", title: "Writes it", text: "Step by step.")))
+    #expect(
+        asked.facts.contains(
+            Fact("docs", "may read your files\nasks before it changes one\nnever pushes")))
+}
+
+@Test func newInstructionsSayWhatChangesAndWhetherTheyDidSince() throws {
+    let again = AskPage(try fixture("bot_change"), AskPlace(), leader, moment)
+    #expect(again.head == "lead proposes new instructions for qa" && again.bot == "lead")
+    #expect(again.facts.first == Fact("changes", "`bots/qa/system.md`"))
+    #expect(again.box.count == 1)
+    #expect(again.warnings == ["qa's instructions changed since. This is how they are now."])
+    let changed = try page(
+        try #require(Asks.all["bot_change"]?.first).replacing(#""changed": false"#, with: #""changed": true"#))
+    #expect(changed.warnings.first?.contains("a yes changes nothing") == true)
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

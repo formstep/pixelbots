@@ -148,11 +148,19 @@ extension Known {
                         "work": .value,
                     ]))),
             "setsOff": .each(.fields(values("routine", "starts", "cards"))),
+            "newBots": .each(.fields(newBot)),
+        ]),
+        "new_bot": values("by", "stale").and(["bot": .fields(newBot)]),
+        "bot_change": values("by", "bot", "file", "again", "changed", "stale").and([
+            "instructions": diff
         ]),
         "project_change": values("by", "project", "tainted", "stale").and([
             "instructions": diff, "bots": was(.value),
         ]),
     ])
+
+    private static let newBot = values(
+        "id", "name", "job", "may", "asks", "never", "instructions")
 
     private static let target = Known.kinds([
         "command": values("line", "asking", "cwd").and([

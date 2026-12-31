@@ -25,6 +25,8 @@ public struct BotInfo: Decodable, Hashable, Sendable {
     public var run: Int?
     /// Whether it may propose a project. Left out where it may not.
     public var proposesProjects: Bool?
+    /// The same for a bot.
+    public var proposesBots: Bool?
 }
 
 public struct ProjectInfo: Decodable, Hashable, Sendable {

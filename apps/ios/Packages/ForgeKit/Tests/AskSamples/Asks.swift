@@ -205,7 +205,7 @@ public enum Asks {
         "plan": [
             """
             {"kind": "plan", "by": "lead", "project": "csv", "instructions": "x", "bots": ["qa"],
-             "folder": "shop", "path": "/shop", "tainted": false, "stale": "it changed",
+             "new_bots": [\(newBot)], "folder": "shop", "path": "/shop", "tainted": false, "stale": "it changed",
              "cards": [{"title": "Export", "text": "x", "bot": "qa", "after": [], "then": "starts",
                         "work": "a run of qa"},
                        {"title": "Check", "text": "x", "bot": "qa", "after": [1], "then": "waits",
@@ -219,8 +219,22 @@ public enum Asks {
              "bots": {"was": ["qa"], "now": ["ops"]}, "tainted": false, "stale": "it changed"}
             """
         ],
+        "new_bot": [
+            #"{"kind": "new_bot", "by": "lead", "bot": \#(newBot), "stale": "it changed"}"#
+        ],
+        "bot_change": [
+            """
+            {"kind": "bot_change", "by": "lead", "bot": "qa", "file": "bots/qa/system.md",
+             "instructions": \(diff), "again": true, "changed": false, "stale": "it changed"}
+            """
+        ],
         "done": dones,
     ]
+
+    private static let newBot = """
+        {"id": "docs", "name": "Handbook", "job": "Writes it", "may": "read your files",
+         "asks": "before it changes one", "never": "pushes", "instructions": "Step by step."}
+        """
 
     private static let plansSetOff = #"[{"routine": "sort", "starts": "triage", "cards": [2]}]"#
 

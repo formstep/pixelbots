@@ -118,14 +118,19 @@ extension Called {
     /// proposes, or the first other bot that may.
     public func asks(bots: [BotInfo], lead: String?) -> Result<String, NoProposer>? {
         let begins: String
+        let rule: String
+        let may: [String]
         switch command {
-        case .newProject: begins = "New project"
-        case .newBot: begins = "New bot"
+        case .newProject:
+            (begins, rule) = ("New project", "projects")
+            may = bots.filter { $0.proposesProjects == true }.map(\.id)
+        case .newBot:
+            (begins, rule) = ("New bot", "bots")
+            may = bots.filter { $0.proposesBots == true }.map(\.id)
         default: return nil
         }
-        let may = bots.filter { $0.proposesProjects == true }.map(\.id)
         guard let proposer = may.first(where: { $0 == lead }) ?? may.first else {
-            return .failure(NoProposer())
+            return .failure(NoProposer(rule: rule))
         }
         // A bot your words name would be asked in place of the lead.
         let names = words.split(whereSeparator: \.isWhitespace).contains { word in
@@ -136,7 +141,14 @@ extension Called {
     }
 
     public struct NoProposer: Error, Hashable, Sendable {
-        public let said = "No bot here may propose one: `projects = \"ask\"` in its bot.toml lets it."
+        /// The rule in its bot.toml that would let one.
+        public var rule: String
+
+        public init(rule: String) { self.rule = rule }
+
+        public var said: String {
+            "No bot here may propose one: `\(rule) = \"ask\"` in its bot.toml lets it."
+        }
     }
 }
 

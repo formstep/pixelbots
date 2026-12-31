@@ -52,6 +52,6 @@ import Testing
         _ = await store.set(botsAtOnce: 9)
         _ = await store.set(routinesPaused: true)
         #expect(link.asked() == [])
-        #expect(!store.shelf.documents.isSettled)
+        #expect(store.shelf.documents.value == nil && store.shelf.documents.problem != nil)
     }
 }

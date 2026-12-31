@@ -64,10 +64,11 @@ private func taking(_ offer: Offer, _ text: String) -> String? {
     }
 }
 
-private func bot(_ id: String, proposes: Bool) -> BotInfo {
+private func bot(_ id: String, proposes: Bool, bots: Bool? = nil) -> BotInfo {
     BotInfo(
         id: id, name: id, description: "", face: Face(shape: 0, hue: 0),
-        proposesProjects: proposes ? true : nil)
+        proposesProjects: proposes ? true : nil,
+        proposesBots: bots ?? proposes ? true : nil)
 }
 
 @Test func aProjectIsAskedForInTheLeadsChat() {
@@ -84,6 +85,12 @@ private func bot(_ id: String, proposes: Bool) -> BotInfo {
     // The lead may not, and another may.
     let other = [bot("lead", proposes: false), bot("planner", proposes: true)]
     #expect(asks(.newProject, "a shop", other) == .success("@planner New project: a shop"))
-    #expect(asks(.newProject, "a shop", [bot("lead", proposes: false)]) == .failure(.init()))
+    #expect(asks(.newProject, "a shop", [bot("lead", proposes: false)]) == .failure(.init(rule: "projects")))
+    // Each has a rule of its own.
+    let apart = [bot("lead", proposes: true, bots: false), bot("planner", proposes: false, bots: true)]
+    #expect(asks(.newProject, "a shop", apart) == .success("New project: a shop"))
+    #expect(asks(.newBot, "tests it", apart) == .success("@planner New bot: tests it"))
+    let refused = asks(.newBot, "tests it", [bot("lead", proposes: true, bots: false)])
+    #expect(refused == .failure(.init(rule: "bots")))
     #expect(asks(.waiting, "", bots) == nil)
 }

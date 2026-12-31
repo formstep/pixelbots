@@ -171,7 +171,8 @@ func paramsAreWrittenAsTheyWereRead(fixture: Fixture) throws {
     #expect(
         seen.optional.subtracting(seen.found) == [
             "PostResult.note", "Was<Optional<Actor>>.now", "Plan.stale", "ProjectChange.stale",
-            "BotInfo.proposesProjects", "RoutineFire.run",
+            "BotInfo.proposesProjects", "BotInfo.proposesBots", "RoutineFire.run",
+            "NewBotAsk.stale", "BotChange.stale", "RpcError.needsPassFor",
         ])
 }
 

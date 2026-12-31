@@ -66,7 +66,13 @@ extension Ask.Plan {
 
 extension AskPage {
     static func head(_ plan: Ask.Plan) -> String {
-        "\(inALine(plan.by)) proposes the project \(inALine(plan.project))"
+        let brings =
+            switch plan.newBots.count {
+            case 0: ""
+            case 1: " and a new bot"
+            case let more: " and \(more) new bots"
+            }
+        return "\(inALine(plan.by)) proposes the project \(inALine(plan.project))\(brings)"
     }
 
     static func head(_ change: Ask.ProjectChange) -> String {
@@ -78,6 +84,7 @@ extension AskPage {
         bot = plan.by
         warnings = [plan.warning, plan.stale.map(inALine)].compactMap(\.self)
         box = [.words(marked(plan.instructions, .many))]
+        box += plan.newBots.map(\.planned)
         for (at, card) in plan.cards.enumerated() {
             let hasText = !card.text.allSatisfy(\.isWhitespace)
             box.append(
@@ -92,7 +99,28 @@ extension AskPage {
             Fact("bots", plan.bots.isEmpty ? "none" : plan.bots.map(inALine).joined(separator: ", ")),
             Fact("in", place ?? folder ?? "no folder: its bots work without files"),
             Fact("starts", starting.isEmpty ? "nothing" : starting.joined(separator: "\n")),
-        ]
+        ] + plan.newBots.map { Fact(inALine($0.id), $0.rules.joined(separator: "\n")) }
+    }
+
+    mutating func ask(_ asked: Ask.NewBotAsk) {
+        onMac = OnMac(head: Self.answerThere, why: Self.neverHere.why)
+        bot = asked.by
+        warnings = [asked.stale.map(inALine)].compactMap(\.self)
+        box = [asked.bot.planned]
+        facts = [Fact("rules", asked.bot.rules.joined(separator: "\n")), Fact("starts", "nothing")]
+    }
+
+    mutating func ask(_ change: Ask.BotChange) {
+        onMac = OnMac(head: Self.answerThere, why: "It holds for every run of \(inALine(change.bot)) from now on.")
+        bot = change.by
+        let bot = inALine(change.bot)
+        let news =
+            change.changed
+            ? "\(bot)'s instructions changed since: a yes changes nothing, and you're asked again with what they are now."
+            : change.again ? "\(bot)'s instructions changed since. This is how they are now." : nil
+        warnings = [news, change.stale.map(inALine)].compactMap(\.self)
+        box = self.change(change.instructions)
+        facts = [Fact("changes", Self.code(change.file))]
     }
 
     mutating func ask(_ change: Ask.ProjectChange) {
@@ -111,5 +139,26 @@ extension AskPage {
             }
             facts = [Fact("bots", "\(listed(bots.now))\nwere \(listed(bots.was))")]
         }
+    }
+}
+
+extension Ask.NewBot {
+    /// `docs`, or `docs, called Handbook` if its name isn't its id.
+    private var called: String {
+        let (id, name) = (inALine(id), inALine(name))
+        return name.lowercased() == id ? id : "\(id), called \(name)"
+    }
+
+    /// Who it is and all it's told: the words of the bot that proposes it.
+    fileprivate var planned: AskPage.Part {
+        .planned(
+            "new bot · \(called)", title: inALine(job),
+            text: instructions.allSatisfy(\.isWhitespace) ? nil : marked(instructions, .many))
+    }
+
+    /// What it may do, each a line, in Forge's words.
+    fileprivate var rules: [String] {
+        ["may \(inALine(may))", "asks \(inALine(asks))"]
+            + (never.map { ["never \(inALine($0))"] } ?? [])
     }
 }

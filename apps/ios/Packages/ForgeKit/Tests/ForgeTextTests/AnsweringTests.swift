@@ -75,7 +75,7 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
             #expect(its.yes == nil && its.no != nil && its.edits == nil, "\(kind)")
         }
     }
-    for kind in ["plan", "project_change"] {
+    for kind in ["plan", "project_change", "new_bot", "bot_change"] {
         for ask in try #require(Asks.all[kind]) {
             let its = try answering(ask)
             #expect(its.yes == nil && its.no != nil, "\(kind)")

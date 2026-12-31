@@ -54,6 +54,10 @@ public enum Ask: Hashable, Sendable {
     /// A project to make, with its first cards.
     case plan(Plan)
     case projectChange(ProjectChange)
+    /// A bot to make.
+    case newBot(NewBotAsk)
+    /// What a bot is told from now on.
+    case botChange(BotChange)
     /// Any other kind, by its word, and one this app can't read.
     case other(String)
 
@@ -209,6 +213,8 @@ extension Ask: Decodable {
         case "mcp_tools": .mcpTools(try McpTools(from: decoder))
         case "plan": .plan(try Plan(from: decoder))
         case "project_change": .projectChange(try ProjectChange(from: decoder))
+        case "new_bot": .newBot(try NewBotAsk(from: decoder))
+        case "bot_change": .botChange(try BotChange(from: decoder))
         default:
             if let text = Text.Kind(rawValue: kind) {
                 .text(try Text(text, from: decoder))

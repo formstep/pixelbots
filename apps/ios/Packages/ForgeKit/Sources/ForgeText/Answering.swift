@@ -99,6 +99,9 @@ public struct Answering: Hashable, Sendable {
         case .plan(let plan): takes(plan.stale == nil ? "Make it" : nil, "Make nothing")
         case .projectChange(let change):
             takes(change.stale == nil ? "Change it" : nil, "Leave it as it is")
+        case .newBot(let asked): takes(asked.stale == nil ? "Make it" : nil, "Make nothing")
+        case .botChange(let change):
+            takes(change.stale == nil ? "Change it" : nil, "Leave it as it is")
         case .other: return
         }
         let more = info.ask.leftOut
