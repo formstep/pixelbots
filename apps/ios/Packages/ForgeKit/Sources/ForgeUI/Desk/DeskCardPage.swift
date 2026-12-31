@@ -60,10 +60,10 @@ struct DeskCardBeside: View {
                 HStack(spacing: Space.xs) {
                     Text(verbatim: "#\(number)").type(.subheadline).foregroundStyle(Paint.muted)
                     Spacer()
-                    DeskButton(symbol: "arrow.up.left.and.arrow.down.right", spoken: "Open as a page") {
+                    DeskButton(symbol: .larger, spoken: "Open as a page") {
                         whereabouts.push(.card(number))
                     }
-                    DeskButton(symbol: "xmark", spoken: "Close", act: close)
+                    DeskButton(symbol: .close, spoken: "Close", act: close)
                         .keyboardShortcut(.cancelAction)
                 }
                 .padding(.leading, Space.margin)

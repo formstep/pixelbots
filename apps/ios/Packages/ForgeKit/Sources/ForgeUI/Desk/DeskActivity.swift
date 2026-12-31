@@ -15,7 +15,7 @@ struct DeskActivity: View {
 
     var body: some View {
         let runs = store.runs.value ?? []
-        let days = days(runs)
+        let days = seen.timeline(of: runs)
         VStack(alignment: .leading, spacing: 0) {
             if store.overview(at: seen.moment).isSpent {
                 Text(verbatim: seen.told(.spent).title)
@@ -43,14 +43,6 @@ struct DeskActivity: View {
         .onChange(of: days, initial: true) { rail?.stops = Self.stops(days) }
     }
 
-    /// Those at work first, as a day of their own.
-    private func days(_ runs: [RunSummary]) -> [DayOfMoments] {
-        let now = seen.working(runs).map { Moments(now: $0, seen) }
-        let past = Happenings(runs: runs, store.leader, at: seen.moment).days
-        return (now.isEmpty ? [] : [DayOfMoments(name: "Now", moments: now)])
-            + past.map { DayOfMoments(name: $0.name, moments: $0.events.map(Moments.init)) }
-    }
-
     /// A day's name goes to its first row.
     private static func stops(_ days: [DayOfMoments]) -> [RailPlace.Stop] {
         days.flatMap { day in
@@ -63,13 +55,13 @@ struct DeskActivity: View {
     }
 }
 
-private struct DayOfMoments: Hashable {
+struct DayOfMoments: Hashable {
     let name: String
     let moments: [Moments]
 }
 
 /// A row of the timeline, in words.
-private struct Moments: Hashable {
+struct Moments: Hashable {
     let id: String
     let time: String
     let bot: String
@@ -170,6 +162,15 @@ private struct MomentRow: View {
 }
 
 extension Seen {
+    /// What Activity tells: those at work first, as a day of their own, then
+    /// what happened, day by day. The iPhone app's page is made of the same.
+    func timeline(of runs: [RunSummary]) -> [DayOfMoments] {
+        let now = working(runs).map { Moments(now: $0, self) }
+        let past = Happenings(runs: runs, store.leader, at: moment).days
+        return (now.isEmpty ? [] : [DayOfMoments(name: "Now", moments: now)])
+            + past.map { DayOfMoments(name: $0.name, moments: $0.events.map(Moments.init)) }
+    }
+
     /// Those that go on by themselves; one that asks you is told of below.
     fileprivate func working(_ runs: [RunSummary]) -> [RunSummary] {
         runs.filter { $0.isActive && $0.standing != .known(.asksYou) }

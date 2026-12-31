@@ -61,10 +61,11 @@ public struct LimitsPart: Hashable, Sendable {
     private static let old = 10 * 60 * 1_000
 
     /// What's known, and `problem` when asking the Mac failed since. That
-    /// isn't said again here if the page `says` it.
+    /// isn't said again here if the page `says` it. `plainly` is the
+    /// phone's: what waits for a limit is named by its bot, not by its run.
     public static func all(
         _ known: KnownLimits?, problem: String?, says: Bool = false, runs: [RunSummary],
-        isAway: Bool, at moment: Moment
+        isAway: Bool, plainly: Bool = false, at moment: Moment
     ) -> [LimitsPart] {
         let parts =
             known?.limits.providers.map {
@@ -73,7 +74,7 @@ public struct LimitsPart: Hashable, Sendable {
         return parts.map { part in
             var part = part
             if part.lines.contains(where: { $0.standing == .reached }) {
-                part.note = waiting(runs, goesOn: known?.goesOn)
+                part.note = waiting(runs, goesOn: known?.goesOn, plainly: plainly)
             }
             if says { part.failure = nil }
             return part
@@ -106,10 +107,22 @@ public struct LimitsPart: Hashable, Sendable {
         lines.isEmpty && instead == nil && failure == nil
     }
 
-    private static func waiting(_ runs: [RunSummary], goesOn: Bool?) -> String? {
+    /// `plainly` names the bots that wait and no run: a phone shows none.
+    private static func waiting(_ runs: [RunSummary], goesOn: Bool?, plainly: Bool) -> String? {
         let waiting = runs.filter { $0.standing == .known(.waitsForClaude) }
         guard let goesOn, let first = waiting.first else { return nil }
         let isOne = waiting.count == 1
+        if plainly {
+            let bots = Set(waiting.map(\.bot)).count
+            let who = bots == 1 ? inALine(first.bot) : "\(bots) bots"
+            let does =
+                if !goesOn {
+                    "Forge asks you whether \(who) \(bots == 1 ? "goes" : "go") on"
+                } else {
+                    bots == 1 ? "\(who) goes on by itself" : "\(who) go on by themselves"
+                }
+            return "\(does) once the limit resets."
+        }
         let what = isOne ? "run #\(first.number)" : "\(waiting.count) runs"
         let does =
             if !goesOn {

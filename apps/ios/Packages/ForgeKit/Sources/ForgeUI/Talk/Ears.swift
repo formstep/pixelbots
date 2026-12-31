@@ -31,16 +31,20 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Finds out whether this device understands you.
-    public func listens() -> some View { modifier(Listens()) }
+    /// Finds out whether this device understands you. `always` is for a
+    /// script that takes pictures where it doesn't, as in the Simulator: the
+    /// button to talk is there as on a phone, and says why it can't hear.
+    public func listens(always: Bool = false) -> some View { modifier(Listens(always: always)) }
 }
 
 private struct Listens: ViewModifier {
+    let always: Bool
+
     @State private var ears: Ears?
 
     func body(content: Content) -> some View {
         content
-            .environment(\.ears, ears)
+            .environment(\.ears, always ? .here : ears)
             .task { ears = await Hearing.knowsYourLanguage() ? .here : nil }
     }
 }

@@ -187,9 +187,9 @@ import Testing
         ], isWriting: false)
         let session = try await Demo(link: link).session
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: session, place: .chat("shop"), tab: .projects), of: session,
+            PushedScreen(session: session, place: .chat("shop"), tab: .chats), of: session,
             setting, whereabouts, at: .chat("shop"))
     }
 
@@ -249,8 +249,9 @@ import Testing
             let heard = try await stage(
                 "developer", "| Row |\n|---|\n| \(long) |\n\nAfter it.", setting).heard()
             let cell = try #require(heard.first { $0.label.contains(long) }).frame
-            let text = setting.screen.width - 2 * Space.margin
-            #expect(cell.minX == Space.margin, "\(setting.name)")
+            // With a table in it the bubble is as wide as the screen's text.
+            let text = setting.screen.width - 2 * (Space.margin + Space.l)
+            #expect(cell.minX == Space.margin + Space.l, "\(setting.name)")
             #expect(cell.width <= text && cell.width > text - Space.s, "\(cell.width) of \(text)")
         }
     }
@@ -393,9 +394,9 @@ import Testing
     private func open(_ place: Place, _ link: StagedLink, _ setting: Setting) async throws -> Stage {
         let session = try await Demo(link: link).session
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: session, place: place, tab: .projects), of: session,
+            PushedScreen(session: session, place: place, tab: .chats), of: session,
             setting, whereabouts, at: place)
     }
 
@@ -428,7 +429,7 @@ import Testing
             #expect(all.frame.minX > Space.margin + Space.l, "in the bubble")
             #expect(!heard.contains { $0.label.contains("row 390 of") }, "only as far as it's shown")
             let drawn = try stage.picture()
-            #expect(drawn.has(.panel, in: all.frame, setting.scheme))
+            #expect(drawn.has(.raised, in: all.frame, setting.scheme))
             try drawn.keep("chat-markdown-long-\(setting.name)")
         }
     }
@@ -445,14 +446,14 @@ import Testing
         let text = demo.store.longText(outgoing.id.uuidString, in: .project("shop"))
         #expect(text == LongText(words: Self.log, from: .message(isYours: true)))
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .chat("shop"), tab: .projects),
+            PushedScreen(session: demo.session, place: .chat("shop"), tab: .chats),
             of: demo.session, .dark, whereabouts, at: .chat("shop"))
         try #require(
             try await stage.heard().first { $0.label == "Show all 17,400 characters" }).press()
         #expect(
-            whereabouts.open[.projects] == [.message(.project("shop"), outgoing.id.uuidString)])
+            whereabouts.open[.chats] == [.message(.project("shop"), outgoing.id.uuidString)])
     }
 
     /// Your words stay yours on their page: on the bubble's ground, from
@@ -471,9 +472,9 @@ import Testing
         await demo.session.settled()
         for setting in [Setting.dark, .light, .narrow] {
             let whereabouts = Whereabouts()
-            whereabouts.tap(.projects)
+            whereabouts.tap(.chats)
             let stage = try await Stage(
-                PushedScreen(session: demo.session, place: place, tab: .projects),
+                PushedScreen(session: demo.session, place: place, tab: .chats),
                 of: demo.session, setting, whereabouts, at: place)
             let top = try stage.picture()
             try top.keep("\(name)-\(setting.name)")
@@ -486,12 +487,11 @@ import Testing
             #expect(heard.contains { $0.label.contains("row 370 of") })
             let end = try stage.picture()
             try end.keep("\(name)-end-\(setting.name)")
-            end.expectFade(setting, name)
+            end.expectBehindBar(setting, name)
             // The bubble's foot, between its corners.
-            let tabs = try #require(heard.first { $0.label.hasPrefix("Projects") }).frame
             let foot = CGRect(
-                x: setting.screen.width / 2, y: tabs.minY - Space.xxl, width: Space.s,
-                height: Space.xxl)
+                x: setting.screen.width / 2, y: setting.screen.height - setting.foot - Space.xxl,
+                width: Space.s, height: Space.xxl)
             #expect(end.isOnly(.canvas, in: foot, setting.scheme), "\(name), \(setting.name)")
             let over = foot.offsetBy(dx: 0, dy: -Space.s)
             #expect(end.has(.panel, in: over, setting.scheme), "\(name), \(setting.name)")
@@ -520,14 +520,14 @@ import Testing
             await demo.session.settled()
             for setting in [Setting.dark, .light, .narrow] {
                 let whereabouts = Whereabouts()
-                whereabouts.tap(.projects)
+                whereabouts.tap(.chats)
                 let stage = try await Stage(
-                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    PushedScreen(session: demo.session, place: place, tab: .chats),
                     of: demo.session, setting, whereabouts, at: place)
                 try await stage.scroll()
                 let end = try stage.picture()
                 try end.keep("\(name)-end-\(setting.name)")
-                end.expectFade(setting, name)
+                end.expectBehindBar(setting, name)
                 #expect(end.has(.markLink, setting.scheme), "\(name), \(setting.name)")
             }
         }
@@ -537,14 +537,14 @@ import Testing
     /// itself can't be made here.
     @Test func aCardsNumberOpensItsCard() throws {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let opens = { (address: String) in
             OpensCards.open(try #require(URL(string: address)), on: whereabouts)
         }
         #expect(try opens("forge-card:86"))
-        #expect(whereabouts.open[.projects] == [.card(86)])
+        #expect(whereabouts.open[.chats] == [.card(86)])
         #expect(try !opens("https://x.y/86"), "the system's")
-        #expect(whereabouts.open[.projects] == [.card(86)])
+        #expect(whereabouts.open[.chats] == [.card(86)])
     }
 
     /// A card's own number is no link, in its chat or on its text's page: a
@@ -564,9 +564,9 @@ import Testing
                 demo.store.show([.chat(.card(83)), .card(83)])
                 await demo.session.settled()
                 let whereabouts = Whereabouts()
-                whereabouts.tap(.projects)
+                whereabouts.tap(.chats)
                 let stage = try await Stage(
-                    PushedScreen(session: demo.session, place: place, tab: .projects),
+                    PushedScreen(session: demo.session, place: place, tab: .chats),
                     of: demo.session, .dark, whereabouts, at: place)
                 #expect(try await stage.heard().contains { $0.label.contains("The rest of #83") })
                 #expect(try stage.picture().has(.markLink, .dark) == isLink, "\(place): \(text)")
@@ -609,9 +609,9 @@ import Testing
             let head = try #require(demo.session.reach).head
             for setting in [Setting.dark, .light, .narrow] {
                 let whereabouts = Whereabouts()
-                whereabouts.tap(.projects)
+                whereabouts.tap(.chats)
                 let stage = try await Stage(
-                    PushedScreen(session: demo.session, place: .asked(card: 83), tab: .projects),
+                    PushedScreen(session: demo.session, place: .asked(card: 83), tab: .chats),
                     of: demo.session, setting, whereabouts, at: .asked(card: 83))
                 let heard = try await stage.heard()
                 let says = "\(name), \(setting.name)"
@@ -669,14 +669,14 @@ import Testing
                 About(project: project, leader: demo.store.leader).padding(Space.margin)
             }
             let whereabouts = Whereabouts()
-            whereabouts.tap(.projects)
+            whereabouts.tap(.chats)
             let instructions = try await Stage(
                 about, of: demo.session, setting, whereabouts, at: .quiet)
             let drawn = try instructions.picture()
             #expect(drawn.has(.markLink, setting.scheme) && drawn.has(.panel, setting.scheme))
             try drawn.keep("project-about-markdown-\(setting.name)")
             let bot = try await Stage(
-                PushedScreen(session: demo.session, place: .bot("developer"), tab: .bots),
+                PushedScreen(session: demo.session, place: .bot("developer"), tab: .chats),
                 of: demo.session, setting, Whereabouts(), at: .bot("developer"))
             #expect(try await bot.heard().contains { $0.label.contains("Writes the code and its") })
             let page = try bot.picture()

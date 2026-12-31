@@ -3,118 +3,155 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// Everything that waits for you, each ask whole and the oldest first
-/// (docs/spec-ios.md §5.6).
+/// Everything that waits for you, the oldest first: one row for each, which
+/// opens it whole (docs/spec-ios.md §5.6). Nothing is answered from here.
 struct WaitingScreen: View {
     let session: Session
     let store: FactoryStore
 
-    /// The asks whose answers are past the bar.
-    @State private var passed: Set<Int> = []
-    @State private var isAtEnd = false
-    @State private var isWriting = false
-    /// Whom the prompt writes to since you tapped it, until it's sent or put
-    /// away without a word.
-    @State private var held: Asker?
-    /// How often an ask went. The next one moves up then, so for a moment no
-    /// tap answers.
-    @State private var went = 0
-    @State private var isResting = false
-
-    @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.accessibilityReduceMotion) private var isStill
-
-    private static let rest: Duration = .seconds(2)
 
     var body: some View {
         let asks = store.waitingAsks
-        let ids = asks.map(\.id)
         Page(
-            session, store, .waiting,
-            needs: store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards]),
-            writer: Writer(store, (held ?? top).map(Writer.Target.ask) ?? .page()),
+            session, store, .waiting, needs: Need.ofAsks(in: store),
             problems: [store.asks.problem, store.bots.problem],
-            isRead: store.asks.value != nil, isWriting: $isWriting, isAtEnd: $isAtEnd
+            isRead: store.asks.value != nil, hasPrompt: false
         ) { _ in
-            PageName(.waiting)
         } content: { seen in
             if asks.isEmpty {
                 EmptyLine("Nothing waits for you.")
             }
-            VStack(spacing: Space.m) {
-                ForEach(asks, id: \.id) { ask in
-                    panel(ask, seen)
-                }
+            ForEach(asks, id: \.id) { ask in
+                row(ask, seen)
             }
-            .animation(isStill ? nil : Motion.fade, value: ids)
+            .animation(isStill ? nil : Motion.fade, value: asks.map(\.id))
         }
-        .onChange(of: asks) { old, new in store.answers.look(at: new, after: old, in: store) }
-        .sensoryFeedback(.success, trigger: store.answers.taken)
-        .sensoryFeedback(.error, trigger: store.answers.refused)
-        .onChange(of: ids) { old, new in
-            guard !Set(old).isSubset(of: new) else { return }
-            isResting = true
-            went += 1
-        }
-        .task(id: went) {
-            guard isResting else { return }
-            try? await Task.sleep(for: Self.rest)
-            if !Task.isCancelled { isResting = false }
-        }
-        .onChange(of: Holds(isWriting: isWriting, hasWords: hasWords), initial: true) { _, now in
-            held = now.isWriting || now.hasWords ? held ?? top : nil
-        }
+        .watchesAnswers(of: store)
     }
 
-    private struct Holds: Equatable {
-        let isWriting: Bool
-        let hasWords: Bool
-    }
-
-    private var hasWords: Bool { !whereabouts.draft.isEmpty }
-
-    /// Who asks at the top of the screen, or last once you've scrolled to the
-    /// end: that one can't come up to the bar. None for Forge's own ask.
-    private var top: Asker? {
-        let asks = store.waitingAsks
-        let ask = isAtEnd ? asks.last : asks.first { !passed.contains($0.id) }
-        return ask.flatMap(store.asker)
-    }
-
-    private func panel(_ ask: ApprovalInfo, _ seen: Seen) -> some View {
-        let giving = Giving(ask, in: store)
-        let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment).on(giving.way)
-        // While you answer one in words, a slip answers no other.
-        let isOther = whereabouts.answers.map { $0 != ask.id } ?? false
-        return AskView(
-            page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
-            isOn: !isWriting && !isResting && !isOther && !seen.isAway, isAway: seen.isAway,
-            giving: giving
-        )
-        .padding(.vertical, Space.l)
-        .padding(.horizontal, Space.m)
-        .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-        .padding(.horizontal, -Space.m)
-        .transition(.opacity)
-        .modifier(PastTheBar { isPast in
-            if isPast { passed.insert(ask.id) } else { passed.remove(ask.id) }
-        })
+    private func row(_ ask: ApprovalInfo, _ seen: Seen) -> some View {
+        let place = store.place(of: ask)
+        let page = AskPage(ask, place, store.leader, seen.moment)
+        let time = seen.moment.brief(ask.createdAtMs)
+        return WaitingRow(
+            ask: ask.id, page: page, place: place.plain, look: page.bot.flatMap { seen.looks[$0] },
+            time: time)
     }
 }
 
-/// Tells whether a thing's end is over what stands at the top of the list.
-private struct PastTheBar: ViewModifier {
-    let tell: (Bool) -> Void
+/// One thing that waits: who asks, Forge's sentence of what, where it
+/// belongs, and since when.
+private struct WaitingRow: View {
+    let ask: Int
+    let page: AskPage
+    /// Where it belongs, in plain words.
+    let place: String?
+    let look: Look?
+    let time: String
 
-    @Environment(\.listTop) private var top
+    @Environment(\.measures) private var measures
 
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: Bool.self) { [top] in
-                $0.frame(in: .global).maxY - Space.l <= top
-            } action: {
-                tell($0)
+    var body: some View {
+        let spoken = [page.head.spoken, place, time].compactMap(\.self).joined(separator: ", ")
+        Opening(place: .ask(ask), spoken: spoken) {
+            HStack(alignment: .top, spacing: Space.m) {
+                Plate(looks: page.bot == nil ? [] : [look], symbol: .asks)
+                VStack(alignment: .leading, spacing: Space.xs / 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Text.coded(page.head, measures, in: .headline)
+                            .type(.headline)
+                            .foregroundStyle(Paint.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(verbatim: time)
+                            .type(.footnote)
+                            .foregroundStyle(Paint.muted)
+                            .fixedSize()
+                    }
+                    if let place {
+                        Text(verbatim: held(place))
+                            .type(.subheadline)
+                            .foregroundStyle(Paint.muted)
+                            .lineLimit(2)
+                    }
+                }
+                .padding(.top, Space.xs)
             }
+            .padding(.vertical, Space.s + Space.xs / 2)
+            .contentShape(.rect)
+        }
+    }
+}
+
+/// One thing that waits for you, whole: everything its answer covers, and
+/// the answers (docs/spec-ios.md §6). A row of Waiting and a card in a chat
+/// open it; it's answered nowhere else.
+struct AskScreen: View {
+    let session: Session
+    let store: FactoryStore
+    let id: Int
+    let tab: Tabs
+
+    /// Whether it was there when the page came: one that's gone since was
+    /// answered, here or on the Mac.
+    @State private var wasThere = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let ask = store.asks.value?.first { $0.id == id }
+        Page(
+            session, store, tab, needs: Need.ofAsks(in: store),
+            problems: [store.asks.problem, store.bots.problem],
+            isRead: store.asks.value != nil, hasLead: false, hasPrompt: false
+        ) { _ in
+        } content: { seen in
+            if let ask {
+                let giving = Giving(ask, in: store)
+                let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment).on(giving.way)
+                AskView(
+                    page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
+                    isOn: !seen.isAway, isAway: seen.isAway, giving: giving
+                )
+                .padding(.top, Space.s)
+            } else {
+                EmptyLine("This doesn't wait for you any more.")
+            }
+        }
+        .watchesAnswers(of: store)
+        .onChange(of: ask != nil, initial: true) { _, isThere in
+            // Answered: back to where you came from.
+            if isThere { wasThere = true } else if wasThere { dismiss() }
+        }
+    }
+}
+
+extension AskPlace {
+    /// Where an ask belongs, on a row: its project and its card by its title,
+    /// or its chat. The ask's own page has the number too.
+    var plain: String? {
+        let card = title.map(inALine) ?? card.map { "#\($0)" }
+        guard let card else { return chat.map { $0.prefix(1).uppercased() + $0.dropFirst() } }
+        return [project.map(inALine), card].compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+extension Need {
+    /// What a page of asks reads: the asks, and what says where each belongs.
+    @MainActor
+    static func ofAsks(in store: FactoryStore) -> Set<Need> {
+        store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards])
+    }
+}
+
+extension View {
+    /// Follows what becomes of your answers while a page of asks is open.
+    @MainActor
+    func watchesAnswers(of store: FactoryStore) -> some View {
+        onChange(of: store.waitingAsks) { old, new in
+            store.answers.look(at: new, after: old, in: store)
+        }
+        .sensoryFeedback(.success, trigger: store.answers.taken)
+        .sensoryFeedback(.error, trigger: store.answers.refused)
     }
 }
 

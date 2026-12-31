@@ -50,10 +50,11 @@ enum Typeface: CaseIterable {
         }
     }
 
-    /// The system's serif, New York, where words are read at length and for
-    /// a page's name. Everything else is the sans.
-    var isSerif: Bool {
-        self == .reading || self == .title2
+    /// Whether words that are stressed lean in it: where words are read at
+    /// length. The sans has no italic of its own, so on a phone they lean only
+    /// as far as the system makes them.
+    var leans: Bool {
+        self == .reading
     }
 }
 
@@ -168,12 +169,11 @@ enum Fixed {
     /// square where the app's own leave room.
     static let aloneSymbol: CGFloat = 44
     static let aloneSystemSymbol: CGFloat = 36
-    /// The app's mark: how wide it is, how round, and the same of the
-    /// diamond in it.
+    /// The app's mark: how wide it is, how round, and a pixel of
+    /// the letter in it.
     static let mark: CGFloat = 88
     static let markCorner: CGFloat = 22
-    static let diamond: CGFloat = 24
-    static let diamondCorner: CGFloat = 3
+    static let markPixel: CGFloat = 4
     /// Between two digits of pairing, in ems.
     static let digitRoom: CGFloat = 0.06
     /// The least height of the field for the pairing code, and the most
@@ -282,8 +282,10 @@ enum Desk {
     static let rowSides: CGFloat = 8
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
-    /// Forge's mark over the sidebar.
-    static let mark: CGFloat = 11
+    /// A pixel of the app's letter over the sidebar.
+    static let mark: CGFloat = 1
+    /// An icon in a tile or a button: as large as Fluent drew it for.
+    static let icon: CGFloat = 16
     /// What shows that the pointer is over something: how much of the text's
     /// color, how far its ground goes past the thing, as in every row, and how
     /// fast it comes and goes.
@@ -409,13 +411,6 @@ struct Measures: Equatable {
 
     private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
         if isDesk { return .system(size: scale(face).size, weight: weight) }
-        if face.isSerif {
-            let font =
-                isPhone
-                ? Font.system(face.style, design: .serif)
-                : .system(size: scale(face).size, design: .serif)
-            return font.weight(weight)
-        }
         Faces.register()
         let name = Faces.name(weight, isBold: isBold)
         // It grows as the system's text style does.

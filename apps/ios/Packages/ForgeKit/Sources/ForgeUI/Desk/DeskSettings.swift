@@ -20,7 +20,7 @@ struct DeskSettings: View {
         let isRead = store.isHere
             ? shelf.settings.value != nil && shelf.atOnce.value != nil : store.routines.isSettled
         Page(
-            session, store, .bots,
+            session, store, .chats,
             needs: store.isHere
                 ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines],
             problems: store.isHere
@@ -47,7 +47,7 @@ struct DeskSettings: View {
         SettingsRows {
             if let atOnce = shelf.atOnce.value {
                 SettingsRow(
-                    symbol: "person.2", name: "Working at once",
+                    symbol: .people, name: "Working at once",
                     why: "More get more done, and use your Mac and your plan faster."
                 ) {
                     Stepper(
@@ -62,7 +62,7 @@ struct DeskSettings: View {
             }
             if let settings = shelf.settings.value {
                 SettingsRow(
-                    symbol: "arrow.clockwise", name: "Go on after a usage limit",
+                    symbol: .again, name: "Go on after a usage limit",
                     why: "Work that stopped starts again by itself once the limit resets."
                 ) {
                     SettingsSwitch("Go on after a usage limit", isOn: settings.goOnAfterLimit) { isOn in
@@ -71,7 +71,7 @@ struct DeskSettings: View {
                 }
             }
             SettingsRow(
-                symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it."
+                symbol: .model, name: "Model", why: "What the bots think with. One that has its own keeps it."
             ) {
                 DeskModel(store: store)
             }
@@ -84,7 +84,7 @@ struct DeskSettings: View {
         SectionLabel(name: "The Mac that runs Forge")
         if entry.couldntForget { FailureLine(words: DeskForget.failed) }
         SettingsRow(
-            symbol: "desktopcomputer", name: "\(inALine(paired.mac))",
+            symbol: .mac, name: "\(inALine(paired.mac))",
             why: "What isn't here is set up on that Mac."
         ) {
             DeskForget(entry: entry, paired: paired)
@@ -98,7 +98,7 @@ struct DeskSettings: View {
             SectionLabel(name: "Without being asked")
             SettingsRows {
                 if store.isHere {
-                    SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
+                    SettingsRow(symbol: .starts, name: "Let bots start by themselves", why: Self.why(list)) {
                         SettingsSwitch("Let bots start by themselves", isOn: !isPaused) { isOn in
                             change { await store.set(routinesPaused: !isOn) }
                         }
@@ -106,7 +106,7 @@ struct DeskSettings: View {
                 }
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
-                        symbol: "clock", look: look(routine), name: "\(readable(routine.name))",
+                        symbol: .tooMany, look: look(routine), name: "\(readable(routine.name))",
                         why: "\(says(routine))", opens: .routine(routine.name)
                     ) {
                         let isOn = routine.switch == .known(.on)
@@ -165,7 +165,7 @@ struct SettingsRows<Rows: View>: View {
 
 /// What's set, one line on what it does, and its control at the right.
 struct SettingsRow<Control: View>: View {
-    let symbol: String
+    let symbol: Symbol
     /// A bot's face in the symbol's place, for what it does.
     var look: Look?
     let name: LocalizedStringKey
@@ -195,7 +195,7 @@ struct SettingsRow<Control: View>: View {
         HStack(spacing: Space.m) {
             DeskTile {
                 if let look { FaceView(look: look, pixel: Pixel.name) } else {
-                    Image(systemName: symbol).imageScale(.small)
+                    symbol.drawn(Desk.icon)
                 }
             }
             VStack(alignment: .leading, spacing: Space.xs) {

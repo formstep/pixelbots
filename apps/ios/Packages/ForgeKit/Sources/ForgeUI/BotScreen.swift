@@ -69,11 +69,11 @@ struct BotScreen: View {
     }
 
     private func row(_ told: Seen.Told) -> some View {
-        let spoken = [told.name, told.second?.spoken, told.words].compactMap(\.self)
+        let spoken = [told.title, told.second?.spoken, told.words].compactMap(\.self)
         return Opening(place: told.opens, spoken: spoken.joined(separator: ", ")) {
             Row(hasLead: false) {
             } main: {
-                RowText(title: .numbered(told.number, told.title), second: told.second)
+                RowText(title: Text(verbatim: held(told.title)), second: told.second)
                 if let words = told.words {
                     SecondLineView(line: SecondLine(.words(words)))
                         .lineLimit(2)
@@ -110,19 +110,30 @@ struct BotHead: View {
         }
     }
 
+    private var about: some View {
+        MarkdownView(text: words ?? bot.description, style: .muted).equatable()
+    }
+
+    /// The face large and in the middle, as over a chat, with who it is
+    /// under it.
     private var onPhone: some View {
-        HStack(spacing: Space.l) {
+        VStack(spacing: Space.s) {
             FaceView(look: look, pixel: Pixel.page, works: works, isAwake: true)
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(verbatim: inALine(bot.id))
-                    .type(.title2)
-                    .foregroundStyle(Paint.text)
-                    .accessibilityAddTraits(.isHeader)
-                MarkdownView(text: words ?? bot.description, style: .muted).equatable()
+                .padding(.bottom, Space.xs)
+            Text(verbatim: inALine(bot.id))
+                .type(.title2)
+                .foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+            // One line stands in the middle, under the name. A longer one is
+            // read from the leading edge, as every paragraph is.
+            ViewThatFits(in: .horizontal) {
+                about.fixedSize()
+                about.fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, Space.xs)
+        .padding(.bottom, Space.s)
     }
 }
 

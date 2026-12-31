@@ -106,8 +106,8 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     }
 
     /// Its rows, by its outline: the two lowest hairlines that go straight
-    /// from side to side, with a ground over and under them. Its fill is
-    /// nearly the canvas, which says nothing.
+    /// from side to side, with its ground inside them. Its fill is nearly the
+    /// canvas, which says nothing, and what scrolls passes outside them.
     func promptRows(_ scheme: ColorScheme) -> ClosedRange<Int>? {
         let grounds = [Paint.canvas, .field].map {
             scheme == .dark ? $0.values.dark : $0.values.light
@@ -120,16 +120,20 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
             guard (0..<image.height).contains(row) else { return false }
             return across(row).allSatisfy { pixel in grounds.contains { Self.isNear($0, pixel) } }
         }
-        let isLine = { (row: Int) in
+        // The ground is `inside` it, that many rows down or up. As far out
+        // it has ended: the edge of something that's filled is no hairline.
+        let isLine = { (row: Int, inside: Int) in
             guard let first = across(row).first,
                 !grounds.contains(where: { Self.isNear($0, first) }),
-                across(row).allSatisfy({ Self.isNear($0, first) })
+                across(row).allSatisfy({ Self.isNear($0, first) }),
+                (0..<image.height).contains(row - inside),
+                !across(row - inside).allSatisfy({ Self.isNear($0, first) })
             else { return false }
-            return isGround(row - 2 * Self.scale) && isGround(row + 2 * Self.scale)
+            return isGround(row + inside)
         }
         let rows = (0..<image.height).reversed()
-        guard let foot = rows.first(where: isLine),
-            let top = rows.first(where: { $0 < foot - side / 2 && isLine($0) })
+        guard let foot = rows.first(where: { isLine($0, -2 * Self.scale) }),
+            let top = rows.first(where: { $0 < foot - side / 2 && isLine($0, 2 * Self.scale) })
         else { return nil }
         return top...foot
     }
@@ -143,17 +147,20 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
         return CGFloat(first) / CGFloat(Self.scale)...CGFloat(last) / CGFloat(Self.scale)
     }
 
-    /// Nothing of what's scrolled away stands beside the bar's title, and
-    /// right under the bar it's nearly gone.
+    /// What's scrolled away passes behind the bar and stays to be seen: no
+    /// cover stands over it beside the bar's button, nor right under the bar.
     @MainActor
-    func expectFade(_ setting: Setting, _ name: String) {
+    func expectBehindBar(_ setting: Setting, _ name: String) {
         let bar = setting.head + Stage.bar - Stage.statusBar
-        let wide = setting.screen.width - 2 * Space.margin
-        // Under the back button and the title, which are the system's.
-        let under = CGRect(x: Space.margin, y: bar - Space.xs, width: wide, height: Space.xs)
-        #expect(isOnly(.canvas, in: under, setting.scheme), "\(name), \(setting.name)")
-        let below = CGRect(x: Space.margin, y: bar, width: wide, height: Space.xs)
-        #expect(!has(.text, in: below, setting.scheme), "\(name), \(setting.name)")
+        // A line and the gap over it, so that some of one is in it.
+        let high = Measures(setting.size).line + Space.s
+        let from = Space.margin + Space.tap + Space.l
+        let beside = CGRect(
+            x: from, y: bar - high, width: setting.screen.width - from - Space.margin, height: high)
+        #expect(!isOnly(.canvas, in: beside, setting.scheme), "\(name), \(setting.name)")
+        let below = CGRect(
+            x: Space.margin, y: bar, width: setting.screen.width - 2 * Space.margin, height: high)
+        #expect(!isOnly(.canvas, in: below, setting.scheme), "\(name), \(setting.name)")
     }
 
     static func isNear(_ a: UInt32, _ b: UInt32) -> Bool {

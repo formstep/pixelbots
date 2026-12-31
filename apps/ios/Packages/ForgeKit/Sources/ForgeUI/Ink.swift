@@ -75,7 +75,7 @@ struct Ink {
     /// The sans has no italic here, so a table's words stand upright.
     private func font(_ face: Typeface, _ look: Markup.Look) -> Font {
         let font = look.bold ? measures.strong(face) : measures.font(face)
-        return look.italic && face.isSerif ? font.italic() : font
+        return look.italic && face.leans ? font.italic() : font
     }
 
     /// Where a link's words point, if Safari can open it.
