@@ -1414,7 +1414,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | The diamond in white on black, with a little light from above so that its edge shows on a black ground; the same for both apps. `apps/mac/scripts/icon.swift` draws it. The shape is settled by Onur, from before the colors changed; the white isn't yet. Not a starburst, which would read as another company's mark | Onur |
+| The app's icon | A P that is a bot, in whole pixels; the green pixel is its cursor. Light, dark and tinted, the same for both apps: `App/AppIcon.icon`, made for Icon Composer. Onur chose it on 2026-12-31 from four | Onur |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`) | Built as in this file | Onur, from the pictures of card #214 |
