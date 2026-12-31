@@ -41,7 +41,7 @@ async fn report_skill_and_kept_reads_redact_factory_values_before_cutting_and_ke
             "end\n".repeat(100)
         );
         let skill = text.clone();
-        let d = Daemon::start_with([FakeTurn::text("Source ready.")], |f| {
+        let d = Daemon::reporting([FakeTurn::text("Source ready.")], |f| {
             every_permission(f);
             forge_testkit::write(f, "skills/test-design/references/data.md", &skill);
         })

@@ -38,7 +38,7 @@ async fn reported(d: &Daemon, client: &Client, text: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retried_step_is_no_failure_and_each_rounds_failure_is_reported_once() {
-    let d = Daemon::start_with([], |f| workflow(f, "one", ONE)).await;
+    let d = Daemon::reporting([], |f| workflow(f, "one", ONE)).await;
     let dir = project();
     d.link(dir.path()).await;
     let client = d.client().await;
@@ -87,7 +87,7 @@ async fn your_no_at_a_gate_is_not_reported_as_a_failure() {
     for on_card in [false, true] {
         let input = if on_card { "input = \"card\"\n" } else { "" };
         let gated = format!("{input}{GATED}");
-        let d = Daemon::start_with([], |f| workflow(f, "gated", &gated)).await;
+        let d = Daemon::reporting([], |f| workflow(f, "gated", &gated)).await;
         let dir = project();
         d.link(dir.path()).await;
         let client = d.client().await;
@@ -129,7 +129,7 @@ async fn your_no_at_a_gate_is_not_reported_as_a_failure() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workflow_run_you_paused_or_whose_step_you_stopped_is_not_reported_as_a_failure() {
     let asks = [command("ls"), command("ls")];
-    let d = Daemon::start_with(asks, |f| workflow(f, "one", ONE)).await;
+    let d = Daemon::reporting(asks, |f| workflow(f, "one", ONE)).await;
     let dir = project();
     d.link(dir.path()).await;
     let (client, mut notes) = d.watcher().await;

@@ -46,7 +46,7 @@ async fn consumed(d: &Daemon) {
 #[tokio::test(flavor = "multi_thread")]
 async fn factory_daily_tokens_gate_reports_before_scheduling_with_a_below_limit_control() {
     for tokens in [1000, 1001, 999] {
-        let d = Daemon::start_with([FakeTurn::text("Read the work.")], limited).await;
+        let d = Daemon::reporting([FakeTurn::text("Read the work.")], limited).await;
         let (client, mut notes) = d.watcher().await;
         let prior = run_to_end(&client, &mut notes, "@developer read", "completed").await;
         used(&d, prior.run.number, tokens).await;
@@ -83,7 +83,7 @@ async fn factory_daily_tokens_gate_reports_before_scheduling_with_a_below_limit_
 #[tokio::test(flavor = "multi_thread")]
 async fn factory_daily_tokens_are_rechecked_after_waiting_for_an_ordinary_slot() {
     for tokens in [1000, 999] {
-        let mut d = Daemon::start_with([], limited).await;
+        let mut d = Daemon::reporting([], limited).await;
         d.session_env
             .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
         d.restart().await;
