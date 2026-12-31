@@ -22,6 +22,7 @@ pub mod trust;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
+use crate::platform::sandbox::{Plants, planted};
 use crate::tools::FileMemory;
 use crate::workplaces::Workplaces;
 use crate::workspace::Workspace;
@@ -336,6 +337,9 @@ pub async fn run_ended(
     }
     daemon.quieter.notify_one();
     worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
+    let (quarantine, id) = (planted::folder(&daemon.cfg.data_dir), run_id.to_string());
+    // Should it fail, a small file stays that nothing reads.
+    let _ = tokio::task::spawn_blocking(move || Plants::forget_run(&quarantine, &id)).await;
     failed.map_or(Ok(()), Err)
 }
 

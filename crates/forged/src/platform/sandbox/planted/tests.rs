@@ -105,6 +105,52 @@ fn only_what_was_planted_is_moved_out() {
     assert_eq!(moved.count(), 3);
 }
 
+/// A run taken up again reads its folder of yours as its first command found
+/// it: what was planted meanwhile goes, and what was there stays, whatever
+/// it's called. Another run starts from what's there now, and so does this
+/// one in another folder.
+#[test]
+fn a_run_taken_up_again_knows_what_its_first_command_found() {
+    let dir = tree(&["vendor/a\nb/.git/config", "lib/.git/config"]);
+    let quarantine = tempfile::tempdir().expect("a folder");
+    let (work, quarantine) = (dir.path(), quarantine.path());
+    let first = Plants::of_run(work, quarantine, "run");
+    assert_eq!(first.take_out(), Ok(String::new()));
+    let made = tree(&["r/.git/config"]);
+    fs::rename(made.path().join("r"), work.join("later")).unwrap();
+
+    let other = Plants::of_run(work, quarantine, "other");
+    assert_eq!(other.take_out(), Ok(String::new()), "yours, to another run");
+    let elsewhere = tree(&["theirs/.git/config"]);
+    let moved = Plants::of_run(elsewhere.path(), quarantine, "run");
+    assert_eq!(moved.take_out(), Ok(String::new()));
+    let again = Plants::of_run(work, quarantine, "run");
+    let said = again.take_out().expect("moved out");
+    assert!(said.contains("moved `later/.git`"), "{said}");
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert_eq!(named(work), ["lib/.git", "vendor/a\nb/.git"]);
+
+    Plants::forget_run(quarantine, "run");
+    assert!(!again.list_file().exists() && !moved.list_file().exists());
+    assert!(other.list_file().exists());
+}
+
+/// A list that can't be read isn't taken for one that was never made.
+#[test]
+fn a_list_that_cant_be_read_stops_the_run() {
+    let dir = tree(&["src/lib.rs"]);
+    let quarantine = tempfile::tempdir().expect("a folder");
+    let first = Plants::of_run(dir.path(), quarantine.path(), "run");
+    fs::remove_file(first.list_file()).expect("it was kept");
+    fs::create_dir(first.list_file()).unwrap();
+    let again = Plants::of_run(dir.path(), quarantine.path(), "run");
+    let told = again.take_out().expect_err("stopped");
+    assert!(
+        told.contains("couldn't read what was in the folder"),
+        "{told}"
+    );
+}
+
 /// A folder forged can't read could hide anything: nothing more runs
 /// there, and in a worktree Forge made a later run's list says so too,
 /// until you've looked; once the worktree is made again, it's new.
