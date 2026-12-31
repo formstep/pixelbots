@@ -71,16 +71,12 @@ impl<'a> Telling<'a> {
         (text.trim_end().to_string(), self.sources)
     }
 
-    /// Take the secrets out of Forge's facts too, as a tool's result has
-    /// them: a name in them, such as a column's, may be one. That words were
-    /// left out stays said, whatever a `.env` file has.
-    pub fn clear_facts(&mut self) {
-        let clear = |facts: &str| {
-            let facts = facts.split(NAMELESS).map(|text| self.secrets.redact(text));
-            facts.collect::<Vec<_>>().join(NAMELESS)
-        };
-        let facts: Vec<_> = self.facts.split(LEFT_OUT).map(clear).collect();
-        self.facts = facts.join(LEFT_OUT);
+    /// The name of a bot, a column or whatever else a fact is about, as it
+    /// stands in the fact: without secrets, as it may be one. Forge's own
+    /// words around it aren't looked at, so nothing in a `.env` file takes
+    /// any of them away.
+    pub fn name(&self, name: &str) -> String {
+        self.secrets.redact(name).into_owned()
     }
 
     /// A line of Forge's by itself.
@@ -303,25 +299,5 @@ mod tests {
             let text = format!("{before} correct{blanks}horse battery");
             assert_eq!(telling.one_line(&text), format!("{before} [redacted]"));
         }
-    }
-
-    #[test]
-    fn facts_are_cleared_but_say_still_that_words_were_left_out() {
-        let found = [
-            "developer",
-            "outside content",
-            "words are left out",
-            "name is left out",
-        ];
-        let secrets = Redactor::default().and_found(found.map(String::from));
-        let mut telling = Telling::new(0, &secrets, Outside::LeftOut);
-        telling.line(&format!("- run #1 of developer failed{LEFT_OUT}"));
-        telling.line(&format!("- ask 3 of developer{NAMELESS}"));
-        telling.line("- card #2; its bot is developer");
-        telling.clear_facts();
-        let told = "- run #1 of [redacted] failed; its words are left out: it read outside \
-                    content\n- ask 3 of [redacted]; it's about a new file, whose name is left \
-                    out: Forge doesn't know who chose it\n- card #2; its bot is [redacted]";
-        assert_eq!(telling.told().0, told);
     }
 }
