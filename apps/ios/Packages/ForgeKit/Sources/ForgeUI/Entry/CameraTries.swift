@@ -12,10 +12,12 @@ struct CameraTries: Equatable {
     /// Which try is under way or came through. Each has a scanner of its own.
     private(set) var attempt: Int?
     private var tries = 0
-    /// Since when it has been trying.
+    /// Since when it has been trying, later by the time it was on.
     private var began: Instant
     private var next: Instant
     private var onSince: Instant?
+    /// Whether it stopped once, and had its time again for that.
+    private var hasStopped = false
 
     init(_ access: CameraAccess, at now: Instant) {
         camera = .starting
@@ -33,7 +35,7 @@ struct CameraTries: Equatable {
             switch camera {
             case .asking, .refused, .missing:
                 camera = .starting
-                (began, next) = (now, now)
+                begin(at: now)
             case .starting, .retrying, .on, .failed: break
             }
             guard camera == .starting || camera == .retrying else { return }
@@ -48,7 +50,7 @@ struct CameraTries: Equatable {
 
     /// The scanner is in front again. The time it wasn't doesn't count.
     mutating func comeBack(at now: Instant) {
-        (began, next) = (now, now)
+        begin(at: now)
         if camera == .failed { camera = .retrying }
     }
 
@@ -62,13 +64,23 @@ struct CameraTries: Equatable {
         (camera, onSince) = (.on, now)
     }
 
-    /// It didn't start, or it stopped. One that comes and goes doesn't get
-    /// more time each time it comes.
+    /// It didn't start, or it stopped.
     mutating func failed(_ attempt: Int, at now: Instant) {
         guard attempt == self.attempt else { return }
-        if let onSince, onSince.duration(to: now) >= Self.patience { began = now }
+        if let onSince { stopped(after: onSince.duration(to: now), at: now) }
         if camera == .on { camera = .starting }
         (self.attempt, onSince, next) = (nil, nil, now + Self.pause)
+    }
+
+    /// The first time, and after a good while, it has all its time again.
+    /// One that comes and goes only has what's left, or it would never end.
+    private mutating func stopped(after wasOn: Duration, at now: Instant) {
+        began = hasStopped && wasOn < Self.patience ? began + wasOn : now
+        hasStopped = true
+    }
+
+    private mutating func begin(at now: Instant) {
+        (began, next, hasStopped) = (now, now, false)
     }
 
     private mutating func stand(_ camera: Camera) {

@@ -5,8 +5,6 @@ import SwiftUI
 struct ScanScreen: View {
     let camera: Camera
     var view: CameraView?
-    /// Which try `view` is of: each is a new one.
-    var attempt: Int?
     /// What's wrong with the code in view.
     let problem: String?
     /// How the last pairing failed, where no screen under this one says it.
@@ -16,7 +14,7 @@ struct ScanScreen: View {
 
     var body: some View {
         Alone(isHigh: true) {
-            Finder(camera: camera, view: view, attempt: attempt)
+            Finder(camera: camera, view: view)
             if let problem, camera.hasPicture { Refusal(words: problem) } else { AloneWords(camera.words) }
         } foot: {
             EntryFailure(ended)

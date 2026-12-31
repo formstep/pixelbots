@@ -341,7 +341,8 @@ Settings." and a button that opens the app's page in Settings. If there's no cam
 that scans, or it's restricted, it says "Forge can't use the camera." without that button. A camera
 that doesn't start, or stops, is started again by itself, each time with a new scanner, for 3 seconds
 in which nothing is said. Then "Forge can't use the camera." stands there with **Try again**, which
-tries for 3 seconds more; it's off meanwhile. The app also tries again when it comes back to the
+tries for 3 seconds more; it's off meanwhile. A camera that stops again before it was on for
+3 seconds only has what's left of the 3, not counting the time it was on. The app also tries again when it comes back to the
 front. The code just tried isn't taken again by itself: it has to be out of view for a second first.
 
 **Pasting.** A sheet with one field in the monospaced face (no autocorrection, no capitals),

@@ -6,14 +6,13 @@ struct Finder: View {
     let camera: Camera
     /// None while there's nothing to start.
     let view: CameraView?
-    let attempt: Int?
 
     private static let corners: [Alignment] = [.topLeading, .topTrailing, .bottomTrailing, .bottomLeading]
 
     var body: some View {
         ZStack {
             Rectangle().fill(Paint.stage)
-            view.id(attempt)
+            view.id(view?.attempt)
             if camera.hasPicture {
                 ForEach(Self.corners.indices, id: \.self) { corner in
                     FinderMark()

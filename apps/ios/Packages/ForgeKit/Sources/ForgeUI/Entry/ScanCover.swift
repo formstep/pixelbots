@@ -34,7 +34,7 @@ struct ScanCover: View {
     var body: some View {
         NavigationStack {
             ScanScreen(
-                camera: tries.camera, view: tries.attempt.map(view), attempt: tries.attempt,
+                camera: tries.camera, view: tries.attempt.map(view),
                 problem: tries.camera == .on ? scan.problem : nil, ended: ended,
                 tryAgain: { tries.tryAgain(at: .now) }, paste: { isPasting = true }
             )
@@ -51,8 +51,8 @@ struct ScanCover: View {
 
     private func view(_ attempt: Int) -> CameraView {
         CameraView(
-            isRunning: isInFront, seen: see, started: { tries.started(attempt, at: .now) },
-            failed: { tries.failed(attempt, at: .now) })
+            attempt: attempt, isRunning: isInFront, seen: see,
+            started: { tries.started(attempt, at: .now) }, failed: { tries.failed(attempt, at: .now) })
     }
 
     /// The camera may have been allowed just now or in Settings, or be free

@@ -51,10 +51,13 @@ extension PairingEnd {
             "This Mac doesn't let Forge use Touch ID. Allow it in System Settings, then paste the code again."
         case (.left, .here), (.left, .away):
             device.said("Pairing stopped because this Mac went to sleep. Get a new code on your Mac.")
-        case (.ranOut, .here), (.ranOut, .away), (.noAnswer, .here), (.noAnswer, .away),
-            (.unreadable, .here), (.unreadable, .away):
-            // They name that Mac already, and its name here is long.
-            words.map { device.said($0.replacing("code on your Mac.", with: "code there.")) }
+        // These name that Mac already, and its name here is long.
+        case (.ranOut, .here), (.ranOut, .away):
+            device.said("The code ran out, or your Mac went away. Get a new code there.")
+        case (.noAnswer, .here), (.noAnswer, .away):
+            device.said("Your Mac didn't answer. Get a new code there.")
+        case (.unreadable, .here), (.unreadable, .away):
+            device.said("This app can't read what your Mac answered. Get a new code there.")
         default: words.map { device.said($0) }
         }
     }

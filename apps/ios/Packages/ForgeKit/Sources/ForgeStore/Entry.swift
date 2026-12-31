@@ -17,9 +17,8 @@ public final class Entry {
     }
 
     public struct Paired {
-        /// The Mac's name, and this phone's number on it.
+        /// The Mac's name.
         public var mac: String
-        public var number: Int
         public var session: Session
     }
 
@@ -155,7 +154,7 @@ public final class Entry {
             if !isInFront || lock?.isLocked == true { session.leave() }
             // Not when a screen comes: a new phone can't wait for one.
             session.start()
-            stage = .paired(Paired(mac: mac.name, number: mac.number, session: session))
+            stage = .paired(Paired(mac: mac.name, session: session))
             if isInFront { unlock() }
         } catch {
             stage = error == .unreadable ? .unreadable : .closed

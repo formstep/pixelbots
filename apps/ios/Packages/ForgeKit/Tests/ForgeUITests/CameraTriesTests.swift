@@ -94,6 +94,39 @@ import Testing
         #expect(tries.camera == .starting && tries.attempt != nil)
     }
 
+    /// However late it came on, and however soon it stopped.
+    @Test func oneThatCameLateAndSoonStopsHasThreeSecondsMore() throws {
+        var tries = CameraTries(.ready, at: began)
+        fail(&tries, from: 0, to: 2)
+        tries.look(.ready, at: at(2.8))
+        tries.started(try #require(tries.attempt), at: at(2.9))
+        tries.failed(try #require(tries.attempt), at: at(4.5))
+        tries.look(.ready, at: at(4.6))
+        #expect(tries.camera == .starting)
+        tries.look(.ready, at: at(5))
+        #expect(tries.attempt != nil)
+        tries.look(.ready, at: at(7.4))
+        #expect(tries.camera == .starting && tries.attempt != nil, "it has time to start")
+        tries.look(.ready, at: at(7.5))
+        #expect(tries.camera == .failed)
+    }
+
+    /// The time it was on isn't time it was tried.
+    @Test func oneThatStopsAgainIsTriedForWhatIsLeft() throws {
+        var tries = CameraTries(.ready, at: began)
+        tries.started(try #require(tries.attempt), at: began)
+        tries.failed(try #require(tries.attempt), at: at(1))
+        tries.look(.ready, at: at(1.5))
+        tries.started(try #require(tries.attempt), at: at(1.5))
+        tries.failed(try #require(tries.attempt), at: at(4.4))
+        tries.look(.ready, at: at(4.9))
+        #expect(tries.attempt != nil)
+        tries.look(.ready, at: at(6.8))
+        #expect(tries.camera == .starting)
+        tries.look(.ready, at: at(7))
+        #expect(tries.camera == .failed, "half a second was used before")
+    }
+
     /// Otherwise it would flicker for ever and never say so.
     @Test func oneThatComesAndGoesGetsNoMoreTime() {
         var tries = CameraTries(.ready, at: began)

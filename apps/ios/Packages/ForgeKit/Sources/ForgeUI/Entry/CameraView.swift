@@ -6,6 +6,8 @@ import SwiftUI
     /// Apple's scanner, which SwiftUI has no part for. It keeps no picture,
     /// and what it reads goes to `seen` alone.
     struct CameraView: UIViewControllerRepresentable {
+        /// Which try it is: each is a new one.
+        let attempt: Int
         /// Off while something is over it.
         let isRunning: Bool
         /// Every QR code in view, each time that changes. One that holds no
@@ -79,6 +81,7 @@ import SwiftUI
 #else
     /// Stands in its place in the pictures drawn on a Mac.
     struct CameraView: View {
+        let attempt: Int
         let isRunning: Bool
         let seen: ([String]) -> Void
         let started: () -> Void
