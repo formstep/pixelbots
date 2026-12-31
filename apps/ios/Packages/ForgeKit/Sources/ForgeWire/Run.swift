@@ -19,6 +19,10 @@ public struct RunSummary: Decodable, Hashable, Sendable {
     public var asked: String?
     /// How the last thing its bot wrote begins.
     public var said: String?
+    public var tokensIn: Int?
+    public var tokensOut: Int?
+    /// What it read from outside, by which it may be misled.
+    public var taintSources: [String]?
 }
 
 /// What `run.get` says of a run.

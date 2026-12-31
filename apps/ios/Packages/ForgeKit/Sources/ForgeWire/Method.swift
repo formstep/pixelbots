@@ -22,6 +22,7 @@ public enum Method: String, Sendable, CaseIterable {
     case boardShow = "board.show"
     case cardShow = "card.show"
     case routineList = "routine.list"
+    case routineHistory = "routine.history"
     case usageSummary = "usage.summary"
     case usageLimits = "usage.limits"
     case settingsGet = "settings.get"
@@ -32,7 +33,7 @@ public enum Method: String, Sendable, CaseIterable {
         case .channelPost, .runCancel, .approvalResolve: true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
-            .routineList, .usageSummary, .usageLimits, .settingsGet:
+            .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet:
             false
         }
     }

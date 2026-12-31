@@ -65,6 +65,12 @@ public struct RoutineInfo: Decodable, Hashable, Sendable {
     public var nextMs: Int?
     /// When it starts what it starts, in words: `every day at 17:45`.
     public var when: String?
+    /// The project it watches or works in, if its file names one.
+    public var project: String?
+    /// What its bot is told to do; empty for a workflow.
+    public var instruction: String?
+    /// What holds it back, in words: `3 runs a day`.
+    public var guards: [String]?
 }
 
 /// Something that happened to a routine, of `routine.history`.
@@ -81,6 +87,14 @@ public struct RoutineFire: Decodable, Hashable, Sendable {
     public var event: String
     public var outcome: Word<Outcome>
     public var firedAtMs: Int
+    /// What it started, if it did.
+    public var run: Started?
+    public var workflowRun: Started?
+
+    public struct Started: Decodable, Hashable, Sendable {
+        public var number: Int
+        public var status: Word<RunStatus>
+    }
 }
 
 public enum RoutineAction: Hashable, Sendable {

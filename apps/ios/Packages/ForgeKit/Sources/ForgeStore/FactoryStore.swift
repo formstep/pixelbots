@@ -15,6 +15,8 @@ public enum Need: Hashable, Sendable {
     case card(Int)
     /// What a run did.
     case run(Int)
+    /// What last happened to a routine, by its name.
+    case fires(of: String)
     // What only the Mac app asks for.
     case documents
     case document(Int)
@@ -40,7 +42,7 @@ public enum Need: Hashable, Sendable {
     var saysHowCardsStand: Bool {
         switch self {
         case .board, .card: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run,
+        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
             .documents, .document, .files, .file, .memories, .settings,
             .atOnce:
             false
@@ -71,6 +73,7 @@ public final class FactoryStore: Identifiable {
     /// By number.
     private var cards: [Int: Loaded<CardDetail>] = [:]
     private var runsWhole: [Int: Loaded<RunDetail>] = [:]
+    private var firesOf: [String: Loaded<[RoutineFire]>] = [:]
     /// What only the Mac app shows.
     public private(set) var shelf = Shelf()
     /// Whether the Mac is reached: what's written goes, and a run can be
@@ -160,6 +163,12 @@ public final class FactoryStore: Identifiable {
     public private(set) subscript(run number: Int) -> Loaded<RunDetail> {
         get { runsWhole[number] ?? Loaded() }
         set { runsWhole[number] = newValue }
+    }
+
+    /// The newest first.
+    public private(set) subscript(fires routine: String) -> Loaded<[RoutineFire]> {
+        get { firesOf[routine] ?? Loaded() }
+        set { firesOf[routine] = newValue }
     }
 
     public func project(_ name: String) -> ProjectInfo? {
@@ -328,7 +337,7 @@ public final class FactoryStore: Identifiable {
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
-        case "routine": [.routines]
+        case "routine": Set([.routines]).union(firesOf.keys.map(Need.fires))
         // Neither event says of which project or bot.
         case "file", "memory", "artifact": onShelf(kind)
         default: []
@@ -442,6 +451,9 @@ public final class FactoryStore: Identifiable {
         case .run(let number):
             let run = RunParams(factory: id, run: number)
             await load(need, \.[run: number]) { try await $0.call(.runGet, run) }
+        case .fires(let routine):
+            let its = RoutineParams(factory: id, name: routine, limit: Self.most)
+            await load(need, \.[fires: routine]) { try await $0.call(.routineHistory, its) }
         case .documents:
             await take(need, \.documents) { try await $0.call(.documentList, factory) }
         case .document(let number):

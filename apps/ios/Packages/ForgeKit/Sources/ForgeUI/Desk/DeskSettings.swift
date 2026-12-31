@@ -79,9 +79,8 @@ struct DeskSettings: View {
                 }
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
-                        symbol: "clock",
-                        name: "\(inALine(routine.name).replacing("-", with: " ").sentence)",
-                        why: "\(says(routine))"
+                        symbol: "clock", name: "\(readable(routine.name))", why: "\(says(routine))",
+                        opens: .routine(routine.name)
                     ) {
                         SettingsSwitch(isOn: routine.switch == .known(.on)) { isOn in
                             change { await store.set(routine.name, isOn: isOn) }
@@ -118,11 +117,6 @@ struct DeskSettings: View {
     }
 }
 
-extension String {
-    /// With a capital at its beginning.
-    fileprivate var sentence: String { prefix(1).uppercased() + dropFirst() }
-}
-
 private struct SettingsHead: View {
     let name: LocalizedStringKey
 
@@ -140,16 +134,21 @@ private struct SettingsRow<Control: View>: View {
     let symbol: String
     let name: LocalizedStringKey
     let why: LocalizedStringKey
+    /// The page that says more of it.
+    var opens: Place?
     @ViewBuilder let control: Control
+
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         HStack(spacing: Space.m) {
-            DeskTile { Image(systemName: symbol).imageScale(.small) }
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(name).type(.body).foregroundStyle(Paint.text)
-                Text(why).type(.footnote).foregroundStyle(Paint.muted)
+            if let opens {
+                Button { whereabouts.push(opens) } label: { words }
+                    .buttonStyle(.plain)
+                    .hovered()
+            } else {
+                words
             }
-            Spacer(minLength: Space.m)
             control
         }
         .padding(.vertical, Space.m)
@@ -157,7 +156,19 @@ private struct SettingsRow<Control: View>: View {
             Rectangle().fill(Paint.raised).frame(height: Space.hair)
                 .padding(.leading, Desk.tile + Space.m)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var words: some View {
+        HStack(spacing: Space.m) {
+            DeskTile { Image(systemName: symbol).imageScale(.small) }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(name).type(.body).foregroundStyle(Paint.text)
+                Text(why).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            Spacer(minLength: Space.m)
+        }
+        .contentShape(.rect)
     }
 }
 

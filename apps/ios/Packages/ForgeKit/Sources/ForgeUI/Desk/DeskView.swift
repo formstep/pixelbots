@@ -16,7 +16,7 @@ public struct DeskView: View {
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
     /// A card shown over the first place, for a script that takes pictures.
-    private let card: Int?
+    private let pushed: Place?
     private let beside: Int?
     private let ask: Int?
     /// `chat:/new`: what's in the prompt then.
@@ -30,7 +30,7 @@ public struct DeskView: View {
         ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
         first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
-        card = opening.flatMap { $0.hasPrefix("card:") ? Int($0.dropFirst(5)) : nil }
+        pushed = opening.flatMap(Place.init(written:))
         beside = CommandLine.arguments.last.flatMap(Int.init)
     }
 
@@ -83,10 +83,10 @@ public struct DeskView: View {
             whereabouts.open = [:]
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
-            if before == nil, let card {
+            if before == nil, let pushed {
                 Task {
                     try? await Task.sleep(for: .milliseconds(500))
-                    whereabouts.push(.card(card))
+                    whereabouts.push(pushed)
                 }
             }
         }
@@ -131,6 +131,21 @@ public struct DeskView: View {
         Binding(
             get: { whereabouts.open[whereabouts.tab] ?? [] },
             set: { whereabouts.open[whereabouts.tab] = $0 })
+    }
+}
+
+extension Place {
+    /// `card:85`, `run:145`: one a script that takes pictures opens at once.
+    fileprivate init?(written: String) {
+        let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first, parts.dropFirst().first) {
+        case ("card", let number?): self = Int(number).map(Place.card) ?? .runs
+        case ("run", let number?): self = Int(number).map(Place.run) ?? .runs
+        case ("routine", let name?): self = .routine(name)
+        case ("runs", nil): self = .runs
+        case ("routines", nil): self = .routines
+        default: return nil
+        }
     }
 }
 

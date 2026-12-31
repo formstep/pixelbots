@@ -131,7 +131,12 @@ struct PushedScreen: View {
                     text: store.longText(ofCard: card))
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
             case .used: UsedScreen(session: session, store: store, tab: tab)
-            case .run, .routine, .routines, .runs: NotBuilt()
+            case .run(let number):
+                RunScreen(session: session, store: store, number: number, tab: tab)
+            case .runs: RunsScreen(session: session, store: store, tab: tab)
+            case .routine(let name):
+                RoutineScreen(session: session, store: store, name: name, tab: tab)
+            case .routines: RoutinesScreen(session: session, store: store, tab: tab)
             }
         } else {
             NotBuilt()

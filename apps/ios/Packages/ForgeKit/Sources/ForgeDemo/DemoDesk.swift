@@ -44,7 +44,7 @@ struct DemoDesk {
             case .questionAnswer: [String: Any]()
             case .proposalGet, .proposalEdit:
                 ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
-            case .routineOn, .routineOff, .routinesPause, .routinesResume: [String: Any]()
+            case .runResume, .routineRunNow, .routineOn, .routineOff, .routinesPause, .routinesResume: [String: Any]()
             }
         guard let given else { throw LinkError.noAnswer }
         return try JSONSerialization.data(withJSONObject: given)

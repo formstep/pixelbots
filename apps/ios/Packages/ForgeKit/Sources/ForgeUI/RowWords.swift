@@ -30,7 +30,7 @@ struct Seen {
     private static let asks = SecondLine.Part.status(.asksYou)
 
     /// A bot's face, or a ring for one the factory no longer has.
-    private func face(_ bot: String) -> Lead {
+    func face(_ bot: String) -> Lead {
         Lead(looks[bot])
     }
 
@@ -182,7 +182,7 @@ struct Seen {
         }
     }
 
-    private func starter(of routine: RoutineInfo) -> Lead {
+    func starter(of routine: RoutineInfo) -> Lead {
         if case .bot(let bot) = routine.action { face(bot) } else { .none }
     }
 }

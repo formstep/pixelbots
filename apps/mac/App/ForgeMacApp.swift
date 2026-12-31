@@ -13,12 +13,19 @@ import SwiftUI
 struct ForgeMacApp: App {
     @State private var session = Self.session()
 
+    init() {
+        #if DEBUG
+            guard let file = Self.said(after: "-picture") else { return }
+            guard let session else { return }
+            let page = Self.page(session)
+            Task { await Picture.take(of: page, into: file, after: 3) }
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             if let session {
-                DeskView(
-                    session: session, results: Self.isDemo ? Proof.demo : [],
-                    opening: Self.said(after: "-open"))
+                Self.page(session)
             } else {
                 ContentUnavailableView(
                     "No Forge chosen", systemImage: "diamond",
@@ -27,6 +34,11 @@ struct ForgeMacApp: App {
         }
         .defaultSize(width: 1_180, height: 780)
         .windowStyle(.hiddenTitleBar)
+    }
+
+    private static func page(_ session: Session) -> DeskView {
+        DeskView(
+            session: session, results: isDemo ? Proof.demo : [], opening: said(after: "-open"))
     }
 
     private static var isDemo: Bool { CommandLine.arguments.contains("-demo") }

@@ -65,6 +65,27 @@ private final class AskedLink: DeskLink {
             ])
     }
 
+    @Test func aRunGoesOnAndARoutineStartsOnlyFromTheMac() async throws {
+        let link = AskedLink()
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        store.show([.runs, .fires(of: "nightly-e2e")])
+        await store.settled()
+        #expect(store[fires: "nightly-e2e"].value?.count == 3)
+        let run = try #require(store.runs.value?.first)
+        #expect(await store.goOn(with: run) == nil)
+        #expect(await store.start("nightly-e2e") == nil)
+        #expect(
+            link.writes == [
+                #"run.resume {"factory":"acme","run":152}"#,
+                #"routine.run_now {"factory":"acme","name":"nightly-e2e"}"#,
+            ])
+        let phone = FakeLink()
+        let there = FactoryStore(id: "acme", link: phone, clock: .demo())
+        _ = await there.goOn(with: run)
+        _ = await there.start("nightly-e2e")
+        #expect(phone.asked() == [])
+    }
+
     @Test func whatForgedRefusesIsSaid() async {
         let link = AskedLink(refusing: "approval 41 is already approved")
         let store = FactoryStore(id: "acme", link: link, clock: .demo())

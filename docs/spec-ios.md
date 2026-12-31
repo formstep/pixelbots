@@ -777,8 +777,8 @@ Mac doesn't run this factory's routines. `studio-mac` does."
 | **History:** each time it fired, newest first: what came of it and when | `routine.history { name, limit: 50 }` → `outcome`, `run.status`, `fired_at_ms`. For `started`, the run's state, and for a run that failed its `error` when `run.list` has that run; else the outcome's words: "over its budget", "too deep", "the factory's budget is used", "no project", "refused" |
 | **Ask lead about it,** with the lead's id | goes to the factory's chat, with "About the routine `heal-incident`: " in the field |
 
-There's no switch and no "run now": a phone changes no routine. The last row is the way to change
-one: you tell a bot.
+There's no switch and no "run now" on a phone: it changes no routine, and you tell a bot. The Mac app
+has both, on the same page.
 
 - **Empty list:** "This factory has no routines. Ask a bot for one."
 
@@ -803,7 +803,7 @@ and under it the bot, its state and when.
 | `tokens` | `run.tokens_in`, `run.tokens_out`: "18k in, 2k out" |
 | "It has read content from outside: a web page, an email." | `run.tainted`, `run.taint_sources` |
 | `error`, for a run that failed | `run.error` |
-| **Steps,** newest first: its number, a verb and what it acted on; "model" for a call of the model; `×` before one that failed | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
+| **Steps,** newest first: a verb and what it acted on, and "failed" after one that did. A call of the model isn't one | `steps[]`: `n`, `kind`, `tool`, `summary`, `status` |
 
 ### 5.13 Settings
 

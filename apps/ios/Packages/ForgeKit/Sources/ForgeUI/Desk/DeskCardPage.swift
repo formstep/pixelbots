@@ -81,6 +81,7 @@ private struct CardFacts: View {
     let card: CardInfo
     let seen: Seen
 
+    @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
 
     var body: some View {
@@ -102,6 +103,15 @@ private struct CardFacts: View {
             }
             others("Waits for", card.waitsFor ?? [])
             others("Starts next", seen.next(after: card))
+            if let run = card.run {
+                fact("Last run") {
+                    Button { whereabouts.push(.run(run.number)) } label: {
+                        Text(verbatim: "#\(run.number)").foregroundStyle(Paint.text)
+                    }
+                    .buttonStyle(.plain)
+                    .hovered()
+                }
+            }
             fact("Last change") {
                 Text(verbatim: seen.moment.when(card.updatedAtMs)).foregroundStyle(Paint.text)
             }

@@ -40,6 +40,15 @@ struct DeskActivity: View {
                     }
                 }
             }
+            if !runs.isEmpty {
+                Opening(place: .runs, spoken: "Every run") {
+                    Text("Every run")
+                        .type(.subheadline)
+                        .foregroundStyle(Paint.muted)
+                        .padding(.vertical, Space.s)
+                }
+                .padding(.leading, Desk.rowIn)
+            }
         }
         .onChange(of: days, initial: true) { rail?.stops = Self.stops(days) }
     }

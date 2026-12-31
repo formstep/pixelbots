@@ -110,6 +110,7 @@ public final class DemoLink: DeskLink {
         var run: Int?
         var number: Int?
         var id: Int?
+        var name: String?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -143,11 +144,14 @@ public final class DemoLink: DeskLink {
         case .runList:
             return try Wire.encode(its(id, \.runs) + (hasPast ? past(of: id) : []))
         case .runGet:
-            guard let run = its(id, { $0.runs.first { $0.number == asked.run } }) else {
+            let all = its(id, \.runs) + (hasPast ? past(of: id) : [])
+            guard let run = all.first(where: { $0.number == asked.run }) else {
                 throw refused("there's no run #\(asked.run ?? 0)")
             }
             return try Wire.encode(
                 DemoDetail(run: run, steps: its(id) { $0.steps[run.number] ?? [] }))
+        case .routineHistory:
+            return try known(id, Self.fires(asked.name ?? ""))
         case .runCancel:
             return try Wire.encode(stop(asked.run ?? 0, in: id))
         case .cardShow:
@@ -340,6 +344,10 @@ public final class DemoLink: DeskLink {
         "card.show/\(number)"
     }
 
+    private static func fires(_ routine: String) -> String {
+        "routine.history/\(routine)"
+    }
+
     private static func chats(of factory: String) -> DemoChats {
         struct File: Decodable {
             var bots: [BotInfo]
@@ -378,6 +386,9 @@ public final class DemoLink: DeskLink {
             let its = cards.filter { $0["project"] as? String == name }
             let shown = boards.merging(["project": name, "cards": its]) { $1 }
             answers[board(name)] = try? JSONSerialization.data(withJSONObject: shown)
+        }
+        for (name, its) in file[Method.routineHistory.rawValue] as? [String: Any] ?? [:] {
+            answers[fires(name)] = try? JSONSerialization.data(withJSONObject: its)
         }
         // What a few of them say otherwise.
         let said = file[Method.cardShow.rawValue] as? [String: [String: Any]] ?? [:]
