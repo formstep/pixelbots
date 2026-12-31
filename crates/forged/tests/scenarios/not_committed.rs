@@ -5,7 +5,8 @@
 use crate::card_work::{export, ready, texts};
 use crate::copies::{copy_of, developer_runs, folder_of, log, on_the_branch, program, swept};
 use crate::harness::{
-    Daemon, call, command, event, git, may_write, next_ask, next_ask_of, post, resolve, writes,
+    Daemon, call, command, event, eventually, git, may_write, next_ask, next_ask_of, post, resolve,
+    writes,
 };
 use crate::routines::{commit, project};
 use forge_llm::FakeTurn;
@@ -82,6 +83,62 @@ async fn a_copy_that_left_its_branch_is_committed_nowhere() {
     let asked = next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
     assert_eq!(asked.run, Some(2));
     assert_eq!(copy_of(&client, 1).await.not_committed, None);
+    on_the_branch(dir.path(), 1, "src/csv.rs").await;
+}
+
+/// The commit is written, and the branch doesn't take it: here another Git
+/// has it locked. The card says so once, however often it's tried, and has
+/// the work once the branch is free.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_its_branch_doesnt_take_is_said_on_the_card_once() {
+    let turns = [
+        writes("src/csv.rs", "one\n"),
+        command("true"),
+        FakeTurn::text("Exported."),
+    ];
+    let d = Daemon::start_with(turns, may_write).await;
+    let dir = project();
+    d.link(dir.path()).await;
+    let (client, mut notes) = d.watcher().await;
+    let card = export(&client).await;
+    ready(&client, &card).await;
+    let ask = next_ask(&mut notes).await;
+    let lock = dir.path().join(".git/refs/heads/forge/card-1.lock");
+    std::fs::write(&lock, "").expect("a lock");
+    let no = resolve(&client, ask, GrantScope::Deny, None).await;
+    no.expect("taken");
+    event(&mut notes, "run.completed", "run:1").await;
+    let told = async || {
+        let mut told = crate::harness::history(&client, "#1").await;
+        told.retain(|said| said.text.starts_with("not committed: "));
+        told
+    };
+    // The run's end is told before the branch is tried.
+    let first = eventually("the card says why", async || told().await.pop()).await;
+    let why = "not committed: the branch didn't take it: ";
+    assert!(first.text.starts_with(why), "{}", first.text);
+    assert!(first.text.contains("card-1.lock"), "{}", first.text);
+    assert!(first.run_id.is_some(), "it's about the run");
+    let copy = copy_of(&client, 1).await;
+    assert_eq!(
+        copy.not_committed
+            .map(|why| format!("not committed: {why}")),
+        Some(first.text)
+    );
+
+    let card: CardInfo = crate::move_cards::card(&client, 1).await;
+    let to = json!({ "number": 1, "version": card.version, "column": "done" });
+    let _: CardInfo = call(&client, method::CARD_MOVE, to).await;
+    for _ in 0..2 {
+        swept(&d, 1).await;
+    }
+    assert_eq!(told().await.len(), 1, "it's said once");
+    let at = folder_of(&client, 1).await;
+    assert!(at.join("src/csv.rs").exists());
+
+    std::fs::remove_file(&lock).expect("free again");
+    swept(&d, 1).await;
+    assert_eq!(copy_of(&client, 1).await.folder, None);
     on_the_branch(dir.path(), 1, "src/csv.rs").await;
 }
 

@@ -28,7 +28,8 @@ public enum Deletion: Hashable, Sendable {
                 + "The folder on this Mac, its branches and the bots stay."
         case .refused(_, let why), .failed(let why): flowing(why)
         case .unknown(let project):
-            "Your Mac didn't answer, so \(inALine(project)) may be deleted or not. If it stays in the list, try again."
+            "Forge didn't answer, so \(inALine(project)) may be deleted or not. "
+                + "If it's still in the list in a few minutes, try again."
         }
     }
 
@@ -57,7 +58,8 @@ extension RpcError {
         case .asks: "Something in it waits for your answer. Give it first, under \"Waiting for you\"."
         case .uncommitted:
             card.map {
-                "Card #\($0) has work that can't be committed, and it would be lost. The card says why: see to that first."
+                "Card #\($0) has work that can't be committed, and it would be lost. The card says why. "
+                    + "Ask its bot there to put that right, then try again."
             }
         }
     }

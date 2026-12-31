@@ -11,6 +11,7 @@ struct DeskDeleting: ViewModifier {
     let store: FactoryStore?
     /// The project on screen, with nothing opened over it.
     let open: String?
+    let device: Device
 
     func body(content: Content) -> some View {
         content
@@ -28,7 +29,7 @@ struct DeskDeleting: ViewModifier {
                     Button("Close", role: .cancel) {}.keyboardShortcut(.defaultAction)
                 }
             } message: { asked in
-                Text(verbatim: asked.words)
+                Text(verbatim: device.said(failure: asked.words))
             }
     }
 
