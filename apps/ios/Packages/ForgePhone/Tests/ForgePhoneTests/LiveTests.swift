@@ -181,7 +181,7 @@ struct LiveTests {
         #expect(try await question.mac.ended())
 
         try await reads(link)
-        try await cannotWrite(link)
+        try await writesOnce(link)
 
         // The app is left, and opened again straight away.
         link.close()
@@ -292,7 +292,7 @@ struct LiveTests {
             #expect(hello.mac == kept.name)
             #expect(try await mac.ended())
             try await reads(link)
-            try await cannotWrite(link)
+            try await writesOnce(link)
             link.close()
 
             // The app is quit and opened again.
@@ -435,7 +435,8 @@ struct LiveTests {
         let factory = try #require(factories.first?.id)
         let history = HistoryParams(factory: factory, channel: "all", limit: 50)
         let said: [MessageInfo] = try await link.call(.channelHistory, history)
-        #expect(said.map(\.author) == ["you", "developer"])
+        // Another test may have written after them.
+        #expect(said.prefix(2).map(\.author) == ["you", "developer"])
         #expect(said.first?.text == "@developer hi")
 
         let its = FactoryParams(factory: factory)
@@ -468,16 +469,34 @@ struct LiveTests {
         #expect(newest <= subscribed.lastSeq)
     }
 
-    /// Until milestone I7.
-    private func cannotWrite(_ link: LastingLink) async throws {
+    /// A message goes once, however often it's sent, and never without the id
+    /// that says which it is (docs/spec-relay.md §5.5).
+    private func writesOnce(_ link: LastingLink) async throws {
         let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
         let factory = try #require(factories.first?.id)
-        let post = PostParams(factory: factory, channel: "all", text: "x", requestId: UUID())
-        await #expect {
-            try await link.call(.channelPost, try Wire.encode(post))
-        } throws: { error in
+        let id = UUID()
+        let words = "Sent twice as \(id.uuidString)"
+        let post = try Wire.encode(PostParams(factory: factory, channel: "all", text: words, requestId: id))
+        let first = try await link.call(.channelPost, post)
+        #expect(try await link.call(.channelPost, post) == first)
+        let history = HistoryParams(factory: factory, channel: "all", limit: 50)
+        let said: [MessageInfo] = try await link.call(.channelHistory, history)
+        #expect(said.filter { $0.text == words }.count == 1)
+
+        let nameless = PostParams(factory: factory, channel: "all", text: words)
+        await refused("a phone's write needs a request_id") {
+            try await link.call(.channelPost, try Wire.encode(nameless))
+        }
+        let other = PostParams(factory: factory, channel: "all", text: "Another", requestId: id)
+        await refused("this request_id was used for another request") {
+            try await link.call(.channelPost, try Wire.encode(other))
+        }
+    }
+
+    private func refused(_ words: String, _ call: () async throws -> Data) async {
+        await #expect { try await call() } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
-            return refusal.message == "a phone can't call `channel.post`"
+            return refusal.message == words
         }
     }
 }
