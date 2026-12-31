@@ -29,8 +29,11 @@ well below the app server's 1,048,576-character input limit. The task, people's
 messages and the bot's own words stay whole; the oldest tool results are omitted
 first, only until it fits. The newest eight tool results stay whole. A line says
 older results were omitted, remain in the journal and can be read from their
-sources again with Forge tools. The journal itself is unchanged. The cap includes
-separators, speaker labels, that line and any resume note; the note does not repeat
+sources again with Forge tools. Each retained result is attributed once to its call's
+name and first 300 argument characters (marked when truncated), identifying its source.
+That attribution counts toward the cap and is omitted with its result. The journal
+itself is unchanged. The cap includes separators, speaker labels, that line and any
+resume note; the note does not repeat
 results already in the replay. If the required text alone cannot fit, the run fails
 before starting a session and asks for a new run with a shorter task and summary.
 

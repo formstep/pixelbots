@@ -3,6 +3,7 @@
 use super::resume::resume_note;
 use crate::runs::claude::Start;
 use forge_core::conversation::{ChatMessage, Role};
+use std::collections::HashMap;
 
 // Bytes also bound characters, leaving ample room below Codex's 1,048,576-character cap.
 const LIMIT: usize = 256 * 1024;
@@ -27,6 +28,7 @@ pub(super) fn message(
 
 fn bounded(bot: &str, conversation: &[ChatMessage], note: &str) -> Result<String, &'static str> {
     let prefix = format!("{bot} (you, earlier): ");
+    let attribution = attribution(conversation);
     let visible = || {
         conversation
             .iter()
@@ -35,8 +37,9 @@ fn bounded(bot: &str, conversation: &[ChatMessage], note: &str) -> Result<String
     };
     let count = visible().count() + usize::from(!note.is_empty());
     let mut size = visible()
-        .map(|(_, m)| {
+        .map(|(i, m)| {
             m.content.len()
+                + attribution[i].len()
                 + if m.role == Role::Assistant {
                     prefix.len()
                 } else {
@@ -58,7 +61,7 @@ fn bounded(bot: &str, conversation: &[ChatMessage], note: &str) -> Result<String
         // One notice replaces any number of old results; account for it before dropping any.
         size += OMITTED.len() + 2;
         for (i, m) in visible().filter(|(i, m)| *i < recent_from && m.role == Role::Tool) {
-            size -= m.content.len() + 2;
+            size -= attribution[i].len() + m.content.len() + 2;
             omitted_through = Some(i);
             if size <= LIMIT {
                 break;
@@ -78,6 +81,7 @@ fn bounded(bot: &str, conversation: &[ChatMessage], note: &str) -> Result<String
         }
         parts.push(match m.role {
             Role::Assistant => format!("{prefix}{}", m.content),
+            Role::Tool => format!("{}{}", attribution[i], m.content),
             _ => m.content.clone(),
         });
     }
@@ -87,9 +91,132 @@ fn bounded(bot: &str, conversation: &[ChatMessage], note: &str) -> Result<String
     Ok(parts.join("\n\n"))
 }
 
+// Keep only bounded headers here, not copies of potentially huge result bodies.
+// Attach each header to its result, so omission drops both and counts both.
+fn attribution(conversation: &[ChatMessage]) -> Vec<String> {
+    let calls: HashMap<_, _> = conversation
+        .iter()
+        .filter(|m| m.role == Role::Assistant)
+        .flat_map(|m| &m.tool_calls)
+        .map(|call| (call.id.as_str(), call))
+        .collect();
+    conversation
+        .iter()
+        .map(|m| {
+            if m.role != Role::Tool {
+                return String::new();
+            }
+            let Some(call) = m.tool_call_id.as_deref().and_then(|id| calls.get(id)) else {
+                return String::new();
+            };
+            let mut chars = call.arguments.chars();
+            let args: String = chars.by_ref().take(300).collect();
+            let truncated = if chars.next().is_some() {
+                " [truncated]"
+            } else {
+                ""
+            };
+            format!("- `{}` {args}{truncated}:\n", call.name)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_core::conversation::ToolCall;
+
+    #[test]
+    fn attributes_results_to_their_calls_once_in_fresh_and_resumed_threads() {
+        let conversation = [
+            ChatMessage::user("task"),
+            ChatMessage::assistant_calling(
+                "checking sources",
+                vec![
+                    ToolCall {
+                        id: "read".into(),
+                        name: "read_file".into(),
+                        arguments: r#"{"path":"src/main.rs","offset":12}"#.into(),
+                        message: Some("turn".into()),
+                    },
+                    ToolCall {
+                        id: "test".into(),
+                        name: "run_command".into(),
+                        arguments: r#"{"command":"cargo test -j 3"}"#.into(),
+                        message: Some("turn".into()),
+                    },
+                ],
+            ),
+            // Results need not arrive in call order.
+            ChatMessage::tool_result("test", "tests passed"),
+            ChatMessage::tool_result("read", "source text"),
+        ];
+        for start in [Start::New("fresh".into()), Start::Resume("paused".into())] {
+            let text = message("dev", &conversation, &start).unwrap();
+            for result in [
+                "- `read_file` {\"path\":\"src/main.rs\",\"offset\":12}:\nsource text",
+                "- `run_command` {\"command\":\"cargo test -j 3\"}:\ntests passed",
+            ] {
+                assert_eq!(text.matches(result).count(), 1, "{text}");
+            }
+            assert_eq!(text.matches("src/main.rs").count(), 1);
+            assert_eq!(text.matches("tests passed").count(), 1);
+            assert!(text.contains("dev (you, earlier): checking sources"));
+        }
+    }
+
+    #[test]
+    fn bounds_call_arguments_without_splitting_unicode() {
+        let arguments = format!("{}must not replay", "🙂".repeat(300));
+        let conversation = [
+            ChatMessage::assistant_calling(
+                "",
+                vec![ToolCall {
+                    id: "c".into(),
+                    name: "read_file".into(),
+                    arguments,
+                    message: None,
+                }],
+            ),
+            ChatMessage::tool_result("c", "result"),
+        ];
+        let text = bounded("dev", &conversation, "").unwrap();
+        assert!(text.contains(&format!(
+            "- `read_file` {} [truncated]:\nresult",
+            "🙂".repeat(300)
+        )));
+        assert!(!text.contains("must not replay"));
+    }
+
+    #[test]
+    fn counts_call_attribution_toward_the_limit_and_drops_it_with_old_results() {
+        let mut conversation = vec![ChatMessage::user("u".repeat(LIMIT - 500))];
+        for n in 0..=RECENT {
+            conversation.push(ChatMessage::assistant_calling(
+                "",
+                vec![ToolCall {
+                    id: n.to_string(),
+                    name: format!("read_{n}"),
+                    arguments: "a".repeat(300),
+                    message: None,
+                }],
+            ));
+            conversation.push(ChatMessage::tool_result(n.to_string(), "body"));
+        }
+        // Bodies alone fit, but attribution for the newest calls must also fit.
+        assert_eq!(bounded("dev", &conversation, ""), Err(TOO_LARGE));
+        conversation[0] = ChatMessage::user("task");
+        conversation[2].content = "discardable".repeat(LIMIT);
+        let text = bounded("dev", &conversation, "").unwrap();
+        assert!(text.len() <= LIMIT);
+        assert!(text.contains(OMITTED));
+        assert!(!text.contains("read_0"));
+        assert!(!text.contains("discardable"));
+        for n in 1..=RECENT {
+            assert_eq!(text.matches(&format!("- `read_{n}`")).count(), 1);
+        }
+        assert_eq!(text.matches("body").count(), RECENT);
+    }
 
     #[test]
     fn fresh_and_resumed_codex_threads_use_the_bound_without_repeating_results() {
