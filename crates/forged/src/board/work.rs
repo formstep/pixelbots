@@ -17,6 +17,7 @@ use crate::workplaces::Workplace;
 use forge_core::Slug;
 use forge_core::authz::Authorization;
 use forge_core::board::{Column, Who};
+use forge_core::caller::Caller;
 use forge_core::chat::{self, Stop, Writer, YOU, answers_on_card, asked, card_refs, stop};
 use forge_core::config::Bot;
 use forge_core::conversation::ChatMessage;
@@ -35,8 +36,8 @@ pub enum Why<'a> {
     Ready,
     /// An idle bot's trusted routine picked this card.
     Backlog { routine: &'a str, brief: &'a str },
-    /// This message of yours asks its bot.
-    Asked(&'a Message),
+    /// This message of yours asks its bot, sent from there.
+    Asked(&'a Message, Caller),
     /// You wrote this, the newest that its bot hadn't read as the last run
     /// ended.
     Meanwhile(&'a Message),
@@ -56,7 +57,15 @@ impl<'a> Why<'a> {
     fn message(self) -> Option<&'a Message> {
         match self {
             Self::Ready | Self::CameBack | Self::Backlog { .. } => None,
-            Self::Asked(message) | Self::Meanwhile(message) => Some(message),
+            Self::Asked(message, _) | Self::Meanwhile(message) => Some(message),
+        }
+    }
+
+    /// Where you did what starts it now, if it wasn't Forge.
+    fn by(self) -> Caller {
+        match self {
+            Self::Asked(_, by) => by,
+            Self::Ready | Self::Backlog { .. } | Self::Meanwhile(_) | Self::CameBack => Caller::Mac,
         }
     }
 }
@@ -117,14 +126,15 @@ impl Starter {
         Ok(workflow.map(Option::<&Slug>::cloned).map_err(Held::Cannot))
     }
 
-    /// Start work on card `number` as your `message` to `bot` asks. `None`
-    /// if it isn't that bot's card, as it is in the transaction.
+    /// Start work on card `number` as your `message` to `bot`, sent from
+    /// `by`, asks. `None` if it isn't that bot's card, as it is in the
+    /// transaction.
     pub fn ask(
         &self,
         tx: &mut Tx<'_>,
         number: i64,
         bot: &str,
-        message: &Message,
+        (message, by): (&Message, Caller),
     ) -> Result<Option<Result<Work, Held>>, StoreError> {
         let card = cards::get(tx.conn(), number)?;
         let Some((card, bot)) = card.as_ref().and_then(|c| Some((c, own_bot(c, bot)?))) else {
@@ -133,7 +143,7 @@ impl Starter {
         if let Err(held) = self.would(tx.conn(), card, bot)? {
             return Ok(Some(Err(held)));
         }
-        let started = self.start(tx, card, bot, Why::Asked(message))?;
+        let started = self.start(tx, card, bot, Why::Asked(message, by))?;
         Ok(Some(started.map_err(Held::Cannot)))
     }
 
@@ -242,7 +252,7 @@ impl Starter {
                 Ok(Some(_)) => Err("a backlog routine cannot start a workflow".into()),
                 other => other,
             },
-            Why::Ready | Why::Asked(_) | Why::Meanwhile(_) => {
+            Why::Ready | Why::Asked(..) | Why::Meanwhile(_) => {
                 card_arrivals::begin_anew(tx, card.number)?;
                 self.workflow(card.workflow.as_deref(), &place)
             }
@@ -278,7 +288,7 @@ impl Starter {
             ),
         };
         if why.message().is_some() {
-            approvals::not_done(tx, number)?;
+            approvals::not_done(tx, number, why.by())?;
         }
         cards::started(tx, card, self.columns(&card.project), what)?;
         let because = match why {
@@ -286,7 +296,7 @@ impl Starter {
                 format!("routine `{routine}` picked card #{number} from Backlog")
             }
             Why::Ready => format!("card #{number} came into {}", self.ready_name(card)),
-            Why::Asked(_) => format!("you asked for card #{number}"),
+            Why::Asked(..) => format!("you asked for card #{number}"),
             Why::Meanwhile(_) => format!("you wrote on card #{number} meanwhile"),
             Why::CameBack => format!("card #{number} didn't come in"),
         };
@@ -578,7 +588,7 @@ mod tests {
             let bot = Slug::new("developer").expect("a bot");
             let (config, place) = starter.place(FACTORY, &bot).expect("its place");
             let mut journals = Vec::new();
-            for why in [Why::Asked(&asked), Why::Meanwhile(&asked)] {
+            for why in [Why::Asked(&asked, Caller::Mac), Why::Meanwhile(&asked)] {
                 let run = starter.run(tx, &task, config, &place, why)?;
                 let read = forge_store::run_messages::list(tx.conn(), &run.id)?;
                 journals.push(
@@ -674,7 +684,7 @@ mod tests {
                 let mut queued = Vec::new();
                 for why in [
                     Why::Ready,
-                    Why::Asked(&asked),
+                    Why::Asked(&asked, Caller::Mac),
                     Why::Meanwhile(&asked),
                     Why::CameBack,
                     Why::Backlog {

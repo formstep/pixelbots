@@ -4,6 +4,7 @@
 use crate::{Result, StoreError, Tx, counters, json_if_any, named, named_if_any};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
+use forge_core::caller::Caller;
 use forge_core::chat::Place;
 use forge_core::run::{RunMode, RunStatus, WaitReason, WorkspaceKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -348,6 +349,20 @@ pub fn set_status(
     wait_reason: Option<WaitReason>,
     error: Option<&str>,
 ) -> Result<Run> {
+    change_status(tx, id, (to, wait_reason, error), Caller::Mac)
+}
+
+/// Cancel a run, as you did where `by` says.
+pub fn cancel(tx: &mut Tx<'_>, id: &str, by: Caller) -> Result<Run> {
+    change_status(tx, id, (RunStatus::Cancelled, None, None), by)
+}
+
+fn change_status(
+    tx: &mut Tx<'_>,
+    id: &str,
+    (to, wait_reason, error): (RunStatus, Option<WaitReason>, Option<&str>),
+    by: Caller,
+) -> Result<Run> {
     let run = must_get(tx.conn(), id)?;
     if !run.status.can_transition_to(to) {
         return Err(StoreError::Conflict(format!(
@@ -370,7 +385,9 @@ pub fn set_status(
         ],
     )?;
     let run = must_get(tx.conn(), id)?;
-    tx.event(&format!("run.{to}"), &subject(&run), event_data(&run))?;
+    let mut data = event_data(&run);
+    crate::events::say_via(&mut data, by.phone());
+    tx.event(&format!("run.{to}"), &subject(&run), data)?;
     if to.is_terminal() {
         crate::approvals::expire_for_run(tx, id)?;
         crate::notes::run_ended(tx, id, run.number, to == RunStatus::Completed)?;

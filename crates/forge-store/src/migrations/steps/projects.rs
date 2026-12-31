@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 18] = [
+pub(super) const STEPS: [&str; 19] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -370,5 +370,20 @@ pub(super) const STEPS: [&str; 18] = [
     ALTER TABLE memories ADD COLUMN gone_why TEXT;
     CREATE UNIQUE INDEX memories_replaces ON memories(replaces) WHERE replaces IS NOT NULL;
     UPDATE memories SET gone = 'deleted' WHERE deleted_at IS NOT NULL;
+    ",
+    // 58: what a paired phone wrote (docs/spec-relay.md §5.5): each request
+    // once, by the id the phone gave it, with a digest of what it asked and
+    // the result it got; without one while it's being done. An answer given
+    // on a phone says on which (§5.8).
+    r"
+    CREATE TABLE phone_requests (
+        phone       INTEGER NOT NULL,
+        request_id  TEXT NOT NULL,
+        digest      TEXT NOT NULL,
+        result_json TEXT,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (phone, request_id)
+    ) WITHOUT ROWID;
+    ALTER TABLE approvals ADD COLUMN via INTEGER;
     ",
 ];

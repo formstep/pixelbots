@@ -232,7 +232,7 @@ async fn boot(
         ..config(home)
     };
     let daemon = Daemon::start(cfg).await.unwrap();
-    let handlers = || Arc::new(Handlers(Arc::clone(&daemon)));
+    let handlers = || Arc::new(Handlers::new(Arc::clone(&daemon)));
     let service = Service {
         within,
         late,
@@ -405,21 +405,26 @@ async fn a_phone_that_asks_just_before_the_wait_isnt_missed() {
 
 // ---------------------------------------------------- what a phone may call
 
-/// Every method there is, by a phone's own channel: what isn't a read of the
-/// list is refused, a write of it too. What a read then says is its
+/// Every method there is, by a phone's own channel: what isn't on the lists
+/// is refused, and a write without its id too. What a read then says is its
 /// handler's.
 #[tokio::test]
-async fn a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else() {
+async fn a_paired_phone_can_call_what_the_lists_name_and_nothing_else() {
     let mac = Mac::new().await;
     let phone = mac.paired().await;
     let mut connected = phone.connect().await.unwrap();
-    let mut reached = Vec::new();
+    let (mut reached, mut writes) = (Vec::new(), Vec::new());
     let but_hello = method::ALL.iter().filter(|name| **name != method::HELLO);
     for name in but_hello.chain(&["phone.remove", "no.method"]) {
         let said = timeout(SOON, connected.call(name, json!({}))).await;
         match said.expect("it's answered") {
             Err(PhoneError::Refused { code, message }) if code == code::FORBIDDEN => {
                 assert_eq!(message, format!("a phone can't call `{name}`"));
+            }
+            Err(PhoneError::Refused { message, .. })
+                if message == "a phone's write needs a request_id" =>
+            {
+                writes.push(*name);
             }
             Ok(_) | Err(PhoneError::Refused { .. }) => reached.push(*name),
             Err(why) => panic!("{name}: {why}"),
@@ -430,6 +435,10 @@ async fn a_paired_phone_can_call_the_reads_of_the_list_and_nothing_else() {
     reads.sort_unstable();
     reached.sort_unstable();
     assert_eq!(reached, reads);
+    let mut listed = wire::WRITES.to_vec();
+    listed.sort_unstable();
+    writes.sort_unstable();
+    assert_eq!(writes, listed);
     assert_eq!(wire::access(method::PHONE_PAIR_START), None);
 }
 

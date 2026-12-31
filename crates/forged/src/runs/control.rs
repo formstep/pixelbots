@@ -6,14 +6,15 @@
 //! lock, so an answer given just as the run stops taking them is neither
 //! lost nor acted on twice.
 
+use forge_core::caller::Caller;
 use std::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 /// Why a live run was told to stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
-    /// You cancelled it.
-    Cancel,
+    /// You cancelled it, on this Mac or on a phone.
+    Cancel(Caller),
     /// forged is shutting down cleanly; the run resumes on the next start.
     Suspend,
 }
@@ -98,7 +99,7 @@ impl RunControl {
         self.kind
             .lock()
             .expect("run control lock poisoned")
-            .unwrap_or(StopKind::Cancel)
+            .unwrap_or(StopKind::Cancel(Caller::Mac))
     }
 
     pub(super) fn is_stopped(&self) -> bool {
@@ -191,19 +192,21 @@ mod tests {
     /// one, nor the other way round.
     #[test]
     fn the_first_reason_to_stop_a_run_is_kept() {
+        let cancel = |by| StopKind::Cancel(by);
         let control = RunControl::default();
         assert!(!control.is_stopped());
         assert!(!done(control.cancelled()));
 
         control.stop(StopKind::Suspend);
-        control.stop(StopKind::Cancel);
+        control.stop(cancel(Caller::Mac));
         assert!(control.is_stopped());
         assert!(done(control.cancelled()));
         assert_eq!(control.stop_kind(), StopKind::Suspend);
 
         let cancelled = RunControl::default();
-        cancelled.stop(StopKind::Cancel);
+        cancelled.stop(cancel(Caller::Phone(1)));
         cancelled.stop(StopKind::Suspend);
-        assert_eq!(cancelled.stop_kind(), StopKind::Cancel);
+        cancelled.stop(cancel(Caller::Mac));
+        assert_eq!(cancelled.stop_kind(), cancel(Caller::Phone(1)));
     }
 }

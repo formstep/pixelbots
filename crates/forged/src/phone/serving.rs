@@ -8,6 +8,7 @@
 use super::calls::{Call, Door, Hello, Session};
 use super::reads::Reads;
 use super::state::Expected;
+use super::writes::Write;
 use forge_phone::keys::{MacKey, PublicKey};
 use forge_phone::relay::{HANDSHAKE_WITHIN, Id};
 use forge_phone::{Channel, Error, Peer};
@@ -49,6 +50,8 @@ pub(super) enum Said {
     Hello(u64, Hello),
     /// A read the gate let through.
     Read(Request),
+    /// A write it let through.
+    Write(Write),
     /// What to answer in place of doing it.
     Refused(Response),
 }
@@ -166,6 +169,7 @@ impl Served {
             Ok(req) => match session.check(&req) {
                 Ok(Call::Hello(hello)) => return Said::Hello(req.id, hello),
                 Ok(Call::Read(read)) => return Said::Read(read.clone()),
+                Ok(Call::Write(write)) => return Said::Write(write),
                 Err(why) => {
                     log_refused(*number, &req.method);
                     (Some(req.id), why)

@@ -13,6 +13,7 @@ use crate::context::whereabouts;
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_notice};
 use crate::workflows::{Control, control};
+use forge_core::caller::Caller;
 use forge_core::chat::{Place, Stop};
 use forge_core::run::RunStatus;
 use forge_core::text::listed;
@@ -43,11 +44,18 @@ pub struct Going {
     cards: Vec<(String, i64)>,
     /// The same bots' runs in other places, which go on.
     elsewhere: Vec<Run>,
+    /// Where you wrote it.
+    by: Caller,
 }
 
 impl Going {
-    /// What `whom`, told to stop in `channel`, is at.
-    pub fn of(conn: &Connection, channel: &str, whom: &Stop) -> Result<Self, StoreError> {
+    /// What `whom`, told to stop in `channel` from where `by` says, is at.
+    pub fn of(
+        conn: &Connection,
+        channel: &str,
+        whom: &Stop,
+        by: Caller,
+    ) -> Result<Self, StoreError> {
         let told = |bot: &String| match whom {
             Stop::Everyone => true,
             Stop::Bots(bots) => bots.contains(bot),
@@ -69,6 +77,7 @@ impl Going {
             workflows: Vec::new(),
             cards: Vec::new(),
             elsewhere,
+            by,
         };
         for run in at_cards {
             going.at_card(run.bot, run.card);
@@ -124,7 +133,7 @@ impl Going {
             self.end_workflows(daemon, host).await?;
         }
         let ids: Arc<[String]> = self.runs.iter().map(|run| run.id.clone()).collect();
-        end(daemon, host, &ids).await?;
+        end(daemon, host, &ids, self.by).await?;
         let notice = daemon.ids.new_uuid().to_string();
         host.write(daemon.now_ms(), move |tx| {
             let text = self.came_of_it(&read(tx.conn(), &ids)?);
@@ -147,7 +156,7 @@ impl Going {
     ) -> Result<(), StoreError> {
         for (workflow, runs) in std::mem::take(&mut self.workflows) {
             self.runs.extend(runs);
-            match control(daemon, host, workflow.number, Control::Cancel).await {
+            match control(daemon, host, workflow.number, Control::Cancel(self.by)).await {
                 Ok(_) => self.workflows.push((workflow, Vec::new())),
                 Err(StoreError::Conflict(_)) => {}
                 Err(e) => return Err(e),
@@ -207,7 +216,12 @@ impl Going {
 ///
 /// Whatever happens is a reason to look again: a run told to stop may have
 /// begun to wait at that moment, with nothing driving it that would hear.
-async fn end(daemon: &Daemon, host: &FactoryHost, ids: &Arc<[String]>) -> Result<(), StoreError> {
+async fn end(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    ids: &Arc<[String]>,
+    by: Caller,
+) -> Result<(), StoreError> {
     let until = tokio::time::Instant::now() + WITHIN;
     let mut seq = host.seq.subscribe();
     loop {
@@ -220,7 +234,7 @@ async fn end(daemon: &Daemon, host: &FactoryHost, ids: &Arc<[String]>) -> Result
         // Each is told before what the first leaves behind is cleared away.
         let mut cancelled = Vec::new();
         for run in &going {
-            match super::stop(daemon, host, run).await {
+            match super::stop(daemon, host, run, by).await {
                 Ok(Some(run)) => cancelled.push(run.id),
                 // It ends itself, or ended meanwhile.
                 Ok(None) | Err(StoreError::Conflict(_)) => {}
@@ -333,7 +347,9 @@ mod tests {
     }
 
     async fn going(host: &FactoryHost, channel: &'static str, whom: Stop) -> Going {
-        let read = host.store.read(move |c| Going::of(c, channel, &whom));
+        let read = host
+            .store
+            .read(move |c| Going::of(c, channel, &whom, Caller::Mac));
         read.await.expect("read")
     }
 

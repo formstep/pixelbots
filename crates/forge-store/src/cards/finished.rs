@@ -228,6 +228,7 @@ mod tests {
     use forge_core::approval::{AfterDone, Ask, Closed, DoneAsk, RunStartAsk};
     use forge_core::arrival::{Arrived, Cause, YourFiles};
     use forge_core::board::columns::ColumnId;
+    use forge_core::caller::Caller;
     use forge_core::chat::Visibility;
 
     /// The cards that are due and quiet.
@@ -474,7 +475,7 @@ mod tests {
             ask(tx, card)?;
             // What you wrote starts the next run, in the same transaction.
             run_on(tx, "next", card, true)?;
-            approvals::not_done(tx, card)?;
+            approvals::not_done(tx, card, Caller::Mac)?;
             assert!(to_ask(tx.conn())?.is_empty(), "you said what's missing");
             run_on(tx, "review", card, false)?;
             for id in ["next", "review"] {

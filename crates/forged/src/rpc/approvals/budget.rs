@@ -5,9 +5,10 @@ use super::super::Failure;
 use super::{info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, post_approval_notice};
-use crate::runs::budgets;
+use crate::runs::{StopKind, budgets};
 use forge_core::approval::{BudgetAsk, Notice, Resolution, YesNo};
 use forge_core::budget::RunBudget;
+use forge_core::caller::Caller;
 use forge_core::run::RunStatus;
 use forge_proto::{ApprovalInfo, code};
 use forge_store::approvals::{self, Approval};
@@ -67,7 +68,7 @@ pub(super) async fn answer(
         }
     } else {
         // A session holding its call open ends with the run.
-        host.stop(&run.id, crate::runs::StopKind::Cancel);
+        host.stop(&run.id, StopKind::Cancel(Caller::Mac));
     }
     let secrets = redactor_for(daemon, Some(&waiting)).await;
     Ok(info(&answered, Some(&waiting), &secrets))

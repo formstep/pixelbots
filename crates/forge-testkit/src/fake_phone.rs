@@ -6,7 +6,7 @@
 
 use forge_phone::keys::{KeyError, KeyHash, MacKey, Signs};
 use forge_phone::link::{LinkError, PhoneLink, Way};
-use forge_phone::pairing::{PairingCode, digits};
+use forge_phone::pairing::{PairingCode, PairingSecret, digits};
 use forge_phone::relay::{DOOR_HEADER, Hex, Id, PHONE_PATH, PLACE_HEADER, RelayAddress, Why};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -343,6 +343,18 @@ impl Connected {
         }
         Ok(Some((id, said)))
     }
+}
+
+/// A new UUID for a write, which goes with it each time it's sent.
+///
+/// # Panics
+///
+/// If the system has no random bytes to give.
+pub fn request_id() -> String {
+    let bytes = PairingSecret::generate().expect("random bytes").to_hex();
+    let hex = bytes.to_string();
+    let parts = [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20]];
+    format!("{}-{}", parts.join("-"), &hex[20..])
 }
 
 fn hello() -> Value {

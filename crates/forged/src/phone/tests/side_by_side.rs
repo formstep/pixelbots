@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::phone::reads::Reading;
+use crate::phone::writes::Write;
 use forge_proto::Request;
 use std::fs::{File, OpenOptions};
 use std::io::Write as _;
@@ -51,6 +52,10 @@ impl Hangs {
 struct LooksUp(OnceLock<Store>);
 
 impl Reads for LooksUp {
+    fn write(&self, _: u32, _: Write) -> Reading {
+        unreachable!("no phone writes here")
+    }
+
     fn answer(&self, _: u32, req: Request) -> Reading {
         let store = self.0.get().expect("the test set it").clone();
         Box::pin(async move {
@@ -104,6 +109,10 @@ impl Drop for GivenUp {
 }
 
 impl Reads for Never {
+    fn write(&self, _: u32, _: Write) -> Reading {
+        unreachable!("no phone writes here")
+    }
+
     fn answer(&self, number: u32, _: Request) -> Reading {
         let given_up = GivenUp(self.given_up.clone(), number);
         self.asked.send(number).unwrap();

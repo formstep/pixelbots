@@ -261,6 +261,10 @@ impl Task {
                 let id = req.id;
                 self.owed.call(id, self.reads.answer(number, req));
             }
+            Said::Write(write) => {
+                let id = write.req.id;
+                self.owed.call(id, self.reads.write(number, write));
+            }
             Said::Refused(why) => self.owed.answer(&why)?,
         }
         self.counts_silence();

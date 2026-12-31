@@ -10,6 +10,7 @@ use crate::redaction;
 use crate::rpc::Failure;
 use crate::runs::Planned;
 use forge_core::Slug;
+use forge_core::caller::Caller;
 use forge_core::chat::{Asked, Place, card_refs, mentions, names};
 use forge_core::config::Factory;
 use forge_store::messages::Message;
@@ -106,26 +107,27 @@ pub(in crate::rpc) struct Came {
 }
 
 impl Came {
-    /// What `planned` comes to, in `tx`, for your `message`: work on the card
-    /// it's written on if that's its bot's, or a run that answers.
+    /// What `planned` comes to, in `tx`, for your `message` sent from `by`:
+    /// work on the card it's written on if that's its bot's, or a run that
+    /// answers.
     pub(super) fn of(
         &mut self,
         tx: &mut Tx<'_>,
         starter: Option<&Starter>,
         planned: &Planned,
-        (message, not_as): (&Message, Option<&(i64, String)>),
+        (message, by, not_as): (&Message, Caller, Option<&(i64, String)>),
     ) -> Result<(), StoreError> {
         let not_as = not_as.map(|(card, why)| (*card, why.as_str()));
         let (Some(starter), Some(card)) = (starter, Place::card_of(&message.channel)) else {
             self.runs.push(planned.start_in(tx, not_as)?);
             return Ok(());
         };
-        match starter.ask(tx, card, planned.bot(), message)? {
+        match starter.ask(tx, card, planned.bot(), (message, by))? {
             None => {
                 // The lead answers on a card that no bot has: what names
                 // nobody says there too that the card isn't done.
                 if mentions(&message.text).is_empty() {
-                    approvals::not_done(tx, card)?;
+                    approvals::not_done(tx, card, by)?;
                 }
                 self.runs.push(planned.start_in(tx, None)?);
             }

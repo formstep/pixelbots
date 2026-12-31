@@ -42,6 +42,7 @@ pub mod authz;
 pub mod board;
 pub mod browser;
 pub mod budget;
+pub mod caller;
 pub mod chat;
 pub mod command;
 pub mod config;

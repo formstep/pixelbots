@@ -6,6 +6,7 @@ use super::*;
 use crate::phone::awake::LATE;
 use crate::phone::paired::{Name, NewPhone, Paired};
 use crate::phone::reads::{Reading, Reads};
+use crate::phone::writes::Write;
 use crate::platform::secrets::Store;
 use crate::testing::config;
 use forge_core::Clock;
@@ -115,6 +116,10 @@ struct Near {
 struct Breaks;
 
 impl Reads for Breaks {
+    fn write(&self, _: u32, _: Write) -> Reading {
+        unreachable!("no phone writes here")
+    }
+
     fn answer(&self, _: u32, _: Request) -> Reading {
         Box::pin(async { panic!("made to break") })
     }
@@ -124,6 +129,10 @@ impl Reads for Breaks {
 struct Long;
 
 impl Reads for Long {
+    fn write(&self, _: u32, _: Write) -> Reading {
+        unreachable!("no phone writes here")
+    }
+
     fn answer(&self, _: u32, _: Request) -> Reading {
         Box::pin(async { Ok(json!("x".repeat(5 << 20)).into()) })
     }

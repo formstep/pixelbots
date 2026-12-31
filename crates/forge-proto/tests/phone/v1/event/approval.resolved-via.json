@@ -1,0 +1,17 @@
+{
+  "seq": 4272,
+  "factory": "acme",
+  "ts_ms": 1798377020000,
+  "kind": "approval.resolved",
+  "subject": "approval:820",
+  "data": {
+    "id": 820,
+    "kind": "mention",
+    "status": "approved",
+    "run_id": "0193e0c2-1152-7a10-9c3e-5b1f0a6d2e52",
+    "requested_by": "developer",
+    "channel": "#80",
+    "ended": { "kind": "mention", "command": false, "how": { "answered": { "answer": "once", "edited": false } } },
+    "via": { "phone": 1 }
+  }
+}

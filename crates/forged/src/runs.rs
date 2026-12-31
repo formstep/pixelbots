@@ -31,8 +31,10 @@ pub use control::{RunControl, StopKind};
 use forge_core::approval::{Resolution, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
+use forge_core::caller::Caller;
 use forge_core::config::Factory;
 use forge_core::conversation::ChatMessage;
+use forge_core::ids::IdGen;
 use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
@@ -221,11 +223,16 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
     });
 }
 
-/// Stop a run you cancel: a live one is told to stop and ends itself;
-/// one that waits, or that nothing drives, is cancelled here, and so are
-/// the runs its questions started.
-pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Run, StoreError> {
-    let Some(cancelled) = stop(daemon, host, run).await? else {
+/// Stop a run you cancel where `by` says: a live one is told to stop and
+/// ends itself; one that waits, or that nothing drives, is cancelled here,
+/// and so are the runs its questions started.
+pub async fn cancel(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    by: Caller,
+) -> Result<Run, StoreError> {
+    let Some(cancelled) = stop(daemon, host, run, by).await? else {
         return Ok(run.clone());
     };
     run_ended(daemon, host, &run.id).await?;
@@ -234,18 +241,23 @@ pub async fn cancel(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Ru
 
 /// Tell a live run to stop, or keep one that isn't as cancelled: it's
 /// returned as it is then, for [`run_ended`].
-async fn stop(daemon: &Daemon, host: &FactoryHost, run: &Run) -> Result<Option<Run>, StoreError> {
-    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel) {
+async fn stop(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    run: &Run,
+    by: Caller,
+) -> Result<Option<Run>, StoreError> {
+    if run.status != RunStatus::Waiting && host.stop(&run.id, StopKind::Cancel(by)) {
         return Ok(None);
     }
     let (id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
     let cancelled = host
         .write(daemon.now_ms(), move |tx| {
-            roll_calls::end(tx, ids.as_ref(), &id, RunStatus::Cancelled, None)
+            roll_calls::cancel(tx, ids.as_ref(), &id, by)
         })
         .await?;
     // A task just handed the run by an answer sees it has ended.
-    host.stop(&run.id, StopKind::Cancel);
+    host.stop(&run.id, StopKind::Cancel(by));
     Ok(Some(cancelled))
 }
 
@@ -283,7 +295,8 @@ pub async fn run_ended(
     daemon.mcp.stop_run(run_id).await;
     let mut failed = None;
     for child in open {
-        match stop(daemon, host, &child).await {
+        // Forge ends it, wherever you ended the one that asked.
+        match stop(daemon, host, &child, Caller::Mac).await {
             Ok(Some(_)) => {
                 if let Err(e) = Box::pin(run_ended(daemon, host, &child.id)).await {
                     failed.get_or_insert(e);
@@ -362,7 +375,7 @@ async fn drive(
         }
         End::Stopped { kind, step } => {
             let (run_id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
-            let (to, why) = stopped_status(kind, run.mode);
+            let mode = run.mode;
             host.write(daemon.now_ms(), move |tx| {
                 if let Some(n) = step {
                     steps::finish(tx, &run_id, n, StepStatus::Failed, Some("stopped"))?;
@@ -372,7 +385,7 @@ async fn drive(
                 if runs::get(tx.conn(), &run_id)?.is_some_and(ended) {
                     return Ok(());
                 }
-                roll_calls::end(tx, ids.as_ref(), &run_id, to, why).map(drop)
+                end_stopped(tx, ids.as_ref(), (&run_id, mode), kind).map(drop)
             })
             .await?;
             tracing::info!(run = run.number, ?kind, "run stopped");
@@ -603,17 +616,17 @@ async fn stop_before_start(
     run: &Run,
     kind: StopKind,
 ) -> Result<(), StoreError> {
-    if kind == StopKind::Suspend {
+    let StopKind::Cancel(by) = kind else {
         // Still queued, or waiting with your answer given: it goes on by
         // itself on the next daemon start.
         return Ok(());
-    }
+    };
     let (run_id, ids) = (run.id.clone(), Arc::clone(&daemon.ids));
     host.write(daemon.now_ms(), move |tx| {
         // Already ended (a cancel can reach the store first): nothing to do.
         match runs::get(tx.conn(), &run_id)? {
             Some(r) if !r.status.is_terminal() => {
-                roll_calls::end(tx, ids.as_ref(), &run_id, RunStatus::Cancelled, None).map(drop)
+                roll_calls::cancel(tx, ids.as_ref(), &run_id, by).map(drop)
             }
             _ => Ok(()),
         }
@@ -622,14 +635,21 @@ async fn stop_before_start(
     Ok(())
 }
 
-/// What a run of `mode` that was stopped is then, and why it failed if it
-/// did: a roll call isn't taken up again, as its answer would come too late.
-fn stopped_status(kind: StopKind, mode: RunMode) -> (RunStatus, Option<&'static str>) {
-    match kind {
-        StopKind::Cancel => (RunStatus::Cancelled, None),
+/// Keep the run `id` of `mode` as it is once stopped. A roll call that
+/// forged's end cuts off has failed: it isn't taken up again, as its answer
+/// would come too late.
+fn end_stopped(
+    tx: &mut Tx<'_>,
+    ids: &dyn IdGen,
+    (id, mode): (&str, RunMode),
+    kind: StopKind,
+) -> Result<Run, StoreError> {
+    let (to, why) = match kind {
+        StopKind::Cancel(by) => return roll_calls::cancel(tx, ids, id, by),
         StopKind::Suspend if mode == RunMode::RollCall => (RunStatus::Failed, Some(runs::CUT_OFF)),
         StopKind::Suspend => (RunStatus::Suspended, None),
-    }
+    };
+    roll_calls::end(tx, ids, id, to, why)
 }
 
 #[cfg(test)]

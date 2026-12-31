@@ -6,7 +6,7 @@
 mod projects;
 
 /// The schema version this build writes: one per migration.
-pub const SCHEMA_VERSION: u32 = 57;
+pub const SCHEMA_VERSION: u32 = 58;
 
 const ALL: usize = SCHEMA_VERSION as usize;
 

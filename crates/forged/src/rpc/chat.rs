@@ -24,6 +24,7 @@ use crate::runs::{Planned, Start};
 use forge_core::Slug;
 use forge_core::approval::Notice;
 use forge_core::authz::Authorization;
+use forge_core::caller::Caller;
 use forge_core::chat::{
     Chat, LEAD_CHAT, Place, Stop, Visibility, Writer, answers_on_card, asked, mentions, stop,
 };
@@ -33,7 +34,7 @@ use forge_core::run::{RunMode, RunStatus};
 use forge_core::standing::Standing;
 use forge_proto::{
     BotInfo, BotStatus, Face, FactoryParams, HistoryParams, MessageInfo, MessageShareParams,
-    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams,
+    PlannedRun, PostParams, PostPreview, PostResult, RunSummary, ShellRecordParams, code,
 };
 use forge_store::approvals;
 use forge_store::cards::{self, Card};
@@ -88,8 +89,16 @@ fn as_kept(factory: &Factory, name: String) -> String {
     }
 }
 
-pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Failure> {
+/// Post what you wrote on `by`. A phone's `:model` line is refused, whatever
+/// it says: it changes what bots run with, and is no message.
+pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<PostResult, Failure> {
     admitting(daemon)?;
+    if by.phone().is_some() && crate::models::command(p.text.trim()) {
+        return Err(Failure::new(
+            code::FORBIDDEN,
+            "a phone can't choose a model; do that on the Mac",
+        ));
+    }
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
@@ -125,7 +134,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
         let new = Posted {
             channel: &channel,
             text: &status,
-            from: Origin::You,
+            from: Origin::You(by),
         };
         let (message, _, _) = publish(daemon, &host, Said::new(daemon, &host, new, &[])?).await?;
         return Ok(PostResult {
@@ -138,7 +147,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams) -> Result<PostResult, Fai
     let mut new = Posted {
         channel: &channel,
         text: &text,
-        from: Origin::You,
+        from: Origin::You(by),
     };
     let you = |m: &str| daemon.me.is(m, |_| false);
     if let Some(whom) = stop(&loaded.factory, &text, you) {
@@ -193,7 +202,7 @@ pub(super) fn to_work_on(
     let new = Posted {
         channel: &place,
         text: &words(text)?,
-        from: Origin::You,
+        from: Origin::You(Caller::Mac),
     };
     Ok(Said {
         starter: Some(starter),
@@ -261,18 +270,26 @@ struct Posted<'a> {
     from: Origin,
 }
 
-/// What a message of yours is: words you wrote, or a command you ran with
-/// what it printed.
+/// What a message of yours is: words you wrote, and where, or a command you
+/// ran with what it printed.
 #[derive(Clone, Copy)]
 enum Origin {
-    You,
+    You(Caller),
     Shell,
 }
 
 impl Origin {
+    /// A command runs on the Mac alone.
+    fn by(self) -> Caller {
+        match self {
+            Self::You(by) => by,
+            Self::Shell => Caller::Mac,
+        }
+    }
+
     fn author_kind(self) -> &'static str {
         match self {
-            Self::You => "you",
+            Self::You(_) => "you",
             Self::Shell => "shell",
         }
     }
@@ -280,7 +297,7 @@ impl Origin {
     /// What a program printed is a log, whoever ran it (spec §16.1).
     fn trust(self) -> &'static str {
         match self {
-            Self::You => "you",
+            Self::You(_) => "you",
             Self::Shell => "external",
         }
     }
@@ -288,7 +305,7 @@ impl Origin {
     /// Bots see shell output once you share it.
     fn visibility(self) -> Visibility {
         match self {
-            Self::You => Visibility::All,
+            Self::You(_) => Visibility::All,
             Self::Shell => Visibility::Humans,
         }
     }
@@ -318,11 +335,11 @@ async fn stop_runs(
     new: Posted<'_>,
     whom: Stop,
 ) -> Result<messages::Message, Failure> {
-    let said = Said::new(daemon, host, new, &[])?;
+    let (said, by) = (Said::new(daemon, host, new, &[])?, new.from.by());
     let (message, going) = host
         .write(daemon.now_ms(), move |tx| {
             let (message, _) = said.write(tx)?;
-            let going = Going::of(tx.conn(), &message.channel, &whom)?;
+            let going = Going::of(tx.conn(), &message.channel, &whom, by)?;
             Ok((message, going))
         })
         .await?;
@@ -379,24 +396,23 @@ impl Said {
     /// Make the message and what it starts in `tx`; [`board::drive`] the
     /// runs once it commits.
     pub(super) fn write(&self, tx: &mut Tx<'_>) -> Result<(messages::Message, Came), StoreError> {
-        let message = messages::insert(
-            tx,
-            NewMessage {
-                id: &self.id,
-                channel: &self.channel,
-                author: "you",
-                author_kind: self.from.author_kind(),
-                trust: self.from.trust(),
-                text: &self.text,
-                run_id: None,
-                reply: None,
-                visibility: self.from.visibility(),
-                approval: None,
-            },
-        )?;
+        let new = NewMessage {
+            id: &self.id,
+            channel: &self.channel,
+            author: "you",
+            author_kind: self.from.author_kind(),
+            trust: self.from.trust(),
+            text: &self.text,
+            run_id: None,
+            reply: None,
+            visibility: self.from.visibility(),
+            approval: None,
+        };
+        let by = self.from.by();
+        let message = messages::insert_from(tx, new, by)?;
         let mut came = Came::default();
         for planned in &self.runs {
-            let asked = (&message, self.not_as.as_ref());
+            let asked = (&message, by, self.not_as.as_ref());
             came.of(tx, self.starter.as_deref(), planned, asked)?;
         }
         Ok((message, came))

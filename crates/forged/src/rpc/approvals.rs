@@ -34,11 +34,13 @@ use super::{Failure, admitting, board, host};
 use crate::asks::{Told, shown};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::phone::answers;
 use crate::redaction;
 use crate::rpc::{stored, wire};
 use forge_core::approval::{
     ApprovalStatus, Ask, AskTarget, AskedWrite, Keep, PermissionAsk, YesNo,
 };
+use forge_core::caller::Caller;
 use forge_core::command::Shown;
 use forge_core::diff::{Change, DiffKind};
 use forge_core::redact::{MARK, Redactor};
@@ -138,14 +140,19 @@ async fn describe(
     }
 }
 
-/// Answer an ask. The run that waits for it goes on by itself.
+/// Answer an ask, as you said on `by`. The run that waits for it goes on by
+/// itself.
 pub async fn resolve(
     daemon: &Arc<Daemon>,
     p: ApprovalResolveParams,
+    by: Caller,
 ) -> Result<ApprovalInfo, Failure> {
     admitting(daemon)?;
     let host = host(daemon, p.factory.as_deref())?;
     let (approval, run) = find(&host, p.id).await?;
+    if by.phone().is_some() {
+        answers::check(approval.ask.kind(), &p)?;
+    }
     if approval.status != ApprovalStatus::Pending {
         return Err(Failure::new(
             code::CONFLICT,
@@ -179,7 +186,7 @@ pub async fn resolve(
         }
         Ask::Mention(_) => {
             let yes = yes_no(&p, "mention", "seen", "dismiss it")?;
-            mention::answer(daemon, &host, &approval, yes).await
+            mention::answer(daemon, &host, &approval, (yes, by)).await
         }
         Ask::RunStart(ask) => {
             let yes = yes_no(&p, "run start", "start the bot", "start nothing")?;
@@ -977,6 +984,7 @@ mod tests {
                 command: None,
                 words: None,
             },
+            Caller::Mac,
         )
         .await
         .expect_err("refused while draining")

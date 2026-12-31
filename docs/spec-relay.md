@@ -1002,7 +1002,8 @@ crates/forged/src/
     ├── tries.rs        how often connecting failed by each phone's door (§5.7)
     ├── serving.rs      one phone's channel: its TLS, its lines, how long it may take
     ├── calls.rs        the gate: hello, the list of methods, the limits on a phone's params, request ids
-    ├── reads.rs        a read that was let through, handed to the handlers
+    ├── reads.rs        a call that was let through, handed to the handlers
+    ├── writes.rs       a write done once, by its request id, and 60 a minute (§5.5, §5.7)
     ├── owed.rs         the open requests and what waits to be sent, with their limits (§5.7)
     ├── follows.rs      the subscriptions (§5.6)
     ├── pieces.rs       what bots are writing, joined to four lines a second (§5.6)
@@ -1170,16 +1171,19 @@ the phone. Whoever adds one adds it to the test beside the list too.
    [§8](#8-pictures)).
 4. For a write, its `request_id` ([§5.5](#55-a-write-is-done-once)).
 5. `rpc::handle`, which today has no notion of who calls, gets one:
-   `enum Caller { Mac, Phone(PhoneNumber) }`. The Unix socket passes `Caller::Mac`. The handlers
-   that record or limit by it take it: `chat::post`, a card's comment, a run's cancel,
-   `approvals::resolve`, a question's answer, a picture's put.
+   `enum Caller { Mac, Phone(u32) }`, with the phone's number. The Unix socket passes `Caller::Mac`.
+   The handlers that record or limit by it take it: `chat::post`, a run's cancel,
+   `approvals::resolve`, a question's answer, a picture's put. A comment on a card is
+   `channel.post` in `#12`: `card.comment` is gone since ADR 46, and refused like any name that
+   isn't on the list.
 
 **Limits on params:**
 
 - `channel.post`: the text as on the Mac (100,000 characters) and up to 4 pictures
   ([§8.3](#83-on-messages)). Text that starts with `/` or `!` is text. Slash commands and the `!`
   shell are the TUI's own, `rpc/chat.rs` gives such text no meaning today, and a test keeps it so
-  for a phone.
+  for a phone. A line that begins with `:model` isn't text: it chooses what a bot or the factory
+  runs with. From a phone it's `FORBIDDEN`, "a phone can't choose a model; do that on the Mac".
 - An answer whose line would pass 6 MiB isn't sent; the phone gets `TOO_LONG` (10), "the answer is too
   long for a phone; ask for less", and asks for fewer (`channel.history`'s `limit`). Nothing else is
   answered with that code.
@@ -1192,8 +1196,9 @@ yours: the bot then does what it may do when you ask.
 
 ### 5.5 A write is done once
 
-Each of the six writes carries `request_id` in its params: a UUID as 36 lowercase characters. The
-app makes one for each thing a person does, and sends the same one when it sends that again.
+Each write carries `request_id` in its params: a UUID as 36 lowercase characters. That's
+`channel.post`, `run.cancel` and `approval.resolve` now, and `question.answer`, `image.put` and
+`phone.push` with the steps that build them. The app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a
   request_id".
@@ -1271,8 +1276,11 @@ the pairing door have the same limit and a count of their own, which goes on fro
 next.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
-phone's write (`message.posted`, `card.commented`, `run.cancelled`, `approval.resolved`) carry
-`"via": {"phone": <number>}` in their data; without it, it was done on the Mac. The log on the
+phone's write (`message.posted`, `run.cancelled`, `approval.resolved`) carry
+`"via": {"phone": <number>}` in their data; without it, it was done on the Mac, or by Forge: what
+Forge says to it, or the runs that end with the one you stopped, have none. A message on a card
+answers "not done" to an open ask whether that card is, from a phone as from the Mac (§8.4), and
+that answer has `via` too. The log on the
 factory page ends such a line with `· from iPhone 15`. An approval's row keeps `via` too, with the
 signature where there is one ([§6.2](#62-the-signature)). A message in the chat isn't marked: one
 from your phone is yours.
@@ -1995,7 +2003,7 @@ and none is ever removed or weakened.
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
-| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
+| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; `:model` in `channel.post`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups and the three whole names of [§5.6](#56-events), those near `project.made` and `project.changed` too; a field of these two that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
@@ -2020,7 +2028,7 @@ and none is ever removed or weakened.
   A case one relay can't take is marked for which (the limit for each address exists only with
   Cloudflare's binding), so a mark is visible and not a silent skip.
 - **The fake phone.** `forge-fake-phone` is a binary of `forge-testkit`, as `forge-fake-claude` is
-  one of the tests' model: `pair <code>`, `call <method> [params]`, `listen <params>`, and with the
+  one of the tests' model: `pair <code>`, `call <method> [params]`, `post <channel> <text>`, `listen <params>`, and with the
   steps that build forged's side of them `put <file>` (R8) and `answer <id> once|deny` (R9). Its keys
   are files where a phone has the Secure Enclave, in `$FORGE_HOME/fake-phone`, and it doesn't run
   without `FORGE_HOME`. So it isn't in `forge-phone`, whose code the app and forged hold.
@@ -2094,7 +2102,7 @@ built as one. R2 to R4 need neither the app nor Xcode: the fake phone stands in.
 | **R3** | Pairing and reading: `phone.toml`, the keys (the phone's answer key is taken and kept from here on), the connection out, hello and versions, the list with its reads, events, `forge phone pair`, `list`, `remove` | In a throwaway forged with the fake `claude`, `forge phone pair` prints a code, `forge-fake-phone pair <code>` is paired after `y`, `forge-fake-phone call channel.history …` prints a chat, and `forge phone remove 1` cuts it off |
 | **R4** | The hosted relay, deployed by Onur ([§3.9](#39-deploying)) | R3's steps work through the deployed relay from another network, `live_relay_cases` passes, and the dashboard shows no log |
 | **R10** with I6 | The Swift package, with the app's spec: built for a device and the simulator, its tests on the vectors | A Swift test pairs with a throwaway forged and reads a chat, and Onur's phone shows their real factory, read only. The first step that needs Xcode |
-| **R5** with I7 | Writes: `request_id`, `channel.post`, `card.comment`, `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
+| **R5** with I7 | Writes: `request_id`, `channel.post` (a card's comments too), `run.cancel`, `via`, and `approval.resolve` for a mention. Every other kind is "answer this on the Mac" until R9 | The fake phone posts `@developer hi` and prints the reply as it streams; a post sent twice is one message; a permission ask can't be answered from it |
 | **R9** with I9 | Signed answers: `shown`, the bytes and their check, the switch and `forge phone answers` | The fake phone answers a permission ask with `once`, each of the six checks refuses in its test, and `forge phone answers off` turns the answers off |
 | **R6** | `ask_you`, `question.answer`, the card, `forge approval answer` | A scripted bot asks; Waiting shows the card of the mockup; it's answered once from the TUI and once from the fake phone, and the bot gets the answer |
 | **R11** with I11 | Notifications: the gateway, `phone.push`, `phone/push.rs` | With a fake gateway, each rule of [§9.3](#93-when-one-is-sent) has its test; with Apple's keys in the hosted relay and the app on an iPhone, "A bot needs you" arrives. The first step that needs the Apple Developer Program |
