@@ -101,7 +101,9 @@ extension Text {
         let symbol = Symbol(mark)
         let image = symbol.drawn(marking: face, measures)
             .foregroundStyle(Paint(markOf: standing))
-        return Text("\(image)\u{A0}\(word)")
+        // The font's icons have room of their own at their sides.
+        let gap = Text(verbatim: "\u{A0}").kerning(symbol.pixels == nil ? 0 : Pixel.afterMark)
+        return Text("\(image)\(gap)\(word)")
     }
 }
 
