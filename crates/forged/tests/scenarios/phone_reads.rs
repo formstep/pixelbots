@@ -1,6 +1,7 @@
 //! What a paired phone reads (docs/spec-relay.md §5.4, §5.6), through a
-//! relay on this Mac: the same as a client at the Mac, and no more. It
-//! changes nothing. Every key, pass and address is made here.
+//! relay on this Mac: the same as a client at the Mac, and no more. What it
+//! writes is in [`crate::phone_writes`]. Every key, pass and address is made
+//! here.
 
 use crate::harness::{
     Daemon, MAC, MAIN, WAIT, call, events, history, is_for_a_phone, post, rpc, run_to_end,
@@ -116,7 +117,12 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
         let Err(PhoneError::Refused { code, .. }) = refused else {
             panic!("{method} wasn't refused: {refused:?}");
         };
-        assert_eq!(code, code::FORBIDDEN, "{method}");
+        // The first three may be called, and not without a `request_id`.
+        let expected = match phone::access(method) {
+            Some(phone::Access::Write) => code::INVALID_PARAMS,
+            _ => code::FORBIDDEN,
+        };
+        assert_eq!(code, expected, "{method}");
     }
     let after = (
         events(&client).await.len(),
@@ -128,7 +134,7 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
 
 /// What a phone was sent.
 #[derive(Debug, Default)]
-struct Seen {
+pub struct Seen {
     events: Vec<Value>,
     /// What bots wrote.
     written: String,
@@ -136,7 +142,7 @@ struct Seen {
 
 impl Seen {
     /// Take what comes until the run ended.
-    async fn until_done(&mut self, phone: &mut Connected) {
+    pub async fn until_done(&mut self, phone: &mut Connected) {
         loop {
             let note = timeout(WAIT, phone.next_event()).await.expect("in time");
             let note: Notification = serde_json::from_value(note.expect("one")).expect("one");
@@ -152,6 +158,18 @@ impl Seen {
                 return;
             }
         }
+    }
+
+    /// That bots wrote `reply` and nothing else: its last piece may come
+    /// after the end of its run.
+    pub async fn until_written(&mut self, phone: &mut Connected, reply: &str) {
+        if self.written != reply {
+            let rest = timeout(WAIT, phone.next_event()).await.expect("in time");
+            let piece = rest.expect("one")["params"].take();
+            let piece: RunDelta = serde_json::from_value(piece).expect("a piece");
+            self.written.push_str(&piece.text);
+        }
+        assert_eq!(self.written, reply);
     }
 
     fn last(&self) -> i64 {
@@ -242,15 +260,7 @@ async fn a_phone_gets_each_event_of_its_groups_once() {
 
     post(&client, "all", "@developer two").await;
     seen.until_done(&mut connected).await;
-    if seen.written != REPLY {
-        // The last piece may come after the end of its run.
-        let rest = timeout(WAIT, connected.next_event())
-            .await
-            .expect("in time");
-        let piece: RunDelta = serde_json::from_value(rest.expect("one")["params"].take()).unwrap();
-        seen.written.push_str(&piece.text);
-    }
-    assert_eq!(seen.written, REPLY);
+    seen.until_written(&mut connected, REPLY).await;
     connected.close().await;
 
     run_to_end(&client, &mut notes, "@developer three", "completed").await;

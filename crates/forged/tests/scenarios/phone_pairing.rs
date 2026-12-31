@@ -155,7 +155,8 @@ async fn a_phone_is_paired_and_let_in_again_after_a_restart() {
     let boards = connected.call(method::BOARD_LIST, json!({})).await;
     boards.expect("it's read");
     for (call, why) in [
-        (method::CHANNEL_POST, "a phone can't call `channel.post`"),
+        (method::CARD_MOVE, "a phone can't call `card.move`"),
+        (method::CHANNEL_POST, "a phone's write needs a request_id"),
         (method::DAEMON_STATUS, "a phone can't call `daemon.status`"),
         (
             method::PHONE_PAIR_START,

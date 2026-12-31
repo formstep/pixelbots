@@ -6,9 +6,9 @@
 
 use super::Out;
 use crate::phone::follows::Follows;
+use crate::phone::handlers::{Answer, Calls};
 use crate::phone::here::Stay;
 use crate::phone::owed::Owed;
-use crate::phone::reads::{Answer, Reads};
 use crate::phone::serving::{Said, Served};
 use crate::phone::state::Shared;
 use crate::phone::until;
@@ -65,7 +65,7 @@ pub(super) struct Task {
     pub(super) answer: Option<oneshot::Receiver<Response>>,
     pub(super) to_relay: mpsc::Sender<Out>,
     pub(super) shared: Arc<Shared>,
-    pub(super) reads: Arc<dyn Reads>,
+    pub(super) calls: Arc<dyn Calls>,
     pub(super) owed: Owed,
     pub(super) follows: Follows,
     pub(super) sending: Option<Sending>,
@@ -259,7 +259,11 @@ impl Task {
             }
             Said::Read(req) => {
                 let id = req.id;
-                self.owed.call(id, self.reads.answer(number, req));
+                self.owed.call(id, self.calls.read(number, req));
+            }
+            Said::Write(write) => {
+                let id = write.req.id;
+                self.owed.call(id, self.calls.write(number, write));
             }
             Said::Refused(why) => self.owed.answer(&why)?,
         }

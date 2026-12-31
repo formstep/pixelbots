@@ -5,10 +5,12 @@
 //! anything left to do, and then to the next thing that's waited for.
 
 use super::*;
+use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::phone::handlers::{Called, Handlers};
 use crate::phone::paired::{Name, NewPhone, Paired};
-use crate::phone::reads::{Handlers, Reading};
 use crate::phone::serving::Within;
+use crate::phone::writes::Write;
 use crate::platform::secrets::Store;
 use crate::testing::forged_with_factory;
 use forge_core::Clock;
@@ -36,15 +38,20 @@ impl Clock for Still {
 /// more than a phone takes, and any other read at once.
 struct Slow {
     may: Arc<Semaphore>,
-    /// Begins a subscription, for the tests that have a factory.
+    /// Begins a subscription and writes, for the tests that have a factory.
     events: Arc<OnceLock<Handlers>>,
 }
 
-impl Reads for Slow {
-    fn answer(&self, number: u32, req: Request) -> Reading {
+impl Calls for Slow {
+    fn write(&self, number: u32, write: Write) -> Called {
+        let its = self.events.get().expect("there's a factory");
+        its.write(number, write)
+    }
+
+    fn read(&self, number: u32, req: Request) -> Called {
         if req.method == "session.subscribe" {
             let its = self.events.get().expect("there's a factory");
-            return its.answer(number, req);
+            return its.read(number, req);
         }
         let may = Arc::clone(&self.may);
         Box::pin(async move {
@@ -109,11 +116,11 @@ impl Mac {
         let shared = Arc::new(shared);
         let may = Arc::new(Semaphore::new(0));
         let events = Arc::default();
-        let reads = Arc::new(Slow {
+        let calls = Arc::new(Slow {
             may: Arc::clone(&may),
             events: Arc::clone(&events),
         });
-        let (channels, queue) = Channels::new(Arc::clone(&shared), reads);
+        let (channels, queue) = Channels::new(Arc::clone(&shared), calls);
         let mut mac = Self {
             channels,
             queue,
@@ -390,14 +397,20 @@ async fn once_forged_stops_a_removed_phone_still_gets_nothing_more() {
 /// A factory whose events phones may follow, as long as this is held.
 struct Factory {
     host: Arc<FactoryHost>,
+    daemon: Arc<Daemon>,
     _home: TempDir,
 }
 
 impl Factory {
     async fn new(mac: &Mac) -> Self {
         let (home, daemon, host) = forged_with_factory().await;
-        assert!(mac.events.set(Handlers(daemon)).is_ok(), "it has one");
-        Self { host, _home: home }
+        let its = Handlers::new(Arc::clone(&daemon));
+        assert!(mac.events.set(its).is_ok(), "it has one");
+        Self {
+            host,
+            daemon,
+            _home: home,
+        }
     }
 
     /// Something happened, `many` times.
@@ -423,6 +436,38 @@ async fn an_event_isnt_sent_to_a_removed_phone() {
     mac.removed(1).await;
     factory.has(1).await;
     assert_eq!(mac.queue.recv().await, Some(CLOSE));
+}
+
+/// It's done to the end, as whoever sent it was let in then, and nobody is
+/// told.
+#[tokio::test]
+async fn a_write_that_a_removed_phone_had_begun_is_finished_and_not_answered() {
+    let mut mac = Mac::new().await;
+    let factory = Factory::new(&mac).await;
+    // Nothing is written meanwhile, the phone's message neither.
+    let (free, held) = std::sync::mpsc::channel::<()>();
+    let host = Arc::clone(&factory.host);
+    let busy = tokio::spawn(async move {
+        let until_free = host.write(1, move |_| Ok(held.recv().is_ok()));
+        until_free.await.unwrap()
+    });
+    let stop = json!({ "channel": "all", "text": "stop",
+        "request_id": "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e01" });
+    mac.asks(1, 2, "channel.post", &stop);
+    let writing = &factory.daemon.phones.serving;
+    while writing.is_empty() {
+        sleep(Duration::from_millis(1)).await;
+    }
+    mac.removed(1).await;
+    free.send(()).unwrap();
+    assert!(busy.await.unwrap());
+    assert_eq!(mac.queue.recv().await, Some(CLOSE));
+    assert_eq!(mac.phone(1).next_line(), Ok(None));
+    writing.close();
+    writing.wait().await;
+    let read = |c: &forge_store::Connection| forge_store::messages::history(c, "all", None, 10);
+    let said = factory.host.store.read(read).await.unwrap();
+    assert_eq!(said.iter().filter(|m| m.text == "stop").count(), 1);
 }
 
 /// Nobody takes them for a while. They stay in the log, and its answers

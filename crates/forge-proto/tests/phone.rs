@@ -233,9 +233,11 @@ fn event(kind: &str, json: &Value) -> Result<Value, String> {
     }
     match kind {
         "run.granted" => {}
-        _ if kind.starts_with("run.") => typed::<RunChanged>(&read.data, &["routine", "source"])?,
+        _ if kind.starts_with("run.") => {
+            typed::<RunChanged>(&read.data, &["routine", "source", "via"])?;
+        }
         _ if kind.starts_with("message.") => {
-            typed::<MessageInfo>(&read.data, &["trust", "tainted"])?;
+            typed::<MessageInfo>(&read.data, &["trust", "tainted", "via"])?;
         }
         _ if kind.starts_with("approval.") => {
             if let Some(ended) = read.data.get("ended") {

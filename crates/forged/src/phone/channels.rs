@@ -10,8 +10,8 @@
 mod task;
 
 use super::follows::Follows;
+use super::handlers::Calls;
 use super::owed::Owed;
-use super::reads::Reads;
 use super::serving::Served;
 use super::state::{Shared, State};
 use forge_phone::relay::{FromMac, Id};
@@ -46,7 +46,7 @@ pub(super) struct Channels {
     open: BTreeMap<u32, Open>,
     to_relay: mpsc::Sender<Out>,
     shared: Arc<Shared>,
-    reads: Arc<dyn Reads>,
+    calls: Arc<dyn Calls>,
 }
 
 /// One of them, as the link has it.
@@ -96,13 +96,13 @@ pub(super) struct TooMuch;
 
 impl Channels {
     /// None yet; and what they'll have for the relay.
-    pub(super) fn new(shared: Arc<Shared>, reads: Arc<dyn Reads>) -> (Self, mpsc::Receiver<Out>) {
+    pub(super) fn new(shared: Arc<Shared>, calls: Arc<dyn Calls>) -> (Self, mpsc::Receiver<Out>) {
         let (to_relay, queue) = mpsc::channel(QUEUE);
         let channels = Self {
             open: BTreeMap::new(),
             to_relay,
             shared,
-            reads,
+            calls,
         };
         (channels, queue)
     }
@@ -124,7 +124,7 @@ impl Channels {
             answer: is_pairing.then_some(said),
             to_relay: self.to_relay.clone(),
             shared: Arc::clone(&self.shared),
-            reads: Arc::clone(&self.reads),
+            calls: Arc::clone(&self.calls),
             owed: Owed::default(),
             follows: Follows::none(),
             sending: None,

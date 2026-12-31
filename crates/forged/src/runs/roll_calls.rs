@@ -7,6 +7,7 @@
 //! at once the second finds the first ended, and the line comes once.
 
 use crate::host::post_notice;
+use forge_core::caller::Caller;
 use forge_core::ids::IdGen;
 use forge_core::run::{RunMode, RunStatus};
 use forge_core::text::listed;
@@ -82,6 +83,18 @@ pub fn end(
     to: RunStatus,
     error: Option<&str>,
 ) -> Result<Run, StoreError> {
+    before(tx, ids, id, to)?;
+    runs::set_status(tx, id, to, None, error)
+}
+
+/// [`end`] the run `id`, which you cancelled where `by` says.
+pub fn cancel(tx: &mut Tx<'_>, ids: &dyn IdGen, id: &str, by: Caller) -> Result<Run, StoreError> {
+    before(tx, ids, id, RunStatus::Cancelled)?;
+    runs::cancel(tx, id, by)
+}
+
+/// Say what came of the roll call that ends as its run `id` becomes `to`.
+fn before(tx: &mut Tx<'_>, ids: &dyn IdGen, id: &str, to: RunStatus) -> Result<(), StoreError> {
     let run = runs::get(tx.conn(), id)?;
     if let Some((run, message)) = run.as_ref().and_then(of_roll_call) {
         let mut all = runs::roll_call(tx.conn(), message)?;
@@ -90,7 +103,7 @@ pub fn end(
         }
         close(tx, ids, &all)?;
     }
-    runs::set_status(tx, id, to, None, error)
+    Ok(())
 }
 
 /// Say what came of the roll calls that ended with `recovered`, the runs a

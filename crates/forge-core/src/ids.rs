@@ -75,6 +75,12 @@ impl fmt::Display for RunId {
     }
 }
 
+/// Whether `text` is a UUID in the one way Forge writes them: 36 characters,
+/// lowercase.
+pub fn is_uuid(text: &str) -> bool {
+    uuid::Uuid::parse_str(text).is_ok_and(|id| id.to_string() == text)
+}
+
 /// Time source. Core code never reads the system clock; the daemon injects
 /// one, and tests use a fixed or stepping clock.
 pub trait Clock: Send + Sync + std::fmt::Debug {
@@ -139,6 +145,24 @@ mod tests {
             long.as_str(),
         ] {
             assert!(Slug::new(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_uuid_is_written_in_one_way() {
+        let good = "01a2c9fe-9d8c-75bf-a11d-6065e1ad2198";
+        assert!(is_uuid(good));
+        let bad = [
+            good.to_uppercase(),
+            good.replace('-', ""),
+            format!("{{{good}}}"),
+            format!("urn:uuid:{good}"),
+            format!(" {good}"),
+            good.replace('f', "g"),
+            String::new(),
+        ];
+        for text in bad {
+            assert!(!is_uuid(&text), "{text}");
         }
     }
 

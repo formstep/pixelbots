@@ -5,6 +5,7 @@
 use super::{pause, say};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use forge_core::caller::Caller;
 use forge_core::workflow::{AttemptStatus, WorkflowStatus};
 use forge_store::workflow_runs::{self, Ended, WorkflowRun, YOU_PAUSED};
 use forge_store::{StoreError, runs};
@@ -17,8 +18,8 @@ pub enum Control {
     Pause,
     /// It goes on, and its steps get their attempts again.
     Resume,
-    /// It ends, and its step's run is stopped.
-    Cancel,
+    /// It ends, and its step's run is stopped, from where you did it.
+    Cancel(Caller),
 }
 
 /// Do `what` to workflow run `number`. A run it can't be done to is a
@@ -49,7 +50,7 @@ pub async fn control(
                 Control::Resume if run.status != WorkflowStatus::Paused => {
                     return Err(refused("paused one can be resumed"));
                 }
-                Control::Cancel if run.status.is_over() => {
+                Control::Cancel(_) if run.status.is_over() => {
                     return Err(refused("running or paused one can be cancelled"));
                 }
                 Control::Pause => pause(tx, &*ids, &run, YOU_PAUSED)?,
@@ -61,7 +62,7 @@ pub async fn control(
                     );
                     say(tx, &*ids, &run, &text)?;
                 }
-                Control::Cancel => {
+                Control::Cancel(_) => {
                     step_run = stop_attempt(tx, &run)?;
                     // A gate's ask can't be answered once its run is over.
                     forge_store::approvals::expire_for_workflow_run(tx, &run.id)?;
@@ -77,15 +78,16 @@ pub async fn control(
             Ok((now, step_run))
         })
         .await?;
-    if what == Control::Cancel {
+    if let Control::Cancel(by) = what {
         super::check::stop(daemon, &run.id);
-    }
-    if let Some(step_run) = step_run {
-        match crate::runs::cancel(daemon, host, &step_run).await {
-            // It ended meanwhile, by itself: the workflow run is cancelled
-            // all the same.
-            Ok(_) | Err(StoreError::Conflict(_)) => {}
-            Err(e) => return Err(e),
+        if let Some(step_run) = step_run {
+            let cancelled = crate::runs::cancel(daemon, host, &step_run, by).await;
+            match cancelled.and_then(|(_, ended)| ended) {
+                // It ended meanwhile, by itself: the workflow run is
+                // cancelled all the same.
+                Ok(()) | Err(StoreError::Conflict(_)) => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     if what == Control::Resume {
@@ -168,7 +170,7 @@ mod tests {
         });
         let number = made.await.expect("a workflow run at its first step");
 
-        let cancelled = control(&daemon, &host, number, Control::Cancel).await;
+        let cancelled = control(&daemon, &host, number, Control::Cancel(Caller::Mac)).await;
 
         let cancelled = cancelled.expect("it's cancelled");
         assert_eq!(cancelled.status, WorkflowStatus::Cancelled);

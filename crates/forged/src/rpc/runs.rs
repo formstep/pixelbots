@@ -4,6 +4,7 @@
 use super::{Failure, admitting, host, run_summary};
 use crate::daemon::Daemon;
 use crate::rpc::stored;
+use forge_core::caller::Caller;
 use forge_proto::{
     EventQueryParams, EventRecord, RunDetail, RunListParams, RunParams, RunSummary, StepInfo,
 };
@@ -76,11 +77,12 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
     })
 }
 
-/// Stop a live run, or cancel one that hasn't started.
-pub async fn cancel(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
+/// Stop a live run, or cancel one that hasn't started, as you said on `by`.
+pub async fn cancel(daemon: &Daemon, p: RunParams, by: Caller) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
-    let cancelled = crate::runs::cancel(daemon, &host, &run).await?;
+    let (cancelled, ended) = crate::runs::cancel(daemon, &host, &run, by).await?;
+    ended.map_err(Failure::half_done)?;
     Ok(run_summary(&cancelled))
 }
 
@@ -101,7 +103,7 @@ pub async fn resume(daemon: &Arc<Daemon>, p: RunParams) -> Result<RunSummary, Fa
 /// one is, so `run.discard` is `run.cancel` under the name the client
 /// gives it for a run that isn't going on.
 pub async fn discard(daemon: &Daemon, p: RunParams) -> Result<RunSummary, Failure> {
-    cancel(daemon, p).await
+    cancel(daemon, p, Caller::Mac).await
 }
 
 pub async fn events(daemon: &Daemon, p: EventQueryParams) -> Result<Vec<EventRecord>, Failure> {

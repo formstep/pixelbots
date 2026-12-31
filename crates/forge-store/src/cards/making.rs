@@ -175,6 +175,7 @@ mod tests {
             resolved_at_ms: None,
             created_at_ms: 0,
             workflow_run_id: None,
+            via: None,
         }
     }
 
