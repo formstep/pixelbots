@@ -491,7 +491,7 @@ public final class FactoryStore: Identifiable {
     func change(
         _ method: DeskMethod, _ params: some Encodable & Sendable, then need: Need
     ) async -> String? {
-        guard let link = link as? any DeskLink else { return nil }
+        guard let link = link as? any DeskLink else { return Unanswered.noWay.said }
         do {
             _ = try await link.call(method, Wire.encode(params))
             ask(need)
@@ -507,7 +507,10 @@ public final class FactoryStore: Identifiable {
         _ need: Need, _ path: WritableKeyPath<Shelf, Loaded<Value>>,
         _ call: @Sendable (any DeskLink) async throws -> Value
     ) async {
-        guard let link = link as? any DeskLink else { return }
+        guard let link = link as? any DeskLink else {
+            shelf[keyPath: path].problem = Unanswered.noWay.said
+            return
+        }
         do {
             shelf[keyPath: path] = Loaded(value: try await call(link))
             readAt[need] = clock.now()

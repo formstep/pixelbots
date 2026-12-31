@@ -1,0 +1,115 @@
+#if os(macOS)
+import ForgeLink
+import ForgeWire
+import Foundation
+import Testing
+
+@testable import ForgeStore
+
+private let socket = ProcessInfo.processInfo.environment["FORGE_DESK_SOCKET"]
+
+/// Everything only the Mac app asks for and does, with a real forged over
+/// its socket. `apps/mac/scripts/live.sh` makes one up and runs these; it has
+/// a project `shop`, a card and the routine `look`.
+@MainActor
+@Suite(.serialized, .enabled(if: socket != nil, "apps/mac/scripts/live.sh runs it"))
+struct DeskLiveTests {
+    private func open() async throws -> (Session, FactoryStore) {
+        let link = LocalLink(socket: try #require(socket), client: "forge-mac/test", mac: "test")
+        let session = Session(link: link, clock: .phone)
+        session.start()
+        try await until { session.shown != nil && session.reach == nil }
+        #expect(session.stop == nil)
+        return (session, try #require(session.shown))
+    }
+
+    private func until(_ isSo: () -> Bool) async throws {
+        for _ in 0..<600 where !isSo() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(isSo())
+    }
+
+    @Test func everyPageIsRead() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([
+            .bots, .projects, .runs, .asks, .boards, .board(project: "shop"), .routines, .usage,
+            .card(1), .fires(of: "look"), .documents, .files(project: "shop"),
+            .memories(of: "developer"), .settings, .atOnce,
+        ])
+        await store.settled()
+        #expect(store.bots.value?.contains { $0.id == "developer" } == true)
+        #expect(store[board: "shop"].value?.cards.map(\.number) == [1])
+        #expect(store[card: 1].value?.card.title == "Export button")
+        #expect(store.routines.value?.routines.map(\.name) == ["look"])
+        #expect(store[fires: "look"].value == [])
+        #expect(store.shelf[files: "shop"].value?.isEmpty == true)
+        #expect(store.shelf[memories: "developer"].value?.gone.isEmpty == true)
+        #expect(store.shelf.settings.value != nil)
+        #expect(store.shelf.atOnce.value != nil)
+        for problem in [
+            store.bots.problem, store.projects.problem, store.runs.problem, store.asks.problem,
+            store.boards.problem, store.usage.problem, store.shelf.documents.problem,
+        ] {
+            #expect(problem == nil)
+        }
+        let glossary = try #require(store.shelf.documents.value?.first)
+        store.show([.document(glossary.id)])
+        await store.settled()
+        #expect(store.shelf[document: glossary.id].value?.text.isEmpty == false)
+    }
+
+    @Test func whatYouSetIsSet() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.routines, .settings, .atOnce])
+        #expect(await store.set(goesOnAfterLimit: false) == nil)
+        #expect(await store.set(botsAtOnce: 2) == nil)
+        #expect(await store.set("look", isOn: false) == nil)
+        #expect(await store.set(routinesPaused: true) == nil)
+        await store.settled()
+        #expect(store.shelf.settings.value?.goOnAfterLimit == false)
+        #expect(store.shelf.atOnce.value?.runs == 2)
+        #expect(store.routines.value?.routines.first?.switch == .known(.off))
+        #expect(store.routines.value?.pausedAtMs != nil)
+        #expect(await store.set(routinesPaused: false) == nil)
+        #expect(await store.set("look", isOn: true) == nil)
+        #expect(await store.set("nothing", isOn: true) != nil)
+    }
+
+    @Test func aRoutineStartsAndItsRunIsRead() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.runs, .routines, .fires(of: "look")])
+        #expect(await store.start("look") == nil)
+        try await until { store.runs.value?.contains { $0.routine == "look" && $0.hasEnded } == true }
+        let run = try #require(store.runs.value?.first { $0.routine == "look" })
+        store.show([.run(run.number), .fires(of: "look")])
+        await store.settled()
+        #expect(store[run: run.number].value?.run.bot == "qa")
+        #expect(store[fires: "look"].value?.first?.run?.number == run.number)
+        // It has ended, so forged says why it can't go on.
+        #expect(await store.goOn(with: run) != nil)
+    }
+
+    @Test func aCardsWorkIsAcceptedAndAChatAnswered() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        #expect(await store.takeBack(card: 1) != nil, "nothing of it is on its way in")
+        let talk = Talk.card(1)
+        store.show([.asks, .runs, .card(1), .chat(talk)])
+        let sent = await store.send("@developer build it", to: talk)
+        guard case .posted = sent else {
+            Issue.record("\(sent)")
+            return
+        }
+        try await until {
+            store.chat(talk).messages.contains { $0.author == "developer" }
+        }
+        await store.settled()
+        for ask in store.asks.value ?? [] {
+            #expect(await store.answer(ask.id, .deny) == nil, "\(ask)")
+        }
+        #expect(await store.answer(9_999, .once) != nil)
+    }
+}
+#endif
