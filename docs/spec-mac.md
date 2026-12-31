@@ -125,7 +125,7 @@ There are no shell commands (`!`) in the app.
 Questions stand over the lead chat's prompt, in its place, using the shared question component in ForgeKit
 ([the simpler design](design/simple/README.md), Onur's choice of 2026-12-31). There is no Mac Waiting page.
 The lead's sidebar row carries the count, including work that needs a look without an ask. Items are oldest
-first; one is shown at a time with “2 of 3”, Previous question, Next question and Later. The bot's face,
+first; one is shown at a time with “2 of 3”, Previous question, Next question and Later (with one alone, only Later). The bot's face,
 canonical head, warnings, literal box, facts and notes stay together. A bot's reason stays in the box in
 quotation marks. A long ask scrolls inside its panel; long choices or a growing answer may scroll too,
 never crowding out the last readable line of what they cover. Answers remain off until its exact contents have been seen to the end and its arrival rest has ended.
