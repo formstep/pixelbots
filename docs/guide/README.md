@@ -1,7 +1,7 @@
 # Using Forge
 
 This guide is for you once you've followed the [README](../../README.md)'s "Getting started": you
-have a factory, its main project with your code, and `forge` open. Read the pages in this order:
+have a factory, its main project with your code, and the Mac app open. Read the pages in this order:
 
 1. [Bots](bots.md): what your factory's folder holds, how to write a bot, how to ask it for
    work, and what a run may spend.
@@ -51,10 +51,10 @@ Still missing:
   One Forge serves several.
 - **project**: something your bots work on, with a chat and a board of its own and mostly a folder
   with code.
-- **forged**: Forge's background service. `forge` (the TUI and the commands) talks to it.
+- **forged**: Forge's background service. The Mac app and the `forge` commands talk to it.
 - **run**: one bot doing one piece of work, from your message, a card or a routine.
 - **ask**: a run waiting for your answer before it does something its rules don't allow.
-- **Waiting**: the TUI's list of everything that waits on you, counted at the left or, in a narrow terminal, at the top
+- **Waiting**: the app's list of everything that waits on you, with a count in the sidebar
   (`forge approval list` shows its asks and interrupted runs).
 
 The full spec is [docs/spec.md](../spec.md); it also describes what isn't built yet.

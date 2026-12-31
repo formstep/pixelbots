@@ -1,5 +1,8 @@
 # 58. Places stand at the left, and their views on top
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+Read one with `git show 5316268a:docs/design/sidebar-screens.md`. The decision's text is unchanged.
+
 Date: 2026-12-26 · Status: accepted (Onur, 2026-12-26). Built with card #196, but for a bot's
 `instructions`, `permissions` and `skills` (point 3), and the iPhone (point 9). Changes ADR 50, point 1; ADR 53,
 points 1, 2 and 5; ADR 54, points 1 to 5. ADR 68 changes points 1 and 4: knowledge and the settings are views

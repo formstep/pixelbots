@@ -680,7 +680,7 @@ Two pages from the menu behind the factory's name, each pushed on the tab you're
 (top and end), [activity-empty.html](design/ios/activity-empty.html).
 
 What goes on, in ADR 41's groups and by the Mac's own rules
-(`crates/forge/src/tui/factory/overview.rs`, ported: [§8.8](#88-what-the-app-works-out-as-the-mac-does)).
+(implemented in `ForgeText/Overview.swift`; [§8.8](#88-what-the-app-works-out-as-the-mac-does)).
 A group with nothing in it isn't listed, and nothing is listed twice. Data: `run.list { limit: 50 }`,
 `routine.list`, `usage.summary`, `bot.list`.
 
@@ -1403,7 +1403,7 @@ heading, tags and `&amp;` show as written, and `__init__` is a name.
   lines, without a heading that stands over it.
 - **A message that's all code, or a table,** has no first sentence. On a Chat row and on a bot's page it
   begins with the first line of that. Under Done lately the run's line says what it was for, as on the Mac.
-- Code is colored by a port of `crates/forge/src/tui/syntax.rs`, for the languages it knows.
+- Code is colored by a port of `crates/forge-text/src/syntax.rs`, for the languages it knows.
 - **A link** shows its address beside its text, as on the Mac, and an address that stands for itself is
   one too, 44 points high to tap on a line of its own. In a paragraph what's added to it never covers
   another line. A tap asks first, with the whole
@@ -1430,7 +1430,7 @@ client's. So that the phone says what the Mac says, each of these is a port of t
 |---|---|
 | `marked` | `forge_core::text` |
 | The Markdown reader, a text's words in a line and its first sentence | `crates/forge-text/src/markup.rs`, `markup/` |
-| Code colors | `crates/forge/src/tui/syntax.rs` |
+| Code colors | `crates/forge-text/src/syntax.rs` |
 | A reply's fold: "read 3 files, ran 1 command", and each call's verb | `tui/activity.rs` (`words`) |
 | What waits, a line for each ask | `crates/forge/src/asks.rs` (`what`) |
 | An ask's head and its facts | `tui/view/ask.rs`, `ask/permission.rs`, `ask/mention.rs` |

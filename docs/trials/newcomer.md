@@ -10,7 +10,7 @@ and protocol each time, so runs can be compared.
 - Knows how to code a little and has used ChatGPT or Claude in a browser.
 - Has never used Claude Code, bots, a Kanban board for AI, or the word "factory" this way.
 - Wants one thing done: "a small website for my bakery with the menu and opening hours".
-- Reads only what Forge shows: the TUI, `--help`, error messages. Not docs/spec.md, not the
+- Reads only what Forge shows: the Mac app, `--help`, error messages. Not docs/spec.md, not the
   code. If they would give up, that's a finding; the operator then reads the docs to get unstuck
   and notes which page it took.
 
@@ -23,7 +23,7 @@ and protocol each time, so runs can be compared.
   Onur's installed Forge.
 - Real Claude Code (approved 2026-12-15), within the dogfood factory's shared cap of 3M tokens a
   day.
-- Start from nothing: `forge` with no factory registered.
+- Start from nothing: the Mac app on that separate `FORGE_HOME`, with no factory registered.
 
 ## What to write down (in `newcomer<N>/LOG.md`, one line each, with the time)
 

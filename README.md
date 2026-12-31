@@ -1,6 +1,6 @@
 # Forge
 
-A team of AI bots for your code, in your terminal.
+A team of AI bots for your code, in a Mac app.
 
 ## Getting started
 
@@ -9,7 +9,7 @@ and a signed-in CLI. Forge defaults to [Claude Code](https://code.claude.com).
 For Codex, put `codex` on your login PATH and sign in with ChatGPT using `codex login`.
 The dogfood build uses isolated dynamic tools in Codex CLI 0.180.0.
 
-After setting up a factory, send one of these messages in the terminal or iPhone chat.
+After setting up a factory, send one of these messages in the Mac or iPhone app's chat.
 From the command line use `forge say ':model'` or quote any command below the same way.
 
 | Chat message | Effect |
@@ -37,15 +37,20 @@ forge doctor
 The first build takes a few minutes. `forge doctor` checks your setup and tells you what to fix.
 From now on, Forge's background service starts when you log in.
 
-### 2. Open it in your project
+Build the Mac app (macOS 27, Xcode and `xcodegen` are needed):
 
 ```sh
-cd ~/code/shop
-forge
+bash apps/mac/scripts/build.sh
+open apps/mac/build/Forge.app
 ```
 
-The first time, Forge asks which code the bots work on, and where your *factory* goes: the folder
-that says who your bots are and what they may do. Both are filled in already, so press `⏎` twice.
+### 2. Make your factory
+
+In the app's first page, choose the code the bots work on and where your *factory* goes: the folder
+that says who your bots are and what they may do. Then make it.
+
+The `forge` command remains available in Terminal. Without a command it explains how to open the
+Mac app and lists the commands; `forge --help` has their options.
 
 ### 3. Say what you want
 
@@ -55,19 +60,19 @@ until you say yes.
 
 ### 4. Ask for something
 
-Just write, and `lead` answers. Or name the bot you want, and press `⏎` again when Forge asks if it should start:
+Just write, and `lead` answers. Or name the bot you want; the line over the prompt says whom your message starts:
 
 ```text
 @developer how do I run the tests here? Run them and tell me what fails.
 ```
 
-When a bot wants to do something you haven't allowed, it waits, and the top of the screen says
-`◆ 1 waiting`. Press `1` to allow it once, `2` to allow it for this run, or `n` to refuse.
+When a bot wants to do something you haven't allowed, it waits. Open Waiting in the sidebar to
+read what it asks and allow it once, choose another scope from its menu, or refuse it.
 
 Write `stop` to end every run in the chat you're in, or `@developer stop` to end only
 developer's.
 
-`/` lists every command, and `/help` explains the keys. You can close the window at any time: the
+`/` lists the app's commands, with a sentence for each. You can close the window at any time: the
 bots keep working.
 
 ## Next steps

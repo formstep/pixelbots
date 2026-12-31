@@ -1,5 +1,8 @@
 # 55. A project has files of its own, and what all projects share is Knowledge
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+Read one with `git show 5316268a:docs/design/terminal-after-review-screens.md`. The decision's text is unchanged.
+
 Date: 2026-12-25 · Status: accepted (Onur, 2026-12-25). Points 2 to 13 and 15 to 18 are built (card #169),
 the `knowledge` tab (1, card #170), and a project's files, routines and use in the terminal, as decided on
 2026-12-26 (cards #171 and #172, below); what you send (14) isn't yet. Changes ADR 54, point 1 (the `files` tab), and takes the place of

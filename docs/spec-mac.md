@@ -143,12 +143,21 @@ one's disk and goes by the same rules (I§10.2). There's no app lock on a Mac.
 
 Both need a relay. There's none for everybody yet (R§3.9).
 
-## 9. What the terminal has and the app doesn't
+## 9. The removal and what must come first
 
-- `!` and what a shell printed, shared with a chat.
-- The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
-  terminal's screens do.
-- Updating a template that's installed (`forge template update`): the terminal's screens never had it.
+[tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer of 2026-12-31.
+The eight small leftovers and the searchable event log go without replacements. Shell commands
+run in Terminal; paste what bots should read into the chat. `forge watch` prints new events.
+
+The removal stays on its branch until these are in:
+
+- **#296:** `#` finds cards; Up recalls your messages; a file or document you're reading can go
+  with your question. Remove the app's claim about slash commands and `!` working on the Mac.
+- **#297:** a project's About page, including what it used today and this week.
+- **#298:** all card actions beside the board and in narrow windows; failed services and routines
+  that switched themselves off in Waiting; linking a missing folder in the app.
+
+Updating an installed template remains a command: `forge template update`.
 
 ## 10. How it's built
 

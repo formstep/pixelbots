@@ -1,5 +1,8 @@
 # 39. Each board names its own columns, and a column says what it acts as
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+List them with `git ls-tree 5316268a:docs/design/board-columns`. The decision's text is unchanged.
+
 Date: 2026-12-24 · Status: accepted (Onur, 2026-12-24), both points under "Settled" as
 recommended. Onur asked for columns per project and chose a project's own set over new names for
 the five. Replaces ADR 5's fixed columns.

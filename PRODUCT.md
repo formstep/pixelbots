@@ -9,7 +9,7 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 ## Positioning
 
 **Forge is a Mac app where a team of AI bots builds, tests, reviews and repairs your software.**
-An iPhone app goes with it, and the terminal's screens go once the Mac app does all they do
+An iPhone app goes with it; `forge` keeps the command-line tools
 ([ADR 69](forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md)). You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
 projects they work on together. You follow what happens and step in where they need your yes.
 

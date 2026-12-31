@@ -4,9 +4,8 @@
 
 Each project has a board of cards in five columns: Backlog, Ready, In progress, Review, Done, or
 in [columns of its own](#columns-of-your-own).
-In the TUI a project opens on them, and `⏎` goes into them: the arrows move from card to card, and `⏎`
-opens one. To add, move, assign or edit a card, ask a bot: press `tab` under the columns and write what
-you want done with the card you're on. Or from a shell:
+In the Mac app, open the project's Board and choose a card. To add, move, assign or edit a card,
+ask a bot in the project's chat or on the card, naming its number. Or from a shell:
 
 ```sh
 forge card create Export orders as CSV --description "GET /orders.csv with a header row" --assignee developer --priority high
@@ -26,10 +25,10 @@ bot's you ask.
 card any more, `Is it done?` is on the card and in Waiting, with what your yes would do, and under that
 what helps you decide. It's about all that was done on the card since your last no. In Waiting that's how
 the last message of the newest run that completed begins, with the name of the bot if it's another than the
-card's own, and how many files changed; `⏎` opens the card, which has the
-message whole and names the first five files. `forge approval show` names them all. `y` [brings the work into your branch](#your-yes-brings-the-work-in) and puts the card in Done,
-and the cards that waited for it start. `n` puts you in the
-prompt under it: write what's missing, and its bot works on. Or from a shell, where 31 is the ask's number:
+card's own, and how many files changed. Open the card to read the report whole;
+`forge approval show` names every changed file. Yes [brings the work into your branch](#your-yes-brings-the-work-in)
+and puts the card in Done, and the cards that waited for it start. With no, write what's missing,
+and its bot works on. Or from a shell, where 31 is the ask's number:
 
 ```sh
 forge approval show 31
@@ -52,7 +51,7 @@ Writing `#41` in a message gives each bot you ask that card to read. If you name
 its own bot alone, as in `@developer start #41`, your message goes to the card and the bot works
 on it there.
 
-**You can write on a card.** In the TUI, open it and press `tab`: the prompt says whether
+**You can write on a card.** Open it in the Mac app: the prompt says whether
 your message starts somebody before you send it. Or from a shell:
 
 ```sh
@@ -95,13 +94,13 @@ If a card needs a copy and your checkout is on no branch, it stays in Ready unti
 
 ### Your yes brings the work in
 
-When you answer `y`, Forge merges the card's branch with the one you were on when its work began, runs
+When you answer yes, Forge merges the card's branch with the one you were on when its work began, runs
 the [checks you named](connections.md#folders) on the result, and only then moves your branch to it. If
 you're on that branch, your files change with it; on another they stay. Then the card is in Done, and
 its copy and its branch go. Forge pushes nothing.
 
-Cards of one folder come in one after another. Until one is in, you can take your yes back with `^c`
-on the card, or:
+Cards of one folder come in one after another. Until one is in, choose "Take back your yes" on
+the card, or:
 
 ```sh
 forge card take-back 41
@@ -153,9 +152,8 @@ rule, in Ready, and take a card to another project. A card in Ready stays, and s
 going on or one that waits for another. What it writes on a card in such a run starts nobody.
 To add the rule in a factory you already have, see below.
 
-The card's activity says who changed what: `forge card show 41`, or open the card in the TUI and
-press `v`. When a bot replaces a title or a description, the old text is kept there, without any
-secrets it held.
+`forge card show 41` says who changed what. When a bot replaces a title or a description,
+the old text is kept there, without any secrets it held.
 
 **Starting work and saying that a card is done are a rule of their own, `ready_card`.** It covers
 making a card in Ready, moving one there, and moving a card to Done, which starts the cards in

@@ -1,5 +1,8 @@
 # 38. Bots make the changes; you ask, see, answer and stop
 
+Archive note (card #255): the terminal drawings named below are preserved at commit `5316268a`.
+List them with `git ls-tree 5316268a:docs/design/read-only`. The decision's text is unchanged.
+
 Date: 2026-12-23 · Status: the principle is Onur's, in his words below (2026-12-23); this text of it
 waits for his yes. For the board it's built, from `feat/bots-change-you-ask` (in `main` on Onur's
 Mac since 2026-12-23, by his yes to merging it): bots' `move_card` and `edit_card`, the prompt at

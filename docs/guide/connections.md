@@ -7,17 +7,17 @@ its bots, and the folder they work in. Several projects may work in one folder, 
 two features of one app at the same time.
 
 **Tell the lead what you want.** Type `/new-project customers want their orders as CSV`, or just
-write it in the factory's chat. `+ new project`, the last row under your projects at the left, takes
-you there with the command in the prompt; it sends nothing until you do. The lead may ask you a
+write it in the factory's chat. The `+` in the Mac app's sidebar puts the command in the prompt;
+it sends nothing until you do. The lead may ask you a
 question or two, then proposes the project: what its bots are told, its bots, its folder and its
 first cards. The ask is in Waiting and shows all of it, and what your yes starts at once, what waits
-for another card and what goes to Backlog. If one of your routines starts on the new cards, `y`
-names it. A long one is read with `pgup` and `pgdn`, and `y` works once you've seen its end. `y`
-makes the project with all its cards and opens its board; `n` makes nothing.
+for another card and what goes to Backlog. If one of your routines starts on the new cards, the
+ask names it. Read a long proposal to its end before accepting it. Yes makes the project with
+all its cards; no makes nothing.
 
 If the lead had read something from outside, the ask says so at its top, and no card starts its bot:
 the cards go to Backlog. If something changed while the ask waited, such as a bot that's gone or a
-folder that's linked somewhere else, `y` makes nothing and says why.
+folder that's linked somewhere else, yes makes nothing and says why.
 
 The lead can also propose another set of bots for a project that's there, or other instructions. You
 see both as they were and as they'd be.
@@ -26,7 +26,7 @@ This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `projects = "a
 suggests has it. There's no `always`: you say yes to each project.
 
 If nobody you have can do a part of it, the proposal may bring a new bot. It comes first in the ask,
-and the same `y` makes it: see [Let the lead add one](bots.md#let-the-lead-add-one).
+and the same yes makes it: see [Let the lead add one](bots.md#let-the-lead-add-one).
 
 **Or make one yourself,** from a shell:
 
@@ -196,7 +196,7 @@ forge secret list
 forge secret delete STRIPE_TEST_KEY
 ```
 
-A value is typed hidden and never shown again; `/secrets` in the TUI does the same. If a secret
+A value is typed hidden and never shown again; Settings in the Mac app has the same controls. If a secret
 isn't set, the command doesn't run and the bot is told the secret's name. Anything that looks
 like a secret value in what bots and you see becomes `[redacted]`.
 

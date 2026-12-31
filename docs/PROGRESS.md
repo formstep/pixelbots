@@ -891,8 +891,10 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
 - **The relay on Cloudflare.** Nothing outside this Mac's network works before it: the steps, what they cost
   and how to take each back are in [guide/phone.md](guide/phone.md). The Forge that runs has to be the new
   build too.
-- **The terminal's screens go** (card #255), once you've tried the Mac app.
-- **The event log**: only the terminal's screens show it. A page in the app, a `forge` command, or let it go?
+- **Card #255 stays on its branch until #296, #297 and #298 are in.** Onur approved the removal
+  and the eight small leftovers on 2026-12-31; the event log was let go too. The inventory and
+  answer are in [tui-to-mac.md](tui-to-mac.md). Older completed entries below and above describe
+  the client that existed then; deleted drawings can be read at commit `5316268a`.
 
 - **Automatic backlog picks** ([ADR 61](../forge/knowledge/adr/0061-backlog-picks.md)).
   Local implementation only. Review the standing policy before installation and
