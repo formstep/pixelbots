@@ -24,6 +24,7 @@ struct DeskSidebar: View {
                     }
                     .padding(.horizontal, Desk.rowSides)
                     .frame(height: Desk.head)
+                    .padding(.bottom, Space.s)
                     .contentShape(.rect)
                     .gesture(WindowDragGesture())
                     DeskFactory(session: session, chosen: $chosen)
@@ -68,7 +69,11 @@ struct DeskSidebar: View {
         }
         ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
             pick(.bot(bot.id)) {
-                DeskBotRow(bot: bot, look: seen.looks[bot.id], works: store.works(bot))
+                DeskBotRow(
+                    bot: bot, look: seen.looks[bot.id], works: store.works(bot),
+                    needsYou: store.waitingAsks.contains {
+                        AskPage($0, store.place(of: $0), store.leader, seen.moment).bot == bot.id
+                    } || bot.state?.mark == .asks)
             }
             .deletes(.bot(bot.id), by: deleting, in: store)
         }
@@ -203,10 +208,9 @@ private struct DeskBotRow: View {
     let bot: BotInfo
     let look: Look?
     let works: Bool
+    let needsYou: Bool
 
     @Environment(\.measures) private var measures
-
-    private var needsYou: Bool { bot.state?.mark == .asks }
 
     var body: some View {
         HStack(spacing: Space.m) {

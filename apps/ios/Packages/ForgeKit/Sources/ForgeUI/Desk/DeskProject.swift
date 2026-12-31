@@ -36,28 +36,32 @@ struct DeskProject: View {
     private var project: some View {
         let read = store[board: name]
         return Page(
-            session, store, .projects, needs: [.bots, .projects, .runs, .asks, .board(project: name)],
+            session, store, .projects, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
+                .union(store.isHere ? [.files(project: name)] : []),
             problems: [read.problem, store.projects.problem], isRead: read.value != nil,
             hasPrompt: false
         ) { _ in
             DeskPageHead(title: inALine(name)) {
                 if let project = store.projects.value?.first(where: { $0.name == name }), !project.about.isEmpty {
-                    Text(verbatim: inALine(project.about)).type(.body).foregroundStyle(Paint.muted)
+                    Text(verbatim: flowing(String(project.about.split(whereSeparator: \.isNewline).first ?? ""))).type(.body).foregroundStyle(Paint.muted)
                 }
             }
             .padding(.top, Space.xxl)
         } content: { _ in
             if let board = read.value {
                 let columns = BoardList(board).columns.filter { $0.actsAs != .known(.done) }
-                let now = columns.filter { ![.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
+                let going = columns.filter { ![.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
+                let now = going.filter(\.waitsForYou)
+                    + going.filter { !$0.waitsForYou && $0.state == .working }
+                    + going.filter { !$0.waitsForYou && $0.state != .working }
                 let next = columns.filter { [.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
                 if now.isEmpty && next.isEmpty { EmptyLine("Nothing is under way here yet.") }
                 if !now.isEmpty {
-                    SectionLabel(name: "Now", isFirst: true)
+                    DeskWorkLabel(name: "Now", isFirst: true)
                     ForEach(now, id: \.number) { card in work(card, isNext: false) }
                 }
                 if !next.isEmpty {
-                    SectionLabel(name: "Next")
+                    DeskWorkLabel(name: "Next")
                     ForEach(showsNext ? next : Array(next.prefix(Desk.few)), id: \.number) { card in
                         work(card, isNext: true)
                     }
@@ -69,9 +73,19 @@ struct DeskProject: View {
                     }
                 }
                 if store.isHere {
-                    SectionLabel(name: "Files")
-                    Button("Files", systemImage: "chevron.right") { showsFiles = true }
-                        .buttonStyle(AnswerStyle(isQuiet: true))
+                    DeskWorkLabel(name: "Files")
+                    Button { showsFiles = true } label: {
+                        HStack(spacing: Space.s) {
+                            if let count = store.shelf[files: name].value?.count {
+                                Text(count == 1 ? "1 file" : "\(count) files")
+                            } else {
+                                Text("Open files")
+                            }
+                            Image(systemName: "chevron.right").imageScale(.small)
+                        }
+                        .type(.footnote).foregroundStyle(Paint.muted)
+                    }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
                 }
             }
         }

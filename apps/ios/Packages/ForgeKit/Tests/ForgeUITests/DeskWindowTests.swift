@@ -19,9 +19,8 @@ import Testing
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
-            "chat", "waiting", "results", "activity", "knowledge", "used", "settings", "project:shop",
-            "board:shop", "files:shop", "bot:developer", "memory:developer", "about:developer", "card:83", "run:145",
-            "routine:nightly-e2e",
+            "chat", "results", "bots", "knowledge", "used", "settings", "project:shop",
+            "files:shop", "bot:developer", "memory:developer", "about:developer", "card:83", "card:80",
         ]
 
     @Test(.enabled(if: said["FORGE_SHOTS"] != nil), arguments: places, [ColorScheme.dark, .light])
@@ -31,6 +30,17 @@ import Testing
         // The first one lacks some of the sidebar beside large pictures.
         _ = try stage.picture()
         try stage.picture().keep("w-\(name)-\(scheme)\(Self.isOver ? "-over" : "")")
+        if place == "settings" {
+            try await stage.scroll(widerThan: Desk.sidebar.most)
+            try stage.picture().keep("w-settings-groups-\(scheme)")
+        }
+        if place == "project:shop" {
+            let comparison = try await self.stage(place) {
+                $0.scheme = scheme
+                $0.screen = CGSize(width: 1_180, height: 780)
+            }
+            try comparison.picture().keep("w-project-comparison-\(scheme)")
+        }
     }
 
     private nonisolated static let isOver = said["FORGE_OVER"] != nil
@@ -49,7 +59,9 @@ import Testing
     }
 
     private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {
-        let session = Session(link: DemoLink(hasPast: true), clock: .demo())
+        let session = Session(
+            link: ["results", "card:80"].contains(place) ? FinishedDeskLink() : DemoLink(hasPast: true),
+            clock: .demo())
         let stage = try await Stage(
             DeskView(session: session, opening: place).environment(\.isAllPointedAt, Self.isOver),
             of: session, Self.window.with(change))

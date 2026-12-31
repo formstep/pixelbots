@@ -19,7 +19,6 @@ public struct DeskView: View {
     @State private var deleting = Deleting()
     /// A card shown over the first place, for a script that takes pictures.
     private let pushed: Place?
-    private let beside: Int?
     private let ask: Int?
     /// `chat:/new`: what's in the prompt then.
     private let draft: String?
@@ -32,7 +31,6 @@ public struct DeskView: View {
         first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
         pushed = opening.flatMap(Place.init(written:))
-        beside = CommandLine.arguments.last.flatMap(Int.init)
     }
 
     public var body: some View {
@@ -44,18 +42,10 @@ public struct DeskView: View {
         } detail: {
             NavigationStack(path: path) {
                 if let store = session.shown, let chosen {
-                    DeskRoot(session: session, store: store, place: chosen, card: beside)
+                    DeskRoot(session: session, store: store, place: chosen)
                         .id(chosen)
                         .navigationDestination(for: Place.self) { place in
-                            Group {
-                                if case .card(let number) = place {
-                                    DeskCardPage(session: session, store: store, number: number)
-                                } else {
-                                    PushedScreen(session: session, place: place, tab: whereabouts.tab)
-                                        .onDesk(title(of: place))
-                                }
-                            }
-                            .asLargeAsTheWindow()
+                            DeskPushed(session: session, store: store, place: place).asLargeAsTheWindow()
                         }
                 } else if session.isHere, session.reach == nil, session.factories.value?.isEmpty == true {
                     DeskFirst(session: session)
@@ -75,6 +65,7 @@ public struct DeskView: View {
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
         .environment(\.run, Handed(does: run))
         .environment(\.deskConversation, Handed(does: talk))
+        .environment(\.deskDestination, Handed(does: go))
         .environment(\.enlarge, Handed { enlarged = $0 })
         .environment(
             \.sidebar,
@@ -92,7 +83,7 @@ public struct DeskView: View {
             }
         }
         .onChange(of: chosen) { before, _ in
-            (whereabouts.open, whereabouts.beside) = ([:], nil)
+            whereabouts.open = [:]
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
             if before == nil, let pushed {
@@ -180,15 +171,6 @@ public struct DeskView: View {
             Task { _ = await store.set(routinesPaused: called.command == .pause) }
         }
         return nil
-    }
-
-    /// What's in its head too is said there in other words.
-    private func title(of place: Place) -> String {
-        switch place {
-        case .run(let number): "Run #\(number)"
-        case .routine: "Routine"
-        default: barTitle(place, factory: session.shownFactory?.name ?? "") ?? ""
-        }
     }
 
     private func go(to place: DeskPlace) {
@@ -283,33 +265,33 @@ private struct DeskRoot: View {
     let session: Session
     let store: FactoryStore
     let place: DeskPlace
-    /// Beside a board, for a script that takes pictures.
-    let card: Int?
-
     var body: some View {
         switch place {
         case .chat:
-            ChatScreen(session: session, store: store, talk: .lead).onDesk("Chat")
+            ChatScreen(session: session, store: store, talk: .lead).onDesk(store.lead?.id ?? "Chat")
+                .environment(\.deskHeadFace, store.lead.flatMap { store.looks[$0.id] })
         case .waiting:
             DeskWaiting(session: session, store: store)
         case .activity:
-            ActivityScreen(session: session, store: store, tab: .bots)
-                .onDesk("Activity", hasRail: true)
+            DeskBot(session: session, store: store)
         case .bots:
             DeskBot(session: session, store: store)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
+            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used today")
+                .environment(\.isDeskSettingsChild, true)
         case .results: DeskResults(session: session, store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
             DeskProject(session: session, store: store, name: name)
         case .files(let name):
             DeskFiles(session: session, store: store, project: name).underDeskHead(inALine(name)) {}
-        case .knowledge: DeskKnowledge(session: session, store: store)
+        case .knowledge: DeskKnowledge(session: session, store: store).environment(\.isDeskSettingsChild, true)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
-        case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Settings")
-        case .about(let bot): DeskBotAbout(session: session, store: store, bot: bot).onDesk("Settings")
+        case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Memory")
+                .environment(\.isDeskSettingsChild, true)
+        case .about(let bot): DeskBotAbout(session: session, store: store, bot: bot).onDesk("What it may do")
+                .environment(\.isDeskSettingsChild, true)
         }
     }
 }
@@ -344,14 +326,10 @@ extension View {
     /// same ground from side to side.
     @ViewBuilder
     func onDesk(
-        _ title: String, wide: CGFloat = Desk.page, hasRail: Bool = false, saysName: Bool = true,
+        _ title: String, wide: CGFloat = Desk.page, saysName: Bool = true,
         @ViewBuilder beside: () -> some View = { EmptyView() }
     ) -> some View {
-        if hasRail {
-            deskColumn(wide).besideRail().underDeskHead(title, saysName: saysName, beside: beside)
-        } else {
-            deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
-        }
+        deskColumn(wide).underDeskHead(title, saysName: saysName, beside: beside)
     }
 
     /// Whatever it would need: the window asks for its least size at no width
@@ -419,6 +397,9 @@ private struct DeskHead<Beside: View>: View {
     @Environment(\.sidebar) private var sidebar
     @Environment(\.reached) private var reached
     @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.isDeskSettingsChild) private var isSettingsChild
+    @Environment(\.deskDestination) private var destination
+    @Environment(\.deskHeadFace) private var face
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -448,6 +429,11 @@ private struct DeskHead<Beside: View>: View {
                     }
                     .keyboardShortcut("[")
                 }
+                if isSettingsChild {
+                    Button("Settings", systemImage: "chevron.left") { destination.does(.settings) }
+                        .buttonStyle(AnswerStyle(isQuiet: true))
+                }
+                if let face { FaceView(look: face, pixel: Pixel.name) }
                 Text(verbatim: title)
                     .type(.headline)
                     .foregroundStyle(Paint.text)

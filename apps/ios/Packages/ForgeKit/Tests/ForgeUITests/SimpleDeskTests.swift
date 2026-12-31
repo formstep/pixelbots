@@ -19,6 +19,42 @@ import Testing
         return (stage, session)
     }
 
+    @Test func theLeadIsNamedOnceAndNotOnEachMessage() async throws {
+        let (stage, _) = try await stage("chat")
+        let heard = try await stage.heard()
+        #expect(heard.filter { $0.role == "AXHeading" && $0.label == "lead" }.count == 1)
+        #expect(!heard.contains { $0.role == "AXHeading" && $0.label.hasPrefix("lead,") })
+    }
+
+    @Test func aQuestionRowHandsItsExactAskToChat() async throws {
+        let demo = try await Demo()
+        var opening: DeskConversation?
+        let stage = try await Stage(
+            DeskBot(session: demo.session, store: demo.store, bot: "qa")
+                .environment(\.isDesk, true)
+                .environment(\.deskConversation, Handed { opening = $0 }),
+            of: demo.session, window)
+        try await until { demo.store.asks.isSettled }
+        let row = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains("needs you") })
+        row.press()
+        #expect(opening?.question == 41)
+        #expect(opening?.words == "")
+    }
+
+    @Test func settingsKeepKnowledgeUsageAndBotDetailsWithoutPrompts() async throws {
+        let (stage, _) = try await stage("settings")
+        try await stage.scroll(widerThan: Desk.sidebar.most)
+        let heard = try await stage.heard()
+        for group in ["Knowledge", "What bots may do", "Memory", "Usage"] {
+            #expect(heard.contains { $0.label == group }, "\(group)")
+        }
+        #expect(!heard.contains { $0.role == "AXTextField" })
+        try #require(heard.first { $0.role == "AXButton" && $0.label == "Knowledge" }).press()
+        let reading = try await stage.heard()
+        #expect(reading.contains { $0.label == "Settings" && $0.role == "AXButton" })
+        #expect(!reading.contains { $0.role == "AXTextField" && $0.label.hasPrefix("Write") })
+    }
+
     @Test func workFromALinkHasNoPromptFactsOrRunAndTalkGoesToChat() async throws {
         let (stage, session) = try await stage("card:83")
         let heard = try await stage.heard()
@@ -81,9 +117,10 @@ import Testing
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Now" })
         #expect(!heard.contains { $0.role == "AXTextField" || $0.role == "AXRadioButton" })
+        session.shown?.chat(.lead).draft = "keep these words"
         try #require(heard.first { $0.label == "Talk to developer" }).press()
         try await stage.settle()
-        #expect(session.shown?.chat(.lead).draft == "@developer ")
+        #expect(session.shown?.chat(.lead).draft == "@developer keep these words")
     }
 
     @Test func aProjectIsNowNextAndFilesAndOnlyChatHasAPrompt() async throws {

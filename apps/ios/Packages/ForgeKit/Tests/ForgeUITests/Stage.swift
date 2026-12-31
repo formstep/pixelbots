@@ -214,9 +214,9 @@ final class Stage {
 
     /// Scrolls down by so many points, or to the end. Says how far it went.
     @discardableResult
-    func scroll(by points: CGFloat = .infinity) async throws -> CGFloat {
-        // The prompt's text may scroll too: the list is the first.
-        let list = try #require(views(NSScrollView.self).first)
+    func scroll(by points: CGFloat = .infinity, widerThan width: CGFloat = 0) async throws -> CGFloat {
+        // A Mac window also has a sidebar; a test may choose its detail list.
+        let list = try #require(views(NSScrollView.self).first { $0.bounds.width > width })
         let clip = list.contentView
         let start = clip.bounds.minY
         let end = {

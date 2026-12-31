@@ -1049,17 +1049,31 @@ A notification is the system's, with the app's icon and one of two sentences: "A
 It has the iPhone app's colors, type, faces, chat and asks, and this of its own. Its measures are `enum Desk`
 in `Tokens.swift`.
 
-**The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
-switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
-the page, with "Start Forge" at the right where it only isn't running. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
-(what waits, knowledge, files) has the list at the left, 280 wide, and what you read right beside it. Results are as
-wide as 1,200, a board as wide as the window. What a page is about stands at its top in `title1` with one line
-under it, and a bot's face before it where it's a bot's.
+**The simpler Mac app.** [docs/design/simple/README.md](../../docs/design/simple/README.md) and its Mac pictures
+replace the earlier Mac layouts. The iPhone screens above stay unchanged on this card. Questions over Chat's prompt
+are a separate implementation; `DeskChat`'s foot and `DeskWaiting` are untouched here.
 
-**Rows, not boxes.** What belongs together stands under a label in `headline` (in a narrow list, a small gray one), as
-rows whose words all begin at the page's edge. A line, one of the screen's pixels, is drawn only between two rows
-that have controls. Only an ask, a card on a board and your own words have a ground. A list shows its first few and
-then "Show 10 more".
+**The page.** One head, `Desk.head` (34), with the way back at the left and Talk to developer, Talk about shop or
+Talk about this at the right. These open Chat with the words begun; no page but Chat has a prompt. There is no
+Chat/Board/Files switcher. That the factory isn't reached is said once in the head, with Start Forge where the
+local engine can be started. A page is one centered column, `Desk.page` (720) including its margins. Knowledge and
+Files retain their existing list and reader. A piece of work uses `Desk.workPage` (800), from `mac-work-finished.png`;
+unfinished work follows `iphone-work.png` in that column (operator, #327). The card's inspector and facts are gone.
+What a page is about stands at its top in `title1` with one line under it, and a bot's face before it where it's a bot's.
+
+**One work row.** The bot's face, the work's name in `body`, and how it stands in `footnote`, under a muted
+section label. On one bot's page the face isn't repeated. No boxes, card numbers, runs or steps. Needs you has the
+empty `PixelMark.field`; got stuck has `PixelMark.crack`. Questions are Now rows that open Chat. Projects show Now,
+Next (the first `Desk.few`, then more in place), and Files; the project's sentence is its `about` for now (operator,
+#327). Bots shows Now, Today, Yesterday and older days, replacing the separate Activity page and its rail.
+A line, one screen pixel, is drawn only between rows that have controls.
+
+**Results.** `Desk.results` is the same 720-point column. Each comparison has two `Desk.resultPicture` pictures
+(332 each), `space-l` between them, and `margin` at each side. This token is approved by the operator on #327.
+The result sentence opens the same work page; project and day stand under it. Before and After are muted footnotes.
+Two comparisons fit in the window. Only accepted finished work is listed; what still needs a yes isn't a result.
+On a finished work page, What was tried and What was asked follow the pictures. On unfinished work, what was asked
+comes first, then Now with the bot's last words and Stop.
 
 **A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
 every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: the sidebar, what
@@ -1078,9 +1092,17 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 **Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
 yet asks one thing in a column of 420, in `title2`.
 
-**The sidebar** is the Mac's own material, made darker, with the blue shade from its top to its foot. Its symbols,
-letters and faces stand in one column. At the right is one word on how things stand, its color in the mark before it and not
-in the word. It fades out where it scrolls.
+**The sidebar** is the Mac's own material, made darker, with the blue shade from its top to its foot. It has
+Chat (with the white waiting count), Results, Projects by name and Bots by face and name. No lead among the bots:
+the lead is Chat. No project letter tiles, task counts, bot subtitles or idle face grid. A bot's empty field takes
+precedence over its moving tiles; marks stand alone with their tooltip and VoiceOver word. Projects and Bots have
+`+` at the right of their heading; Bots itself opens everyone's timeline. Quiet projects unfold in place.
+The factory's name opens the native menu: Used today, Settings and other factories. Pause all work is absent until
+#330 supplies a real factory-wide pause; never use those words for the routines-only switch (operator, #327).
+
+**Settings** keeps its existing controls and groups Knowledge, services and keys, phones and other Macs, what bots
+may do (instructions, skills and model), memory, routines and usage. A group's reader has a way back to Settings.
+Routines keep their switches but no history destination. None of these pages has a prompt.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
 moves from its place: only colors and fades stay, and faces stand still.
@@ -1092,7 +1114,7 @@ stand there. A time under a day's name is only the time.
 default. If it can't be, the title is "Can't delete shop", the words say why and what to do in this window, never a
 `forge` command, and the button is "Close". When no answer came to your yes, the title is "Not known yet", the words
 say that it may be deleted or not, and the button is "Close" too. ⌘⌫ is for the open project, and does nothing while a
-card is open over it or beside its board.
+piece of work is open over it.
 
 ## Motion
 

@@ -36,6 +36,20 @@ struct DeskSettings: View {
                 DeskPhones(session: session, store: store)
             }
             if let entry, let paired = entry.paired { away(entry, paired) }
+            if store.isHere {
+                SectionLabel(name: "Knowledge")
+                DeskSettingsLink(name: "Knowledge", symbol: "book.closed", place: .knowledge)
+                SectionLabel(name: "What bots may do")
+                ForEach(store.team, id: \.id) { bot in
+                    DeskSettingsLink(name: "\(inALine(bot.id))", symbol: "person", place: .about(bot.id))
+                }
+                SectionLabel(name: "Memory")
+                ForEach(store.team, id: \.id) { bot in
+                    DeskSettingsLink(name: "\(inALine(bot.id))", symbol: "text.book.closed", place: .memory(bot.id))
+                }
+            }
+            SectionLabel(name: "Usage")
+            DeskSettingsLink(name: "Used today", symbol: "chart.pie", place: .used)
         }
         .onDesk("Settings")
     }
@@ -107,7 +121,7 @@ struct DeskSettings: View {
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
                         symbol: "clock", look: look(routine), name: "\(readable(routine.name))",
-                        why: "\(says(routine))", opens: .routine(routine.name)
+                        why: "\(says(routine))"
                     ) {
                         let isOn = routine.switch == .known(.on)
                         if store.isHere {

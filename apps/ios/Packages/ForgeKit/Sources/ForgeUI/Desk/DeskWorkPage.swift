@@ -37,7 +37,7 @@ struct DeskWorkPage: View {
                             pictureWidth: (Desk.workPage - 2 * Space.margin - Space.l) / 2)
                     }
                     if !result.tried.isEmpty {
-                        SectionLabel(name: "What was tried")
+                        DeskWorkLabel(name: "What was tried")
                         ForEach(result.tried.indices, id: \.self) { index in
                             let tried = result.tried[index]
                             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
@@ -51,7 +51,7 @@ struct DeskWorkPage: View {
                         }
                     }
                 }
-                SectionLabel(name: "What was asked")
+                DeskWorkLabel(name: "What was asked")
                 asked
             } else {
                 asked
@@ -61,7 +61,7 @@ struct DeskWorkPage: View {
         .padding(.top, Space.xxl)
     }
 
-    @ViewBuilder private var asked: some View {
+    @ContentBuilder private var asked: some View {
         if let text = detail.asksFor {
             WrittenBy(written: detail.written, looks: store.looks)
             MarkdownView(text: text, style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id))))
@@ -75,14 +75,14 @@ struct DeskWorkPage: View {
             .joined(separator: " · ")
     }
 
-    @ViewBuilder private var now: some View {
+    @ContentBuilder private var now: some View {
         let chat = store.chat(.card(card.number))
         let last = chat.messages.last { $0.authorKind == .known(.bot) }
         let live = chat.replies.last
         let bot = live?.bot ?? last?.author
         let words = live?.text ?? last?.text
         let active = store.runs(in: .card(card.number)).filter(\.isActive)
-        SectionLabel(name: "Now")
+        DeskWorkLabel(name: "Now")
         if let words, !words.isEmpty {
             HStack(alignment: .top, spacing: Space.m) {
                 FaceView(look: bot.flatMap { store.looks[$0] }, pixel: Pixel.row, works: !active.isEmpty)

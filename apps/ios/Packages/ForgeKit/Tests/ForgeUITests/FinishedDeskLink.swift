@@ -15,6 +15,15 @@ final class FinishedDeskLink: DeskLink {
 
     func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
         let answer = try await demo.call(method, params)
+        if method == .approvalList,
+            let asks = try JSONSerialization.jsonObject(with: answer) as? [[String: Any]]
+        {
+            let pending = asks.filter { ask in
+                let detail = ask["ask"] as? [String: Any]
+                return detail?["kind"] as? String != "done" || detail?["card"] as? Int != 80
+            }
+            return try JSONSerialization.data(withJSONObject: pending)
+        }
         if method == .cardShow,
             var detail = try JSONSerialization.jsonObject(with: answer) as? [String: Any],
             var card = detail["card"] as? [String: Any],

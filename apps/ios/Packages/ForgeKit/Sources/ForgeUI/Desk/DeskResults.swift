@@ -21,6 +21,14 @@ struct DeskResults: View {
                     let finished = results.filter { store[card: $0.card].value?.card.isDone == true }
                         .sorted { ($0.atMs, $0.card) > ($1.atMs, $1.card) }
                     ForEach(finished, id: \.card) { ResultView(store: store, result: $0, moment: session.moment) }
+                    ForEach(results, id: \.card) { result in
+                        if let problem = store[card: result.card].problem {
+                            FailureLine(words: flowing(problem)) { store.retry([.card(result.card)]) }
+                        }
+                    }
+                    if finished.isEmpty, !results.isEmpty, results.allSatisfy({ store[card: $0.card].value != nil }) {
+                        EmptyLine("Finished work appears here once you say it is done.")
+                    }
                 }
             }
             .padding(.horizontal, Space.margin)

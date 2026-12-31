@@ -21,7 +21,7 @@ struct DeskTimeline: View {
         }.sorted { $0.number < $1.number }
         let days = Happenings(runs: runs, store.leader, at: seen.moment).days
         if !asks.isEmpty || !active.isEmpty {
-            SectionLabel(name: "Now", isFirst: true)
+            DeskWorkLabel(name: "Now", isFirst: true)
             ForEach(asks, id: \.id) { ask in
                 let place = store.place(of: ask)
                 let page = AskPage(ask, place, store.leader, seen.moment)
@@ -33,14 +33,18 @@ struct DeskTimeline: View {
             ForEach(active, id: \.number) { run in
                 DeskWorkRow(
                     store: store, title: run.cardTitle ?? run.outcome ?? "Work in Chat", bot: run.bot,
-                    under: run.card.flatMap { card in store.boards.value?.first { $0.numbers.contains(card) }?.project } ?? "Chat", hasFace: bot == nil, works: true
+                    under: run.card.flatMap { card in store.boards.value?.first { $0.numbers.contains(card) }?.project } ?? "Chat", hasFace: bot == nil, works: run.state == .working
                 ) { open(run.card) }
             }
         }
         ForEach(days, id: \.name) { day in
-            let events = day.events.filter { $0.kind != .needsYou }
+            let events = day.events.filter { event in
+                event.kind != .needsYou && !asks.contains { ask in
+                    event.card != nil && store.card(of: ask) == event.card
+                }
+            }
             if !events.isEmpty {
-                SectionLabel(name: day.name)
+                DeskWorkLabel(name: day.name)
                 ForEach(events, id: \.run) { event in
                     DeskWorkRow(
                         store: store, title: event.about, bot: event.bot,

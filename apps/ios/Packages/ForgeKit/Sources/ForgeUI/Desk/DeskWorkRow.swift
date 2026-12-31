@@ -41,7 +41,7 @@ struct DeskWorkRow: View {
                 }
             }
             .multilineTextAlignment(.leading)
-            .padding(.vertical, Space.s)
+            .padding(.vertical, Space.xs)
             .contentShape(.rect)
         }
         .buttonStyle(DeskRowStyle(hangs: true))

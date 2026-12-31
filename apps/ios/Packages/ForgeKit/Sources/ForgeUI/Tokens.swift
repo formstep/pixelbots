@@ -208,9 +208,6 @@ enum Desk {
     static let lane: CGFloat = 200
     /// How many cards of a column show at first, and how many more each time.
     static let cards = 10
-    /// How a card stands, beside it, and from how wide a page on.
-    static let facts: CGFloat = 200
-    static let factsFrom: CGFloat = 760
     /// The least room of something that was tried, beside the next one.
     static let check: CGFloat = 240
     /// The head over a page and the sidebar, a button in it, and the room of
@@ -250,27 +247,17 @@ enum Desk {
     /// No click answers the ask that took another's place for that long.
     static let rest: Duration = .milliseconds(600)
     static let editor = CGSize(width: 720, height: 560)
-    /// Cards of a bot that show at first, of each kind.
-    static let few = 5
-    /// A card beside its board.
-    static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
+    /// Three Next rows before the rest unfold, as in mac-project.png.
+    static let few = 3
     /// How much of a limit is used, as a ring, and a day's bar.
     static let ring: CGFloat = 96
     static let ringLine: CGFloat = 5
     static let bar: CGFloat = 4
     static let fills = Animation.smooth(duration: 0.6)
-    /// The room of a timeline's rail, its marks (at the day, at a thing of
-    /// it, and where you are), and how high each stands.
-    static let rail: CGFloat = 60
-    static let tick: (
-        day: CGFloat, small: CGFloat, here: CGFloat, high: CGFloat, apart: CGFloat, dayApart: CGFloat
-    ) = (12, 6, 20, 2, 9, 22)
     /// A time at a timeline's side.
     static let clock: CGFloat = 38
     static let moves = Animation.smooth(duration: 0.2)
-    /// With no more bots than that, each stands in the sidebar with its name.
-    static let named = 4
-    static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
+    static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 240, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// A line down a page, and the gap between rows that light up.
     static let divide: CGFloat = 2
@@ -286,8 +273,6 @@ enum Desk {
     static let rowSides: CGFloat = 8
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
-    /// Forge's mark over the sidebar.
-    static let mark: CGFloat = 11
     /// What shows that the pointer is over something: how much of the text's
     /// color, how far its ground goes past the thing, as in every row, and how
     /// fast it comes and goes.

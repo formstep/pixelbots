@@ -83,7 +83,7 @@ import Testing
         "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
     ]
 
-    private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
+    private func stage(_ place: String, _ link: any DeskLink, _ setting: Setting = window) async throws
         -> (Stage, Session)
     {
         let session = Session(link: link, clock: .demo(), grace: .zero)
@@ -154,12 +154,13 @@ import Testing
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
         "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
         "results": ("result.list", "[]", "When a bot finishes something you can see"),
-        "activity": ("run.list", "[]", "Nothing has happened yet"),
+        "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
 
     @Test(arguments: empties.keys.sorted()) func anEmptyPageSaysWhatWillStandThere(_ place: String) async throws {
         let (method, answer, words) = try #require(Self.empties[place])
-        let (stage, _) = try await stage(place, Changed(answers: [method: answer]))
+        let answers = place == "bots" ? [method: answer, "approval.list": "[]"] : [method: answer]
+        let (stage, _) = try await stage(place, Changed(answers: answers))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
     }
@@ -282,16 +283,6 @@ import Testing
         #expect(lines.count == 5 && Set(lines).count == 1, "\(lines)")
     }
 
-    /// A switch says what it's of and whether it's on, and a press turns it.
-    @Test(arguments: [ColorScheme.dark, .light])
-    func whyARunFailedAndWhatItReadHaveTheirOwnMarks(_ scheme: ColorScheme) async throws {
-        var setting = Self.window
-        setting.scheme = scheme
-        setting.name = scheme == .dark ? "dark" : "light"
-        let (stage, _) = try await stage("run:145", Changed(answers: ["run.get": FailedRun.answer]), setting)
-        try await FailedRun.check(stage, setting, "desk")
-    }
-
     @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
         let (stage, _) = try await stage("settings", Changed(), Self.window.with { $0.screen.height = 1_200 })
         let its = { (name: String) in
@@ -313,21 +304,22 @@ import Testing
         let store = try #require(session.shown)
         let info = try #require(store.asks.value?.first { $0.id == ask })
         let head = AskPage(info, store.place(of: info), store.leader, session.moment).head
-        #expect(try await stage.heard().contains { $0.label == "Waits for you" })
+        #expect(try await stage.heard().contains { $0.label == "Now" })
         #expect(try await !stage.heard().contains { $0.label.hasPrefix("Free.") })
         try keep(stage, "waits", bot)
-        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(inALine(head).replacing("`", with: "")) }
+        let title = store.place(of: info).title ?? inALine(head).replacing("`", with: "")
+        let row = try await stage.heard().first { $0.role == "AXButton" && $0.label.hasPrefix(title) && $0.label.contains("needs you") }
         try #require(row, "\(head)").press()
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
         try keep(stage, "waits-opened", bot)
-        #expect(try await stage.heard().contains { $0.label == "Waiting for you" && $0.role != "AXButton" })
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("Chat") && $0.role == "AXButton" && $0.isSelected })
     }
 
     /// Before and after are beside each other, with nothing to choose, and a
     /// click fills the window.
     @Test func resultsShowBeforeAndAfter() async throws {
-        let (stage, session) = try await stage("results", Changed())
+        let (stage, session) = try await stage("results", FinishedDeskLink())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()

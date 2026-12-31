@@ -9,8 +9,6 @@ struct ActivityScreen: View {
     let store: FactoryStore
     let tab: Tabs
 
-    @Environment(\.isDesk) private var isDesk
-
     /// Whether each of what the groups are made of is there, or won't come:
     /// a group that came later would push the others down.
     private var isRead: Bool {
@@ -32,11 +30,7 @@ struct ActivityScreen: View {
             problems: problems, isRead: isRead
         ) { _ in
         } content: { seen in
-            if isDesk {
-                DeskActivity(store: store, seen: seen)
-            } else {
-                groups(seen)
-            }
+            groups(seen)
         }
     }
 
