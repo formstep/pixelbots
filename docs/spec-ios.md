@@ -122,8 +122,8 @@ rules to hold (R§14, point 9). Where each is used here:
 `session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
 `channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
 `routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`; and
-the writes `channel.post`, `run.cancel`, `approval.resolve`. `image.get`, `image.put`,
-`question.answer` and `phone.push` join it with the step that builds each.
+the writes `channel.post`, `run.cancel`, `approval.resolve`, `question.answer`. `image.get`,
+`image.put` and `phone.push` join it with the step that builds each.
 `channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
 name, a card as `#62`, `all` for the factory's chat. A test reads every method name out of the app's sources and
 fails on one that isn't on the list ([§12.1](#121-what-runs-where)).
