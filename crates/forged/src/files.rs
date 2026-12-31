@@ -145,9 +145,10 @@ impl std::fmt::Display for Unreadable {
 }
 
 /// The text of the document at `path`, relative to `root`, the folder it's in
-/// ([`inside::read`]).
+/// and reached through no link ([`inside::read_unlinked`]): the list leaves
+/// one that is out.
 pub fn read(root: &Path, path: &str) -> Result<String, Unreadable> {
-    inside::read(root, path, MAX_SHOWN).map_err(|e| match e {
+    inside::read_unlinked(root, path, MAX_SHOWN).map_err(|e| match e {
         ReadError::NotFound => Unreadable::Gone,
         ReadError::NotPlain => Unreadable::Outside,
         ReadError::TooBig(_) => Unreadable::TooLarge,
@@ -210,6 +211,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(knowledge(&root).len(), 3, "the specs, in their own folder");
+
+        // One listed before its folder became a link isn't opened either.
+        symlink("adr", root.join("knowledge/specs")).unwrap();
+        assert_eq!(read(&root, "knowledge/adr/0001-a.md").unwrap(), "# Use A\n");
+        let linked = read(&root, "knowledge/specs/0001-a.md");
+        assert!(matches!(linked, Err(Unreadable::Outside)), "{linked:?}");
     }
 
     /// Neither where a title is cut nor where the file is.
