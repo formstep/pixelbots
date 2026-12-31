@@ -6,7 +6,7 @@
 //! `calls` here, and nowhere else.
 
 use super::calls::{Call, Door, Hello, Session};
-use super::reads::Reads;
+use super::handlers::Calls;
 use super::state::Expected;
 use super::writes::Write;
 use forge_phone::keys::{MacKey, PublicKey};
@@ -229,7 +229,7 @@ pub(super) struct Service {
     /// How late a timer may be by the wall clock. Later, the Mac slept, and
     /// its connection to the relay counts as lost.
     pub(super) late: Duration,
-    pub(super) reads: Arc<dyn Reads>,
+    pub(super) calls: Arc<dyn Calls>,
 }
 
 /// The other end is a channel in memory, with keys made for the test.

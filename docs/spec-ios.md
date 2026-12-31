@@ -1596,7 +1596,7 @@ while that's anything but "sent":
 | **Going:** sent, no result yet | a quiet mark | The result makes it a message of the chat (`PostResult.message`); the runs it started are kept for [§11.2](#112-what-each-opens) |
 | **Not confirmed:** the connection ended before its result | Not confirmed | Within 10 minutes of its first try it's sent again with the same `request_id` when the connection is back: forged does it once and gives the same result. Later it stays, with **Send again** (the same id) and **Delete** |
 | **Refused** | forged's words | **Send again** (the same id) and **Delete**. A long press copies its text ([chat-failed.html](design/ios/chat-failed.html)) |
-| `CONFLICT`, "forged stopped while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
+| `CONFLICT`, "Forge stopped or failed while it did this; look whether it was done before you send it again" | those words | **Send again** makes a new `request_id`, as you've looked; **Delete** |
 
 - **Pictures** go first, each `image.put` with its own `request_id`, two at a time; their ids are
   kept with the message. A put that's older than 24 hours when the message goes is made again,

@@ -1,4 +1,4 @@
-//! What answers the calls that the gate of `calls` let through
+//! What does the calls that the gate of `calls` let through
 //! (docs/spec-relay.md §5.4): the handlers a client on this Mac has, told
 //! that a phone asks. A write gets to them by way of `writes`.
 //!
@@ -32,16 +32,17 @@ impl From<Value> for Answer {
 }
 
 /// What comes of a call, whenever it does.
-pub(super) type Reading = Pin<Box<dyn Future<Output = Result<Answer, RpcError>> + Send>>;
+pub(super) type Called = Pin<Box<dyn Future<Output = Result<Answer, RpcError>> + Send>>;
 
-pub(super) trait Reads: Send + Sync {
-    /// The answer to `req` of phone `number`. It may take long: that holds
-    /// up nothing else. When the phone goes, it's dropped.
-    fn answer(&self, number: u32, req: Request) -> Reading;
+/// Whoever does a phone's calls.
+pub(super) trait Calls: Send + Sync {
+    /// The answer to the read `req` of phone `number`. It may take long:
+    /// that holds up nothing else. When the phone goes, it's dropped.
+    fn read(&self, number: u32, req: Request) -> Called;
 
     /// Do `write` of phone `number`. It goes on when the phone goes: only
     /// the wait for its answer is dropped.
-    fn write(&self, number: u32, write: Write) -> Reading;
+    fn write(&self, number: u32, write: Write) -> Called;
 }
 
 /// forged's own handlers.
@@ -57,12 +58,8 @@ impl Handlers {
     }
 }
 
-impl Reads for Handlers {
-    fn write(&self, number: u32, write: Write) -> Reading {
-        self.writes.begin(&self.daemon, number, write)
-    }
-
-    fn answer(&self, number: u32, req: Request) -> Reading {
+impl Calls for Handlers {
+    fn read(&self, number: u32, req: Request) -> Called {
         let daemon = Arc::clone(&self.daemon);
         Box::pin(async move {
             if req.method != method::SUBSCRIBE {
@@ -77,5 +74,9 @@ impl Reads for Handlers {
                 events: Some(begun),
             })
         })
+    }
+
+    fn write(&self, number: u32, write: Write) -> Called {
+        self.writes.begin(&self.daemon, number, write)
     }
 }

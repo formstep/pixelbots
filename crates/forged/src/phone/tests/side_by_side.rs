@@ -1,7 +1,6 @@
 //! What's slow holds up itself alone (docs/spec-relay.md §5.2).
 
 use super::*;
-use crate::phone::reads::Reading;
 use crate::phone::writes::Write;
 use forge_proto::Request;
 use std::fs::{File, OpenOptions};
@@ -51,12 +50,12 @@ impl Hangs {
 #[derive(Default)]
 struct LooksUp(OnceLock<Store>);
 
-impl Reads for LooksUp {
-    fn write(&self, _: u32, _: Write) -> Reading {
-        unreachable!("no phone writes here")
+impl Calls for LooksUp {
+    fn write(&self, _: u32, _: Write) -> Called {
+        no_write()
     }
 
-    fn answer(&self, _: u32, req: Request) -> Reading {
+    fn read(&self, _: u32, req: Request) -> Called {
         let store = self.0.get().expect("the test set it").clone();
         Box::pin(async move {
             if req.method != method::RUN_LIST {
@@ -70,11 +69,11 @@ impl Reads for LooksUp {
 
 #[tokio::test]
 async fn a_keychain_that_hangs_for_one_phone_holds_up_nobody_else() {
-    let reads = Arc::new(LooksUp::default());
-    let mac = Mac::reading(Arc::clone(&reads) as Arc<dyn Reads>, |_| {}).await;
+    let calls = Arc::new(LooksUp::default());
+    let mac = Mac::doing(Arc::clone(&calls) as Arc<dyn Calls>, |_| {}).await;
     let store = mac.daemon.cfg.secrets.clone();
     store.set("acme/A_TOKEN", "a made-up value").unwrap();
-    reads.0.set(store).unwrap();
+    calls.0.set(store).unwrap();
     let (one, other) = (mac.paired_as(1).await, mac.paired_as(2).await);
     let secret = Hangs::on(&mac, "acme/A_TOKEN");
     let mut waits = one.connect().await.unwrap();
@@ -108,12 +107,12 @@ impl Drop for GivenUp {
     }
 }
 
-impl Reads for Never {
-    fn write(&self, _: u32, _: Write) -> Reading {
-        unreachable!("no phone writes here")
+impl Calls for Never {
+    fn write(&self, _: u32, _: Write) -> Called {
+        no_write()
     }
 
-    fn answer(&self, number: u32, _: Request) -> Reading {
+    fn read(&self, number: u32, _: Request) -> Called {
         let given_up = GivenUp(self.given_up.clone(), number);
         self.asked.send(number).unwrap();
         Box::pin(async move {
@@ -131,7 +130,7 @@ struct Busy {
     given_up: UnboundedReceiver<u32>,
 }
 
-/// Who holds what answers reads while no channel is open: the test, the
+/// Who holds what does the calls while no channel is open: the test, the
 /// link, and its connection.
 const CONNECTED: usize = 3;
 /// And once forged stopped.
@@ -141,11 +140,11 @@ impl Busy {
     async fn new() -> Self {
         let (to, mut asked) = unbounded_channel();
         let (gone, given_up) = unbounded_channel();
-        let reads = Never {
+        let calls = Never {
             asked: to,
             given_up: gone,
         };
-        let mac = Mac::reading(Arc::new(reads), |_| {}).await;
+        let mac = Mac::doing(Arc::new(calls), |_| {}).await;
         let phones = [mac.paired_as(1).await, mac.paired_as(2).await];
         let mut busy = Self {
             mac,
@@ -167,16 +166,16 @@ impl Busy {
         busy
     }
 
-    /// Wait until this many hold what answers reads. Each channel's task is
+    /// Wait until this many hold what does the calls. Each channel's task is
     /// one of them.
     async fn holds(&self, many: usize) {
-        let reads = self.mac.reads.as_ref().expect("the test's own");
-        let held = || Arc::strong_count(reads);
+        let calls = self.mac.calls.as_ref().expect("the test's own");
+        let held = || Arc::strong_count(calls);
         soon(async || (held() == many).then_some(())).await;
     }
 
     /// Wait until the calls of these phones are given up, and `left` hold
-    /// what answers reads.
+    /// what does the calls.
     async fn gives_up(&mut self, numbers: &[u32], left: usize) {
         let mut gone = Vec::new();
         for _ in numbers {

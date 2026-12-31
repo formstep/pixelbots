@@ -75,6 +75,14 @@ impl Failure {
         Self::new(code::INTERNAL, message)
     }
 
+    /// Forge failed after some of the request was stored. Whatever `e` is,
+    /// it's no refusal: a phone's request that's refused is done again when
+    /// it's sent again (`crate::phone`).
+    #[expect(clippy::needless_pass_by_value, reason = "it's what `map_err` gives")]
+    fn half_done(e: StoreError) -> Self {
+        Self::internal(e.to_string())
+    }
+
     pub fn into_rpc(self) -> RpcError {
         self.0
     }
@@ -613,6 +621,17 @@ fn run_summary(r: &forge_store::runs::Run) -> forge_proto::RunSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_fails_once_some_is_stored_is_never_said_as_a_refusal() {
+        for e in [
+            StoreError::Conflict("it ended".into()),
+            StoreError::NotFound("it's gone".into()),
+            StoreError::Closed,
+        ] {
+            assert_eq!(Failure::half_done(e).into_rpc().code, code::INTERNAL);
+        }
+    }
 
     /// A client reads it from history and from the ask's event alike.
     #[test]

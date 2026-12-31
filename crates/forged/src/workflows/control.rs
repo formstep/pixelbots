@@ -81,10 +81,11 @@ pub async fn control(
     if let Control::Cancel(by) = what {
         super::check::stop(daemon, &run.id);
         if let Some(step_run) = step_run {
-            match crate::runs::cancel(daemon, host, &step_run, by).await {
+            let cancelled = crate::runs::cancel(daemon, host, &step_run, by).await;
+            match cancelled.and_then(|(_, ended)| ended) {
                 // It ended meanwhile, by itself: the workflow run is
                 // cancelled all the same.
-                Ok(_) | Err(StoreError::Conflict(_)) => {}
+                Ok(()) | Err(StoreError::Conflict(_)) => {}
                 Err(e) => return Err(e),
             }
         }

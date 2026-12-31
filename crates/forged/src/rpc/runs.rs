@@ -81,7 +81,8 @@ pub async fn get(daemon: &Daemon, p: RunParams) -> Result<RunDetail, Failure> {
 pub async fn cancel(daemon: &Daemon, p: RunParams, by: Caller) -> Result<RunSummary, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let run = find(&host, p.run).await?;
-    let cancelled = crate::runs::cancel(daemon, &host, &run, by).await?;
+    let (cancelled, ended) = crate::runs::cancel(daemon, &host, &run, by).await?;
+    ended.map_err(Failure::half_done)?;
     Ok(run_summary(&cancelled))
 }
 

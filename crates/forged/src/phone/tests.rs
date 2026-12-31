@@ -4,9 +4,9 @@
 //! The Mac's clock stands still until a test moves it, so the 2, 30 and 120
 //! seconds pass when a test says so.
 
+use super::handlers::{Called, Calls, Handlers};
 use super::paired::{Name, NewPhone, Paired};
 use super::pairing::AttemptId;
-use super::reads::{Handlers, Reads};
 use super::serving::{Service, Within};
 use super::starting::Start;
 use super::state::{Shared, State};
@@ -68,8 +68,8 @@ struct Mac {
     noticed: UnboundedReceiver<Notice>,
     /// How late its timers may be from the next restart on.
     late: Duration,
-    /// What answers a phone's reads, if it isn't forged's own handlers.
-    reads: Option<Arc<dyn Reads>>,
+    /// What does a phone's calls, if it isn't forged's own handlers.
+    calls: Option<Arc<dyn Calls>>,
     home: tempfile::TempDir,
 }
 
@@ -83,19 +83,19 @@ impl Mac {
         Self::set_up(None, setup).await
     }
 
-    /// One where `reads` answers a phone's reads.
-    async fn reading(reads: Arc<dyn Reads>, setup: impl FnOnce(&Path)) -> Self {
-        Self::set_up(Some(reads), setup).await
+    /// One where `calls` does a phone's calls.
+    async fn doing(calls: Arc<dyn Calls>, setup: impl FnOnce(&Path)) -> Self {
+        Self::set_up(Some(calls), setup).await
     }
 
-    async fn set_up(reads: Option<Arc<dyn Reads>>, setup: impl FnOnce(&Path)) -> Self {
+    async fn set_up(calls: Option<Arc<dyn Calls>>, setup: impl FnOnce(&Path)) -> Self {
         let home = tempfile::tempdir().unwrap();
         setup(home.path());
         let relay = Relay::start(&[PASS]).await;
         let clock = Arc::new(At(AtomicI64::new(1_800_000_000_000)));
         let (to, noticed) = unbounded_channel();
         let told = Notices::Told(to);
-        let service = (Within::default(), AWAKE, reads.clone());
+        let service = (Within::default(), AWAKE, calls.clone());
         let (daemon, keeping) = boot(home.path(), &clock, &told, service).await;
         Self {
             relay,
@@ -105,7 +105,7 @@ impl Mac {
             told,
             noticed,
             late: AWAKE,
-            reads,
+            calls,
             home,
         }
     }
@@ -114,7 +114,7 @@ impl Mac {
     async fn restart(&mut self, within: Within) {
         self.keeping.abort();
         let _ = (&mut self.keeping).await;
-        let service = (within, self.late, self.reads.clone());
+        let service = (within, self.late, self.calls.clone());
         let started = boot(self.home.path(), &self.clock, &self.told, service).await;
         (self.daemon, self.keeping) = started;
     }
@@ -220,7 +220,7 @@ async fn boot(
     home: &Path,
     clock: &Arc<At>,
     notices: &Notices,
-    (within, late, reads): (Within, Duration, Option<Arc<dyn Reads>>),
+    (within, late, calls): (Within, Duration, Option<Arc<dyn Calls>>),
 ) -> (Arc<Daemon>, JoinHandle<()>) {
     let cfg = DaemonConfig {
         here: Here {
@@ -236,7 +236,7 @@ async fn boot(
     let service = Service {
         within,
         late,
-        reads: reads.unwrap_or_else(|| handlers()),
+        calls: calls.unwrap_or_else(|| handlers()),
     };
     let keeping = match &daemon.phones.shared {
         Ok(shared) => tokio::spawn(super::serve(
@@ -311,6 +311,11 @@ async fn came_of(yes: Yes) -> Result<Option<u32>, RpcError> {
 
 fn why<T: std::fmt::Debug>(said: Result<T, RpcError>) -> String {
     said.unwrap_err().message
+}
+
+/// What a write comes to where a test has only reads done.
+pub(super) fn no_write() -> Called {
+    Box::pin(async { Err(RpcError::new(code::FORBIDDEN, "no phone writes here")) })
 }
 
 /// Put `count` phones that came back in `home`, paired through `relay`, and

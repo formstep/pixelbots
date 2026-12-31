@@ -13,6 +13,7 @@ mod away;
 mod calls;
 mod channels;
 mod follows;
+mod handlers;
 mod here;
 mod keys;
 mod leftover;
@@ -22,7 +23,6 @@ mod paired;
 mod pairing;
 mod pass;
 mod pieces;
-mod reads;
 mod serving;
 mod standing;
 mod starting;
@@ -37,8 +37,8 @@ use forge_proto::{
     PhonePairAsks, PhonePairConfirmed, PhonePairStarted, PhonePassNeeded, PhoneRemoved,
     PhoneStatus, RpcError, code,
 };
+use handlers::Handlers;
 use pairing::{AttemptId, NotOpen};
-use reads::Handlers;
 use serving::{Service, Within};
 use starting::{Start, WontStart};
 use state::{NotRemoved, Progress, Shared, State, errands};
@@ -228,7 +228,7 @@ pub async fn keep_connected(daemon: Arc<Daemon>) {
         let service = Service {
             within: Within::default(),
             late: awake::LATE,
-            reads: Arc::new(Handlers::new(Arc::clone(&daemon))),
+            calls: Arc::new(Handlers::new(Arc::clone(&daemon))),
         };
         serve(daemon, shared, service).await;
     }

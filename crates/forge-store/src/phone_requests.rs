@@ -3,8 +3,8 @@
 //! after a lost connection does nothing twice.
 //!
 //! A row is there before the write is done and gets its result after. One
-//! without a result is being done, or was when forged stopped: which of the
-//! two is for whoever keeps the writes apart to know.
+//! without a result is being done, or was when forged stopped or failed at
+//! it: which of them is for whoever keeps the writes apart to know.
 
 use crate::{Result, Tx};
 use rusqlite::{OptionalExtension, params};

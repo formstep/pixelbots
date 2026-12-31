@@ -226,17 +226,19 @@ pub fn spawn(daemon: Arc<Daemon>, host: Arc<FactoryHost>, run: Run) {
 /// Stop a run you cancel where `by` says: a live one is told to stop and
 /// ends itself; one that waits, or that nothing drives, is cancelled here,
 /// and so are the runs its questions started.
+///
+/// An error means that it wasn't stopped. What fails once it is, as
+/// [`run_ended`] says it, comes with the run.
 pub async fn cancel(
     daemon: &Daemon,
     host: &FactoryHost,
     run: &Run,
     by: Caller,
-) -> Result<Run, StoreError> {
+) -> Result<(Run, Result<(), StoreError>), StoreError> {
     let Some(cancelled) = stop(daemon, host, run, by).await? else {
-        return Ok(run.clone());
+        return Ok((run.clone(), Ok(())));
     };
-    run_ended(daemon, host, &run.id).await?;
-    Ok(cancelled)
+    Ok((cancelled, run_ended(daemon, host, &run.id).await))
 }
 
 /// Tell a live run to stop, or keep one that isn't as cancelled: it's

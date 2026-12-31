@@ -1206,14 +1206,16 @@ Each write carries `request_id` in its params: a UUID as 36 lowercase characters
   fields they don't know.
 - Before the handler runs, forged writes `(phone, request_id, digest, started)` into
   `phone_requests` in that factory's database, where `digest` is the SHA-256 of the method and the
-  remaining params. After it, the result is kept in the row. A handler's error removes the row:
-  nothing was done.
+  remaining params. After it, the result is kept in the row. A handler that refuses the write has
+  stored nothing, and the row is removed. One that Forge fails at (`INTERNAL`) may be half done, a
+  stop's message kept and its runs going on, say: the row stays without a result. So whatever fails
+  after a handler's first commit is `INTERNAL`, never a refusal.
 - **The same id again:** with the same digest and a kept result, the phone gets that result and
   nothing is done. While the first is still being done, the second waits for it. With another
   digest: `CONFLICT`, "this request_id was used for another request". With a row that has no
-  result because forged stopped in between: `CONFLICT`, "forged stopped while it did this; look
-  whether it was done before you send it again". The unknown outcome is shown, not guessed
-  (§16.4).
+  result, because forged stopped in between or failed at it: `CONFLICT`, "Forge stopped or failed
+  while it did this; look whether it was done before you send it again". The unknown outcome is
+  shown, not guessed (§16.4).
 - Rows are kept 7 days. `phone.push` has no factory and sets one value, so sending it twice
   changes nothing; its id is checked and not kept.
 
@@ -2001,7 +2003,7 @@ and none is ever removed or weakened.
 | forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
 | forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
-| forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish; the 61st write in a minute; the 17th open request |
+| forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; `:model` in `channel.post`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups and the three whole names of [§5.6](#56-events), those near `project.made` and `project.changed` too; a field of these two that `project.list` doesn't have |

@@ -3,11 +3,13 @@
 //!
 //! The id the phone gave it is kept in its factory's database before the
 //! write is done, and its result after. The same id again gets that result,
-//! and while the first is being done, waits for it. Once begun, a write is
+//! and while the first is being done, waits for it. A write that's refused
+//! did nothing, so its id is forgotten; one that Forge failed at (`INTERNAL`)
+//! may be half done, and its id stays without a result. Once begun, a write is
 //! done to the end, also when its phone leaves or is removed meanwhile: it
 //! belongs to what `Phones::leave` waits for, not to the phone's channel.
 
-use super::reads::{Answer, Reading};
+use super::handlers::{Answer, Called};
 use super::{conflict, invalid};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
@@ -74,7 +76,7 @@ impl Writes {
         daemon: &Arc<Daemon>,
         number: u32,
         write: Write,
-    ) -> Reading {
+    ) -> Called {
         let (writes, its) = (Arc::clone(self), Arc::clone(daemon));
         let doing = async move { writes.once(&its, number, write).await };
         let doing = daemon.phones.serving.spawn(doing);
@@ -124,13 +126,21 @@ impl Writes {
             }
             Known::Unfinished => {
                 return Err(conflict(
-                    "forged stopped while it did this; look whether it was done before you send \
-                     it again",
+                    "Forge stopped or failed while it did this; look whether it was done before \
+                     you send it again",
                 ));
             }
         }
         let Request { method, params, .. } = write.req;
         let done = rpc::handle(daemon, &method, params, Caller::Phone(number)).await;
+        let done = done.map_err(Failure::into_rpc);
+        if let Err(why) = &done
+            && why.code == code::INTERNAL
+        {
+            // Some of it may be done: its id stays, without a result.
+            tracing::error!(number, method, error = %why.message, "a phone's write failed");
+            return done.map(Answer::from);
+        }
         let result = done.as_ref().ok().map(Value::to_string);
         let kept = host
             .write(daemon.now_ms(), move |tx| match &result {
@@ -142,7 +152,7 @@ impl Writes {
             // Sent again, it's refused as one that nobody knows the end of.
             tracing::error!(number, method, error = %e, "what came of a phone's write isn't kept");
         }
-        done.map(Answer::from).map_err(Failure::into_rpc)
+        done.map(Answer::from)
     }
 
     fn minutes(&self) -> std::sync::MutexGuard<'_, Minutes> {

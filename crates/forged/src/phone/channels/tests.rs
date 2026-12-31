@@ -7,8 +7,8 @@
 use super::*;
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
+use crate::phone::handlers::{Called, Handlers};
 use crate::phone::paired::{Name, NewPhone, Paired};
-use crate::phone::reads::{Handlers, Reading};
 use crate::phone::serving::Within;
 use crate::phone::writes::Write;
 use crate::platform::secrets::Store;
@@ -42,16 +42,16 @@ struct Slow {
     events: Arc<OnceLock<Handlers>>,
 }
 
-impl Reads for Slow {
-    fn write(&self, number: u32, write: Write) -> Reading {
+impl Calls for Slow {
+    fn write(&self, number: u32, write: Write) -> Called {
         let its = self.events.get().expect("there's a factory");
         its.write(number, write)
     }
 
-    fn answer(&self, number: u32, req: Request) -> Reading {
+    fn read(&self, number: u32, req: Request) -> Called {
         if req.method == "session.subscribe" {
             let its = self.events.get().expect("there's a factory");
-            return its.answer(number, req);
+            return its.read(number, req);
         }
         let may = Arc::clone(&self.may);
         Box::pin(async move {
@@ -116,11 +116,11 @@ impl Mac {
         let shared = Arc::new(shared);
         let may = Arc::new(Semaphore::new(0));
         let events = Arc::default();
-        let reads = Arc::new(Slow {
+        let calls = Arc::new(Slow {
             may: Arc::clone(&may),
             events: Arc::clone(&events),
         });
-        let (channels, queue) = Channels::new(Arc::clone(&shared), reads);
+        let (channels, queue) = Channels::new(Arc::clone(&shared), calls);
         let mut mac = Self {
             channels,
             queue,

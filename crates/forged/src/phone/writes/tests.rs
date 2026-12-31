@@ -2,19 +2,21 @@
 //! post `stop`, a message that starts no run.
 
 use super::*;
-use crate::testing::forged_with_factory;
+use crate::testing::{forged_with_factory, new_run};
 use forge_core::approval::{Ask, MentionAsk};
 use forge_core::chat::LEAD_CHAT;
+use forge_core::run::RunStatus;
 use forge_proto::method;
 use forge_store::approvals::{self, NewApproval};
 use forge_store::messages::{self, Message};
+use forge_store::runs::{self, NewRun, StartedBy};
 use serde_json::json;
 
 const FIRST: &str = "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e01";
 const SECOND: &str = "0193e0c2-7d4b-7a10-9c3e-5b1f0a6d2e02";
 const USED: &str = "this request_id was used for another request";
-const UNFINISHED: &str = "forged stopped while it did this; look whether it was done before you \
-                          send it again";
+const UNFINISHED: &str = "Forge stopped or failed while it did this; look whether it was done \
+                          before you send it again";
 
 /// forged with a factory, and what its phones wrote.
 struct Mac {
@@ -35,7 +37,7 @@ impl Mac {
         }
     }
 
-    fn begin(&self, phone: u32, write: Write) -> Reading {
+    fn begin(&self, phone: u32, write: Write) -> Called {
         self.writes.begin(&self.daemon, phone, write)
     }
 
@@ -169,6 +171,56 @@ async fn a_write_its_handler_refuses_can_be_sent_again() {
     assert_eq!(refusal(mac.does(nowhere).await).0, code::NOT_FOUND);
     mac.does(post(FIRST, "stop")).await.unwrap();
     assert_eq!(mac.said().await.len(), 1);
+}
+
+/// Your message is kept, and what's said of the stop can't be.
+#[tokio::test]
+async fn a_stop_that_fails_once_its_message_is_kept_isnt_said_twice() {
+    let mac = Mac::new().await;
+    let stuck = mac.host.write(1, |tx| {
+        Ok(tx.conn().execute_batch(
+            "CREATE TRIGGER stuck BEFORE INSERT ON messages WHEN NEW.author_kind = 'forge'
+             BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+        )?)
+    });
+    stuck.await.unwrap();
+    let failed = refusal(mac.does(post(FIRST, "stop")).await);
+    assert_eq!(failed.0, code::INTERNAL);
+    assert!(failed.1.contains("stuck"), "{}", failed.1);
+    let again = refusal(mac.does(post(FIRST, "stop")).await);
+    assert_eq!(again, (code::CONFLICT, UNFINISHED.to_string()));
+    assert_eq!(mac.said().await.len(), 1);
+}
+
+/// The run is cancelled, and the one its question started can't be: sent
+/// again, it isn't told that a run that's over can't be stopped.
+#[tokio::test]
+async fn a_cancel_that_fails_once_the_run_is_cancelled_isnt_said_to_be_refused() {
+    let mac = Mac::new().await;
+    let made = mac.host.write(1, |tx| {
+        forge_store::snapshots::put(tx, "snap", "{}")?;
+        forge_store::channels::ensure(tx, LEAD_CHAT, "factory")?;
+        let asker = runs::insert(tx, new_run("asker", "developer", LEAD_CHAT))?;
+        let new = NewRun {
+            started_by: StartedBy::Question(&asker),
+            ..new_run("answer", "lead", LEAD_CHAT)
+        };
+        runs::insert(tx, new)?;
+        forge_store::questions::link(tx, "answer", "asker/1/0")?;
+        tx.conn().execute_batch(
+            "CREATE TRIGGER stuck BEFORE UPDATE ON runs WHEN OLD.id = 'answer'
+             BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+        )?;
+        Ok(asker.number)
+    });
+    let number = made.await.unwrap();
+    let cancel = || write(FIRST, method::RUN_CANCEL, json!({ "run": number }));
+    assert_eq!(refusal(mac.does(cancel()).await).0, code::INTERNAL);
+    let again = refusal(mac.does(cancel()).await);
+    assert_eq!(again, (code::CONFLICT, UNFINISHED.to_string()));
+    let asker = mac.host.store.read(|c| runs::get(c, "asker")).await;
+    let asker = asker.unwrap().expect("the asker");
+    assert_eq!(asker.status, RunStatus::Cancelled);
 }
 
 /// The phone left, or was removed: what it began is done to the end, and is

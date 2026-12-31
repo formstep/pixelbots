@@ -93,12 +93,6 @@ fn as_kept(factory: &Factory, name: String) -> String {
 /// it says: it changes what bots run with, and is no message.
 pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<PostResult, Failure> {
     admitting(daemon)?;
-    if by.phone().is_some() && crate::models::command(p.text.trim()) {
-        return Err(Failure::new(
-            code::FORBIDDEN,
-            "a phone can't choose a model; do that on the Mac",
-        ));
-    }
     let host = host(daemon, p.factory.as_deref())?;
     let loaded = crate::rpc::loaded(&host)?;
     let text = words(&p.text)?;
@@ -106,6 +100,12 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
     let channel = as_kept(&loaded.factory, p.channel);
     let on = place(&host, &loaded.factory, &projects, &channel).await?;
     if crate::models::command(&text) {
+        if by.phone().is_some() {
+            return Err(Failure::new(
+                code::FORBIDDEN,
+                "a phone can't choose a model; do that on the Mac",
+            ));
+        }
         let status = if let Some(status) =
             crate::models::bot_command(daemon, &host.id, &loaded.factory, &text)
                 .await
@@ -134,7 +134,7 @@ pub async fn post(daemon: &Arc<Daemon>, p: PostParams, by: Caller) -> Result<Pos
         let new = Posted {
             channel: &channel,
             text: &status,
-            from: Origin::You(by),
+            from: Origin::You(Caller::Mac),
         };
         let (message, _, _) = publish(daemon, &host, Said::new(daemon, &host, new, &[])?).await?;
         return Ok(PostResult {
@@ -343,7 +343,8 @@ async fn stop_runs(
             Ok((message, going))
         })
         .await?;
-    going.stop(daemon, host).await?;
+    let stopped = going.stop(daemon, host).await;
+    stopped.map_err(Failure::half_done)?;
     Ok(message)
 }
 

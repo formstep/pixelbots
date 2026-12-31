@@ -49,6 +49,13 @@ async fn says(phone: &mut Connected, place: &str, text: &str) -> PostResult {
     serde_json::from_value(posted.expect("posted")).expect("what a post gives")
 }
 
+/// Stop `run` by the phone's button.
+async fn stops(phone: &mut Connected, run: u64) {
+    let stopped = write(phone, method::RUN_CANCEL, json!({ "run": run })).await;
+    let stopped: RunSummary = serde_json::from_value(stopped.expect("stopped")).expect("a run");
+    assert_eq!(stopped.number, run);
+}
+
 fn refusal(said: Result<Value, PhoneError>) -> (i64, String) {
     match said {
         Err(PhoneError::Refused { code, message }) => (code, message),
@@ -135,8 +142,8 @@ async fn a_write_that_forged_was_stopped_at_isnt_done_again_or_said_to_be_done()
     let back = async || phone.connect().await.ok();
     let mut connected = eventually("it's let in again", back).await;
     let again = refusal(connected.call(method::CHANNEL_POST, stop).await);
-    let why = "forged stopped while it did this; look whether it was done before you send it \
-               again";
+    let why = "Forge stopped or failed while it did this; look whether it was done before you \
+               send it again";
     assert_eq!(again, (code::CONFLICT, why.to_string()));
     assert_eq!(count(&d.client().await, "stop").await, 1);
     d.stop().await;
@@ -153,12 +160,7 @@ async fn a_run_stopped_from_a_phone_says_so_and_one_stopped_at_the_mac_doesnt() 
         let run = post(&client, "all", "@developer look").await.runs[0].number;
         next_ask(&mut notes).await;
         match how {
-            "button" => {
-                let stopped = write(&mut phone, method::RUN_CANCEL, json!({ "run": run })).await;
-                let stopped: RunSummary =
-                    serde_json::from_value(stopped.expect("stopped")).expect("a run");
-                assert_eq!(stopped.number, run);
-            }
+            "button" => stops(&mut phone, run).await,
             "message" => assert_eq!(says(&mut phone, "all", "stop").await.runs, []),
             _ => {
                 let _: RunSummary = call(&client, method::RUN_CANCEL, json!({ "run": run })).await;
@@ -171,6 +173,38 @@ async fn a_run_stopped_from_a_phone_says_so_and_one_stopped_at_the_mac_doesnt() 
     }
     let none = write(&mut phone, method::RUN_CANCEL, json!({ "run": 99 })).await;
     assert_eq!(refusal(none).0, code::NOT_FOUND);
+    d.stop().await;
+}
+
+/// It's told to stop and ends itself, where one that waits on an ask is
+/// ended in the store.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_stopped_from_a_phone_while_its_command_is_under_way_says_so() {
+    let long = "touch begun && sleep 600";
+    let mut d = Daemon::start([command(long), command(long)]).await;
+    let dir = d.new_project(&[]).await;
+    let begun = dir.path().join("begun");
+    let (client, mut notes) = d.watcher().await;
+    let (_relay, _phone, mut phone) = connected(&d).await;
+    for how in ["button", "message"] {
+        let run = post(&client, "all", "@developer wait").await.runs[0].number;
+        let id = next_ask(&mut notes).await;
+        let yes = resolve(&client, id, GrantScope::Once, None).await;
+        yes.expect("allowed");
+        eventually("its command is under way", async || {
+            begun.exists().then_some(())
+        })
+        .await;
+        let status = run_detail(&client, run).await.run.status;
+        assert_eq!(status, RunStatus::Running, "{how}");
+        match how {
+            "button" => stops(&mut phone, run).await,
+            _ => assert_eq!(says(&mut phone, "all", "stop").await.runs, []),
+        }
+        let ended = event(&mut notes, "run.cancelled", &format!("run:{run}")).await;
+        assert_eq!(via(&ended), Some(1), "{how}");
+        std::fs::remove_file(&begun).expect("removed");
+    }
     d.stop().await;
 }
 
