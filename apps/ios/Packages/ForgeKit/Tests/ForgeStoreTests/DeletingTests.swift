@@ -32,25 +32,26 @@ import Testing
         #expect(store.project("csv import") == nil && store.project("shop") != nil)
         // Said yes to twice, it says why there's nothing to delete.
         await deleting.delete(what)
-        #expect(deleting.asked == .refused("there's no project `csv import`"))
+        #expect(deleting.asked == .failed("there's no project `csv import`"))
     }
 
-    @Test func aRefusalIsInForgedsWords() async throws {
+    @Test func aRefusalNamesNoCommand() async throws {
         let store = await mac()
         let deleting = Deleting()
         await deleting.ask("shop", in: store)
-        guard case .refused(let why) = deleting.asked else { Issue.record("\(deleting.asked as Any)"); return }
-        #expect(why.hasPrefix("`shop` is the main project"))
+        let main = Deletion.refused(
+            project: "shop", why: "It's the main project, which takes the work that names no other.")
+        #expect(deleting.asked == main)
         // The dialog that's open stays what it is.
         await deleting.ask("csv import", in: store)
-        #expect(deleting.asked == .refused(why))
+        #expect(deleting.asked == main)
     }
 
     /// A phone, or a Mac that's paired like one, has no way to ask.
     @Test func overAPhonesLinkNothingIsAsked() async {
         let link = FakeLink()
         let store = FactoryStore(id: "acme", link: link, clock: .demo())
-        #expect(await store.deletion(of: "shop") == .refused(Unanswered.noWay.said))
+        #expect(await store.deletion(of: "shop") == .refused(project: "shop", why: Unanswered.noWay.said))
         #expect(await store.delete(project: "shop") != nil)
         #expect(link.asked() == [])
     }

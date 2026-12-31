@@ -99,8 +99,8 @@ public final class DemoLink: DeskLink {
     /// What goes with a project, and unless that's all that `isAsked`, it goes.
     /// In forged's words where it can't.
     private func delete(_ name: String, files: Int, in factory: String, isAsked: Bool) throws -> Data {
-        let conflict = { (words: String) in
-            LinkError.refused(RpcError(code: RpcError.conflict, message: words))
+        let conflict = { (words: String, reason: RpcError.InTheWay) in
+            LinkError.refused(RpcError(code: RpcError.conflict, message: words, inTheWay: .known(reason)))
         }
         let list = try Wire.decode([ProjectInfo].self, from: projects(Method.projectList, in: factory))
         guard let project = list.first(where: { $0.name == name }) else {
@@ -108,7 +108,8 @@ public final class DemoLink: DeskLink {
         }
         if project.main {
             throw conflict(
-                "`\(name)` is the main project, which takes the work that names no other, so it can't be deleted")
+                "`\(name)` is the main project, which takes the work that names no other, so it can't be deleted",
+                .main)
         }
         let cards = cards(of: factory).filter { $0.project == name }
         if let run = its(factory, \.runs).first(where: { run in
@@ -116,7 +117,7 @@ public final class DemoLink: DeskLink {
         }) {
             throw conflict(
                 "`\(name)` can't be deleted yet: run #\(run.number) (\(run.status)) still works in it: let it end "
-                    + "first, or end it with `forge run cancel \(run.number)`")
+                    + "first, or end it with `forge run cancel \(run.number)`", .run)
         }
         if !isAsked {
             deleted.withLock { _ = $0[factory, default: []].insert(name) }

@@ -1068,6 +1068,11 @@ moves from its place: only colors and fades stay. A face only blinks.
 **Words.** They're "bots". A failure is said where the page would be, with "Try again". An empty page says what will
 stand there. A time under a day's name is only the time.
 
+**Deleting** is asked in the system's dialog: "Delete shop?", what goes in numbers, what stays. Cancel is the
+default. If it can't be, the title is "Can't delete shop", the words say why and what to do in this window, never a
+`forge` command, and the button is "Close". ⌘⌫ is for the open project, and does nothing while a card is open over
+it or beside its board.
+
 ## Motion
 
 The system's motion, and little of ours. Nothing moves to draw the eye.
@@ -1139,7 +1144,7 @@ Draw and build each for every screen. A screen isn't done without them.
 | Failed | The Mac's words where the thing would be, with "Try again" when that can help. What was already shown stays |
 | Mac away | The reach line. Content as it stood, counters that would go stale removed, answers and Stop off with "Connect to answer", the prompt on |
 | Not known | A state or a kind the app doesn't know is its word in muted with no mark. An ask it doesn't know says so and sends you to the Mac |
-| Gone | One muted sentence: "Card #62 isn't there any more." |
+| Gone | One muted sentence: "Card #62 isn't there any more." The prompt stays and writes to the factory's chat. |
 
 ## Accessibility
 

@@ -631,7 +631,7 @@ public final class FactoryStore: Identifiable {
     /// reach line says so, and the next one reads it again.
     static func words(for error: any Error) -> String? {
         switch error {
-        case LinkError.refused(let refusal): refusal.message
+        case LinkError.refused(let refusal): refusal.whyAProjectStays ?? refusal.message
         case LinkError.notConnected, LinkError.cut: nil
         case LinkError.tooLong: tooLong
         case LinkError.unreadable: cantRead

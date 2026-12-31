@@ -91,7 +91,7 @@ public struct DeskView: View {
             }
         }
         .onChange(of: chosen) { before, _ in
-            whereabouts.open = [:]
+            (whereabouts.open, whereabouts.beside) = ([:], nil)
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
             if before == nil, let pushed {

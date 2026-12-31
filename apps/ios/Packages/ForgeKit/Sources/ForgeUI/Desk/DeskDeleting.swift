@@ -24,8 +24,8 @@ struct DeskDeleting: ViewModifier {
                 case .goes(let what):
                     Button("Delete", role: .destructive) { Task { await deleting.delete(what) } }
                     Button("Cancel", role: .cancel) {}.keyboardShortcut(.defaultAction)
-                case .refused:
-                    Button("OK", role: .cancel) {}.keyboardShortcut(.defaultAction)
+                case .refused, .failed:
+                    Button("Close", role: .cancel) {}.keyboardShortcut(.defaultAction)
                 }
             } message: { asked in
                 Text(verbatim: asked.words)
@@ -53,10 +53,10 @@ struct DeskDeleting: ViewModifier {
 }
 
 extension Whereabouts {
-    /// The project you're at. A card or a run opened over it is what you're
-    /// at then.
+    /// The project you're at. A card or a run opened over it, or a card
+    /// beside its board, is what you're at then.
     func project(at chosen: DeskPlace?) -> String? {
-        open[tab, default: []].isEmpty ? chosen?.project : nil
+        open[tab, default: []].isEmpty && beside == nil ? chosen?.project : nil
     }
 }
 #endif

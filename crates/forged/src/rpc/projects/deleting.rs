@@ -8,8 +8,9 @@ use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::{Failure, host};
 use forge_core::Slug;
-use forge_proto::{ProjectDeleteParams, ProjectDeletion};
+use forge_proto::{ProjectDeleteParams, ProjectDeletion, RpcError, code};
 use forge_store::projects::deleting::{self, Contents, InTheWay};
+use serde_json::json;
 
 /// What a delete would take, or why there can be none now.
 pub async fn deletion(daemon: &Daemon, p: ProjectDeleteParams) -> Result<ProjectDeletion, Failure> {
@@ -61,13 +62,27 @@ fn info(name: &Slug, contents: Contents) -> ProjectDeletion {
     }
 }
 
+/// Why `name` stays: for the shell in words, with the command that ends what's
+/// in the way, and in the error's data for an app, which has words of its own.
 fn refusal(name: &Slug, why: InTheWay) -> Failure {
+    let data = match why {
+        InTheWay::Main => json!({ "in_the_way": "main" }),
+        InTheWay::Workflow { number, .. } => json!({ "in_the_way": "workflow", "number": number }),
+        InTheWay::Run { number, .. } => json!({ "in_the_way": "run", "number": number }),
+        InTheWay::ComesIn { card } => json!({ "in_the_way": "comes_in", "card": card }),
+        InTheWay::Asks { id } => json!({ "in_the_way": "asks", "id": id }),
+    };
+    let words = in_words(name, why);
+    Failure::from(RpcError::new(code::CONFLICT, words).with_data(data))
+}
+
+fn in_words(name: &Slug, why: InTheWay) -> String {
     let why = match why {
         InTheWay::Main => {
-            return Failure::conflict(format!(
+            return format!(
                 "`{name}` is the main project, which takes the work that names no other, so it \
                  can't be deleted"
-            ));
+            );
         }
         InTheWay::Workflow { number, status } => format!(
             "workflow run #{number} ({status}) still works in it: let it end first, or end it \
@@ -85,5 +100,50 @@ fn refusal(name: &Slug, why: InTheWay) -> Failure {
             "ask #{id} waits for your answer: give it first; `forge approval show {id}` shows it"
         ),
     };
-    Failure::conflict(format!("`{name}` can't be deleted yet: {why}"))
+    format!("`{name}` can't be deleted yet: {why}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_core::run::RunStatus;
+    use forge_core::workflow::WorkflowStatus;
+
+    /// An app reads these (`RpcError.InTheWay` in `ForgeWire`).
+    #[test]
+    fn an_app_is_told_whats_in_the_way_in_a_shape_of_its_own() {
+        let zoo = Slug::new("zoo").expect("a name");
+        let told = |why| {
+            let refused = refusal(&zoo, why).into_rpc();
+            assert_eq!(refused.code, code::CONFLICT);
+            refused.data
+        };
+        for (why, data) in [
+            (InTheWay::Main, json!({ "in_the_way": "main" })),
+            (
+                InTheWay::Workflow {
+                    number: 7,
+                    status: WorkflowStatus::Running,
+                },
+                json!({ "in_the_way": "workflow", "number": 7 }),
+            ),
+            (
+                InTheWay::Run {
+                    number: 12,
+                    status: RunStatus::Waiting,
+                },
+                json!({ "in_the_way": "run", "number": 12 }),
+            ),
+            (
+                InTheWay::ComesIn { card: 80 },
+                json!({ "in_the_way": "comes_in", "card": 80 }),
+            ),
+            (
+                InTheWay::Asks { id: 3 },
+                json!({ "in_the_way": "asks", "id": 3 }),
+            ),
+        ] {
+            assert_eq!(told(why), Some(data));
+        }
+    }
 }

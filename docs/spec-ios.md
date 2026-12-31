@@ -200,8 +200,8 @@ says that it's connected: that's the state nobody needs told.
 - **A write that's refused** says forged's message where the thing was written: under the message,
   under the ask's buttons. Never a dialog over the screen, and never an error's code alone.
 - **`NOT_FOUND`** for what a screen was opened on (a project, a card, a run, an ask) replaces the
-  screen with one sentence: "Card #62 isn't there any more.", "csv-export isn't there any more." Mockup:
-  [card-gone.html](design/ios/card-gone.html).
+  screen with one sentence: "Card #62 isn't there any more.", "csv-export isn't there any more." The
+  prompt stays, and writes to the factory's chat. Mockup: [card-gone.html](design/ios/card-gone.html).
 - **`TOO_MANY`** (R§5.7) is shown as forged says it, "too many requests; wait a minute", and the
   app sends no write for 60 seconds.
 
