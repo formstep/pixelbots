@@ -65,7 +65,7 @@ struct DeskSettings: View {
                     symbol: "arrow.clockwise", name: "Go on after a usage limit",
                     why: "Work that stopped starts again by itself once the limit resets."
                 ) {
-                    SettingsSwitch(isOn: settings.goOnAfterLimit) { isOn in
+                    SettingsSwitch("Go on after a usage limit", isOn: settings.goOnAfterLimit) { isOn in
                         change { await store.set(goesOnAfterLimit: isOn) }
                     }
                 }
@@ -99,7 +99,7 @@ struct DeskSettings: View {
             SettingsRows {
                 if store.isHere {
                     SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
-                        SettingsSwitch(isOn: !isPaused) { isOn in
+                        SettingsSwitch("Let bots start by themselves", isOn: !isPaused) { isOn in
                             change { await store.set(routinesPaused: !isOn) }
                         }
                     }
@@ -111,7 +111,7 @@ struct DeskSettings: View {
                     ) {
                         let isOn = routine.switch == .known(.on)
                         if store.isHere {
-                            SettingsSwitch(isOn: isOn) { isOn in
+                            SettingsSwitch("\(readable(routine.name))", isOn: isOn) { isOn in
                                 change { await store.set(routine.name, isOn: isOn) }
                             }
                         } else {
@@ -205,23 +205,6 @@ struct SettingsRow<Control: View>: View {
             Spacer(minLength: Space.m)
         }
         .contentShape(.rect)
-    }
-}
-
-/// It shows what holds on the Mac, and moves at once when you click it.
-struct SettingsSwitch: View {
-    let isOn: Bool
-    let set: (Bool) -> Void
-
-    @State private var shown = false
-
-    var body: some View {
-        Toggle("", isOn: Binding(get: { shown }, set: { shown = $0; set($0) }))
-            .toggleStyle(.switch)
-            // The knob is white, as the accent is.
-            .tint(Paint.good)
-            .labelsHidden()
-            .onChange(of: isOn, initial: true) { shown = isOn }
     }
 }
 #endif

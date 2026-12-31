@@ -185,8 +185,7 @@ private struct PickRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .toggleStyle(.switch)
-        .tint(Paint.good)
+        .toggleStyle(DeskSwitchStyle())
         .padding(.vertical, Space.m)
     }
 }

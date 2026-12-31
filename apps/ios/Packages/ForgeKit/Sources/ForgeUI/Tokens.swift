@@ -224,6 +224,9 @@ enum Desk {
     /// A code that a phone scans, and the light around it.
     static let code: CGFloat = 220
     static let codeRoom: CGFloat = 14
+    /// A switch, and the room around its knob.
+    static let switching = CGSize(width: 38, height: 22)
+    static let switchRoom: CGFloat = 3
     /// How faint what's paused is.
     static let off: Double = 0.45
     /// The most of the list over the prompt that shows at once.
