@@ -6,6 +6,7 @@
 
 mod loading;
 mod notices;
+pub(crate) mod resuming;
 
 pub use loading::Loaded;
 pub use notices::{post_approval_notice, post_limit, post_news, post_notice};
@@ -24,10 +25,9 @@ use forge_core::Slug;
 use forge_core::chat::Place;
 use forge_core::config::{Budgets, load_factory};
 use forge_core::project::first_name;
-use forge_core::run::{RunMode, RunStatus, WaitReason};
+use forge_core::run::{RunMode, RunStatus};
 use forge_proto::{FactoryState, FactorySummary, RunDelta};
 use forge_store::projects::{self, Projects};
-use forge_store::runs::Run;
 use forge_store::{Store, StoreError, Tx, events};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -69,6 +69,8 @@ pub struct FactoryHost {
     /// each change reads the file and writes it back, so two at once would
     /// lose one.
     pub factory_file: tokio::sync::Mutex<()>,
+    /// Serialize a person's pause and resume, including suspension signals.
+    pub work_state: tokio::sync::Mutex<()>,
 }
 
 impl FactoryHost {
@@ -127,6 +129,7 @@ impl FactoryHost {
             active: Mutex::new(HashMap::new()),
             slots: Arc::new(slots),
             factory_file: tokio::sync::Mutex::new(()),
+            work_state: tokio::sync::Mutex::new(()),
         });
         // Before the load, which would ask you whether to trust them.
         deleted_bots::finish(&host, daemon.now_ms()).await?;
@@ -173,51 +176,8 @@ impl FactoryHost {
         }
         first_run::keep_yes(self).await;
 
-        // Queued and suspended runs go on, and so do waiting runs whose
-        // question you answered before forged stopped: not those that asked
-        // none, but stopped at your limit.
-        let at_limit = |run: &Run| {
-            matches!(
-                run.wait_reason,
-                Some(WaitReason::Provider | WaitReason::GoOn)
-            )
-        };
-        let pending = self
-            .store
-            .read(move |c| {
-                let mut runs =
-                    forge_store::runs::with_status(c, &[RunStatus::Suspended, RunStatus::Queued])?;
-                for run in forge_store::runs::with_status(c, &[RunStatus::Waiting])? {
-                    if !at_limit(&run) && !forge_store::approvals::has_pending(c, &run.id)? {
-                        runs.push(run);
-                    }
-                }
-                Ok(runs)
-            })
-            .await
-            .unwrap_or_else(|e| {
-                tracing::error!(factory = %self.id, error = %e, "runs to go on with can't be read");
-                Vec::new()
-            });
-        for run in pending {
-            let run = if run.status == RunStatus::Suspended {
-                let id = run.id.clone();
-                let requeued = self
-                    .write(daemon.now_ms(), move |tx| {
-                        forge_store::runs::set_status(tx, &id, RunStatus::Queued, None, None)
-                    })
-                    .await;
-                match requeued {
-                    Ok(run) => run,
-                    Err(e) => {
-                        tracing::error!(run = run.number, error = %e, "can't resume a suspended run");
-                        continue;
-                    }
-                }
-            } else {
-                run
-            };
-            runs::spawn(Arc::clone(daemon), Arc::clone(self), run);
+        if let Err(e) = self.resume_pending(daemon).await {
+            tracing::error!(factory = %self.id, error = %e, "runs to go on with can't be read");
         }
         // Last: what goes on by it is queued and started there, once.
         after_limit::after_start(daemon, self).await;
@@ -309,8 +269,15 @@ impl FactoryHost {
         }
     }
 
-    pub fn track(&self, run_id: &str, control: Arc<RunControl>) {
-        self.active_runs().insert(run_id.to_string(), control);
+    /// Claim the one driver of a run. A resume scan can race the task
+    /// finishing suspension; it must not create a second session.
+    pub fn track(&self, run_id: &str, control: Arc<RunControl>) -> bool {
+        let mut active = self.active_runs();
+        if active.contains_key(run_id) {
+            return false;
+        }
+        active.insert(run_id.to_string(), control);
+        true
     }
 
     /// Forget a run's task, unless a newer task for the same run (started
@@ -334,10 +301,7 @@ impl FactoryHost {
 
     /// Stop a live run; returns false if it isn't running in this daemon.
     pub fn stop(&self, run_id: &str, kind: StopKind) -> bool {
-        self.active_runs().get(run_id).is_some_and(|c| {
-            c.stop(kind);
-            true
-        })
+        self.active_runs().get(run_id).is_some_and(|c| c.stop(kind))
     }
 
     pub fn suspend_all(&self) {

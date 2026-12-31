@@ -416,6 +416,11 @@ impl Said {
             let asked = (&message, by, self.not_as.as_ref());
             came.of(tx, self.starter.as_deref(), planned, asked)?;
         }
+        if !self.runs.is_empty() && forge_store::pause::paused_at(tx.conn())?.is_some() {
+            let text = "Everything is paused. Bots answer when you resume.";
+            crate::host::post_notice(tx, &format!("pause-{}", self.id), &self.channel, text, None)?;
+            came.note = Some(text.into());
+        }
         Ok((message, came))
     }
 }

@@ -19,6 +19,7 @@ mod github;
 mod mcp;
 mod me;
 mod memory;
+mod pause;
 mod phone;
 mod project_files;
 mod projects;
@@ -101,7 +102,7 @@ impl From<StoreError> for Failure {
     fn from(e: StoreError) -> Self {
         let code = match &e {
             StoreError::NotFound(_) => code::NOT_FOUND,
-            StoreError::Conflict(_) => code::CONFLICT,
+            StoreError::Conflict(_) | StoreError::Paused => code::CONFLICT,
             _ => code::INTERNAL,
         };
         Self::new(code, e.to_string())
@@ -224,7 +225,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
-        other => more(daemon, other, p).await,
+        other => more(daemon, other, p, by).await,
     }
 }
 
@@ -244,8 +245,11 @@ pub async fn write_from_phone(
 }
 
 /// Routines, usage, phones, templates, settings and workflows.
-async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
+async fn more(daemon: &Arc<Daemon>, name: &str, p: Value, by: Caller) -> Reply {
     match name {
+        method::FACTORY_WORK_STATE => ok(pause::state(daemon, params(p)?, by).await?),
+        method::FACTORY_PAUSE => ok(pause::pause(daemon, params(p)?, by).await?),
+        method::FACTORY_RESUME => ok(pause::resume(daemon, params(p)?, by).await?),
         method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
         method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
         method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),
