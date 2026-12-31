@@ -16,6 +16,9 @@ sources, provider, model and thread id before sending the task. The isolation
 flag is the CLI's guarantee about built-ins and MCP. There is no independent
 enumeration. Project AGENTS.md goes through the ordinary file tools.
 
+`[defaults] effort` in `forge.toml` goes with the turn, as it does to Claude Code. Left
+out, Codex takes the one in your own Codex settings.
+
 The pipe identifies the session. Calls must match the thread, turn and offered
 tools and wait for the same run handler as Claude. The process group uses the
 existing session cleanup. A fresh thread receives journal context on resume.

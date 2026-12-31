@@ -5,6 +5,7 @@ mod wire;
 
 use super::claude::{self, Event, Launch, Process, Usage};
 use crate::{daemon::Daemon, sessions::SessionCall};
+use forge_core::config::Effort;
 use forge_proto::ToolInfo;
 use serde_json::{Value, json};
 use std::{
@@ -70,10 +71,11 @@ impl Session {
             events: tx.clone(),
         };
         let model = launch.model.unwrap_or_default().to_owned();
+        let effort = launch.effort;
         let prompt = launch.message.to_owned();
         let system = launch.system_prompt.to_owned();
         let reader = tokio::spawn(async move {
-            if let Err(e) = client.run(&model, &system, &prompt, &tools).await {
+            if let Err(e) = client.run(&model, effort, &system, &prompt, &tools).await {
                 // The run may already have stopped.
                 let _ = tx
                     .send(Event::Done {
@@ -142,6 +144,7 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
     async fn run(
         &mut self,
         model: &str,
+        effort: Option<Effort>,
         system: &str,
         prompt: &str,
         tools: &[ToolInfo],
@@ -172,7 +175,12 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Client<W, R> {
             .request(
                 4,
                 "turn/start",
-                json!({"threadId":thread,"input":[{"type":"text","text":prompt}]}),
+                // Without one, Codex takes your own config's.
+                json!({
+                    "threadId": thread,
+                    "input": [{"type":"text","text":prompt}],
+                    "effort": effort.map(Effort::as_str)
+                }),
             )
             .await?;
         let turn = r["turn"]["id"]
@@ -344,7 +352,7 @@ mod tests {
                 input_schema: json!({}),
             }];
             let err = client
-                .run("gpt-test", "system", "prompt", &tools)
+                .run("gpt-test", Some(Effort::High), "system", "prompt", &tools)
                 .await
                 .unwrap_err();
             assert!(matches!(
@@ -365,6 +373,9 @@ mod tests {
                 assert_eq!(start["params"]["isolatedDynamicTools"], true);
                 assert_eq!(start["params"]["environments"], json!([]));
                 assert_eq!(start["params"]["ephemeral"], true);
+                let turn: Value = serde_json::from_str(sent.lines().nth(4).unwrap()).unwrap();
+                assert_eq!(turn["method"], "turn/start");
+                assert_eq!(turn["params"]["effort"], "high");
             }
         }
     }
