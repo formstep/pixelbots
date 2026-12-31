@@ -299,7 +299,7 @@ private struct DeskRoot: View {
             DeskBot(session: session, store: store)
         case .used:
             UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
-        case .results: DeskResults(store: store)
+        case .results: DeskResults(session: session, store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):
             DeskProject(session: session, store: store, name: name)

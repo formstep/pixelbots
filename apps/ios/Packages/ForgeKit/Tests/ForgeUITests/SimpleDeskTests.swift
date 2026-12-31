@@ -19,6 +19,27 @@ import Testing
         return (stage, session)
     }
 
+    @Test func resultsOmitUnacceptedWork() async throws {
+        let (stage, session) = try await stage("results")
+        try await until { session.shown?[card: 80].isSettled == true }
+        #expect(try await !stage.heard().contains { $0.label.contains("You can now refund single things") })
+    }
+
+    @Test func twoComparisonsFitAndEachPictureIs332Wide() async throws {
+        let session = Session(link: FinishedDeskLink(), clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: "results"), of: session, window)
+        try await until { session.shown?[card: 97].value != nil }
+        try await Task.sleep(for: .milliseconds(700))
+        let pictures = try await stage.heard().filter { $0.role == "AXButton" && ["Before", "After"].contains($0.label) }
+        #expect(pictures.count == 4)
+        for picture in pictures {
+            // AX includes the four-point hover veil beyond each image edge.
+            #expect(abs(picture.frame.insetBy(dx: Space.xs, dy: 0).width - 332) < 1, "\(picture.frame)")
+            #expect(picture.frame.maxY <= window.screen.height)
+        }
+        try stage.picture().keep("simple-results-dark")
+    }
+
     @Test func aBotHasATimelineAndTalkOpensTheLeadChat() async throws {
         let (stage, session) = try await stage("bot:developer")
         let heard = try await stage.heard()

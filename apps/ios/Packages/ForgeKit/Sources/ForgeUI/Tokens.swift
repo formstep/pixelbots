@@ -195,7 +195,11 @@ enum Desk {
     /// line of text is then as long as is easy to read.
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
-    static let results: CGFloat = 1_200
+    static let results: CGFloat = page
+    /// The simpler Mac Results page shows two comparisons in the window.
+    static let resultPicture: CGFloat = 332
+    /// A work page has the wider column drawn in mac-work-finished.png.
+    static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.
     static let picture: CGFloat = 1.6
     /// The most a result's picture is high, so that a result fits in a window.
