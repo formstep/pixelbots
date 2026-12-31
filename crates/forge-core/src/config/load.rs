@@ -329,6 +329,15 @@ pub(super) fn resolves_inside(root: &Path, path: &Path) -> bool {
     }
 }
 
+/// Is any part of `rel` in `root` a link, whose real path is another? What
+/// can't be told counts as one.
+fn is_linked(root: &Path, rel: &str) -> bool {
+    match (root.canonicalize(), root.join(rel).canonicalize()) {
+        (Ok(root), Ok(path)) => path != root.join(rel),
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

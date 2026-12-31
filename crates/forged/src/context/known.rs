@@ -26,7 +26,7 @@ pub fn known(factory: &Factory, bot: &Bot, request: &str, secrets: &Redactor) ->
         named.extend(terms.map(|t| (format!("{} (a term of the glossary)", t.term), t.term)));
     }
     // The glossary is told of by its terms.
-    let documents = files::knowledge(&factory.root).into_iter();
+    let documents = files::knowledge(&factory.root, secrets).into_iter();
     let documents = documents.filter(|d| d.kind != ArtifactKind::Glossary && bot.lists(d.kind));
     named.extend(documents.map(|d| (format!("{}: {}", d.path, d.title), d.title)));
 
@@ -115,17 +115,25 @@ mod tests {
         write(root, "knowledge/GLOSSARY.md", &glossary);
         let decision = format!("# Refunds use {VALUE}\n");
         write(root, "knowledge/adr/0001-r.md", &decision);
+        // One that a title is cut in.
+        let long = format!("Refunds {}", "x".repeat(102));
+        write(
+            root,
+            "knowledge/adr/0002-r.md",
+            &format!("# {long}{VALUE}\n"),
+        );
         let factory = forge_core::config::load_factory(root).expect("it loads");
         let secrets = Redactor::new([VALUE.to_string()]);
         let bot = &factory.bots["developer"];
-        let text = known(&factory, bot, "a refund", &secrets).expect("both fit");
+        let text = known(&factory, bot, "a refund", &secrets).expect("all fit");
         for name in [
             "Refund [redacted] (a term of the glossary)\n",
             "knowledge/adr/0001-r.md: Refunds use [redacted]\n",
+            &format!("knowledge/adr/0002-r.md: {long}[redacted]\n"),
         ] {
             assert!(text.contains(name), "{name}: {text}");
         }
-        assert!(!text.contains(VALUE), "{text}");
+        assert!(!text.contains(&VALUE[..4]), "{text}");
     }
 
     #[test]

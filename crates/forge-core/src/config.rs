@@ -33,7 +33,9 @@ pub use schema::{
     ContextSection, Defaults, Effort, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
     McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
 };
-pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
+pub use skills::{
+    MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill, read_skill_without,
+};
 pub use team::{LEAD, Team};
 
 use crate::board::BoardAction;
@@ -116,6 +118,10 @@ pub struct Bot {
     pub config: BotToml,
     /// The contents of the bot's instructions file.
     pub system_prompt: String,
+    /// Whether that file was reached through a link when it was read: then
+    /// its text may be another file's, such as a `bot.toml`'s.
+    #[serde(skip)]
+    pub instructions_linked: bool,
     /// The skills it lists, in that order.
     pub skills: Vec<Skill>,
     /// The installed template it's from; the factory's own if none.

@@ -5,7 +5,7 @@
 //! It changes nothing and needs no permission. A name is looked for among
 //! those things and never opened as a path by itself: a document in its
 //! folder, a file in a skill's, or a bot's instructions as forged loaded
-//! them, each a plain file inside the factory. What a bot may do, its
+//! them, each a plain file that no link leads to. What a bot may do, its
 //! memories and everything else aren't among them.
 
 use crate::files;
@@ -67,8 +67,8 @@ struct Read {
 /// file system work.
 pub fn read(factory: &Factory, args: &ReadKnowledgeArgs, secrets: &Redactor) -> Outcome {
     let found = match args.target() {
-        "" => Ok(list(factory)),
-        name => find(factory, name),
+        "" => Ok(list(factory, secrets)),
+        name => find(factory, name, secrets),
     };
     let Read { head, text } = match found {
         Ok(read) => read,
@@ -97,9 +97,10 @@ const GROUPS: [(ArtifactKind, &str); 3] = [
     (ArtifactKind::Brief, "Specs"),
 ];
 
-/// All there is, by name, in groups; only those that hold something.
-fn list(factory: &Factory) -> Read {
-    let documents = files::knowledge(&factory.root);
+/// All there is, by name, in groups; only those that hold something. What's
+/// cut of a title or a description is cut without `secrets`.
+fn list(factory: &Factory, secrets: &Redactor) -> Read {
+    let documents = files::knowledge(&factory.root, secrets);
     let of_kind = |kind| {
         let of_it = documents.iter().filter(move |found| found.kind == kind);
         of_it.map(|found| (found.path.clone(), found.title.clone()))
@@ -108,7 +109,7 @@ fn list(factory: &Factory) -> Read {
         .iter()
         .map(|&(kind, called)| (called, of_kind(kind).collect()))
         .collect();
-    let skills = skills::all(factory).into_iter();
+    let skills = skills::all(factory, secrets).into_iter();
     let skills = skills.map(|skill| (format!("{}/SKILL.md", skill.dir()), skill.description));
     groups.push(("Skills", skills.collect()));
     let bots = instructed(factory)
@@ -136,10 +137,10 @@ fn list(factory: &Factory) -> Read {
 }
 
 /// What is called `name`, or what the model is told if nothing is.
-fn find(factory: &Factory, name: &str) -> Result<Read, String> {
+fn find(factory: &Factory, name: &str, secrets: &Redactor) -> Result<Read, String> {
     let root = factory.root.as_path();
     if knowledge_kind(name).is_some() {
-        let text = inside::read(root, name, MAX_SHOWN);
+        let text = inside::read_unlinked(root, name, MAX_SHOWN);
         let text = text.map_err(|e| format!("{name} can't be read: {e}."))?;
         let head = name.to_string();
         return Ok(Read { head, text });
@@ -147,7 +148,7 @@ fn find(factory: &Factory, name: &str) -> Result<Read, String> {
     if let Some(bot) = instructed(factory).find(|bot| bot.instructions_path() == name) {
         return Ok(told(bot));
     }
-    let in_a_skill = skills::all(factory).into_iter().find_map(|skill| {
+    let in_a_skill = skills::all(factory, secrets).into_iter().find_map(|skill| {
         let file = name.strip_prefix(&skill.dir())?.strip_prefix('/')?;
         Some(skills::text_of(root, &skill, file))
     });
@@ -167,13 +168,11 @@ fn find(factory: &Factory, name: &str) -> Result<Read, String> {
 }
 
 /// The bots whose instructions are read: those in a plain file of their own.
-/// One whose `bot.toml` names a file of settings, or a link, which may lead
-/// to one, is left out.
+/// One whose `bot.toml` names a file of settings is left out, and one whose
+/// instructions were loaded through a link, which may lead to such a file.
 fn instructed(factory: &Factory) -> impl Iterator<Item = &Bot> {
-    factory.bots.values().filter(|bot| {
-        !bot.instructions_are_settings()
-            && inside::open(&factory.root, &bot.instructions_path()).is_ok()
-    })
+    let bots = factory.bots.values();
+    bots.filter(|bot| !bot.instructions_are_settings() && !bot.instructions_linked)
 }
 
 /// What `bot` is told in every run, as it was loaded.
@@ -192,7 +191,7 @@ fn told(bot: &Bot) -> Read {
 /// The terms of the glossary in the factory at `root`; none if it can't be
 /// read. Blocking: file system work.
 pub fn terms(root: &Path) -> Vec<Defined> {
-    inside::read(root, GLOSSARY, MAX_SHOWN)
+    inside::read_unlinked(root, GLOSSARY, MAX_SHOWN)
         .map(|text| glossary::terms(&text))
         .unwrap_or_default()
 }

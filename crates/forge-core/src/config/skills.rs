@@ -8,6 +8,7 @@
 //! left as they are.
 
 use crate::ids::Slug;
+use crate::redact::Redactor;
 use crate::text::hides;
 
 /// The largest `SKILL.md` Forge reads, in bytes.
@@ -54,18 +55,35 @@ pub enum SkillError {
 
 /// The skill `id` as its `SKILL.md` text describes it.
 pub fn read_skill(id: &Slug, text: &str) -> Result<Skill, SkillError> {
+    let description = description(id, text)?;
+    Ok(described(id, &description))
+}
+
+/// [`read_skill`], its description without `secrets`: they're looked for
+/// before it's cut, so that no part of one is left at its end.
+pub fn read_skill_without(id: &Slug, text: &str, secrets: &Redactor) -> Result<Skill, SkillError> {
+    let description = description(id, text)?;
+    Ok(described(id, &secrets.redact(&description)))
+}
+
+/// What the `SKILL.md` of `id` says it's for, on one line, uncut.
+fn description(id: &Slug, text: &str) -> Result<String, SkillError> {
     let (name, description) = front_matter(text)?;
     if name != id.as_str() {
         return Err(SkillError::Name {
-            name: one_line(&name, MAX_DESCRIPTION),
+            name: cut(&one_line(&name), MAX_DESCRIPTION),
             id: id.to_string(),
         });
     }
-    Ok(Skill {
+    Ok(one_line(&description))
+}
+
+fn described(id: &Slug, description: &str) -> Skill {
+    Skill {
         id: id.clone(),
-        description: one_line(&description, MAX_DESCRIPTION),
+        description: cut(description, MAX_DESCRIPTION),
         template: None,
-    })
+    }
 }
 
 /// The `name` and `description` of a `SKILL.md`'s front matter, as written.
@@ -139,16 +157,19 @@ fn unquoted(value: &str) -> String {
     value.split(" #").next().unwrap_or(value).trim().to_string()
 }
 
-/// `text` as one line of at most `max` characters: whitespace runs become
-/// one space, and characters that move the cursor, hide or reorder text
-/// are dropped.
-fn one_line(text: &str, max: usize) -> String {
+/// `text` as one line: whitespace runs become one space, and characters
+/// that move the cursor, hide or reorder text are dropped.
+fn one_line(text: &str) -> String {
     let hidden = |c: char| c.is_control() && !c.is_whitespace() || hides(c);
     let shown: String = text.chars().filter(|c| !hidden(*c)).collect();
     let words: Vec<&str> = shown.split_whitespace().collect();
-    let line = words.join(" ");
+    words.join(" ")
+}
+
+/// At most `max` characters of `line`, with a `…` if that's not all.
+fn cut(line: &str, max: usize) -> String {
     if line.chars().count() <= max {
-        return line;
+        return line.to_string();
     }
     let cut: String = line.chars().take(max.saturating_sub(1)).collect();
     format!("{}…", cut.trim_end())
@@ -194,6 +215,19 @@ mod tests {
         let cut = read_skill(&id("s"), &long).unwrap().description;
         assert_eq!(cut.chars().count(), MAX_DESCRIPTION);
         assert!(cut.ends_with('…'), "{cut}");
+    }
+
+    /// Also one that the front matter has on two lines.
+    #[test]
+    fn a_secret_across_the_cut_leaves_nothing_of_it() {
+        let secrets = Redactor::new(["correct horse battery".to_string()]);
+        let before = "x".repeat(MAX_DESCRIPTION - 15);
+        for value in ["correct horse battery", "correct\n  horse battery"] {
+            let text = format!("---\nname: s\ndescription: >\n  {before} {value} staple\n---\n");
+            let read = |text| read_skill_without(&id("s"), text, &secrets);
+            let description = read(&text).unwrap().description;
+            assert_eq!(description, format!("{before} [redacted] st…"), "{value}");
+        }
     }
 
     #[test]

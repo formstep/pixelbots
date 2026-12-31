@@ -16,10 +16,10 @@
 
 use super::proposals::{Proposed, Proposer, Proposing, plain_text};
 use super::{Outcome, Write};
-use crate::inside::{self, ReadError};
+use crate::inside;
 use forge_core::Slug;
 use forge_core::approval::SkillChangeAsk;
-use forge_core::config::{Factory, MAX_SKILL, Skill, read_skill};
+use forge_core::config::{Factory, MAX_SKILL, Skill, read_skill, read_skill_without};
 use forge_core::redact::Redactor;
 use forge_core::template;
 use forge_core::text::{Lines, unseen};
@@ -225,9 +225,9 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
 }
 
 /// The text of `file` in the folder of `skill`, in the factory at `root`: a
-/// plain file inside that folder, which is itself no link, and not a hidden
-/// one: `.env` and `.git` are no part of a skill. The error is what the
-/// model is told. Blocking: file system work.
+/// plain file reached through no link, and not a hidden one: `.env` and
+/// `.git` are no part of a skill. The error is what the model is told.
+/// Blocking: file system work.
 pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String> {
     if !is_plain_relative(file) {
         return Err(format!(
@@ -235,19 +235,14 @@ pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String>
              nothing hidden in it."
         ));
     }
-    let folder = root.join(skill.dir());
-    let text = match inside::holds(root, &folder) {
-        Ok(true) => inside::read(&folder, file, MAX_SKILL),
-        Ok(false) => Err(ReadError::NotPlain),
-        Err(e) => Err(e.into()),
-    };
-    text.map_err(|e| format!("{}/{file} can't be read: {e}.", skill.dir()))
+    let rel = format!("{}/{file}", skill.dir());
+    inside::read_unlinked(root, &rel, MAX_SKILL).map_err(|e| format!("{rel} can't be read: {e}."))
 }
 
 /// Every skill in `factory`, whichever bot lists it: its own, then each
-/// installed template's, by name. One that couldn't be used is left out.
-/// Blocking: file system work.
-pub fn all(factory: &Factory) -> Vec<Skill> {
+/// installed template's, by name, described without `secrets`. One that
+/// couldn't be used is left out. Blocking: file system work.
+pub fn all(factory: &Factory, secrets: &Redactor) -> Vec<Skill> {
     let root = factory.root.as_path();
     let mut found = Vec::new();
     for template in std::iter::once(None).chain(factory.templates.iter().map(Some)) {
@@ -261,7 +256,8 @@ pub fn all(factory: &Factory) -> Vec<Skill> {
             let Ok(text) = text_of(root, &named, SKILL_MD) else {
                 continue;
             };
-            if let Ok(Skill { description, .. }) = read_skill(&named.id, &text) {
+            let read = read_skill_without(&named.id, &text, secrets);
+            if let Ok(Skill { description, .. }) = read {
                 found.push(Skill {
                     description,
                     ..named
@@ -344,6 +340,7 @@ mod tests {
         )
         .unwrap();
         symlink(outside.path(), root.path().join("skills/far")).unwrap();
+        symlink(".git", root.path().join("skills/tests/shown")).unwrap();
         let skills = [skill("tests"), skill("far")];
         let secrets = Redactor::new(["sk-live-1".to_string()]);
         let read = |a: ReadSkillArgs| read(root.path(), &skills, &a, &secrets);
@@ -380,6 +377,10 @@ mod tests {
             (
                 args("tests", Some("references/.env")),
                 "with nothing hidden in it",
+            ),
+            (
+                args("tests", Some("shown/config")),
+                "it isn't a plain file in the folder",
             ),
             (
                 args("tests", Some("away.md")),

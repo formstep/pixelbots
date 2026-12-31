@@ -105,6 +105,7 @@ impl NewBot {
         Ok(Bot {
             config: toml::from_str(&toml).map_err(|e| e.to_string())?,
             system_prompt,
+            instructions_linked: false,
             skills: Vec::new(),
             template: None,
         })

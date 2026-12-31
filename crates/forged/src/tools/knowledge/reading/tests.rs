@@ -148,6 +148,11 @@ fn a_bots_settings_are_never_its_instructions() {
         }
         let factory = load_factory(root).expect("it loads");
         assert_eq!(factory.bots["developer"].system_prompt, settings);
+        if file == "link.md" {
+            // What was loaded is still the settings.
+            std::fs::remove_file(root.join("bots/developer/link.md")).unwrap();
+            write(root, "bots/developer/link.md", "Build it.");
+        }
         let listed = ask(&factory, "").text;
         assert!(listed.contains("bots/lead/system.md"), "{listed}");
         assert!(!listed.contains("bots/developer"), "{file}: {listed}");
@@ -156,6 +161,86 @@ fn a_bots_settings_are_never_its_instructions() {
             assert!(!refused.ok, "{name}: {}", refused.text);
             assert!(!refused.text.contains("[bot]"), "{name}: {}", refused.text);
         }
+    }
+}
+
+/// The start of one would be left, where a title or a description is cut.
+#[test]
+fn no_part_of_a_secret_is_listed() {
+    let (dir, factory) = factory();
+    let root = dir.path();
+    let title = "x".repeat(110);
+    let decision = format!("# {title}{VALUE}\n");
+    write(root, "knowledge/adr/0001-a.md", &decision);
+    let about = "x".repeat(290);
+    let skill = format!("---\nname: draw\ndescription: {about}{VALUE}\n---\n");
+    write(root, "skills/draw/SKILL.md", &skill);
+    // The file is cut in its heading.
+    let before = "x".repeat(4096 - "\n# Use tok-".len());
+    let spec = format!("{before}\n# Use {VALUE}\n");
+    write(root, "knowledge/briefs/export.md", &spec);
+
+    let listed = ask(&factory, "").text;
+    for line in [
+        format!("- knowledge/adr/0001-a.md: {title}[redacted]\n"),
+        format!("- skills/draw/SKILL.md: {about}[redacted]\n"),
+        "- knowledge/briefs/export.md: export\n".into(),
+    ] {
+        assert!(listed.contains(&line), "{line}: {listed}");
+    }
+    assert!(!listed.contains(&VALUE[..4]), "{listed}");
+}
+
+/// A folder that's a link inside the factory shows files under names that
+/// aren't theirs: settings as a spec, a hidden file as a skill's.
+#[test]
+fn nothing_is_read_through_a_linked_folder_inside_the_factory() {
+    let (dir, _) = factory();
+    let root = dir.path();
+    for folder in ["briefs", "adr"] {
+        std::fs::remove_dir_all(root.join("knowledge").join(folder)).unwrap();
+    }
+    symlink("../bots/developer", root.join("knowledge/briefs")).unwrap();
+    symlink("../bots/lead", root.join("knowledge/adr")).unwrap();
+    write(root, "skills/draw/.git/config", "PASSWORD=hunter2");
+    symlink(".git", root.join("skills/draw/shown")).unwrap();
+    symlink("draw", root.join("skills/drawn")).unwrap();
+    // A bot in a folder that is one.
+    write(
+        root,
+        "kept/qa/bot.toml",
+        "[bot]\nid = \"qa\"\nname = \"QA\"\n",
+    );
+    write(root, "kept/qa/system.md", "Test it.");
+    symlink("../kept/qa", root.join("bots/qa")).unwrap();
+    let factory = load_factory(root).expect("it loads");
+    assert_eq!(factory.bots["qa"].system_prompt, "Test it.");
+
+    let listed = ask(&factory, "").text;
+    for left_out in ["knowledge/briefs", "knowledge/adr", "drawn", "bots/qa"] {
+        assert!(!listed.contains(left_out), "{left_out}: {listed}");
+    }
+    assert!(listed.contains("skills/draw/SKILL.md"), "{listed}");
+    for name in [
+        "knowledge/briefs/bot.toml",
+        "knowledge/briefs/system.md",
+        "knowledge/adr/system.md",
+        "skills/draw/shown/config",
+        "skills/drawn/SKILL.md",
+        "bots/qa/system.md",
+    ] {
+        let refused = ask(&factory, name);
+        assert!(!refused.ok, "{name}: {}", refused.text);
+        for held in ["[bot]", "hunter2", "Do it", "Test it", "Turn requests"] {
+            assert!(!refused.text.contains(held), "{name}: {}", refused.text);
+        }
+    }
+
+    // The glossary's terms neither.
+    std::fs::rename(root.join("knowledge"), root.join("words")).unwrap();
+    symlink("words", root.join("knowledge")).unwrap();
+    for name in [GLOSSARY, "Order"] {
+        assert!(!ask(&factory, name).ok, "{name}");
     }
 }
 
