@@ -11,8 +11,9 @@ use super::sidebar::print;
 use crate::tui::app::{App, Focus, Msg};
 use crate::tui::memory::tests::{listed_with, memory, of_project};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST};
-use crate::tui::view::factory::tests::noon;
+use crate::tui::view::factory::tests::local;
 use forge_proto::{MemoryGone, MemoryInfo, MemoryWent, MemoryWhose};
+use jiff::civil::date;
 
 type State = (&'static str, fn() -> App);
 
@@ -79,6 +80,11 @@ const STATES: &[State] = &[
         app
     }),
 ];
+
+/// Noon on the day of the drawing, whose rows name days.
+fn noon() -> i64 {
+    local(date(2026, 12, 30).at(12, 0, 0, 0))
+}
 
 fn at_the_page() -> App {
     let mut app = acme();

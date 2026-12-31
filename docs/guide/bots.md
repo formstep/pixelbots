@@ -177,7 +177,7 @@ the card it was learned on. From a shell:
 ```sh
 forge memory list docs-writer
 forge memory list docs-writer --gone
-forge memory search "node version"
+forge memory search docs-writer node version
 ```
 
 A project's bots can also keep files for it, such as a list or a plan, that every bot working in

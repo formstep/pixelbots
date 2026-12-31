@@ -162,11 +162,12 @@ async fn a_saved_memory_is_given_to_the_bots_later_runs_that_it_fits() {
     assert_eq!(recalled(&d), None, "private to the bot");
     run_to_end(&client, &mut notes, "@developer hello there", "completed").await;
     assert!(recalled(&d).is_some(), "there's room for it");
-    let uses = |c: &forge_store::Connection| {
+    let times_given = |c: &forge_store::Connection| {
         let sql = "SELECT use_count FROM memories WHERE id = 1";
         Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?)
     };
-    assert_eq!(d.store().read(uses).await.unwrap(), 1, "it didn't fit");
+    let given = d.store().read(times_given).await.unwrap();
+    assert_eq!(given, 1, "it didn't fit");
 
     // Dropped, it's gone from the list and every run.
     let asks = "@developer that isn't so any more";

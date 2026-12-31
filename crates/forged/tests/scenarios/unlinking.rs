@@ -267,9 +267,10 @@ instruction = "Build it."
 async fn an_unlinked_folders_secrets_stay_hidden() {
     const VALUE: &str = "tok-4f9a2c7e1b";
     let turns = [
-        save(&format!("The token is {VALUE}"), &[]),
         command("cat notes.txt"),
         FakeTurn::text("done"),
+        save(&format!("The token is {VALUE}"), &[]),
+        FakeTurn::text("not saved"),
     ];
     let d = Daemon::start_with(turns, |f| {
         let cat = "[permissions]\ncommands = [{ rule = \"cat …\", mode = \"always\" }]";
@@ -293,9 +294,13 @@ async fn an_unlinked_folders_secrets_stay_hidden() {
 
     let asks = "@developer read the notes";
     run_to_end(&client, &mut notes, asks, "completed").await;
-    let said = last_results(&d);
-    assert!(said[0].starts_with("Nothing was saved: "), "{said:?}");
-    assert!(said[0].contains("looks like a secret"), "{said:?}");
-    assert!(said[1].contains("the token is [redacted]"), "{said:?}");
+    let printed = last_results(&d).join("\n");
+    assert!(printed.contains("the token is [redacted]"), "{printed}");
     assert!(!d.stored().contains(VALUE));
+
+    run_to_end(&client, &mut notes, "@developer remember it", "completed").await;
+    let said = last_results(&d).join("\n");
+    assert!(said.contains("Nothing was saved: "), "{said}");
+    assert!(said.contains("looks like a secret"), "{said}");
+    assert_eq!(crate::memories::list(&client, "developer").await.count, 0);
 }
