@@ -270,26 +270,6 @@ import Testing
         #expect(!heard.contains { $0.label.contains("read your code") })
     }
 
-    /// What stands beside a board, which only a window on the screen shows.
-    @Test func aCardBesideItsBoardGoesAwayOrOpensWhole() async throws {
-        let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        var closed = 0
-        let stage = try await Stage(
-            DeskCardBeside(session: demo.session, store: demo.store, number: 83) { closed += 1 }
-                .environment(\.isDesk, true),
-            of: demo.session,
-            Self.window.with { $0.screen = CGSize(width: Desk.beside.ideal, height: 780) }, whereabouts)
-        try await until { demo.store[card: 83].value != nil }
-        try await stage.settle()
-        try keep(stage, "beside", "card:83")
-        let heard = try await stage.heard()
-        try #require(heard.first { $0.label == "Open as a page" }).press()
-        #expect(whereabouts.open[whereabouts.tab]?.last == .card(83))
-        try #require(heard.first { $0.label == "Close" }).press()
-        #expect(closed == 1)
-    }
-
     /// A coarse screen shows each line too, not every other one.
     @Test(arguments: [1, 2]) func aLineStandsBetweenTwoRowsOnAnyScreen(_ scale: Int) throws {
         let rows = Ruled { ForEach(0..<6) { _ in Color.clear.frame(height: 41) } }

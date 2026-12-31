@@ -19,6 +19,42 @@ import Testing
         return (stage, session)
     }
 
+    @Test func workFromALinkHasNoPromptFactsOrRunAndTalkGoesToChat() async throws {
+        let (stage, session) = try await stage("card:83")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
+        #expect(heard.contains { $0.label == "Now" })
+        #expect(heard.contains { $0.label == "Stop" })
+        #expect(!heard.contains { $0.role == "AXTextField" })
+        for word in ["Status", "Last run", "Last change", "With"] {
+            #expect(!heard.contains { $0.label == word })
+        }
+        try #require(heard.first { $0.label == "Talk about this" }).press()
+        try await stage.settle()
+        #expect(session.shown?.chat(.lead).draft == "#83 ")
+    }
+
+    @Test func finishedWorkUsesTheResultTitleAndShowsWhatWasTriedAndAsked() async throws {
+        let session = Session(link: FinishedDeskLink(), clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: "card:80"), of: session, window)
+        try await until { session.shown?[card: 80].value != nil }
+        try await Task.sleep(for: .milliseconds(800))
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("You can now refund single things") })
+        #expect(heard.contains { $0.label == "What was tried" })
+        #expect(heard.contains { $0.label == "What was asked" })
+        #expect(!heard.contains { $0.role == "AXTextField" || $0.label == "Stop" })
+    }
+
+    @Test func stoppingWorkUsesTheExistingCancelAndKeepsThePage() async throws {
+        let (stage, session) = try await stage("card:83")
+        try #require(try await stage.heard().first { $0.label == "Stop" }).press()
+        try await until { session.shown?.runs(in: .card(83)).allSatisfy { !$0.isActive } == true }
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("Semicolons, not commas") })
+        #expect(!heard.contains { $0.label == "Stop" })
+    }
+
     @Test func resultsOmitUnacceptedWork() async throws {
         let (stage, session) = try await stage("results")
         try await until { session.shown?[card: 80].isSettled == true }
