@@ -27,8 +27,8 @@ and the tabs under it are ours, and are built as drawn.
    or near-black on white. The accent, white on black and black on white, is yours: what waits for you, and the send button when it's ready.
 2. **You write from where you are.** A prompt stands at the foot of every screen, over the tabs.
    The app is a team to talk to, not a list to read.
-3. **The color is in the mark, not in the word.** A bright tray, then "asks you" in near
-   white. A green dot, then "working" in grey.
+3. **The color is in the mark, not in the word.** A bright field, then "needs you" in near
+   white. Green tiles, then "working" in grey.
 4. **iOS decides the structure.** The navigation stack, sheets, menus, swipe back, the keyboard,
    text styles and the system's own buttons are the system's. The app draws only what iOS has no part for, and
    the dock.
@@ -64,9 +64,9 @@ the contrast below.
 | `field` | `#0C0D10` | `#FFFFFF` | The prompt |
 | `field-edge` | white at 24% | black at 18% | The prompt's outline |
 | `edge` | `#6E727B` | `#747982` | An outline that must be seen: "Answer in words", the field for the pairing code. The line where a card ends and what's said on it begins |
-| `text` | `#F5F6F8` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "asks you", the chosen tab, an unread dot |
+| `text` | `#F5F6F8` | `#0B0C0E` | Names, titles, what a bot or you wrote, a button's label, "needs you", the chosen tab, an unread dot |
 | `muted` | `#A0A4AD` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
-| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the tray, the count on the Waiting tab, the send button when it's ready, a first-run button |
+| `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
 | `shade` | `#5F8FC4` | `#7FA8DA` | The light blue over the Mac app's sidebar, never more than a sixth of it |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
@@ -90,13 +90,13 @@ the contrast below.
 
 **What a color means, and it means only that:**
 
-- **The accent is the person's.** The tray of what waits for you, how many wait on its tab, and the send
+- **The accent is the person's.** The field of what waits for you, how many wait on its tab, and the send
   button when there's something to send. Besides those it has one place: the
   one forward button of a first-run screen. It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask never has it.**
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
-  always stands beside a word. In a status only the mark has the color.
+  always stands beside a word, but for the tiles of "working" on the Mac ([Marks](#marks)). In a status only the mark has the color.
 - **A bot's hue belongs to its face and to its name over a message or over a card's text.** Never to its
   words, a row's background or a button. No hue is near the accent, which has none.
   On `stage` it has its dark value, in light too.
@@ -368,7 +368,7 @@ sheet's close button, a menu's rows, the share sheet and Face ID.
 
 The mockups draw them from the same two files, in classes with Phosphor's names: `.ph-tray`,
 `.ph-tray-fill`. What stands in for one of the system's own symbols there is a mask in a class with
-the SF Symbol's name: `.sf-faceid`. What waits for you is a tray: Onur chose it on 2026-12-25, as a
+the SF Symbol's name: `.sf-faceid`. The place where things wait for you is a tray: Onur chose it on 2026-12-25, as a
 diamond doesn't say that something waits.
 
 | Use | Icon |
@@ -377,14 +377,12 @@ diamond doesn't say that something waits.
 | Tab: Bots | A face and no icon ([Faces](#faces)) |
 | The Chat row of a project and of the Bots tab | `chats` |
 | Tab: Projects, chosen and not | `kanban-fill`, `kanban` |
-| "asks you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks | `tray` |
-| Working, queued, comes in | `circle-fill` |
+| Asks waiting in another factory | `tray` |
+| Queued, comes in | `circle-fill` |
 | Quiet | `circle` |
 | Done, "answered" | `check` |
-| Failed, refused, not sent, a read that failed | `warning-circle` |
 | Taking a picture off a message | `x` |
 | Stopped, interrupted, paused, the Stop button | `stop-fill` |
-| A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start | `exclamation-mark` |
 | A row that opens something | `caret-right` |
 | A menu's button | `caret-down` |
 | A fold, closed and open | `caret-right`, `caret-down` |
@@ -425,17 +423,40 @@ diamond doesn't say that something waits.
   which grows with the text up to the width of `lead` (`Symbol.leadShare`).
 - **A tab is filled when it's chosen** and an outline when it isn't, in the same shape. Elsewhere
   the line form, except the marks of a state, which are filled so they read at a small size.
-- **What failed has a ring with an exclamation mark in `bad-soft`, and not a red cross.** One
+- **What failed is a broken block in `bad-soft`, and not a red cross.** One
   mark in one color wherever it stands: before a row under "Needs a look", on a read that
   failed, as the state "failed" of a card or a run, on a failed step, before a refusal. A red
   cross read as an alarm. The color is quiet, so the words carry it: each of these places says
   "failed" or what went wrong, in `text`, and VoiceOver reads those words. A refusal's words
   are `text` too, not red: one soft mark, then plain words. A warning is another thing:
-  `exclamation-mark` has no ring, is `bad`, and stands in a sentence that warns before
+  `warning` is `bad`, and stands in a sentence that warns before
   something happens, or before "can't start", where nothing has failed yet.
 - **An icon never stands alone** where it carries meaning: a word is beside it. The exceptions
-  are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
+  are the tiles of "working" on the Mac ([Marks](#marks)), the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
   yet", and the buttons to go back, close, share, send and add, and To the newest. Each has a VoiceOver label.
+
+### Marks
+
+Four marks are drawn in whole pixels, as the faces are, and not from the icons' font, whose thin lines blur on a
+screen with one pixel a point. Onur chose the first three on 2026-12-31. Both apps draw the same ones (`PixelMark`, `StateMark`).
+
+| Mark | Pixels | Use |
+|---|---|---|
+| `tiles` | 11 × 7 | Working: five tiles in a room for six, and the free place goes through it in an eight |
+| `field` | 13 × 9 | What waits for you: "needs you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks. An empty field with a cursor that doesn't blink |
+| `crack` | 13 × 9 | Failed, refused, not sent, a read that failed |
+| `warning` | 2 × 9 | A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start |
+
+- **A pixel is a whole point** beside text of the usual sizes, and a mark begins on a whole pixel of the screen, wherever
+  the words before it end.
+- **On the Mac the tiles stand for the word** in the sidebar and on a board's cards, where they take the place of
+  "working": VoiceOver says the word, and it's the tooltip. Everywhere else they stand before it.
+- **The tiles move calmly:** one slides on in 0.12 s, then all rest for 0.28 s. All on a screen move together, and the
+  system moves them, so ten cost no more than one. They rest with Reduce Motion, while the Mac is away, and on the Mac in a window that isn't in
+  front. No other mark moves.
+- **A tray is a place, a field is a thing that waits:** the tray is on the Waiting tab, on the sidebar's "Waiting for
+  you", and at the factory's name.
+- **The mockups** still draw what these replaced: a dot, a tray, a ring and a thin exclamation mark.
 
 ### Faces
 
@@ -465,7 +486,7 @@ except beside a name.
   "working", over a reply being written, before the name in the line of a run with no words yet, and on the bot's own
   page. In a chat each run has one such face.
 - **Every other face is still:** over a finished message, over a card's text, in a card's head, in an ask, in the line
-  over the prompt, on a chip, and in a row whose bot is queued, asks you or waits. So is every face with Reduce
+  over the prompt, on a chip, and in a row whose bot is queued, needs you or waits. So is every face with Reduce
   Motion and while the Mac isn't reached. The word beside it says what goes on, so a still face loses nothing.
 - **In a row it begins `space-xs` under the row's top line** and ends with the second line, so it
   belongs to both. It doesn't move when the title wraps.
@@ -507,7 +528,7 @@ or a `Button` in a `LazyVStack`.
   the Bots tab, where it's the factory's. Under it stands how the newest message there begins
   (`.row-sub.begins`): who wrote it, "lead: Semicolons are on #83 now.", in `muted` on one line, three at
   the accessibility sizes. Yours begins with "You:". An ask that arose in the chat itself and on no card
-  is "asks you" there instead. With nothing said yet a project's row is "Chat" alone, and the factory's
+  is "needs you" there instead. With nothing said yet a project's row is "Chat" alone, and the factory's
   says "Ask for a project, or anything else". The unread dot stands at its end.
 - **A bot's words in a row have no Markdown marks.** A Chat row and Done lately show the first sentence, by
   the Mac's rule; a bot's page goes on from it for two lines. A message that's only code or a table begins
@@ -515,10 +536,10 @@ or a `Button` in a `LazyVStack`.
 - **A bot in the list of bots** (`.row-sub.stands`) has its card and how that stands on the second
   line: "#83 Semicolons, not commas · working". The title gives way with "…", the state never does and
   stands right after it. Without work it's what the bot is for. At work outside a card it's where: "The
-  factory's chat", a routine's name. With several at once it's the one that needs you first: asks you,
+  factory's chat", a routine's name. With several at once it's the one that needs you first: needs you,
   finished or didn't come in, can go on, Claude Code doesn't start or can't start, failed, working,
   comes in, queued, waits for Claude, and last paused or interrupted.
-- **A project's second line** is "asks you" with its mark if something in it waits, then "3 cards
+- **A project's second line** is "needs you" with its mark if something in it waits, then "3 cards
   left". With no card left it's how its instructions begin. The quiet projects are one line at the
   list's end, "4 quiet" (`.show-more.in-list`), which opens a page of them. If the last one wakes
   while that page is open, it says "No project is quiet now." and stays.
@@ -547,39 +568,39 @@ or a `Button` in a `LazyVStack`.
 - **A column with no cards** isn't there. A project with no card at all has one sentence instead.
 - **Backlog and Done show five cards,** then "Show all 23", so that what's going on isn't under what isn't:
   the backlog's first five, done's newest. A card that waits for you is never behind that line: one
-  that asks you, is finished, didn't come in, can go on, or whose Claude Code doesn't start. In a column that acts as done, a run that completed says nothing: the column does.
+  that needs you, is finished, didn't come in, can go on, or whose Claude Code doesn't start. In a column that acts as done, a run that completed says nothing: the column does.
 
 ### Status (`.status`)
 
-A mark and a word, always both, in Subheadline. The pairs are the terminal's and the spec's
-(§4.9). Only the mark has the color.
+A mark and a word, both but for "working" on the Mac ([Marks](#marks)), in Subheadline, and in Footnote in the
+Mac's sidebar and on its cards. The states are the spec's (§4.9). Only the mark has the color.
 
 | State | Mark | Its color | Word | Its color |
 |---|---|---|---|---|
-| Asks you | `tray` | `accent-fill` | asks you | `text` |
-| Finished, or its work didn't come in twice in a row: a card that waits for your word | `tray` | `accent-fill` | finished, didn't come in | `text` |
-| Can go on: the Claude limit has reset, and the run goes on once you say so on the Mac | `tray` | `accent-fill` | can go on | `text` |
-| Working | `circle-fill` | `good` | working | `muted` |
+| Needs you: a bot asks you something | `field` | `accent-fill` | needs you | `text` |
+| Finished, or its work didn't come in twice in a row: a card that waits for your word | `field` | `accent-fill` | finished, didn't come in | `text` |
+| Can go on: the Claude limit has reset, and the run goes on once you say so on the Mac | `field` | `accent-fill` | can go on | `text` |
+| Working | `tiles` | `good` | working | `muted` |
 | Comes in: a card's work comes into your branch, on your yes | `circle-fill` | `good` | comes in, comes in after #81 | `muted` |
 | Queued | `circle-fill` | `muted` | queued | `muted` |
 | Waits for Claude: a limit is reached | none | | waits for Claude | `muted` |
-| A limit from 90%, a limit at 100% | `exclamation-mark` | `bad` | nearly used, reached | `text` |
+| A limit from 90%, a limit at 100% | `warning` | `bad` | nearly used, reached | `text` |
 | Done | `check` | `muted` | done | `muted` |
-| Failed | `warning-circle` | `bad-soft` | failed | `text` |
-| Claude Code was started and says nothing | `warning-circle` | `bad-soft` | Claude Code doesn't start | `text` |
-| A card in Ready can't start: your checkout is on no branch | `exclamation-mark` | `bad` | can't start | `text` |
+| Failed | `crack` | `bad-soft` | failed | `text` |
+| Claude Code was started and says nothing | `crack` | `bad-soft` | Claude Code doesn't start | `text` |
+| A card in Ready can't start: your checkout is on no branch | `warning` | `bad` | can't start | `text` |
 | Stopped, interrupted, paused, not started | `stop-fill` | `bad` | the state's word | `text` |
 | Quiet | none | | the bot's role in its place | `muted` |
 | A word the app doesn't know | none | | the word as sent | `muted` |
 
 A card without a bot and one that waits for other cards have no status: "no bot yet" and "waits for
-#83" say it. "Claude Code doesn't start" isn't "asks you", as on the Mac's board: the phone has no ask
+#83" say it. "Claude Code doesn't start" isn't "needs you", as on the Mac's board: the phone has no ask
 to open for it. No time follows "comes in" or "can't start": the one the app has is the last run's.
 
 What follows a state on the same line is joined with " · " in muted: "working · 2 min". A round or square mark is set out by the room its symbol has inside,
 so that it starts where text would. A mark's middle is the middle of the small letters beside it (half
 the x-height over the line they stand on), to within half a point. The mark never parts from the
-first word of its state: where they don't fit on a line, both go to the next. "asks you" is held whole with its mark. A longer
+first word of its state: where they don't fit on a line, both go to the next. "needs you" is held whole with its mark. A longer
 state may wrap between its later words ("Claude Code" / "doesn't start"), never inside a word, and
 is never shortened.
 
@@ -608,7 +629,7 @@ slides.
 - **Empty:** one sentence in Body, muted, where the list would start. No picture and no button:
   the prompt is right under it. Only the factory's chat has the lead's face and name with it, as on the lead's
   page: a new factory begins there.
-- **Failure:** `warning-circle` in `bad-soft` in the lead's column, the Mac's words in Subheadline `text`, and
+- **Failure:** `crack` in `bad-soft` in the lead's column, the Mac's words in Subheadline `text`, and
   "Try again" as a text button at the trailing edge when trying again can help. It stands where
   the thing would be: on a tab, under the page's name and over the rows that are still shown; in a project, under
   its Chat row; in a chat, under the bar.
@@ -635,16 +656,16 @@ anchored at the bottom.
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
 | Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
-| Under your message | `.under` | Footnote, muted: "Not sent yet", "Not confirmed". A refusal in `text` after `warning-circle` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart. One that couldn't be kept looks like a refusal: "This couldn't be saved here, so it wasn't sent." One first tried over 6 days ago has "Delete" alone: not confirmed, it says, muted, "Not confirmed, and too old to send again. Look on your Mac whether it arrived."; refused, it keeps the Mac's words |
+| Under your message | `.under` | Footnote, muted: "Not sent yet", "Not confirmed". A refusal in `text` after `crack` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart. One that couldn't be kept looks like a refusal: "This couldn't be saved here, so it wasn't sent." One first tried over 6 days ago has "Delete" alone: not confirmed, it says, muted, "Not confirmed, and too old to send again. Look on your Mac whether it arrived."; refused, it keeps the Mac's words |
 | A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
-| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `warning-circle`, in `bad-soft`, hangs before its verb |
+| What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `crack`, in `bad-soft`, hangs before its verb |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
 | A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Forge has **Go on** beside Stop instead |
-| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
+| An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `field` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
@@ -689,7 +710,7 @@ text. It's the card's own text and no message: no bubble, no speaker, no time.
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
 - **After content from outside** a warning stands `space-xs` under that line, when a bot wrote the text:
-  `exclamation-mark` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
+  `warning` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
   Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
   Over a text of yours or of Forge's it would accuse the wrong one: what such a run wrote was the title then. So it
   stands under the title, `space-xs` below, as "A run that read content from outside wrote its title". On a card
@@ -721,7 +742,7 @@ The preview’s top aligns with the filename’s first line box. Its glyph is ce
 
 `.file-reader` has a Title 2 serif file name in the content, not repeated in the bar, then its author and time in Subheadline muted. After `space-l` comes Show in chat, a standard text button, when a source message is recorded. Without one, a known card can be opened by Show card #83; nothing invents a message. After `space-l` the Markdown is Reading; other text is Footnote monospaced, literal, selectable and wrapped. There is no HTML execution. The normal long-text rule applies. Neither file content nor a picture has approval controls.
 
-A marked text carries the Mac's sentence, "Written after its run read untrusted content", after `exclamation-mark` in `bad`, before its text. Its row has the same sentence after its author/time. The mark isn't amber. “no longer kept” belongs to expired pictures; a removed maintained text instead says "that file was removed · its versions stay 30 days". No versions browser or restore button.
+A marked text carries the Mac's sentence, "Written after its run read untrusted content", after `warning` in `bad`, before its text. Its row has the same sentence after its author/time. The mark isn't amber. “no longer kept” belongs to expired pictures; a removed maintained text instead says "that file was removed · its versions stay 30 days". No versions browser or restore button.
 
 **Show in chat** pushes the source's real chat at that message. `.source-mark` is the Forge line "From Files", Footnote muted, immediately before its author. No panel, border, amber or bubble marks it. VoiceOver announces it and focuses the source. Back restores the file/version and reading position, and Back from there restores Files' position. A stale or missing source is reported as missing, not guessed.
 
@@ -820,7 +841,7 @@ project's page, "on #85" from Waiting, with `caret-right` (`.starts.sent`). For 
 "developer reads it when its run ends · its answer is in the factory's chat". The whole line is tapped,
 at least `tap` high, and opens that chat on the tab you're on. It goes when you write again or leave the
 screen. With the Mac away it says "Not sent yet · it's in the factory's chat". A message that wasn't
-posted has the Mac's words there in `text` after `warning-circle` in `bad-soft`, and its text is back in the prompt.
+posted has the Mac's words there in `text` after `crack` in `bad-soft`, and its text is back in the prompt.
 
 **Not connected:** the prompt stays on. In a chat, what you send is held under your bubble as "Not
 sent yet".
@@ -832,11 +853,11 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
 
 1. **Head** (`.ask-head`): the face of the bot that asks, 32 wide, then Forge's sentence in
    Headline, and under it where the ask belongs (`.place`), in Subheadline, muted: "shop · #85 Check the
-   file in Excel". Both wrap whole. An ask of Forge's own, or a workflow's, has `tray` in `accent-fill` in
+   file in Excel". Both wrap whole. An ask of Forge's own, or a workflow's, has `field` in `accent-fill` in
    the face's place. The sentence is always Forge's: a bot's question stands in the box and never as the
    head. On Waiting `caret-right` stands at the trailing edge, but not at the accessibility sizes, where the
    words need its room and VoiceOver says it's a button.
-2. **Warning** (`.warning`), when there is one: `exclamation-mark` in `bad` and the sentence in
+2. **Warning** (`.warning`), when there is one: `warning` in `bad` and the sentence in
    Subheadline `text`.
 3. **Box** (`.box`): on `canvas`, `r-box`. Everything that isn't Forge's, and nothing that is but
    the names its parts stand under. A command is `.command`: Callout monospaced, wrapped at
@@ -852,7 +873,7 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
    commits. They're merged with it first."
 5. **Answers** (`.answers`): see below.
 6. **Under the answers** (`.under-answers`): Footnote, muted. A refusal is Subheadline in `text`
-   after `warning-circle` in `bad-soft` (`.refused`).
+   after `crack` in `bad-soft` (`.refused`).
 
 **The answers, by what the ask is:**
 
@@ -952,7 +973,7 @@ number is read faster and can be read aloud.
 - **Your Claude limits:** a row for each limit the Mac names, in its order and by its name: "session",
   "week", "week, Fable". Under the name when it resets, at the trailing edge the percent (`.value`, Body,
   `text`). Never the account, its address or its plan.
-- **From 90%** the second line begins with `exclamation-mark` and "nearly used", at 100% with "reached",
+- **From 90%** the second line begins with `warning` and "nearly used", at 100% with "reached",
   and then in Subheadline, under the rows, what Forge does: "Run #152 goes on by itself once the limit
   resets." The percent keeps its color. Several runs: "2 runs go on by themselves once the limit
   resets." With the Mac's setting off: "Forge asks you about run #152 once the limit resets.", or "about
@@ -1085,6 +1106,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | The line over the prompt | Fade, 0.2 s. The prompt doesn't move for it |
 | A reply being written | Text appears as it comes. The view stays at the bottom unless you've scrolled up. No typing dots |
 | A bot's face | Blinks, looks aside, twitches an ear, and opens its mouth while its bot works: 0.15 to 0.9 s each, seconds apart, with no fade ([Faces](#faces)). Still with Reduce Motion |
+| The tiles of "working" | One after the other slides on, 0.12 s, then all rest for 0.28 s ([Marks](#marks)). Still with Reduce Motion |
 | A fold opening | The system's default spring (`.snappy`), height only |
 | A row arriving or leaving a list | Fade and move, 0.2 s. An answered ask leaving Waiting: the same |
 | The count on the Waiting tab | Changes at once, with no move |
@@ -1096,7 +1118,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | Previous-message capsule | Fade, 0.2 s, no lane collapse while browsing. A jump places the message at its measured top at once, with no travel animation, whether or not Reduce Motion is on |
 
 **Reduce Motion:** every move of ours becomes a fade of the same length, the fold opens without a spring, and
-faces stand still. **Nothing pulses, shimmers, bounces or loops** but the system's progress view.
+faces and tiles stand still. **Nothing pulses, shimmers, bounces or loops** but the system's progress view and the tiles.
 
 ## Haptics
 
@@ -1154,7 +1176,7 @@ Draw and build each for every screen. A screen isn't done without them.
   grow with their words, and nothing is cut to one line. Fixed: a picture's thumbnail, the top bar
   and the tabs, which show a large label on a long press.
 - **VoiceOver:** a row is one element: its name, its state's word, what a tap does ("qa, card 85, Check
-  the file in Excel, asks you, button"). A page's name and a section label are headings, so the
+  the file in Excel, needs you, button"). A page's name and a section label are headings, so the
   rotor goes from group to group; on Waiting each ask's head is one too, so it goes from ask to ask. The
   tabs read as a tab bar: "Waiting, 3", "Bots, new messages". The factory's button reads "Factory acme,
   asks wait in another factory. Its activity, what was used, knowledge, factories and settings, button". "Sending
@@ -1166,8 +1188,8 @@ Draw and build each for every screen. A screen isn't done without them.
   head. A limit reads "session, 93 percent, nearly used, resets 14:05". A picture reads who sent it and when.
 - **Contrast:** the table under [Color](#color). No text is set at less than 4.5 to 1 but a
   control that's off.
-- **Color is never alone:** a state has a mark and a word, a change has "+" and "−", a link is
-  underlined, a refusal has `warning-circle` and words.
+- **Color is never alone:** a state has a mark and a word, or for "working" on the Mac a mark that no other state has, a change has "+" and "−", a link is
+  underlined, a refusal has `crack` and words.
 - **Tap areas:** at least 44 by 44, with at least 8 between two. Where a mark is smaller (the
   prompt's discs, a picture's remove button) the area around it is still 44. The prompt's two
   buttons have the text between them.
@@ -1251,11 +1273,11 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `lock-screen` | The two notifications | Neither names a bot or quotes anything |
 | `waiting`, `waiting-end` | The first ask | Every ask is Forge's, whole and exact, with its bot's words in the box only. The signed answers are alike and have Face ID's symbol; a question's choices and "Not yet" don't |
 | `waiting-long` | The command, from its first word | Whole at every text size, by scrolling the page. The answers come after all of it |
-| `waiting-mac-only` | "Answer this on your Mac" | Shown as fully as the others, with no answers, and the reason. It has the tray and no face: no bot asks it |
+| `waiting-mac-only` | "Answer this on your Mac" | Shown as fully as the others, with no answers, and the reason. It has the field and no face: no bot asks it |
 | `waiting-writing` | Your words, and the ask over them | The line over the prompt says whom sending starts and on which card. The answers are off |
 | `waiting-mac-away` | The reach line | The answers are off, "Connect to answer." under them. The prompt is on |
 | `waiting-loading`, `waiting-failed`, `waiting-empty` | The skeleton, the failure, the one sentence | It's the first screen anyone sees: the bar and the dock are there at once. What was shown stays. No count on the tab at zero |
-| `projects` | The project that asks you | State is a mark and a word. One left edge |
+| `projects` | The project that needs you | State is a mark and a word. One left edge |
 | `projects-new` | The dot on the Bots tab | It says something new in the factory's chat, not that something waits |
 | `projects-writing` | Your words in the prompt | The line over it says who sending starts. The tabs are gone |
 | `projects-quiet` | The names | Each says when something last happened and what it's about |
@@ -1268,7 +1290,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-ask` | The ask's notice | `card-asks` with the fold open. The step that failed has its mark. The notice opens the ask: no answer is given from the chat |
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
-| `project`, `project-long`, `project-end` | The Chat row, then the bright trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
+| `project`, `project-long`, `project-end` | The Chat row, then the bright fields | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The Chat row is there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |
 | `project-chat`, `project-lines`, `project-chat-empty` | The newest line | Forge's lines are muted with a mark. A bot's words under one are how its message begins |
@@ -1314,17 +1336,17 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `card`, `card-waiting`, `card-loading`, `card-gone` | The newest words, or what the card asks for while no run has started | The title and its facts stay under the bar. A note that starts nobody says so |
 | `card-text-yours`, `card-text-outside`, `card-text-someone` | The title, then what the card asks for | It can't be taken for a comment, and a bot's never for yours. The warning is whole. The line is there only with something under it |
 | `card-text-long` | The newest words | The page opens at its newest line, however long the text is. Who wrote it is over its first piece alone |
-| `card-can-go-on`, `run-can-go-on` | The tray beside "can go on" | The line under it says where: the phone has no answer for it. No button |
+| `card-can-go-on`, `run-can-go-on` | The field beside "can go on" | The line under it says where: the phone has no answer for it. No button |
 | `card-asks`, `card-finished` | The ask's notice | It opens the ask: no answer is given from the chat |
 | `card-not-done`, `card-failed`, `card-mac-away` | Your words, the failure, the reach line | Says what sending starts. A failure's words are the Mac's |
-| `bots`, `bots-new`, `bots-states` | The faces, then the bright trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |
+| `bots`, `bots-new`, `bots-states` | The faces, then the bright fields | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |
 | `bots-loading`, `bots-failed`, `bots-mac-away` | The skeleton, the failure, the reach line | What's known stays. The prompt is on |
 | `bot`, `bot-end`, `bot-empty` | The face and name, then what it works on | It's no chat. What goes on is before what waits, and that before what's done |
 | `bot-writing`, `bot-sent` | Your words, then the line over the prompt | It says that this bot starts and that the answer comes in the factory's chat. You're still on its page |
 | `activity`, `activity-end`, `activity-empty` | "Needs a look", when there is one | What failed is first. No charts and no numbers: those are under Used |
 | `used`, `used-near`, `used-reached` | The limits and their percent | Never the account. A limit nearly used or reached says so in words after its mark. Nothing is a meter |
 | `used-unread`, `used-old`, `used-loading`, `used-mac-away` | The failure, the time of the numbers | Older numbers never pass for new ones: their time is in the label |
-| `routines`, `routine` | The names | "off after failing" has `warning-circle` in `bad-soft`. No switch: a phone doesn't turn one on |
+| `routines`, `routine` | The names | "off after failing" has `crack` in `bad-soft`. No switch: a phone doesn't turn one on |
 | `runs`, `run`, `run-failed` | The state | Stop only while it runs. A failure's words are the Mac's |
 | `settings`, `settings-forget` | This Mac's name | Nothing says "connected". "Forget this Mac" is last, red, and asks first |
 | `update` | "Update Forge on your Mac" or "Update Forge on this phone" | Says which side is older. Nothing kept shows behind it |

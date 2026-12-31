@@ -200,7 +200,7 @@ private struct DeskCard: View {
         .animation(Desk.quick, value: isOver)
     }
 
-    /// `(face) developer        ● working`
+    /// `(face) developer        (field) needs you`
     private var stands: some View {
         HStack(spacing: Space.s) {
             if case .bot(let bot) = card.assignee {
@@ -211,7 +211,7 @@ private struct DeskCard: View {
             if card.waitsFor?.isEmpty == false {
                 Text("waits")
             } else if let state = card.state {
-                SecondLineView(line: SecondLine(.status(state))).fixedSize()
+                StateMark(standing: state)
             }
         }
         .type(.footnote)

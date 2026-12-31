@@ -93,7 +93,8 @@ The person may use VoiceOver, Reduce Motion, Increase Contrast, or one thumb. So
 
 - Nothing an ask shows is ever cut. Text stays in the system's styles, so it grows with the
   person's setting; how that looks isn't worked on.
-- A state is a mark and a word, never color alone.
+- A state is a mark and a word, never color alone. On the Mac "working" is its moving mark alone in the
+  sidebar and on a board's cards, where VoiceOver and the tooltip say the word.
 - Everything that's tapped measures at least 44 by 44 points.
 - VoiceOver reads a row as one thing: its name, its state, what a tap does. A command is read as
   it's written.

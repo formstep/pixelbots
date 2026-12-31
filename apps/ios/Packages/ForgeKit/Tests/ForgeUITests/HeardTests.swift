@@ -97,8 +97,8 @@ import Testing
         // Nothing else is heard: not the dot, not the hint twice.
         #expect(
             projects.map(\.label) == [
-                "Projects", "shop, asks you, 8 cards left, new messages",
-                "checkout, asks you, 2 cards left", "mobile till, 2 cards left",
+                "Projects", "shop, needs you, 8 cards left, new messages",
+                "checkout, needs you, 2 cards left", "mobile till, 2 cards left",
                 "4 quiet projects", "Talk", "Send",
                 "Write to lead, or to another bot with @", "", "Waiting, 3", "Projects", "Bots",
             ])

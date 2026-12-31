@@ -216,10 +216,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         demo.store.retry([.projects, .board(project: "shop"), .runs, .asks])
         await demo.session.settled()
         for (scene, stays) in [
-            (Scene.projects, "shop, asks you, 8 cards left, new messages"),
+            (Scene.projects, "shop, needs you, 8 cards left, new messages"),
             (.shop, "#83 Semicolons, not commas, developer, working"),
-            (.bots, "qa, card 85, Check the file in Excel, asks you"),
-            (.activity, "#40 Apple Pay on the web, designer, asks you, 6 min"),
+            (.bots, "qa, card 85, Check the file in Excel, needs you"),
+            (.activity, "#40 Apple Pay on the web, designer, needs you, 6 min"),
         ] {
             for setting in Setting.all {
                 let stage = try await stage(scene, demo.session, setting)

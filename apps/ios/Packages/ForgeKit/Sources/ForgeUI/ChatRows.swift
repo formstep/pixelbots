@@ -343,6 +343,7 @@ struct ForgeLine: View {
 
     var body: some View {
         line
+            .livingMarks(standing == .working)
             .type(.footnote)
             .foregroundStyle(Paint.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -381,7 +382,7 @@ struct AskNotice: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Symbol.asks.drawn(beside: .body, measures)
+            Symbol.waits.drawn(beside: .body, measures)
                 .foregroundStyle(Paint.accentFill)
                 .accessibilityHidden(true)
             Text.coded(what, measures, in: .body)
@@ -503,6 +504,7 @@ struct LiveLine: View {
             // Under its bot's words the face over them moves.
             Living(life: isNamed && standing == .working ? .working : .still, look: look) { moment in
                 words(moment)
+                    .livingMarks(standing == .working)
                     .type(.subheadline)
                     .foregroundStyle(Paint.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -5,7 +5,8 @@ import SwiftUI
 /// The icons of apps/ios/DESIGN.md these screens draw: one family, Phosphor,
 /// at one weight. Each is a character of its font, so it stands in a line of
 /// text as a letter does. A case's value is Phosphor's name for it, with
-/// `-fill` where it's the filled cut.
+/// `-fill` where it's the filled cut. Four marks of a state are the app's
+/// own, in pixels (`pixels`).
 enum Symbol: String, CaseIterable {
     case chat = "chats"
     case projects = "kanban"
@@ -14,9 +15,11 @@ enum Symbol: String, CaseIterable {
     case asksChosen = "tray-fill"
     case goes = "circle-fill"
     case done = "check"
-    case failed = "warning-circle"
+    case failed = "crack"
+    case works = "tiles"
+    case waits = "field"
     case stopped = "stop-fill"
-    case warns = "exclamation-mark"
+    case warns = "warning"
     case opens = "caret-right"
     case menu = "caret-down"
     case noBot = "circle-dashed"
@@ -40,7 +43,8 @@ enum Symbol: String, CaseIterable {
     init(_ mark: Standing.Mark) {
         self =
             switch mark {
-            case .asks: .asks
+            case .asks: .waits
+            case .works: .works
             case .goes: .goes
             case .stopped: .stopped
             case .failed: .failed
@@ -67,18 +71,28 @@ enum Symbol: String, CaseIterable {
 
     private static let filled = "-fill"
 
-    /// Its character, the same in both of Phosphor's fonts, as version
-    /// 2.1.2 has them.
-    var glyph: Unicode.Scalar {
+    /// The pixels of one that's the app's own.
+    var pixels: PixelMark? {
         switch self {
+        case .works: .tiles
+        case .failed: .crack
+        case .waits: .field
+        case .warns: .warning
+        default: nil
+        }
+    }
+
+    /// Its character, the same in both of Phosphor's fonts, as version
+    /// 2.1.2 has them. None for one of the app's own.
+    var glyph: Unicode.Scalar? {
+        switch self {
+        case .works, .failed, .waits, .warns: nil
         case .chat: "\u{E17C}"
         case .projects, .projectsChosen: "\u{EB54}"
         case .asks, .asksChosen: "\u{E4AA}"
         case .goes: "\u{E18A}"
         case .done: "\u{E182}"
-        case .failed: "\u{E4E2}"
         case .stopped: "\u{E46C}"
-        case .warns: "\u{EE44}"
         case .opens: "\u{E13A}"
         case .menu: "\u{E136}"
         case .noBot: "\u{E602}"
@@ -105,23 +119,32 @@ enum Symbol: String, CaseIterable {
     /// At a size of its own, which doesn't grow with the text. VoiceOver
     /// passes over it: a word beside it, or its button's label, says it.
     func drawn(_ size: CGFloat) -> Text {
-        text.font(Self.font(face, fixedSize: size))
+        if let pixels { return Text(pixels, pixel: Pixel.of(size)) }
+        return text.font(Self.font(face, fixedSize: size))
     }
 
     /// As it's drawn beside words of that style.
     func drawn(beside face: Typeface, _ measures: Measures) -> Text {
-        text.font(measures.icon(self.face, face, share: share))
+        if pixels != nil { return drawn(marking: face, measures) }
+        return text.font(measures.icon(self.face, face, share: share))
     }
 
     /// As the mark of a state is drawn, before its word: its middle in the
     /// middle of the small letters.
     func drawn(marking face: Typeface, _ measures: Measures) -> Text {
-        drawn(beside: face, measures).baselineOffset(measures.scale(face).size * rise)
+        let size = measures.scale(face).size
+        if let pixels {
+            let pixel = Pixel.of(size * share)
+            // Whole points, and the higher ones where two are as near.
+            let under = CGFloat(pixels.high) * pixel / 2 - size * Self.smallMiddle
+            return Text(pixels, pixel: pixel).baselineOffset(-(under - 0.5).rounded(.up))
+        }
+        return drawn(beside: face, measures).baselineOffset(size * rise)
     }
 
     private var text: Text {
         // Read as nothing: its character has no name.
-        let silent: Text = Text(verbatim: String(glyph)).accessibilityLabel(Text(verbatim: ""))
+        let silent: Text = Text(verbatim: glyph.map(String.init) ?? "").accessibilityLabel(Text(verbatim: ""))
         return silent
     }
 
@@ -139,7 +162,7 @@ enum Symbol: String, CaseIterable {
         case .onMac: 1.3
         case .locked: 1.1
         case .scan: Fixed.buttonSymbol
-        case .failed: 0.86
+        case .works, .failed, .waits, .warns: 0.9
         case .done: 0.8
         case .opens: 0.78
         case .stopped, .menu, .project: 0.66
@@ -152,8 +175,8 @@ enum Symbol: String, CaseIterable {
     /// picture fills the column, a mark is lighter.
     var leadShare: CGFloat {
         switch self {
-        case .done, .warns: 0.56
-        case .failed: 0.68
+        case .done: 0.56
+        case .works, .failed, .waits, .warns: 1
         case .noBot: 0.62
         case .project: 0.5
         default: 0.7

@@ -261,6 +261,11 @@ enum Motion {
     /// How far one does it from the next.
     static let apart: TimeInterval = 1.37
     static let late: TimeInterval = 0.002
+    /// Where the tiles of what's worked on are, and for how long: one slides
+    /// on in an eighth of a second, and all of them rest before the next.
+    static let tiles: [(Int, TimeInterval)] = (0..<PixelMark.steps).map {
+        ($0, $0.isMultiple(of: PixelMark.slide) ? 0.28 : 0.04)
+    }
     /// How long a measured height must stand still before it counts.
     static let layout = Duration.milliseconds(100)
     /// How often what the camera sees is looked at again.
