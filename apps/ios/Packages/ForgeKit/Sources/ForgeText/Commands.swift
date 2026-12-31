@@ -5,7 +5,7 @@ import ForgeWire
 public enum Command: String, CaseIterable, Hashable, Sendable {
     case newProject = "new-project"
     case newBot = "new-bot"
-    case starter
+    case starter, install
     case chat, waiting, board, files, memory, activity, results, knowledge, used, settings
     case pause, resume
     case putBack = "put-back"
@@ -27,7 +27,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .board, .files: .project
         case .memory: .bot
         case .chat, .waiting, .activity, .results, .knowledge, .used, .settings, .pause, .resume,
-            .starter, .putBack, .about:
+            .starter, .install, .putBack, .about:
             .nothing
         }
     }
@@ -36,7 +36,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
     /// that's paired like one, may not ask for it.
     public var isForThisMac: Bool {
         switch self {
-        case .files, .memory, .knowledge, .results, .pause, .resume, .starter, .putBack, .about: true
+        case .files, .memory, .knowledge, .results, .pause, .resume, .starter, .install, .putBack, .about: true
         case .newProject, .newBot, .chat, .waiting, .board, .activity, .used, .settings:
             false
         }
@@ -48,6 +48,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .newProject: "Say what you want built. \(lead) suggests a project, and you decide."
         case .newBot: "Say what a new bot should do. \(lead) suggests one, and you decide."
         case .starter: "Forge suggests bots it comes with, and you pick"
+        case .install: "Add bots that somebody shares as a template"
         case .chat: "Talk with \(lead)"
         case .waiting: "What needs your answer"
         case .board: "A project's cards"
@@ -99,7 +100,8 @@ public struct Called: Hashable, Sendable {
         }
         let words = String(text.dropFirst(1 + name.count)).trimmingSpace
         switch command.takes {
-        case .nothing: return .success(Called(command))
+        // Its sheet asks for the address, unless it's here.
+        case .nothing: return .success(Called(command, command == .install ? words : ""))
         case .words(let what):
             return words.isEmpty ? .failure(.needs(command, what)) : .success(Called(command, words))
         case .bot:

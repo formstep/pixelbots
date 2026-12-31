@@ -287,35 +287,12 @@ private struct DeskProposal: View {
     @State private var problem: String?
     @State private var isSaving = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.measures) private var measures
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            Text(verbatim: inALine(file)).type(.headline).foregroundStyle(Paint.text)
-            if let text {
-                TextEditor(text: Binding { text } set: { self.text = $0 })
-                    .font(measures.mono(.callout))
-                    .scrollContentBackground(.hidden)
-                    .padding(Space.m)
-                    .background(Paint.field, in: .rect(cornerRadius: Corner.box))
-            } else if problem == nil {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if let problem { FailureLine(words: flowing(problem)) }
-            HStack(spacing: Space.s) {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(AnswerStyle())
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { save() }
-                    .buttonStyle(AnswerStyle(isFirst: true))
-                    .keyboardShortcut("s")
-                    .disabled(text == nil || isSaving)
-            }
+        DeskEditor(name: inALine(file), text: $text, problem: problem, isSaving: isSaving) {
+        } save: {
+            save()
         }
-        .padding(Space.xl)
-        .frame(width: Desk.editor.width, height: Desk.editor.height)
-        .background(Paint.panel)
         .task {
             switch await store.proposal(id) {
             case .success(let read): (file, text) = (read.file, read.content)
@@ -332,6 +309,48 @@ private struct DeskProposal: View {
             isSaving = false
             if problem == nil { dismiss() }
         }
+    }
+}
+
+/// A sheet with a text to change. There's no text until it was read.
+struct DeskEditor<Under: View>: View {
+    let name: String
+    @Binding var text: String?
+    let problem: String?
+    let isSaving: Bool
+    @ViewBuilder let under: Under
+    let save: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: name).type(.headline).foregroundStyle(Paint.text)
+                under
+            }
+            if let whole = Binding($text) {
+                TextEditor(text: whole)
+                    .font(measures.mono(.callout))
+                    .scrollContentBackground(.hidden)
+                    .padding(Space.m)
+                    .background(Paint.field, in: .rect(cornerRadius: Corner.box))
+            } else if problem == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let problem { FailureLine(words: flowing(problem)) }
+            SheetFoot {
+                DeskLeave("Cancel") { dismiss() }
+                Button("Save", action: save)
+                    .buttonStyle(AnswerStyle(isFirst: true))
+                    .keyboardShortcut("s")
+                    .disabled(text == nil || isSaving)
+            }
+        }
+        .padding(Space.xl)
+        .frame(width: Desk.editor.width, height: Desk.editor.height)
+        .background(Paint.panel)
     }
 }
 

@@ -24,7 +24,6 @@ struct DeskPutBack: View {
         let saved = store.shelf.snapshots
         DeskSheet(name: "Bring files back") {
             Text("Forge saves your files before a git command throws them away.")
-                .type(.subheadline).foregroundStyle(Paint.muted)
         } rows: {
             if let why = problem ?? saved.problem { FailureLine(words: flowing(why)) }
             if saved.value?.isEmpty == true { EmptyLine("Nothing was thrown away yet.") }
@@ -79,7 +78,6 @@ struct DeskAbout: View {
             if let status {
                 let moment = session.moment
                 Text(verbatim: "Version \(inALine(status.version)), running since \(moment.when(status.startedAtMs))")
-                    .type(.subheadline).foregroundStyle(Paint.muted)
             }
         } rows: {
             if let why = checks.problem { FailureLine(words: flowing(why)) }
@@ -127,21 +125,40 @@ struct DeskSheet<Under: View, Rows: View, Buttons: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(name).type(.title2).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
-                under
-            }
+            SheetHead(name: name) { under }
             ScrollView {
                 Ruled { rows }
             }
             .scrollIndicators(.never)
             .frame(maxHeight: Desk.picks)
             .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.s) { buttons }.frame(maxWidth: .infinity, alignment: .trailing)
+            SheetFoot { buttons }
         }
         .frame(width: Desk.sheet)
         .padding(Space.xxl)
         .background(Paint.panel)
+    }
+}
+
+/// What a sheet is, and a line on it.
+struct SheetHead<Under: View>: View {
+    let name: LocalizedStringKey
+    @ViewBuilder let under: Under
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(name).type(.title2).foregroundStyle(Paint.text).accessibilityAddTraits(.isHeader)
+            under.type(.subheadline).foregroundStyle(Paint.muted)
+        }
+    }
+}
+
+/// A sheet's buttons, at its right.
+struct SheetFoot<Buttons: View>: View {
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        HStack(spacing: Space.s) { buttons }.frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

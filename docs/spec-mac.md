@@ -34,7 +34,15 @@ Without a factory the window asks for three things and no more: the folder with 
 one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
 it's about. Then the lead is there, and the app offers bots that fit what's in the folder, one question
 at a time, each with its job and what it may do (`starter.suggest`, `starter.add`). `/starter` opens that
-again. Nothing is added without your yes.
+again. "Let it do less" opens a bot's `bot.toml` before it's added: forged takes only what narrows it.
+Nothing is added without your yes.
+
+`/install` adds bots that somebody shares in a Git repository (`template.preview`, `template.install`).
+The sheet asks where they are, then shows all that would be written: each bot with what it may do, and with
+what you allowed a bot of its name before; the skills, routines and services; every file. Words from the
+repository stand on a ground of their own, with a mark for what's hidden in them. "Add it" works once the end
+was seen, and adds that commit as it was shown. A bot can do less from the start here too, and then all of it
+is shown again. Its routines stay off until you switch them on. A Forge on another Mac offers none of this.
 
 ## 4. The window
 
@@ -52,7 +60,7 @@ again. Nothing is added without your yes.
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 
 - `/` lists what Forge can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
-  `/starter`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
+  `/starter`, `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
   yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
   kept, and never sent to a bot.
 - `@` lists the bots.
@@ -114,8 +122,7 @@ Both need a relay. There's none for everybody yet (R§3.9).
 - `!` and what a shell printed, shared with a chat.
 - The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
   terminal's screens do.
-- Looking at a template before it's installed, and installing or updating one (`forge template`).
-- Making a suggested bot's rules narrower before it's added: afterwards a bot or `bot.toml` does it.
+- Updating a template that's installed (`forge template update`): the terminal's screens never had it.
 - A bot's instructions and skills, to read.
 
 ## 10. How it's built

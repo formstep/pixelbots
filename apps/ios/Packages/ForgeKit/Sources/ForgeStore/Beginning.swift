@@ -95,8 +95,11 @@ extension String {
 @MainActor @Observable
 public final class FirstBots: Identifiable {
     public struct Pick: Hashable, Sendable, Identifiable {
-        public let bot: SuggestedBot
+        public fileprivate(set) var bot: SuggestedBot
         public var isTicked: Bool
+        /// Its `bot.toml`, once you let it do less.
+        public fileprivate(set) var narrowed: String?
+        public var rules: String { narrowed ?? bot.botToml }
         public var id: String { bot.id }
     }
     public enum Stage: Hashable, Sendable {
@@ -161,12 +164,13 @@ public final class FirstBots: Identifiable {
 
     public func add() {
         let ticked = picks.filter(\.isTicked).map(\.id)
+        let narrowed = narrowed.filter { ticked.contains($0.key) }
         guard stage == .picks, !ticked.isEmpty else { return }
         (stage, problem) = (.adding, nil)
         work = Task {
             do {
                 let added: AddedBots = try await link.call(
-                    .starterAdd, AddBotsParams(factory: factory, bots: ticked))
+                    .starterAdd, AddBotsParams(factory: factory, bots: ticked, narrowed: narrowed))
                 stage = .added(added.bots)
             } catch {
                 problem = FactoryStore.words(for: error) ?? FactoryStore.notReached
@@ -175,9 +179,32 @@ public final class FirstBots: Identifiable {
         }
     }
 
-    private func suggest() async throws -> Suggestions {
+    /// Lets a bot do less before it's added. forged says whether it's less.
+    /// Gives why it isn't taken.
+    public func narrow(_ bot: String, to rules: String) async -> String? {
+        guard stage == .picks else { return "It changed meanwhile." }
+        var narrowed = narrowed
+        narrowed[bot] = rules
+        do {
+            let now = try await suggest(narrowed).bots.first { $0.id == bot }
+            guard let now, let at = picks.firstIndex(where: { $0.id == bot }) else {
+                return "It changed meanwhile."
+            }
+            if let why = now.refused, !why.isEmpty { return why.joined(separator: "\n") }
+            (picks[at].bot, picks[at].narrowed) = (now, rules == now.botToml ? nil : rules)
+            return nil
+        } catch {
+            return FactoryStore.words(for: error) ?? FactoryStore.notReached
+        }
+    }
+
+    private var narrowed: [String: String] {
+        picks.reduce(into: [:]) { $0[$1.id] = $1.narrowed }
+    }
+
+    private func suggest(_ narrowed: [String: String] = [:]) async throws -> Suggestions {
         try await link.call(
-            .starterSuggest, SuggestParams(factory: factory, read: mayRead, answer: answer))
+            .starterSuggest, SuggestParams(factory: factory, read: mayRead, answer: answer, narrowed: narrowed))
     }
 
     private func go(_ next: @escaping () async throws -> Void) {

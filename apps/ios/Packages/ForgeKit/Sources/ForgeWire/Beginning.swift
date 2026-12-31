@@ -30,9 +30,12 @@ public struct SuggestParams: Codable, Hashable, Sendable {
     public var read: Bool
     /// What you said the bots should help with.
     public var answer: String
+    /// The `bot.toml`s you narrowed, by bot.
+    public var narrowed: [String: String]
 
-    public init(factory: String, read: Bool, answer: String) {
+    public init(factory: String, read: Bool, answer: String, narrowed: [String: String] = [:]) {
         (self.factory, self.read, self.answer) = (factory, read, answer)
+        self.narrowed = narrowed
     }
 }
 
@@ -52,17 +55,25 @@ public struct SuggestedBot: Decodable, Hashable, Sendable {
     public var job: String
     /// What it may do, in words.
     public var permissions: String
+    /// Its `bot.toml` as it comes with Forge.
+    public var botToml: String
     public var ticked: Bool
     /// Why it isn't ticked.
     public var why: String?
+    /// Why what you narrowed isn't taken.
+    public var refused: [String]?
 }
 
 /// For `starter.add`.
 public struct AddBotsParams: Codable, Hashable, Sendable {
     public var factory: String
     public var bots: [String]
+    /// The `bot.toml`s you narrowed, by bot.
+    public var narrowed: [String: String]
 
-    public init(factory: String, bots: [String]) { (self.factory, self.bots) = (factory, bots) }
+    public init(factory: String, bots: [String], narrowed: [String: String] = [:]) {
+        (self.factory, self.bots, self.narrowed) = (factory, bots, narrowed)
+    }
 }
 
 public struct AddedBots: Decodable, Hashable, Sendable {
