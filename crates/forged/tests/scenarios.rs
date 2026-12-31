@@ -210,6 +210,8 @@ mod reports;
 mod requests;
 #[path = "scenarios/restore.rs"]
 mod restore;
+#[path = "scenarios/results.rs"]
+mod results;
 #[path = "scenarios/retros.rs"]
 mod retros;
 #[path = "scenarios/review7.rs"]
