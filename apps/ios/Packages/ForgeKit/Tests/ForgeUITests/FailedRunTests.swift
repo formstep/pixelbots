@@ -25,9 +25,9 @@ import Testing
         let link = StagedLink(answers: [.runGet: Self.answer], isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: .run(145), tab: .projects),
+            PushedScreen(session: demo.session, place: .run(145), tab: .chats),
             of: demo.session, setting, whereabouts, at: .run(145))
         try await Self.check(stage, setting, "phone")
     }

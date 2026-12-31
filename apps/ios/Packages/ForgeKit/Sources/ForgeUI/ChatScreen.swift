@@ -214,6 +214,7 @@ struct ChatScreen: View {
         .docked(
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
         .background(Paint.canvas)
+        .chatBar(isDesk || isGone ? nil : who(seen))
         .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
@@ -227,6 +228,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private func top(_ seen: Seen, isPinned: Bool, isReadable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !isDesk, !isGone { ChatName(who: who(seen)) }
             // The Mac app says it once, in the page's head.
             if !isDesk, let reach = session.reach {
                 ChatReach(reach: reach, calendar: session.clock.calendar)
@@ -252,6 +254,10 @@ struct ChatScreen: View {
             }
         }
         .padding(.horizontal, Space.margin)
+    }
+
+    private func who(_ seen: Seen) -> ChatWho {
+        ChatWho(talk, store, seen, card: card?.card)
     }
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
@@ -434,9 +440,16 @@ struct ChatScreen: View {
                 VStack(alignment: .leading, spacing: Space.m) { head(row.line, messages, seen) }
                     .padding(.bottom, Space.m)
             }
-            MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
-                .equatable()
-            if row.isLast { foot(row.line, reading, seen) }
+            if isDesk {
+                MarkdownPiece(reading: reading, parts: row.parts, cards: cards)
+                    .equatable()
+                if row.isLast { foot(row.line, reading, seen) }
+            } else {
+                BotBubbles(reading: reading, parts: row.parts, cards: cards, wide: wide) {
+                    if row.isLast { foot(row.line, reading, seen) }
+                }
+                .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
+            }
         }
         .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
             if isSeen { wantSteps(of: row.line) }
@@ -546,13 +559,11 @@ struct ChatScreen: View {
         _ steps: [Step], _ earlier: [MessageInfo], id: String,
         ofEarlier: @escaping (MessageInfo) -> [Step]
     ) -> some View {
-        // The Mac app shows what came of it, and not how: no command, no
-        // file that was read.
-        let steps = isDesk ? [] : steps
+        // What came of it, and not how: no command, no file that was read.
+        let steps: [Step] = []
         if !steps.isEmpty || !earlier.isEmpty {
             Fold(
-                steps: steps, earlier: earlier,
-                stepsOfEarlier: isDesk ? { _ in [] } : ofEarlier, cards: cards,
+                steps: steps, earlier: earlier, stepsOfEarlier: { _ in [] }, cards: cards,
                 isOpen: opened.contains(id)
             ) {
                 withAnimation(isStill ? Motion.fade : .snappy) {

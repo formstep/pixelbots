@@ -161,7 +161,7 @@ import Testing
         let link = StagedLink()
         let demo = try await Demo(link: link)
         let life = { (bot: String, isStill: Bool) in
-            try await self.lives(on: .bot(bot), .bots, demo.session, isStill: isStill) {
+            try await self.lives(on: .bot(bot), .chats, demo.session, isStill: isStill) {
                 [try await self.face(of: bot, on: $0)]
             }
         }
@@ -179,7 +179,7 @@ import Testing
     @Test func aFaceBeginsAndStopsWithTheWork() async throws {
         let link = StagedLink()
         let demo = try await Demo(link: link)
-        let stage = try await stage(.bot("lead"), .bots, demo.session, setting(shut: .working))
+        let stage = try await stage(.bot("lead"), .chats, demo.session, setting(shut: .working))
         let face = try await face(of: "lead", on: stage)
         let open = try stage.picture()
         for (status, standing, works) in [
@@ -204,7 +204,7 @@ import Testing
         let session = Session(link: StagedLink(held: [.runList]), clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown?.bots.value != nil && session.shown?.projects.value != nil }
-        let drawn = try await stage(.bot("lead"), .bots, session, setting).picture()
+        let drawn = try await stage(.bot("lead"), .chats, session, setting).picture()
         try drawn.keep("bot-loading-\(setting.name)")
         let gap = CGRect(x: Space.margin + Space.lead + 2, y: 200, width: 6, height: 300)
         #expect(drawn.has(.raised, in: gap, setting.scheme))
@@ -232,7 +232,7 @@ import Testing
 
     /// In a list a face is at work where its row says "working". The list of
     /// bots is the bots themselves: there the others are awake.
-    @Test(arguments: [(Scene.bots, CreatureView.Life.awake), (.shop, .still), (.activity, .still)])
+    @Test(arguments: [(Scene.chats, CreatureView.Life.awake), (.shop, .still), (.activity, .still)])
     func inAListAFaceIsAtWorkWhereItsRowSaysWorking(scene: Scene, others: CreatureView.Life) async throws {
         let demo = try await Demo()
         let rows = { (stage: Stage) in
@@ -256,7 +256,7 @@ import Testing
     /// the run's own line. That of who wrote the card is still.
     @Test func inAChatTheRunsOneFaceIsAtWork() async throws {
         let demo = try await Demo()
-        let its = try await lives(on: .card(86), .projects, demo.session) { stage in
+        let its = try await lives(on: .card(86), .chats, demo.session) { stage in
             let heard = try await stage.heard()
             let who = try #require(heard.last { $0.label.hasPrefix("mobile, ") })
             let author = try #require(heard.first { $0.label == "What the card asks for, written by lead" })
@@ -267,7 +267,7 @@ import Testing
 
         let wordless = try await Demo(link: StagedLink(answers: [.channelHistory: "[]"], isWriting: false))
         for (isStill, life) in [(false, Life.working), (true, .still)] {
-            let its = try await lives(on: .card(86), .projects, wordless.session, isStill: isStill) { stage in
+            let its = try await lives(on: .card(86), .chats, wordless.session, isStill: isStill) { stage in
                 [self.face(try #require(try await stage.heard().first { $0.label.hasPrefix("mobile, working") }).frame)]
             }
             #expect(its == [life], "\(isStill)")

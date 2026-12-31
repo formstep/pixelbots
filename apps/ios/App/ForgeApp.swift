@@ -9,7 +9,8 @@ import SwiftUI
 /// and reads no key (docs/spec-ios.md §8.3).
 ///
 /// For a script that takes pictures of it: `-open <place>` is what shows
-/// first, and `-light` draws it in light whatever the phone is set to.
+/// first, `-light` draws it in light whatever the phone is set to, and
+/// `-talks` shows the button to talk where the device knows no speech.
 @main
 struct ForgeApp: App {
     private enum Way {
@@ -30,7 +31,7 @@ struct ForgeApp: App {
                 case .mac(let entry): EntryView(entry: entry)
                 }
             }
-            .listens()
+            .listens(always: CommandLine.arguments.contains("-talks"))
         }
     }
 

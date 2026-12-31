@@ -18,7 +18,7 @@ struct DeskBot: View {
     var body: some View {
         Group {
             switch side {
-            case .work: BotScreen(session: session, store: store, bot: bot, tab: .bots)
+            case .work: BotScreen(session: session, store: store, bot: bot, tab: .chats)
             case .memory: DeskMemory(session: session, store: store, bot: bot)
             case .about: DeskBotAbout(session: session, store: store, bot: bot)
             }
@@ -52,7 +52,7 @@ private struct DeskMemory: View {
         let read = store.shelf[memories: bot]
         let known = store.bots.value?.first { $0.id == bot }
         Page(
-            session, store, .bots, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
+            session, store, .chats, needs: [.bots, .memories(of: bot)], writer: Writer(store, .bot(bot)),
             problems: [read.problem, store.bots.problem], isRead: read.value != nil, hasLead: false
         ) { seen in
             if let known { BotHead(bot: known, look: seen.looks[bot], works: store.works(known)) }

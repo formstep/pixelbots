@@ -15,18 +15,18 @@ struct Scene: Equatable, CustomTestStringConvertible {
 
     var testDescription: String { name }
 
+    static let chats = Scene(name: "chats", tab: .chats)
     static let waiting = Scene(name: "waiting", tab: .waiting)
-    static let projects = Scene(name: "projects", tab: .projects)
-    static let bots = Scene(name: "bots", tab: .bots)
     static func project(_ project: String) -> Scene {
-        Scene(name: "project", tab: .projects, place: .project(project))
+        Scene(name: "project", tab: .chats, place: .project(project))
     }
     static let shop = project("shop")
-    static let bot = Scene(name: "bot", tab: .bots, place: .bot("developer"))
-    static let activity = Scene(name: "activity", tab: .bots, place: .activity)
-    static let used = Scene(name: "used", tab: .bots, place: .used)
-    /// Each tab, and what stands behind it in rows.
-    static let all = [waiting, projects, shop, bots, bot, activity, used]
+    static let bot = Scene(name: "bot", tab: .chats, place: .bot("developer"))
+    static let results = Scene(name: "results", tab: .results)
+    static let activity = Scene(name: "activity", tab: .activity)
+    static let used = Scene(name: "used", tab: .used)
+    /// Each tab, and what stands behind the first in rows.
+    static let all = [chats, waiting, shop, bot, results, activity, used]
 }
 
 /// The tabs drawn on a Mac at a phone's size. They aren't compared with a
@@ -37,9 +37,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
 @MainActor
 @Suite(.serialized) struct Pictures {
     @Test(arguments: [
-        (Scene.waiting, [], []), (.projects, [], []),
+        (Scene.waiting, [], [.rose, .orchid, .violet]),
         (.shop, [.good, .badSoft], [.lime, .teal, .rose]),
-        (.bots, [.good, .badSoft], [.orchid, .teal, .lime, .violet, .rose, .sky]),
+        (.chats, [.good, .badSoft], [.orchid, .teal, .lime, .violet, .rose, .sky]),
         (.bot, [.good, .badSoft], [.lime]),
         (.activity, [.badSoft, .good], [.lime, .teal, .rose, .violet]), (.used, [], []),
     ] as [(Scene, [Paint], [Hue])])
@@ -65,10 +65,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = try await Demo(factory: "notes-app").session
         for (scene, says, hint) in [
             (
-                Scene(name: "factory-chat", tab: .bots, place: .factorysChat), ["Nothing here yet."],
+                Scene(name: "factory-chat", tab: .chats, place: .factorysChat), ["Nothing here yet."],
                 "Name a bot with @"
             ),
-            (.projects, ["Projects", "notes-app"], "Name a bot with @"),
+            (.chats, ["Projects", "notes-app"], "Name a bot with @"),
             (
                 .project("notes-app"), ["Chat", "No cards yet. Write to notes-app for a first one."],
                 "Write to the project notes-app, or to a bot with @"
@@ -81,10 +81,10 @@ struct Scene: Equatable, CustomTestStringConvertible {
                 let prompts = heard.filter { $0.role == "AXTextField" }.map(\.label)
                 #expect(prompts == [hint], "\(scene)")
                 if setting.size == .large, scene.name != "factory-chat" {
-                    let row = heard[scene == .projects ? 1 : 0].frame
+                    let row = heard[scene == .chats ? 1 : 0].frame
                     #expect(row.height == 46, "a row of one line")
                     // Under the page's name, or first under the bar.
-                    let over = scene == .projects ? heard[0].frame.maxY + Space.s : Stage.bar
+                    let over = scene == .chats ? heard[0].frame.maxY + Space.s : Stage.bar
                     #expect(row.minY == over, "\(scene)")
                 }
                 try stage.picture().keep("\(scene.name)-no-lead-\(setting.name)")
@@ -132,7 +132,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = Session(link: StagedLink(held: held), clock: .demo(), grace: .zero)
         session.start()
         try await until { session.shown != nil }
-        for scene in [Scene.waiting, .projects, .shop, .bots, .activity] {
+        for scene in [Scene.waiting, .chats, .shop, .activity] {
             for setting in Setting.all {
                 let list = CGRect(x: 0, y: 180, width: setting.screen.width, height: 400)
                 if setting.size == .large {
@@ -181,7 +181,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
              ["Nothing is going on. Tell lead what you want built.", "Routines, 0"]),
             (.waiting, "waiting-empty", ["Waiting", "Nothing waits for you."]),
             // It's never empty: only the main project, and none that's quiet.
-            (.projects, "projects-one", ["Projects", "shop, The web shop, new messages"]),
+            (.chats, "projects-one", ["Projects", "shop, The web shop, new messages"]),
         ] {
             for setting in Setting.drawn {
                 let stage = try await stage(scene, session, setting)
@@ -216,9 +216,9 @@ struct Scene: Equatable, CustomTestStringConvertible {
         demo.store.retry([.projects, .board(project: "shop"), .runs, .asks])
         await demo.session.settled()
         for (scene, stays) in [
-            (Scene.projects, "shop, asks you, 8 cards left, new messages"),
+            (Scene.chats, "shop, asks you, 8 cards left, new messages"),
             (.shop, "#83 Semicolons, not commas, developer, working"),
-            (.bots, "qa, card 85, Check the file in Excel, asks you"),
+            (.chats, "qa, card 85, Check the file in Excel, asks you"),
             (.activity, "#40 Apple Pay on the web, designer, asks you, 6 min"),
         ] {
             for setting in Setting.all {
@@ -250,7 +250,7 @@ struct Scene: Equatable, CustomTestStringConvertible {
         let session = try await Demo(link: link).session
         link.lose(why)
         try await until { session.reach != nil }
-        for scene in why == .macAway ? Scene.all : [.projects] {
+        for scene in why == .macAway ? Scene.all : [.chats] {
             for setting in Setting.all {
                 let stage = try await stage(scene, session, setting)
                 let head = try #require(session.reach).head

@@ -63,7 +63,7 @@ extension Pictures {
         ])
         let session = try await Demo(link: link).session
         for setting in Setting.drawn {
-            let stage = try await stage(.bots, session, setting)
+            let stage = try await stage(.chats, session, setting)
             let heard = try await stage.heard()
             if setting.size == .large, setting.name != "375" {
                 let said = heard.filter { $0.role == "AXButton" }.map(\.label)
@@ -115,7 +115,7 @@ extension Pictures {
             let onBoard = try await of(project.heard().map(\.label))
             try project.picture().keep("project-states-\(setting.name)")
             let bot = try await stage(
-                Scene(name: "bot-states", tab: .bots, place: .bot("developer")), session, setting)
+                Scene(name: "bot-states", tab: .chats, place: .bot("developer")), session, setting)
             let onBots = try await of(bot.heard().map(\.label))
             try bot.picture().keep("bot-states-\(setting.name)")
             guard setting.size == .large else { continue }
@@ -163,7 +163,7 @@ extension Pictures {
     /// A bot without a card says so, in the place of its cards.
     @Test func aBotWithoutWorkSaysSo() async throws {
         let session = try await Demo().session
-        let scene = Scene(name: "bot-empty", tab: .bots, place: .bot("lead"))
+        let scene = Scene(name: "bot-empty", tab: .chats, place: .bot("lead"))
         for setting in Setting.all {
             let stage = try await stage(scene, session, setting)
             let labels = try await stage.heard().map(\.label)

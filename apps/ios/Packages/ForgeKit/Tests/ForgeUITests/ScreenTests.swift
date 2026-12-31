@@ -38,7 +38,7 @@ private func drawn(_ lead: Lead) -> String {
     @Test func theProjectsReadAsInTheMockup() async throws {
         let demo = try await Demo()
         let (seen, store) = (demo.seen(), demo.store)
-        #expect(TabMarks(store) == TabMarks(waiting: 3, isNew: false))
+        #expect(TabMarks(store) == TabMarks(waiting: 3))
         #expect(
             store.busyProjects.map { drawn(seen.second(of: $0)) } == [
                 "tray asks you · 8 cards left", "tray asks you · 2 cards left", "2 cards left",
@@ -513,21 +513,20 @@ private func drawn(_ lead: Lead) -> String {
 
     @Test func aTapOnTheTabInFrontGoesToItsFirstScreenAndThenToItsTop() {
         let whereabouts = Whereabouts()
-        #expect(whereabouts.tab == .waiting, "where what waits for you stands")
-        whereabouts.tap(.projects)
+        #expect(whereabouts.tab == .chats, "the app opens on its conversations")
         whereabouts.push(.project("shop"))
-        whereabouts.tap(.bots)
+        whereabouts.tap(.activity)
         whereabouts.push(.card(62))
-        #expect(whereabouts.tab == .bots)
+        #expect(whereabouts.tab == .activity)
         #expect(
-            whereabouts.open == [.projects: [.project("shop")], .bots: [.card(62)]],
+            whereabouts.open == [.chats: [.project("shop")], .activity: [.card(62)]],
             "each tab keeps its place")
-        whereabouts.tap(.bots)
-        #expect(whereabouts.open[.bots] == [])
+        whereabouts.tap(.activity)
+        #expect(whereabouts.open[.activity] == [])
         #expect(whereabouts.toTop == [:], "where it was left")
-        whereabouts.tap(.bots)
-        #expect(whereabouts.toTop == [.bots: 1])
-        #expect(whereabouts.open[.projects] == [.project("shop")])
+        whereabouts.tap(.activity)
+        #expect(whereabouts.toTop == [.activity: 1])
+        #expect(whereabouts.open[.chats] == [.project("shop")])
         whereabouts.show("acme")
         #expect(whereabouts.open == [:])
     }
@@ -537,7 +536,7 @@ private func drawn(_ lead: Lead) -> String {
         whereabouts.draft = "@ops"
         whereabouts.show("acme")
         #expect(whereabouts.draft == "@ops", "written before the first factory came")
-        whereabouts.tap(.projects)
+        whereabouts.tap(.activity)
         whereabouts.push(.card(62))
         #expect(whereabouts.draft == "@ops")
         whereabouts.show("notes-app")

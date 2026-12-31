@@ -8,16 +8,30 @@ import SwiftUI
 /// `-fill` where it's the filled cut.
 enum Symbol: String, CaseIterable {
     case chat = "chats"
+    /// A project's cards.
     case projects = "kanban"
-    case projectsChosen = "kanban-fill"
     case asks = "tray"
+    /// What the bots finished, as pictures.
+    case results = "image"
+    /// What happened, the last first.
+    case activity = "clock-counter-clockwise"
+    case used = "chart-pie-slice"
+    /// The tab that's in front has its symbol filled.
+    case chatChosen = "chats-fill"
     case asksChosen = "tray-fill"
+    case resultsChosen = "image-fill"
+    case activityChosen = "clock-counter-clockwise-fill"
+    case usedChosen = "chart-pie-slice-fill"
+    /// The chat that's always first.
+    case pinned = "push-pin-fill"
     case goes = "circle-fill"
     case done = "check"
     case failed = "warning-circle"
     case stopped = "stop-fill"
     case warns = "exclamation-mark"
     case opens = "caret-right"
+    /// With `opens`, the handle of the line between two pictures.
+    case back = "caret-left"
     case menu = "caret-down"
     case noBot = "circle-dashed"
     case project = "hash"
@@ -59,8 +73,8 @@ enum Symbol: String, CaseIterable {
             }
     }
 
-    /// The filled cut: the chosen tab, and the marks of a state that read at
-    /// a small size only when they're filled.
+    /// The filled cut: the marks that read at a small size only when they're
+    /// filled.
     var isFilled: Bool {
         rawValue.hasSuffix(Self.filled)
     }
@@ -71,15 +85,20 @@ enum Symbol: String, CaseIterable {
     /// 2.1.2 has them.
     var glyph: Unicode.Scalar {
         switch self {
-        case .chat: "\u{E17C}"
-        case .projects, .projectsChosen: "\u{EB54}"
+        case .chat, .chatChosen: "\u{E17C}"
+        case .projects: "\u{EB54}"
         case .asks, .asksChosen: "\u{E4AA}"
+        case .results, .resultsChosen: "\u{E2CA}"
+        case .activity, .activityChosen: "\u{E1A0}"
+        case .used, .usedChosen: "\u{E15A}"
+        case .pinned: "\u{E3E2}"
         case .goes: "\u{E18A}"
         case .done: "\u{E182}"
         case .failed: "\u{E4E2}"
         case .stopped: "\u{E46C}"
         case .warns: "\u{EE44}"
         case .opens: "\u{E13A}"
+        case .back: "\u{E138}"
         case .menu: "\u{E136}"
         case .noBot: "\u{E602}"
         case .project: "\u{E2A2}"
@@ -135,7 +154,7 @@ enum Symbol: String, CaseIterable {
     /// room than a filled one.
     var share: CGFloat {
         switch self {
-        case .asks, .asksChosen: 1
+        case .asks: 1
         case .onMac: 1.3
         case .locked: 1.1
         case .scan: Fixed.buttonSymbol
@@ -174,11 +193,9 @@ enum Symbol: String, CaseIterable {
 }
 
 /// The symbols of what the system draws itself: a menu's rows, a sheet's
-/// button, and Face ID. They're SF Symbols, as everything else in those is
-/// the system's.
+/// button, and Face ID. They're SF Symbols, as everything else in
+/// those is the system's.
 enum SystemSymbol: String, CaseIterable {
-    case activity = "list.bullet"
-    case used = "chart.bar"
     case settings = "gearshape"
     case pairAgain = "qrcode"
     case warns = "exclamationmark"

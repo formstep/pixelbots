@@ -3,9 +3,8 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-// What stands at the foot of every screen: the prompt, and under it the
-// three tabs. The tabs are the app's own (docs/spec-ios.md §2), so what
-// Apple's bar gives is given here.
+// What stands at the foot of a chat and of a bot's page: the prompt
+// (docs/spec-ios.md §2). The Mac app has it on every page.
 
 /// What the prompt says while it's empty, and so where it goes.
 enum Hint: Hashable {
@@ -73,7 +72,7 @@ enum Hint: Hashable {
 
 extension View {
     /// Puts the dock at the foot of what scrolls. Without a hint there's no
-    /// prompt, only the tabs. `head` is how much of it, from the top bar
+    /// prompt. `head` is how much of it, from the top bar
     /// down, the reach line takes.
     /// `isWriting` is set while the prompt stands on the keyboard. `fades` is
     /// off where something of its own stands between the list and the dock.
@@ -144,6 +143,7 @@ struct Dock: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.hasTabs) private var hasTabs
     @Environment(\.run) private var run
 
     init(
@@ -162,9 +162,10 @@ struct Dock: View {
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let hint { prompt(hint) }
-            // The Mac app has its sidebar for them.
-            if !isRaised, !isDesk {
-                TabRow().transition(.opacity.animation(Motion.fade))
+            // Under the prompt, and gone while you write. The Mac app has
+            // its sidebar for them.
+            if hasTabs, !isRaised, !isDesk {
+                PhoneTabs().transition(.opacity.animation(Motion.fade))
             }
         }
         .padding(.bottom, isDesk ? Space.l : isRaised || !hasSafeFoot ? Space.s : 0)
@@ -295,11 +296,12 @@ struct Prompt: View {
     var body: some View {
         let isLarge = size.isAccessibilitySize
         let isEmpty = text.isEmpty
-        let isStacked = isLarge && !isEmpty
-        let isResting = isStacked && !isRaised
+        // A phone's has the words over its buttons always.
+        let isStacked = !isDesk || isLarge && !isEmpty
+        let isResting = isLarge && !isEmpty && !isRaised
         let grownLines = Self.lines(in: room, measures, isStacked: isStacked)
         let lines = isResting ? min(Self.restingLines, grownLines) : grownLines
-        PromptLayout(isStacked: isStacked, isCentered: isLarge) {
+        PromptLayout(isStacked: isStacked, isCentered: isLarge, talksAtEnd: !isDesk) {
             leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
@@ -506,12 +508,16 @@ struct FaintWhenOff: ButtonStyle {
 /// The button to talk where there is one, the words, the send button. Side by side, or at the
 /// accessibility sizes, once you write, the words over the two buttons. One
 /// layout for both, as the words would lose the keyboard if they were moved
-/// from one stack to another.
+/// from one stack to another. A phone's is always the second: the words on
+/// top, and under them the button to talk beside the one that sends, at the
+/// trailing end. The leading end is left for what attaches a file.
 private struct PromptLayout: Layout {
     let isStacked: Bool
     /// Whether the buttons stand beside the middle of the words and not
     /// beside their last line.
     let isCentered: Bool
+    /// Whether the button to talk stands beside the one that sends.
+    var talksAtEnd = false
 
     /// What stands before the words, beside them.
     private func lead(_ parts: Subviews) -> CGFloat {
@@ -544,7 +550,8 @@ private struct PromptLayout: Layout {
         let isBeside = isCentered && !isStacked
         let top = isBeside ? bounds.midY - Space.tap / 2 : bounds.maxY - Space.tap
         if subviews.count > 2 {
-            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
+            let x = talksAtEnd ? bounds.maxX - 2 * Space.tap : bounds.minX
+            subviews[0].place(at: CGPoint(x: x, y: top), proposal: .unspecified)
         }
         subviews[subviews.count - 1].place(
             at: CGPoint(x: bounds.maxX - Space.tap, y: top), proposal: .unspecified)

@@ -45,10 +45,12 @@ Taken from those pictures as ideas only; no mark, name, mascot or color of their
 5. **Black, three greys, one accent.** The ground is pure black, or white in light. The accent,
    white on black and black on white, is yours: what waits for you, and the send button when it's
    ready. No blue.
-6. **Glass is the system's Liquid Glass, and only on what floats:** the tab bar, the top bar's
-   buttons, the name under a face, the prompt, the button to the newest message. Content has none.
-7. **iOS decides the structure.** The tab bar, the navigation stack, sheets, menus, swipe back, the
-   keyboard and the text styles are the system's.
+6. **Glass is the system's Liquid Glass, and only on what floats:** the top bar's buttons, the
+   name under a face, the prompt, the button to the newest message. Content has none, and the tabs
+   stand on the canvas with no bar behind them.
+7. **iOS decides the structure.** The navigation stack, sheets, menus, swipe back, the keyboard
+   and the text styles are the system's. The tabs and the prompt are drawn, after Claude's own
+   app, which Onur gave as the pattern on 2026-12-31, and bring what the system's would.
 8. **The color is in the mark, not in the word.** A bright tray, then "needs you" in near white.
    A green dot, then "working" in grey.
 9. **A thing is said once.** No count over a list that shows it. No label that names what the row
@@ -58,9 +60,10 @@ Taken from those pictures as ideas only; no mark, name, mascot or color of their
 
 ## The places
 
-Five tabs in the system's tab bar, which floats on glass at the foot: symbols alone, the chosen
-one bright. Each tab's first screen says its name. A chat, an ask and a bot's page are pushed
-over the tabs, which go while they're open.
+Five tabs at the foot of each one's first screen: symbols alone, the chosen one filled, near white,
+on a quiet capsule. No first screen says its name: the tab does, and the first row. On Chats the
+prompt floats over the tabs and writes to the lead. A chat, an ask and a bot's page are pushed
+over the tabs, which aren't there while one is open.
 
 | Place | What it answers | Opens |
 |---|---|---|
@@ -72,8 +75,9 @@ over the tabs, which go while they're open.
 | A chat | The factory's, a project's or a card's: the words, what waits as a card, who works as one line | An ask, a card, a project's cards, a bot's page, a long message whole |
 | An ask's page | "May it?" The ask whole, and its answers | The chat it arose in |
 | A project's cards | "How does the work stand?" Its cards under their columns, and its instructions | A card |
-| A bot's page | "Who is this, and what is it doing?" Face, name, what it's for, its cards as Now, Next and Done | A card. Its prompt writes to it in the factory's chat |
-| Settings | This phone's lock, and the Mac it's paired with | Pairing again |
+| A bot's page | "Who is this, and what is it doing?" Its face large over its name and what it's for, then its cards by project | A card. Its prompt writes to it in the factory's chat |
+| The quiet projects | The projects where nothing goes on, each as a row of Chats | A project's chat |
+| Settings | This phone's lock. Pairing again is in the factory's menu | Nothing |
 | First run | Welcome, scanning the code, the six digits | The app |
 
 **What became of the screens before 2026-12-31:**
@@ -82,20 +86,20 @@ over the tabs, which go while they're open.
 |---|---|
 | The tab Waiting, each ask whole in a list with its answers | The tab Waiting as a list of rows; each opens the ask's page, where it's whole |
 | The tab Projects | Chats: a project is a row, and opens its chat |
-| The tab Bots, with the row "Chat" | Chats: the lead's chat is the first row, pinned; the bots are the rows under the projects |
+| The tab Bots, with the row "Chat" | Chats: the lead's chat is the first row, pinned; the other bots are the rows under the projects. The lead's page opens from the face over its chat |
 | A project's page: the Chat row, then the cards | A project's chat. Its cards are one step behind the button at the top's trailing side |
 | Quiet projects | Stays, behind the last row of the projects |
 | The factory's chat, a project's chat, a card | One chat, in bubbles, with a face over it |
 | A message whole | Stays |
-| A bot's page | Stays, as the Mac app has it: Now, Next, Done |
+| A bot's page | Stays: the face large and in the middle, its cards by project, without their numbers |
 | Activity, behind the factory's name, with "Needs a look", "Now", "Next" and the links to Routines and Runs | A tab: the Mac app's timeline. Nothing in it opens a run |
 | Used, behind the factory's name, as rows of numbers | A tab: the Mac app's rings and bars, without the word "tokens" |
 | Results | New on the phone, as on the Mac |
 | Runs, a run with its steps | Gone from the phone. A chat says "is working" and how it ended |
 | Routines, a routine with its history | Gone from the phone. They're the Mac's |
 | The fold "read 14 files, ran 2 commands" over a bot's words | Gone from the phone |
-| Settings: the lock, Models | The lock and the Mac. Choosing a model is the Mac's |
-| The prompt on every screen, over tabs of our own | The prompt in a chat and on a bot's page. The tabs are the system's |
+| Settings: the lock, Models | The lock. Choosing a model is the Mac's |
+| The prompt on every screen, over three tabs with words | The prompt on Chats, where it writes to the lead, in a chat and on a bot's page. Five tabs, symbols alone |
 | The factory's menu: Activity, Used, the factories, Settings | The factories and Settings |
 
 ## Color
@@ -205,7 +209,7 @@ own controls and keeps these values. It's listed under [Not settled](#not-settle
 
 ## Type
 
-Three faces, by the system's text styles, so every size follows Dynamic Type. No size is written
+Two faces, by the system's text styles, so every size follows Dynamic Type. No size is written
 as a number in a view.
 
 - **Figtree** (`--sans`) for everything Forge or a person says: rows, labels, bars, buttons, the
@@ -213,8 +217,10 @@ as a number in a view.
   `Packages/ForgeKit/Sources/ForgeUI/Fonts/Figtree`: `Figtree[wght].ttf` as Google Fonts has it
   at commit `ba5b6e57`, unchanged. Set with `Font.custom(_:size:relativeTo:)` at the style's size
   at Large, so it grows as the style does. With Bold Text each weight is the next heavier one.
-- **New York** (`--serif`), the system's serif (`.serif` design), for a page's name and for what's
-  read at length (`.reading`): a project's instructions, a bot's reply.
+- **No serif on the phone** since 2026-12-31: a bot's reply and a project's instructions
+  (`.reading`) are Figtree too, as a chat in bubbles is no page to read at length. `.reading`
+  keeps one thing of its own: what a bot stresses leans (italic). The Mac app sets everything in
+  the system's face, and `--serif` in the stylesheet is the old mockups'.
 - **The system's monospaced face** (`--mono`, `.monospaced` design) for what a machine reads: a
   command, a path, a branch, code, a change.
 
@@ -311,47 +317,65 @@ One scale. A distance is one of these or a sum of two.
   what that opens (a card, a project's cards, a long message). A sheet is over all of them.
 - **A chat opens on the tab you're on,** whatever opened it: a row, an ask's head, a line of
   Activity, a result.
+- **A list ends in the canvas.** Over the tabs, the prompt or the screen's foot it fades out, so
+  no half row stands on anything.
 
 ## Bars and materials
 
 Glass is the system's Liquid Glass and belongs to the layer you steer with, never to content
 ([Materials](https://developer.apple.com/design/human-interface-guidelines/materials)). The system
-draws it under the tab bar, the top bar's buttons, sheets and menus. The app adds it in four
-places, each of which floats over what scrolls: the name under a chat's face, the prompt, the
-button to the newest message, and the factory's name on Chats. Nothing that scrolls has glass.
+draws it under the top bar's buttons, sheets and menus. The app adds it in four places, each of
+which floats over what scrolls: the name under a chat's face, the prompt, the button to the
+newest message, and the factory's name on the first screens. Nothing that scrolls has glass.
 
-**The tab bar** is the system's `TabView`, floating on glass at the foot of the five first
-screens. The app draws nothing of it.
+**The tabs** (`PhoneTabs`) are drawn, after Claude's own app: five symbols in a row at the foot of
+each tab's first screen, with no bar, no glass and no words behind or under them. The person
+gains a foot that's as quiet as the page, with the prompt right over it, and loses nothing iOS
+gave them, as what the system's bar brings is built too.
 
-- **Five tabs: Chats, Waiting, Results, Activity, Used,** in that order. Chats is where the app
-  opens. Each is a symbol of the app's own set, drawn as the system draws a tab's image, with its
-  name for VoiceOver and for the large label on a long press.
-- **Waiting has the system's badge** with how many asks wait in this factory. With none there's no
-  badge. Chats has no badge: a row's own dot says what's new.
-- **The bar goes while a chat, an ask or a bot's page is open,** so that the prompt and an ask's
-  answers have the foot to themselves, and comes back with the first screen.
-- **Each tab keeps its place,** and a tap on the chosen one goes to its first screen and then to
-  its top: the system's own behavior.
+- **Five tabs: Chats, Waiting, Results, Activity, Used,** in that order, each a fifth of the width
+  between `space-l` and `space-l`. Chats is where the app opens.
+- **The four that aren't chosen are outlines in `muted`. The chosen one is the same symbol
+  filled, in `text`, on a capsule of `raised`,** 64 by 44. The capsule doesn't slide: it's there
+  at once.
+- **Waiting has the count** of the asks that wait in this factory: `on-accent` on `accent-fill`,
+  18 high, at the symbol's upper trailing corner, growing sideways with its number and never
+  "9+". With none there's no count. Chats has none: a row's own dot says what's new.
+- **What the system's bar would bring:** each is a button with its name for VoiceOver ("Waiting,
+  3"), chosen or not, in a group that's a tab bar; a long press shows the large label with the
+  name; 44 points high and 64 wide to tap; and a tap on the chosen one goes to its first screen,
+  and from there to its top. Each tab keeps its place.
+- **They aren't there while a chat, an ask or a bot's page is open,** nor while you write: the
+  prompt and an ask's answers have the foot to themselves.
 
 **The top bar** is the system's toolbar, with the system's glass under each button.
 
 | Screen | Leading | Middle | Trailing |
 |---|---|---|---|
-| Chats | The factory's name with `caret-down`, on glass: [its menu](#behind-the-factorys-name) | Nothing | Nothing |
-| Waiting, Results, Activity, Used | Nothing | Nothing: the page says its own name, in Title 2 | Nothing |
-| A chat | The system's back button | [The face and the name](#a-chats-head) | A project's chat: `kanban`, which opens its cards. Else nothing |
+| Chats, Waiting, Results, Activity, Used | The factory's name with `caret-down`, on glass: [its menu](#behind-the-factorys-name) | Nothing: the chosen tab says where you are | Nothing |
+| A chat | The system's back button | [The faces of who's in it](#a-chats-head) | A project's chat: `kanban`, which opens its cards. Else nothing |
 | An ask, a bot's page, a project's cards, a message whole, the quiet projects | The system's back button | A list: its name. Else nothing, the page's own head says it | Nothing |
 | A sheet | One button: `xmark` | Its name in Headline | Nothing |
 | Scanning the code | `xmark` | Nothing | Nothing |
 
 - **Asks in another factory** are a small grey `tray` after the factory's name (`.elsewhere`), 13
   points wide, in `muted`. Grey, as it isn't about what's shown.
-- **The system's large title isn't used.** A first screen's name is the first thing in its list
-  and scrolls away with it.
+- **The system's large title isn't used,** and no first screen has a name of its own in the page.
 
-**The prompt** stands at the foot of a chat and of a bot's page, on glass, `space-s` over the
-screen's safe foot or over the keyboard. No other screen has one: from anywhere else, the lead's
-chat is the first row of Chats.
+**The prompt** is drawn after Claude's own app too: a rounded field (`corner-field`) on glass with
+a thin light rim (`field-edge`, a hairline). The words are on top. Under them, at the trailing
+end, stand the button to talk and the button to send, each a disc of 36 in a 44 square: `raised`
+with the symbol in `text`, and send in `muted` until there's something to send, when its disc is
+`accent-fill` and its arrow `on-accent`. The leading end of that row is left free: what attaches a
+file goes there once Forge can send one, and no button stands there that does nothing. With one
+line it's 100 high, and it grows to six lines.
+
+- **On Chats it floats over the tabs,** `space-m` above them, and writes to the lead ("Write to
+  lead · @ another bot"). What's sent from there is in the lead's chat, and a line over the prompt
+  says so and opens it.
+- **In a chat and on a bot's page it stands alone** at the foot, `space-s` over the screen's safe
+  foot or over the keyboard.
+- **No other screen has one:** Waiting, Results, Activity and Used are for reading and answering.
 
 **What comes over a screen:**
 
@@ -362,11 +386,13 @@ chat is the first row of Chats.
   `confirmationDialog`, attached to what was tapped. The app has no alert for an error: an error
   stands where it happened.
 
-**Where content scrolls under the top bar and over the prompt** it fades into the canvas, so that
-no half line stands at an edge and nothing shows through behind a face, a name or the prompt. On
-the five first screens the fade is the system's scroll edge effect under its tab bar. In a chat
-the app draws it: solid to the lower edge of the face's name, clear `space-l` below; solid
-`space-s` above the prompt, clear at `space-2xl`. With Reduce Transparency both are solid.
+**Where content scrolls under the top bar and over the foot** it fades into the canvas, so that
+no half line stands at an edge and nothing shows through behind a face, a name, the prompt or the
+tabs. The app draws both fades. At the top of a list: solid to the bar's lower edge, clear
+`space-l` below. In a chat: solid to the lower edge of the name under the faces and a third of
+`space-3xl` on, clear at `space-3xl`, so that no scrap of a day's name shows under it. At the
+foot: solid from the screen's edge to `space-s` above the tabs or the prompt, clear at
+`space-2xl`. With Reduce Transparency they're solid.
 
 ## Symbols
 
@@ -492,8 +518,95 @@ except beside a name.
 
 ## Components
 
-Until the last screen of the new look is built, some sections under this line still describe a
-screen as it was before 2026-12-31. [The places](#the-places) holds where they differ.
+The first sections are the look since 2026-12-31, and hold where a later section still describes
+a part as it was before: the rows of the chats, a chat in bubbles, what waits, Results, Activity,
+Used and a bot's page. The sections after them stay true for what they share with that look: a
+row's height, a status, the reach line, a card's text, an ask, the first run.
+
+### The phone's own measures (`Phone`)
+
+| Name | Points | What |
+|---|---|---|
+| `plate` | 52 | The round ground of `panel` a face stands on in a row of Chats, of Waiting and of the quiet projects |
+| `plateFace` | 32 | One face on it: a pixel of 2 points |
+| `plateFaces` | 16 | Each of two faces side by side, or of up to four in a square: a pixel of 1 point, `space-xs`/2 apart, clear of the ground's edge |
+| `headFace`, `headFaces` | 40, 24 | The face in the middle of a chat's bar; each of a project's faces there |
+| `bubbleShare` | 0.86 | How much of the text's width a bot's bubble takes at most |
+| `bubbleGap` | 3 | Between the bubbles of one message |
+| `ring`, `ringLine` | 84, 5 | The ring of a limit on Used, and its line; a day's bar is as thick |
+
+### A row of Chats (`ChatsRow`)
+
+The face or faces on the plate, then the name in Headline over one line in Subheadline, `muted`,
+and the time at the trailing end of the first line in Footnote, `muted`: "10:33", "yesterday",
+"Friday", "14 December". 76 high, no line between rows.
+
+- **The lead's chat is first, with `push-pin-fill`** after its name, small and `muted`. Its second
+  line is how the newest message there begins.
+- **A project** has the faces of its bots, four at most. While it waits for you its second line
+  is the status "needs you" and the cards left; else how its newest message begins, or the cards
+  left. Something you haven't read is a dot of `text`, 8 wide, at the end of the second line.
+- **"4 quiet projects"** is a row of one line in `muted`, set in as far as the names.
+- **Bots** is a section label, and each bot but the lead a row: its card and how it stands, or
+  what the bot is for. The lead isn't said twice: its page opens from the face over its chat.
+- **Waiting's rows** are the same shape: the face of who asks, Forge's sentence of the ask in
+  Headline, two lines at most with its code in the monospaced face, then the project and the card
+  in `muted`. A row opens the ask's page and has no answer.
+
+### A chat in bubbles
+
+- **Over it:** the faces of who answers in the middle of the bar (`headFace`; a project's bots at
+  `headFaces`), and right under the bar the chat's name on a glass capsule. A single bot's face
+  and name open its page; a name that does has `caret-right` after it.
+- **A bot's words** are bubbles of `raised` at the leading edge, `r-bubble`, at most `bubbleShare`
+  wide. Each paragraph is a bubble of its own, `bubbleGap` apart; a heading stays with what it
+  heads and a list with the line that leads to it. Code and a table take the whole width. Over the
+  first: the small face, the name in the bot's hue and the time.
+- **Yours** is one bubble of `raised` at the trailing edge, at most 80% wide.
+- **No fold of what a bot did,** and no steps. While it works, one line says so at the foot, with
+  "Stop" at its trailing end; "Stop developer?" is the system's confirmation.
+- **What waits for you** is a card of `panel`, `r-bubble`, the whole width: the mark and Forge's
+  sentence of the ask, and under it one pill, "Read and answer", in `accent-fill` with
+  `on-accent`. It opens the ask's page. The card has no answer of its own, and once it's answered
+  it's the sentence alone.
+
+### Results
+
+Each result, the last first, `space-3xl` apart: the bot's small face and "developer shows Refund a
+part of an order" in Subheadline, `muted`; its sentence in Title 2; the picture; then "Tried by
+developer" in Headline, the sum in Subheadline, `muted` ("It says it used what it built, as you
+would, and both worked."), and each thing tried after `check` in `good` or `warning-circle`.
+
+- **Before and after are one frame** with `r-picture`: how it is from the line to the trailing
+  edge, how it was before it. The line is 2 wide with a round handle of 28 that has `caret-left`
+  and `caret-right`; a drag anywhere on the picture moves it. "Before" and "After" are Caption on
+  a dark capsule at the upper corners, and go where the line comes near them.
+- **A result with one picture** shows it whole. While a picture is on its way its room is a
+  rectangle of `panel`, 16 to 10.
+- **A result written after reading something from outside** says so over its picture, with
+  `exclamation-mark` in `bad`.
+- **Without the newer Forge on the Mac** the page is one line: "Results need a newer Forge on your
+  Mac. Until then they're in the Mac app."
+
+### Activity and Used on the phone
+
+- **Activity** is one line of time: a section for Now and for each day, and in each a row with
+  the time in Footnote, `muted`, the bot's face, and one sentence, "developer finished **Paginate
+  GET /orders**", with how it ended under it in Footnote, `muted`. A hairline in `edge` joins the
+  faces of a section. A row opens the chat or the card it's about, never a run.
+- **Used** has a ring for each limit (`ring`, `ringLine`): the track in `raised`, the part used in
+  `text`, the percent in Title 3 in the middle, the limit's name in Subheadline semibold under
+  it and when it resets in Footnote, `muted`. Then "Used in this factory": a row for each day with
+  its name, a bar and the percent of a day's share, today's in `text` and `accent-fill`, the
+  others in `muted` and `edge`. Then what the bots needed of you today, in sentences. No token is
+  named.
+
+### A bot's page on the phone
+
+The face large and in the middle (a pixel of 8), the name in Title 2 under it, what the bot is for
+in Subheadline, `muted`, centered. Then its cards by project: the title in Body, how it stands in
+Subheadline, and for one that goes on or failed how its bot's last words begin. No card has its
+number here. The prompt at the foot writes to the bot.
 
 Each is named as its class. "Built on" is the system control it's made from.
 

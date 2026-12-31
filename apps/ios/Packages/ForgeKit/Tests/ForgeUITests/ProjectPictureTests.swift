@@ -16,8 +16,8 @@ extension Pictures {
         let session = try await Demo().session
         for setting in Setting.drawn {
             let stage = try await Stage(
-                PushedScreen(session: session, place: .quiet, tab: .projects), of: session, setting,
-                at(.projects), at: .quiet)
+                PushedScreen(session: session, place: .quiet, tab: .chats), of: session, setting,
+                at(.chats), at: .quiet)
             let heard = try await stage.heard()
             let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX == Space.margin }
             #expect(
@@ -28,7 +28,7 @@ extension Pictures {
                 #expect(rows.map(\.frame.height) == [70, 70, 70, 70], "\(setting.name)")
             }
             let drawn = try stage.picture()
-            expectOneLine(drawn, setting, .projects)
+            expectOneLine(drawn, setting, .chats)
             try drawn.keep("projects-quiet-\(setting.name)")
         }
     }
@@ -38,8 +38,8 @@ extension Pictures {
         let session = try await Demo(factory: "notes-app").session
         for setting in Setting.all {
             let stage = try await Stage(
-                PushedScreen(session: session, place: .quiet, tab: .projects), of: session, setting,
-                at(.projects), at: .quiet)
+                PushedScreen(session: session, place: .quiet, tab: .chats), of: session, setting,
+                at(.chats), at: .quiet)
             #expect(try await stage.heard().first?.label == "No project is quiet now.")
             try stage.picture().keep("projects-none-quiet-\(setting.name)")
         }
@@ -102,9 +102,9 @@ extension Pictures {
 
     /// Its chat and a card of it are open while it's deleted on the Mac.
     @Test(arguments: [
-        (Scene(name: "page", tab: .projects, place: .project("mobile till")), "mobile till isn't there any more."),
-        (Scene(name: "chat", tab: .projects, place: .chat("mobile till")), "mobile till isn't there any more."),
-        (Scene(name: "card", tab: .projects, place: .card(44)), "Card #44 isn't there any more."),
+        (Scene(name: "page", tab: .chats, place: .project("mobile till")), "mobile till isn't there any more."),
+        (Scene(name: "chat", tab: .chats, place: .chat("mobile till")), "mobile till isn't there any more."),
+        (Scene(name: "card", tab: .chats, place: .card(44)), "Card #44 isn't there any more."),
     ])
     func whatShowsAProjectSaysThatItWasDeleted(_ scene: Scene, _ words: String) async throws {
         let demo = try await Demo()
@@ -129,9 +129,9 @@ extension Pictures {
     /// What you write where something was goes to the factory's chat, and
     /// the line over the prompt says so.
     @Test(arguments: [
-        Scene(name: "page", tab: .projects, place: .project("mobile till")),
-        Scene(name: "chat", tab: .projects, place: .chat("mobile till")),
-        Scene(name: "card", tab: .projects, place: .card(44)),
+        Scene(name: "page", tab: .chats, place: .project("mobile till")),
+        Scene(name: "chat", tab: .chats, place: .chat("mobile till")),
+        Scene(name: "card", tab: .chats, place: .card(44)),
     ])
     func whatYouWriteWhereAProjectWasIsntLost(_ scene: Scene) async throws {
         let demo = try await Demo()
@@ -191,7 +191,7 @@ extension Pictures {
             let about = ScrollView {
                 About(project: project, leader: demo.store.leader).padding(Space.margin)
             }
-            let stage = try await Stage(about, of: demo.session, setting, at(.projects), at: .quiet)
+            let stage = try await Stage(about, of: demo.session, setting, at(.chats), at: .quiet)
             let heard = try await stage.heard()
             #expect(
                 heard.map(\.label) == [
@@ -211,7 +211,7 @@ extension Pictures {
     /// says nothing on a line of its own: it stays at the end of the first.
     @Test func anUnreadDotStaysOnTheFirstLineAtTheLargestText() async throws {
         let session = try await Demo().session
-        let stage = try await stage(.projects, session, .largest)
+        let stage = try await stage(.chats, session, .largest)
         let row = try #require(
             try await stage.heard().first { $0.label.hasSuffix("8 cards left, new messages") })
         let drawn = try stage.picture()

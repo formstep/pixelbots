@@ -39,7 +39,7 @@ this order of care:
 3. **See.** Each project's cards, what each bot works on, and what goes on in the factory (ADR 41).
 
 The app shows, and bots make the changes (ADR 38). It has no screen that sets anything up: what
-you'd change, you ask a bot for, in the prompt at the foot of every screen.
+you'd change, you ask a bot for, in the prompt on Chats, in a chat or on a bot's page.
 
 **Left out of the first version**, and where each goes instead:
 
@@ -62,26 +62,32 @@ and the Mac app's pages Results, Activity and Used, with how the bots work left 
 of [§5](#5-the-screens) that still describe a screen as it was before say so at their top.
 
 ```text
-┌ acme ⌄ ────────────────────┐     top left on Chats: the factory, a menu
-│ ◉ lead            10:33  ⚲ │     the lead's chat, pinned
+┌ acme ⌄ ────────────────────┐     top left on each first screen: the factory, a menu
+│ ◉ lead ⚲          10:33    │     the lead's chat, pinned
 │ ◉ shop            10:31    │     the projects
-│ ◉ developer   ▦ working    │     the bots
-│                            │
-└─ ( ◍   ▣3   ▨   ∿   ◔ ) ───┘     the system's tab bar: Chats, Waiting, Results, Activity, Used
+│ ◉ developer   ▦ working    │     the bots but the lead
+│ ╭ Write to lead      ◖ ↑ ╮ │     on Chats: the prompt, over the tabs
+└─ (◍)   ▣3   ▨   ∿   ◔  ────┘     the tabs: Chats, Waiting, Results, Activity, Used
 ```
 
-- **Five tabs in the system's tab bar: Chats, Waiting, Results, Activity, Used.** Chats is first
-  and where the app opens. Waiting has the number of asks that wait in this factory as its badge.
-  Each tab keeps its own place, and a tap on the chosen tab goes to its first screen, and there to
-  its top, as the system's bar does it.
+- **Five tabs at the foot of each one's first screen: Chats, Waiting, Results, Activity, Used.**
+  They're symbols alone, drawn by the app after Claude's own, which Onur gave as the pattern on
+  2026-12-31: the chosen one filled on a quiet capsule, the others grey outlines, and no bar
+  behind them. Chats is first and where the app opens. Waiting has the number of asks that wait
+  in this factory. Each tab keeps its own place, and a tap on the chosen tab goes to its first
+  screen, and there to its top. Each has its name for VoiceOver and as the large label on a long
+  press.
 - **Chats is a list of conversations:** the factory's chat first, pinned and shown as the lead's
   ([§5.2](#52-chats)); the projects where something goes on; one row for the quiet ones; then
-  the bots. A project's row opens its chat, a bot's row its page.
+  the bots but the lead, which the first row is. A project's row opens its chat, a bot's row its
+  page; the lead's page opens from the face over its chat.
 - **Three places to write:** the factory's chat, a project, a card (ADR 51). All three are the same
   screen ([§5.3](#53-a-chat)). The factory's chat is nobody's own: the lead answers what names no
   bot. A bot's page has a prompt too, which writes to the factory's chat with that bot addressed.
-- **The prompt stands at the foot of a chat and of a bot's page,** and nowhere else. The tab bar
-  goes while one of them, or an ask, is open.
+- **The prompt stands on Chats, over the tabs, where it writes to the lead; at the foot of a
+  chat; and on a bot's page.** Nowhere else. The words are on top, and under them the button to
+  talk and the button to send; nothing attaches a file yet. The tabs aren't there while a chat,
+  a bot's page or an ask is open, nor while you write.
 - **What waits is a tab of its own,** one row for each ask ([§5.6](#56-what-waits)). A row opens
   the ask's page, where it's whole and answered ([§6](#6-asks)). What waits is also marked where it
   stands: on a project's row, a bot's row, a card, a line of Activity, and as a card in the chat
@@ -92,10 +98,11 @@ of [§5](#5-the-screens) that still describe a screen as it was before say so at
   card is pushed from there or from wherever it's named.
 - **A bot is shown by its id, the lead too,** wherever the app names one.
   Which bot leads is `answers` of the main project (`project.list`).
-- **The factory's name, top left on Chats,** is a menu: the factories on this Mac and **Settings**
-  ([§5.13](#513-settings), [§5.14](#514-several-factories)). With one factory it still shows.
-- **The first screen of each tab but Chats starts with its name.** The tabs are symbols alone, so
-  nothing else says it. It scrolls away with the list.
+- **The factory's name, top left on each tab's first screen,** is a menu: the factories on this
+  Mac, **Settings** and pairing again ([§5.13](#513-settings), [§5.14](#514-several-factories)).
+  With one factory it still shows.
+- **No first screen has its name in the page.** The chosen tab says where you are, and the first
+  thing on the page what it is.
 - **A pushed screen** has the system's back button top left. A chat has the face of who answers in
   the middle of the top, with the chat's name under it.
 - **A sheet** (Settings, pasting the pairing code) has a close button.

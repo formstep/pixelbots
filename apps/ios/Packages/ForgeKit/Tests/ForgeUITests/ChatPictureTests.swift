@@ -391,7 +391,7 @@ import Testing
     @Test func aTapOnABotWritesItsName() async throws {
         let demo = try await Demo()
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         whereabouts.draft = "Look at the header row @de"
         let stage = try await stage(.project("shop"), demo.session, .dark, whereabouts)
         try #require(try await stage.heard().first { $0.label == "developer" }).press()
@@ -443,7 +443,7 @@ import Testing
         let demo = try await Demo()
         for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {
             let whereabouts = Whereabouts()
-            whereabouts.tap(.projects)
+            whereabouts.tap(.chats)
             whereabouts.draft = text
             let stage = try await stage(.project("shop"), demo.session, setting, whereabouts)
             try await stage.write()
@@ -466,7 +466,7 @@ import Testing
         ]
         for setting in settings.map({ $0.with { $0.foot = 291 } }) {
             let whereabouts = Whereabouts()
-            whereabouts.tap(.projects)
+            whereabouts.tap(.chats)
             whereabouts.draft = "@developer " + String(repeating: "one line of words\n", count: 12)
             let stage = try await stage(.project("shop"), demo.session, setting, whereabouts)
             try await stage.write()
@@ -491,7 +491,7 @@ import Testing
         ] {
             for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {
                 let whereabouts = Whereabouts()
-                whereabouts.tap(.bots)
+                whereabouts.tap(.chats)
                 whereabouts.draft = "Why does it take so long?"
                 let stage = try await stage(.bot(bot), demo.session, setting, whereabouts)
                 try await stage.write()
@@ -511,8 +511,6 @@ import Testing
         _ place: Place, _ session: Session, _ setting: Setting = .dark,
         _ whereabouts: Whereabouts = Whereabouts()
     ) async throws -> Stage {
-        let isBots = [.factorysChat].contains(place) || { if case .bot = place { true } else { false } }()
-        if whereabouts.tab == .waiting { whereabouts.tap(isBots ? .bots : .projects) }
         return try await Stage(
             PushedScreen(session: session, place: place, tab: whereabouts.tab), of: session,
             setting, whereabouts, at: place)

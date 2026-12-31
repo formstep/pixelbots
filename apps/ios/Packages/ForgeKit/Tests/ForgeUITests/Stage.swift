@@ -92,6 +92,8 @@ private struct Phone<Screen: View>: View {
                 }
             }
             .environment(\.tabMarks, TabMarks(session.shown))
+            // As the app has it: the tabs stand at the foot of a tab's first screen.
+            .environment(\.hasTabs, place == nil)
     }
 
     private func glass(@ViewBuilder _ label: () -> some View) -> some View {

@@ -41,7 +41,7 @@ answer in a moment, and let me put the phone away."
 - **Open on a list of conversations:** the lead's chat first, then the projects, then the bots,
   each with a large face, one grey line and the time. The Mac app's sibling, after the chat app
   whose pictures Onur gave.
-- **Have five places at the foot,** in the system's tab bar: **Chats**, **Waiting**, **Results**,
+- **Have five places at the foot,** as symbols alone, the chosen one filled: **Chats**, **Waiting**, **Results**,
   **Activity**, **Used**. Waiting has how many wait. The last three are the Mac app's pages, made
   for a phone: before and after to slide, the timeline, the rings.
 - **Make the chat the heart:** the face of who answers over it, bubbles on both sides, a long

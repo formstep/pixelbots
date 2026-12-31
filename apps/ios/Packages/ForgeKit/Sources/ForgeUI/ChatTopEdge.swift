@@ -8,7 +8,12 @@ struct ChatTopEdge<Content: View>: View {
     let previous: PreviousMessage
     @ViewBuilder let content: Content
 
+    @Environment(\.isDesk) private var isDesk
+
     var body: some View {
-        TopEdge(faded: previous.hasLane ? scroll.fadedUnderLane : scroll.faded) { content }
+        TopEdge(
+            faded: previous.hasLane ? scroll.fadedUnderLane : scroll.faded,
+            reach: isDesk ? Space.l : Space.xxxl
+        ) { content }
     }
 }

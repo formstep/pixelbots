@@ -14,9 +14,9 @@ struct TalkingTests {
     /// in at the end of the hint's place.
     @Test func thePromptShowsThatItListens() async throws {
         let demo = try await Demo()
-        let whereabouts = at(.projects)
+        let whereabouts = at(.chats)
         let stage = try await Stage(
-            ProjectsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, whereabouts,
+            ChatsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, whereabouts,
             ears: .hearing("Add a dark theme to the shop"))
         try stage.picture().keep("talk")
         let button = try #require(try await stage.heard().first { $0.label == "Talk" })
@@ -32,7 +32,7 @@ struct TalkingTests {
     @Test func withoutEarsThereIsNoButton() async throws {
         let demo = try await Demo()
         let stage = try await Stage(
-            ProjectsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, at(.projects), ears: nil)
+            ChatsScreen(session: demo.session, store: demo.store), of: demo.session, .dark, at(.chats), ears: nil)
         #expect(try await !stage.heard().contains { $0.label == "Talk" })
         try stage.picture().keep("talk-none")
     }

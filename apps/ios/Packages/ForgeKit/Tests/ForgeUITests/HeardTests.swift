@@ -49,7 +49,7 @@ import Testing
         for tab in Tabs.allCases {
             all += try await heard(tab)
         }
-        all += try await heard(.projects, "shop")
+        all += try await heard(.chats, "shop")
         try #require(all.count > 40)
         let chats = try await heardChats()
         for words in ["failed, run", "stopped, you stopped it", "asks to run"] {
@@ -83,8 +83,8 @@ import Testing
         var all: [Stage.Heard] = []
         for place in places {
             let whereabouts = Whereabouts()
-            whereabouts.tap(.projects)
-            let screen = PushedScreen(session: demo.session, place: place, tab: .projects)
+            whereabouts.tap(.chats)
+            let screen = PushedScreen(session: demo.session, place: place, tab: .chats)
             let stage = try await Stage(screen, of: demo.session, .dark, whereabouts, at: place)
             for fold in try await stage.heard() where fold.value == "closed" { fold.press() }
             all += try await stage.heard()
@@ -93,7 +93,7 @@ import Testing
     }
 
     @Test func aRowIsOneButtonThatReadsWhole() async throws {
-        let projects = try await heard(.projects)
+        let projects = try await heard(.chats)
         // Nothing else is heard: not the dot, not the hint twice.
         #expect(
             projects.map(\.label) == [
@@ -106,7 +106,7 @@ import Testing
         #expect(labels(projects, "AXTextField") == ["Write to lead, or to another bot with @"])
         #expect(labels(projects, "AXButton").count == 9)
 
-        let project = try await heard(.projects, "shop")
+        let project = try await heard(.chats, "shop")
         #expect(
             project.first?.label
                 == "Chat, lead: qa checks exactly that on #85., new messages")
@@ -118,12 +118,12 @@ import Testing
             labels(project, "AXButton").contains(
                 "#88 Tax rates for 2026, developer, waits for #83"))
 
-        let bots = labels(try await heard(.bots), "AXButton")
+        let bots = labels(try await heard(.chats), "AXButton")
         #expect(bots.contains("developer, card 84, Retry a failed payment, failed"))
         #expect(bots.contains("reviewer, card 80, Refund a part of an order, finished"))
         #expect(bots.contains("lead, Plans the work and writes the cards"))
 
-        let bot = try await heard(at: .bot("developer"), .bots)
+        let bot = try await heard(at: .bot("developer"), .chats)
         #expect(labels(bot, "AXHeading").prefix(2) == ["developer", "shop"])
         #expect(
             labels(bot, "AXButton").contains(
@@ -154,28 +154,12 @@ import Testing
             """#
         ], isWriting: false)
         let session = try await Demo(link: link).session
-        let heard = try await Stage(PushedScreen(session: session, place: .factorysChat, tab: .bots), of: session).heard()
+        let heard = try await Stage(PushedScreen(session: session, place: .factorysChat, tab: .chats), of: session).heard()
         let labels = heard.map(\.label)
         #expect(!labels.contains { $0.contains("•") }, "\(labels)")
         #expect(labels.contains("1. ") && labels.contains("2. "), "\(labels)")
     }
 
-    /// The dot says something new in the factory's chat. On its own tab the
-    /// chat's row has it.
-    @Test(arguments: ["all", "@lead"])
-    func theBotsTabSaysWhatIsNew(place: String) async throws {
-        let news = { @MainActor (store: FactoryStore) in
-            let event = EventRecord(
-                seq: 9_000, factory: "acme", kind: "message.posted", subject: "channel:\(place)")
-            store.take(event, isShown: true)
-        }
-        for tab in Tabs.allCases {
-            let labels = try await heard(tab, nil, news).map(\.label)
-            #expect(labels.contains("Bots, new messages") == (tab != .bots), "\(tab)")
-            let isOnRow = labels.contains { $0.hasPrefix("Chat, ") && $0.hasSuffix(", new messages") }
-            #expect(isOnRow == (tab == .bots), "\(tab)")
-        }
-    }
 
     @Test func theBarsButtonSaysWhatItOpens() {
         #expect(
@@ -193,18 +177,18 @@ import Testing
     /// without, whichever face or symbol stands in it: a taller one pushed its line down and made the space
     /// between rows uneven.
     @Test func everyRowIsAsHighAsTheNext() async throws {
-        for one in try await heard(.projects) where one.role == "AXButton" && one.frame.minX == 20 {
+        for one in try await heard(.chats) where one.role == "AXButton" && one.frame.minX == 20 {
             let isMore = one.label == "4 quiet projects"
             #expect(one.frame.height == (isMore ? 44 : 70), "\(one.label)")
         }
         // The chat's row begins a project, and the cards are rows like it.
-        let page = try await heard(.projects, "shop")
+        let page = try await heard(.chats, "shop")
             .filter { $0.role == "AXButton" && $0.frame.minX == 20 }
         for one in page {
             let isMore = one.label.hasPrefix("Show all")
             #expect(one.frame.height == (isMore ? 44 : 70), "\(one.label)")
         }
-        for one in try await heard(.bots) where one.role == "AXButton" && one.frame.minX == 20 {
+        for one in try await heard(.chats) where one.role == "AXButton" && one.frame.minX == 20 {
             #expect(one.frame.height == 70, "\(one.label)")
         }
         let measure = { (lead: Lead, second: SecondLine?) in

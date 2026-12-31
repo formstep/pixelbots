@@ -267,10 +267,10 @@ private struct DeskRoot: View {
         case .waiting:
             DeskWaiting(session: session, store: store)
         case .activity:
-            ActivityScreen(session: session, store: store, tab: .bots)
+            ActivityScreen(session: session, store: store, tab: .chats)
                 .onDesk("Activity", hasRail: true)
         case .used:
-            UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
+            UsedScreen(session: session, store: store, tab: .chats).onDesk("Used")
         case .results: DeskResults(store: store)
         case .project(let name): DeskProject(session: session, store: store, name: name)
         case .board(let name):

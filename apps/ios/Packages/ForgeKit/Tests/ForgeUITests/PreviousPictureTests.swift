@@ -582,9 +582,9 @@ struct PreviousPictures {
         _ session: Session, _ setting: Setting = .dark, place: Place = .factorysChat
     ) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.bots)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: session, place: place, tab: .bots), of: session,
+            PushedScreen(session: session, place: place, tab: .chats), of: session,
             setting, whereabouts, at: place)
     }
 }

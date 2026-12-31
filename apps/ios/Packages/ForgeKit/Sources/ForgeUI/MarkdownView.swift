@@ -24,6 +24,8 @@ struct MarkdownStyle: Hashable {
 
     /// A bot's, or a project's instructions.
     static let read = MarkdownStyle(face: .reading)
+    /// A bot's, in its bubble on a phone.
+    static let inBubble = MarkdownStyle(face: .reading, code: .raised, isInBubble: true)
     /// What a bot is for, beside its face.
     static let muted = MarkdownStyle(face: .subheadline, paint: .muted)
 
@@ -31,9 +33,10 @@ struct MarkdownStyle: Hashable {
     static let desk = MarkdownStyle(face: .body)
     static let deskMuted = MarkdownStyle(face: .body, paint: .muted)
 
-    static func yours(naming bots: Set<String>, hasMenu: Bool) -> MarkdownStyle {
+    /// `code` is the ground of code in it: another than the bubble's.
+    static func yours(naming bots: Set<String>, hasMenu: Bool, code: Paint = .raised) -> MarkdownStyle {
         MarkdownStyle(
-            face: .body, code: .raised, isColored: false, bots: bots, hasChatLeading: true,
+            face: .body, code: code, isColored: false, bots: bots, hasChatLeading: true,
             isInBubble: true, hasMenu: hasMenu)
     }
 }
@@ -61,15 +64,24 @@ struct MarkdownPiece: View, Equatable {
     var style = MarkdownStyle.read
     /// Whether it takes all the width it's given.
     var isWide = true
+    /// Whether its first part stands at its top, without the room to what's
+    /// over it in the text: it begins a bubble of its own.
+    var startsTight = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts, id: \.self) { at in
-                view(reading.parts[at], hasCaret: at == reading.caret)
+                view(part(at), hasCaret: at == reading.caret)
             }
         }
         .hitsLinks()
         .frame(maxWidth: isWide ? .infinity : nil, alignment: .leading)
+    }
+
+    private func part(_ at: Int) -> MarkdownPart {
+        var part = reading.parts[at]
+        if startsTight, at == parts.lowerBound { part.gap = 0 }
+        return part
     }
 
     @ViewBuilder

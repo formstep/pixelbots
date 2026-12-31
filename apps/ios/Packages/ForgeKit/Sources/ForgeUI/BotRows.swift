@@ -3,46 +3,6 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The factory's chat, and the whole team in the factory's own order
-/// (docs/spec-ios.md §5.10).
-struct BotsScreen: View {
-    let session: Session
-    let store: FactoryStore
-
-    /// How much of the newest message shows at the accessibility sizes.
-    private static let mostLinesOfChat = 3
-
-    var body: some View {
-        Page(
-            session, store, .bots,
-            needs: store.busyBoards.union(Need.ofActivity).union([
-                .bots, .projects, .asks, .newest(in: Leader.everyones),
-            ]),
-            problems: [
-                store.bots.problem, store.projects.problem, store.asks.problem,
-                store.runs.problem, store[newest: Leader.everyones].problem,
-            ],
-            // What a bot works on would take the place of what it's for.
-            isRead: store.bots.value != nil && store.runs.isSettled && store.asks.isSettled
-                && store.areBusyBoardsSettled
-        ) { _ in
-            PageName(.bots)
-        } content: { seen in
-            NameRow(
-                place: .factorysChat, lead: .symbol(.chat, .muted), name: "Chat",
-                second: seen.second(ofChat: Leader.everyones)
-                    ?? SecondLine(.words("Ask for a project, or anything else")),
-                mostLargeLines: Self.mostLinesOfChat, isNew: store.hasNewsInFactorysChat)
-            ForEach(store.team, id: \.id) { bot in
-                NameRow(
-                    place: .bot(bot.id), lead: Lead(seen.looks[bot.id]), name: inALine(bot.id),
-                    second: seen.second(of: bot))
-            }
-        }
-        .environment(\.leadSize, .bots)
-    }
-}
-
 extension FactoryStore {
     /// The bots, the lead first and the rest in the factory's own order.
     var team: [BotInfo] {

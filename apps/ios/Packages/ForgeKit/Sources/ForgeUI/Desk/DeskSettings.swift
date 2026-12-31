@@ -20,7 +20,7 @@ struct DeskSettings: View {
         let isRead = store.isHere
             ? shelf.settings.value != nil && shelf.atOnce.value != nil : store.routines.isSettled
         Page(
-            session, store, .bots,
+            session, store, .chats,
             needs: store.isHere
                 ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines],
             problems: store.isHere

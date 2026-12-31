@@ -41,6 +41,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
     case .project(let name), .chat(let name): inALine(name)
     case .factorysChat: inALine(factory)
     case .card(let number), .asked(let number): "#\(number)"
+    case .ask: nil
     case .quiet: "Quiet projects"
     case .activity: "Activity"
     case .used: "Used"
@@ -83,14 +84,13 @@ struct PairAgain {
     let act: () -> Void
 }
 
-/// The factory's name, top left: what goes on in it and what's used, the
-/// factories on this Mac, and Settings (docs/spec-ios.md §5.9, §5.14).
+/// The factory's name, top left: the factories on this Mac, and Settings
+/// (docs/spec-ios.md §5.14).
 struct FactoryMenu: View {
     let session: Session
     let pairAgain: PairAgain?
     /// The most its label takes.
     let most: CGFloat
-    let open: (Place) -> Void
     let openSettings: () -> Void
 
     var body: some View {
@@ -98,12 +98,6 @@ struct FactoryMenu: View {
         if let shown = session.shownFactory {
             let name = inALine(shown.name)
             Menu {
-                if shown.state == .known(.ok) {
-                    Section {
-                        item("Activity", .activity, under: lookingFor) { open(.activity) }
-                        item("Used", .used) { open(.used) }
-                    }
-                }
                 Section {
                     ForEach(session.factories.value ?? [], id: \.id) { factory in
                         row(factory, isShown: factory.id == shown.id)
@@ -156,21 +150,11 @@ struct FactoryMenu: View {
         .dynamicTypeSize(.large)
     }
 
-    /// `2 need a look`
-    private var lookingFor: String? {
-        guard let store = session.shown else { return nil }
-        let clock = session.clock
-        let count = store.overview(at: Moment(clock.now(), calendar: clock.calendar)).lookingFor
-        return count > 0 ? "\(count) \(count == 1 ? "needs" : "need") a look" : nil
-    }
-
     private func item(
-        _ name: LocalizedStringKey, _ symbol: SystemSymbol, under: String? = nil,
-        act: @escaping () -> Void
+        _ name: LocalizedStringKey, _ symbol: SystemSymbol, act: @escaping () -> Void
     ) -> some View {
         Button(action: act) {
             Text(name)
-            if let under { Text(verbatim: under) }
             symbol.image
         }
     }
@@ -196,7 +180,7 @@ struct FactoryMenu: View {
 
     static func spoken(_ name: String, waitsElsewhere: Bool, pairsAgain: Bool = false) -> String {
         let elsewhere = waitsElsewhere ? ", asks wait in another factory" : ""
-        var holds = ["Its activity", "what was used", "factories", "settings"]
+        var holds = ["Factories", "settings"]
         if pairsAgain { holds.append("pairing again") }
         let last = holds.removeLast()
         return "Factory \(name)\(elsewhere). \(holds.joined(separator: ", ")) and \(last)"

@@ -43,6 +43,7 @@ struct SecondLineView: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         Group {
@@ -67,8 +68,10 @@ struct SecondLineView: View {
         .accessibilityLabel(Text(verbatim: line.spoken))
     }
 
+    /// A phone says a card by its title, and by its number only without one.
     private func what(_ what: SecondLine.What) -> Text {
-        let words = [what.card.map { "#\($0)" }, what.title].compactMap(\.self)
+        let number = what.card.flatMap { isDesk || what.title == nil ? "#\($0)" : nil }
+        let words = [number, what.title].compactMap(\.self)
         return Text(verbatim: held(words.joined(separator: " ")))
     }
 

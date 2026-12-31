@@ -182,7 +182,7 @@ struct Scrolling<Content: View>: View {
         }
         .environment(\.listTop, top)
         .environment(\.isMacAway, session.reach != nil)
-        .docked(hint, writer, under: head, isWriting: isWriting)
+        .modifier(DockedList(hint: hint, writer: writer, head: head, isWriting: isWriting))
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {
@@ -200,6 +200,32 @@ struct Scrolling<Content: View>: View {
         // The Mac app says it once, in the page's head.
         if !isDesk, let reach = session.reach {
             ReachLine(reach: reach, calendar: session.clock.calendar)
+        }
+    }
+}
+
+/// The dock under a list: on a phone where the list has a prompt, or the
+/// tabs as a tab's first screen. A pushed list with neither only fades out
+/// at the screen's foot.
+private struct DockedList: ViewModifier {
+    let hint: Hint?
+    let writer: Writer?
+    let head: CGFloat
+    let isWriting: Binding<Bool>
+
+    @Environment(\.isDesk) private var isDesk
+    @Environment(\.hasTabs) private var hasTabs
+
+    func body(content: Content) -> some View {
+        if isDesk || hint != nil || hasTabs {
+            content.docked(hint, writer, under: head, isWriting: isWriting)
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 0)
+                    .background { BottomEdge() }
+            }
         }
     }
 }

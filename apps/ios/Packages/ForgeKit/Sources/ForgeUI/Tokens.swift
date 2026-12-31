@@ -49,10 +49,11 @@ enum Typeface: CaseIterable {
         }
     }
 
-    /// The system's serif, New York, where words are read at length and for
-    /// a page's name. Everything else is the sans.
-    var isSerif: Bool {
-        self == .reading || self == .title2
+    /// Whether words that are stressed lean in it: where words are read at
+    /// length. The sans has no italic of its own, so on a phone they lean only
+    /// as far as the system makes them.
+    var leans: Bool {
+        self == .reading
     }
 }
 
@@ -399,13 +400,6 @@ struct Measures: Equatable {
 
     private func font(_ face: Typeface, _ weight: Font.Weight) -> Font {
         if isDesk { return .system(size: scale(face).size, weight: weight) }
-        if face.isSerif {
-            let font =
-                isPhone
-                ? Font.system(face.style, design: .serif)
-                : .system(size: scale(face).size, design: .serif)
-            return font.weight(weight)
-        }
         Faces.register()
         let name = Faces.name(weight, isBold: isBold)
         // It grows as the system's text style does.

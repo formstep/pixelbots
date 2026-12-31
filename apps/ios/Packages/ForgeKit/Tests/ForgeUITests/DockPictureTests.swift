@@ -19,7 +19,7 @@ extension Pictures {
         for (setting, lines) in [
             (Setting.dark, 1), (.narrow, 1), (.largest, 2), (.ax5, 3), (tightest, 3),
         ] as [(Setting, CGFloat)] {
-            let drawn = try await stage(.projects, session, setting).picture()
+            let drawn = try await stage(.chats, session, setting).picture()
             let high = drawn.promptHeight(setting.scheme)
             // A Mac's line of Body is up to 2 lower than a phone's.
             let line = Measures(setting.size).line
@@ -28,43 +28,21 @@ extension Pictures {
         }
     }
 
-    /// In the tabs' greys and in no bot's color, with the dot only while
-    /// another tab is in front.
-    @Test func theBotsTabIsAFace() async throws {
-        // Three tabs of 64 with 16 between: the last from 249 on.
-        let tab = CGRect(x: 262, y: 796, width: 34, height: 44)
-        let dot = CGRect(x: 249 + Fixed.tabDot.width + 2, y: 796 + Fixed.tabDot.height + 2, width: 4, height: 4)
-        for (scene, mark, ground) in [
-            (Scene.projects, Paint.muted, Paint.canvas), (.bots, .text, .raised),
-        ] {
-            let demo = try await Demo()
-            let quiet = try await stage(scene, demo.session, .dark).picture()
-            #expect(quiet.has(mark, in: tab) && !quiet.has(.botLime, in: tab))
-            #expect(quiet.isOnly(ground, in: dot))
-            let event = EventRecord(
-                seq: 9_000, factory: "acme", kind: "message.posted", subject: "channel:@lead")
-            demo.store.take(event, isShown: true)
-            let new = try await stage(scene, demo.session, .dark).picture()
-            #expect(new.isOnly(scene == .bots ? ground : .text, in: dot), "\(scene)")
-            try new.keep("\(scene.name)-new")
-        }
-    }
-
     /// The count is amber on its tab, and grows sideways with its number.
     @Test func howManyWaitStandsOnTheTab() async throws {
         let session = try await Demo().session
         let at = CGRect(x: 89 + Fixed.tabCount.width, y: 796 + Fixed.tabCount.height, width: 18, height: 18)
-        for scene in [Scene.waiting, .projects] {
+        for scene in [Scene.waiting, .chats] {
             let drawn = try await stage(scene, session, .dark).picture()
             #expect(drawn.has(.accentFill, in: at) && drawn.has(.onAccent, in: at), "\(scene)")
         }
         let none = try await Demo(link: StagedLink(answers: [.approvalList: "[]"])).session
-        #expect(try await !stage(.projects, none, .dark).picture().has(.accentFill, in: at))
+        #expect(try await !stage(.chats, none, .dark).picture().has(.accentFill, in: at))
     }
 
     @Test func thePromptAndTheTabsMeasureWhatIsDrawn() async throws {
         let session = try await Demo().session
-        let drawn = try await stage(.projects, session, .dark).picture()
+        let drawn = try await stage(.chats, session, .dark).picture()
         // 34 of safe foot, tabs of 44, 12, and a prompt of 56.
         #expect(drawn.isOnly(.field, in: CGRect(x: 65, y: 730, width: 8, height: 52)))
         #expect(drawn.isOnly(.raised, in: CGRect(x: 26.5, y: 755, width: 5, height: 2)))
@@ -74,7 +52,7 @@ extension Pictures {
         #expect(drawn.isOnly(.raised, in: CGRect(x: 195, y: 797, width: 12, height: 3)))
         #expect(drawn.isOnly(.canvas, in: CGRect(x: 154, y: 797, width: 14, height: 42)))
         // Without a home indicator the tabs stand 8 over the edge.
-        let without = try await stage(.projects, session, .dark.with { $0.foot = 0 }).picture()
+        let without = try await stage(.chats, session, .dark.with { $0.foot = 0 }).picture()
         #expect(without.isOnly(.raised, in: CGRect(x: 195, y: 823, width: 12, height: 3)))
         #expect(without.isOnly(.canvas, in: CGRect(x: 0, y: 867, width: 402, height: 7)))
     }
@@ -90,10 +68,10 @@ extension Pictures {
         ]
         for (name, text) in texts {
             for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {
-                let whereabouts = at(.projects)
+                let whereabouts = at(.chats)
                 whereabouts.draft = text
                 let stage = try await Stage(
-                    FirstScreen(session: session, tab: .projects), of: session, setting, whereabouts)
+                    FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
                 try await stage.write()
                 let heard = try await stage.heard()
                 #expect(!heard.contains { $0.role == "AXTabGroup" }, "\(setting.name)")
@@ -124,10 +102,10 @@ extension Pictures {
         link.refuse(.channelPreview, "not now")
         let session = try await Demo(link: link).session
         let setting = Setting.largest.with { $0.foot = Setting.keyboard }
-        let whereabouts = at(.projects)
+        let whereabouts = at(.chats)
         whereabouts.draft = String(repeating: "one line of words and more\n", count: 12)
         let stage = try await Stage(
-            FirstScreen(session: session, tab: .projects), of: session, setting, whereabouts)
+            FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
         Task { @MainActor in
             let end = ContinuousClock.now + .milliseconds(900)
             while ContinuousClock.now < end {}
@@ -155,10 +133,10 @@ extension Pictures {
                 $0.size = isAway ? .xxxLarge : .accessibility3
                 if isAway { $0.screen = CGSize(width: 393, height: 852) }
             }
-            let whereabouts = at(.projects)
+            let whereabouts = at(.chats)
             whereabouts.draft = String(repeating: "one line of words\n", count: 12)
             let stage = try await Stage(
-                FirstScreen(session: session, tab: .projects), of: session, setting, whereabouts)
+                FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
             try await stage.write()
             let drawn = try stage.picture()
             try drawn.keep("projects-full-\(setting.name)")
@@ -181,7 +159,7 @@ extension Pictures {
 
     /// At the accessibility sizes a draft you aren't writing takes two lines
     /// at most, so the list stays. At the others it keeps its height.
-    @Test(arguments: [Tabs.projects, .waiting])
+    @Test(arguments: [Tabs.chats])
     func aDraftAtRestLeavesTheListInReach(tab: Tabs) async throws {
         // Without the line over the prompt, which has its own test.
         let link = StagedLink()

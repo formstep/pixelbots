@@ -284,9 +284,9 @@ import Testing
         await demo.session.settled()
         let place = Place.asked(card: 99)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         let stage = try await Stage(
-            PushedScreen(session: demo.session, place: place, tab: .projects), of: demo.session,
+            PushedScreen(session: demo.session, place: place, tab: .chats), of: demo.session,
             setting, whereabouts, at: place)
         let isYours = by == Self.you
         let name = "card-asked\(isYours ? "" : "-bots")"
@@ -430,9 +430,9 @@ import Testing
         _ demo: Demo, _ setting: Setting = .dark, _ number: Int = 99
     ) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: demo.session, place: .card(number), tab: .projects),
+            PushedScreen(session: demo.session, place: .card(number), tab: .chats),
             of: demo.session, setting, whereabouts, at: .card(number))
     }
 }

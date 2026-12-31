@@ -88,9 +88,9 @@ struct OlderPictures {
 
     private func stage(_ session: Session, _ setting: Setting = .dark) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.bots)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: session, place: .factorysChat, tab: .bots), of: session,
+            PushedScreen(session: session, place: .factorysChat, tab: .chats), of: session,
             setting, whereabouts, at: .factorysChat)
     }
 }

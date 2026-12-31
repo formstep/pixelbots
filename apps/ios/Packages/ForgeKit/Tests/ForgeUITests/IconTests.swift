@@ -54,8 +54,14 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     }
     let filled = Symbol.allCases.filter(\.isFilled)
     #expect(
-        Set(filled) == [.asksChosen, .projectsChosen, .goes, .stopped, .macAway, .talk, .locked])
-    for (plain, chosen) in [(Symbol.asks, Symbol.asksChosen), (.projects, .projectsChosen)] {
+        Set(filled) == [
+                .chatChosen, .asksChosen, .resultsChosen, .activityChosen, .usedChosen, .pinned, .goes,
+                .stopped, .macAway, .talk, .locked,
+            ])
+    for (plain, chosen) in [
+            (Symbol.chat, Symbol.chatChosen), (.asks, .asksChosen), (.results, .resultsChosen),
+            (.activity, .activityChosen), (.used, .usedChosen),
+        ] {
         #expect(plain.glyph == chosen.glyph, "a chosen tab keeps its shape")
         #expect(chosen.rawValue == plain.rawValue + "-fill")
     }

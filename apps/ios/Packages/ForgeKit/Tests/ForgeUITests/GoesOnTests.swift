@@ -57,9 +57,9 @@ import Testing
             isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
-        whereabouts.tap(.projects)
+        whereabouts.tap(.chats)
         return try await Stage(
-            PushedScreen(session: demo.session, place: place, tab: .projects),
+            PushedScreen(session: demo.session, place: place, tab: .chats),
             of: demo.session, setting, whereabouts, at: place)
     }
 }

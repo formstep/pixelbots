@@ -9,7 +9,7 @@ import Testing
 /// The iPhone's actual SwiftUI TextField has separate native regressions.
 @MainActor @Suite(.serialized)
 struct MacDraftTests {
-    @Test(arguments: [Tabs.projects, .waiting])
+    @Test(arguments: [Tabs.chats])
     func theMacStandInKeepsEditingAcrossTextSizes(tab: Tabs) async throws {
         let link = StagedLink()
         link.refuse(.channelPreview, "not now")

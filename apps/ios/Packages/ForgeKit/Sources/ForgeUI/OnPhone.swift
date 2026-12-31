@@ -121,7 +121,7 @@ extension View {
         #endif
     }
 
-    /// The tabs are the dock's, on every screen.
+    /// The system's tab bar never shows: the tabs are drawn.
     func hidesSystemTabs() -> some View {
         #if os(iOS)
             toolbarVisibility(.hidden, for: .tabBar)
