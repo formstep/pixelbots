@@ -91,9 +91,8 @@ the contrast below.
 **What a color means, and it means only that:**
 
 - **The accent is the person's.** The tray of what waits for you, how many wait on its tab, and the send
-  button when there's something to send. Besides those it has two places, as the spec's §2 lists
-  them: the one forward button of a first-run screen, and a switch that's on (the system's switch,
-  tinted `accent-fill`). It never colors a word, a tab's symbol, a link, a title, the cursor or a
+  button when there's something to send. Besides those it has one place: the
+  one forward button of a first-run screen. It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask never has it.**
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
@@ -942,7 +941,7 @@ A limit that's nearly used isn't said in the menu: the Mac reads the limits only
 group, Routines and Runs, has no label: it stands `space-3xl` under the rest (`.group`), without leads.
 
 **Settings, "This phone"** stands over Models: a no-lead row, "Face ID to open Forge", with the system's
-switch. Without a passcode the switch is off and disabled, and the row's second line, which wraps, says
+switch, tinted `muted` when it's on: its knob is white, and on the accent's white it couldn't be seen. Without a passcode the switch is off and disabled, and the row's second line, which wraps, says
 "Set a passcode on this phone to use this."
 
 Settings contains a Models row under the selected factory’s name. It pushes a factory-wide draft editor within the same sheet. Provider and Model are separate native menus with two-line row triggers. Values wrap whole. Restore defaults edits the draft only. The exact command precedes the standard Save button and plain Cancel button. No change is sent until Save. Unknown support and an unreachable Mac disable writes with a reason; neither is shown as defaults. A failed save preserves the draft and requires a read-only reload before another Save.

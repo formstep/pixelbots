@@ -19,7 +19,8 @@ struct LockSwitch: View {
             }
         }
         .toggleStyle(.switch)
-        .tint(Paint.accentFill)
+        // The system's knob is white, and so is the accent in dark.
+        .tint(Paint.muted)
         .disabled(!lock.canLock)
     }
 }
