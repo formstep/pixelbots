@@ -39,13 +39,10 @@ struct RunScreen: View {
     private func body(of page: RunPage, _ run: RunSummary) -> some View {
         VStack(alignment: .leading, spacing: Space.l) {
             if run.standing == .known(.canGoOn), !store.isHere { GoesOnThere() }
-            ForEach(page.warnings, id: \.self) { words in
-                if isDesk {
-                    FailureLine(words: words).padding(.vertical, -Space.m)
-                } else {
-                    WarningLine(words: words).textSelection(.enabled)
-                }
+            if let failure = page.failure {
+                FailureLine(words: failure).padding(.vertical, -Space.m).textSelection(.enabled)
             }
+            if let warning = page.warning { WarningLine(words: warning).textSelection(.enabled) }
             if !page.facts.isEmpty { Facts(facts: page.facts) }
             RunActions(store: store, run: run, problem: $problem)
         }

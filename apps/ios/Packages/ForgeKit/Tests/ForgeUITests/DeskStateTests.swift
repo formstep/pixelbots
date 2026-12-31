@@ -302,6 +302,15 @@ import Testing
     }
 
     /// A switch says what it's of and whether it's on, and a press turns it.
+    @Test(arguments: [ColorScheme.dark, .light])
+    func whyARunFailedAndWhatItReadHaveTheirOwnMarks(_ scheme: ColorScheme) async throws {
+        var setting = Self.window
+        setting.scheme = scheme
+        setting.name = scheme == .dark ? "dark" : "light"
+        let (stage, _) = try await stage("run:145", Changed(answers: ["run.get": FailedRun.answer]), setting)
+        try await FailedRun.check(stage, setting, "desk")
+    }
+
     @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
         let (stage, _) = try await stage("settings", Changed(), Self.window.with { $0.screen.height = 1_200 })
         let its = { (name: String) in

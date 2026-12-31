@@ -31,7 +31,7 @@ private func step(_ kind: StepKind, _ tool: String?, _ summary: String?, _ statu
     listed.cardTitle = "Retry a payment"
     let page = RunPage(RunDetail(run: its, steps: steps), listed: listed, leader)
     #expect(page.title == "Retry a payment")
-    #expect(page.warnings == ["exit 101"])
+    #expect(page.failure == "exit 101" && page.warning == nil)
     #expect(page.facts == [Fact("used", "18k tokens in, 2k out")])
     // The newest first, and nothing of the model's own calls.
     #expect(page.steps.map(\.verb) == ["run", "read"])
@@ -43,7 +43,8 @@ private func step(_ kind: StepKind, _ tool: String?, _ summary: String?, _ statu
     let page = RunPage(RunDetail(run: its, steps: []), listed: nil, leader)
     #expect(page.title == "Look at the shop")
     #expect(page.facts.first == Fact("in", "the factory's chat"))
-    #expect(page.warnings == ["It has read content from outside: the page example.com, an email."])
+    #expect(page.failure == nil)
+    #expect(page.warning == "It has read content from outside: the page example.com, an email.")
 }
 
 @Test func onlyARunThatStoppedOnItsWayCanGoOn() {

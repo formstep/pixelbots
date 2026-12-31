@@ -5,8 +5,10 @@ public struct RunPage: Hashable, Sendable {
     public let title: String
     /// What it was asked, whole as `run.get` says it, unless that's the title.
     public let facts: [Fact]
-    /// Forge's own words over the steps.
-    public let warnings: [String]
+    /// Why it failed, in Forge's own words.
+    public let failure: String?
+    /// That it has read content from outside, and from where.
+    public let warning: String?
     /// Calls of tools, the newest first. That the model thought between two
     /// of them says nothing.
     public let steps: [Step]
@@ -31,15 +33,11 @@ public struct RunPage: Hashable, Sendable {
         }
         if let used = run.used { facts.append(Fact("used", used)) }
         self.facts = facts
-        var warnings: [String] = []
-        if case .known(.failed) = run.status, let error = run.error.map(flowing), !error.isEmpty {
-            warnings.append(error)
-        }
+        let error = run.status == .known(.failed) ? run.error.map(flowing) : nil
+        failure = error.flatMap { $0.isEmpty ? nil : $0 }
         let sources = (run.taintSources ?? []).map(flowing)
-        if !sources.isEmpty {
-            warnings.append("It has read content from outside: \(sources.joined(separator: ", ")).")
-        }
-        self.warnings = warnings
+        warning = sources.isEmpty
+            ? nil : "It has read content from outside: \(sources.joined(separator: ", "))."
         steps = detail.steps.reversed().compactMap { step in
             guard step.kind == .known(.toolCall) else { return nil }
             return Step(
