@@ -84,7 +84,7 @@ the contrast below.
 | `bot-plum` | `#A882A6` | `#491B4C` | |
 | `bot-moss` | `#8D9607` | `#20340C` | |
 | `bot-lilac` | `#C8C8F8` | `#443E6B` | |
-| `mark-link` | `#7FB4E0` | `#1B659F` | A link in Markdown, underlined |
+| `mark-link` | `#CDD2DB` | `#3C424C` | A link in Markdown, underlined. Neutral, as the line under it says that it opens |
 | `code-keyword`, `code-name`, `code-string`, `code-number` | `#BE9CEC` `#8FB8F0` `#C6CF92` `#DFA8CC` | `#7440BC` `#215DA8` `#596412` `#A13D79` | A code block's colors |
 | `stage`, `on-stage` | `#000000`, `#F6F6F8` | the same | The ground behind a picture shown whole, and text on it |
 
@@ -126,7 +126,7 @@ must be seen needs 3 to 1.
 | `bot-plum` | 6.41 | 5.47 | 13.60 | 12.12 |
 | `bot-moss` | 6.50 | 5.55 | 13.48 | 12.02 |
 | `bot-lilac` | 13.07 | 11.16 | 9.78 | 8.72 |
-| `mark-link` | 9.51 | 8.11 | 6.16 | 5.49 |
+| `mark-link` | 13.84 | 11.81 | 10.12 | 9.02 |
 | `code-keyword` | 9.16 | 7.82 | 6.56 | 5.85 |
 | `code-name` | 10.28 | 8.78 | 6.57 | 5.86 |
 | `code-string` | 12.74 | 10.88 | 6.45 | 5.75 |

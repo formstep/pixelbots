@@ -52,7 +52,7 @@
   --bot-lilac: #C8C8F8;
   --mark-heading: #A4B4F4;    /* no rule uses these two any more; contrast.py still reads them */
   --mark-code: #8CCBDA;
-  --mark-link: #7FB4E0;
+  --mark-link: #CDD2DB;
   --code-keyword: #BE9CEC;
   --code-name: #8FB8F0;
   --code-string: #C6CF92;
@@ -148,7 +148,7 @@
   --bot-lilac: #443E6B;
   --mark-heading: #3A4CB4;
   --mark-code: #156476;
-  --mark-link: #1B659F;
+  --mark-link: #3C424C;
   --code-keyword: #7440BC;
   --code-name: #215DA8;
   --code-string: #596412;
