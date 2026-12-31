@@ -256,6 +256,12 @@ pub enum Grant {
         op: FileOp,
         mode: Mode,
     },
+    /// One kind of git action, as the bot's `git` rules have it. An answer
+    /// about a command keeps a command rule instead.
+    Git {
+        action: GitAction,
+        mode: Mode,
+    },
     Board {
         action: BoardAction,
         mode: Mode,
@@ -273,6 +279,7 @@ impl Grant {
         match self {
             Self::Command { mode, .. }
             | Self::Files { mode, .. }
+            | Self::Git { mode, .. }
             | Self::Board { mode, .. }
             | Self::Mcp { mode, .. } => *mode,
         }
@@ -288,6 +295,14 @@ impl Grant {
             Self::Files { op, mode } => RuleSet {
                 files: vec![FileRule {
                     op: *op,
+                    mode: *mode,
+                    source,
+                }],
+                ..RuleSet::default()
+            },
+            Self::Git { action, mode } => RuleSet {
+                git: vec![GitRule {
+                    action: *action,
                     mode: *mode,
                     source,
                 }],

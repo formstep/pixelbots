@@ -342,6 +342,12 @@ impl RuleSet {
                 )
             }
             Grant::Files { op, .. } => self.keeping(Action::File(*op)),
+            Grant::Git { action, .. } => {
+                let of = self.git.iter().filter(|r| r.action == *action);
+                let modes = of.map(|r| (r.mode, r.source));
+                let never = modes.clone().any(|(mode, _)| mode == Mode::Never);
+                (capped(modes), never, format!("git.{action}"))
+            }
             Grant::Board { action, .. } => self.keeping(Action::Board(*action)),
             Grant::Mcp { server, tool, .. } => (
                 self.capped_tool(server, tool),
