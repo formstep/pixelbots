@@ -142,6 +142,7 @@ files = { read = "always", write = "ask", delete = "never" }
 git = { read = "always", write = "never", push = "never" }
 board = { create_card = "always", comment = "always", move_card = "always", edit_card = "always", ready_card = "ask" }
 projects = "ask"
+bots = "ask"
 ```
 
 **With `projects = "ask"` it reaches every project's board** when a message you typed started its run.
@@ -177,7 +178,8 @@ The lead bot Forge suggests for a new factory has the rules above. **In a factor
 have, lead has only the rules its `bot.toml` says.** For it to start cards you ask it to start,
 put `ready_card = "ask"` in the `board` line under `[permissions]` of `bots/lead/bot.toml`,
 commit it, and run `forge factory reload`; or save the file and say yes to it in Waiting. For it to
-propose projects and reach every board, add the line `projects = "ask"` there in the same way.
+propose projects and reach every board, add the line `projects = "ask"` there in the same way,
+and `bots = "ask"` for it to [propose bots](bots.md#let-the-lead-add-one).
 Without that line Forge never asks you about a start, so there's no answer to keep that would
 add it. A policy doesn't add it either: a policy's `ask` only turns an `always` into an ask.
 Other moves, and edits, work without a line of their own: Forge asks you each time,

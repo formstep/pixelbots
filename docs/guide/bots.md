@@ -26,9 +26,32 @@ git -C ~/factories/acme add -A && git -C ~/factories/acme commit -m "Start the f
 ```
 
 Bots never change these files themselves: a bot proposes a skill change, a glossary term or
-a decision, and it waits for you in Waiting as a diff to accept or reject.
+a decision, and it waits for you in Waiting as a diff to accept or reject. The lead proposes new bots
+too.
 
-## Add a bot
+## Let the lead add one
+
+Type `/new-bot explain each release to our customers`, or just write it in the factory's chat. The
+lead may ask you a question or two, then proposes the bot. The ask is in Waiting and shows its name
+and job, what it may do, what it asks you before and what it never does, and all that it's told. `y`
+makes it: Forge writes `bots/<id>/bot.toml` and `system.md` from what you just read, and it can work
+at once. `n` makes nothing. Commit the new folder to share the bot with your team.
+
+A bot made so may do as much as one of the bots Forge ships, but never as much as its lead. For more,
+change the `[permissions]` in its `bot.toml` yourself: no bot can.
+
+To have a bot work otherwise from now on, tell the lead: `qa should always test with an empty file`. It
+proposes the new instructions, and you see the lines that go and come. Nothing else of the bot changes.
+If you edited them while the ask waited, `y` writes nothing and you're asked again with yours.
+
+If the lead had read something from outside, it proposes no bot and no instructions. Ask it again in a
+new message.
+
+This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `bots = "ask"`. The lead Forge
+suggests has it. In a factory you already have, add it, commit it and run `forge factory reload`; or
+save the file and say yes to it in Waiting. There's no `always`: you say yes to each.
+
+## Add a bot yourself
 
 Write its `bot.toml`. Everything but `[bot]` may be left out.
 

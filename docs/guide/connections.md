@@ -25,6 +25,9 @@ see both as they were and as they'd be.
 This takes a line in `bots/lead/bot.toml`, under `[permissions]`: `projects = "ask"`. The lead Forge
 suggests has it. There's no `always`: you say yes to each project.
 
+If nobody you have can do a part of it, the proposal may bring a new bot. It comes first in the ask,
+and the same `y` makes it: see [Let the lead add one](bots.md#let-the-lead-add-one).
+
 **Or make one yourself,** from a shell:
 
 ```sh

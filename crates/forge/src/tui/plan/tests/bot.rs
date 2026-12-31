@@ -102,10 +102,7 @@ fn a_new_bot_is_made_only_once_all_its_told_was_in_view() {
             let shown = screen(&app, 80, 24);
             assert!(shown.contains("may      read your files"), "{shown}");
             assert!(shown.contains("never    deletes a file"), "{shown}");
-            assert!(
-                shown.contains("make it · read to its end first"),
-                "{shown}"
-            );
+            assert!(shown.contains("make it · read to its end first"), "{shown}");
             assert_eq!(press(&mut app, KeyCode::Char('y')), []);
             read_on(&mut app);
             assert_eq!(press(&mut app, KeyCode::Char('y')), made(7));
