@@ -33,6 +33,8 @@ struct DeskOffersTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: list.environment(\.isDesk, true))
         defer { window.contentView = nil }
+        // It hears keys once it's drawn.
+        try await Task.sleep(for: .milliseconds(400))
         for key in keys {
             // The list draws between two keys, as it does when you type.
             try await Task.sleep(for: .milliseconds(60))

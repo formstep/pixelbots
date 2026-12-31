@@ -32,6 +32,9 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
+    /// The ask shown beside the list of what waits, in the Mac app.
+    var ask: Int?
+
     /// The chat that opens with the cursor in its prompt.
     private(set) var writesOn: Talk?
 

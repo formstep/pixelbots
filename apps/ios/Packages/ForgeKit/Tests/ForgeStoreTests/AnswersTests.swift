@@ -1,0 +1,97 @@
+import ForgeDemo
+import ForgeLink
+import ForgeWire
+import Foundation
+import Synchronization
+import Testing
+
+@testable import ForgeStore
+
+/// The made-up factory, which keeps what it was asked to do or refuses it.
+private final class AskedLink: DeskLink {
+    private let demo = DemoLink()
+    private let refusal: String?
+    private let went = Mutex<[String]>([])
+
+    init(refusing refusal: String? = nil) { self.refusal = refusal }
+
+    var states: AsyncStream<LinkState> { demo.states }
+    var notes: AsyncStream<Note> { demo.notes }
+    let canSend = true
+    var writes: [String] { went.withLock(\.self) }
+
+    func connect() { demo.connect() }
+    func close() { demo.close() }
+
+    func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data {
+        if method.isWrite { try note(method.rawValue, params) }
+        return try await demo.call(method, params)
+    }
+
+    func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+        if method.isWrite { try note(method.rawValue, params) }
+        return try await demo.call(method, params)
+    }
+
+    private func note(_ method: String, _ params: Data) throws {
+        let read = try JSONSerialization.jsonObject(with: params)
+        let written = try JSONSerialization.data(withJSONObject: read, options: .sortedKeys)
+        went.withLock { $0.append("\(method) \(String(decoding: written, as: UTF8.self))") }
+        if let refusal { throw LinkError.refused(RpcError(code: 5, message: refusal)) }
+    }
+}
+
+@MainActor
+@Suite struct AnswersTests {
+    @Test func eachAnswerGoesOnceAsItWasGiven() async {
+        let link = AskedLink()
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        #expect(await store.answer(41, .once) == nil)
+        #expect(await store.answer(41, .mac) == nil)
+        #expect(await store.answer(41, .once, command: "ls") == nil)
+        #expect(await store.answer(41, .deny, words: "use nextest") == nil)
+        #expect(await store.answer(question: 43, choice: 2) == nil)
+        #expect(await store.answer(question: 43, words: "neither") == nil)
+        #expect(await store.write("New", proposal: 47) == nil)
+        #expect(
+            link.writes == [
+                #"approval.resolve {"answer":"once","factory":"acme","id":41}"#,
+                #"approval.resolve {"answer":"mac","factory":"acme","id":41}"#,
+                #"approval.resolve {"answer":"once","command":"ls","factory":"acme","id":41}"#,
+                #"approval.resolve {"answer":"deny","factory":"acme","id":41,"words":"use nextest"}"#,
+                #"question.answer {"choice":2,"factory":"acme","id":43}"#,
+                #"question.answer {"factory":"acme","id":43,"text":"neither"}"#,
+                #"proposal.edit {"content":"New","factory":"acme","id":47}"#,
+            ])
+    }
+
+    @Test func whatForgedRefusesIsSaid() async {
+        let link = AskedLink(refusing: "approval 41 is already approved")
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        #expect(await store.answer(41, .once) == "approval 41 is already approved")
+    }
+
+    @Test func anAnsweredOneIsGone() async {
+        let store = FactoryStore(id: "acme", link: DemoLink(), clock: .demo())
+        store.show([.asks])
+        await store.settled()
+        #expect(store.asks.value?.contains { $0.id == 41 } == true)
+        _ = await store.answer(41, .once)
+        await store.settled()
+        #expect(store.asks.value?.contains { $0.id == 41 } == false)
+    }
+
+    /// It has no way to say more than a phone may, so nothing goes out.
+    @Test(arguments: DeskAnswerParams.Answer.allCases)
+    func overAPhonesLinkNoAnswerGoes(answer: DeskAnswerParams.Answer) async {
+        let link = FakeLink()
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        let said = "This app can't do that from here."
+        #expect(await store.answer(41, answer) == said)
+        #expect(await store.answer(question: 43, choice: 1) == said)
+        #expect(await store.answer(question: 43, words: "x") == said)
+        #expect(await store.write("x", proposal: 47) == said)
+        #expect(await store.proposal(47) == .failure(.noWay))
+        #expect(link.asked() == [])
+    }
+}

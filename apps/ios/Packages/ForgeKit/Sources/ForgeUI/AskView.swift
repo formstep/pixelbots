@@ -31,18 +31,16 @@ struct AskView: View {
                     .foregroundStyle(Paint.text)
                     .accessibilityLabel(Text(verbatim: words.spoken))
             }
-            // The Mac app can't answer yet, so it draws no button for it.
-            if isDesk, case .choices(let choices) = page.answers {
-                ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
-                    Text(verbatim: "· " + choice).type(.body).foregroundStyle(Paint.text)
+            // The Mac app has its own under this: `DeskAnswers`.
+            if !isDesk {
+                if let answers = page.answers {
+                    AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
                 }
-            } else if let answers = page.answers, !isDesk {
-                AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
-            }
-            ForEach(isDesk ? Self.inTheTerminal(page) : page.under(canSend: canSend), id: \.self) { words in
-                Text(verbatim: words)
-                    .type(.footnote)
-                    .foregroundStyle(Paint.muted)
+                ForEach(page.under(canSend: canSend), id: \.self) { words in
+                    Text(verbatim: words)
+                        .type(.footnote)
+                        .foregroundStyle(Paint.muted)
+                }
             }
             if case .mention(let chat) = page.answers, let talk {
                 OpensChat(name: chat, talk: talk)
@@ -50,11 +48,6 @@ struct AskView: View {
             if !isDesk, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private static func inTheTerminal(_ page: AskPage) -> [String] {
-        page.answers == nil && page.onMac == nil
-            ? page.under(canSend: true) : ["Answer it in the terminal: this app can't yet."]
     }
 }
 
@@ -179,6 +172,13 @@ private struct AskBox: View {
                 .foregroundStyle(Paint.text)
         case .change(let lines): ChangeView(lines: lines)
         case .facts(let facts): Facts(facts: facts)
+        case .planned(let whose, let title, let text):
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(verbatim: whose).type(.footnote).foregroundStyle(Paint.muted)
+                Text(verbatim: title).type(.headline).foregroundStyle(Paint.text)
+                if let text { Text(verbatim: text).type(.body).foregroundStyle(Paint.text) }
+            }
+            .padding(.top, Space.xs)
         }
     }
 }

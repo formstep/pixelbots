@@ -376,5 +376,102 @@
     "use_count": 0
    }
   ]
- }
+ },
+ "asks": [
+  {
+   "id": 45,
+   "status": "pending",
+   "run": 153,
+   "requested_by": "lead",
+   "channel": "all",
+   "ask": {
+    "kind": "plan",
+    "by": "lead",
+    "project": "gift-cards",
+    "instructions": "Customers buy a gift card in the web shop and spend it at the till. Amounts are in kroner, and a card is never worth less than zero.",
+    "bots": [
+     "developer",
+     "mobile",
+     "qa"
+    ],
+    "folder": "shop",
+    "path": "~/code/shop",
+    "cards": [
+     {
+      "title": "Sell a gift card in the web shop",
+      "text": "One amount to choose, 100 to 5,000 kr. The customer gets a code by mail.",
+      "bot": "developer",
+      "after": [],
+      "then": "starts",
+      "work": "a run of developer"
+     },
+     {
+      "title": "Pay with a gift card at the till",
+      "text": "Scan the code or type it. What's left on the card stands on the receipt.",
+      "bot": "mobile",
+      "after": [
+       1
+      ],
+      "then": "waits",
+      "work": "a run of mobile"
+     },
+     {
+      "title": "Try to spend a card twice",
+      "text": "From two tills at once.",
+      "bot": "qa",
+      "after": [
+       1,
+       2
+      ],
+      "then": "waits",
+      "work": "a run of qa"
+     }
+    ],
+    "sets_off": [],
+    "tainted": false,
+    "stale": null
+   },
+   "answer": null,
+   "created_at_ms": 1798108780000
+  },
+  {
+   "id": 46,
+   "status": "pending",
+   "run": null,
+   "requested_by": "forge",
+   "channel": null,
+   "ask": {
+    "kind": "trust",
+    "path": "bots/qa/bot.toml",
+    "change": "changed",
+    "sha256": "9f2c",
+    "more": 0,
+    "stale": false,
+    "diff": [
+     {
+      "kind": "gap",
+      "line": 11,
+      "text": ""
+     },
+     {
+      "kind": "kept",
+      "line": 12,
+      "text": "[permissions.commands]"
+     },
+     {
+      "kind": "removed",
+      "line": 13,
+      "text": "\"cargo test …\" = \"ask\""
+     },
+     {
+      "kind": "added",
+      "line": 13,
+      "text": "\"cargo test …\" = \"always\""
+     }
+    ]
+   },
+   "answer": null,
+   "created_at_ms": 1798108800000
+  }
+ ]
 }

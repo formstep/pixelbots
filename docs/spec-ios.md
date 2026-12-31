@@ -1081,8 +1081,9 @@ Some cases say less:
 
 - **A kind it doesn't know:** the head "Something new waits for you", and "Answer this on your
   Mac" with the line "This version of the app can't show it. Updating the app may."
-  ([ask-unknown.html](design/ios/ask-unknown.html)). A project a bot proposes (`plan`) and a change
-  to one (`project_change`) are such asks until they have a screen.
+  ([ask-unknown.html](design/ios/ask-unknown.html)).
+- **A project a bot proposes** (`plan`) and **a change to one** (`project_change`): shown whole, with
+  each card, its bot and what starts. A phone has no answer to them: "Answer this on your Mac".
 - **A target it doesn't know,** or **a field it doesn't know inside an ask of a kind it knows:**
   what it does know is shown, and the answers give way to the last row of
   [§6.3](#63-a-signed-ask). The app never signs for what it can't show: the wire types of an ask

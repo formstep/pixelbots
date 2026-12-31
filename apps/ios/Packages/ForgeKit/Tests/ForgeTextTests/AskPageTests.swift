@@ -572,23 +572,49 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
     #expect(server.notes.count == 1 && server.notes.first?.hasPrefix("It's new, or its entry") == true)
 }
 
-/// A yes to one makes a project and starts bots, which no screen here shows:
-/// it takes no answer, and none of it stands there as if it were all.
-@Test(arguments: ["plan", "project_change"])
-func aPlanIsAnsweredOnTheMac(kind: String) throws {
-    let info = try Wire.decode(
+private func fixture(_ kind: String) throws -> ApprovalInfo {
+    try Wire.decode(
         ApprovalInfo.self,
         from: Data(Repository.text("crates/forge-proto/tests/phone/v1/ask/\(kind).json").utf8))
-    let asked = AskPage(info, AskPlace(chat: "the factory's chat"), leader, moment)
+}
+
+/// A yes to one makes a project and starts bots, so no phone gives it.
+@Test(arguments: ["plan", "project_change"])
+func aPlanIsAnsweredOnTheMac(kind: String) throws {
+    let asked = AskPage(try fixture(kind), AskPlace(chat: "the factory's chat"), leader, moment)
     #expect(asked.answers == nil && !asked.isOff(canSend: false))
     #expect(asked.under(canSend: false).isEmpty)
+    #expect(asked.onMac?.head == "Answer this on your Mac")
+}
+
+@Test func aPlanSaysEachCardAndWhatAYesStarts() throws {
+    let asked = AskPage(try fixture("plan"), AskPlace(), leader, moment)
+    #expect(asked.head == "lead proposes the project csv-export" && asked.bot == "lead")
     #expect(
-        asked.onMac
-            == .init(
-                head: "Answer this on your Mac",
-                why: "This version of the app can't show it. Updating the app may."))
-    #expect(asked.head == "Something new waits for you")
-    #expect(asked.warnings.isEmpty && asked.box.isEmpty && asked.facts.isEmpty && asked.notes.isEmpty)
+        asked.box == [
+            .words("Customers export their orders as CSV."),
+            .planned(
+                "1 · developer · starts", title: "Export endpoint GET /orders.csv",
+                text: "Only the owner may call it."),
+            .planned("2 · qa after 1 · waits", title: "Check the file in Excel", text: nil),
+            .planned(
+                "3 · developer · Backlog", title: "A month's orders",
+                text: "Let the owner pick the month."),
+        ])
+    #expect(asked.facts.prefix(3) == [
+        Fact("bots", "developer, qa"),
+        Fact("in", "shop, `/Users/onur/git/shop`"),
+        Fact("starts", "developer on card 1\ntriage by the routine `sort-new` on card 3"),
+    ])
+    #expect(asked.warnings.isEmpty)
+}
+
+@Test func aChangeToAProjectSaysOnlyWhatChanges() throws {
+    let asked = AskPage(try fixture("project_change"), AskPlace(), leader, moment)
+    #expect(asked.head == "lead proposes a change to the project shop")
+    #expect(asked.box.count == 1)
+    #expect(asked.facts.first == Fact("bots", "developer, qa\nwere developer"))
+    #expect(asked.warnings.first?.hasPrefix("lead had read something from outside") == true)
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

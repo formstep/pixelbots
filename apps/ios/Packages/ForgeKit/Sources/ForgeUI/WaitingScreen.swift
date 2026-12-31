@@ -21,10 +21,6 @@ struct WaitingScreen: View {
     @State private var went = 0
     @State private var isResting = false
 
-    /// The ask shown beside the list, in the Mac app. The oldest until you
-    /// choose one.
-    @State private var chosen: Int?
-
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
     @Environment(\.accessibilityReduceMotion) private var isStill
@@ -39,7 +35,7 @@ struct WaitingScreen: View {
             needs: store.busyBoards.union(Need.ofActivity).union([.bots, .projects, .asks, .boards]),
             writer: Writer(store, (held ?? top).map(Writer.Target.ask) ?? .page()),
             problems: [store.asks.problem, store.bots.problem],
-            isRead: store.asks.value != nil, isWriting: $isWriting, isAtEnd: $isAtEnd
+            isRead: store.asks.value != nil, hasPrompt: !isDesk, isWriting: $isWriting, isAtEnd: $isAtEnd
         ) { _ in
             PageName(.waiting)
         } content: { seen in
@@ -89,7 +85,8 @@ struct WaitingScreen: View {
     }
 
     private func shown(of asks: [ApprovalInfo]) -> ApprovalInfo? {
-        asks.first { $0.id == chosen } ?? asks.first
+        // The oldest until you choose one.
+        asks.first { $0.id == whereabouts.ask } ?? asks.first
     }
 
     /// The asks in a line or two each, and the chosen one whole.
@@ -103,11 +100,13 @@ struct WaitingScreen: View {
                         AskRow(
                             page: page, look: page.bot.flatMap { seen.looks[$0] },
                             isChosen: ask.id == shown.id
-                        ) { chosen = ask.id }
+                        ) { whereabouts.ask = ask.id }
                     }
                 }
                 .frame(width: Desk.asks)
-                panel(shown, seen).id(shown.id)
+                #if os(macOS)
+                    DeskAsk(info: shown, store: store, seen: seen).id(shown.id)
+                #endif
             }
             .animation(isStill ? nil : Motion.fade, value: shown.id)
         }
@@ -137,6 +136,8 @@ private struct AskRow: View {
     let isChosen: Bool
     let choose: () -> Void
 
+    @Environment(\.measures) private var measures
+
     var body: some View {
         Button(action: choose) {
             HStack(alignment: .top, spacing: Space.m) {
@@ -149,7 +150,7 @@ private struct AskRow: View {
                 }
                 .frame(width: Desk.tile)
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(verbatim: page.head)
+                    Text.coded(page.head, measures, in: .subheadlineSemibold)
                         .type(.subheadlineSemibold)
                         .foregroundStyle(Paint.text)
                     if let place = page.place {

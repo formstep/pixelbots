@@ -14,14 +14,96 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case routineOff = "routine.disable"
     case routinesPause = "routine.pause_all"
     case routinesResume = "routine.resume_all"
+    case questionAnswer = "question.answer"
+    case proposalGet = "proposal.get"
+    case proposalEdit = "proposal.edit"
 
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume:
+        case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume,
+            .questionAnswer, .proposalEdit:
             true
-        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet: false
+        case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet:
+            false
         }
+    }
+}
+
+// MARK: Answers
+
+/// For `approval.resolve`, with all the Mac takes. A phone's is
+/// `AnswerParams`, which can't say most of it.
+public struct DeskAnswerParams: Codable, Hashable, Sendable {
+    public enum Answer: String, Codable, Sendable, CaseIterable {
+        /// This one, and yes to what isn't a permission.
+        case once
+        /// All like it in this run.
+        case run
+        /// Always for this bot, on this Mac.
+        case mac
+        /// Always, as a proposal to the bot's `bot.toml`.
+        case team
+        case deny
+
+        /// Whether it keeps a rule beyond this one call.
+        public var keeps: Bool {
+            switch self {
+            case .run, .mac, .team: true
+            case .once, .deny: false
+            }
+        }
+    }
+
+    public var factory: String
+    public var id: Int
+    public var answer: Answer
+    /// The command as you edited it: it runs instead, checked again.
+    public var command: String?
+    /// With a no: why, or what's missing.
+    public var words: String?
+
+    public init(
+        factory: String, id: Int, answer: Answer, command: String? = nil, words: String? = nil
+    ) {
+        (self.factory, self.id, self.answer) = (factory, id, answer)
+        (self.command, self.words) = (command, words)
+    }
+}
+
+/// For `question.answer`: a choice or your words, one of the two.
+public struct ReplyParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var id: Int
+    /// The first is 1.
+    public var choice: Int?
+    public var text: String?
+
+    public init(factory: String, id: Int, choice: Int) {
+        (self.factory, self.id, self.choice) = (factory, id, choice)
+    }
+
+    public init(factory: String, id: Int, text: String) {
+        (self.factory, self.id, self.text) = (factory, id, text)
+    }
+}
+
+/// The text a proposal would write, whole.
+public struct ProposalText: Decodable, Hashable, Sendable {
+    public var id: Int
+    public var file: String
+    public var content: String
+}
+
+/// For `proposal.edit`: yours in place of the bot's. It still waits for your
+/// answer.
+public struct ProposalEditParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var id: Int
+    public var content: String
+
+    public init(factory: String, id: Int, content: String) {
+        (self.factory, self.id, self.content) = (factory, id, content)
     }
 }
 

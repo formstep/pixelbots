@@ -25,6 +25,8 @@ public final class DemoLink: DeskLink {
     /// Between two pieces of a reply.
     private let pace: Duration
     private let clock: WallClock
+    /// The asks you answered, by factory.
+    private let answered = Mutex<[String: Set<Int>]>([:])
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac")
@@ -77,7 +79,22 @@ public final class DemoLink: DeskLink {
         guard let asked = try? Wire.decode(DemoDesk.Asked.self, from: params),
             let desk = desks[asked.factory ?? factories.first?.id ?? ""]
         else { throw LinkError.unreadable }
+        if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
         return try desk.answer(to: method, asked)
+    }
+
+    /// What still waits for you.
+    private func asks(in factory: String) throws -> [Any] {
+        let all = try JSONSerialization.jsonObject(with: known(factory, Method.approvalList.rawValue))
+        let gone = answered.withLock { $0[factory] ?? [] }
+        return ((all as? [Any] ?? []) + (hasPast ? desks[factory]?.asks ?? [] : []))
+            .filter { ask in ((ask as? [String: Any])?["id"] as? Int).map { !gone.contains($0) } ?? true }
+    }
+
+    private func take(_ ask: Int?, in factory: String) {
+        guard let ask else { return }
+        answered.withLock { _ = $0[factory, default: []].insert(ask) }
+        say("approval.resolved", "approval:\(ask)", in: factory, seq: its(factory) { $0.happened() })
     }
 
     /// The params any method may have that change the answer.
@@ -92,6 +109,7 @@ public final class DemoLink: DeskLink {
         var text: String?
         var run: Int?
         var number: Int?
+        var id: Int?
     }
 
     private func answer(to method: ForgeWire.Method, _ asked: Asked) throws -> Data {
@@ -137,6 +155,11 @@ public final class DemoLink: DeskLink {
                 throw refused("there's no card #\(asked.number ?? 0)")
             }
             return card
+        case .approvalList:
+            return try JSONSerialization.data(withJSONObject: asks(in: id))
+        case .approvalResolve:
+            take(asked.id, in: id)
+            return Data("{}".utf8)
         default:
             return try known(id, method.rawValue)
         }

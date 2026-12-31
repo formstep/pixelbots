@@ -275,7 +275,7 @@ struct ChatScreen: View {
                     view(row, lines, messages, seen)
                 } asks: {
                     if let ask = asksIfDone, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                        AskNotice(what: ask.notice(store.leader)).apart()
+                        AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen).apart()
                     }
                 }
             }
@@ -457,14 +457,14 @@ struct ChatScreen: View {
         case .live(let run, let isNamed):
             let ask = askOnCard.flatMap { $0.run == run.number ? $0 : nil }
             if let ask, !lines.contains(where: { $0.isNotice(of: ask.id) }) {
-                AskNotice(what: ask.notice(store.leader))
+                AskInChat(id: ask.id, what: ask.notice(store.leader), store: store, seen: seen)
             }
             if ask == nil || session.canSend {
                 live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
             }
         case .day(let day): DayLine(day: day)
         case .forges(let message): ForgeLine(words: flowing(message.text))
-        case .asks(_, _, let what): AskNotice(what: what)
+        case .asks(_, let id, let what): AskInChat(id: id, what: what, store: store, seen: seen)
         case .ended(let run):
             ForgeLine(
                 standing: run.state,

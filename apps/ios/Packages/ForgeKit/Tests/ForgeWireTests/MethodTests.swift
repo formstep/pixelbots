@@ -62,6 +62,7 @@ struct Methods {
     {
         #expect(!file.text.contains("DeskLink"), "\(file.path)")
         #expect(!file.text.contains("DeskMethod"), "\(file.path)")
+        #expect(!file.text.contains("DeskAnswerParams"), "\(file.path)")
     }
 }
 
@@ -71,6 +72,31 @@ struct Methods {
     #expect(methods.refused(in: source) == ["card.move"])
     #expect(methods.refused(in: #""phone.pair.start""#) == ["phone.pair.start"])
     #expect(methods.refused(in: #""project.new" "card.comment""#).first == "project.new")
+}
+
+/// As crates/forge-proto/src/status.rs has them, and what each call is.
+@Test func theMacAppAnswersInForgedsWords() throws {
+    #expect(DeskAnswerParams.Answer.allCases.map(\.rawValue) == ["once", "run", "mac", "team", "deny"])
+    #expect(DeskAnswerParams.Answer.allCases.filter(\.keeps) == [.run, .mac, .team])
+    let sent = { (its: any Encodable & Sendable) in
+        try #require(JSONSerialization.jsonObject(with: Wire.encode(its)) as? [String: AnyHashable])
+    }
+    // forged refuses a field it doesn't know, so none is there without need.
+    #expect(
+        try sent(DeskAnswerParams(factory: "acme", id: 3, answer: .mac))
+            == ["factory": "acme", "id": 3, "answer": "mac"])
+    #expect(
+        try sent(DeskAnswerParams(factory: "acme", id: 3, answer: .once, command: "ls"))
+            == ["factory": "acme", "id": 3, "answer": "once", "command": "ls"])
+    #expect(
+        try sent(ReplyParams(factory: "acme", id: 3, choice: 2))
+            == ["factory": "acme", "id": 3, "choice": 2])
+    #expect(
+        try sent(ReplyParams(factory: "acme", id: 3, text: "both"))
+            == ["factory": "acme", "id": 3, "text": "both"])
+    #expect(
+        try sent(ProposalEditParams(factory: "acme", id: 3, content: "x"))
+            == ["factory": "acme", "id": 3, "content": "x"])
 }
 
 @Test func thePhoneCanOnlyAllowOnceOrDeny() {

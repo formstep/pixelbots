@@ -1,0 +1,371 @@
+#if os(macOS)
+import ForgeStore
+import ForgeText
+import ForgeWire
+import SwiftUI
+
+/// An ask whole and its answers, on a panel: on the page of what waits, and
+/// in the chat it arose in.
+struct DeskAsk: View {
+    let info: ApprovalInfo
+    let store: FactoryStore
+    let seen: Seen
+    /// Whether it stands in the chat it arose in, whose prompt says what's
+    /// missing on a card.
+    var isInChat = false
+
+    var body: some View {
+        let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        VStack(alignment: .leading, spacing: Space.xl) {
+            AskView(
+                page: page, look: page.bot.flatMap { seen.looks[$0] },
+                talk: isInChat ? nil : store.talk(of: info), isOn: false, canSend: true)
+            DeskAnswers(info: info, store: store, isInChat: isInChat)
+                .disabled(seen.isAway)
+                .id(info.id)
+        }
+        .padding(Space.xl)
+        .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+    }
+}
+
+/// The answers to an ask, after all they cover.
+private struct DeskAnswers: View {
+    let info: ApprovalInfo
+    let store: FactoryStore
+    let isInChat: Bool
+
+    /// Off for a moment after it came, so that no click meant for another ask
+    /// in its place answers it.
+    @State private var isReady = false
+    /// The command as you changed it.
+    @State private var command: String?
+    @State private var words = ""
+    @State private var isSending = false
+    @State private var problem: String?
+    @State private var isKeeping = false
+    @State private var isWritingText = false
+
+    var body: some View {
+        let takes = Answering(info)
+        VStack(alignment: .leading, spacing: Space.m) {
+            ForEach(Array(takes.choices.enumerated()), id: \.offset) { at, choice in
+                DeskChoice(number: at + 1, words: choice) {
+                    give { await store.answer(question: info.id, choice: at + 1) }
+                }
+            }
+            if let command {
+                DeskField(
+                    text: Binding { command } set: { self.command = $0 }, hint: "The command to run instead",
+                    isCode: true)
+            }
+            buttons(takes)
+            if let its = takes.words, !isInChat || !its.isMissing {
+                DeskField(text: $words, hint: its.hint) { say(its) }
+            }
+            if words.unicodeScalars.count > Answering.most {
+                FailureLine(words: "That's more than \(Answering.most.formatted()) characters.")
+            }
+            if let problem { FailureLine(words: flowing(problem)) }
+            ForEach(takes.under, id: \.self) { line in
+                Text(verbatim: line).type(.footnote).foregroundStyle(Paint.muted)
+            }
+        }
+        .disabled(isSending)
+        .allowsHitTesting(isReady)
+        .task {
+            try? await Task.sleep(for: Desk.rest)
+            isReady = true
+        }
+        .sheet(isPresented: $isWritingText) { DeskProposal(id: info.id, store: store) }
+    }
+
+    private func buttons(_ takes: Answering) -> some View {
+        Flowing {
+            if let yes = takes.yes {
+                Button(command == nil ? yes : "Allow yours once") {
+                    give { await store.answer(info.id, .once, command: edited) }
+                }
+                .buttonStyle(AnswerStyle(isFirst: true))
+                .disabled(command?.allSatisfy(\.isWhitespace) == true)
+            }
+            if let no = takes.no {
+                Button(no) { give { await store.answer(info.id, .deny) } }
+                    .buttonStyle(AnswerStyle())
+            }
+            // A rule is of the command as it was asked.
+            if let keeps = takes.keeps, command == nil {
+                Button { isKeeping = true } label: {
+                    HStack(spacing: Space.xs) {
+                        Text("Allow more")
+                        Image(systemName: "chevron.down").imageScale(.small)
+                    }
+                }
+                .buttonStyle(AnswerStyle())
+                .popover(isPresented: $isKeeping, arrowEdge: .bottom) {
+                    DeskKeeps(keeps: keeps) { scope in
+                        isKeeping = false
+                        give { await store.answer(info.id, scope) }
+                    }
+                }
+            }
+            switch takes.edits {
+            case .command(let asked):
+                Button(command == nil ? "Edit" : "Don't edit") {
+                    withAnimation(Desk.moves) { command = command == nil ? asked : nil }
+                }
+                .buttonStyle(AnswerStyle(isQuiet: true))
+            case .text:
+                Button("Edit it first") { isWritingText = true }
+                    .buttonStyle(AnswerStyle(isQuiet: true))
+            case nil: EmptyView()
+            }
+            if isSending { ProgressView().controlSize(.small) }
+        }
+    }
+
+    /// Only one that's another command goes along.
+    private var edited: String? {
+        guard let command, case .command(let asked) = Answering(info).edits, command != asked else { return nil }
+        return command.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func say(_ its: Answering.Words) {
+        let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty, words.unicodeScalars.count <= Answering.most else { return }
+        give {
+            switch its {
+            case .answer: await store.answer(question: info.id, words: said)
+            case .why, .missing: await store.answer(info.id, .deny, words: said)
+            }
+        }
+    }
+
+    private func give(_ answer: @escaping @MainActor () async -> String?) {
+        guard !isSending else { return }
+        isSending = true
+        Task {
+            problem = await answer()
+            isSending = false
+        }
+    }
+}
+
+/// What a yes can keep, with the rule itself, letter for letter.
+private struct DeskKeeps: View {
+    let keeps: Answering.Keeps
+    let choose: (DeskAnswerParams.Answer) -> Void
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                ForEach(keeps.rules, id: \.self) { rule in
+                    CommandView(command: rule)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.m)
+            .background(Paint.canvas, in: .rect(cornerRadius: Corner.box))
+            if let covers = keeps.covers {
+                Text(verbatim: covers).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            VStack(spacing: Desk.divide) {
+                row(.run, "For this run", "Until \(keeps.bot) is done with it")
+                row(.mac, "Always on this Mac", "For \(keeps.bot), whatever it works on")
+                row(.team, "Always, for the whole team", "Suggests it for \(keeps.bot)'s file in Git")
+            }
+        }
+        .padding(Space.m)
+        .frame(width: Desk.models)
+    }
+
+    private func row(
+        _ scope: DeskAnswerParams.Answer, _ name: LocalizedStringKey, _ about: String
+    ) -> some View {
+        Button { choose(scope) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).type(.body).foregroundStyle(Paint.text)
+                Text(verbatim: about).type(.footnote).foregroundStyle(Paint.muted)
+            }
+            .padding(.vertical, Desk.divide)
+        }
+        .buttonStyle(DeskRowStyle())
+    }
+}
+
+/// One of a question's answers.
+private struct DeskChoice: View {
+    let number: Int
+    let words: String
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+                Text(verbatim: "\(number)").type(.subheadline).foregroundStyle(Paint.muted)
+                Text(verbatim: words).type(.body).foregroundStyle(Paint.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, Space.m)
+            .padding(.horizontal, Space.l)
+            .background(Paint.raised, in: .rect(cornerRadius: Corner.box))
+            .contentShape(.rect(cornerRadius: Corner.box))
+        }
+        .buttonStyle(FaintWhenOff())
+        .lighterWhenOver()
+    }
+}
+
+/// A field for words of your own, which Return sends where there's somebody
+/// to send them to.
+struct DeskField: View {
+    @Binding var text: String
+    let hint: String
+    var isCode = false
+    var send: (() -> Void)?
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            TextField(text: $text, axis: .vertical) {
+                Text(verbatim: hint).foregroundStyle(Paint.muted)
+            }
+            .textFieldStyle(.plain)
+            .font(isCode ? measures.mono(.callout) : nil)
+            .type(isCode ? .callout : .body)
+            .foregroundStyle(Paint.text)
+            .onSubmit { if canSend { send?() } }
+            .padding(.vertical, Space.m)
+            .padding(.leading, Space.l)
+            .padding(.trailing, send == nil ? Space.l : 0)
+            if let send, canSend {
+                Disc(symbol: .send, spoken: "Send", act: send).transition(.opacity)
+            }
+        }
+        .frame(minHeight: Space.tap)
+        .background(Paint.field, in: .rect(cornerRadius: Space.tap / 2, style: .circular))
+        .overlay {
+            RoundedRectangle(cornerRadius: Space.tap / 2, style: .circular)
+                .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
+        }
+        .animation(Desk.quick, value: canSend)
+        .accessibilityLabel(Text(verbatim: hint))
+    }
+
+    private var canSend: Bool { !text.allSatisfy(\.isWhitespace) }
+}
+
+/// An answer: the first is the accent's, the others are on the panel.
+struct AnswerStyle: ButtonStyle {
+    var isFirst = false
+    /// Not an answer: only its words.
+    var isQuiet = false
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .type(.subheadlineSemibold)
+            .foregroundStyle(isFirst ? Paint.onAccent : isQuiet ? .muted : .text)
+            .padding(.horizontal, isQuiet ? Space.m : Space.l)
+            .frame(minHeight: Desk.answer)
+            .background {
+                if !isQuiet { Capsule().fill(isFirst ? Paint.accentFill : .raised) }
+            }
+            .opacity(isEnabled ? 1 : Fixed.off)
+            .contentShape(.capsule)
+            .lighterWhenOver()
+    }
+}
+
+/// The text a bot proposes, to change before you say yes to it.
+private struct DeskProposal: View {
+    let id: Int
+    let store: FactoryStore
+
+    @State private var file = ""
+    @State private var text: String?
+    @State private var problem: String?
+    @State private var isSaving = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            Text(verbatim: inALine(file)).type(.headline).foregroundStyle(Paint.text)
+            if let text {
+                TextEditor(text: Binding { text } set: { self.text = $0 })
+                    .font(measures.mono(.callout))
+                    .scrollContentBackground(.hidden)
+                    .padding(Space.m)
+                    .background(Paint.field, in: .rect(cornerRadius: Corner.box))
+            } else if problem == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let problem { FailureLine(words: flowing(problem)) }
+            HStack(spacing: Space.s) {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(AnswerStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { save() }
+                    .buttonStyle(AnswerStyle(isFirst: true))
+                    .keyboardShortcut("s")
+                    .disabled(text == nil || isSaving)
+            }
+        }
+        .padding(Space.xl)
+        .frame(width: Desk.editor.width, height: Desk.editor.height)
+        .background(Paint.panel)
+        .task {
+            switch await store.proposal(id) {
+            case .success(let read): (file, text) = (read.file, read.content)
+            case .failure(let why): problem = why.said
+            }
+        }
+    }
+
+    private func save() {
+        guard let text else { return }
+        isSaving = true
+        Task {
+            problem = await store.write(text, proposal: id)
+            isSaving = false
+            if problem == nil { dismiss() }
+        }
+    }
+}
+
+/// Buttons beside each other, and in the next line what has no room.
+struct Flowing: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let places = places(in: proposal.width ?? .infinity, subviews)
+        return CGSize(
+            width: places.map(\.maxX).max() ?? 0, height: places.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        for (view, place) in zip(subviews, places(in: bounds.width, subviews)) {
+            view.place(
+                at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY),
+                proposal: ProposedViewSize(place.size))
+        }
+    }
+
+    private func places(in width: CGFloat, _ subviews: Subviews) -> [CGRect] {
+        var (x, y, high): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        return subviews.map { view in
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { (x, y, high) = (0, y + high + Space.s, 0) }
+            defer { (x, high) = (x + size.width + Space.s, max(high, size.height)) }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+}
+#endif

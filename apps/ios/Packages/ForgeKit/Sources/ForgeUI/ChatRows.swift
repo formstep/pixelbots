@@ -374,6 +374,29 @@ struct AskNotice: View {
     }
 }
 
+/// What waits for you, in the chat it arose in: whole and with its answers on
+/// the Mac, a line on the phone.
+struct AskInChat: View {
+    let id: Int
+    let what: String
+    let store: FactoryStore
+    let seen: Seen
+
+    @Environment(\.isDesk) private var isDesk
+
+    var body: some View {
+        #if os(macOS)
+            if isDesk, let info = store.asks.value?.first(where: { $0.id == id }) {
+                DeskAsk(info: info, store: store, seen: seen, isInChat: true)
+            } else {
+                AskNotice(what: what)
+            }
+        #else
+            AskNotice(what: what)
+        #endif
+    }
+}
+
 extension Text {
     /// Words of Forge's with what a machine reads in them, as a command, a
     /// path or a tool. forged writes it between backticks, and spells one

@@ -202,8 +202,27 @@ public enum Asks {
              "schema": "{}", "changed": false}]}
             """
         ],
+        "plan": [
+            """
+            {"kind": "plan", "by": "lead", "project": "csv", "instructions": "x", "bots": ["qa"],
+             "folder": "shop", "path": "/shop", "tainted": false, "stale": "it changed",
+             "cards": [{"title": "Export", "text": "x", "bot": "qa", "after": [], "then": "starts",
+                        "work": "a run of qa"},
+                       {"title": "Check", "text": "x", "bot": "qa", "after": [1], "then": "waits",
+                        "work": "workflow feature"}],
+             "sets_off": \(plansSetOff)}
+            """
+        ],
+        "project_change": [
+            """
+            {"kind": "project_change", "by": "lead", "project": "shop", "instructions": \(diff),
+             "bots": {"was": ["qa"], "now": ["ops"]}, "tainted": false, "stale": "it changed"}
+            """
+        ],
         "done": dones,
     ]
+
+    private static let plansSetOff = #"[{"routine": "sort", "starts": "triage", "cards": [2]}]"#
 
     public static let all: [String: [String]] =
         targets.mapValues { $0.map(permission) }.merging(others) { $1 }

@@ -138,6 +138,20 @@ extension Known {
                         "schema": .unsaid("a note says that there's one, on the Mac", .value)
                     ])))
         ]),
+        "plan": values(
+            "by", "project", "instructions", "bots", "folder", "path", "tainted", "stale"
+        ).and([
+            "cards": .each(
+                .fields(
+                    values("title", "text", "bot", "after").and([
+                        "then": words(Ask.Plan.Then.self),
+                        "work": .value,
+                    ]))),
+            "setsOff": .each(.fields(values("routine", "starts", "cards"))),
+        ]),
+        "project_change": values("by", "project", "tainted", "stale").and([
+            "instructions": diff, "bots": was(.value),
+        ]),
     ])
 
     private static let target = Known.kinds([

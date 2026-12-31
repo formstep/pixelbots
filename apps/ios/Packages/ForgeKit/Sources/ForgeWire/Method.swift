@@ -17,6 +17,7 @@ public enum Method: String, Sendable, CaseIterable {
     case runGet = "run.get"
     case runCancel = "run.cancel"
     case approvalList = "approval.list"
+    case approvalResolve = "approval.resolve"
     case boardList = "board.list"
     case boardShow = "board.show"
     case cardShow = "card.show"
@@ -28,7 +29,7 @@ public enum Method: String, Sendable, CaseIterable {
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .channelPost, .runCancel: true
+        case .channelPost, .runCancel, .approvalResolve: true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
             .routineList, .usageSummary, .usageLimits, .settingsGet:

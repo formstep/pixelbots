@@ -216,6 +216,11 @@ enum Desk {
     static let face: CGFloat = 30
     /// The models to choose from, over the settings.
     static let models: CGFloat = 320
+    /// An answer's height, and the sheet a text is changed in.
+    static let answer: CGFloat = 32
+    /// No click answers the ask that took another's place for that long.
+    static let rest: Duration = .milliseconds(600)
+    static let editor = CGSize(width: 720, height: 560)
     /// Cards of a bot that show at first, of each kind.
     static let few = 5
     /// A card beside its board.

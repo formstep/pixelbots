@@ -16,6 +16,9 @@ public struct AskPage: Hashable, Sendable {
         case words(String)
         case change([DiffLine])
         case facts([Fact])
+        /// A card a bot plans: Forge's words for whose it is and what comes of
+        /// it, then the bot's.
+        case planned(String, title: String, text: String?)
     }
 
     public enum Answers: Hashable, Sendable {
@@ -160,6 +163,8 @@ extension AskPage {
         case .proposal(let proposal): ask(proposal)
         case .text(let text): ask(text)
         case .mcpTools(let asked): ask(asked)
+        case .plan(let plan): ask(plan)
+        case .projectChange(let change): ask(change)
         case .other:
             self.place = "\(who) · \(asked.value)"
             onMac = OnMac(
@@ -234,6 +239,8 @@ extension AskPage {
             return asked.known
                 ? "MCP server \(inALine(asked.server)) has new or changed tools"
                 : "MCP server \(inALine(asked.server)) waits for your OK"
+        case .plan(let plan): return head(plan)
+        case .projectChange(let change): return head(change)
         case .other: return "Something new waits for you"
         }
     }

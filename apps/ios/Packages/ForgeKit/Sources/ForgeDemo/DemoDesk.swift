@@ -23,7 +23,11 @@ struct DemoDesk {
         var name: String?
         var version: Int?
         var bot: String?
+        var content: String?
     }
+
+    /// What waits for you besides what the mockups have.
+    var asks: [Any] { file["asks"] as? [Any] ?? [] }
 
     func answer(to method: DeskMethod, _ asked: Asked) throws -> Data {
         let given: Any? =
@@ -37,6 +41,9 @@ struct DemoDesk {
             // Nothing is kept: the demo says yes, and stays as it is.
             case .atOnceGet, .atOnceSet: ["runs": 3, "most": 10]
             case .settingsSet: ["go_on_after_limit": true]
+            case .questionAnswer: [String: Any]()
+            case .proposalGet, .proposalEdit:
+                ["id": asked.id ?? 0, "file": "SKILL.md", "content": asked.content ?? ""]
             case .routineOn, .routineOff, .routinesPause, .routinesResume: [String: Any]()
             }
         guard let given else { throw LinkError.noAnswer }

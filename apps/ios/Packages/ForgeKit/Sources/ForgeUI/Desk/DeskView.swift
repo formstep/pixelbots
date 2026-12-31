@@ -18,6 +18,7 @@ public struct DeskView: View {
     /// A card shown over the first place, for a script that takes pictures.
     private let card: Int?
     private let beside: Int?
+    private let ask: Int?
     /// `chat:/new`: what's in the prompt then.
     private let draft: String?
     @State private var columns = NavigationSplitViewVisibility.all
@@ -26,7 +27,8 @@ public struct DeskView: View {
     /// them yet. `opening` is what's shown first, as `DeskPlace` reads it.
     public init(session: Session, results: [Proof] = [], opening: String? = nil) {
         (self.session, self.results) = (session, results)
-        first = opening.flatMap(DeskPlace.init) ?? .chat
+        ask = opening.flatMap { $0.hasPrefix("waiting:") ? Int($0.dropFirst(8)) : nil }
+        first = ask == nil ? opening.flatMap(DeskPlace.init) ?? .chat : .waiting
         draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
         card = opening.flatMap { $0.hasPrefix("card:") ? Int($0.dropFirst(5)) : nil }
         beside = CommandLine.arguments.last.flatMap(Int.init)
@@ -71,6 +73,7 @@ public struct DeskView: View {
         .onChange(of: session.shown?.id, initial: true) { _, shown in
             whereabouts.show(shown)
             chosen = first
+            whereabouts.ask = ask
             if let draft, let store = session.shown {
                 store.chat(.lead).draft = draft
                 whereabouts.writeHere(on: .lead)
