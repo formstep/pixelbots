@@ -23,11 +23,14 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 | | iPhone | Mac |
 |---|---|---|
-| Places | Three tabs: Chat, Projects, Bots | The sidebar: Chat, then the projects and the bots by name |
+| Places | Three tabs: Chat, Projects, Bots | The sidebar: the lead, then the projects and the bots by name |
 | Pause all work, Used today, Settings | "…" at the top right of the three tabs | The factory's name at the top of the sidebar |
-| How many questions wait | A white count on the Chat tab, on every screen | The same count beside Chat |
+| How many questions wait | A white count on the Chat tab, on every screen | The same count beside the lead |
 
-The lead isn't among the bots: it's the chat. `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
+**The lead is the first spot in the Mac's sidebar and always in sight** (Onur, 2026-12-31): its face, its name and the count of what waits, in the place of a row "Chat". It stays where it is while the projects
+and bots under it scroll. Its mark is a bot's: the moving tiles while it works. It shows the name the lead has, and it isn't listed again among the bots. There's no chat of the whole factory beside it: `@developer` is answered
+by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's face stands over the talk.
+ `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
 
 ## Chat
 
@@ -52,7 +55,7 @@ The chat is home: whatever a bot names or finishes there opens with one click, a
   of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
 - **Names in a message are links,** underlined and semibold: a project, a piece of work by its name (where a bot wrote `#83`, its name is shown), a file. A bot's name after `@` opens its page.
   Only what exists is a link, and a link goes to a page of the app, never out of it. What you wrote yourself reads the same way.
-- **Back names the page you came from** ("‹ Chat", "‹ shop"), and it's as you left it: the chat at the same message with your words still in the prompt, the project as far down as you were.
+- **Back names the page you came from** ("‹ lead", "‹ shop"), and it's as you left it: the chat at the same message with your words still in the prompt, the project as far down as you were.
   Escape or ⌘[ on the Mac and a swipe from the edge on the iPhone do the same. On the iPhone the page opens within the tab you're in, so its tab stays lit.
 - **The Mac's sidebar marks where the page belongs:** a result opened from the chat has its project marked.
 - **A page's second line leads on:** a piece of work names its project and its bot, both links.
