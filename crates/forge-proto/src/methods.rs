@@ -60,6 +60,13 @@ pub mod method {
         pub const PROJECT_LIST: &str = "project.list";
         pub const PROJECT_NEW: &str = "project.new";
         pub const PROJECT_CHANGE: &str = "project.change";
+        /// What deleting a project would take, or what's in the way of it (ADR
+        /// 71). Yours alone, at this Mac, as is the next: neither a bot's
+        /// session nor a phone can call them.
+        pub const PROJECT_DELETION: &str = "project.deletion";
+        /// Delete a project with its cards, its chat, its files and its
+        /// memories, for good. Its folder, its branches and the bots stay.
+        pub const PROJECT_DELETE: &str = "project.delete";
 
         /// The folders on this Mac that projects may work in (spec §14.4).
         pub const FOLDER_LIST: &str = "folder.list";

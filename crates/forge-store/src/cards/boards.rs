@@ -138,9 +138,9 @@ pub fn counts(conn: &Connection) -> Result<Vec<Count>> {
 mod tests {
     use super::*;
     use crate::Tx;
+    use crate::cards::testing::store_with;
     use crate::cards::{NewCard, create};
     use crate::messages::NewMessage;
-    use crate::testing::store;
     use forge_core::board::Priority;
     use forge_core::chat::{Place, Visibility};
 
@@ -199,7 +199,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_finds_a_title_a_description_a_label_or_what_was_said_in_any_case() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (seen, _) = store
             .write(1, |tx| {
                 let labels = ["export".to_string(), "Charlie-team".to_string()];
@@ -243,7 +243,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_takes_percent_underscore_and_backslash_as_themselves() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (seen, _) = store
             .write(1, |tx| {
                 let mut numbers = Vec::new();
@@ -274,7 +274,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_looks_at_one_project_or_every_board_newest_first_up_to_its_limit() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let ((numbers, seen), _) = store
             .write(1, |tx| {
                 let mut numbers = Vec::new();
@@ -309,7 +309,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_bots_open_cards_are_its_own_on_one_board_or_every_one_newest_first() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (open, _) = store
             .write(1, |tx| {
                 let bot = |id: &str| Who::Bot(Slug::new(id).unwrap());
@@ -350,7 +350,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_cards_of_every_board_stand_together_by_what_their_column_acts_as() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (all, _) = store
             .write(1, |tx| {
                 let draft = ColumnId::new("draft-it").unwrap();
@@ -378,7 +378,7 @@ mod tests {
 
     #[tokio::test]
     async fn titles_are_those_of_the_cards_asked_for_on_any_board() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (titles, _) = store
             .write(1, |tx| {
                 let endpoint = make(tx, &card("shop", "Export endpoint", &[]))?;
@@ -397,7 +397,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_board_counts_its_cards_by_column() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin", "web"]).await;
         let (counted, _) = store
             .write(1, |tx| {
                 make(tx, &card("admin", "Ours", &[]))?;

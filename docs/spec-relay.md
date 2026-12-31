@@ -1224,13 +1224,13 @@ Each write carries `request_id` in its params: a UUID as 36 lowercase characters
 `session.subscribe { factory, since_seq, deltas }` works as on the Mac: what was missed is
 replayed, then events come as they happen. A phone is sent the `event` notifications whose kind
 starts with `message.`, `run.`, `approval.`, `card.`, `channel.`, `routine.` or `artifact.`, and
-`factory.loaded`, `project.made` and `project.changed`: what the methods of the list let it read
+`factory.loaded`, `project.made`, `project.changed` and `project.deleted`: what the methods of the list let it read
 anyway. It isn't sent `memory.`, `git.`, `mcp.`, `note.`, `setup.`, `workflow.`, `factory.trusted`, any
 other kind of `project.`, or any kind outside those seven groups, a later one included. Each is as a
 client on the Mac gets it. A second subscription to a factory takes the place of the first.
 
 **Of a project** an event says its name, its folder's name and, when it's made, whether it's the main
-one. All of that is in `project.list`, which has the rest too. The kinds are sent by their whole
+one; when it's deleted, its name alone. All of that is in `project.list`, which has the rest too. The kinds are sent by their whole
 names: a log from before 25 December 2026 has others, and `project.linked` holds a folder's path.
 
 The next event is taken only when nothing waits to be sent, so a phone that reads slowly has its
@@ -2006,7 +2006,7 @@ and none is ever removed or weakened.
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
 | forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; `:model` in `channel.post`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
-| forged, events | every kind outside the seven groups and the three whole names of [§5.6](#56-events), those near `project.made` and `project.changed` too; a field of these two that `project.list` doesn't have |
+| forged, events | every kind outside the seven groups and the four whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |
 | Notifications | each "not sent when" of [§9.3](#93-when-one-is-sent) |

@@ -187,9 +187,15 @@ fn listed(req: &Request) -> Result<Call<'_>, RpcError> {
 /// Whether a phone is sent events of this `kind`. It's asked where the log
 /// is read, so for those that were missed as for those that come.
 pub(super) fn event(kind: &str) -> bool {
-    // Of projects these two alone: an old log has others, some with a
+    // Of projects these three alone: an old log has others, some with a
     // folder's path.
-    ["factory.loaded", "project.made", "project.changed"].contains(&kind)
+    [
+        "factory.loaded",
+        "project.made",
+        "project.changed",
+        "project.deleted",
+    ]
+    .contains(&kind)
         || [
             "message.",
             "run.",
@@ -746,8 +752,8 @@ mod tests {
     /// By their whole names: what else is said of projects later is for
     /// whoever adds it to decide.
     #[test]
-    fn of_projects_only_that_one_is_made_or_changed_is_sent() {
-        for kind in ["project.made", "project.changed"] {
+    fn of_projects_only_that_one_is_made_changed_or_deleted_is_sent() {
+        for kind in ["project.made", "project.changed", "project.deleted"] {
             assert!(event(kind), "{kind}");
             for other in [
                 format!("{kind}.more"),

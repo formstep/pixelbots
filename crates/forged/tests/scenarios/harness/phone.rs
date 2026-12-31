@@ -24,6 +24,7 @@ const GROUPS: &[&str] = &[
     "factory.loaded",
     "project.made",
     "project.changed",
+    "project.deleted",
 ];
 
 /// The data of each kind's fixtures.

@@ -39,6 +39,18 @@ forge project list
 `change` takes the same options as `new`, and leaves what you don't name as it was. Both take
 `--columns` for [a board with columns of its own](board-and-routines.md#columns-of-your-own).
 
+**To delete one:**
+
+```sh
+forge project delete csv-export
+```
+
+It says how many cards and files go and asks first. **Nothing brings them back**: the board, the chat, the
+files and what the bots remembered of that project are erased, and Forge's older copies of its database
+with them, so [going back to an older day or build](installing.md#go-back) isn't possible from those. Your
+folder, its branches and the bots stay. While something still works or asks there, or for the main project, Forge
+says why it won't. No bot can delete a project, and nor can a phone.
+
 **The main project** is made with the factory, and named after the folder with your code. What you
 ask in the factory's chat, or on a bot's page, is for the main project; work for a card is for the
 project its card is in. Work already started keeps its project.

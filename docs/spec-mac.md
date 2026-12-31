@@ -98,11 +98,19 @@ says so and takes no answer until you've seen it as it is.
 | `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
 | `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
 
+**Deleting a project** (§4.4, ADR 71; forged and the shell have it, the app's part isn't built yet). "Delete…" is
+in the context menu of the project's row in the side, and ⌘⌫ does it for the open project. Both ask first, in the
+system's own dialog. It begins "This can't be undone." and says how many cards go, how many of them are open, and how
+many files, as `project.deletion` counts them. Cancel is the default button, so Return deletes nothing. If forged
+refuses, the dialog says why and what to do, and offers no delete. Then `project.delete` does it. Both calls are a
+`DeskMethod`: a Forge on another Mac has neither. A window or an iPhone that shows the project gets the event
+`project.deleted` and leaves it.
+
 **A secret** is typed into a field that never shows it, goes to the Keychain, and isn't shown again. **A
 service** that needs a sign-in opens its own page in your browser.
 
-A card's workflow can be chosen on its page, until work on it has started. Everything else about a card, a
-bot or a project is changed by asking a bot (ADR 38).
+A card's workflow can be chosen on its page, until work on it has started. But for deleting a project,
+everything else about a card, a bot or a project is changed by asking a bot (ADR 38).
 
 ## 8. A Forge on another Mac
 

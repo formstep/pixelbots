@@ -88,6 +88,30 @@ pub struct ProjectChangeParams {
     pub columns: Option<String>,
 }
 
+/// `project.deletion`, what deleting a project would take, and
+/// `project.delete`, which takes it, for good. Both answer with a
+/// [`ProjectDeletion`], or say what's in the way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectDeleteParams {
+    #[serde(default)]
+    pub factory: Option<String>,
+    pub name: String,
+}
+
+/// What goes with a project, in numbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectDeletion {
+    pub name: String,
+    pub cards: u32,
+    /// Those of them in Ready or later that aren't done, as in
+    /// [`ProjectInfo::open`].
+    pub open: u32,
+    /// Its own files (spec §10.2), none of them in its folder.
+    pub files: u32,
+}
+
 /// A folder on this Mac that projects may work in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -237,6 +261,28 @@ mod tests {
         refused::<ProjectChangeParams>(json!({ "name": "faq", "main": true }));
         refused::<ProjectNewParams>(json!({ "about": "Questions." }));
         refused::<ProjectNewParams>(json!({ "name": "faq", "path": "/code/faq" }));
+    }
+
+    #[test]
+    fn a_delete_says_in_numbers_what_goes() {
+        on_the_wire(
+            &ProjectDeleteParams {
+                factory: None,
+                name: "faq".into(),
+            },
+            &json!({ "factory": null, "name": "faq" }),
+        );
+        on_the_wire(
+            &ProjectDeletion {
+                name: "faq".into(),
+                cards: 12,
+                open: 3,
+                files: 2,
+            },
+            &json!({ "name": "faq", "cards": 12, "open": 3, "files": 2 }),
+        );
+        // It says no, or it goes: nothing makes it go anyway.
+        refused::<ProjectDeleteParams>(json!({ "name": "faq", "force": true }));
     }
 
     #[test]

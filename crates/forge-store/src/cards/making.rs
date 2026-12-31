@@ -3,7 +3,7 @@
 
 use super::{Card, check, check_blockers, end_of, found, names, subject};
 use crate::approvals::Approval;
-use crate::{Result, StoreError, Tx, channels, counters, runs};
+use crate::{Result, StoreError, Tx, channels, counters, projects, runs};
 use forge_core::Slug;
 use forge_core::approval::{ApprovalStatus, Ask};
 use forge_core::board::columns::{ColumnId, Spot};
@@ -100,6 +100,7 @@ pub fn create_ready(
 }
 
 fn insert(tx: &mut Tx<'_>, c: &NewCard<'_>, by: &Who, tainted: bool) -> Result<Card> {
+    projects::must_exist(tx.conn(), c.project)?;
     check_blockers(tx.conn(), None, c.project, c.blocked_by)?;
     let number = counters::next(tx, "card")?;
     let place = Spot::new(c.column, c.column_id.cloned());

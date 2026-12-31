@@ -2,9 +2,10 @@
 //! one from before each upgrade, and one a day.
 //!
 //! Each is a whole database that Forge opens once it's put in place of
-//! `forge.db`. The daily ones are few; one from before an upgrade stays.
+//! `forge.db`. The daily ones are few; one from before an upgrade stays,
+//! until you delete a project (ADR 71), which each of them would bring back.
 
-use crate::{Connection, Result, Store};
+use crate::{Connection, Result, Store, StoreError};
 use rusqlite::OpenFlags;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -40,19 +41,71 @@ impl Store {
         }
         Ok(true)
     }
+
+    /// Leave nothing on the disk of what was deleted (ADR 71): not in the
+    /// database's free pages or its write-ahead log, nor in the copies of it
+    /// Forge made, whose place one takes as it is now, as `day`'s.
+    ///
+    /// Doing it twice does no harm, so one that's cut short is done again.
+    /// The store does nothing else until its file is written anew, which
+    /// takes about a second per few hundred MB.
+    pub async fn erase_deleted(&self, day: &str) -> Result<()> {
+        let folder = folder(&self.path);
+        let copy = folder.join(format!("daily-{day}.db"));
+        self.run(move |conn| {
+            conn.execute_batch("VACUUM")?;
+            let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+            if busy {
+                return Err(StoreError::Conflict(
+                    "something else reads the database, so its log still has what was deleted"
+                        .into(),
+                ));
+            }
+            write(conn, &copy)?;
+            // Only now: what can't be copied anew costs no older one.
+            for old in made_by_forge(&folder)? {
+                if old != copy {
+                    std::fs::remove_file(old)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+    }
 }
 
 /// The daily copies in `folder`, the oldest first.
 fn daily(folder: &Path) -> Result<Vec<PathBuf>> {
-    let mut copies = Vec::new();
-    for entry in std::fs::read_dir(folder)? {
-        let entry = entry?;
-        if entry.file_name().to_str().is_some_and(is_daily) {
-            copies.push(entry.path());
-        }
-    }
+    let mut copies = named(folder, is_daily)?;
     copies.sort();
     Ok(copies)
+}
+
+/// Every copy in `folder` that Forge made, and what's left of one that was
+/// cut short.
+fn made_by_forge(folder: &Path) -> Result<Vec<PathBuf>> {
+    named(folder, |name| {
+        let name = name.strip_suffix(".new").unwrap_or(name);
+        is_daily(name) || is_before_upgrade(name)
+    })
+}
+
+fn named(folder: &Path, is: impl Fn(&str) -> bool) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_name().to_str().is_some_and(&is) {
+            found.push(entry.path());
+        }
+    }
+    Ok(found)
+}
+
+/// Whether Forge gave a file this name for its copy from before an upgrade.
+fn is_before_upgrade(name: &str) -> bool {
+    name.strip_prefix("before-schema-")
+        .and_then(|name| name.strip_suffix(".db"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Whether Forge gave a file this name for a day's copy: one you named
@@ -165,6 +218,63 @@ mod tests {
             .collect();
         assert_eq!(left, days);
         assert_eq!(names(&folder).len(), 7 + others.len());
+    }
+
+    /// Whether `word` is in one of the files in `folder`, or below.
+    fn on_disk(folder: &Path, word: &str) -> bool {
+        std::fs::read_dir(folder).unwrap().any(|entry| {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                return on_disk(&path, word);
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            bytes.windows(word.len()).any(|at| at == word.as_bytes())
+        })
+    }
+
+    #[tokio::test]
+    async fn what_was_deleted_is_nowhere_on_the_disk() {
+        let (dir, store) = store();
+        let folder = dir.path().join("backups");
+        std::fs::create_dir(&folder).unwrap();
+        for forges in ["before-schema-28.db", "daily-2026-01-01.db.new"] {
+            std::fs::write(folder.join(forges), "zebra").unwrap();
+        }
+        let yours = ["before-schema-x.db", "daily-2026-01-01-mine.db"];
+        for yours in yours {
+            std::fs::write(folder.join(yours), "").unwrap();
+        }
+        note(&store, "a zebra").await;
+        note(&store, "stays").await;
+        for day in ["2026-02-01", "2026-02-02"] {
+            assert!(store.copy_of_day(day).unwrap());
+        }
+        let gone = store.write(1, |tx| {
+            tx.conn()
+                .execute("DELETE FROM kept WHERE text = 'a zebra'", [])?;
+            Ok(())
+        });
+        gone.await.unwrap();
+        assert!(on_disk(dir.path(), "zebra"), "SQLite still has it");
+
+        for _again in 0..2 {
+            store.erase_deleted("2026-02-02").await.unwrap();
+            assert!(!on_disk(dir.path(), "zebra"));
+            assert_eq!(
+                names(&folder),
+                [
+                    "before-schema-x.db",
+                    "daily-2026-01-01-mine.db",
+                    "daily-2026-02-02.db"
+                ]
+            );
+        }
+        let put_back = Store::open(&folder.join("daily-2026-02-02.db")).unwrap();
+        let kept: String = put_back
+            .read(|c| Ok(c.query_row("SELECT group_concat(text) FROM kept", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(kept, "stays");
     }
 
     /// A full disk, or a folder that can't be written to.

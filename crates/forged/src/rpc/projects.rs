@@ -14,6 +14,8 @@ use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewPar
 use forge_store::projects::{self, Change, NewProject, Project, Standing};
 use forge_store::{Connection, StoreError, Tx, cards};
 
+pub mod deleting;
+
 pub async fn list(daemon: &Daemon, p: FactoryParams) -> Result<Vec<ProjectInfo>, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let read = |c: &Connection| Ok((projects::all(c)?, projects::standings(c)?));

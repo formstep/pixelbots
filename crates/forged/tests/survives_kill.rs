@@ -9,6 +9,8 @@ mod arriving;
 mod chaos;
 #[path = "survives_kill/copies.rs"]
 mod copies;
+#[path = "survives_kill/deleting.rs"]
+mod deleting;
 #[path = "survives_kill/done.rs"]
 mod done;
 #[path = "survives_kill/findings.rs"]

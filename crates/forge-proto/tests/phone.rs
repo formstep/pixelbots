@@ -52,6 +52,7 @@ const EVENTS: &[&str] = &[
     "message.posted",
     "message.shared",
     "project.changed",
+    "project.deleted",
     "project.made",
     "routine.fired",
     "routine.paused_all",

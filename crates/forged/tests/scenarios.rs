@@ -68,6 +68,8 @@ mod copies;
 mod copy_turns;
 #[path = "scenarios/cut_short.rs"]
 mod cut_short;
+#[path = "scenarios/deleting.rs"]
+mod deleting;
 #[path = "scenarios/done_asks.rs"]
 mod done_asks;
 #[path = "scenarios/early_clients.rs"]

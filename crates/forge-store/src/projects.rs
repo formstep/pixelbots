@@ -4,12 +4,14 @@
 //! A folder is only a name here: where that is on this Mac is
 //! `local.toml`'s. One project is the main one, always: [`settle`] makes it
 //! in a store that has none, and nothing takes it away. Making one and
-//! changing one are events, `project.made` and `project.changed`.
+//! changing one are events, `project.made` and `project.changed`; so is
+//! [`deleting`] one, which takes all that's its.
 //!
 //! A project is a place too: what's written in it stands under its name.
 //! How it stands there and on its board is [`standings`]'. [`Scope`] says
 //! whose cards and runs a query reads.
 
+pub mod deleting;
 mod standing;
 
 pub use standing::{Standing, standings};
@@ -147,6 +149,18 @@ pub fn all(conn: &Connection) -> Result<Projects> {
         return Ok(Projects(all));
     }
     Err(StoreError::Corrupt("no project is the main one".into()))
+}
+
+/// Refuses what would be put in a project that's gone: it may have been
+/// deleted since the caller looked.
+pub(crate) fn must_exist(conn: &Connection, name: &str) -> Result<()> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM projects WHERE name = ?1)";
+    if conn.query_row(sql, [name], |r| r.get(0))? {
+        return Ok(());
+    }
+    Err(StoreError::NotFound(format!(
+        "there's no project `{name}`; `forge project list` shows which there are"
+    )))
 }
 
 fn listed(conn: &Connection) -> Result<Vec<Project>> {

@@ -243,6 +243,9 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
             method::PROJECT_CHANGE,
             json!({ "name": MAIN, "about": "Push to main." }),
         ),
+        // All that's a project's, for good.
+        (method::PROJECT_DELETION, json!({ "name": MAIN })),
+        (method::PROJECT_DELETE, json!({ "name": MAIN })),
         (method::FOLDER_LIST, Value::Null),
         (
             method::FOLDER_LINK,

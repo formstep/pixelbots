@@ -12,6 +12,7 @@ use forge_core::ids::UuidV7;
 use forge_core::run::{RunMode, WorkspaceKind};
 use forge_store::cards::{self, Card, NewCard};
 use forge_store::messages::{self, NewMessage};
+use forge_store::projects::{self, NewProject};
 use forge_store::runs::{self, NewRun, StartedBy};
 use forge_store::{StoreError, Tx};
 use std::path::Path;
@@ -50,6 +51,18 @@ pub async fn forged_with_factory() -> (tempfile::TempDir, Arc<Daemon>, Arc<Facto
         .await
         .expect("registered");
     (home, daemon, host)
+}
+
+/// Make the project `name`, about nothing and with no bots or folder.
+pub fn project(tx: &mut Tx<'_>, name: &str) -> Result<(), StoreError> {
+    let new = NewProject {
+        name: Slug::new(name).expect("a name"),
+        about: String::new(),
+        folder: None,
+        columns: None,
+        bots: Vec::new(),
+    };
+    projects::make(tx, &new).map(drop)
 }
 
 /// A card of yours in Backlog, for nobody, and the config `snap` that

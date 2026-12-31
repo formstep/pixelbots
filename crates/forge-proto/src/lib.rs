@@ -91,7 +91,7 @@ pub use project_files::{
 };
 pub use projects::{
     FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
-    ProjectChangeParams, ProjectInfo, ProjectNewParams,
+    ProjectChangeParams, ProjectDeleteParams, ProjectDeletion, ProjectInfo, ProjectNewParams,
 };
 pub use reader::{
     ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
@@ -127,9 +127,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 42: `project.deletion` and `project.delete`, which an older client never
+/// calls.
 /// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
 /// bot, or what one is told), which an older client can't read, and a `plan`
