@@ -177,13 +177,16 @@ struct Over: View {
     @ViewBuilder private var content: some View {
         #if os(macOS)
             if isDesk, let offers, closedAt != text {
-                DeskOffers(offers: offers, store: writer.store) { text = offers.text(taking: $0) } take: {
-                    text = offers.text(taking: $0)
-                    if goesAtOnce { send() }
-                } close: {
-                    closedAt = text
+                VStack(spacing: 0) {
+                    DeskOffers(offers: offers, store: writer.store) { text = offers.text(taking: $0) } take: {
+                        text = offers.text(taking: $0)
+                        if goesAtOnce { send() }
+                    } close: {
+                        closedAt = text
+                    }
+                    .padding(.bottom, Space.m)
+                    if offers.isReference { line }
                 }
-                .padding(.bottom, Space.m)
             } else if isDesk {
                 VStack(spacing: 0) { line }
                     .background { RecallKeys(move: recall) }
