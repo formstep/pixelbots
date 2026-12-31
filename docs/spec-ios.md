@@ -268,16 +268,16 @@ fail:
 
 ### 4.9 States
 
-A state is always a mark and a word, never a color alone. The words are the Mac's
+A state is always a mark and a word, never a color alone. The words are the terminal's, but for "needs you", which it calls "asks you"
 (`crates/forge/src/glyphs.rs`, `cards.rs`, `tui/view/runs.rs`, `routines.rs`). The marks here are the
-Mac's too: which symbol the app draws for each, and its color, is in
+terminal's too: which symbol the app draws for each, and its color, is in
 [DESIGN.md](../apps/ios/DESIGN.md).
 
 | What | On the wire | Mark and word |
 |---|---|---|
 | A bot, a run, a card (`standing`) | none | none: a bot's description stands there, and a card's column says it |
 | | `queued`, `working` | `●` queued, `●` working |
-| | `asks_you` | `◆` asks you |
+| | `asks_you` | `◆` needs you |
 | | `can_go_on` (your limit has reset, and you say whether it goes on) | `◆` can go on |
 | | `waits_for_claude` | waits for Claude, without a mark: there's nothing you could do |
 | | `not_starting` | `×` Claude Code doesn't start |
@@ -399,7 +399,7 @@ Mockups: [projects.html](design/ios/projects.html),
 [projects-loading.html](design/ios/projects-loading.html),
 [projects-failed.html](design/ios/projects-failed.html).
 
-The projects from `project.list`, the main one first. A row says `◆ asks you` if something in it waits,
+The projects from `project.list`, the main one first. A row says `◆ needs you` if something in it waits,
 then how many cards are left, or how its instructions begin when none are. A dot means something new. The
 quiet ones are behind the last line, "4 quiet". Every factory has a main project, so the tab is never
 empty. The factory's own chat isn't here: it's on the Bots tab.
@@ -616,13 +616,13 @@ don't fit a phone's width, and a list keeps every title whole.
 
 | Part | Data |
 |---|---|
-| **Chat:** under it who wrote the newest message and its first sentence ([§8.6](#86-markdown)), "lead: I put it on #61.", or `◆ asks you` for an ask that arose there and on no card. A dot when it's new. A tap opens the chat ([§5.3](#53-a-chat)) | `channel.history { channel, limit: 5 }`: the newest message of a bot or yours, else Forge's newest line, never the notice of an ask; `approval.list`, by `channel` |
+| **Chat:** under it who wrote the newest message and its first sentence ([§8.6](#86-markdown)), "lead: I put it on #61.", or `◆ needs you` for an ask that arose there and on no card. A dot when it's new. A tap opens the chat ([§5.3](#53-a-chat)) | `channel.history { channel, limit: 5 }`: the newest message of a bot or yours, else Forge's newest line, never the notice of an ask; `approval.list`, by `channel` |
 | The columns and their counts | `board.show { project }` → `columns[].column`: one of the five words (`"ready"`), or `{ id, name, as }` for a column of the board's own |
 | A card: its bot's face in front (a dashed ring without a bot), `#62` and its title, which wraps; under it who it's for and how it stands | `cards[]`: `number`, `title`, `place` (the column it's shown in; without one, the one of the five that `column` is), `assignee`, `standing`, `coming`, `run` (`bot`), `waits_for`, `priority`, `updated_at_ms` |
 | **About,** and under it how its instructions begin, two lines. A tap opens them whole, with its bots and its folder. Without instructions there's no such row | `project.list` → `about` |
 
 - **A card's second line:** the assignee's name ("no bot yet" without one), then what
-  applies, joined by ` · `: how it stands (`◆ asks you`, `● working`, [§4.9](#49-states)), `waits for #61`
+  applies, joined by ` · `: how it stands (`◆ needs you`, `● working`, [§4.9](#49-states)), `waits for #61`
   (`waits_for`), `urgent` or `high` (`priority`).
 - **What you write here** goes to the project, as in its chat. You stay on the page.
 - **A backlog** (the word `backlog`, or `as` `backlog`) shows its first five cards and a row "Show all 23".
@@ -760,11 +760,11 @@ on a project's page, and a dot when it's new. With nothing in it: "Ask for a pro
 Then the whole team, the lead first and the rest in the factory's own order, never sorted by state, so a bot
 stays where you look for it.
 
-**A bot's row** has its face, its id, and what it works on: "#85 Check the file in Excel · asks you". Of
+**A bot's row** has its face, its id, and what it works on: "#85 Check the file in Excel · needs you". Of
 several things, the one that needs you comes first: what asks you, what's finished or didn't come in, what
 can go on, what doesn't or can't start, what failed, what it works on, what comes in, what's queued, what
 waits for Claude, and last what's paused or interrupted. A run that's on no card says where it is: its routine, or its chat ("The factory's
-chat · asks you"). Without work its `description` stands there. Data: `bot.list`, `run.list`,
+chat · needs you"). Without work its `description` stands there. Data: `bot.list`, `run.list`,
 `approval.list`, and `board.show` of the projects where something goes on.
 
 **A bot's page** is no chat. Its face, its id and what it's for, then the cards that are for it, by project,

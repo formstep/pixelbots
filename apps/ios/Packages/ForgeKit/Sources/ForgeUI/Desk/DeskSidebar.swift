@@ -226,16 +226,18 @@ private struct DeskProjectRow: View {
                     .type(.subheadlineSemibold)
             }
             .frame(width: Space.lead)
-            Text(verbatim: name)
-                .type(.callout)
-                .foregroundStyle(Paint.text)
-                .fontWeight(isNew ? .semibold : .regular)
-                .lineLimit(1)
-            Spacer(minLength: Space.s)
-            if project.waits {
-                Text("needs you").type(.footnote).foregroundStyle(Paint.accentFill)
-            } else if let left = project.left {
-                Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
+            HStack(spacing: Space.s) {
+                Text(verbatim: name)
+                    .type(.callout)
+                    .foregroundStyle(Paint.text)
+                    .fontWeight(isNew ? .semibold : .regular)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if project.waits {
+                    StateMark(standing: .asksYou)
+                } else if let left = project.left {
+                    Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -302,11 +304,7 @@ private struct DeskBotRow: View {
                 HStack(spacing: Space.s) {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
                     Spacer(minLength: Space.s)
-                    if state == .asksYou {
-                        Text("needs you").type(.footnote).foregroundStyle(Paint.text)
-                    } else if let state {
-                        SecondLineView(line: SecondLine(.status(state)))
-                    }
+                    if let state { StateMark(standing: state) }
                 }
                 if let on {
                     Text(verbatim: inALine(on))

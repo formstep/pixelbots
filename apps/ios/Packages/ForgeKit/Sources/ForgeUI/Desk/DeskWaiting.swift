@@ -68,7 +68,7 @@ private struct WaitingRow: View {
             HStack(alignment: .top, spacing: Space.m) {
                 Group {
                     if !hasBot {
-                        LeadSymbol(symbol: .asks, paint: .accentFill)
+                        LeadSymbol(symbol: .waits, paint: .accentFill)
                     } else {
                         FaceView(look: look, pixel: Pixel.row)
                     }

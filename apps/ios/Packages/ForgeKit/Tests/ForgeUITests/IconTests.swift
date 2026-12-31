@@ -11,13 +11,15 @@ import Testing
 // doesn't have as an empty box, so these ask Core Text which file each icon
 // is drawn from and whether it has a shape there.
 
+private let icons = Symbol.allCases.filter { $0.pixels == nil }
+
 private func font(_ symbol: Symbol, _ size: CGFloat = 100) -> CTFont {
     Faces.register()
     return CTFontCreateWithName(symbol.face as CFString, size, nil)
 }
 
 private func glyph(_ symbol: Symbol, in font: CTFont) -> CGGlyph? {
-    var characters = Array(String(symbol.glyph).utf16)
+    var characters = symbol.glyph.map { Array(String($0).utf16) } ?? []
     var glyphs = [CGGlyph](repeating: 0, count: characters.count)
     guard CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) else { return nil }
     return glyphs[0]
@@ -35,7 +37,7 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
     #expect(Faces.isRegistered)
     let files = Faces.iconFiles.map { $0.resolvingSymlinksInPath().path }
     #expect(files.count == 2)
-    for symbol in Symbol.allCases {
+    for symbol in icons {
         let font = font(symbol)
         #expect(CTFontCopyPostScriptName(font) as String == symbol.face, "\(symbol)")
         let url = try #require(CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL, "\(symbol)")
@@ -62,31 +64,26 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 }
 
 /// A character's number says nothing of its shape, so the shapes are held
-/// to what they must be: a mark's box is as wide as high, an exclamation
-/// mark is thin, and what failed is a ring, not a cross.
-/// What asks you is a tray, not the diamond it was, which said nothing of
-/// waiting.
+/// to what they must be: a mark's box is as wide as high.
+/// The place of what waits is a tray, not the diamond it was, which said
+/// nothing of waiting.
 @Test func theMarksHaveTheirShapes() throws {
-    for symbol in [Symbol.asks, .goes, .stopped, .failed, .noBot, .tooMany] {
+    for symbol in [Symbol.asks, .goes, .stopped, .noBot, .tooMany] {
         let ink = try ink(symbol)
         #expect(abs(ink.width - ink.height) < 4, "\(symbol): \(ink)")
     }
-    #expect(try ink(.warns).width < 20)
     #expect(try ink(.opens).width < ink(.opens).height * 0.7)
     #expect(try ink(.menu).height < ink(.menu).width * 0.7)
-    // A ring fills its box's sides; a cross of the same family doesn't.
     #expect(Symbol.asks.rawValue == "tray")
-    #expect(Symbol.failed.rawValue == "warning-circle")
-    #expect(try ink(.failed).width > 80)
     // Each is one shape: no two uses share a character but a tab's two cuts.
-    let plain = Symbol.allCases.filter { !$0.rawValue.hasSuffix("-fill") || $0 == .goes || $0 == .stopped || $0 == .macAway }
+    let plain = icons.filter { !$0.rawValue.hasSuffix("-fill") || $0 == .goes || $0 == .stopped || $0 == .macAway }
     #expect(Set(plain.map(\.glyph)).count == plain.count)
 }
 
 /// The font puts the middle of every icon's square at one height, which is
 /// what `Symbol.rise` counts on.
 @Test func everyIconsSquareHasItsMiddleAtOneHeight() {
-    for symbol in Symbol.allCases {
+    for symbol in icons {
         let font = font(symbol)
         let middle = (CTFontGetAscent(font) - CTFontGetDescent(font)) / 2
         #expect(abs(middle - 43.75) < 0.01, "\(symbol): \(middle)")
@@ -109,5 +106,5 @@ private func ink(_ symbol: Symbol) throws -> CGRect {
 @Test func whatFailedIsNotACross() {
     #expect(SystemSymbol.close.rawValue == "xmark", "a sheet still closes with the system's cross")
     #expect(!Symbol.allCases.contains { $0.rawValue == "x" || $0.rawValue == "xmark" })
-    #expect(Symbol.failed.glyph != Symbol.warns.glyph)
+    #expect(Symbol.failed.pixels == .crack && Symbol.warns.pixels == .warning)
 }

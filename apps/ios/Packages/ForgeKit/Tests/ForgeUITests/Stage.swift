@@ -193,6 +193,18 @@ final class Stage {
         field.sizeThatFits(CGSize(width: field.frame.width, height: .greatestFiniteMagnitude)).height
     }
 
+    /// How many marks the system moves by itself.
+    var movingTiles: Int { views(TilesView.self).count }
+
+    /// Whether a click on one of them stops there, and what's under it isn't
+    /// opened.
+    var tilesTakeClicks: Bool {
+        views(TilesView.self).contains { tiles in
+            let middle = tiles.convert(CGPoint(x: tiles.bounds.midX, y: tiles.bounds.midY), to: nil)
+            return host.hitTest(host.superview?.convert(middle, from: nil) ?? middle) === tiles
+        }
+    }
+
     private func views<Kind: NSView>(_ kind: Kind.Type, in view: NSView? = nil) -> [Kind] {
         let view = view ?? host
         return ((view as? Kind).map { [$0] } ?? []) + view.subviews.flatMap { views(kind, in: $0) }

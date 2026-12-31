@@ -15,8 +15,8 @@ private func matches(_ standing: Standing?, _ row: Row) -> Bool {
     /// Of a run and a bot, a card's own words can't come.
     private static let all: [(Stands, Row)] = [
         (.queued, ("queued", .goes, .muted)),
-        (.working, ("working", .goes, .good)),
-        (.asksYou, ("asks you", .asks, .accent)),
+        (.working, ("working", .works, .good)),
+        (.asksYou, ("needs you", .asks, .accent)),
         (.canGoOn, ("can go on", .asks, .accent)),
         (.waitsForClaude, ("waits for Claude", nil, .muted)),
         (.notStarting, ("Claude Code doesn't start", .failed, .bad)),

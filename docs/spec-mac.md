@@ -51,6 +51,9 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
   the bots (those at something in rows, the others as faces side by side; with four bots or fewer each has a
   row with its name); and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
   the command begun. Projects nothing goes on in are one row that opens in place.
+- **How something stands** is a mark and a word, "needs you" or "failed". While a bot works, the side and a board's
+  cards show the mark alone, five small tiles that move, and the word is its tooltip
+  ([DESIGN.md](../apps/ios/DESIGN.md#marks)).
 - **A page** has its own head with its name and the way back. A card opened from a board stands beside
   it, and can be opened as a page.
 - **Only what a phone may see** is there for a Forge on another Mac: no results, knowledge, files,

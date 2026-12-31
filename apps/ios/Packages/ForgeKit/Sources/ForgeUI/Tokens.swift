@@ -1,4 +1,5 @@
 import ForgeStore
+import ForgeText
 import SwiftUI
 
 // The text styles, spaces and shapes of apps/ios/DESIGN.md, by its names. A
@@ -302,6 +303,14 @@ enum Pixel {
     static let list: CGFloat = 5
     /// A bot's own page.
     static let page: CGFloat = 8
+
+    /// What a state's mark has after it besides the space before its word.
+    static let afterMark: CGFloat = 2
+
+    /// One of a state's mark, whose widest is as wide as `size` or nearly.
+    static func of(_ size: CGFloat) -> CGFloat {
+        max(1, (size / CGFloat(PixelMark.across)).rounded())
+    }
 }
 
 /// What grows with the text, as the stylesheet has it at Large, xxxLarge,

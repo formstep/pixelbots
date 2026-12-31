@@ -120,7 +120,7 @@ private struct AskHead: View {
             if page.bot != nil {
                 FaceView(look: look, pixel: Pixel.row).padding(.top, Space.xs)
             } else {
-                LeadSymbol(symbol: .asks, paint: .accentFill)
+                LeadSymbol(symbol: .waits, paint: .accentFill)
                     .frame(height: measures.line + Space.xs + Fixed.askHead)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
