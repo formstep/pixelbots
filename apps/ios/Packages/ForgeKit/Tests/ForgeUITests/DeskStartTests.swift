@@ -92,7 +92,7 @@ import Testing
         try await stage.settle()
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label == "Pair with your other Mac" })
-        #expect(!heard.contains { $0.label.contains("phone") && !$0.label.contains("forge phone pair") })
+        #expect(!heard.contains { $0.label.contains("phone") })
         try stage.picture().keep("desk-pair")
         entry.pair(with: "FORGE1:x")
         try await until { entry.pairing == .digits("482913") }
@@ -100,11 +100,19 @@ import Testing
         let digits = try await labels(stage)
         #expect(digits.contains("Is this the number on the other Mac?"))
         #expect(digits.contains("4 8 2, 9 1 3"))
+        #expect(digits.contains { $0.contains("say yes there") })
         try stage.picture().keep("desk-pair-digits")
+        let light = {
+            try await Stage(
+                DeskAway(entry: entry).environment(\.isDesk, true), of: none,
+                Self.window.with { $0.scheme = .light })
+        }
+        try await light().picture().keep("desk-pair-digits-light")
         try await press("Cancel", on: stage)
         await entry.settled()
         try await stage.settle()
         #expect(try await labels(stage).contains("Pair with your other Mac"))
+        try await light().picture().keep("desk-pair-light")
     }
 
     /// Through the relay there's nothing behind these.
@@ -129,7 +137,7 @@ import Testing
         await entry.settled()
         await entry.forget()
         #expect(entry.couldntForget && entry.paired != nil)
-        #expect(DeskForget.forgets(3).contains("forge phone remove 3"))
+        #expect(DeskForget.forgets.contains("remove it in Forge's Settings there"))
     }
 
     /// An ask that came from another Mac is answered there: here it says so,

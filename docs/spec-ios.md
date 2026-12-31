@@ -316,19 +316,20 @@ Four screens, each with one thing to do. Mockups: [welcome.html](design/ios/welc
 [welcome-failed.html](design/ios/welcome-failed.html),
 [pair-scan.html](design/ios/pair-scan.html),
 [pair-camera-off.html](design/ios/pair-camera-off.html),
+[pair-camera-missing.html](design/ios/pair-camera-missing.html),
 [pair-paste.html](design/ios/pair-paste.html),
 [pair-confirm.html](design/ios/pair-confirm.html),
 [pair-wrong-mac.html](design/ios/pair-wrong-mac.html),
 [notifications-ask.html](design/ios/notifications-ask.html).
 
-**Welcome.** The app's mark, "Your bots, from your phone", "On your Mac, run `forge phone pair`
-and scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
+**Welcome.** The app's mark, "Your bots, from your phone", "On your Mac, open Settings in
+Forge and press Pair. Then scan the code it shows.", **Scan the code**, **Paste the code**, and a line with a lock:
 "Encrypted between this phone and your Mac. The relay that carries it can't read it." It's what
 the app shows whenever it holds no pairing. A pairing that failed puts its sentence (below) over
 the buttons.
 
 **Scanning.** It covers the screen that asked for it: Welcome, or any "Pair again". The camera in a
-frame, "Point the camera at the code in your terminal.", and "Paste the code instead", which opens
+frame, "Point the camera at the code on your Mac.", and "Paste the code instead", which opens
 the paste sheet over it. Apple's `DataScannerViewController` reads QR codes. A code that
 `parsePairingCode` (R§4.3) takes is paired with at once. Any other is ignored, and after 2 seconds of
 one in view a line says "That isn't a Forge pairing code." until it has been out of view for a
@@ -336,9 +337,12 @@ second. A code whose number after `FORGE` isn't `1` is said at once: "This code 
 Update the app." iOS asks for the camera the first time, with the app's reason: "Forge uses the
 camera to read the pairing code on your Mac and to take pictures you send to your bots." If you
 say no, the frame holds "Forge may not use the camera. Paste the code, or allow the camera in
-Settings." and a button that opens the app's page in Settings. If there's no camera, it's restricted,
-or it doesn't start, it says "Forge can't use the camera." without that button. The code just tried
-isn't taken again by itself: it has to be out of view for a second first.
+Settings." and a button that opens the app's page in Settings. If there's no camera
+that scans, or it's restricted, it says "Forge can't use the camera." without that button. A camera
+that doesn't start, or stops, is started again by itself, each time with a new scanner, for 3 seconds
+in which nothing is said. Then "Forge can't use the camera." stands there with **Try again**, which
+tries for 3 seconds more; it's off meanwhile. The app also tries again when it comes back to the
+front. The code just tried isn't taken again by itself: it has to be out of view for a second first.
 
 **Pasting.** A sheet with one field in the monospaced face (no autocorrection, no capitals),
 Apple's Paste button (`PasteButton`, which asks nothing), and **Pair**, which is off until
@@ -350,30 +354,30 @@ two keys ([§9.1](#91-keys)), comes in by the pairing door, makes the TLS connec
 hello with `pair`. The `name` it sends is the phone's model ("iPhone 15 Pro"), from a table of
 Apple's model identifiers in the app, or "iPhone" for one the table doesn't know. Then the
 screen. At once it says "Connecting to your Mac", with **Cancel**; once the hello is sent: "Is this
-the number on your Mac?", the six digits from `pairingDigits` in two groups, "Your terminal shows a
-number too. If they're the same, press `y` there. If not, press `n` and pair again.", "Waiting for
-your Mac", and **Cancel**. The phone has no yes of its own: the Mac's `y` is the confirmation, and a
+the number on your Mac?", the six digits from `pairingDigits` in two groups, "Your Mac shows a
+number too. If they're the same, say yes there. If not, say no and pair again.", "Waiting for
+your Mac", and **Cancel**. The phone has no yes of its own: the Mac's yes is the confirmation, and a
 second one here would teach people to tap through it. The phone doesn't lock by itself while it
 pairs.
 
 | What happens | The app |
 |---|---|
 | The hello is answered with `paired` | keeps the pairing ([§9.1](#91-keys)), connects by its own door and shows Waiting |
-| `FORBIDDEN` with `data.why` `bad_code` (R§4.5) | Welcome, with "That code is used up or wrong. Run `forge phone pair` again." |
+| `FORBIDDEN` with `data.why` `bad_code` (R§4.5) | Welcome, with "That code is used up or wrong. Get a new code on your Mac." |
 | `FORBIDDEN` with `data.why` `refused` or `not_confirmed` | Welcome, with "Pairing was refused on your Mac." or "Nobody confirmed on your Mac in time." |
 | Any error that has no row here, as `FORBIDDEN` without a `why` or with one the app doesn't know | Welcome, with forged's sentence |
 | `PhoneError.wrongKey` in the handshake | "This isn't the Mac that showed the code", "Nothing was sent.", and **Pair again** |
-| The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Run `forge phone pair` again." |
+| The relay closes with 4403 or 4404, or 130 seconds pass | Welcome, with "The code ran out, or your Mac went away. Get a new code on your Mac." |
 | The relay can't be reached | Welcome, with "The relay at `relay.example.org` isn't answering." |
-| The relay closes with 4429, or refuses with 429 | Welcome, with "The relay had too many tries. Wait a minute, then run `forge phone pair` again." |
+| The relay closes with 4429, or refuses with 429 | Welcome, with "The relay had too many tries. Wait a minute, then get a new code on your Mac." |
 | The phone has no network | Welcome, with "This phone is offline. Connect it, then pair again." |
-| The Mac doesn't answer the handshake | Welcome, with "Your Mac didn't answer. Run `forge phone pair` again." |
-| An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Run `forge phone pair` again." |
+| The Mac doesn't answer the handshake | Welcome, with "Your Mac didn't answer. Get a new code on your Mac." |
+| An answer the app can't read | Welcome, with "This app can't read what your Mac answered. Get a new code on your Mac." |
 | Face ID is turned off for Forge ([§9.1](#91-keys)) | Welcome, with "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again." and **Open Settings**, which opens the app's page there |
-| iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Run `forge phone pair` again." |
+| iOS doesn't make the keys, or doesn't keep the pairing | Welcome, with "This phone couldn't save the pairing. Get a new code on your Mac." |
 | `VERSION_MISMATCH` | the screen of [§4.7](#47-something-new), with **Pair again** in place of **Try again**, and no App Store button until the app has a page there |
 | **Cancel** | closes the connection and shows Welcome |
-| The app leaves the foreground | closes the connection and shows Welcome, with "Pairing stopped because you left the app. Run `forge phone pair` again." |
+| The app leaves the foreground | closes the connection and shows Welcome, with "Pairing stopped because you left the app. Get a new code on your Mac." |
 
 A pairing begun from another screen than Welcome goes back to that one, with the same sentence. The
 factory has no place for it, so there the scanner opens again and has it over its button.
@@ -840,7 +844,7 @@ Mockups: [settings.html](design/ios/settings.html),
 | | Allowing from here · on, with Face ID | the hello's `signed_answers`. Off: "off on your Mac". No answer key: "not on this phone" ([§6.3](#63-a-signed-ask)). "Touch ID" on a phone that has that |
 | | Face ID to open Forge, a switch | [§5.15](#515-the-app-lock) |
 | **Notifications** | When a bot needs you or answers, a switch | [§11](#11-notifications). One switch, since the Mac holds a token or none (R§9.4) |
-| | **Forget this Mac** | asks "Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you run `forge phone remove 1` there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome |
+| | **Forget this Mac** | asks "Forget studio-mac? This phone's keys for it are deleted, and the chats kept here. Your Mac lists this phone until you remove it in Forge's Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome |
 | | Forge 0.1 (14) | the app's version and build |
 
 ### 5.14 Several factories
@@ -895,8 +899,8 @@ didn't remove it, try again first."
 | Button | What it does |
 |---|---|
 | **Try again** | connects once more |
-| **Pair again** | Welcome's scanning, for a new code from `forge phone pair`. When the new pairing succeeds, the old one is deleted |
-| **Forget this Mac** | asks first: "Forget studio-mac? This phone's keys for it are deleted. If your Mac still lists this phone, run `forge phone remove 1` there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome. From I10 the question also names the chats kept here |
+| **Pair again** | Welcome's scanning, for a new code from the Mac. When the new pairing succeeds, the old one is deleted |
+| **Forget this Mac** | asks first: "Forget studio-mac? This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there.", **Forget**, **Cancel**. Then [§9.4](#94-when-its-deleted), and Welcome. From I10 the question also names the chats kept here |
 
 The phone can't be sure that it was removed: a relay may lie about a door (R§3.6), and a Mac
 restored from an older backup may not know this phone. So this screen covers everything, and of
@@ -1177,7 +1181,7 @@ the SF Symbols are imitated in them.
 
 | Screen | Mockups | Section |
 |---|---|---|
-| First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
+| First run | [welcome](design/ios/welcome.html), [welcome-failed](design/ios/welcome-failed.html), [pair-scan](design/ios/pair-scan.html), [pair-camera-off](design/ios/pair-camera-off.html), [pair-camera-missing](design/ios/pair-camera-missing.html), [pair-paste](design/ios/pair-paste.html), [pair-confirm](design/ios/pair-confirm.html), [pair-wrong-mac](design/ios/pair-wrong-mac.html), [notifications-ask](design/ios/notifications-ask.html) | [§5.1](#51-first-run), [§11.1](#111-asking) |
 | Waiting | [waiting](design/ios/waiting.html), [waiting-end](design/ios/waiting-end.html), [waiting-long](design/ios/waiting-long.html), [waiting-mac-only](design/ios/waiting-mac-only.html), [waiting-writing](design/ios/waiting-writing.html), [waiting-mac-away](design/ios/waiting-mac-away.html), [waiting-loading](design/ios/waiting-loading.html), [waiting-failed](design/ios/waiting-failed.html), [waiting-empty](design/ios/waiting-empty.html) | [§5.6](#56-what-waits), [§6](#6-asks) |
 | Projects | [projects](design/ios/projects.html), [projects-new](design/ios/projects-new.html), [projects-quiet](design/ios/projects-quiet.html), [projects-writing](design/ios/projects-writing.html), [projects-mac-away](design/ios/projects-mac-away.html), [projects-loading](design/ios/projects-loading.html), [projects-failed](design/ios/projects-failed.html) | [§5.2](#52-projects), [§4](#4-rules-every-screen-follows) |
 | A project | [project](design/ios/project.html), [project-long](design/ios/project-long.html), [project-end](design/ios/project-end.html), [project-empty](design/ios/project-empty.html), [project-loading](design/ios/project-loading.html), [project-failed](design/ios/project-failed.html), [project-mac-away](design/ios/project-mac-away.html), [project-sent](design/ios/project-sent.html), [project-about](design/ios/project-about.html) | [§5.7](#57-a-project), [§5.4](#54-the-message-field) |
@@ -1566,7 +1570,7 @@ number, and would do what waited from before a second time.
 | The app is started for the first time after it was installed | any pairing found in the Keychain, and every key: iOS keeps Keychain items when an app is deleted, and a new install starts clean. An empty file, `Application Support/Forge/installed`, in no backup, says that the app was started before. If not all can be deleted, or the app can't tell, it doesn't go on, and the next start tries again |
 | iOS deletes the app | its files, by iOS |
 
-The Mac lists the phone until you run `forge phone remove <number>` there (R§4.6); Forget says so.
+The Mac lists the phone until you remove it there, in Settings or with `forge phone remove <number>` (R§4.6); Forget says so.
 
 Today's contract gives a phone no way to know from the Mac that it was removed: its key is
 dropped there, so no handshake completes, and what's left is the relay's word. A removed phone
@@ -1935,7 +1939,7 @@ the Waiting tab is on every screen that has tabs.
 | `xcodebuild build` and the Rust build under forged's sandbox; and everything in [§12.2](#122-what-forges-bots-can-do-themselves)'s left column, found with a hand copy of the policy | a routine's run of `ios-developer`, once I1 is in |
 | An iPhone 15 Pro's 393×852 points: from Apple's tech specs (2556×1179 pixels at 3×); the HIG's table didn't load | `UIScreen.main.bounds` on Onur's phone, at I1 |
 | Whether a UI test can pass Face ID in the simulator | I9; if not, the UI test ends before the signature and the package's test covers the rest |
-| That the code scanner reads the terminal's QR code at arm's length | I6. If not, the code needs larger modules on the Mac (R§4.4) |
+| That the code scanner reads the Mac's QR code at arm's length | I6. If not, the code needs larger modules on the Mac (R§4.4) |
 | That iOS still keeps Keychain items when an app is deleted | I10: delete, install, look |
 | That 3 seconds of background time are always given | I7; Apple's pages promise none |
 | How long the two steps add to `check.sh` | measure at I1 and I6 |

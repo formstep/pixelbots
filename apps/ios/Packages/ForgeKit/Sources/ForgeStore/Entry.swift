@@ -244,24 +244,24 @@ extension PairingEnd {
     /// where a screen of its own says it.
     public var words: String? {
         switch self {
-        case .badCode: "That code is used up or wrong. Run `forge phone pair` again."
+        case .badCode: "That code is used up or wrong. Get a new code on your Mac."
         case .refused: "Pairing was refused on your Mac."
         case .notConfirmed: "Nobody confirmed on your Mac in time."
         case .said(let words): words
         case .ranOut:
-            "The code ran out, or your Mac went away. Run `forge phone pair` again."
+            "The code ran out, or your Mac went away. Get a new code on your Mac."
         case .relayAway(let relay): "The relay at `\(relay)` isn't answering."
         case .offline: "This phone is offline. Connect it, then pair again."
         case .tooMany:
-            "The relay had too many tries. Wait a minute, then run `forge phone pair` again."
-        case .noAnswer: "Your Mac didn't answer. Run `forge phone pair` again."
+            "The relay had too many tries. Wait a minute, then get a new code on your Mac."
+        case .noAnswer: "Your Mac didn't answer. Get a new code on your Mac."
         case .unreadable:
-            "This app can't read what your Mac answered. Run `forge phone pair` again."
+            "This app can't read what your Mac answered. Get a new code on your Mac."
         case .faceIDOff:
             "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
-        case .notKept: "This phone couldn't save the pairing. Run `forge phone pair` again."
+        case .notKept: "This phone couldn't save the pairing. Get a new code on your Mac."
         case .left:
-            "Pairing stopped because you left the app. Run `forge phone pair` again."
+            "Pairing stopped because you left the app. Get a new code on your Mac."
         case .wrongMac, .update: nil
         }
     }

@@ -4,16 +4,16 @@ import SwiftUI
 /// black, and has no marks.
 struct Finder: View {
     let camera: Camera
-    let isLooking: Bool
-    let seen: ([String]) -> Void
-    let failed: () -> Void
+    /// None while there's nothing to start.
+    let view: CameraView?
+    let attempt: Int?
 
     private static let corners: [Alignment] = [.topLeading, .topTrailing, .bottomTrailing, .bottomLeading]
 
     var body: some View {
         ZStack {
             Rectangle().fill(Paint.stage)
-            if camera == .on { CameraView(isLooking: isLooking, seen: seen, failed: failed) }
+            view.id(attempt)
             if camera.hasPicture {
                 ForEach(Self.corners.indices, id: \.self) { corner in
                     FinderMark()

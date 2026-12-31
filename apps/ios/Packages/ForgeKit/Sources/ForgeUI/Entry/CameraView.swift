@@ -6,41 +6,31 @@ import SwiftUI
     /// Apple's scanner, which SwiftUI has no part for. It keeps no picture,
     /// and what it reads goes to `seen` alone.
     struct CameraView: UIViewControllerRepresentable {
-        let isLooking: Bool
+        /// Off while something is over it.
+        let isRunning: Bool
         /// Every QR code in view, each time that changes. One that holds no
         /// text is empty.
         let seen: ([String]) -> Void
-        /// It can't go on.
+        let started: () -> Void
+        /// It didn't start, or can't go on. Another one may.
         let failed: () -> Void
 
         func makeCoordinator() -> Watcher { Watcher(self) }
 
-        func makeUIViewController(context: Context) -> DataScannerViewController {
-            // The code has small modules, and another may be in view with it.
-            let scanner = DataScannerViewController(
-                recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .accurate,
-                recognizesMultipleItems: true, isHighFrameRateTrackingEnabled: false,
-                isGuidanceEnabled: false, isHighlightingEnabled: false)
-            scanner.delegate = context.coordinator
-            return scanner
+        func makeUIViewController(context: Context) -> ScannerHost {
+            let host = ScannerHost()
+            host.scanner.delegate = context.coordinator
+            return host
         }
 
-        func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
+        func updateUIViewController(_ host: ScannerHost, context: Context) {
             context.coordinator.view = self
-            guard isLooking != scanner.isScanning else { return }
-            guard isLooking else { return scanner.stopScanning() }
-            do {
-                try scanner.startScanning()
-            } catch {
-                // Not while the view is being updated.
-                Task { failed() }
-            }
+            (host.started, host.failed) = (started, failed)
+            host.isRunning = isRunning
         }
 
-        static func dismantleUIViewController(
-            _ scanner: DataScannerViewController, coordinator: Watcher
-        ) {
-            scanner.stopScanning()
+        static func dismantleUIViewController(_ host: ScannerHost, coordinator: Watcher) {
+            host.isRunning = false
         }
 
         @MainActor
@@ -89,10 +79,22 @@ import SwiftUI
 #else
     /// Stands in its place in the pictures drawn on a Mac.
     struct CameraView: View {
-        let isLooking: Bool
+        let isRunning: Bool
         let seen: ([String]) -> Void
+        let started: () -> Void
         let failed: () -> Void
 
-        var body: some View { Rectangle().fill(Paint.stage) }
+        @Environment(\.standInStarts) private var starts
+
+        var body: some View {
+            Rectangle().fill(Paint.stage).task(id: isRunning) {
+                if isRunning { starts() ? started() : failed() }
+            }
+        }
+    }
+
+    extension EnvironmentValues {
+        /// Whether the next try of the one that stands in comes through.
+        @Entry var standInStarts: @MainActor () -> Bool = { true }
     }
 #endif

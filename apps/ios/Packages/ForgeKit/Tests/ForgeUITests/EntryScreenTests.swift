@@ -131,7 +131,7 @@ final class StagedKeeper: MacKeeper {
         #expect(
             heard.map(\.label) == [
                 "Forge", "Your bots, from your phone",
-                "On your Mac, run forge phone pair and scan the code it shows.",
+                "On your Mac, open Settings in Forge and press Pair. Then scan the code it shows.",
                 "Scan the code", "Paste the code", Self.fine,
             ])
         // The mark's top, as far down as the mockup's.
@@ -161,22 +161,22 @@ final class StagedKeeper: MacKeeper {
     }
 
     nonisolated private static let words: [(PairingEnd, String)] = [
-        (.badCode, "That code is used up or wrong. Run forge phone pair again."),
+        (.badCode, "That code is used up or wrong. Get a new code on your Mac."),
         (.refused, "Pairing was refused on your Mac."),
         (.notConfirmed, "Nobody confirmed on your Mac in time."),
         (.said("the factory\nis being loaded"), "the factory is being loaded"),
-        (.ranOut, "The code ran out, or your Mac went away. Run forge phone pair again."),
+        (.ranOut, "The code ran out, or your Mac went away. Get a new code on your Mac."),
         (.relayAway("relay.example.org"), "The relay at relay.example.org isn't answering."),
         (.offline, "This phone is offline. Connect it, then pair again."),
-        (.tooMany, "The relay had too many tries. Wait a minute, then run forge phone pair again."),
-        (.noAnswer, "Your Mac didn't answer. Run forge phone pair again."),
-        (.unreadable, "This app can't read what your Mac answered. Run forge phone pair again."),
+        (.tooMany, "The relay had too many tries. Wait a minute, then get a new code on your Mac."),
+        (.noAnswer, "Your Mac didn't answer. Get a new code on your Mac."),
+        (.unreadable, "This app can't read what your Mac answered. Get a new code on your Mac."),
         (
             .faceIDOff,
             "Face ID is off for Forge on this phone. Turn it on in Settings, then pair again."
         ),
-        (.notKept, "This phone couldn't save the pairing. Run forge phone pair again."),
-        (.left, "Pairing stopped because you left the app. Run forge phone pair again."),
+        (.notKept, "This phone couldn't save the pairing. Get a new code on your Mac."),
+        (.left, "Pairing stopped because you left the app. Get a new code on your Mac."),
     ]
 
     /// Over the buttons, in exactly the words of the spec's table.
@@ -212,7 +212,7 @@ final class StagedKeeper: MacKeeper {
         #expect(
             digits.map(\.label) == [
                 "Is this the number on your Mac?", "4 8 2, 9 1 3",
-                "Your terminal shows a number too. If they're the same, press y there. If not, press n and pair again.",
+                "Your Mac shows a number too. If they're the same, say yes there. If not, say no and pair again.",
                 "Waiting for your Mac", "Cancel",
             ])
         #expect(buttons(digits) == ["Cancel"], "the phone has no yes of its own")
@@ -222,7 +222,7 @@ final class StagedKeeper: MacKeeper {
         #expect(entry.pairing == nil && entry.ended == nil)
     }
 
-    /// They're compared with a terminal's, so they're set as it sets them.
+    /// They're compared with the Mac's, digit by digit.
     /// The sans has a narrow 1.
     @Test func theDigitsAreMonospaced() {
         let size = { (digits: String) in NSHostingView(rootView: Digits(digits: digits)).fittingSize }
@@ -389,8 +389,8 @@ final class StagedKeeper: MacKeeper {
         link.lose(.notLetIn)
         try await until { entry.paired?.session.stop != nil }
         #expect(
-            StopScreen.forgets(1)
-                == "This phone's keys for it are deleted. If your Mac still lists this phone, run forge phone remove 1 there."
+            StopScreen.forgets
+                == "This phone's keys for it are deleted. If your Mac still lists this phone, remove it in Forge's Settings there."
         )
         let stopped = try await stage(entry, Self.settings[0])
         let forget = try #require(

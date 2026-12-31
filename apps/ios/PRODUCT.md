@@ -17,7 +17,7 @@ Anyone who runs Forge on a Mac and has an iPhone. They're away from the Mac, or 
 room, and the bots go on working. The phone is in one hand, often for less than a minute, often
 because a notification said a bot needs them.
 
-They paired the phone once, by scanning a code their terminal showed. They have no account, and
+They paired the phone once, by scanning a code their Mac showed. They have no account, and
 they installed nothing but the app.
 
 ## The jobs, in order of care
