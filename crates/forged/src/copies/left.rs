@@ -151,9 +151,14 @@ pub(super) async fn settle(
 
 /// You answer whether `card` is done: commit what's in its copy, if nothing
 /// works in that, so that your answer is to all there is. A merge there is
-/// Forge's to go on with.
-pub async fn answering(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), StoreError> {
-    let _one_at_a_time = host.copies.lock().await;
+/// Forge's to go on with. Keep the returned guard through acceptance so
+/// nothing else changes copies between settlement and taking the answer.
+pub async fn answering(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    card: i64,
+) -> Result<OwnedMutexGuard<()>, StoreError> {
+    let one_at_a_time = Arc::clone(&host.copies).lock_owned().await;
     let read = move |c: &Connection| {
         let taken = card_arrivals::of_card(c, card)?.is_some_and(|yes| yes.has_the_copy());
         let copy = card_copies::of_card(c, card)?.filter(|copy| copy.there && !taken);
@@ -164,17 +169,18 @@ pub async fn answering(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result
         })
     };
     let Some(copy) = host.store.read(read).await? else {
-        return Ok(());
+        return Ok(one_at_a_time);
     };
     let top = Path::new(&copy.path);
     if !top.is_dir() {
-        return Ok(());
+        return Ok(one_at_a_time);
     }
     let env = worktrees::wall(daemon, top).await;
     if merging::under_way(top, &env).await.is_some() {
-        return Ok(());
+        return Ok(one_at_a_time);
     }
-    settle(daemon, host, copy).await
+    settle(daemon, host, copy).await?;
+    Ok(one_at_a_time)
 }
 
 /// Record `ended`, which no run's end does, and have the branch take it.

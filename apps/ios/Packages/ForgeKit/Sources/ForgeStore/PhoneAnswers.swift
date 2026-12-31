@@ -335,7 +335,7 @@ extension Ask {
     /// Whether a phone signs its answer (docs/spec-relay.md §6.1).
     var isSigned: Bool {
         switch self {
-        case .permission, .budget, .runStart, .gate: true
+        case .permission, .budget, .runStart, .gate, .done: true
         default: false
         }
     }
@@ -352,6 +352,9 @@ extension ApprovalInfo {
     func takes(_ answer: PhoneAnswers.Given) -> Bool {
         switch (ask, answer) {
         case (.mention, .once), (.mention, .deny): true
+        // A no needs words. Those go through card chat, not an unsigned
+        // addition to the yes/no signature (spec-relay §6.1).
+        case (.done, .deny): false
         case (_, .once), (_, .deny): ask.isSigned && shown != nil
         case (.question(let question), .choice(let choice)):
             (1...max(1, question.choices.count)).contains(choice) && !question.choices.isEmpty

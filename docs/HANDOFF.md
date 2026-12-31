@@ -27,6 +27,8 @@ board, are in SQLite (ADR 46).
 
 ## 2. Pick up here (2026-12-31)
 
+**Phone Results / Done** (card #329, `forge/card-329`): backend plus Swift wire/store only; no screens. A phone lists completed results in Done and previews pending Done pictures in bounded pieces, with explicit factory scope. A Done yes is Face ID signed under the existing answers switch; not-done remains card chat. Review fixes revalidate the signed arrival after settlement through acceptance, expire/invalidate phone caches, and cover overflow/count limits. `dogfood-run` is merged; #304's descriptor tests and the full Rust gate now pass in three parts. Re-review is requested; Onur's yes is still required before `main`. The operator, not Onur, allowed updating the obsolete Swift `ShelfTests.overAPhonesLinkNothingIsAsked` refusal test for exactly the two newly permitted calls, on this branch only. The attribution to Onur in commit `9dbaaca6` and its run report was incorrect; Onur has not approved that change.
+
 **The Mac app takes the terminal screens' place** (ADR 69, Onur's goal of 2026-12-31): a window over the
 same ForgeKit as the iPhone app, [spec-mac.md](spec-mac.md), in `apps/mac/`. It's built and does what the
 screens do but for the list in its §9. The order Onur gave: port everything, take the screens out

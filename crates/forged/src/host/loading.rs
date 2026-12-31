@@ -104,8 +104,8 @@ pub(super) enum Config {
 impl FactoryHost {
     /// No load begins while this is held: files Forge writes and trusts in
     /// two steps are never read between them, where they'd be asked about.
-    pub async fn hold_loads(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.loading.lock().await
+    pub async fn hold_loads(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.loading).lock_owned().await
     }
 
     /// Load and validate the factory folder again. On success the new config

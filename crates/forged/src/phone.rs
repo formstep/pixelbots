@@ -22,6 +22,7 @@ mod paired;
 mod pairing;
 mod pass;
 mod pieces;
+pub(crate) mod results;
 mod serving;
 mod standing;
 mod starting;
