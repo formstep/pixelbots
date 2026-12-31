@@ -71,6 +71,15 @@ func aCardThatWaitsForYouIsNeverFoldedAway(column: CardColumn, standing: Stands)
     #expect(shown.cards.count == 9)
 }
 
+/// The Mac app shows a few and more at each click.
+@Test func aColumnsFirstCardsKeepWhatWaitsForYou() throws {
+    let cards = (1...9).map { card($0, .inProgress, standing: $0 == 8 ? .asksYou : nil) }
+    let list = BoardList(BoardInfo(columns: columns(.inProgress), cards: cards))
+    let column = try #require(list.columns.first)
+    #expect(column.first(3).map(\.number) == [1, 2, 3, 8])
+    #expect(column.first(20).count == 9)
+}
+
 @Test func noCardIsLostWithItsColumn() {
     let list = BoardList(
         BoardInfo(columns: columns(.ready), cards: [card(1, .review)]))

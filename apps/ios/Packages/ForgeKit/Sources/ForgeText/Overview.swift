@@ -37,6 +37,11 @@ public struct Overview: Hashable, Sendable {
         groups.first { $0.kind == .look }.map { $0.lines.count + $0.more } ?? 0
     }
 
+    /// Whether the day's tokens are used.
+    public var isSpent: Bool {
+        groups.contains { $0.lines.contains(.spent) }
+    }
+
     private static let hour = 3_600_000
     private static let failedFor = 72 * hour
     private static let lately = 24 * hour

@@ -7,12 +7,19 @@ public struct BoardList: Hashable, Sendable {
     public struct Column: Hashable, Sendable, Identifiable {
         public var id: String
         public var name: String
+        /// Which of the five columns it's like.
+        public var actsAs: Word<CardColumn>
         /// All its cards, in the board's order; of one that acts as done,
         /// the newest first.
         public var cards: [CardInfo]
         /// Those that show before "Show all 37" is tapped. One that waits for
         /// you is always among them.
         public var folded: [CardInfo]
+
+        /// The first `count`, and whatever waits for you behind them.
+        public func first(_ count: Int) -> [CardInfo] {
+            cards.prefix(count) + cards.dropFirst(count).filter(\.waitsForYou)
+        }
     }
 
     public var columns: [Column]
@@ -38,7 +45,7 @@ public struct BoardList: Hashable, Sendable {
             let first = folds ? cards.prefix(Self.most) : cards[...]
             let behind = cards.dropFirst(first.count)
             return Column(
-                id: info.id, name: inALine(info.name), cards: cards,
+                id: info.id, name: inALine(info.name), actsAs: info.actsAs, cards: cards,
                 folded: first + behind.filter(\.waitsForYou))
         }
     }
@@ -52,7 +59,7 @@ public struct BoardList: Hashable, Sendable {
 
 extension CardInfo {
     /// Whether nothing comes of it before you've done something.
-    var waitsForYou: Bool {
+    public var waitsForYou: Bool {
         switch standing {
         case .known(.asksYou), .known(.finished), .known(.didntComeIn), .known(.canGoOn),
             .known(.notStarting):
