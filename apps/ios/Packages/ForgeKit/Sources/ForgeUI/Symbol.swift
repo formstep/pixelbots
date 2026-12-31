@@ -2,50 +2,54 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// The icons of apps/ios/DESIGN.md these screens draw: one family, Phosphor,
-/// at one weight. Each is a character of its font, so it stands in a line of
-/// text as a letter does. A case's value is Phosphor's name for it, with
-/// `-fill` where it's the filled cut.
+/// The icons of apps/ios/DESIGN.md these screens draw: one family,
+/// Microsoft's Fluent System Icons, regular for what rests and filled for
+/// the chosen tab and the small marks that need it. Each is a character of
+/// its font, so it stands in a line of text as a letter does. A case's value
+/// is Fluent's name for it, with `-filled` where it's the filled cut.
+///
+/// This file is the one place that says which icon a use has: another set
+/// is swapped in here, in `Faces` and in DESIGN.md's table.
 enum Symbol: String, CaseIterable {
-    case chat = "chats"
+    case chat = "chat-multiple"
     /// A project's cards.
-    case projects = "kanban"
-    case asks = "tray"
+    case projects = "board"
+    case asks = "mail-inbox"
     /// What the bots finished, as pictures.
     case results = "image"
     /// What happened, the last first.
-    case activity = "clock-counter-clockwise"
-    case used = "chart-pie-slice"
+    case activity = "history"
+    case used = "data-pie"
     /// The tab that's in front has its symbol filled.
-    case chatChosen = "chats-fill"
-    case asksChosen = "tray-fill"
-    case resultsChosen = "image-fill"
-    case activityChosen = "clock-counter-clockwise-fill"
-    case usedChosen = "chart-pie-slice-fill"
+    case chatChosen = "chat-multiple-filled"
+    case asksChosen = "mail-inbox-filled"
+    case resultsChosen = "image-filled"
+    case activityChosen = "history-filled"
+    case usedChosen = "data-pie-filled"
     /// The chat that's always first.
-    case pinned = "push-pin-fill"
-    case goes = "circle-fill"
-    case done = "check"
-    case failed = "warning-circle"
-    case stopped = "stop-fill"
-    case warns = "exclamation-mark"
-    case opens = "caret-right"
+    case pinned = "pin-filled"
+    case goes = "circle-filled"
+    case done = "checkmark"
+    case failed = "error-circle"
+    case stopped = "stop-filled"
+    case warns = "important-filled"
+    case opens = "chevron-right"
     /// With `opens`, the handle of the line between two pictures.
-    case back = "caret-left"
-    case menu = "caret-down"
-    case noBot = "circle-dashed"
-    case project = "hash"
-    case macAway = "moon-fill"
-    case relayAway = "cloud-slash"
-    case offline = "wifi-slash"
+    case back = "chevron-left"
+    case menu = "chevron-down"
+    case noBot = "circle-hint"
+    case project = "number-symbol"
+    case macAway = "weather-moon-filled"
+    case relayAway = "cloud-off"
+    case offline = "wifi-off"
     case tooMany = "clock"
-    case add = "plus"
-    case talk = "microphone-fill"
+    case add = "add"
+    case talk = "mic"
     case send = "arrow-up"
     case newest = "arrow-down"
     case onMac = "laptop"
     /// The way to the Mac, and what isn't opened.
-    case locked = "lock-fill"
+    case locked = "lock-closed-filled"
     case scan = "qr-code"
 
     /// The same arrow, named for the navigation action instead of Send.
@@ -73,46 +77,65 @@ enum Symbol: String, CaseIterable {
             }
     }
 
-    /// The filled cut: the marks that read at a small size only when they're
-    /// filled.
+    /// The filled cut: the chosen tab, and the marks that read at a small
+    /// size only when they're filled.
     var isFilled: Bool {
         rawValue.hasSuffix(Self.filled)
     }
 
-    private static let filled = "-fill"
+    private static let filled = "-filled"
 
-    /// Its character, the same in both of Phosphor's fonts, as version
-    /// 2.1.2 has them.
+    /// The size Fluent drew it for. Each icon has a drawing for several: a
+    /// mark beside words takes the one for 16, whose lines are heavier
+    /// against its square, a tab and a button the one for 24 or 20.
+    var cut: Int {
+        switch self {
+        case .chat, .projects, .asks, .results, .activity, .used, .chatChosen, .asksChosen,
+            .resultsChosen, .activityChosen, .usedChosen:
+            24
+        case .noBot, .project, .offline, .add, .talk, .send, .newest, .onMac, .scan: 20
+        default: 16
+        }
+    }
+
+    /// Its character in its cut's font, as version 1.1.348 has them
+    /// (`ic_fluent_<name>_<cut>_regular` or `_filled` in the fonts' lists).
+    /// The two fonts number their icons apart.
     var glyph: Unicode.Scalar {
         switch self {
-        case .chat, .chatChosen: "\u{E17C}"
-        case .projects: "\u{EB54}"
-        case .asks, .asksChosen: "\u{E4AA}"
-        case .results, .resultsChosen: "\u{E2CA}"
-        case .activity, .activityChosen: "\u{E1A0}"
-        case .used, .usedChosen: "\u{E15A}"
-        case .pinned: "\u{E3E2}"
-        case .goes: "\u{E18A}"
-        case .done: "\u{E182}"
-        case .failed: "\u{E4E2}"
-        case .stopped: "\u{E46C}"
-        case .warns: "\u{EE44}"
-        case .opens: "\u{E13A}"
-        case .back: "\u{E138}"
-        case .menu: "\u{E136}"
-        case .noBot: "\u{E602}"
-        case .project: "\u{E2A2}"
-        case .macAway: "\u{E330}"
-        case .relayAway: "\u{E1B6}"
-        case .offline: "\u{E4F2}"
-        case .tooMany: "\u{E19A}"
-        case .add: "\u{E3D4}"
-        case .talk: "\u{E326}"
-        case .send: "\u{E08E}"
-        case .newest: "\u{E03E}"
-        case .onMac: "\u{E586}"
-        case .locked: "\u{E2FA}"
-        case .scan: "\u{E3E6}"
+        case .chat: "\u{F8D3}"
+        case .projects: "\u{F1E3}"
+        case .asks: "\u{F515}"
+        case .results: "\u{F489}"
+        case .activity: "\u{F47F}"
+        case .used: "\u{F345}"
+        case .chatChosen: "\u{F8EB}"
+        case .asksChosen: "\u{F51F}"
+        case .resultsChosen: "\u{F490}"
+        case .activityChosen: "\u{F486}"
+        case .usedChosen: "\u{F345}"
+        case .pinned: "\u{F60A}"
+        case .goes: "\u{F2BA}"
+        case .done: "\u{E305}"
+        case .failed: "\u{F3F0}"
+        case .stopped: "\u{F741}"
+        case .warns: "\u{F4A5}"
+        case .opens: "\u{F2AF}"
+        case .back: "\u{F2A9}"
+        case .menu: "\u{F2A2}"
+        case .noBot: "\u{F0111}"
+        case .project: "\u{F57D}"
+        case .macAway: "\u{EE44}"
+        case .relayAway: "\u{E3A7}"
+        case .offline: "\u{EE59}"
+        case .tooMany: "\u{F2DC}"
+        case .add: "\u{F109}"
+        case .talk: "\u{E7F9}"
+        case .send: "\u{F19B}"
+        case .newest: "\u{F148}"
+        case .onMac: "\u{F4C3}"
+        case .locked: "\u{E79C}"
+        case .scan: "\u{E9EC}"
         }
     }
 
@@ -187,9 +210,10 @@ enum Symbol: String, CaseIterable {
     }
 
     /// Half of how high a small letter of the sans is, and how far the
-    /// middle of an icon's square is over the line, each against its size.
+    /// middle of an icon's square is over the line, each against its size:
+    /// Fluent's fonts stand every square on the line.
     private static let smallMiddle: CGFloat = 0.25
-    private static let squareMiddle: CGFloat = 0.4375
+    private static let squareMiddle: CGFloat = 0.5
 }
 
 /// The symbols of what the system draws itself: a menu's rows, a sheet's

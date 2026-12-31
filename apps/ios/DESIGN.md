@@ -352,13 +352,13 @@ gave them, as what the system's bar brings is built too.
 
 | Screen | Leading | Middle | Trailing |
 |---|---|---|---|
-| Chats, Waiting, Results, Activity, Used | The factory's name with `caret-down`, on glass: [its menu](#behind-the-factorys-name) | Nothing: the chosen tab says where you are | Nothing |
-| A chat | The system's back button | [The faces of who's in it](#a-chats-head) | A project's chat: `kanban`, which opens its cards. Else nothing |
+| Chats, Waiting, Results, Activity, Used | The factory's name with `chevron-down`, on glass: [its menu](#behind-the-factorys-name) | Nothing: the chosen tab says where you are | Nothing |
+| A chat | The system's back button | [The faces of who's in it](#a-chats-head) | A project's chat: `board`, which opens its cards. Else nothing |
 | An ask, a bot's page, a project's cards, a message whole, the quiet projects | The system's back button | A list: its name. Else nothing, the page's own head says it | Nothing |
 | A sheet | One button: `xmark` | Its name in Headline | Nothing |
 | Scanning the code | `xmark` | Nothing | Nothing |
 
-- **Asks in another factory** are a small grey `tray` after the factory's name (`.elsewhere`), 13
+- **Asks in another factory** are a small grey `mail-inbox` after the factory's name (`.elsewhere`), 13
   points wide, in `muted`. Grey, as it isn't about what's shown.
 - **The system's large title isn't used,** and no first screen has a name of its own in the page.
 
@@ -396,69 +396,74 @@ foot: solid from the screen's edge to `space-s` above the tabs or the prompt, cl
 
 ## Symbols
 
-One family of icons, **Phosphor** (version 2.1.2, MIT License), in two cuts of one weight: Bold
-for lines, Fill for the same shapes filled. They're Phosphor's own two icon fonts, in the package
-beside their license (`Sources/ForgeUI/Fonts/Phosphor`), so an icon is a character: it takes a
-color, grows with the text beside it and stands in a line of words. Never a picture file. The
-tabs and the prompt's discs have a fixed size. Below, a name is Phosphor's, and `-fill` says the
-filled cut. What the system draws itself keeps the system's SF Symbols: the back button, a
-sheet's close button, a menu's rows, the share sheet and Face ID.
+One family of icons, **Fluent System Icons** (Microsoft, version 1.1.348, MIT License), which Onur
+chose on 2026-12-31 from four sets drawn side by side. Two cuts: **regular**, a line, for what
+rests, and **filled** for the chosen tab and the small marks that read only when they're filled.
+They're the project's own two fonts, whole and unchanged, in the package beside their license
+(`Sources/ForgeUI/Fonts/Fluent`), so an icon is a character: it takes a color, grows with the text
+beside it and stands in a line of words. Never a picture file. The tabs and the prompt's discs
+have a fixed size. Below, a name is Fluent's, and `-filled` says the filled cut. What the system
+draws itself keeps the system's SF Symbols: the back button, a sheet's close button, a menu's
+rows, the share sheet and Face ID.
 
-The mockups draw them from the same two files, in classes with Phosphor's names: `.ph-tray`,
-`.ph-tray-fill`. What stands in for one of the system's own symbols there is a mask in a class with
-the SF Symbol's name: `.sf-faceid`. What waits for you is a tray: Onur chose it on 2026-12-25, as a
-diamond doesn't say that something waits.
+`Symbol.swift` is the one place that says which icon a use has, and `Faces` which fonts: another
+set is swapped there and in this table. Fluent draws each icon for several sizes, and
+`Symbol.cut` says which drawing a use takes: the one for 24 on a tab, for 20 on a button, and for
+16 as a mark beside words, where its line is heavier against its square.
 
-| Use | Icon |
-|---|---|
-| Tab: Waiting, chosen and not | `tray-fill`, `tray` |
-| Tab: Bots | A face and no icon ([Faces](#faces)) |
-| The Chat row of a project and of the Bots tab | `chats` |
-| Tab: Projects, chosen and not | `kanban-fill`, `kanban` |
-| "asks you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks | `tray` |
-| Working, queued, comes in | `circle-fill` |
-| Quiet | `circle` |
-| Done, "answered" | `check` |
-| Failed, refused, not sent, a read that failed | `warning-circle` |
-| Taking a picture off a message | `x` |
-| Stopped, interrupted, paused, the Stop button | `stop-fill` |
-| A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start | `exclamation-mark` |
-| A row that opens something | `caret-right` |
-| A menu's button | `caret-down` |
-| A fold, closed and open | `caret-right`, `caret-down` |
-| A project, before its row | `hash` |
-| A card without a bot. A card's text when it isn't known who wrote it | `circle-dashed` |
-| Send | `arrow-up` |
-| To your previous message | arrow-up |
-| To the newest message | `arrow-down` |
-| Add a picture | `plus` |
-| Hold to talk | `microphone-fill` |
-| A picture that's no longer kept | `image` |
-| Answer on the Mac, answered on the Mac | `laptop` |
-| The Mac isn't connected | `moon-fill` |
-| The relay isn't answering | `cloud-slash` |
-| This phone is offline | `wifi-slash` |
-| Too much was sent at once | `clock` |
-| Scan the code | `qr-code` |
-| Encrypted | `lock-fill` |
-| Try again | `arrow-clockwise` |
+The old mockups keep the icons they were drawn with, Phosphor's, from `docs/design/ios/fonts`;
+older parts of this file and of the specs still call an icon by Phosphor's name (`tray`,
+`caret-right`, `warning-circle`), and the table says what each is now. What waits for you is an
+inbox: Onur chose a tray on 2026-12-25, as a diamond doesn't say that something waits.
+
+| Use | Icon | Was |
+|---|---|---|
+| Tab: Chats, chosen and not. A project without bots, on its plate | `chat-multiple-filled`, `chat-multiple` | `chats` |
+| Tab: Waiting, chosen and not | `mail-inbox-filled`, `mail-inbox` | `tray-fill`, `tray` |
+| Tab: Results, chosen and not | `image-filled`, `image` | |
+| Tab: Activity, chosen and not | `history-filled`, `history` | |
+| Tab: Used, chosen and not | `data-pie-filled`, `data-pie` | |
+| A project's cards, from its chat | `board` | `kanban` |
+| The lead's chat, after its name | `pin-filled` | `push-pin-fill` |
+| "needs you", "finished", "didn't come in", "can go on", an ask's notice, the head of an ask that no bot asks, asks in another factory | `mail-inbox` | `tray` |
+| Working, queued, comes in | `circle-filled` | `circle-fill` |
+| Done, "answered", something tried that worked | `checkmark` | `check` |
+| Failed, refused, not sent, a read that failed, something tried that didn't work | `error-circle` | `warning-circle` |
+| Stopped, interrupted, paused | `stop-filled` | `stop-fill` |
+| A warning in an ask or over a card's text, a limit nearly used or reached, a card that can't start | `important-filled` | `exclamation-mark` |
+| A row that opens something, a name that opens a page | `chevron-right` | `caret-right` |
+| The handle between before and after, with `chevron-right` | `chevron-left` | |
+| A menu's button | `chevron-down` | `caret-down` |
+| A project, before its row | `number-symbol` | `hash` |
+| A card without a bot. A card's text when it isn't known who wrote it | `circle-hint` | `circle-dashed` |
+| Send, and to your previous message | `arrow-up` | `arrow-up` |
+| To the newest message | `arrow-down` | `arrow-down` |
+| Attach a picture or a file, once Forge can send one | `add` | `plus` |
+| Hold to talk | `mic` | `microphone-fill` |
+| Answer on the Mac, answered on the Mac | `laptop` | `laptop` |
+| The Mac isn't connected | `weather-moon-filled` | `moon-fill` |
+| The relay isn't answering | `cloud-off` | `cloud-slash` |
+| This phone is offline | `wifi-off` | `wifi-slash` |
+| Too much was sent at once | `clock` | `clock` |
+| Scan the code | `qr-code` | `qr-code` |
+| Encrypted | `lock-closed-filled` | `lock-fill` |
 
 | The system's own | SF Symbol |
 |---|---|
 | Back | `chevron.left` |
 | Closing a sheet, the scanner or a picture shown whole | `xmark` |
-| A menu: Activity, Used, Settings, a factory with a problem, the chosen factory | `list.bullet`, `chart.bar`, `gearshape`, `exclamationmark`, `checkmark` |
-| The factory menu: Knowledge | `book.closed` |
+| A menu: Settings, a factory with a problem, the chosen factory | `gearshape`, `exclamationmark`, `checkmark` |
 | The factory menu: Pair again | `qrcode` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
 | An answer that's signed, on the iPhone and on a Mac | `faceid`, `touchid` |
 
-- **One weight:** Bold, whose line is as heavy as the semibold words beside
-  it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
-- **One square:** every icon is drawn in Phosphor's square, and the font puts the middle of that
-  square at one height. Its size is a share of the text's beside it, by what it is: a mark of a
+- **One weight:** Fluent's regular, a calm even line, lighter than the semibold words beside it.
+  Where a mark that small wouldn't read as a line, it's the filled cut, and no icon is drawn in
+  another weight.
+- **One square:** every icon is drawn in Fluent's square, which the fonts stand on the line of the
+  text, so the middle of every square is at one height. Its size is a share of the text's beside it, by what it is: a mark of a
   state is smaller than a picture (`Symbol.share`), and in a row's lead a share of `--lead-size`,
   which grows with the text up to the width of `lead` (`Symbol.leadShare`).
 - **A tab is filled when it's chosen** and an outline when it isn't, in the same shape. Elsewhere
@@ -469,10 +474,10 @@ diamond doesn't say that something waits.
   cross read as an alarm. The color is quiet, so the words carry it: each of these places says
   "failed" or what went wrong, in `text`, and VoiceOver reads those words. A refusal's words
   are `text` too, not red: one soft mark, then plain words. A warning is another thing:
-  `exclamation-mark` has no ring, is `bad`, and stands in a sentence that warns before
+  `important-filled` has no ring, is `bad`, and stands in a sentence that warns before
   something happens, or before "can't start", where nothing has failed yet.
 - **An icon never stands alone** where it carries meaning: a word is beside it. The exceptions
-  are the tabs, whose page says its name, the dashed ring, whose row says who it's for or "no bot
+  are the tabs, which have their names for VoiceOver and on a long press, the dashed ring, whose row says who it's for or "no bot
   yet", and the buttons to go back, close, share, send and add, and To the newest. Each has a VoiceOver label.
 
 ### Faces
@@ -541,7 +546,7 @@ The face or faces on the plate, then the name in Headline over one line in Subhe
 and the time at the trailing end of the first line in Footnote, `muted`: "10:33", "yesterday",
 "Friday", "14 December". 76 high, no line between rows.
 
-- **The lead's chat is first, with `push-pin-fill`** after its name, small and `muted`. Its second
+- **The lead's chat is first, with `pin-filled`** after its name, small and `muted`. Its second
   line is how the newest message there begins.
 - **A project** has the faces of its bots, four at most. While it waits for you its second line
   is the status "needs you" and the cards left; else how its newest message begins, or the cards
@@ -557,7 +562,7 @@ and the time at the trailing end of the first line in Footnote, `muted`: "10:33"
 
 - **Over it:** the faces of who answers in the middle of the bar (`headFace`; a project's bots at
   `headFaces`), and right under the bar the chat's name on a glass capsule. A single bot's face
-  and name open its page; a name that does has `caret-right` after it.
+  and name open its page; a name that does has `chevron-right` after it.
 - **A bot's words** are bubbles of `raised` at the leading edge, `r-bubble`, at most `bubbleShare`
   wide. Each paragraph is a bubble of its own, `bubbleGap` apart; a heading stays with what it
   heads and a list with the line that leads to it. Code and a table take the whole width. Over the
@@ -575,16 +580,16 @@ and the time at the trailing end of the first line in Footnote, `muted`: "10:33"
 Each result, the last first, `space-3xl` apart: the bot's small face and "developer shows Refund a
 part of an order" in Subheadline, `muted`; its sentence in Title 2; the picture; then "Tried by
 developer" in Headline, the sum in Subheadline, `muted` ("It says it used what it built, as you
-would, and both worked."), and each thing tried after `check` in `good` or `warning-circle`.
+would, and both worked."), and each thing tried after `checkmark` in `good` or `error-circle`.
 
 - **Before and after are one frame** with `r-picture`: how it is from the line to the trailing
-  edge, how it was before it. The line is 2 wide with a round handle of 28 that has `caret-left`
-  and `caret-right`; a drag anywhere on the picture moves it. "Before" and "After" are Caption on
+  edge, how it was before it. The line is 2 wide with a round handle of 28 that has `chevron-left`
+  and `chevron-right`; a drag anywhere on the picture moves it. "Before" and "After" are Caption on
   a dark capsule at the upper corners, and go where the line comes near them.
 - **A result with one picture** shows it whole. While a picture is on its way its room is a
   rectangle of `panel`, 16 to 10.
 - **A result written after reading something from outside** says so over its picture, with
-  `exclamation-mark` in `bad`.
+  `important-filled` in `bad`.
 - **Without the newer Forge on the Mac** the page is one line: "Results need a newer Forge on your
   Mac. Until then they're in the Mac app."
 
