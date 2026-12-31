@@ -6,9 +6,6 @@ import Foundation
 public enum AnswerMeans: Sendable {
     /// It brings none: they're drawn, and can't be given.
     case none
-    /// A mention's, which lets a bot do nothing, and no other: those come
-    /// with milestone I9 (docs/spec-ios.md §14).
-    case mentions
     /// Those that need no signature. This device has no key for the others.
     case unsigned
     /// Those that need no signature, as the key is gone: a face or a finger

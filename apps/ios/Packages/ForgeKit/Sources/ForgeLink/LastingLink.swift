@@ -19,7 +19,7 @@ public final class LastingLink: Link {
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
     public let writesOnce = true
-    public let answerMeans = AnswerMeans.mentions
+    public let answerMeans: AnswerMeans
 
     private let happen: AsyncStream<Life.Event>.Continuation
     private let calls = OpenCalls()
@@ -30,9 +30,10 @@ public final class LastingLink: Link {
     /// nil while there's none.
     public init(
         over connector: any Connector, networks: AsyncStream<PhoneNetwork?>,
-        patience: Patience = Patience(),
+        answerMeans: AnswerMeans = .none, patience: Patience = Patience(),
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
+        self.answerMeans = answerMeans
         let (states, state) = AsyncStream<LinkState>.makeStream()
         let (notes, note) = AsyncStream<Note>.makeStream()
         let (events, happen) = AsyncStream<Life.Event>.makeStream()

@@ -1117,10 +1117,9 @@ Some cases say less:
 4. On the result a sheet goes back to where it was opened from. The ask is gone from Waiting, whose other
    answers are off for 2 seconds, and its notice in a chat is Forge's line.
 
-**A phone paired with a Mac answers only a mention** until I9. A signed ask's answers and a question's are
-drawn and off, under one line: "Answer this on your Mac. This version of the app can't yet." The app sends
-nothing for them, whatever is tapped. The made-up factory takes every answer since I3, signed by a key in
-memory. "Not yet" works everywhere: it only opens the card to write on.
+A mention and a question need no signature, so a phone without the key answers them too. The made-up
+factory takes every answer, signed by a key in memory. "Not yet" works everywhere: it only opens the card
+to write on.
 
 **While you answer in words** the dock is out of the way, and the answers of every other ask are off.
 
@@ -1536,6 +1535,8 @@ connection. It's kept as JSON files and picture files under
   iCloud.
 - **The app switcher shows a cover:** whenever the scene isn't active, the app's mark on the
   canvas color stands in place of its screens, so iOS's snapshot holds nothing of your factory.
+  Only while Face ID asks about an answer, which makes the scene inactive too, does the ask stay in sight:
+  you see what you say yes to. The cover comes as soon as you leave the app.
 - **The app lock** ([§5.15](#515-the-app-lock)).
 - **Logs carry no content:** `os.Logger` with ids, kinds and counts; anything from a factory is
   marked private. No analytics, no crash reporter from outside, no request to anything but the
@@ -1720,7 +1721,7 @@ unlocked, connected and loaded:
 |---|---|---|
 | **A Mac, no simulator, no Rust** | `ForgeKit`: the wire's types against the fixtures; every port of [§8.8](#88-what-the-app-works-out-as-the-mac-does) against its fixtures; when to connect again and every row of [§10](#10-sending-and-coming-back), with a made-up transport and clock; the stores on `DemoLink` (an event leads to the right request, what's new, what waits); which asks offer answers, one test for each row of [§6.3](#63-a-signed-ask) and [§6.7](#67-an-ask-the-app-doesnt-know); the wrap of a command; a prepared picture holds no place or camera data and fits the limits; every method the sources name is on the phone's list (R§5.4); the contrast of DESIGN.md's colors as the code has them | `swift test --package-path apps/ios/Packages/ForgeKit` |
 | **A Mac, with the Rust built** | `ForgePhone`: the vectors; a software signer through `PhoneChannel` | `apps/ios/scripts/build-phone.sh`, then `swift test --package-path apps/ios/Packages/ForgePhone` |
-| **A Mac, a throwaway forged** | pairing and reading a chat, as R10 asks: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live`. `test.sh hand` keeps the same Mac up for you to pair the app in the simulator with |
+| **A Mac, a throwaway forged** | pairing, reading a chat, writing, and answering asks, signed ones too: `scripts/live.mjs` starts a forged with `FORGE_HOME`, `FORGE_NO_LAUNCHD` and the fake `claude` and the relay in workerd, in a folder of their own, and takes them down after the test | `cargo build --workspace --bins`, `pnpm install --frozen-lockfile` in `relay/`, then `apps/ios/scripts/test.sh live`. `test.sh hand` keeps the same Mac up for you to pair the app in the simulator with |
 | **The simulator** | the app on the made-up factory (`-demo`): each screen of [§5](#5-the-screens) is reached; a message is written; a question is answered; a command's ask up to Face ID; light and dark. `scripts/shots.sh` saves a picture of each screen, to put beside its mockup | `apps/ios/scripts/test.sh ui` (`xcodebuild test`, iOS 27.3) |
 | **The simulator** | the connection key and the Keychain as iOS has them, and that a pairing stops where the answer key can't be made, in an app with an id of its own ([ForgePhone/Keys](../apps/ios/Packages/ForgePhone/Keys/README.md)) | `apps/ios/scripts/build-phone.sh`, then `apps/ios/scripts/test.sh keys <simulator's id>`, once with Face ID enrolled and once without |
 | **A real iPhone only** | the Secure Enclave's keys; that the answer key is made, and with the protection of [§9.1](#91-keys); Face ID on an answer, and the key gone after a face is added; that pairing stops with Face ID turned off for Forge; what the Keychain says while the phone is locked; the camera on a real terminal; notifications; Wi-Fi to cellular; the lock and the cover; that a backup holds nothing; the files unreadable while locked; the relay for real | by hand, on Onur's phone, at the milestone that brings each |

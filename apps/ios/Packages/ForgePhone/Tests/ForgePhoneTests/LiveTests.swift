@@ -10,15 +10,15 @@ import Testing
 
 /// The made-up Mac of apps/ios/scripts/live.mjs: a throwaway forged with the
 /// fake `claude`, and the relay in workerd.
-private struct Studio {
-    var home, bin, relay, pass: String
+struct Studio {
+    var home, code, bin, relay, pass: String
 
     static let here: Studio? = {
         let of = { (name: String) in ProcessInfo.processInfo.environment["FORGE_LIVE_\(name)"] }
-        guard let home = of("HOME"), let bin = of("BIN"), let relay = of("RELAY"),
+        guard let home = of("HOME"), let code = of("CODE"), let bin = of("BIN"), let relay = of("RELAY"),
             let pass = of("PASS")
         else { return nil }
-        return Studio(home: home, bin: bin, relay: relay, pass: pass)
+        return Studio(home: home, code: code, bin: bin, relay: relay, pass: pass)
     }()
 
     /// `forge` with these words, on that Mac and never on yours.
@@ -31,7 +31,7 @@ private struct Studio {
 
 /// A `forge` that runs, and what it's told and says. One task at a time has
 /// it.
-private final class Forge: @unchecked Sendable {
+final class Forge: @unchecked Sendable {
     private let process = Process()
     private let typed = Pipe()
     private let printed = Pipe()

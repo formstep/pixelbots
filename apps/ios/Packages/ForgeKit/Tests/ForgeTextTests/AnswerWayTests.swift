@@ -88,31 +88,23 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
         #expect(asked.under(.notYet) == [AskPage.cantYet])
     }
 
-    /// Over the relay until I9: a mention is answered, and the others are
-    /// drawn and off, whatever this phone's key is.
-    @Test func anAppThatGivesAMentionsGivesNoOther() throws {
+    /// A mention and a question need no key.
+    @Test func whatNeedsNoSignatureIsAnsweredOnAnyWay() throws {
         let mention = #"{"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "x"}"#
-        let seen = try drawn(mention, shown: nil)
-        #expect(seen.on(.mentions) == seen && !seen.isOff(.mentions))
-        #expect(seen.under(.mentions).isEmpty)
-        #expect(seen.under(.mentions, isAway: true) == ["Connect to answer."])
-        #expect(seen.isOff(.notYet) && seen.under(.notYet) == [AskPage.cantYet])
         let question = #"{"kind": "question", "about": "a", "question": "q", "choices": ["Red"]}"#
-        let budget = #"{"kind": "budget", "budget": "x", "reached": "r", "more": "1 more"}"#
-        for ask in [command, budget, question] {
-            for shown in ["ab", nil] {
-                let page = try drawn(ask, shown: shown)
-                #expect(page.on(.mentions) == page && page.isOff(.mentions))
-                // Connecting wouldn't help.
-                for isAway in [true, false] {
-                    #expect(page.under(.mentions, isAway: isAway) == [AskPage.cantYet])
-                }
+        for ask in [mention, question] {
+            let seen = try drawn(ask, shown: nil)
+            for way in [AskPage.Way.all, .off(mac: "studio"), .noKey, .keyGone] {
+                #expect(seen.on(way) == seen && !seen.isOff(way))
+                #expect(seen.under(way) == seen.under)
+                #expect(seen.under(way, isAway: true) == seen.under + ["Connect to answer."])
             }
+            #expect(seen.isOff(.notYet) && seen.under(.notYet) == seen.under + [AskPage.cantYet])
         }
     }
 
     /// Each kind of docs/spec-ios.md §6.7: whatever the way, no answer.
-    @Test(arguments: [AskPage.Way.notYet, .mentions, .all, .noKey])
+    @Test(arguments: [AskPage.Way.notYet, .all, .noKey])
     func whatOnlyTheMacAnswersHasNoneOnAnyWay(way: AskPage.Way) throws {
         let theirs = ["trust", "proposal", "mcp_tools", "plan", "project_change", "new_bot", "bot_change", "term"]
         for kind in theirs {

@@ -69,10 +69,12 @@ struct RelayConnector: Connector {
 extension LastingLink {
     /// The link to a Mac this phone is paired with.
     convenience init(
-        _ way: Way, signer: any PhoneSigner, client: String,
+        _ way: Way, signer: any PhoneSigner, client: String, answerMeans: AnswerMeans = .none,
         networks: AsyncStream<PhoneNetwork?> = PhoneNetwork.changes()
     ) {
-        self.init(over: RelayConnector(way, signer: signer, client: client), networks: networks)
+        self.init(
+            over: RelayConnector(way, signer: signer, client: client), networks: networks,
+            answerMeans: answerMeans)
     }
 }
 

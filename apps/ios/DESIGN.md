@@ -879,8 +879,7 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
 - **Failed:** both are on again, and under them stands a refusal (`.refused`): the Mac's words, or "Your
   answer didn't reach your Mac. Answer again." It goes with the next tap. With the Mac away "Connect to
   answer." stands there instead: never two lines.
-- **Until I9** the signed answers and a question's are drawn and off, under "Answer this on your Mac. This
-  version of the app can't yet." It says the same with the Mac away, as connecting wouldn't help.
+- **While Face ID asks** the ask stays in sight under its dialog: the cover doesn't come for it.
 - **A hidden character** in a command (`.hidden-mark`) is drawn as the spec's mark (`␊`, `␉`) in
   `bad`, so it can't pass for a space. A new line starts after `␊`.
 - **A command's words** are each a `.w`: a line wraps between words only, and a word longer than

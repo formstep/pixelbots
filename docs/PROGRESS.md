@@ -370,8 +370,9 @@ To the real factory:
 Then:
 
 - [x] I3: asks, on the made-up factory (#210): answered in the simulator, with a key in memory
-- [ ] I9 with R9: signed answers, and the Mac's switch. forged's side is built (#292), a question's
-  answer from a phone too; the app's is #212
+- [ ] I9 with R9: signed answers, and the Mac's switch. forged's side (#292) and the app's (#212) are built:
+  `test.sh live` answers a command and a question through the relay. Missing: a try on Onur's phone, where
+  the key is in the Enclave and Face ID is real
 - [x] R6: `ask_you`, a bot's question to you, on the Mac (#211): the tool, `question.answer`, the card and
   `forge approval answer`. `scripts/asks_you.py` plays a bot that asks
 - [ ] I11 with R11: notifications

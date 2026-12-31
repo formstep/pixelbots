@@ -416,7 +416,7 @@ private struct InWords: View {
 
     var body: some View {
         // Off, it's as the choices over it are.
-        if isOpen || isField, giving.way.takesMore { field } else { button }
+        if isOpen || isField, giving.way != .notYet { field } else { button }
     }
 
     private var button: some View {

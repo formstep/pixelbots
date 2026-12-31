@@ -6,8 +6,9 @@ import Testing
 @testable import ForgeStore
 @testable import ForgeWire
 
-/// A phone paired with a Mac, until I9: a mention is answered from it, and
-/// nothing else is (docs/spec-ios.md §6.8, §10.3; docs/spec-relay.md §5.4).
+/// A mention, which a phone answers without its key, and what comes of an
+/// answer that had no result (docs/spec-ios.md §6.5, §6.8, §10.3;
+/// docs/spec-relay.md §5.4).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct MentionTests {
     private static let mention =
@@ -21,7 +22,7 @@ import Testing
     }
 
     private func world(
-        _ ask: String = mention, writesOnce: Bool = true, answerMeans: AnswerMeans = .mentions
+        _ ask: String = mention, writesOnce: Bool = true, answerMeans: AnswerMeans = .unsigned
     ) async throws -> (World, FactoryStore) {
         let world = World(writesOnce: writesOnce, answerMeans: answerMeans)
         world.link.answer(.approvalList, Self.list(ask))
@@ -69,9 +70,10 @@ import Testing
 
     private static let given: [PhoneAnswers.Given] = [.once, .deny, .choice(1), .words("yes")]
 
-    /// Every kind there is but a mention, whole as forged sends it.
-    @Test(arguments: Asks.all.keys.filter { $0 != "mention" }.sorted())
-    func noOtherAskIsAnswered(kind: String) async throws {
+    /// Every kind there is but the two that need no key, whole as forged
+    /// sends it.
+    @Test(arguments: Asks.all.keys.filter { $0 != "mention" && $0 != "question" }.sorted())
+    func withoutItsKeyNoOtherAskIsAnswered(kind: String) async throws {
         for ask in try #require(Asks.all[kind]) {
             let (world, store) = try await world(ask)
             for answer in Self.given { try await give(answer, store) }

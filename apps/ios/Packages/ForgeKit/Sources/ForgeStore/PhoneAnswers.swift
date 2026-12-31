@@ -41,11 +41,18 @@ public final class PhoneAnswers {
         let ask: Int
     }
 
-    /// A mention's answer whose connection ended before its result.
-    private struct Unanswered {
+    /// An answer as the Mac gets it, signed where it has to be.
+    private struct Request {
         let ask: ApprovalInfo
         let answer: Given
-        let request: UUID
+        let id: UUID
+        let method: ForgeWire.Method
+        let params: Data
+    }
+
+    /// One whose connection ended before its result.
+    private struct Unanswered {
+        let request: Request
         /// When that was first so.
         let since: Int
     }
@@ -61,6 +68,10 @@ public final class PhoneAnswers {
     /// didn't.
     public private(set) var taken = 0
     public private(set) var refused = 0
+    /// Whether iOS asks for your face, or did a moment ago: its dialog stands
+    /// over the app, which isn't left by that.
+    public var isSigning: Bool { signing > 0 }
+    private var signing = 0
 
     @ObservationIgnored private let link: any Link
     @ObservationIgnored private let rest: Duration
@@ -87,7 +98,6 @@ public final class PhoneAnswers {
     public var way: AskPage.Way {
         switch link.answerMeans {
         case .none: .notYet
-        case .mentions: .mentions
         case _ where !isTaken: .off(mac: mac)
         case .unsigned: .noKey
         case .keyGone: .keyGone
@@ -139,40 +149,39 @@ public final class PhoneAnswers {
         (now.going, now.problem) = (answer, nil)
         standings[key] = now
         unanswered[key] = nil
-        await carry(answer, to: ask, by: UUID(), in: factory)
-    }
-
-    /// Whether the link takes an answer to it at all.
-    private func brings(_ ask: ApprovalInfo) -> Bool {
-        if way.takesMore { return true }
-        return way == .mentions && ask.isMention
-    }
-
-    /// `since` is when the same request had no result before.
-    private func carry(
-        _ answer: Given, to ask: ApprovalInfo, by request: UUID, since: Int? = nil,
-        in factory: FactoryStore
-    ) async {
-        let key = Key(factory: factory.id, ask: ask.id)
         do {
-            try await send(answer, to: ask, by: request, in: factory)
-            taken += 1
-            await readAgain(factory)
-            standings[key] = nil
+            await carry(try await request(answer, to: ask, in: factory), in: factory)
         } catch SigningEnd.cancelled {
             standings[key]?.going = nil
         } catch SigningEnd.gone {
             isKeyGone = true
             standings[key]?.going = nil
-        } catch SigningEnd.failed {
+        } catch {
             standings[key]?.going = nil
             standings[key]?.problem = Self.notSigned
-        } catch let error as LinkError where error.isCut && ask.isMention && link.writesOnce {
-            let its = Unanswered(
-                ask: ask, answer: answer, request: request, since: since ?? factory.now)
-            waitForTheMac(its, key, in: factory)
+        }
+    }
+
+    /// Whether an answer to it can be given from here.
+    private func brings(_ ask: ApprovalInfo) -> Bool {
+        ask.ask.isSigned ? way == .all : way != .notYet
+    }
+
+    /// `since` is when the same request had no result before.
+    private func carry(_ request: Request, since: Int? = nil, in factory: FactoryStore) async {
+        let key = Key(factory: factory.id, ask: request.ask.id)
+        do {
+            // The Mac may have gone while iOS asked for your face.
+            guard factory.isConnected else { throw LinkError.notConnected }
+            _ = try await writes.during { try await link.call(request.method, request.params) }
+            taken += 1
+            await readAgain(factory)
+            standings[key] = nil
+        } catch let error as LinkError where error.isCut && link.writesOnce {
+            waitForTheMac(
+                Unanswered(request: request, since: since ?? factory.now), key, in: factory)
         } catch {
-            await failed(error, ask, key, in: factory)
+            await failed(error, request.ask, key, in: factory)
         }
     }
 
@@ -184,13 +193,13 @@ public final class PhoneAnswers {
         let left = max(0, Self.recent - abs(factory.now - its.since))
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(left))
-            guard let self, unanswered[key]?.request == its.request else { return }
+            guard let self, unanswered[key]?.request.id == its.request.id else { return }
             await drop(key, in: factory)
         }
     }
 
     /// The Mac is reached again: what had no result goes once more, by the
-    /// same id, or is dropped if that was too long ago.
+    /// same id and with the same signature, or is dropped if that was too long ago.
     func goOn(in factory: FactoryStore) {
         for (key, its) in unanswered where key.factory == factory.id {
             guard abs(factory.now - its.since) < Self.recent else {
@@ -198,10 +207,7 @@ public final class PhoneAnswers {
                 continue
             }
             unanswered[key] = nil
-            Task {
-                await carry(
-                    its.answer, to: its.ask, by: its.request, since: its.since, in: factory)
-            }
+            Task { await carry(its.request, since: its.since, in: factory) }
         }
     }
 
@@ -213,46 +219,60 @@ public final class PhoneAnswers {
             return
         }
         guard let its = unanswered.removeValue(forKey: key) else { return }
-        standings[key, default: Standing()].going = its.answer
-        await failed(LinkError.cut, its.ask, key, in: factory)
+        standings[key, default: Standing()].going = its.request.answer
+        await failed(LinkError.cut, its.request.ask, key, in: factory)
     }
 
-    private func send(
-        _ answer: Given, to ask: ApprovalInfo, by id: UUID, in factory: FactoryStore
-    ) async throws {
-        switch answer {
-        case .once: try await resolve(.once, ask, id, in: factory)
-        case .deny: try await resolve(.deny, ask, id, in: factory)
-        case .choice(let choice):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, choice: choice, requestId: id))
-        case .words(let words):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, text: words, requestId: id))
-        }
+    // MARK: The request
+
+    private func request(
+        _ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore
+    ) async throws -> Request {
+        let id = UUID()
+        let (method, params): (ForgeWire.Method, Data) =
+            switch answer {
+            case .once: (.approvalResolve, try await resolving(ask, .once, by: id, in: factory))
+            case .deny: (.approvalResolve, try await resolving(ask, .deny, by: id, in: factory))
+            case .choice(let choice):
+                (
+                    .questionAnswer,
+                    try Wire.encode(
+                        ReplyParams(factory: factory.id, id: ask.id, choice: choice, requestId: id))
+                )
+            case .words(let words):
+                (
+                    .questionAnswer,
+                    try Wire.encode(
+                        ReplyParams(factory: factory.id, id: ask.id, text: words, requestId: id))
+                )
+            }
+        return Request(ask: ask, answer: answer, id: id, method: method, params: params)
     }
 
-    private func resolve(
-        _ answer: AnswerParams.Answer, _ ask: ApprovalInfo, _ id: UUID, in factory: FactoryStore
-    ) async throws {
+    private func resolving(
+        _ ask: ApprovalInfo, _ answer: AnswerParams.Answer, by id: UUID, in factory: FactoryStore
+    ) async throws -> Data {
         var its = AnswerParams(factory: factory.id, id: ask.id, answer: answer, requestId: id)
         if ask.ask.isSigned {
-            // `takes` made sure of the first, and `way` offers none without
-            // the second.
+            // `takes` made sure of the first, and `brings` of the second.
             guard let shown = ask.shown, case .signed(let signer) = link.answerMeans else {
                 throw SigningEnd.cancelled
             }
+            signing += 1
+            defer { stopsSigning() }
             let signature = try await signer.sign(
                 ToSign(factory: factory.id, ask: ask.id, answer: answer, shown: shown, requestId: id))
             its.signed = AnswerParams.Signed(shown: shown, signature: signature)
-            // You may have left the app while it asked for your face.
-            guard factory.isConnected else { throw LinkError.notConnected }
         }
-        let params = try Wire.encode(its)
-        _ = try await writes.during { try await link.call(.approvalResolve, params) }
+        return try Wire.encode(its)
     }
 
-    private func reply(_ its: ReplyParams) async throws {
-        let params = try Wire.encode(its)
-        _ = try await writes.during { try await link.call(.questionAnswer, params) }
+    /// iOS's dialog takes a moment to go once it has its answer.
+    private func stopsSigning() {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            signing -= 1
+        }
     }
 
     private func readAgain(_ factory: FactoryStore) async {
@@ -319,8 +339,6 @@ extension LinkError {
 }
 
 extension ApprovalInfo {
-    fileprivate var isMention: Bool { if case .mention = ask { true } else { false } }
-
     /// Whether a phone may give this answer to it. What it may not is refused
     /// here before forged refuses it.
     func takes(_ answer: PhoneAnswers.Given) -> Bool {

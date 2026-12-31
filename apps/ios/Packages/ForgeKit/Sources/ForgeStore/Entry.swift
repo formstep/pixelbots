@@ -45,7 +45,7 @@ public final class Entry {
     private var leaving: Leaving?
     /// A pairing begun meanwhile would lose its keys.
     private var isForgetting = false
-    @ObservationIgnored private var isInFront = false
+    private var isInFront = false
     /// Whether you can touch the app. Under Control Center it's in front and
     /// you can't.
     private var isActive = false
@@ -67,8 +67,12 @@ public final class Entry {
     public var isLocked: Bool { paired != nil && lock?.isLocked == true }
 
     /// Whether nothing of the app may be seen: iOS keeps a picture of it for
-    /// the app switcher.
-    public var isCovered: Bool { lock != nil && (!isActive || isLocked) }
+    /// the app switcher. While iOS asks for your face for an answer, what you
+    /// answer stays in sight.
+    public var isCovered: Bool {
+        guard lock != nil else { return false }
+        return !isInFront || isLocked || !isActive && paired?.session.answers.isSigning != true
+    }
 
     /// Whether the pairing is being stopped, which takes a moment.
     public var isLeaving: Bool { leaving != nil }

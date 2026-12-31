@@ -63,8 +63,6 @@ public struct AskPage: Hashable, Sendable {
     public enum Way: Hashable, Sendable {
         /// This version of the app gives none.
         case notYet
-        /// This version of the app gives a mention's, and no other.
-        case mentions
         case all
         /// Not the signed ones: that Mac takes them on the Mac only.
         case off(mac: String)
@@ -72,9 +70,6 @@ public struct AskPage: Hashable, Sendable {
         case noKey
         /// Not the signed ones: the key was there, and is gone.
         case keyGone
-
-        /// Whether this version of the app answers more than a mention on it.
-        public var takesMore: Bool { self != .notYet && self != .mentions }
     }
 
     /// What stands under answers that this version of the app can't give.
@@ -85,8 +80,7 @@ public struct AskPage: Hashable, Sendable {
     /// message, which every way takes.
     public func isOff(_ way: Way) -> Bool {
         switch answers {
-        case .signed, .choices: !way.takesMore
-        case .mention: way == .notYet
+        case .signed, .choices, .mention: way == .notYet
         case .notYet, nil: false
         }
     }
@@ -102,14 +96,14 @@ public struct AskPage: Hashable, Sendable {
     /// The page as it's answered from here: where a signed answer can't be
     /// given, it says why instead of offering it.
     public func on(_ way: Way) -> AskPage {
-        guard case .signed = answers, way.takesMore else { return self }
+        guard case .signed = answers, way != .notYet else { return self }
         let why: String? =
             switch way {
             case .off(let mac): "Allowing from a phone is off on \(inALine(mac))."
             case .noKey: "This phone has no Face ID, so it can't answer this."
             case .keyGone:
                 "Face ID changed since this phone was paired. Pair it again to answer from here."
-            case .all, .notYet, .mentions:
+            case .all, .notYet:
                 isWhole ? nil : "This text goes on. Your Mac says more about it."
             }
         var page = self

@@ -6,7 +6,7 @@ import Testing
 @testable import ForgeText
 @testable import ForgeUI
 
-/// What a phone sends until I9, drawn: a mention's answer, and a message
+/// What a phone without a key sends, drawn: a mention's answer, and a message
 /// that isn't the Mac's yet (docs/spec-ios.md §6.8, §10.2).
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5))) struct SendingDrawn {
@@ -23,7 +23,7 @@ import Testing
     private func world(held: Set<ForgeWire.Method> = []) async throws -> (StagedLink, Demo) {
         let link = StagedLink(
             answers: [.approvalList: Self.asks, .approvalResolve: "{}"], held: held,
-            isWriting: false, writesOnce: true, answerMeans: .mentions)
+            isWriting: false, writesOnce: true, answerMeans: .unsigned)
         return (link, try await Demo(link: link))
     }
 
@@ -37,12 +37,11 @@ import Testing
 
     // MARK: A mention
 
-    @Test func aMentionIsOnAndEveryOtherAnswerIsOff() async throws {
+    @Test func aMentionAndAQuestionAreAnsweredWithoutAKey() async throws {
         let (link, demo) = try await world(held: [.approvalResolve])
         let stage = try await stage(demo)
         for answer in ["Seen", "Dismiss it"] { #expect(try await find(answer, on: stage).isOn) }
-        #expect(try await !find("Red", on: stage).isOn)
-        _ = try await find(AskPage.cantYet, on: stage)
+        #expect(try await find("Red", on: stage).isOn)
         try stage.picture().keep("mention-dark")
 
         try await find("Seen", on: stage).press()
@@ -67,7 +66,7 @@ import Testing
         ] {
             for setting in [Setting.dark, .light] {
                 var giving = Giving()
-                (giving.way, giving.standing) = (.mentions, standing)
+                (giving.way, giving.standing) = (.noKey, standing)
                 let page = AskPage(
                     ask, demo.store.place(of: ask), demo.store.leader, demo.seen().moment)
                 let stage = try await Stage(

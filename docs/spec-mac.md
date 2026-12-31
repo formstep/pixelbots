@@ -115,9 +115,9 @@ Secure Enclave, which never gives them out (R§4.1). What it may do is what R§5
 list on the other Mac: this app being a Mac opens nothing more. Removed over there, it says so and goes back
 to the first question.
 
-**What it does there** is what the iPhone does: it writes, stops a run and answers a mention. What you wrote
-and the other Mac doesn't have yet is kept on this one's disk and goes by the same rules (I§10.2). Every
-other ask is answered on the Mac that runs Forge until I9. There's no app lock on a Mac.
+**What it does there** is what the iPhone does: it writes, stops a run and answers what a phone may (I§6), with
+Touch ID where the iPhone asks for Face ID. What you wrote and the other Mac doesn't have yet is kept on this
+one's disk and goes by the same rules (I§10.2). There's no app lock on a Mac.
 
 Both need a relay. There's none for everybody yet (R§3.9).
 

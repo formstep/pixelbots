@@ -152,7 +152,7 @@ import Testing
         try stage.picture().keep("desk-ask-away")
     }
 
-    /// A mention is the one a Mac that's paired like a phone answers.
+    /// A mention needs no key, on a Mac that's paired like a phone too.
     @Test func aMentionFromAfarIsAnsweredHere() async throws {
         let mention = """
             [{"id": 7, "status": "pending", "run": null, "requested_by": "qa", "answer": null,
@@ -161,7 +161,7 @@ import Testing
             """
         let link = StagedLink(
             answers: [.approvalList: mention, .approvalResolve: "{}"], writesOnce: true,
-            answerMeans: .mentions)
+            answerMeans: .unsigned)
         let session = Session(link: link, clock: .demo())
         session.start()
         try await until { session.shown?.asks.value != nil }

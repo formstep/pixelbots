@@ -56,7 +56,7 @@ final class CoverAnchor: UIView {
         center.addObserver(
             self, selector: #selector(isLeft), name: UIScene.willDeactivateNotification, object: scene)
         center.addObserver(
-            self, selector: #selector(putKeyboardAway),
+            self, selector: #selector(isGone),
             name: UIScene.didEnterBackgroundNotification, object: scene)
         show()
     }
@@ -66,8 +66,14 @@ final class CoverAnchor: UIView {
         isCovered = entry.isCovered
     }
 
+    @objc private func isGone() {
+        entry.wentToBack()
+        isCovered = entry.isCovered
+        putKeyboardAway()
+    }
+
     /// Its suggestions are made of what you write.
-    @objc func putKeyboardAway() { window?.endEditing(true) }
+    func putKeyboardAway() { window?.endEditing(true) }
 
     func end() {
         cover?.isHidden = true

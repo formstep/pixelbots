@@ -15,15 +15,25 @@ private final class HeldKey: AnswerKey {
     let key = P256.Signing.PrivateKey()
     private let end = Mutex<SigningEnd?>(nil)
     private let asked = Mutex<[ToSign]>([])
+    private let holds = Mutex(false)
 
     var signs: [ToSign] { asked.withLock(\.self) }
     func fail(_ why: SigningEnd?) { end.withLock { $0 = why } }
+    /// Whether iOS's dialog stays until it's told otherwise.
+    func hold(_ isSo: Bool) { holds.withLock { $0 = isSo } }
 
     func sign(_ answer: ToSign) async throws(SigningEnd) -> Data {
         asked.withLock { $0.append(answer) }
+        while holds.withLock(\.self) { try? await Task.sleep(for: .milliseconds(1)) }
         if let why = end.withLock(\.self) { throw why }
         return Data("signed \(answer.answer.rawValue)".utf8)
     }
+}
+
+/// The phone's owner, who's always there.
+private struct StillOwner: OwnerCheck {
+    func canTell() -> Bool { true }
+    func isOwner() async -> Bool { true }
 }
 
 /// Your answers over a phone's link (docs/spec-ios.md §6.8).
@@ -192,6 +202,15 @@ private final class HeldKey: AnswerKey {
         #expect(standing.problem == PhoneAnswers.notSigned && answers.way == .all)
     }
 
+    /// Not even where a screen would offer it.
+    @Test func aMacThatTakesNoneIsSentNone() async throws {
+        let world = try await world()
+        world.link.open(signedAnswers: false)
+        try await world.until { world.session.answers.way != .all }
+        await world.session.answers.give(.once, to: try ask(41, world), in: try world.acme)
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+    }
+
     // MARK: The ways
 
     @Test func theWayIsTheLinksAndTheMacs() async throws {
@@ -278,12 +297,110 @@ private final class HeldKey: AnswerKey {
         #expect(answers.standing(of: 41, in: store).problem == "no such thing")
     }
 
+    // MARK: Without a result
+
+    /// The Mac is gone before it said anything, and back within two minutes.
+    private func isCut(_ world: World) async throws {
+        world.link.lose(.macAway)
+        try await world.until { !world.session.isOpen }
+        #expect(world.link.written.count == 1)
+        world.pass(119)
+        try await world.connect()
+        try await world.until { world.session.answers.taken == 1 }
+    }
+
+    /// No second face: it's the same request, with the same signature.
+    @Test(arguments: [LinkError.cut, .notConnected])
+    func aSignedAnswerThatWasCutGoesAgainAsItWas(_ why: LinkError) async throws {
+        let world = try await world()
+        world.link.fail(.approvalResolve, why)
+        await world.session.answers.give(.once, to: try ask(41, world), in: try world.acme)
+        #expect(world.session.answers.standing(of: 41, in: try world.acme).going == .once)
+        world.link.fail(.approvalResolve, nil)
+        try await isCut(world)
+        let sent = world.link.written
+        #expect(sent.count == 2 && sent[0] == sent[1] && key.signs.count == 1)
+    }
+
+    @Test func aQuestionsAnswerThatWasCutGoesAgainAsItWas() async throws {
+        let world = try await world(.unsigned)
+        world.link.fail(.questionAnswer, .cut)
+        await world.session.answers.give(.words("Green"), to: try info(Self.question), in: try world.acme)
+        world.link.fail(.questionAnswer, nil)
+        world.link.answer(.questionAnswer, "{}")
+        try await isCut(world)
+        let sent = world.link.written
+        #expect(sent.count == 2 && sent[0] == sent[1])
+    }
+
+    /// The Mac went while iOS asked for your face: it goes once the Mac is
+    /// back, if that's soon.
+    @Test func whatWasSignedWithoutTheMacWaitsForIt() async throws {
+        let world = try await world()
+        let (store, asked, answers) = (try world.acme, try ask(41, world), world.session.answers)
+        key.hold(true)
+        let answering = Task { await answers.give(.once, to: asked, in: store) }
+        try await world.until { key.signs.count == 1 }
+        world.link.lose(.macAway)
+        try await world.until { !store.isConnected }
+        key.hold(false)
+        await answering.value
+        #expect(world.link.written.isEmpty && answers.standing(of: 41, in: store).going == .once)
+        try await world.connect()
+        try await world.until { answers.taken == 1 }
+        #expect(world.link.written.count == 1 && key.signs.count == 1)
+    }
+
+    /// iOS's dialog makes the app inactive. What you answer stays in sight,
+    /// and is covered as soon as you leave.
+    @Test func whileItAsksForYourFaceTheAskIsntCovered() async throws {
+        let owner = StillOwner()
+        let suite = "forge-signing-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let link = FakeLink(answerMeans: .signed(by: key))
+        link.answer(.approvalResolve, "{}")
+        let keeper = FakeKeeper()
+        keeper.hand.withLock { $0.mac = KeptMac(name: "studio-mac", number: 3, link: link) }
+        let lock = AppLock(owner, defaults: try #require(UserDefaults(suiteName: suite))) { .zero }
+        let entry = Entry(keeper, clock: .demo(), lock: lock)
+        entry.cameToFront()
+        await entry.settled()
+        let session = try #require(entry.paired?.session)
+        link.open()
+        try await until { session.isOpen }
+        await session.settled()
+        let store = try #require(session.shown)
+        store.show([.asks])
+        await session.settled()
+        let asked = try #require(store.asks.value?.first { $0.id == 41 })
+
+        key.hold(true)
+        let answering = Task { await session.answers.give(.once, to: asked, in: store) }
+        try await until { key.signs.count == 1 }
+        entry.becameInactive()
+        #expect(!entry.isCovered)
+        entry.wentToBack()
+        #expect(entry.isCovered, "the app was left")
+        entry.cameToFront()
+        entry.becameInactive()
+        #expect(!entry.isCovered)
+        key.hold(false)
+        await answering.value
+        #expect(!entry.isCovered, "the dialog goes first")
+        try await until { !session.answers.isSigning }
+        #expect(entry.isCovered)
+    }
+
+    private func until(_ isSo: () -> Bool) async throws {
+        for _ in 0..<5_000 where !isSo() { try await Task.sleep(for: .milliseconds(1)) }
+        try #require(isSo(), "it never came")
+    }
+
     /// Nobody knows whether the Mac has it, so the ask is read again first.
-    @Test(arguments: [LinkError.noAnswer, .cut, .notConnected])
-    func anAnswerThatGotLostIsGivenAgain(_ why: LinkError) async throws {
+    @Test func anAnswerThatGotLostIsGivenAgain() async throws {
         let world = try await world()
         let (store, answers) = (try world.acme, world.session.answers)
-        world.link.fail(.approvalResolve, why)
+        world.link.fail(.approvalResolve, .noAnswer)
         await answers.give(.deny, to: try ask(41, world), in: store)
         #expect(answers.standing(of: 41, in: store).problem == "Your answer didn't reach your Mac. Answer again.")
         world.link.answer(.approvalList, "[]")
