@@ -14,6 +14,10 @@ const AS_BEFORE: &str = "
     UPDATE cards SET project = CASE number WHEN 1 THEN NULL ELSE 'app' END
         WHERE project = 'test-factory';
     UPDATE runs SET project = NULL;
+    DROP TABLE memory_judged;
+    ALTER TABLE memories DROP COLUMN score;
+    ALTER TABLE memories DROP COLUMN weighed_at;
+    ALTER TABLE memories DROP COLUMN merged_into;
     DROP TABLE deletes_unfinished;
     DROP TABLE result_pictures;
     DROP TABLE results;
