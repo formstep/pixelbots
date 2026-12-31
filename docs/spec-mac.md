@@ -101,6 +101,7 @@ says so and takes no answer until you've seen it as it is.
 | Results | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
+| A bot | What it waits for you with, first, and a click opens that in Waiting; then its cards: now, next, done | `bot.list`, `approval.list`, `board.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
 | About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
