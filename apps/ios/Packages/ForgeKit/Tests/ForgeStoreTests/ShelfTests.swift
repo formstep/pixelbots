@@ -49,22 +49,24 @@ import Testing
     /// The one before of a result that has none now would stand beside the
     /// wrong one of after.
     @Test func aPictureGoesWithTheResultItWasOf() throws {
-        func result(_ sides: [PictureSide]) -> Loaded<[ResultInfo]> {
-            Loaded(value: [
-                ResultInfo(
-                    card: 97, title: "", project: "shop", bot: "qa", run: 1, words: "", tried: [],
-                    tainted: false, atMs: 1, pictures: sides.map(Word.known))
-            ])
+        func result(_ sides: String) throws -> Loaded<[ResultInfo]> {
+            let json = """
+                [{ "card": 97, "title": "", "project": "shop", "bot": "qa", "run": 1, "words": "",
+                   "tried": [], "tainted": false, "at_ms": 1, "pictures": [\(sides)] }]
+                """
+            return Loaded(value: try Wire.decode([ResultInfo].self, from: Data(json.utf8)))
         }
         func picture(_ side: PictureSide) -> ResultPictureParams {
             ResultPictureParams(factory: "acme", card: 97, side: side)
         }
         var shelf = Shelf()
-        shelf.results = result([.before, .after])
+        shelf.results = try result(#""before", "after""#)
+        let bytes = try Wire.decode(
+            PictureData.self, from: Data(#"{ "mime_type": "image/png", "data": "" }"#.utf8))
         for side in PictureSide.allCases {
-            shelf[picture: picture(side)] = Loaded(value: PictureData(mimeType: "image/png", data: Data()))
+            shelf[picture: picture(side)] = Loaded(value: bytes)
         }
-        shelf.results = result([.after])
+        shelf.results = try result(#""after""#)
         #expect(shelf[picture: picture(.before)].value == nil)
         #expect(shelf[picture: picture(.after)].value != nil)
         shelf.results = Loaded(value: [])
