@@ -13,6 +13,7 @@ use crate::daemon::Daemon;
 use crate::git::template as git;
 use crate::host::FactoryHost;
 use crate::inside::ReadError;
+use crate::new_bots;
 use crate::platform::login_env;
 use forge_core::Slug;
 use forge_core::config::{Bot, BotToml, Factory, narrowing_taken};
@@ -117,19 +118,17 @@ pub async fn install(
     let Some(loaded) = loaded.filter(|_| refused.is_empty()) else {
         return Err(Failure::conflict(refused.join("\n")));
     };
+    // The preview said so. Rules kept for their ids stay: it showed those.
+    let dropped = new_bots::forget_memories(daemon, &host, ids(&loaded, &read)).await;
+    dropped.map_err(Failure::internal)?;
     let written = write(&host, &read).await?;
     let switched_off: Vec<String> = ours(&loaded.routines, &read)
         .map(ToString::to_string)
         .collect();
     let (wrote, off) = (read.in_factory(), switched_off.clone());
-    let new = ids(&loaded, &read);
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
     host.write(daemon.now_ms(), move |tx| {
-        // The preview said so.
-        for id in &new {
-            memories::gone::earlier_bots(tx, id)?;
-        }
         trust_yours(tx, &wrote, &[])?;
         // On this Mac even where it kept a switch for one of that name.
         for name in &off {

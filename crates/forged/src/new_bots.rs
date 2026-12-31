@@ -14,7 +14,8 @@ use forge_core::approval::{ApprovalKind, ApprovalStatus, Ask};
 use forge_core::chat::YOU;
 use forge_core::config::MAX_GUARDED;
 use forge_core::new_bot::{MAX_NEW_BOTS, NewBot};
-use forge_store::{Connection, StoreError, approvals, factory_files};
+use forge_store::memories::gone;
+use forge_store::{Connection, StoreError, Tx, approvals, factory_files};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -105,6 +106,23 @@ fn free(folder: &Folder, bots: &[BotFiles]) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// Drop the memories earlier bots left under `ids`, which bots about to be
+/// added have. Memories are kept by a bot's id and outlive it.
+///
+/// This is done before the new bots' files are there. If forged is killed
+/// once they are, the next load asks you to trust them, and a yes to that
+/// drops nothing: it can't tell a new bot from one whose folder came back.
+pub async fn forget_memories(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let all = move |tx: &mut Tx<'_>| ids.iter().try_for_each(|id| gone::earlier_bots(tx, id));
+    let dropped = host.write(daemon.now_ms(), all).await;
+    dropped
+        .map_err(|e| format!("can't drop the memories of an earlier bot: {e}; nothing was added"))
 }
 
 /// Write each of `bots` into the factory at `root` as `bots/<id>/`: all of

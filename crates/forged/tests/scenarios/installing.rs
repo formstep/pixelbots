@@ -5,6 +5,7 @@
 use crate::bot_refusals::keeps_a_rule_for;
 use crate::harness::{Daemon, approvals, git, rpc};
 use crate::memories::{kept_by, list};
+use crate::starting::{FORGETTING, TRUSTING, cut_off, trusted_after_a_restart};
 use crate::templates::{RETRO, switched};
 use forge_core::routine::Switch;
 use forge_core::template::ForgeLock;
@@ -620,6 +621,60 @@ async fn a_templates_bot_starts_without_an_earlier_ones_memories() {
     let went = vec![MemoryWent::EarlierBot; 2];
     assert_eq!(kept("retro-bot").await, (0, went));
     assert_eq!(kept("developer").await, (1, vec![]));
+}
+
+/// forged stops once a template's files are written and before they're yours:
+/// you're asked to trust them. Your yes doesn't give its bot the memories of
+/// an earlier one; the rule the preview showed is still there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_templates_bot_you_trust_after_its_install_was_cut_off_has_no_earlier_memories() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let mut d = Daemon::start([]).await;
+    keeps_a_rule_for(&mut d, "retro-bot", "always").await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    cut_off(&d, TRUSTING).await;
+    client
+        .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+        .await
+        .map_err(rpc)
+        .expect_err("cut off");
+    let written = "templates/retro/bots/retro-bot/bot.toml";
+    assert!(d.factory_path().join(written).exists());
+    drop(client);
+
+    let client = trusted_after_a_restart(&mut d).await;
+    let bots: Vec<BotInfo> = client
+        .call(method::BOT_LIST, FactoryParams { factory: None })
+        .await
+        .expect("bot.list");
+    assert!(bots.iter().any(|b| b.id == "retro-bot"), "{bots:?}");
+    assert_eq!(list(&client, "retro-bot").await.count, 0);
+    let local = std::fs::read_to_string(d.factory_data().join("local.toml")).unwrap();
+    assert!(local.contains("[[grants.retro-bot]]"), "{local}");
+}
+
+/// The memories can't be dropped: nothing of the template is written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_whose_bots_earlier_memories_cant_go_isnt_installed() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let d = Daemon::start([]).await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    let client = d.client().await;
+    let shown = preview(&client, repo.path()).await;
+    cut_off(&d, FORGETTING).await;
+    let refused = client
+        .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+        .await
+        .map_err(rpc)
+        .expect_err("they can't go");
+    let why = refused.message;
+    assert!(why.contains("nothing was added"), "{why}");
+    none_written(d.factory_path());
+    assert_eq!(list(&client, "retro-bot").await.count, 1);
 }
 
 /// A template as big as one may be is shown, all of it.

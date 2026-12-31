@@ -297,24 +297,38 @@ async fn adding_fails(client: &forge::Client) -> String {
 async fn a_bot_you_trust_after_its_adding_was_cut_off_has_nothing_of_an_earlier_one() {
     let mut d = after_an_earlier_developer().await;
     let client = d.client().await;
-    let store = async |d: &Daemon, sql: &'static str| {
-        let run = move |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute(sql, []).map(drop)?);
-        d.store().write(1, run).await.expect(sql);
-    };
-    store(
-        &d,
-        "CREATE TRIGGER cut_off BEFORE INSERT ON factory_files \
-         WHEN NEW.path LIKE 'bots/developer/%' \
-         BEGIN SELECT RAISE(ABORT, 'cut off'); END",
-    )
-    .await;
+    cut_off(&d, TRUSTING).await;
     adding_fails(&client).await;
     assert!(d.factory_path().join("bots/developer/bot.toml").exists());
     drop(client);
-    d.stop().await;
-    store(&d, "DROP TRIGGER cut_off").await;
-    d.boot().await;
+    let client = trusted_after_a_restart(&mut d).await;
+    assert!(bots(&client).await.contains(&"developer".to_string()));
+    assert_eq!(left(&d, &client).await, (false, 0));
+}
 
+/// The write that makes a new bot's files yours, for [`cut_off`].
+pub(crate) const TRUSTING: &str = "INSERT ON factory_files";
+/// The write that drops memories, for [`cut_off`].
+pub(crate) const FORGETTING: &str = "UPDATE OF deleted_at ON memories";
+
+/// From now on the store fails at `write`, as if forged stopped there.
+pub(crate) async fn cut_off(d: &Daemon, write: &str) {
+    let trigger =
+        format!("CREATE TRIGGER cut_off BEFORE {write} BEGIN SELECT RAISE(ABORT, 'cut off'); END");
+    in_store(d, trigger).await;
+}
+
+async fn in_store(d: &Daemon, sql: String) {
+    let run = move |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute(&sql, []).map(drop)?);
+    d.store().write(1, run).await.expect("the store takes it");
+}
+
+/// forged starts again with nothing [`cut_off`], and you say yes to every
+/// file it asks you to trust.
+pub(crate) async fn trusted_after_a_restart(d: &mut Daemon) -> forge::Client {
+    d.stop().await;
+    in_store(d, "DROP TRIGGER cut_off".into()).await;
+    d.boot().await;
     let client = d.client().await;
     let asks = approvals(&client).await;
     let trusts = asks.iter().filter(|a| matches!(a.ask, Ask::Trust(_)));
@@ -322,8 +336,19 @@ async fn a_bot_you_trust_after_its_adding_was_cut_off_has_nothing_of_an_earlier_
         let yes = resolve(&client, ask.id, GrantScope::Once, None).await;
         yes.expect("trusted");
     }
-    assert!(bots(&client).await.contains(&"developer".to_string()));
-    assert_eq!(left(&d, &client).await, (false, 0));
+    client
+}
+
+/// The memories can't be dropped: the bot isn't added, and you're told so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_whose_earlier_ones_memories_cant_go_isnt_added() {
+    let d = after_an_earlier_developer().await;
+    let client = d.client().await;
+    cut_off(&d, FORGETTING).await;
+    let why = adding_fails(&client).await;
+    assert!(why.contains("nothing was added"), "{why}");
+    assert!(!d.factory_path().join("bots/developer").exists());
+    assert_eq!(list(&client, "developer").await.count, 1);
 }
 
 /// So both go before there's a file of the new one to trust, however soon

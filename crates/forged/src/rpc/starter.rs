@@ -21,7 +21,6 @@ use forge_proto::{
     StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
 };
 use forge_store::Tx;
-use forge_store::memories::gone;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -207,12 +206,10 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
 }
 
 /// Drop what this Mac kept for earlier bots with the ids of those `adding`:
-/// your answers "always on this Mac", then their memories. Both outlive a bot.
-///
-/// This is done before their files are there. If forged is killed once they
-/// are, the next load asks you to trust them, and a yes to that drops nothing:
-/// it can't tell a new bot from one whose folder came back. A folder there
-/// already may be such a bot's, so then nothing is dropped.
+/// your answers "always on this Mac", which outlive a bot too, then their
+/// memories, both before the new files are there
+/// ([`new_bots::forget_memories`] says why). A folder there already may be of
+/// a bot that came back, so then nothing is dropped.
 async fn forget_earlier(
     daemon: &Daemon,
     host: &Arc<FactoryHost>,
@@ -226,8 +223,8 @@ async fn forget_earlier(
         forgot.map_err(|e| Failure::internal(format!("{e:#}; nothing was added")))
     };
     blocking("bots", forget).await?;
-    let memories = move |tx: &mut Tx<'_>| ids.iter().try_for_each(|id| gone::earlier_bots(tx, id));
-    Ok(host.write(daemon.now_ms(), memories).await?)
+    let dropped = new_bots::forget_memories(daemon, host, ids).await;
+    dropped.map_err(Failure::internal)
 }
 
 /// The bots `p` adds to `factory`, each as the starter has it or as you
