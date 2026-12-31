@@ -151,7 +151,8 @@ fn heading(p: &TemplatePreview) -> String {
 }
 
 /// Each bot, numbered if there are several, with its permissions (and
-/// what you narrowed in them) and any grant it would have on this Mac.
+/// what you narrowed in them), any grant it would have on this Mac and how
+/// many memories of an earlier bot go.
 fn bots(p: &TemplatePreview) -> Vec<Line> {
     let mut lines = vec![line(0, Tone::Heading, format!("Bots, {}", p.bots.len()))];
     for (i, b) in p.bots.iter().enumerate() {
@@ -187,6 +188,17 @@ fn bots(p: &TemplatePreview) -> Vec<Line> {
                 lines.push(line(6, Tone::Warn, one_line(g)));
             }
         }
+        let (memories, go) = match b.memories {
+            0 => continue,
+            1 => ("1 memory".to_string(), "goes"),
+            n => (format!("{n} memories"), "go"),
+        };
+        let said = format!(
+            "{memories} of an earlier bot named {} {go} when you install: the new one starts \
+             with none",
+            one_line(&b.id)
+        );
+        lines.push(line(4, Tone::Warn, said));
     }
     lines
 }

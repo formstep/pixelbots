@@ -12,6 +12,7 @@
 use super::factory_edit::{blocking, load, trust_yours};
 use super::{Failure, host, trial};
 use crate::daemon::Daemon;
+use crate::host::FactoryHost;
 use crate::new_bots::{self, BotFiles};
 use forge_core::config::{BotToml, Factory, narrowing_taken};
 use forge_core::launch;
@@ -20,7 +21,6 @@ use forge_proto::{
     StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams, StarterSuggestions,
 };
 use forge_store::Tx;
-use forge_store::memories::gone;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -186,26 +186,14 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
             refused.join("\n")
         )));
     }
-    let (at, ids) = (Arc::clone(&host), p.bots.clone());
-    let add = move || {
-        new_bots::write(&at.path, &adding).map_err(Failure::conflict)?;
-        // Your answers "always on this Mac" outlive a bot too. While they
-        // stand the new one isn't yours: it would have them.
-        at.local.forget_grants(&ids).map_err(|e| {
-            new_bots::take_back(&at.path, &adding);
-            Failure::internal(format!("{e:#}; nothing was added"))
-        })
-    };
-    blocking("bots", add).await?;
+    forget_earlier(daemon, &host, &adding).await?;
+    let root = host.path.clone();
+    let write = move || new_bots::write(&root, &adding).map_err(Failure::conflict);
+    blocking("bots", write).await?;
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
-    let (wrote, ids) = (files.clone(), p.bots.clone());
-    let yours = move |tx: &mut Tx<'_>| {
-        for id in &ids {
-            gone::earlier_bots(tx, id)?;
-        }
-        trust_yours(tx, &wrote, &[])
-    };
+    let added = files.clone();
+    let yours = move |tx: &mut Tx<'_>| trust_yours(tx, &added, &[]);
     host.write(daemon.now_ms(), yours).await?;
     load(daemon, &host, |why| {
         format!("the bots are written, but the factory doesn't load now: {why}")
@@ -215,6 +203,28 @@ pub async fn add(daemon: &Daemon, p: StarterAddParams) -> Result<StarterAdded, F
         bots: p.bots,
         files: files.into_iter().map(|(rel, _)| rel).collect(),
     })
+}
+
+/// Drop what this Mac kept for earlier bots with the ids of those `adding`:
+/// your answers "always on this Mac", which outlive a bot too, then their
+/// memories, both before the new files are there
+/// ([`new_bots::forget_memories`] says why). A folder there already may be of
+/// a bot that came back, so then nothing is dropped.
+async fn forget_earlier(
+    daemon: &Daemon,
+    host: &Arc<FactoryHost>,
+    adding: &[BotFiles],
+) -> Result<(), Failure> {
+    let ids: Vec<String> = adding.iter().map(|bot| bot.id.clone()).collect();
+    let (at, bots, theirs) = (Arc::clone(host), adding.to_vec(), ids.clone());
+    let forget = move || {
+        new_bots::none_there(&at.path, &bots).map_err(Failure::conflict)?;
+        let forgot = at.local.forget_grants(&theirs);
+        forgot.map_err(|e| Failure::internal(format!("{e:#}; nothing was added")))
+    };
+    blocking("bots", forget).await?;
+    let dropped = new_bots::forget_memories(daemon, host, ids).await;
+    dropped.map_err(Failure::internal)
 }
 
 /// The bots `p` adds to `factory`, each as the starter has it or as you
