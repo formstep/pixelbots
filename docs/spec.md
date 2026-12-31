@@ -264,7 +264,7 @@ A bot saves short notes for its later runs with `save_memory`, freely, and keeps
 | A week in which its bot worked in its project, and it neither fitted a request nor held | - 0.02 |
 | Under 0.3 | it's dropped |
 
-- A run that's given memories is told to say which held and which were wrong before its last message, with `judge_memories`. There's no run and no model call for it. The card a memory was learned on isn't one it held on.
+- A run that's given memories is told to say which held and which were wrong before its last message, with `judge_memories`. There's no run and no model call for it. A run that's marked as it starts isn't told so, as it can't judge them. The card a memory was learned on isn't one it held on.
 - A run judges those of its own project, the general ones and those whose project isn't known. A marked run judges only marked ones.
 - forged's hourly upkeep takes off what the weeks cost, counted from when each memory was saved. A run that only answers (a roll call, another bot's question) is no work, so a project that rests loses nothing. For a general one, work in any project counts.
 - `forge memory list` says the score, and no page does.

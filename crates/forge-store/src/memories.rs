@@ -15,7 +15,7 @@ pub mod score;
 
 use crate::{Result, Tx, named};
 use forge_core::memory::MAX_PER_BOT;
-use forge_core::memory::score::{Source, held, start};
+use forge_core::memory::score::{Source, start};
 use gone::{Going, Gone, How};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use score::Verdict;
@@ -234,13 +234,6 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
     {
         return Ok(Err(Refused::Full));
     }
-    let general = kept_for == For::EveryProject;
-    // Two of two projects, both marked or neither: each held where it is.
-    let same = same.filter(|same| {
-        !general && same.tainted == tainted && matches!(same.whose, Whose::Project(_))
-    });
-    let score = start(new.source, tainted);
-    let score = if same.is_some() { held(score) } else { score };
     tx.conn().execute(
         "INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
              created_at, updated_at, general, why, replaces, same_as, project, score, weighed_at)
@@ -254,12 +247,12 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
             run,
             tainted,
             tx.now_ms(),
-            general,
+            kept_for == For::EveryProject,
             new.why,
             old.as_ref().map(|old| old.id),
             same_as,
             its_project,
-            score,
+            start(new.source, tainted),
         ],
     )?;
     let id = tx.conn().last_insert_rowid();
@@ -268,12 +261,10 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
     // The card it was learned on doesn't count again as one it held on.
     let run = score::run(tx.conn(), run)?;
     score::keep_verdict(tx, id, &run, Verdict::Held)?;
-    let Some(same) = same else {
-        return Ok(Ok(saved));
-    };
-    score::held(tx, &same, &run)?;
-    let saved = of_bot(tx.conn(), new.bot, id)?;
-    Ok(Ok(saved.expect("it was saved just now")))
+    match same {
+        Some(same) => score::said_the_same(tx, saved, &same, &run).map(Ok),
+        None => Ok(Ok(saved)),
+    }
 }
 
 /// A memory that isn't gone.

@@ -1,11 +1,12 @@
 //! `judge_memories`: a bot says at the end of its work which of its memories
 //! held and which were wrong, and their scores move (ADR 67, points 14 to
-//! 16). A run that's given memories is told to call it
-//! (`crate::context::recalled`). What may be judged, and what comes of it,
+//! 16). A run that's given memories it can judge is told to call it
+//! (`crate::runs::opening`). What may be judged, and what comes of it,
 //! is the store's to say.
 
 use super::{Keeper, why_not};
 use crate::tools::{Outcome, Write};
+use forge_store::memories::Refused;
 use forge_store::memories::score::{self, Came, Verdict};
 use forge_store::{StoreError, Tx};
 use serde::Deserialize;
@@ -95,7 +96,7 @@ pub fn put(tx: &mut Tx<'_>, m: &MemoryVerdicts) -> Result<(String, bool), StoreE
             Ok(came) => came_of(id, verdict, came),
             Err(refused) => {
                 all = false;
-                format!("Memory {id} wasn't judged: {}", why_not(refused))
+                format!("Memory {id} wasn't judged: {}", unjudged(refused))
             }
         });
     }
@@ -105,7 +106,19 @@ pub fn put(tx: &mut Tx<'_>, m: &MemoryVerdicts) -> Result<(String, bool), StoreE
     Ok((said.join("\n"), all))
 }
 
-fn came_of(id: i64, verdict: Verdict, came: Came) -> String {
+/// Why a memory isn't judged. A marked run isn't told to save anything
+/// beside it: what held would only be there twice, once marked.
+fn unjudged(refused: Refused) -> String {
+    match refused {
+        Refused::Unmarked => {
+            "this run read untrusted content, so it can't judge that memory. Nothing to do.".into()
+        }
+        other => why_not(other),
+    }
+}
+
+/// What the model is told came of its `verdict` on memory `id`.
+pub(super) fn came_of(id: i64, verdict: Verdict, came: Came) -> String {
     match (came, verdict) {
         (Came::Scored, Verdict::Held) => format!("Memory {id} held."),
         (Came::Scored, Verdict::Wrong) => format!("Memory {id} was wrong."),

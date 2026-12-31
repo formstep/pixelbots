@@ -19,7 +19,7 @@ use crate::context::{memory_named, memory_told};
 use forge_core::memory::score::Source;
 use forge_core::memory::{self, Kept, MAX_PER_BOT, MAX_WHY, Unkept};
 use forge_core::redact::Redactor;
-use forge_store::memories::score::{self, Verdict};
+use forge_store::memories::score::{self, Came, Verdict};
 use forge_store::memories::{self, Beside, For, Memory, NewMemory, Refused, Whose};
 use forge_store::memories::{gone, matching};
 use forge_store::runs::{self, Run};
@@ -289,11 +289,15 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
             if other.is_some_and(|other| says_it_already(&other, &run, m.kept_for)) {
                 // It held, then. That a marked run can't say so of an
                 // unmarked one changes nothing here.
-                let _ = score::judge(tx, bot, id, run_id, Verdict::Held)?;
-                return Ok((
-                    format!("Nothing new was saved: memory {id} says it already."),
-                    true,
-                ));
+                let came = score::judge(tx, bot, id, run_id, Verdict::Held)?;
+                let said = match came {
+                    Ok(came @ Came::General(_)) => {
+                        let came = judge::came_of(id, Verdict::Held, came);
+                        format!("Nothing new was saved. {came}")
+                    }
+                    _ => format!("Nothing new was saved: memory {id} says it already."),
+                };
+                return Ok((said, true));
             }
         }
         Some(Beside::Replaces(id)) if m.kept_for == For::ItsProject => {

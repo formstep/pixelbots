@@ -70,9 +70,31 @@ pub(super) fn run(conn: &Connection, id: &str) -> Result<Run> {
     runs::get(conn, id)?.ok_or_else(|| StoreError::NotFound(format!("there's no run {id}")))
 }
 
+/// `saved`, which `run` saved just now, says the same as `same`: two of two
+/// projects, both marked or neither, held once each where they are, and may
+/// become one at once. `saved` as it is after that, gone if the other stays.
+pub(super) fn said_the_same(
+    tx: &mut Tx<'_>,
+    saved: Memory,
+    same: &Memory,
+    run: &Run,
+) -> Result<Memory> {
+    let of_two_projects = matches!(
+        (&saved.whose, &same.whose),
+        (Whose::Project(one), Whose::Project(other)) if one != other
+    );
+    if !of_two_projects || saved.tainted != same.tainted {
+        return Ok(saved);
+    }
+    set(tx, saved.id, score::held(saved.score))?;
+    held(tx, same, run)?;
+    let saved = super::of_bot(tx.conn(), &saved.bot, saved.id)?;
+    Ok(saved.expect("it was saved just now"))
+}
+
 /// `memory` held in `run`, which may be of another project if the bot saved
 /// there that it says the same.
-pub(super) fn held(tx: &mut Tx<'_>, memory: &Memory, run: &Run) -> Result<Came> {
+fn held(tx: &mut Tx<'_>, memory: &Memory, run: &Run) -> Result<Came> {
     if !keep_verdict(tx, memory.id, run, Verdict::Held)? {
         return Ok(Came::Already);
     }

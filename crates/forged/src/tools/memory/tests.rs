@@ -462,6 +462,9 @@ async fn a_marked_run_judges_nothing_unmarked_and_none_judges_another_projects()
                 let (said, ok) = judging(tx, run, held, wrong);
                 assert!(!ok && said.contains("wasn't judged"), "{run}: {said}");
                 assert!(said.contains("read untrusted content"), "{run}: {said}");
+                // A marked copy of what held is no use to anyone.
+                assert!(said.ends_with("Nothing to do."), "{run}: {said}");
+                assert!(!said.to_lowercase().contains("save"), "{run}: {said}");
             }
         }
         for run in ["card", "told"] {
@@ -521,6 +524,32 @@ async fn two_projects_that_say_the_same_make_one_for_every_project() {
         let one = memories::get(tx.conn(), 1)?.expect("it stays");
         assert_eq!((one.whose, one.score), (Whose::EveryProject, 80));
         assert!(memories::current(tx.conn(), "developer", 2)?.is_none());
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// Its bot hears the number that stands, not that of the one that went.
+#[tokio::test]
+async fn one_said_again_may_become_one_with_another_projects_that_stays() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        call(tx, "told", &args("The tests need Postgres."));
+        of_shop(tx, 1);
+        let same = |id| SaveMemoryArgs {
+            same_as: Some(id),
+            ..args("The tests need Postgres.")
+        };
+        assert_eq!(call(tx, "card", &same(1)).0, "Saved as memory 2.");
+        let sql = "UPDATE memories SET score = 90 WHERE id = 1";
+        tx.conn().execute(sql, [])?;
+        // 0.90 and 0.70 are 0.80 together.
+        let (said, ok) = call(tx, "told", &same(2));
+        assert!(ok && said.starts_with("Nothing new was saved. "), "{said}");
+        assert!(said.contains("memory 1, for every project"), "{said}");
+        assert!(memories::current(tx.conn(), "developer", 2)?.is_none());
+        let one = memories::get(tx.conn(), 1)?.expect("it stays");
+        assert_eq!((one.whose, one.score), (Whose::EveryProject, 80));
         Ok(())
     });
     tried.await.expect("tried");
