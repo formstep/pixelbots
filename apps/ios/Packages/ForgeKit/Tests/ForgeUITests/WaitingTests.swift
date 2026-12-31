@@ -1,4 +1,5 @@
 import AskSamples
+import ForgeDemo
 import SwiftUI
 import Testing
 
@@ -48,9 +49,10 @@ import Testing
 
     /// As docs/design/ios/waiting.html has them.
     @Test func everyAskStandsWholeTheOldestFirst() async throws {
-        let stage = try await stage(Demo().session, Self.whole)
+        // Over a link that brings no answers yet.
+        let stage = try await stage(Demo(link: StagedLink()).session, Self.whole)
         let heard = try await stage.heard()
-        try stage.picture().keep("waiting-whole")
+        try stage.picture().keep("waiting-whole-off")
         let labels = heard.map(\.label)
         #expect(
             labels.prefix(28) == [
@@ -83,12 +85,14 @@ import Testing
     /// Amber is for the mark and the count only, and both signed answers
     /// look alike.
     @Test func noAnswerIsPushed() async throws {
-        let stage = try await stage(Demo().session)
-        let (drawn, heard) = (try stage.picture(), try await stage.heard())
-        for label in ["Allow once, asks for Face ID", "Deny, asks for Face ID"] {
-            let answer = try #require(heard.first { $0.label == label }).frame
-            #expect(!drawn.has(.accentFill, in: answer) && !drawn.has(.bad, in: answer), "\(label)")
-            #expect(!drawn.has(.text, in: answer), "off, so fainter than one that's on")
+        for isOn in [false, true] {
+            let stage = try await stage(Demo(link: isOn ? DemoLink() : StagedLink()).session)
+            let (drawn, heard) = (try stage.picture(), try await stage.heard())
+            for label in ["Allow once, asks for Face ID", "Deny, asks for Face ID"] {
+                let answer = try #require(heard.first { $0.label == label }).frame
+                #expect(!drawn.has(.accentFill, in: answer) && !drawn.has(.bad, in: answer), "\(label)")
+                #expect(drawn.has(.text, in: answer) == isOn, "off, it's fainter than one that's on")
+            }
         }
         let whole = try await self.stage(Demo().session, Self.whole)
         let notYet = try #require(try await whole.heard().first { $0.label == "Not yet" }).frame
@@ -232,6 +236,93 @@ import Testing
     }
 
     // MARK: Answering
+
+    /// The app on the made-up factory, which takes every answer a phone gives.
+    private func answering() async throws -> (Demo, Stage) {
+        let demo = try await Demo()
+        return (demo, try await stage(demo.session, Self.whole))
+    }
+
+    private func press(_ label: String, on stage: Stage) async throws {
+        try #require(try await stage.heard().first { $0.label == label && $0.isOn }).press()
+    }
+
+    @Test func aCommandIsAllowedAndSaysWhatOnlyTheMacDoes() async throws {
+        let (demo, stage) = try await answering()
+        let heard = try await stage.heard()
+        try stage.picture().keep("waiting-whole")
+        let labels = heard.map(\.label)
+        #expect(!labels.contains(AskPage.cantYet))
+        #expect(labels.contains("Keeping a rule or changing the command is done on your Mac."))
+        try await press("Allow once, asks for Face ID", on: stage)
+        try await until { demo.store.waitingAsks.first?.id == 42 }
+        try await stage.settle()
+        #expect(try await !stage.heard().contains { $0.label.hasPrefix("qa wants") })
+        #expect(demo.session.answers.taken == 1)
+    }
+
+    @Test func aQuestionTakesAChoice() async throws {
+        let (demo, stage) = try await answering()
+        try await press("White with an outline, as the other buttons", on: stage)
+        try await until { !demo.store.waitingAsks.contains { $0.id == 43 } }
+        #expect(demo.session.answers.taken == 1)
+    }
+
+    /// The field takes the button's place, and the dock goes meanwhile.
+    @Test func aQuestionIsAnsweredInWords() async throws {
+        let whereabouts = Whereabouts()
+        let demo = try await Demo()
+        let stage = try await stage(demo.session, Self.whole, whereabouts)
+        try await press("Answer in words", on: stage)
+        try await until { whereabouts.answers == 43 }
+        let heard = try await stage.heard()
+        try stage.picture().keep("waiting-words")
+        #expect(heard.first { $0.label == "Answer in words" }?.role != "AXButton")
+        #expect(!heard.contains { $0.label.hasPrefix("Write to") })
+        #expect(!heard.contains { $0.role == "AXTabGroup" })
+        // Another ask's answers are off, so a slip gives none.
+        let allow = try #require(heard.first { $0.label.hasPrefix("Allow once") })
+        #expect(!allow.isOn)
+        try stage.putAway()
+        try await until { whereabouts.answers == nil }
+        #expect(try await stage.heard().contains { $0.role == "AXTabGroup" })
+    }
+
+    @Test func whyAnAnswerWasntTakenStandsUnderThem() async throws {
+        let demo = try await Demo()
+        let store = demo.store
+        let asks = try #require(store.asks.value)
+        let words = "Your answer didn't reach your Mac. Answer again."
+        let draw = { (standing: PhoneAnswers.Standing, isAway: Bool) in
+            var giving = Giving()
+            (giving.way, giving.standing) = (.all, standing)
+            let page = AskPage(asks[0], store.place(of: asks[0]), store.leader, demo.seen().moment).on(.all)
+            return try await Stage(
+                AskView(
+                    page: page, look: nil, talk: nil, isOn: !isAway, canSend: true, isAway: isAway,
+                    giving: giving),
+                of: demo.session)
+        }
+        var lost = PhoneAnswers.Standing()
+        lost.problem = words
+        let refused = try await draw(lost, false)
+        #expect(try await refused.heard().contains { $0.label.contains(words) })
+        try refused.picture().keep("ask-refused")
+        // Without the Mac nobody knows yet.
+        let away = try await draw(lost, true).heard()
+        #expect(!away.contains { $0.label.contains(words) })
+        #expect(away.contains { $0.label == "Connect to answer." })
+        var changed = PhoneAnswers.Standing()
+        (changed.hasChanged, changed.isResting) = (true, true)
+        let rests = try await draw(changed, false).heard()
+        #expect(rests.contains { $0.label == "This ask changed. Read it again." })
+        #expect(rests.first { $0.label.hasPrefix("Allow once") }?.isOn == false)
+        var going = PhoneAnswers.Standing()
+        going.going = .deny
+        let goes = try await draw(going, false)
+        #expect(try await !goes.heard().contains { $0.label.hasSuffix("Face ID") && $0.isOn })
+        try goes.picture().keep("ask-going")
+    }
 
     @Test func notYetOpensTheCardToWriteOn() async throws {
         let demo = try await Demo()

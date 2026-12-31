@@ -1110,9 +1110,12 @@ Some cases say less:
 4. On the result a sheet goes back to where it was opened from. The ask is gone from Waiting, whose other
    answers are off for 2 seconds, and its notice in a chat is Forge's line.
 
-**Until the app can send answers** (I3, I9) they're drawn and off, under one line: "Answer this on your Mac.
-This version of the app can't yet." That goes for a signed ask, a question and a mention. "Not yet" works
-once the app can send messages (I7), and is off under the same line until then.
+**Over a link that brings no answers** they're drawn and off, under one line: "Answer this on your Mac.
+This version of the app can't yet." That's a phone paired with a Mac until I9; the made-up factory takes
+them since I3, signed by a key in memory. It goes for a signed ask, a question and a mention. "Not yet"
+works wherever a message can be sent.
+
+**While you answer in words** the dock is out of the way, and the answers of every other ask are off.
 
 | What comes instead | The app |
 |---|---|

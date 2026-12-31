@@ -369,7 +369,7 @@ To the real factory:
 
 Then:
 
-- [ ] I3: asks, on the made-up factory
+- [x] I3: asks, on the made-up factory (#210): answered in the simulator, with a key in memory
 - [ ] I9 with R9: signed answers, and the Mac's switch
 - [x] R6: `ask_you`, a bot's question to you, on the Mac (#211): the tool, `question.answer`, the card and
   `forge approval answer`. Answering one from the fake phone is #212's, with R9. `scripts/asks_you.py`

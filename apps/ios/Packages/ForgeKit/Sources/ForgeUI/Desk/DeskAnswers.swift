@@ -15,12 +15,16 @@ struct DeskAsk: View {
     var isInChat = false
 
     var body: some View {
-        let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        let whole = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        // Beside its forged the Mac app has answers of its own.
+        let giving = store.isHere ? Giving() : Giving(info, in: store)
+        let page = whole.on(giving.way)
         VStack(alignment: .leading, spacing: Space.xl) {
             AskView(
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
                 talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
-                canSend: store.canSend, hasAnswersUnder: store.isHere)
+                canSend: store.canSend, isAway: seen.isAway, giving: giving,
+                hasAnswersUnder: store.isHere)
             if store.isHere, case .done(let done) = info.ask {
                 DeskAskedResult(store: store, done: done, run: info.run)
             }
@@ -32,6 +36,7 @@ struct DeskAsk: View {
         }
         .padding(Space.xl)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
+        .onChange(of: info) { old, new in store.answers.look(at: [new], after: [old], in: store) }
     }
 }
 

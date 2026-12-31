@@ -32,9 +32,12 @@ public struct Hello: Decodable, Hashable, Sendable {
     public var mac: String
     /// Set if the hello paired the phone.
     public var paired: Paired?
+    /// Whether the Mac takes signed answers from phones. It says so to a
+    /// phone alone.
+    public var signedAnswers: Bool?
 
-    public init(mac: String, paired: Paired? = nil) {
-        (self.mac, self.paired) = (mac, paired)
+    public init(mac: String, paired: Paired? = nil, signedAnswers: Bool? = nil) {
+        (self.mac, self.paired, self.signedAnswers) = (mac, paired, signedAnswers)
     }
 
     public struct Paired: Decodable, Hashable, Sendable {
