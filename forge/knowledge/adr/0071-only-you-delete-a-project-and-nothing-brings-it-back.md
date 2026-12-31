@@ -25,18 +25,20 @@ memories go with it.
 5. **What's never touched:** your folder, its branches and commits, the bots, other projects and general memories.
    What a card's copy holds that isn't committed is committed on that card's branch first, as when a card is done.
    Where Git can't do that, nothing is deleted: the refusal names the card, so its work is never lost with the copy.
+   So it is with a commit that Forge wrote and the branch hasn't taken, also where the copy's folder is gone.
 6. **Refused, with the reason and what to do:** the main project, and one that has a run or a workflow run that isn't
    over, a card whose work is coming in, a card with work that Git can't commit, or an open ask, one that would move a
    card into it among them. A delete stops nothing. forged checks all but the commits in the transaction that deletes,
    so nothing can start in between; the commits are made just before it.
 7. **Gone at once, and really erased.** All rows go in one transaction, and the search index is made anew. Right after
    it forged rewrites the database file, so the words aren't left in its free pages or its write-ahead log, and
-   removes the folders. A table says which of the two is left to do, so forged goes on with it after a crash, and each
-   hour if something couldn't be done. Neither waits for the other: a folder that can't be removed is tried again
-   alone.
+   removes the older copies and the folders. A table says what's left to do, so forged goes on with it after a crash,
+   and each hour if something couldn't be done. None waits for another: a copy or a folder that can't be removed is
+   tried again alone.
 8. **Forge's older copies of the database go too:** the daily ones, and those from before an upgrade. They hold the
-   project whole. One new copy is made first, without it. A copy you made yourself under another name stays. This is
-   done once for each delete, so a copy made after it is never removed for a folder that's still there.
+   project whole. One new copy is made first, without it. A copy you made yourself under another name stays. Which
+   ones are older is written down once for each delete, so a copy made after it is never removed for a folder or an
+   older copy that's still there.
 9. **What still names it says so without its words.** The event `project.deleted` has the name and nothing else. A run
    keeps its row with its bot, times and tokens, since what was used is counted from it, and a memory keeps its number,
    which is never given again.

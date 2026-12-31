@@ -167,11 +167,15 @@ pub async fn commit_all(
 ) -> Result<Option<i64>, StoreError> {
     for copy in copies {
         let card = copy.card;
-        // One that somebody removed has nothing left to commit.
-        if !Path::new(&copy.path).is_dir() {
+        if Path::new(&copy.path).is_dir() {
+            left::settle(daemon, host, copy).await?;
+        } else if copy.unlanded.is_none() {
+            // One that somebody removed has nothing left to commit.
             continue;
+        } else if let Err(e) = left::land(daemon, host, copy).await {
+            tracing::error!(card, error = %e, "a card's commit isn't on its branch yet");
+            return Ok(Some(card));
         }
-        left::settle(daemon, host, copy).await?;
         let read = host.store.read(move |c| card_copies::of_card(c, card));
         // What's written for its branch isn't there until that takes it.
         if read
@@ -204,4 +208,127 @@ async fn drop_branch(
     let dir = Path::new(&copy.repository);
     let env = worktrees::git_env(daemon, dir).await;
     Ok(copying::drop_merged(dir, &env, &copy.branch, &came.onto).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{card, forged_with_factory};
+    use forge_core::chat::Place;
+    use forge_store::card_copies::{Left, LeftOut, Making, Unlanded};
+    use forge_store::{channels, messages};
+    use forge_testkit::git::run;
+
+    /// A forged that stopped before the card's branch took the commit it
+    /// wrote, and then somebody removed the copy's folder.
+    struct Stopped {
+        _home: tempfile::TempDir,
+        daemon: Arc<Daemon>,
+        host: Arc<FactoryHost>,
+        repository: tempfile::TempDir,
+        card: i64,
+        sha: String,
+    }
+
+    const BRANCH: &str = "forge/card-1";
+
+    impl Stopped {
+        async fn new() -> Self {
+            let (home, daemon, host) = forged_with_factory().await;
+            let repository = tempfile::tempdir().expect("a repository");
+            let at = repository.path();
+            run(at, &["init", "-q", "-b", "main"]);
+            run(at, &["commit", "-q", "--allow-empty", "-m", "first"]);
+            run(at, &["branch", BRANCH]);
+            let base = run(at, &["rev-parse", "HEAD"]);
+            let tree = ["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "zebra"];
+            let sha = run(at, &tree);
+
+            let folder = at.to_str().expect("a name").to_string();
+            let work = Unlanded {
+                sha: sha.clone(),
+                parent: base.clone(),
+            };
+            let made = host.write(daemon.now_ms(), move |tx| {
+                let card = card(tx)?.number;
+                channels::ensure(tx, &Place::Card(card).to_string(), "factory")?;
+                let making = Making {
+                    card,
+                    repository: &folder,
+                    path: "/nowhere/card-1",
+                    branch: BRANCH,
+                    base: &base,
+                    onto: "main",
+                };
+                card_copies::making(tx, making)?;
+                card_copies::made(tx, card, &base, &LeftOut::default())?;
+                card_copies::worked(tx, card, &Left::Written(work), None)?;
+                Ok(card)
+            });
+            let card = made.await.expect("made");
+            Self {
+                _home: home,
+                daemon,
+                host,
+                repository,
+                card,
+                sha,
+            }
+        }
+
+        async fn copy(&self) -> Copy {
+            let card = self.card;
+            let read = self.host.store.read(move |c| card_copies::of_card(c, card));
+            read.await.expect("read").expect("a copy")
+        }
+
+        async fn commit_all(&self) -> Option<i64> {
+            let _one_at_a_time = self.host.copies.lock().await;
+            let copies = vec![self.copy().await];
+            let left = commit_all(&self.daemon, &self.host, copies).await;
+            left.expect("tried")
+        }
+
+        fn git(&self, args: &[&str]) -> String {
+            run(self.repository.path(), args)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_commit_whose_folder_is_gone_lands_before_a_delete() {
+        let of = Stopped::new().await;
+        assert_eq!(of.commit_all().await, None);
+        assert_eq!(of.git(&["rev-parse", BRANCH]), of.sha);
+        assert_eq!(of.copy().await.unlanded, None);
+    }
+
+    /// Nothing else has what's in it, so it stays known however often it's
+    /// tried, until you've merged it in.
+    #[tokio::test]
+    async fn a_commit_that_cant_land_is_kept_though_its_folder_is_gone() {
+        let of = Stopped::new().await;
+        of.git(&["checkout", "-q", BRANCH]);
+        of.git(&["commit", "-q", "--allow-empty", "-m", "yours"]);
+
+        for _again in 0..2 {
+            assert_eq!(of.commit_all().await, Some(of.card));
+            look(&of.daemon, &of.host).await.expect("looked");
+        }
+        let copy = of.copy().await;
+        assert_eq!(copy.unlanded.map(|work| work.sha), Some(of.sha.clone()));
+        let why = copy.problem.expect("why");
+        let merge = format!("merge the commit {} into `{BRANCH}`", of.sha);
+        assert!(why.ends_with(&merge), "{why}");
+        let place = Place::Card(of.card).to_string();
+        let read = move |c: &Connection| messages::history(c, &place, None, 9);
+        let told = of.host.store.read(read).await.expect("read");
+        let said = format!("not committed: {why}");
+        let times = told.iter().filter(|told| told.text == said).count();
+        assert_eq!(times, 1, "the card says why, once");
+
+        of.git(&["merge", "-q", "--no-edit", &of.sha]);
+        assert_eq!(of.commit_all().await, None);
+        let copy = of.copy().await;
+        assert_eq!((copy.unlanded, copy.problem), (None, None));
+    }
 }

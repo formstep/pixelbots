@@ -42,14 +42,15 @@ impl Store {
         Ok(true)
     }
 
-    /// Leave nothing on the disk of what was deleted (ADR 71): not in the
-    /// database's free pages or its write-ahead log, nor in the copies of it
-    /// Forge made, whose place one takes as it is now, as `day`'s.
+    /// Leave nothing of what was deleted (ADR 71) in the database's file: not
+    /// in its free pages or its write-ahead log. A copy is made of it as it
+    /// is now, as `day`'s. The names of the older ones Forge made, which
+    /// still have it and are to go ([`Store::remove_copy`]).
     ///
     /// Doing it twice does no harm, so one that's cut short is done again.
     /// The store does nothing else until its file is written anew, which
     /// takes about a second per few hundred MB.
-    pub async fn erase_deleted(&self, day: &str) -> Result<()> {
+    pub async fn erase_deleted(&self, day: &str) -> Result<Vec<String>> {
         let folder = folder(&self.path);
         let copy = folder.join(format!("daily-{day}.db"));
         self.run(move |conn| {
@@ -63,14 +64,21 @@ impl Store {
             }
             write(conn, &copy)?;
             // Only now: what can't be copied anew costs no older one.
-            for old in made_by_forge(&folder)? {
-                if old != copy {
-                    std::fs::remove_file(old)?;
-                }
-            }
-            Ok(())
+            let mut older = made_by_forge(&folder)?;
+            older.retain(|old| *old != copy);
+            let name = |old: PathBuf| Some(old.file_name()?.to_str()?.to_string());
+            Ok(older.into_iter().filter_map(name).collect())
         })
         .await
+    }
+
+    /// Remove the copy called `name`; nothing if it's gone already. It
+    /// blocks.
+    pub fn remove_copy(&self, name: &str) -> Result<()> {
+        match std::fs::remove_file(folder(&self.path).join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -258,7 +266,10 @@ mod tests {
         assert!(on_disk(dir.path(), "zebra"), "SQLite still has it");
 
         for _again in 0..2 {
-            store.erase_deleted("2026-02-02").await.unwrap();
+            for older in store.erase_deleted("2026-02-02").await.unwrap() {
+                store.remove_copy(&older).unwrap();
+                store.remove_copy(&older).unwrap(); // gone already
+            }
             assert!(!on_disk(dir.path(), "zebra"));
             assert_eq!(
                 names(&folder),

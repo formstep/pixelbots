@@ -305,6 +305,9 @@ impl Maker<'_> {
             ));
         }
         let copy = left::land(self.daemon, self.host, copy).await?;
+        if let (Some(_), Some(why)) = (&copy.unlanded, &copy.problem) {
+            return Err(format!("its last work isn't on `{}`: {why}", copy.branch));
+        }
         let is_there = |copy: &Copy| {
             let found = Path::new(&copy.path).symlink_metadata();
             found.is_ok_and(|at| at.is_dir())
