@@ -1,15 +1,20 @@
-#if os(macOS)
 import AVFoundation
 import Speech
 
-/// Turns speech into words with Apple's own recognizer, on this Mac: nothing
-/// that's said leaves it.
+/// Turns speech into words with Apple's own recognizer, on this device:
+/// nothing that's said leaves it.
 struct Hearing {
     enum Failure: Error {
-        /// The recognizer doesn't know the Mac's language.
+        /// The recognizer doesn't know the device's language.
         case language
         /// You didn't let the app hear you, or there's no microphone.
         case microphone
+    }
+
+    /// Whether the recognizer is on this device and knows its language.
+    static func knowsYourLanguage() async -> Bool {
+        guard SpeechTranscriber.isAvailable else { return false }
+        return await SpeechTranscriber.supportedLocale(equivalentTo: .current) != nil
     }
 
     /// What was said so far, each time it's known better. It ends once
@@ -17,11 +22,13 @@ struct Hearing {
     static func words(
         in sound: AsyncStream<Sound>, _ take: @escaping @MainActor (String) -> Void
     ) async throws {
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else {
+        guard SpeechTranscriber.isAvailable,
+            let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+        else {
             throw Failure.language
         }
         let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-        // The language's model, once: Apple gives it to the whole Mac.
+        // The language's model, once: Apple gives it to the whole device.
         if let missing = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             try await missing.downloadAndInstall()
         }
@@ -34,7 +41,7 @@ struct Hearing {
         let feeding = Task {
             var made: AVAudioConverter?
             for await piece in sound {
-                let buffer = piece.buffer
+                let buffer = AVAudioPCMBuffer(copying: piece)
                 if made?.inputFormat != buffer.format {
                     made = AVAudioConverter(from: buffer.format, to: format)
                 }
@@ -55,10 +62,8 @@ struct Hearing {
     }
 }
 
-/// A piece of sound. Whoever makes one doesn't touch it again.
-struct Sound: @unchecked Sendable {
-    let buffer: AVAudioPCMBuffer
-}
+/// A piece of sound.
+typealias Sound = AVReadOnlyAudioPCMBuffer
 
 extension AVAudioConverter {
     fileprivate func converted(
@@ -89,43 +94,3 @@ extension AVAudioConverter {
         }
     }
 }
-
-/// The microphone, from when it's made until it's closed.
-final class Microphone {
-    let sound: AsyncStream<Sound>
-    private let more: AsyncStream<Sound>.Continuation
-    private let engine = AVAudioEngine()
-
-    init() async throws {
-        (sound, more) = AsyncStream.makeStream()
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            throw Hearing.Failure.microphone
-        }
-        let format = engine.inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw Hearing.Failure.microphone
-        }
-        Self.listen(to: engine.inputNode, format, more)
-        try engine.start()
-    }
-
-    /// Its block runs on the audio's own thread, so it's made where nothing
-    /// is the main actor's.
-    private nonisolated static func listen(
-        to node: AVAudioInputNode, _ format: AVAudioFormat,
-        _ more: AsyncStream<Sound>.Continuation
-    ) {
-        node.installTap(onBus: 0, bufferSize: 4_096, format: format) { buffer, _ in
-            // The engine uses its buffer again.
-            guard let own = buffer.copy() as? AVAudioPCMBuffer else { return }
-            more.yield(Sound(buffer: own))
-        }
-    }
-
-    func close() {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        more.finish()
-    }
-}
-#endif

@@ -60,6 +60,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Forge
         INFOPLIST_KEY_NSCameraUsageDescription: Forge uses the camera to read the pairing code on your Mac and to take pictures you send to your bots.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Forge listens while you hold the microphone in the prompt, and turns what you say into text on this iPhone.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Forge turns what you say into text on this iPhone.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Forge asks for Face ID before it sends your answer to a bot, and to open the app.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

@@ -65,7 +65,7 @@ The prompt is the iPhone's (I§5.4), and it takes commands and names as you type
   kept, and never sent to a bot.
 - `@` lists the bots.
 - **Hold to talk:** while the button is held, Apple's recognizer turns what you say into text in the
-  prompt, on this Mac. Nothing is sent until you send it.
+  prompt, on this Mac. Nothing is sent until you send it (I§5.4).
 
 There are no shell commands (`!`) in the app.
 

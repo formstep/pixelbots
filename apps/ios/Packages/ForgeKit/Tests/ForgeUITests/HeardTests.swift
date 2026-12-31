@@ -99,7 +99,7 @@ import Testing
             projects.map(\.label) == [
                 "Projects", "shop, asks you, 8 cards left, new messages",
                 "checkout, asks you, 2 cards left", "mobile till, 2 cards left",
-                "4 quiet projects", "Add a picture", "Send",
+                "4 quiet projects", "Talk", "Send",
                 "Write to lead, or to another bot with @", "", "Waiting, 3", "Projects", "Bots",
             ])
         #expect(labels(projects, "AXHeading") == ["Projects"])

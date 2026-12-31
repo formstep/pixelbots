@@ -116,7 +116,8 @@ final class Stage {
 
     init(
         _ screen: some View, of session: Session, _ setting: Setting = .dark,
-        _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil
+        _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil,
+        ears: Ears? = .hearing()
     ) async throws {
         let page = Phone(session: session, setting: setting, place: place) { screen }
             .frame(width: setting.screen.width, height: setting.screen.height)
@@ -126,6 +127,7 @@ final class Stage {
             .scrollIndicators(.never)
             .tint(Paint.text)
             .environment(whereabouts)
+            .environment(\.ears, ears)
             .environment(\.colorScheme, setting.scheme)
             .environment(\.dynamicTypeSize, setting.size)
             .environment(\.skeletonPause, setting.pause)

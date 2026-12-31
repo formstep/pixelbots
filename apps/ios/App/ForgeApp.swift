@@ -18,10 +18,13 @@ struct ForgeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            switch way {
-            case .demo(let session): RootView(session: session)
-            case .mac(let entry): EntryView(entry: entry)
+            Group {
+                switch way {
+                case .demo(let session): RootView(session: session)
+                case .mac(let entry): EntryView(entry: entry)
+                }
             }
+            .listens()
         }
     }
 

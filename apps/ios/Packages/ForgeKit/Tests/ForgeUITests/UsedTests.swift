@@ -177,6 +177,6 @@ import Testing
             atBots, at: .used)
         await both.settled()
         let once = try await stage.heard().map(\.label)
-        #expect(Set(once.prefix(2)) == [words, "Try again"] && once[2] == "Add a picture")
+        #expect(Set(once.prefix(2)) == [words, "Try again"] && once[2] == "Talk")
     }
 }

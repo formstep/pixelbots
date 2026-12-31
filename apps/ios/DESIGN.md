@@ -395,6 +395,7 @@ diamond doesn't say that something waits.
 | To your previous message | arrow-up |
 | To the newest message | `arrow-down` |
 | Add a picture | `plus` |
+| Hold to talk | `microphone-fill` |
 | A picture that's no longer kept | `image` |
 | Answer on the Mac, answered on the Mac | `laptop` |
 | The Mac isn't connected | `moon-fill` |
@@ -767,6 +768,11 @@ The first tab: every ask, whole, each on a panel of its own. Built from the [ask
 Built on `TextField(axis: .vertical)` in a shape of ours: `field` with a `field-edge` outline,
 solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a card and on a tab.
 
+- **Hold to talk** (`microphone-fill`, `text` on the disc) stands at the leading edge until pictures can be
+  sent. The mockups show the `plus` that comes then, and the microphone moves beside the send button. Held, it's
+  `on-accent` on `accent-fill`, and an empty prompt says "Listening…" in the hint's place, as your finger
+  covers the button. It answers with the system's start haptic. What went wrong is said in a popover at the
+  button. On a phone that doesn't know your language it's gone, and the words start `space-l` from the edge.
 - **Parts:** `plus` at the leading edge (the system's menu: Photo Library, Take Photo), the text in
   Body, the send button at the trailing edge. Each button is `tap` by `tap` with a disc of 36 in
   `raised`, 10 from the prompt's end.

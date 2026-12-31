@@ -45,7 +45,7 @@ you'd change, you ask a bot for, in the prompt at the foot of every screen.
 
 | Left out | Instead |
 |---|---|
-| Payment, speech, other systems than iOS, several people (ADR 42) | The iPhone keyboard's dictation works in the message field |
+| Payment, replies read aloud, other systems than iOS, several people (ADR 42) | |
 | Making or changing a factory, a bot, a routine, a project, a secret, a permission | Ask a bot, or do it on the Mac |
 | An answer that keeps a rule, an edited command, and every ask that changes the factory's files or what bots may do | Shown whole; answered on the Mac ([§6.6](#66-an-ask-answered-on-the-mac)) |
 | Moving, making or editing a card | Ask a bot. A phone may write on a card |
@@ -479,13 +479,22 @@ Mockups: [project-chat.html](design/ios/project-chat.html),
 
 | Part | What it does |
 |---|---|
-| `+` | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
+| `+`, from milestone I5 on | Apple's menu: **Photo Library** (`PhotosPicker`, which needs no permission) and **Take Photo** (the camera) |
+| The microphone, at the leading edge until the `+` comes | Hold to talk, below |
 | The text | Grows to six lines, then scrolls. The placeholder says who gets it: "Write to lead · @ another bot" in the factory's chat, "Write to shop · @ a bot" in a project, "Write to developer" on a card. The keyboard's dictation works here |
 | The pictures you added, above the text, each with `×` | At most four (R§8.3). A fifth isn't taken, and a line says "A message carries up to 4 pictures." |
 | The send button | On when there's text or a picture |
 | A line above the field: what sending starts | `channel.preview { channel, text }` → `runs[]` (`bot`, `card`), `unknown_mentions`. "Sending starts designer, on #62"; "Sending starts no bot. Name one with @."; "No bot is called @desinger." Asked 300 ms after you stop typing. In the factory's chat it shows only when you name another bot or one nobody knows, as the rest goes without saying |
 | Bots' names, in a row above the field, while the word you type starts with `@` | `bot.list` |
 
+- **Hold to talk:** while you hold the microphone, Apple's recognizer turns what you say into text in the
+  field, on this phone: nothing you say leaves it. Your words go after what's there, and nothing is sent
+  until you send it. An empty field says "Listening…" meanwhile. It ends when you let go, when a call comes
+  and when the app goes to the back. Once you change or send the text, what's still heard goes nowhere.
+  - The microphone is asked for at the first hold, not before. After a no it says "Forge can't hear you.
+    Allow the microphone in Settings.", with a button that opens them.
+  - A tap says "Hold the button while you talk." With VoiceOver it's on and off.
+  - Where the phone can't turn your language into text by itself, there's no button. The simulator can't.
 - **A picture is made ready on the phone** before it's sent, as R§8.2 asks: at most 2,048 on its
   longer side, sRGB, turned upright, and written anew without its place, camera and other data
   (`CGImageSource` to `CGImageDestination`, copying no properties). A screenshot stays a PNG; a

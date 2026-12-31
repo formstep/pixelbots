@@ -262,8 +262,7 @@ extension EnvironmentValues {
 
 // MARK: The prompt
 
-/// Takes text and sends it. The pictures behind the plus come with milestone
-/// I5: until then it's off.
+/// Takes text, typed or said, and sends it.
 struct Prompt: View {
     let hint: Hint
     @Binding var text: String
@@ -275,7 +274,9 @@ struct Prompt: View {
     /// None where nobody would get it.
     let send: (() -> Void)?
 
+    @State private var talk = Talking()
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.ears) private var ears
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
 
@@ -297,7 +298,7 @@ struct Prompt: View {
             leading
             ZStack(alignment: .topLeading) {
                 if isEmpty {
-                    Text(verbatim: hint.drawn(isLarge: isLarge))
+                    Text(verbatim: talk.isOn ? "Listening…" : hint.drawn(isLarge: isLarge))
                         .type(.body)
                         .foregroundStyle(Paint.muted)
                         // Never cut: the prompt grows with it.
@@ -334,17 +335,12 @@ struct Prompt: View {
         .onSubmit { if canSend { send?() } }
     }
 
-    /// The Mac app's is for talking. Nothing takes a picture yet.
+    /// The Mac app has it always and says why it can't hear you. On a phone
+    /// that doesn't know your language there's none.
     @ViewBuilder private var leading: some View {
-        #if os(macOS)
-            if isDesk {
-                HoldToTalk(text: $text)
-            } else {
-                Disc(symbol: .add, spoken: "Add a picture")
-            }
-        #else
-            Disc(symbol: .add, spoken: "Add a picture")
-        #endif
+        if let ears = ears ?? (isDesk ? .here : nil) {
+            HoldToTalk(text: $text, talk: talk, ears: ears)
+        }
     }
 
     private var canSend: Bool {
@@ -502,7 +498,7 @@ struct FaintWhenOff: ButtonStyle {
     }
 }
 
-/// The plus, the words, the send button. Side by side, or at the
+/// The button to talk where there is one, the words, the send button. Side by side, or at the
 /// accessibility sizes, once you write, the words over the two buttons. One
 /// layout for both, as the words would lose the keyboard if they were moved
 /// from one stack to another.
@@ -512,10 +508,16 @@ private struct PromptLayout: Layout {
     /// beside their last line.
     let isCentered: Bool
 
+    /// What stands before the words, beside them.
+    private func lead(_ parts: Subviews) -> CGFloat {
+        isStacked ? 0 : parts.count > 2 ? Space.tap : Space.s
+    }
+
     private func words(_ width: CGFloat, _ parts: Subviews) -> CGSize {
-        let beside = isStacked ? 0 : 2 * Space.tap
+        let beside = isStacked ? 0 : lead(parts) + Space.tap
         let wide = max(0, width - beside - 2 * Space.s)
-        let high = parts[1].sizeThatFits(ProposedViewSize(width: wide, height: nil)).height
+        let words = parts[parts.count - 2]
+        let high = words.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height
         return CGSize(width: wide, height: high)
     }
 
@@ -531,12 +533,15 @@ private struct PromptLayout: Layout {
         in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
     ) {
         let size = words(bounds.width, subviews)
-        let start = bounds.minX + Space.s + (isStacked ? 0 : Space.tap)
-        subviews[1].place(at: CGPoint(x: start, y: bounds.minY), proposal: ProposedViewSize(size))
+        let start = bounds.minX + Space.s + lead(subviews)
+        subviews[subviews.count - 2].place(
+            at: CGPoint(x: start, y: bounds.minY), proposal: ProposedViewSize(size))
         let isBeside = isCentered && !isStacked
         let top = isBeside ? bounds.midY - Space.tap / 2 : bounds.maxY - Space.tap
-        subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
-        subviews[2].place(
+        if subviews.count > 2 {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: top), proposal: .unspecified)
+        }
+        subviews[subviews.count - 1].place(
             at: CGPoint(x: bounds.maxX - Space.tap, y: top), proposal: .unspecified)
     }
 }

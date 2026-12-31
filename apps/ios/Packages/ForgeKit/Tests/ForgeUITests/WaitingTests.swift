@@ -70,7 +70,7 @@ import Testing
                 "designer asks which button to use, checkout · #40 Apple Pay on the web",
                 "Which button goes on the cart page?", "holds, #40, until you answer", "asked, 10:38",
                 "Black, as Apple's guide shows it", "White with an outline, as the other buttons",
-                "Answer in words", AskPage.cantYet, "Add a picture",
+                "Answer in words", AskPage.cantYet, "Talk",
             ])
         // An answer of this version isn't sent, and never looks as if it were.
         let on = heard.filter { $0.role == "AXButton" && $0.isOn }.map(\.label)
