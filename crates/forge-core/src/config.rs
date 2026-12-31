@@ -38,6 +38,7 @@ pub use team::{LEAD, Team};
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
+use crate::files::ArtifactKind;
 use crate::git::GitAction;
 use crate::ids::Slug;
 use crate::permissions::{
@@ -78,8 +79,14 @@ pub fn is_credential_name(name: &str) -> bool {
 /// The newest factory schema this build understands.
 pub const SCHEMA_VERSION: u32 = 3;
 
-/// Knowledge a bot can opt into (spec §5.2). Nothing is included by default.
-pub const KNOWLEDGE_KINDS: &[&str] = &["glossary", "adr", "briefs"];
+/// The knowledge a bot can list, by what `bot.toml` calls it (spec §5.2): its
+/// runs are told what of that shares words with their request. None by
+/// default.
+pub const KNOWLEDGE_KINDS: [(&str, ArtifactKind); 3] = [
+    ("glossary", ArtifactKind::Glossary),
+    ("adr", ArtifactKind::Decision),
+    ("briefs", ArtifactKind::Brief),
+];
 
 /// A factory that passed validation.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -124,6 +131,19 @@ impl Bot {
     /// Its `bot.toml`, by factory path.
     pub fn toml_path(&self) -> String {
         format!("{}/bot.toml", self.dir())
+    }
+
+    /// The file with its instructions, by factory path.
+    pub fn instructions_path(&self) -> String {
+        format!("{}/{}", self.dir(), self.config.context.system_prompt)
+    }
+
+    /// Whether it lists `kind` as knowledge its runs are told of.
+    pub fn lists(&self, kind: ArtifactKind) -> bool {
+        let listed = &self.config.context.knowledge;
+        KNOWLEDGE_KINDS
+            .iter()
+            .any(|(name, of)| *of == kind && listed.iter().any(|l| l == name))
     }
 }
 

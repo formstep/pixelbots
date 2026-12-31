@@ -141,6 +141,11 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "propose_bot" => ("propose", format!("bot {on}")),
         "change_bot" => ("propose", format!("instructions for {on}")),
         "read_skill" => ("read", format!("skill {on}")),
+        // Forged says a path in the factory or a term, and nothing of the
+        // list.
+        "read_knowledge" if on.is_empty() => ("list", "the factory's knowledge".to_string()),
+        "read_knowledge" if on.contains('/') => ("read", on.to_string()),
+        "read_knowledge" => ("read", format!("term {on}")),
         "propose_skill_change" => ("propose", format!("change to skill {on}")),
         "propose_brief" => ("propose", format!("brief {on}")),
         // The journal has the glossary's path before the term.
@@ -267,7 +272,7 @@ pub(crate) mod tests {
     /// The names of Forge's tools are forged's, which this crate can't use:
     /// they're read from its source, so a new tool can't be forgotten here.
     fn forges_tools() -> Vec<String> {
-        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools.rs");
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../forged/src/tools/named.rs");
         let source = std::fs::read_to_string(source).expect("forged's tools");
         let many: usize = source
             .split_once("pub const ALL: [Self; ")
@@ -307,6 +312,8 @@ pub(crate) mod tests {
             ("", "read_file src/lib.rs"),
             ("read_card_comments", "read_card_comments #185 part 2"),
             ("list_kept_files", "list_kept_files"),
+            ("read_knowledge", "read_knowledge"),
+            ("read_knowledge", "read_knowledge Card's copy"),
             ("factory_overview", "factory_overview"),
             ("factory_overview", "factory_overview board"),
             ("factory_overview", "factory_overview runs"),
@@ -359,6 +366,13 @@ pub(crate) mod tests {
             ("propose_bot", "docs", "propose bot docs"),
             ("change_bot", "qa", "propose instructions for qa"),
             ("read_skill", "tests/SKILL.md", "read skill tests/SKILL.md"),
+            ("read_knowledge", "", "list the factory's knowledge"),
+            (
+                "read_knowledge",
+                "bots/qa/system.md",
+                "read bots/qa/system.md",
+            ),
+            ("read_knowledge", "Card's copy", "read term Card's copy"),
             (
                 "propose_glossary_term",
                 "knowledge/GLOSSARY.md: Order: a purchase",

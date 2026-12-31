@@ -84,6 +84,12 @@
     "verb": "read"
   },
   {
+    "on": "docs/A.md: a b",
+    "summary": "read_knowledge docs/A.md: a b ",
+    "tool": "read_knowledge",
+    "verb": "read"
+  },
+  {
     "on": "change to skill docs/A.md: a b",
     "summary": "propose_skill_change docs/A.md: a b ",
     "tool": "propose_skill_change",
@@ -256,6 +262,18 @@
     "summary": "list_kept_files",
     "tool": "list_kept_files",
     "verb": "list"
+  },
+  {
+    "on": "the factory's knowledge",
+    "summary": "read_knowledge",
+    "tool": "read_knowledge",
+    "verb": "list"
+  },
+  {
+    "on": "term Card's copy",
+    "summary": "read_knowledge Card's copy",
+    "tool": "read_knowledge",
+    "verb": "read"
   },
   {
     "on": "how the factory is",

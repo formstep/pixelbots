@@ -72,6 +72,7 @@ pub mod starter;
 pub mod template;
 pub mod text;
 pub mod trust;
+pub mod words;
 pub mod workflow;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

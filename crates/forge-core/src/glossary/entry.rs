@@ -316,7 +316,7 @@ fn escaped(text: &str) -> String {
     text.replace('|', "\\|")
 }
 
-fn unescaped(text: &str) -> String {
+pub(super) fn unescaped(text: &str) -> String {
     text.replace("\\|", "|")
 }
 

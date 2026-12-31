@@ -664,7 +664,7 @@ impl Agent {
                 Access::Command => in_project,
                 Access::Board(action) => !rules.never(Action::Board(action)),
                 Access::Skills => has_skills,
-                Access::Own | Access::ProjectFiles | Access::You => true,
+                Access::Knowledge | Access::Own | Access::ProjectFiles | Access::You => true,
                 Access::CurrentCard => self.run.card.is_some(),
                 Access::Ask => self.run.depth < forge_core::run::MAX_DEPTH,
                 Access::Lead => context::overview::leads(&self.loaded.factory, &self.run),
@@ -700,12 +700,20 @@ impl Agent {
     }
 
     /// Run one of the bot's own tools: read one of its skills, from the
-    /// factory folder as it is now, propose a change to it, save, drop or
-    /// find a memory, read or write its project's files, or look over the
+    /// factory folder as it is now, propose a change to it, look up the
+    /// factory's knowledge, save, drop or find a memory, read or write its project's files, or look over the
     /// factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
+            OwnCall::ReadKnowledge(args) => {
+                let (loaded, secrets) = (Arc::clone(&self.loaded), self.factory_secrets().await);
+                return self
+                    .blocking(move || {
+                        tools::knowledge::reading::read(&loaded.factory, &args, &secrets)
+                    })
+                    .await;
+            }
             OwnCall::SaveMemory(args) => return self.save_memory(args).await,
             OwnCall::DropMemory(args) => return self.drop_memory(args).await,
             OwnCall::FindMemories(args) => return self.find_memories(args).await,

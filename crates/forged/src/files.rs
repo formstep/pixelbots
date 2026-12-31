@@ -63,7 +63,7 @@ pub fn scan(homes: &Homes) -> Vec<Found> {
 /// glossary, the decisions and the specs, each a plain file inside the
 /// factory (a link, or a folder that leads out, is left out), at most
 /// [`MAX_KNOWLEDGE`].
-fn knowledge(root: &Path) -> Vec<Found> {
+pub fn knowledge(root: &Path) -> Vec<Found> {
     let base = root.join(KNOWLEDGE);
     let mut paths = vec![forge_core::files::GLOSSARY.to_string()];
     for folder in ["adr", "briefs"] {

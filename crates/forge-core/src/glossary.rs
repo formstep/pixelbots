@@ -69,6 +69,46 @@ pub fn avoid_list(glossary: &str) -> Result<Vec<Avoided>, String> {
     Ok(list)
 }
 
+/// A term as the glossary has it, to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Defined {
+    pub term: String,
+    /// What its row says, each cell with its column's name: the term's own
+    /// and empty ones are left out.
+    pub says: Vec<(String, String)>,
+}
+
+/// The terms `glossary` defines, in its order: the rows of each table with a
+/// `Term` column. A row of another width is left out, as its cells would
+/// stand under other columns.
+pub fn terms(glossary: &str) -> Vec<Defined> {
+    let mut found = Vec::new();
+    let mut lines = glossary.lines().peekable();
+    while let Some(line) = lines.next() {
+        let Some(header) = row(line) else { continue };
+        let Some(at) = header.iter().position(|c| c.eq_ignore_ascii_case("term")) else {
+            continue;
+        };
+        if lines.next_if(|l| is_rule(l)).is_none() {
+            continue;
+        }
+        while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
+            let Some(cells) = row(line).filter(|cells| cells.len() == header.len()) else {
+                continue;
+            };
+            let term = entry::unescaped(cells[at].trim_matches('*').trim());
+            let says = header.iter().zip(&cells).enumerate();
+            let says = says.filter(|(n, (_, cell))| *n != at && !cell.is_empty());
+            let says = says.map(|(_, (column, cell))| (column.clone(), entry::unescaped(cell)));
+            found.push(Defined {
+                term,
+                says: says.collect(),
+            });
+        }
+    }
+    found
+}
+
 /// The cells of a Markdown table row, trimmed, if `line` is one: it has a
 /// `|`, its outer ones may be left out, and an escaped `\|` stays in its
 /// cell.

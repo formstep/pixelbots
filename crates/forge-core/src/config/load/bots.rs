@@ -129,13 +129,11 @@ fn check_bot(folder: &str, rel: &str, config: &BotToml, issues: &mut Issues) {
         }
     }
     for k in &config.context.knowledge {
-        if !KNOWLEDGE_KINDS.contains(&k.as_str()) {
+        let kinds = KNOWLEDGE_KINDS.map(|(name, _)| name);
+        if !kinds.contains(&k.as_str()) {
             issues.push(
                 rel,
-                format!(
-                    "context.knowledge: `{k}` isn't one of {}",
-                    KNOWLEDGE_KINDS.join(", ")
-                ),
+                format!("context.knowledge: `{k}` isn't one of {}", kinds.join(", ")),
             );
         }
     }
