@@ -145,6 +145,7 @@ struct Dock: View {
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
     @Environment(\.run) private var run
+    @Environment(\.questionContext) private var questionContext
 
     init(
         hint: Hint?, writer: Writer?, room: CGFloat, head: CGFloat, fades: Bool = true,
@@ -161,7 +162,13 @@ struct Dock: View {
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
-            if let hint { prompt(hint) }
+            if let questionContext {
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                    if let hint { prompt(hint) }
+                }
+            } else if let hint {
+                prompt(hint)
+            }
             // The Mac app has its sidebar for them.
             if !isRaised, !isDesk {
                 TabRow().transition(.opacity.animation(Motion.fade))

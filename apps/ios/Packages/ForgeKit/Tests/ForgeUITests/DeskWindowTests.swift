@@ -37,8 +37,10 @@ import Testing
 
     @Test func everyPlaceIsAClickAway() async throws {
         let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
+        #expect(!heard.contains { $0.label.hasPrefix("Waiting for you") })
+        #expect(heard.contains { $0.label == "Later" && $0.role == "AXButton" })
         for place in [
-            "Chat", "Waiting for you", "Results", "Activity", "Knowledge", "Used", "Settings", "New project",
+            "Chat", "Results", "Activity", "Knowledge", "Used", "Settings", "New project",
             "New bot",
         ] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")

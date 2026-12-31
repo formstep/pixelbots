@@ -126,6 +126,7 @@ struct RunActions: View {
     let run: RunSummary
     /// Whether the way to the run is among them, off its own page.
     var opensRun = false
+    var equalAnswers = false
     @Binding var problem: String?
 
     @Environment(\.isDesk) private var isDesk
@@ -136,12 +137,12 @@ struct RunActions: View {
         #if os(macOS)
             let canAct = store.isHere && !run.hasEnded
             if isDesk, canAct || run.card != nil {
-                HStack(spacing: Space.s) {
+                Flowing {
                     if canAct {
                         Group {
                             if run.canGoOn {
                                 Button("Go on") { act { await store.goOn(with: run) } }
-                                    .buttonStyle(AnswerStyle(isFirst: true))
+                                    .buttonStyle(AnswerStyle(isFirst: !equalAnswers))
                             }
                             Button(run.isActive ? "Stop…" : "Give it up…") { asks = true }
                         }

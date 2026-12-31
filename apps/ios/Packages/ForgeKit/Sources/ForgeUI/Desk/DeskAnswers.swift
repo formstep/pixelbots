@@ -10,50 +10,22 @@ struct DeskAsk: View {
     let info: ApprovalInfo
     let store: FactoryStore
     let seen: Seen
-    /// Whether it stands in the chat it arose in, whose prompt says what's
-    /// missing on a card.
-    var isInChat = false
-
-    /// The same rest as `DeskAnswers` has, for another Mac's mention.
-    @State private var isReady = false
-
     var body: some View {
-        let whole = AskPage(info, store.place(of: info), store.leader, seen.moment)
-        // Beside its forged the Mac app has answers of its own.
-        let giving = store.isHere ? Giving() : Giving(info, in: store)
-        let page = whole.on(giving.way)
-        VStack(alignment: .leading, spacing: Space.xl) {
-            AskView(
-                page: page, look: page.bot.flatMap { seen.looks[$0] },
-                talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
-                takesTaps: isReady, isAway: seen.isAway, giving: giving,
-                hasAnswersUnder: store.isHere
-            )
-            .task(id: info.id) {
-                isReady = false
-                try? await Task.sleep(for: Desk.rest)
-                if !Task.isCancelled { isReady = true }
-            }
-            if store.isHere, case .done(let done) = info.ask {
-                DeskAskedResult(store: store, done: done, run: info.run)
-            }
-            if store.isHere {
-                DeskAnswers(info: info, store: store, isInChat: isInChat)
-                    .disabled(seen.isAway)
-                    .id(info.id)
-            }
-        }
-        .padding(Space.xl)
-        .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
-        .onChange(of: info) { old, new in store.answers.look(at: [new], after: [old], in: store) }
+        QuestionAsk(info: info, store: store, seen: seen, room: Desk.leastWindow.height - Space.xxxl)
+            .padding(Space.xl)
+            .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))
     }
 }
 
 /// The answers to an ask, after all they cover.
-private struct DeskAnswers: View {
+struct DeskAnswers: View {
     let info: ApprovalInfo
     let store: FactoryStore
-    let isInChat: Bool
+    var isOn = true
+    /// Re-read at dispatch, including from a popover that was already open.
+    var accepts: @MainActor () -> Bool = { true }
+    var wordsChanged: (Bool) -> Void = { _ in }
+    var answered: (String) -> Void = { _ in }
 
     /// Off for a moment after it came, so that no click meant for another ask
     /// in its place answers it.
@@ -72,7 +44,7 @@ private struct DeskAnswers: View {
         VStack(alignment: .leading, spacing: Space.m) {
             ForEach(Array(takes.choices.enumerated()), id: \.offset) { at, choice in
                 DeskChoice(number: at + 1, words: choice) {
-                    give { await store.answer(question: info.id, choice: at + 1) }
+                    give(said: "You chose \(choice)") { await store.answer(question: info.id, choice: at + 1) }
                 }
             }
             if let command {
@@ -81,8 +53,8 @@ private struct DeskAnswers: View {
                     isCode: true)
             }
             buttons(takes)
-            if let its = takes.words, !isInChat || !its.isMissing {
-                DeskField(text: $words, hint: its.hint) { say(its) }
+            if let its = takes.words {
+                DeskField(text: $words, hint: its.hint, submits: !isPermission) { say(its) }
             }
             if words.unicodeScalars.count > Answering.most {
                 FailureLine(words: "That's more than \(Answering.most.formatted()) characters.")
@@ -92,11 +64,14 @@ private struct DeskAnswers: View {
                 Text(verbatim: line).type(.footnote).foregroundStyle(Paint.muted)
             }
         }
-        .disabled(isSending)
-        .allowsHitTesting(isReady)
-        .task {
+        .disabled(isSending || !isOn || !isReady)
+        .task(id: info) {
+            isReady = false
             try? await Task.sleep(for: Desk.rest)
-            isReady = true
+            if !Task.isCancelled { isReady = true }
+        }
+        .onChange(of: words.isEmpty && (command?.isEmpty ?? true), initial: true) { _, empty in
+            wordsChanged(empty)
         }
         .sheet(isPresented: $isWritingText) { DeskProposal(id: info.id, store: store) }
     }
@@ -105,20 +80,22 @@ private struct DeskAnswers: View {
         Flowing {
             if let yes = takes.yes {
                 Button(command == nil ? yes : "Allow yours once") {
-                    give { await store.answer(info.id, .once, command: edited) }
+                    give(said: "You answered \(who): \(yes)") {
+                        await store.answer(info.id, .once, command: edited)
+                    }
                 }
-                .buttonStyle(AnswerStyle(isFirst: true))
+                .buttonStyle(AnswerStyle())
                 .disabled(command?.allSatisfy(\.isWhitespace) == true)
             }
             if let no = takes.no {
-                Button(no) { give { await store.answer(info.id, .deny) } }
+                Button(no) { give(said: "You answered \(who): \(no)") { await store.answer(info.id, .deny) } }
                     .buttonStyle(AnswerStyle())
             }
             // A rule is of the command as it was asked.
             if let keeps = takes.keeps, command == nil {
                 Button { isKeeping = true } label: {
                     HStack(spacing: Space.xs) {
-                        Text("Allow more")
+                        Text("More")
                         Image(systemName: "chevron.down").imageScale(.small)
                     }
                 }
@@ -126,7 +103,9 @@ private struct DeskAnswers: View {
                 .popover(isPresented: $isKeeping, arrowEdge: .bottom) {
                     DeskKeeps(keeps: keeps) { scope in
                         isKeeping = false
-                        give { await store.answer(info.id, scope) }
+                        give(said: "You allowed \(who) more") {
+                            await store.answer(info.id, scope)
+                        }
                     }
                 }
             }
@@ -154,7 +133,7 @@ private struct DeskAnswers: View {
     private func say(_ its: Answering.Words) {
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty, words.unicodeScalars.count <= Answering.most else { return }
-        give {
+        give(said: "You answered \(who) in your own words") {
             switch its {
             case .answer: await store.answer(question: info.id, words: said)
             case .why, .missing: await store.answer(info.id, .deny, words: said)
@@ -162,11 +141,21 @@ private struct DeskAnswers: View {
         }
     }
 
-    private func give(_ answer: @escaping @MainActor () async -> String?) {
-        guard !isSending else { return }
+    private var who: String { info.requestedBy == "forge" ? "Pixelbots" : inALine(info.requestedBy) }
+
+    private var isPermission: Bool {
+        if case .permission = info.ask { true } else { false }
+    }
+
+    private func give(said: String, _ answer: @escaping @MainActor () async -> String?) {
+        // Check again here: accessibility and an already-open More popover
+        // must not bypass what the visible controls refuse.
+        guard accepts(), isOn, isReady, !isSending, store.isConnected,
+            store.asks.value?.contains(info) == true else { return }
         isSending = true
         Task {
             problem = await answer()
+            if problem == nil { answered(said) }
             isSending = false
         }
     }
@@ -248,6 +237,8 @@ struct DeskField: View {
     var isCode = false
     /// VoiceOver says only whether something is there.
     var isSecret = false
+    /// Return in a permission's own-words field answers nothing.
+    var submits = true
     var send: (() -> Void)?
 
     @Environment(\.measures) private var measures
@@ -258,11 +249,13 @@ struct DeskField: View {
                 Text(verbatim: hint).foregroundStyle(Paint.muted)
             }
             .textFieldStyle(.plain)
+            .lineLimit(1...6)
             .font(isCode ? measures.mono(.callout) : nil)
             .type(isCode ? .callout : .body)
             .foregroundStyle(Paint.text)
             .modifier(KeptSecret(isOn: isSecret, isEmpty: text.isEmpty))
-            .onSubmit { if canSend { send?() } }
+            .accessibilityLabel(Text(verbatim: hint))
+            .onSubmit { if submits && canSend { send?() } }
             .padding(.vertical, Space.m)
             .padding(.leading, Space.l)
             .padding(.trailing, send == nil ? Space.l : 0)
@@ -273,7 +266,6 @@ struct DeskField: View {
         .frame(minHeight: Space.tap)
         .modifier(PromptGround(corner: Space.tap / 2))
         .animation(Desk.quick, value: canSend)
-        .accessibilityLabel(Text(verbatim: hint))
     }
 
     private var canSend: Bool { !text.allSatisfy(\.isWhitespace) }

@@ -1,0 +1,141 @@
+import ForgeStore
+import ForgeText
+import SwiftUI
+
+/// Shared question chrome in the prompt's slot. Later leaves the prompt and
+/// its draft untouched. The phone can adopt this without a second ask view.
+struct PromptQuestions<Prompt: View>: View {
+    let context: QuestionContext
+    let isWriting: Bool
+    let room: CGFloat
+    @ViewBuilder let prompt: Prompt
+
+    @State private var wordsAreEmpty = true
+    @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        let queue = whereabouts.questions(in: context.store)
+        let items = QuestionItem.all(in: context.store)
+        let ids = items.map(\.id)
+        VStack(spacing: Space.m) {
+            if let problem = context.store.asks.problem {
+                FailureLine(words: flowing(problem)) { context.store.retry([.asks]) }
+                    .padding(.horizontal, Space.l)
+            }
+            if let id = queue.shown, let item = items.first(where: { $0.id == id }) {
+                panel(item, queue)
+                    .padding(.horizontal, Space.l)
+                    .id(id)
+            } else {
+                if !items.isEmpty {
+                    Button { queue.open() } label: {
+                        HStack(spacing: Space.s) {
+                            Symbol.waits.drawn(marking: .subheadline, measures)
+                                .foregroundStyle(Paint.onAccent).accessibilityHidden(true)
+                            Text(verbatim: "\(items.count) \(items.count == 1 ? "question waits" : "questions wait")")
+                                .type(.subheadlineSemibold)
+                        }
+                        .foregroundStyle(Paint.onAccent)
+                        .padding(.horizontal, Space.l)
+                        .frame(minHeight: Space.tap)
+                        .background(Paint.accentFill, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .lighterWhenOver(.onAccent)
+                }
+                prompt
+            }
+        }
+        .onChange(of: ids, initial: true) { queue.update(ids, isWriting: isWriting) }
+        .onChange(of: context.store.answers.lastTaken) { _, taken in
+            guard let taken, taken.factory == context.store.id else { return }
+            let how = switch taken.answer {
+            case .once: "yes"
+            case .deny: "no"
+            case .choice(let number): "choice \(number)"
+            case .words: "in your own words"
+            }
+            let who = taken.ask.requestedBy == "forge" ? "Pixelbots" : inALine(taken.ask.requestedBy)
+            record("You answered \(who): \(how)", ask: taken.ask.id)
+        }
+        .onChange(of: whereabouts.ask, initial: true) { _, ask in
+            if let ask { queue.open(.ask(ask)); whereabouts.ask = nil }
+        }
+        .onChange(of: whereabouts.leftRun, initial: true) { _, number in
+            if let number { queue.open(.run(number)); whereabouts.leftRun = nil }
+        }
+    }
+
+    private func record(_ words: String, ask: Int) {
+        let last = context.store.chat(.lead).messages.last
+        let after = last.map { $0.authorKind == .known(.bot) ? $0.replyId : $0.id }
+        whereabouts.questions(in: context.store).record(words, ask: ask, after: after)
+    }
+
+    private func panel(_ item: QuestionItem, _ queue: Questions) -> some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack(spacing: Space.s) {
+                Button { queue.move(-1) } label: {
+                    Image(systemName: "chevron.left").frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                }
+                    .hovered(wider: 0, taller: 0)
+                    .disabled(queue.index == 0)
+                    .accessibilityLabel("Previous question")
+                Text(verbatim: queue.position).type(.footnote).foregroundStyle(Paint.muted)
+                Button { queue.move(1) } label: {
+                    Image(systemName: "chevron.right").frame(width: Space.tap, height: Space.tap).contentShape(.rect)
+                }
+                    .hovered(wider: 0, taller: 0)
+                    .disabled(queue.index == queue.ids.count - 1)
+                    .accessibilityLabel("Next question")
+                Spacer(minLength: 0)
+                Button { queue.later() } label: {
+                    Text("Later").type(.subheadlineSemibold)
+                        .frame(minWidth: Space.tap, minHeight: Space.tap).contentShape(.rect)
+                }
+                .hovered(wider: 0, taller: 0)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Paint.muted)
+            .frame(minHeight: Space.tap)
+            question(item)
+        }
+        .padding(Space.l)
+        .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
+        .overlay { RoundedRectangle(cornerRadius: Corner.field).strokeBorder(Paint.fieldEdge, lineWidth: Space.hair) }
+        .onChange(of: queue.shown) { wordsAreEmpty = true }
+        #if os(macOS)
+            .background {
+                KeyListener { event, window in
+                    guard window.sheetParent == nil,
+                        event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+                    switch event.keyCode {
+                    case 53: queue.later(); return true
+                    case 123 where wordsAreEmpty: queue.move(-1); return true
+                    case 124 where wordsAreEmpty: queue.move(1); return true
+                    default: return false
+                    }
+                }
+            }
+        #endif
+    }
+
+    @ViewBuilder private func question(_ item: QuestionItem) -> some View {
+        switch item {
+        case .ask(let ask):
+            QuestionAsk(info: ask, store: context.store, seen: context.seen,
+                        room: max(0, room - Space.tap - Space.l * 3)) {
+                wordsAreEmpty = $0
+            } answered: { line in
+                record(line, ask: ask.id)
+            }
+        case .work(let left):
+            #if os(macOS)
+                DeskLeftRun(left: left, store: context.store, seen: context.seen, isInPrompt: true)
+            #else
+                Text(verbatim: left.words).type(.subheadline).foregroundStyle(Paint.text)
+            #endif
+        }
+    }
+}

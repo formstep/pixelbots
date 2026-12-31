@@ -56,6 +56,7 @@ struct ChatScreen: View {
     private var needs: Set<Need> {
         if case .project = talk, isGone { return [.bots, .projects] }
         var needs: Set<Need> = [.bots, .projects, .runs, .asks, .boards, .chat(talk)]
+        if isDesk, talk == .lead { needs.formUnion(store.busyBoards.union(Need.ofActivity)) }
         if case .card(let number) = talk { needs.insert(.card(number)) }
         // Which card starts after it.
         if let project = card?.card.project { needs.insert(.board(project: project)) }
@@ -213,6 +214,7 @@ struct ChatScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.screen = $0 }
         .docked(
             hint, writer, under: room.head, fades: !showsNewest, isWriting: $isWriting)
+        .environment(\.questionContext, isDesk && talk == .lead ? QuestionContext(store: store, seen: seen) : nil)
         .background(Paint.canvas)
         .modifier(OpensCards())
         .environment(\.isMacAway, seen.isAway)
@@ -272,6 +274,7 @@ struct ChatScreen: View {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
             let messages = chat.messages
+            receiptLines(after: nil)
             let lines = chatLines(
                 chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
                 foldsRuns: card != nil, at: seen.moment)
@@ -411,8 +414,19 @@ struct ChatScreen: View {
                 } else {
                     view(row.line, lines, seen)
                 }
+                if row.isLast { receiptLines(after: row.line.id) }
             }
             .apart(row.isLast), id: row.id)
+    }
+
+    @ViewBuilder private func receiptLines(after anchor: String?) -> some View {
+        if isDesk, talk == .lead {
+            let receipts = whereabouts.questions(in: store).receipts.filter { $0.after == anchor }
+            if !receipts.isEmpty {
+                let answered = Set(chat.messages.compactMap { $0.approval?.answers?.id })
+                ForEach(receipts.filter { !answered.contains($0.id) }) { ForgeLine(words: $0.words) }
+            }
+        }
     }
 
     private func tracked(_ content: some View, id: String) -> some View {
@@ -476,7 +490,10 @@ struct ChatScreen: View {
             live(run, isNamed: isNamed && ask == nil, isSaid: ask != nil, seen)
         case .day(let day): DayLine(day: day)
         case .forges(let message): ForgeLine(words: flowing(message.text))
-        case .asks(_, let id, let what): AskInChat(id: id, what: what, store: store, seen: seen)
+        case .asks(_, let id, let what):
+            if !isDesk || talk != .lead {
+                AskInChat(id: id, what: what, store: store, seen: seen)
+            }
         case .ended(let run):
             ForgeLine(
                 standing: run.state,

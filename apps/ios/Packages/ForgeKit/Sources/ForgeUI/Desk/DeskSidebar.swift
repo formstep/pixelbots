@@ -61,10 +61,7 @@ struct DeskSidebar: View {
     private func rows(_ store: FactoryStore) -> some View {
         let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
         pick(.chat) {
-            DeskRow(name: "Chat", symbol: "bubble.left.fill", isNew: store.hasNewsInFactorysChat)
-        }
-        pick(.waiting) {
-            DeskRow(name: "Waiting for you", symbol: "tray.fill", count: store.waiting)
+            DeskRow(name: "Chat", symbol: "bubble.left.fill", count: store.waiting, isNew: store.hasNewsInFactorysChat)
         }
         if store.isHere {
             pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }

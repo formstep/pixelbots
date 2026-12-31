@@ -214,9 +214,11 @@ final class Stage {
 
     /// Scrolls down by so many points, or to the end. Says how far it went.
     @discardableResult
-    func scroll(by points: CGFloat = .infinity) async throws -> CGFloat {
-        // The prompt's text may scroll too: the list is the first.
-        let list = try #require(views(NSScrollView.self).first)
+    func scroll(by points: CGFloat = .infinity, listAt index: Int = 0) async throws -> CGFloat {
+        // A question over the prompt has its own bounded scroll after the chat's.
+        let lists = views(NSScrollView.self)
+        try #require(lists.indices.contains(index))
+        let list = lists[index]
         let clip = list.contentView
         let start = clip.bounds.minY
         let end = {

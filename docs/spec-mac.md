@@ -46,8 +46,8 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 
 ## 4. The window
 
-- **The side** has the factory's name (and the others, to change to), then its chat, what waits with how
-  many, results, activity, knowledge and what's used; the projects, each with how many cards are left;
+- **The side** has the factory's name (and the others, to change to), then its chat with how many questions
+  wait, results, activity, knowledge and what's used; the projects, each with how many cards are left;
   the bots (those at something in rows, the others as faces side by side; with four bots or fewer each has a
   row with its name); and the settings at its foot. `+` beside "Projects" and "Bots" opens the factory's chat with
   the command begun. Projects nothing goes on in are one row that opens in place.
@@ -75,8 +75,25 @@ There are no shell commands (`!`) in the app.
 
 ## 6. Answering
 
-An ask stands whole, on the page of what waits and in the chat it came from (I§6.1). On this Mac you can
-give every answer the terminal has:
+Questions stand over the lead chat's prompt, in its place, using the shared question component in ForgeKit
+([the simpler design](design/simple/README.md), Onur's choice of 2026-12-31). There is no Mac Waiting page.
+The Chat sidebar row carries the count, including work that needs a look without an ask. Items are oldest
+first; one is shown at a time with “2 of 3”, Previous question, Next question and Later. The bot's face,
+canonical head, warnings, literal box, facts and notes stay together. A bot's reason stays in the box in
+quotation marks. A long ask scrolls inside its panel; long choices or a growing answer may scroll too,
+never crowding out the last readable line of what they cover. Answers remain off until its exact contents have been seen to the end and its arrival rest has ended.
+A changed ask loses its read proof immediately, says “This ask changed. Read it again.” and rests again.
+Unknown or incomplete content never gains an answer by moving into the prompt.
+
+Later restores the prompt and leaves a neutral accent button with PixelMark's empty field and “1 question
+waits” (or “2 questions wait”). It lasts for this window's session in that factory; new questions do not undo
+it. A new item comes up automatically only on arrival with an empty, unfocused prompt. Neither arrival nor
+an explicit question link deletes a draft. A bot/work's needs-you link, an old Waiting link or a notification
+that names an ask opens Chat with that exact question selected, even if the ask list is still loading.
+
+Left/right arrows move between questions only while the question's field is empty; Escape means Later.
+Return never answers a permission, including a denial in words. The answers have the same neutral style.
+On this Mac you can give every answer the terminal has:
 
 - **Allow once,** or **deny,** with words to the bot if you like.
 - **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
@@ -87,12 +104,19 @@ give every answer the terminal has:
 - **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
   no with words.
 
-Runs that wait without an ask stand under the asks: one that Forge stopped under, one your plan's limit
-stopped once that has reset, and one whose Claude Code says nothing. Each says why it stands still, and you
-let it go on or give it up there.
+Work that waits without an ask uses the same queue and prompt slot: one that Pixelbots stopped under,
+one your plan's limit stopped once that has reset, and one whose Claude Code says nothing. Each says why
+it stands still and keeps its existing Go on/Give it up controls. A paired Mac keeps the phone's eligibility
+and Touch ID signing; moving its controls does not grant local-Mac abilities.
 
-Nothing an ask covers is cut, and no answer is given by a key alone. An ask that changed while it was open
-says so and takes no answer until you've seen it as it is.
+A field for your own words is present only where the canonical ask accepts them: questions, permission
+denials and unfinished work. Other kinds omit it (Onur, 2026-12-31). It never turns a message into a yes.
+A successful answer leaves one quiet line in this window's lead chat; a refusal remains in the Mac's words
+under the same ask, without a success line. An ask removed elsewhere loses its controls rather than letting
+an old click answer the next one. The existing backend chat history remains authoritative across launches.
+
+Nothing an ask covers is cut, and no permission is answered by a key alone. No shortcut or already-open
+More popover bypasses connectivity, the arrival rest, reading the end, or the latest exact ask check.
 
 ## 7. What only this Mac has
 
@@ -101,7 +125,7 @@ says so and takes no answer until you've seen it as it is.
 | Results | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
-| A bot | What it waits for you with, first, and a click opens that in Waiting; then its cards: now, next, done | `bot.list`, `approval.list`, `board.*` |
+| A bot | What it waits for you with, first, and a click opens Chat with that question up; then its cards: now, next, done | `bot.list`, `approval.list`, `board.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
 | About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |

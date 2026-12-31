@@ -78,7 +78,8 @@ private let run = """
     #expect(try message("robot", "null").authorKind == .other("robot"))
     #expect(try message("forge", #"{"asks": {"id": 1, "what": "x"}}"#).approval?.asks
             == ApprovalNotice.Asked(id: 1, what: "x"))
-    #expect(try message("forge", #"{"answers": {"id": 1}}"#).approval == ApprovalNotice())
+    let answer = try message("forge", #"{"answers": {"id": 1}}"#).approval
+    #expect(answer?.asks == nil && answer?.answers == ApprovalNotice.Answered(id: 1))
 }
 
 @Test func aFieldAndAWordFromANewerForgeAreNoError() throws {

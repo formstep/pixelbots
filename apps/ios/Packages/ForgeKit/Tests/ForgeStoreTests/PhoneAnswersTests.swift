@@ -93,6 +93,9 @@ private struct StillOwner: OwnerCheck {
         #expect(signed.requestId.onTheWire == its.requestId && signed.answer == its.answer)
         #expect(signed.ask == 41 && signed.factory == "acme")
         #expect(world.session.answers.taken == 1 && world.session.answers.refused == 0)
+        #expect(world.session.answers.lastTaken?.ask == asked)
+        #expect(world.session.answers.lastTaken?.answer == given)
+        #expect(world.session.answers.lastTaken?.factory == "acme")
         // It's read again: whether it still waits is the Mac's to say.
         #expect(world.link.asked().last == "approval.list acme")
     }
@@ -127,6 +130,7 @@ private struct StillOwner: OwnerCheck {
         let first = Task { await answers.give(.once, to: asked, in: store) }
         try await world.until { world.link.isHolding }
         #expect(answers.standing(of: 41, in: store).going == .once)
+        #expect(answers.lastTaken == nil)
         #expect(!answers.standing(of: 41, in: store).takesAnswers)
         await answers.give(.deny, to: asked, in: store)
         world.link.letGo()
