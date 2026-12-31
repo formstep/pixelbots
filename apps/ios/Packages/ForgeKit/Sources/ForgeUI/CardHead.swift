@@ -8,6 +8,8 @@ struct CardHead: View {
     /// The cards that start once it's done.
     let then: [Int]
     let looks: Looks
+    /// That what's in the title may not be meant for you.
+    let warning: String?
 
     @Environment(\.measures) private var measures
     @Environment(\.hasCardFacts) private var hasFacts
@@ -17,6 +19,7 @@ struct CardHead: View {
             Text(verbatim: held(inALine(card.title)))
                 .type(hasFacts ? .title2 : .headline)
                 .foregroundStyle(Paint.text)
+            if let warning { OutsideWarning(words: warning) }
             if !hasFacts {
                 stands
                     .type(.subheadline)
@@ -28,8 +31,13 @@ struct CardHead: View {
         .padding(.bottom, Space.s)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(inALine(card.title)), \(facts.joined(separator: ", "))"))
+        .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var spoken: String {
+        let title = [inALine(card.title), warning].compactMap(\.self).joined(separator: ". ")
+        return "\(title), \(facts.joined(separator: ", "))"
     }
 
     /// Its column, who it's for, and what holds it or what it holds.

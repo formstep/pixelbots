@@ -64,6 +64,13 @@ struct ChatScreen: View {
     /// Grows with what comes while it's open, which is read then.
     private var news: Int { chat.messages.last?.seq ?? 0 }
 
+    /// Whether all it opens with is here: what's said, and what a card asks
+    /// for over it.
+    private var isRead: Bool {
+        guard chat.isSettled, case .card(let number) = talk else { return chat.isSettled }
+        return store[card: number].value != nil || store[card: number].problem != nil
+    }
+
     /// The Mac has no such card, and says so.
     private var isGone: Bool {
         guard case .card(let number) = talk, store[card: number].value == nil else { return false }
@@ -140,6 +147,10 @@ struct ChatScreen: View {
             .padding(.top, Space.s)
             .shown(isReadable)
         }
+        // A new one for what's read, which then opens at its end. In the one
+        // that showed that it loads, a card's long text got a guessed height,
+        // and SwiftUI looked for the end where nothing was (card #251).
+        .id(isRead)
         // Insets have already reduced the proposed view size here; taking
         // them off again would hide readable chats on smaller phones.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -222,7 +233,7 @@ struct ChatScreen: View {
             if isPinned, !isWriting, let card, !isGone {
                 Button(action: toTop) { cardHead(card, seen) }
                     .buttonStyle(.plain)
-                    .hovered()
+                    .hovered(taller: 0)
             }
             if previous.hasLane {
                 let canFind = previous.canFind(in: chat, isConnected: store.isConnected)
@@ -237,7 +248,8 @@ struct ChatScreen: View {
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
         CardHead(
-            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks)
+            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks,
+            warning: detail.titleWarning)
     }
 
     // MARK: Its lines
@@ -246,7 +258,7 @@ struct ChatScreen: View {
     private func content(_ seen: Seen) -> some View {
         if isGone, case .card(let number) = talk {
             EmptyLine("Card #\(String(number)) isn't there any more.").apart()
-        } else if !chat.isSettled {
+        } else if !isRead {
             if session.reach == nil { Skeleton(hasLead: false).apart() }
         } else {
             let messages = chat.messages
@@ -563,12 +575,16 @@ struct ChatScreen: View {
     private func live(
         _ run: RunSummary, isNamed: Bool, isSaid: Bool, _ seen: Seen
     ) -> some View {
-        LiveLine(
+        let act = { (act: @escaping @MainActor (RunSummary) async -> String?) in
+            { @MainActor in notStopped = await act(run) }
+        }
+        return LiveLine(
             standing: isSaid ? nil : run.state,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
             bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
             canStop: store.isConnected,
-            stop: session.canSend ? { notStopped = await store.stop(run) } : nil)
+            goesOn: run.standing != .known(.canGoOn) ? nil : store.isHere ? .here(act(store.goOn)) : .there,
+            stop: session.canSend ? act(store.stop) : nil)
     }
 
     // MARK: The prompt
@@ -602,11 +618,12 @@ struct ChatScreen: View {
             case .lead, .card: general
             }
         }
-        guard let card = card?.card, let bot = ownBot else { return general }
-        switch state {
-        case .finished: return .missing
-        case .missed: return .whatToDo
-        case .open: return (card.waitsFor ?? []).isEmpty ? .bot(inALine(bot)) : .note
+        if state == .note { return general.map { _ in .note } }
+        guard let bot = ownBot else { return general }
+        return switch state {
+        case .finished: .missing
+        case .missed: .whatToDo
+        case .open, .note: .bot(inALine(bot))
         }
     }
 }
@@ -665,8 +682,8 @@ private struct NewestButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .hovered()
         .glassEffect(.regular.interactive(), in: .circle)
+        .lighterWhenOver(in: Circle())
         .accessibilityLabel("To the newest message")
     }
 }

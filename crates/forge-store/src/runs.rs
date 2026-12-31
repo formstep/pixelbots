@@ -357,6 +357,11 @@ pub fn cancel(tx: &mut Tx<'_>, id: &str, by: Caller) -> Result<Run> {
     change_status(tx, id, (RunStatus::Cancelled, None, None), by)
 }
 
+/// [`cancel`], saying `why` it was.
+pub fn cancel_because(tx: &mut Tx<'_>, id: &str, why: &str, by: Caller) -> Result<Run> {
+    change_status(tx, id, (RunStatus::Cancelled, None, Some(why)), by)
+}
+
 fn change_status(
     tx: &mut Tx<'_>,
     id: &str,
@@ -394,11 +399,8 @@ fn change_status(
         crate::reports::changes::run(tx, &run)?;
     }
     // A step's end isn't its workflow's.
-    if to == RunStatus::Completed
-        && run.mode != RunMode::WorkflowStep
-        && let Some(card) = run.card
-    {
-        crate::cards::finished::ended(tx, card, None)?;
+    if to == RunStatus::Completed && run.mode != RunMode::WorkflowStep {
+        crate::cards::finished::run_ended(tx, &run)?;
     }
     Ok(run)
 }

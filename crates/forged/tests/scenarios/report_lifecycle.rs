@@ -44,10 +44,13 @@ async fn report(d: &Daemon, client: &Client) -> RunSummary {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_run_without_a_card_can_produce_one_factory_report_and_never_a_loop() {
-    let d = Daemon::start([
-        FakeTurn::Fail(LlmError::Provider("sign in before trying again".into())),
-        FakeTurn::text("The work did not finish. Sign in before trying it again."),
-    ])
+    let d = Daemon::reporting(
+        [
+            FakeTurn::Fail(LlmError::Provider("sign in before trying again".into())),
+            FakeTurn::text("The work did not finish. Sign in before trying it again."),
+        ],
+        |_| {},
+    )
     .await;
     let (client, mut notes) = d.watcher().await;
     let source = post(&client, "all", "@developer inspect the work")
@@ -78,11 +81,14 @@ async fn a_failed_run_without_a_card_can_produce_one_factory_report_and_never_a_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_close_finished_cards_get_one_factory_report_and_no_main_project_wrap_up() {
-    let d = Daemon::start([
-        FakeTurn::text("First distinct source."),
-        FakeTurn::text("Second distinct source."),
-        FakeTurn::text("Both small fixes are ready. Checks remain."),
-    ])
+    let d = Daemon::reporting(
+        [
+            FakeTurn::text("First distinct source."),
+            FakeTurn::text("Second distinct source."),
+            FakeTurn::text("Both small fixes are ready. Checks remain."),
+        ],
+        |_| {},
+    )
     .await;
     let (client, mut notes) = d.watcher().await;
     for title in ["First", "Second"] {
@@ -113,11 +119,14 @@ async fn two_close_finished_cards_get_one_factory_report_and_no_main_project_wra
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_later_project_completion_cannot_repeat_an_already_claimed_card_update() {
-    let d = Daemon::start([
-        FakeTurn::text("Unique individual outcome not to repeat."),
-        FakeTurn::text("The export work is ready; checks remain."),
-        FakeTurn::text("The export project is complete; backlog ideas remain."),
-    ])
+    let d = Daemon::reporting(
+        [
+            FakeTurn::text("Unique individual outcome not to repeat."),
+            FakeTurn::text("The export work is ready; checks remain."),
+            FakeTurn::text("The export project is complete; backlog ideas remain."),
+        ],
+        |_| {},
+    )
     .await;
     let (client, mut notes) = d.watcher().await;
     make_project(&client, "export", None).await;
@@ -168,7 +177,7 @@ async fn a_later_project_completion_cannot_repeat_an_already_claimed_card_update
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_changed_and_backlog_only_projects_cannot_invent_a_report() {
-    let d = Daemon::start([FakeTurn::text("The actual change is complete.")]).await;
+    let d = Daemon::reporting([FakeTurn::text("The actual change is complete.")], |_| {}).await;
     let client = d.client().await;
     make_project(&client, "ideas", None).await;
     let _: CardInfo = call(
@@ -207,7 +216,7 @@ async fn nothing_changed_and_backlog_only_projects_cannot_invent_a_report() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answered_or_expired_ask_cannot_be_announced_by_a_report_already_running() {
     for expired in [false, true] {
-        let mut d = Daemon::start([]).await;
+        let mut d = Daemon::reporting([], |_| {}).await;
         d.session_env
             .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
         d.restart().await;
@@ -283,7 +292,7 @@ async fn a_report_already_running_stays_silent_after_opt_out_or_loss_of_its_lead
             forge_testkit::FORGE_TOML
                 .replace("default_bot = \"lead\"", "default_bot = \"missing\""),
         ] {
-            let mut d = Daemon::start([]).await;
+            let mut d = Daemon::reporting([], |_| {}).await;
             d.session_env
                 .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
             d.restart().await;
@@ -336,7 +345,7 @@ async fn a_report_already_running_stays_silent_after_opt_out_or_loss_of_its_lead
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_report_at_its_token_budget_fails_without_an_ask_notice_or_notification() {
-    let mut d = Daemon::start_with(
+    let mut d = Daemon::reporting(
         [
             FakeTurn::call(
                 "Never publish this intermediate reply.",

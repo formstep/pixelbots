@@ -58,4 +58,6 @@ had worked on it since and three newer runs had ended.
 - If you merge a card's branch by hand, Forge doesn't know it. The next ask on that card then names runs whose
   work you have already: it says too much rather than too little.
 - A card whose own work has only failed or been stopped since your last no still asks nothing: nothing of it is
-  finished.
+  finished. Since 2026-12-31 (card #249) another bot's run that completed after that no makes the card due too,
+  as it's what came of your no: the lead's on a card without a bot, or a run that a message there asked for.
+  Before you've said no, after a yes, and in Backlog it doesn't: it may be an answer about work nobody began.

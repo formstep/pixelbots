@@ -26,15 +26,29 @@ struct Written: Equatable {
         return warns ? "\(says). \(Self.warning)" : says
     }
 
-    /// It isn't said over a text of yours, as in the terminal.
-    var warns: Bool { isTainted && by != .you }
+    /// It isn't said over a text that no run wrote: it stands under the
+    /// title then.
+    var warns: Bool { isTainted && ![.you, .forge].contains(by) }
 
     static let someone = "someone"
     static let warning = "A run that read content from outside wrote on this card"
+    static let warnsOfTitle = "A run that read content from outside wrote its title"
 }
 
 extension CardDetail {
     var written: Written { Written(by: descriptionBy, isTainted: tainted ?? false) }
+
+    /// The warning under its title, where none stands over its text. A text
+    /// that a bot wrote any of stays that bot's, so with one of yours or
+    /// Forge's under it, what such a run wrote was the title.
+    var titleWarning: String? {
+        guard tainted == true else { return nil }
+        guard asksFor != nil else { return Written.warning }
+        return switch written.by {
+        case .you, .forge: Written.warnsOfTitle
+        case .bot, .other: nil
+        }
+    }
 
     /// Its text. None if it has none, or nothing but spaces.
     var asksFor: String? {
@@ -88,14 +102,10 @@ struct WrittenBy: View {
                     who.foregroundStyle(Paint.muted)
                 }
                 if written.warns {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        // As wide as a face, so both lines' words have one edge.
-                        Symbol.warns.drawn(marking: .subheadline, measures)
-                            .foregroundStyle(Paint.bad)
-                            .frame(width: CGFloat(Pixels.width) * measures.pixel(beside: .subheadline))
-                        Text(verbatim: Written.warning)
-                            .foregroundStyle(Paint.text)
-                    }
+                    // As wide as a face, so both lines' words have one edge.
+                    OutsideWarning(
+                        words: Written.warning,
+                        markWidth: CGFloat(Pixels.width) * measures.pixel(beside: .subheadline))
                 }
             }
             .type(.subheadline)
@@ -110,6 +120,25 @@ struct WrittenBy: View {
             .accessibilityAddTraits(.isHeader)
             // Over every heading in a text, which may say the same words.
             .accessibilityHeading(.h1)
+    }
+}
+
+/// That a run which had read content from outside wrote what it stands at.
+struct OutsideWarning: View {
+    let words: String
+    var markWidth: CGFloat?
+
+    @Environment(\.measures) private var measures
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Symbol.warns.drawn(marking: .subheadline, measures)
+                .foregroundStyle(Paint.bad)
+                .frame(width: markWidth)
+            Text(verbatim: words)
+                .foregroundStyle(Paint.text)
+        }
+        .type(.subheadline)
     }
 }
 

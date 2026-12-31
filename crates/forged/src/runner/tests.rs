@@ -2,6 +2,7 @@ use super::*;
 use forge_core::command::parse;
 use nix::sys::signal::Signal;
 
+mod git_files;
 mod redirects;
 
 struct Fixture {
@@ -323,9 +324,20 @@ async fn an_orphan_in_the_commands_group_is_stopped_too() {
     assert!(gone(pid).await);
 }
 
-/// The limit of what can be found: once its parent has ended, nothing says
-/// whose a process in a session of its own was. It's left alone, as a
-/// stranger's is.
+/// One whose parent ended only after a while was seen before that.
+#[tokio::test]
+async fn an_orphan_that_was_seen_with_its_parent_is_stopped_too() {
+    let line = "perl -e 'use POSIX; if (!fork) { if (fork) { sleep 2; exit 0 } setsid(); \
+                select(undef, undef, undef, 0.05) while getppid() != 1; \
+                open(my $p, \">\", \"bg.pid\"); print $p \"$$\\n\"; close($p); \
+                exec(\"sleep\", \"60\") } sleep 60'";
+    let pid = left_running(line).await;
+    assert!(gone(pid).await);
+}
+
+/// The limit of what can be found: if its parent ended before any look saw
+/// it, nothing says whose a process in a session of its own was. It's left
+/// alone, as a stranger's is.
 #[tokio::test]
 async fn an_orphan_in_a_session_of_its_own_isnt_found() {
     let line = "perl -e 'use POSIX; if (!fork) { exit 0 if fork; setsid(); \

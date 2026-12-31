@@ -505,12 +505,8 @@ struct Reader {
     /// The length of the list marker `words` starts with, if a space and
     /// then words follow it.
     private func marker(_ words: Range<Int>) -> Int? {
-        let digits = source.count(words, while: Ascii.isDigit)
-        guard let mark = source.byte(words.lowerBound + digits, before: words.upperBound),
-            digits <= 9, (digits == 0 ? "-*+" : ".)").utf8.contains(mark)
-        else { return nil }
-        let after = words.lowerBound + digits + 1..<words.upperBound
-        return source.starts(after, with: " ") && !source.isBlank(after) ? digits + 1 : nil
+        guard let mark = source.itemMark(words) else { return nil }
+        return source.isBlank(words.lowerBound + mark..<words.upperBound) ? nil : mark
     }
 
     /// Where a task's box is in what follows a list item's marker, if a
@@ -543,6 +539,17 @@ extension Source {
             at = mark + (hasSpace ? 2 : 1)
         }
         return levels > 0 ? (levels, at - words.lowerBound) : nil
+    }
+
+    /// The length of the list marker `words` starts with, if a space follows
+    /// it.
+    func itemMark(_ words: Range<Int>) -> Int? {
+        let digits = count(words, while: Ascii.isDigit)
+        guard let mark = byte(words.lowerBound + digits, before: words.upperBound),
+            digits <= 9, (digits == 0 ? "-*+" : ".)").utf8.contains(mark)
+        else { return nil }
+        let after = words.lowerBound + digits + 1..<words.upperBound
+        return starts(after, with: " ") ? digits + 1 : nil
     }
 
     /// How many `#`s `words` start with before a space. They make a heading

@@ -9,20 +9,27 @@
 //! [`crate::projects::Projects::chat`]'s.
 
 use crate::{Result, Tx};
-use forge_core::chat::Place;
+use forge_core::chat::{LEAD_CHAT, Place};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-/// Make sure the lead's chat exists; returns true if it was created. Its
-/// `source` is `factory`; `bot` is that of a bot's chat of before.
-pub fn ensure(tx: &mut Tx<'_>, name: &str, source: &str) -> Result<bool> {
-    ensure_in(tx, name, source, None)
+/// The lead's chat is a place to write in, from a factory's first load.
+///
+/// `loaded` is the snapshot of a load that's new: the event names it,
+/// so a client knows the `factory.loaded` of the same write announces the
+/// chat too. Whether it was made now.
+pub fn of_lead(tx: &mut Tx<'_>, loaded: Option<&str>) -> Result<bool> {
+    made(tx, LEAD_CHAT, "factory", loaded)
 }
 
-/// [`ensure`], by the factory load whose new snapshot is `loaded`, if
-/// one: its `channel.created` names that snapshot, so a client knows the
-/// `factory.loaded` of the same write announces the chat too.
-pub fn ensure_in(tx: &mut Tx<'_>, name: &str, source: &str, loaded: Option<&str>) -> Result<bool> {
+/// A channel of any name, for tests: Forge itself makes only the lead's
+/// chat, projects' and cards'. `source` is `factory`, or `bot` for a bot's
+/// chat of before.
+pub fn ensure(tx: &mut Tx<'_>, name: &str, source: &str) -> Result<bool> {
+    made(tx, name, source, None)
+}
+
+fn made(tx: &mut Tx<'_>, name: &str, source: &str, loaded: Option<&str>) -> Result<bool> {
     let made = insert(tx, name, source)?;
     if made {
         let mut data = json!({ "name": name, "source": source });
@@ -228,9 +235,11 @@ mod tests {
         let (_dir, store) = store().await;
         let (made, told) = store
             .write(1, |tx| {
+                // The fixture made it already.
+                tx.conn().execute("DELETE FROM channels", [])?;
                 Ok([
-                    ensure_in(tx, "launch", "factory", Some("ab12"))?,
-                    ensure_in(tx, "launch", "factory", Some("cd34"))?,
+                    of_lead(tx, Some("ab12"))?,
+                    of_lead(tx, Some("cd34"))?,
                     ensure(tx, "retro", "factory")?,
                 ])
             })
@@ -242,8 +251,8 @@ mod tests {
             told,
             [
                 (
-                    "channel:launch".to_string(),
-                    json!({ "name": "launch", "source": "factory", "snapshot": "ab12" })
+                    "channel:all".to_string(),
+                    json!({ "name": "all", "source": "factory", "snapshot": "ab12" })
                 ),
                 (
                     "channel:retro".to_string(),

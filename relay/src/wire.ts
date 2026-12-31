@@ -13,7 +13,7 @@ export const CONTROL = 4_096;
 export const DOORS = 9;
 /** Binary messages on one channel in a minute, each way. */
 export const PIECES_A_MINUTE = 12_000;
-/** Control messages from a Mac in a minute. */
+/** Control messages from a Mac in a minute, besides one for each channel it was told of. */
 export const CONTROLS_A_MINUTE = 600;
 
 /** Bytes of a pass and of a place key. */

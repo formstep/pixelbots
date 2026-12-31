@@ -381,6 +381,27 @@ async fn a_bot_that_came_back_loses_nothing_to_one_you_add() {
     assert_eq!(left(&d, &client).await, (true, 1));
 }
 
+/// And so it is in a template's folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_templates_bot_that_came_back_loses_nothing_to_one_you_add() {
+    let d = after_an_earlier_developer().await;
+    let client = d.client().await;
+    let folder = "templates/shop/bots/developer";
+    let about = crate::templates::RETRO[0]
+        .1
+        .replace("\"retro\"", "\"shop\"");
+    forge_testkit::write(d.factory_path(), "templates/shop/template.toml", &about);
+    let theirs = "[bot]\nid = \"developer\"\nname = \"Developer\"\n";
+    forge_testkit::write(d.factory_path(), &format!("{folder}/bot.toml"), theirs);
+    forge_testkit::write(d.factory_path(), &format!("{folder}/system.md"), "Build.");
+    let why = adding_fails(&client).await;
+    assert!(
+        why.contains(&format!("{folder} is in the factory folder already")),
+        "{why}"
+    );
+    assert_eq!(left(&d, &client).await, (true, 1));
+}
+
 /// Nothing is read unless you name the folder, and never the factory's,
 /// your home folder or one in no repository.
 #[tokio::test(flavor = "multi_thread")]

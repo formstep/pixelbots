@@ -18,7 +18,6 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case routinesResume = "routine.resume_all"
     case routineRunNow = "routine.run_now"
     case runResume = "run.resume"
-    case questionAnswer = "question.answer"
     case cardTakeBack = "card.take_back"
     case workflowPause = "workflow.pause"
     case workflowResume = "workflow.resume"
@@ -75,7 +74,7 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     public var isWrite: Bool {
         switch self {
         case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume,
-            .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
+            .routineRunNow, .runResume, .proposalEdit, .cardTakeBack,
             .workflowPause, .workflowResume, .phonePairStart, .phonePairWait, .phonePairConfirm,
             .phonePairCancel, .phoneRemove, .secretSet, .secretDelete, .serverConnect,
             .serverConnectWait, .serverDisconnect, .factoryInit, .starterAdd, .templateInstall,
@@ -127,23 +126,6 @@ public struct DeskAnswerParams: Codable, Hashable, Sendable {
     ) {
         (self.factory, self.id, self.answer) = (factory, id, answer)
         (self.command, self.words) = (command, words)
-    }
-}
-
-/// For `question.answer`: a choice or your words, one of the two.
-public struct ReplyParams: Codable, Hashable, Sendable {
-    public var factory: String
-    public var id: Int
-    /// The first is 1.
-    public var choice: Int?
-    public var text: String?
-
-    public init(factory: String, id: Int, choice: Int) {
-        (self.factory, self.id, self.choice) = (factory, id, choice)
-    }
-
-    public init(factory: String, id: Int, text: String) {
-        (self.factory, self.id, self.text) = (factory, id, text)
     }
 }
 

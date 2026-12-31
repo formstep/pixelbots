@@ -13,7 +13,11 @@ public struct Pairing: Hashable, Sendable {
     public let day: Date
 
     let connectionKey: KeyName
-    let answerKey: KeyName?
+    private(set) var answerKey: KeyName?
+    /// What stood for the faces it was made for.
+    let faces: Data?
+    /// Whether it had one until a face or a finger was added or removed.
+    public private(set) var isAnswerKeyGone = false
 
     /// Whether the phone can sign answers. Without Face ID or Touch ID it
     /// was paired without the key for it.
@@ -25,6 +29,13 @@ public struct Pairing: Hashable, Sendable {
         (way, number, mac) = (paired.way, paired.number, paired.mac)
         (self.name, self.day) = (name, day)
         (connectionKey, answerKey) = (keys.made.name, keys.madeForAnswers?.name)
+        faces = keys.faces
+    }
+
+    func withoutAnswerKey() -> Pairing {
+        var its = self
+        (its.answerKey, its.isAnswerKeyGone) = (nil, true)
+        return its
     }
 }
 
@@ -44,6 +55,9 @@ extension Pairing {
         var day: Date
         var connectionLabel: Data
         var answerLabel: Data?
+        // Added since: an item without them is read as one that has none.
+        var faces: Data?
+        var isAnswerKeyGone: Bool?
     }
 
     func item() throws -> Data {
@@ -51,7 +65,8 @@ extension Pairing {
             Item(
                 version: Self.version, relay: way.relay, place: way.place, door: way.door,
                 macKey: way.mac, number: number, mac: mac, name: name, day: day,
-                connectionLabel: connectionKey.label, answerLabel: answerKey?.label))
+                connectionLabel: connectionKey.label, answerLabel: answerKey?.label,
+                faces: faces, isAnswerKeyGone: isAnswerKeyGone ? true : nil))
     }
 
     /// Throws `KeepError.unreadable` for anything `item()` doesn't write.
@@ -68,6 +83,7 @@ extension Pairing {
         answerKey = item.answerLabel.map {
             KeyName(tag: KeyUse.answer.tag(at: item.place), label: $0)
         }
+        (faces, isAnswerKeyGone) = (item.faces, item.isAnswerKeyGone ?? false)
     }
 }
 

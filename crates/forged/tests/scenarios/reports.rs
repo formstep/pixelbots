@@ -96,7 +96,7 @@ async fn taint_source(d: &Daemon, card: i64) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scheduled_report_is_read_only_fences_source_words_and_routes_no_mentions() {
-    let d = Daemon::start_with([FakeTurn::text(SOURCE)], every_permission).await;
+    let d = Daemon::reporting([FakeTurn::text(SOURCE)], every_permission).await;
     let mut calls = calls_that_do_more();
     // A report works on no card, so it reads no card's comments either.
     calls.push(("read_card_comments", json!({ "card": 1, "part": 1 })));
@@ -203,10 +203,13 @@ async fn a_scheduled_report_is_read_only_fences_source_words_and_routes_no_menti
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_project_wrap_up_replaces_only_its_card_and_keeps_an_unrelated_factory_update() {
-    let d = Daemon::start([
-        FakeTurn::text("Export built."),
-        FakeTurn::text("Small fix built."),
-    ])
+    let d = Daemon::reporting(
+        [
+            FakeTurn::text("Export built."),
+            FakeTurn::text("Small fix built."),
+        ],
+        |_| {},
+    )
     .await;
     let (client, mut notes) = d.watcher().await;
     make_project(&client, "export", None).await;
@@ -253,7 +256,7 @@ async fn report_silence_failure_login_and_limits_leave_no_notice_or_waiting_item
             retry_after: Some(Duration::from_secs(1)),
         }),
     ] {
-        let d = Daemon::start([turn]).await;
+        let d = Daemon::reporting([turn], |_| {}).await;
         let client = d.client().await;
         make_project(&client, "export", None).await;
         create(&client, "export", "review", None).await;
@@ -290,7 +293,7 @@ async fn a_report_cannot_turn_a_bot_supplied_picture_path_or_url_into_a_link() {
         "See custom+image:export",
         "See javascript:alert(1)",
     ] {
-        let d = Daemon::start([FakeTurn::text(text)]).await;
+        let d = Daemon::reporting([FakeTurn::text(text)], |_| {}).await;
         let client = d.client().await;
         make_project(&client, "export", None).await;
         create(&client, "export", "review", None).await;
@@ -310,7 +313,7 @@ async fn a_report_cannot_turn_a_bot_supplied_picture_path_or_url_into_a_link() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_plain_report_with_decimals_and_mentions_still_posts_once_without_routing() {
     let words = "The scale is 1.5 and coverage rose 10.25%. @developer and @you can review the work. Forge cannot show the picture here.";
-    let d = Daemon::start([FakeTurn::text(words)]).await;
+    let d = Daemon::reporting([FakeTurn::text(words)], |_| {}).await;
     let client = d.client().await;
     make_project(&client, "export", None).await;
     create(&client, "export", "review", None).await;
@@ -332,7 +335,7 @@ async fn a_plain_report_with_decimals_and_mentions_still_posts_once_without_rout
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_daily_bound_consumes_excess_without_postponing_it_to_the_next_day() {
-    let d = Daemon::start_with([FakeTurn::text("First project complete.")], |f| {
+    let d = Daemon::reporting([FakeTurn::text("First project complete.")], |f| {
         let p = f.join("forge.toml");
         let text = std::fs::read_to_string(&p).unwrap();
         std::fs::write(p, text.replace("[chat]", "[chat]\nreports_per_day = 1")).unwrap();
@@ -384,7 +387,7 @@ async fn the_daily_bound_consumes_excess_without_postponing_it_to_the_next_day()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reports_wait_in_the_ordinary_line_and_recheck_opt_out_before_a_slot_claim() {
-    let mut d = Daemon::start_with([], |f| {
+    let mut d = Daemon::reporting([], |f| {
         let text = format!(
             "{}\n[budgets]\nmax_concurrent_runs = 1\n",
             forge_testkit::FORGE_TOML
@@ -489,7 +492,7 @@ async fn reports_wait_in_the_ordinary_line_and_recheck_opt_out_before_a_slot_cla
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reopened_work_cannot_publish_an_already_running_stale_wrap_up() {
-    let mut d = Daemon::start([]).await;
+    let mut d = Daemon::reporting([], |_| {}).await;
     d.session_env
         .push(("FORGE_FAKE_HOLD".into(), "unsaved".into()));
     d.restart().await;
@@ -543,7 +546,7 @@ async fn reopened_work_cannot_publish_an_already_running_stale_wrap_up() {
 #[tokio::test(flavor = "multi_thread")]
 async fn switched_off_or_zero_bound_consumes_changes_before_they_are_due() {
     for setting in ["reports = false", "reports_per_day = 0"] {
-        let d = Daemon::start_with([], |f| {
+        let d = Daemon::reporting([], |f| {
             let text = forge_testkit::FORGE_TOML.replace("[chat]", &format!("[chat]\n{setting}"));
             forge_testkit::write(f, "forge.toml", &text);
         })

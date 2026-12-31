@@ -19,6 +19,10 @@ final class FakeVault: Vault {
         /// Turned off for the app in Settings.
         var isBiometryOff = false
         var refuses: Set<Step> = []
+        /// What stands for the faces set up now.
+        var faces: Data? = Data("yours".utf8)
+        /// Why the answer key doesn't sign.
+        var notSigned: NotSigned?
         /// How many more changes it takes before the app is killed.
         var lives: Int?
     }
@@ -50,6 +54,14 @@ final class FakeVault: Vault {
     func keys() throws -> [KeyName] { state.withLock { Array($0.keys.keys) } }
 
     func signer(_ name: KeyName) throws -> (any PhoneSigner)? { state.withLock { $0.keys[name] } }
+
+    func faces() -> Data? { state.withLock(\.faces) }
+
+    func signAnswer(_ message: Data, with name: KeyName) throws(NotSigned) -> Data? {
+        let (signer, why) = state.withLock { ($0.keys[name], $0.notSigned) }
+        if let why { throw why }
+        do { return try signer?.sign(message: message) } catch { throw NotSigned(error) }
+    }
 
     func delete(_ name: KeyName) throws {
         try state.withLock { state in

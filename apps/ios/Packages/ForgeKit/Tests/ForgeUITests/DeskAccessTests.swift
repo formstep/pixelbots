@@ -53,7 +53,8 @@ import Testing
     }
 
     @Test func aSignInSaysWhere() async throws {
-        let demo = try await Demo()
+        // Nobody signs in.
+        let demo = try await Demo(link: DemoLink { try await Task.sleep(for: .seconds(600)) })
         demo.store.show([.servers])
         try await until { demo.store.shelf.servers.value != nil }
         let server = try #require(demo.store.shelf.servers.value?.first { $0.id == "calendar" })

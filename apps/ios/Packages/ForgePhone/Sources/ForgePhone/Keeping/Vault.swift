@@ -6,10 +6,16 @@ import Foundation
 protocol Vault: Sendable {
     /// Whether Face ID or Touch ID is set up, which an answer key needs.
     func hasBiometry() throws -> Bool
+    /// What stands for the faces or fingers set up now: it's another once one
+    /// is added or removed. None if there's none, or it can't be told.
+    func faces() -> Data?
     func makeKey(_ use: KeyUse, tag: String) throws -> MadeKey
     /// Every key there is.
     func keys() throws -> [KeyName]
     func signer(_ name: KeyName) throws -> (any PhoneSigner)?
+    /// Signs an answer once Face ID or Touch ID knew you, which it asks for
+    /// each time, and returns only then. None if the key isn't there.
+    func signAnswer(_ message: Data, with name: KeyName) throws(NotSigned) -> Data?
     func delete(_ name: KeyName) throws
 
     /// The pairing, if there is one. There's never more than one.

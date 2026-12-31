@@ -216,9 +216,9 @@ async fn forget_earlier(
     adding: &[BotFiles],
 ) -> Result<(), Failure> {
     let ids: Vec<String> = adding.iter().map(|bot| bot.id.clone()).collect();
-    let (at, bots, theirs) = (Arc::clone(host), adding.to_vec(), ids.clone());
+    let (at, theirs) = (Arc::clone(host), ids.clone());
     let forget = move || {
-        new_bots::none_there(&at.path, &bots).map_err(Failure::conflict)?;
+        new_bots::not_new(&at.path, &theirs, None).map_err(Failure::conflict)?;
         let forgot = at.local.forget_grants(&theirs);
         forgot.map_err(|e| Failure::internal(format!("{e:#}; nothing was added")))
     };

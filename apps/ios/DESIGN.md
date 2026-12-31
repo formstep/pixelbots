@@ -415,7 +415,7 @@ diamond doesn't say that something waits.
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
-| An answer that's signed | `faceid` |
+| An answer that's signed, on the iPhone and on a Mac | `faceid`, `touchid` |
 
 - **One weight:** Bold, whose line is as heavy as the semibold words beside
   it. A lighter cut looks thinner than they do. No icon is drawn in another weight.
@@ -645,7 +645,7 @@ anchored at the bottom.
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
-| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name |
+| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Forge has **Go on** beside Stop instead |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
@@ -666,7 +666,7 @@ anchored at the bottom.
 
 **Markdown blocks** (`.chat-md`) use space-m between parts. Lists (`.md-list`, `.md-tasks`, `.md-item`) preserve hanging markers, including static task boxes. Code on the bullet's line begins beside its marker and belongs to that item. A quote (`.quote-block`) has a muted one-point rule per level, at most three, and space-m inside; code and tables remain within it. A table (`.md-table-scroll`, `.md-table`) scrolls sideways alone and has real column headers. A Markdown image is picture, its supplied words and its address; nothing loads. Chat/card hard line breaks stay.
 
-- **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high. In that room the address can also be hit over the text's first line and under its last, never where another line stands. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
+- **A bare address** (`.md-link`) is `mark-link`, underlined, whole, and wraps with the words around it. A text that holds one is at least `tap` high, and the address can be hit in all of that room, never where another line stands. Every link, a card's number too, can be hit over its line's whole height, also where the line under it is right below; a long press that begins on a link selects nothing, one beside it does. A tap asks first, with the whole address. The parentheses round a picture's address are muted.
 - **Your message over 12,000 characters** is cut inside its bubble. "Show all 17,400 characters" stands under the words, on their left edge: Subheadline, muted, `tap` high. It opens a page without a prompt, "Message" in the bar, or "#83" for a card's text. There your words stay yours: a message is Body on `panel`, `r-bubble`, from `margin` to `margin`, and a card's text is Body without a bubble. A bot's are Reading on the canvas. The reach line and the fades are a list's. In a bot's words and in a card's text another card's number is a link; the number of the card you're on is plain text.
 - **What a bot is for** is drawn as Markdown on its page, all of it in Subheadline, muted, code and bold words too. Code keeps its chip of `panel`, and a link is `mark-link` and asks first. In the list of bots it has no marks.
 - **A table is as wide as its columns,** not as the page. Columns are `space-l` apart, and a cell has half of `space-xs` over and under it. The line under the head is `hair`, muted, as wide as the columns, with `space-xs` over and under it. A cell is one line until it's wider than the text around the table, then it wraps at that width. A wider table scrolls: a bot's runs to the screen's edge, but in a quote, a list or your bubble it stays inside that.
@@ -690,9 +690,12 @@ text. It's the card's own text and no message: no bubble, no speaker, no time.
 - **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
-- **After content from outside** a warning stands `space-xs` under that line, whoever wrote the text but you:
+- **After content from outside** a warning stands `space-xs` under that line, when a bot wrote the text:
   `exclamation-mark` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
   Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
+  Over a text of yours or of Forge's it would accuse the wrong one: what such a run wrote was the title then. So it
+  stands under the title, `space-xs` below, as "A run that read content from outside wrote its title". On a card
+  without a text it stands there too, with the words for the card.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
   "Written by someone", Reading. Never as yours.
 - **Forge's** has "Written by Forge" without a mark, and the text in Body.
@@ -770,8 +773,8 @@ solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a
 - **The hint** says who gets it, by name, with "Write to". On the pages of the factory it's the lead:
   "Write to lead · @ another bot". On Waiting it's the bot of the ask at the top: "Write to qa about
   #85". In a project it's the project: "Write to shop · @ a bot". On a bot's page and on its card it's
-  the bot: "Write to developer". On a card nobody works on yet, "Leave a note"; once the card is
-  finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
+  the bot: "Write to developer". On a card in Backlog, Ready or Done and while its work comes
+  in, "Leave a note", with a bot or without: what names nobody starts nobody there. Once the card is finished, "Say what's missing"; and when its work didn't come in twice in a row, "Say what to do". At
   the accessibility sizes what follows the first name goes, and the line over the prompt says it once
   you write. VoiceOver always reads it whole: "Write to lead, or to another bot with @". A hint is
   never cut: it wraps. At rest all its lines show.
@@ -1019,6 +1022,45 @@ The lock is the canvas with the app's mark and one standard button, "Unlock", wi
 shows nothing of the factory. A notification is the system's, with the app's icon and one of two
 sentences: "A bot needs you", "A bot answered you".
 
+## The Mac app
+
+It has the iPhone app's colors, type, faces, chat and asks, and this of its own. Its measures are `enum Desk`
+in `Tokens.swift`.
+
+**The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
+switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
+the page. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
+(what waits, knowledge, files) has the list at the left, 260 wide, and what you read right beside it. Results are as
+wide as 1,200, a board as wide as the window. What a page is about stands at its top in `title1` with one line
+under it, and a bot's face before it where it's a bot's.
+
+**Rows, not boxes.** What belongs together stands under a label in `headline` (in a narrow list, a small gray one), as
+rows whose words all begin at the page's edge. A line, one of the screen's pixels, is drawn only between two rows
+that have controls. Only an ask, a card on a board and your own words have a ground. A list shows its first few and
+then "Show 10 more".
+
+**Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
+and at 0.18 while it's pressed or chosen. A chosen row in the sidebar has its symbol in the accent. What has a ground
+of its own gets the same veil in the color of its words. Grounds never touch: a row that touches the next is no
+taller than itself. All of it takes 0.12 s. `FORGE_OVER=1` draws a page as if the pointer were over everything.
+
+**Buttons.** At most one in the accent (`AnswerStyle(isFirst:)`), the others gray, and what's rarely needed only its
+words. A menu shows what's chosen and two small arrows. A switch is the app's own, with the accent's track while it's
+on, so that it's told from one that's off at a glance. Fields stand on the prompt's glass.
+
+**Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
+yet asks one thing in a column of 420, in `title2`.
+
+**The sidebar** is the Mac's own material, made darker, with the blue shade from its top to its foot. Its symbols,
+letters and faces stand in one column. At the right is one word on how things stand, its color in the mark before it and not
+in the word. It fades out where it scrolls.
+
+**Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
+moves from its place: only colors and fades stay. A face only blinks.
+
+**Words.** They're "bots". A failure is said where the page would be, with "Try again". An empty page says what will
+stand there. A time under a day's name is only the time.
+
 ## Motion
 
 The system's motion, and little of ours. Nothing moves to draw the eye.
@@ -1169,7 +1211,7 @@ After Previous message finds and lays out its target, VoiceOver focuses that mes
 
 | What | Stands now | Who decides |
 |---|---|---|
-| The app's icon | Settled by Onur before the colors changed: the amber diamond on `canvas`, nothing else. The app draws it in the accent, so it's white there now: to be asked (the mockups' mark has it on `panel`). Not a starburst, which would read as another company's mark. Not drawn yet | The designer, on its own card |
+| The app's icon | The diamond in white on black, with a little light from above so that its edge shows on a black ground; the same for both apps. `apps/mac/scripts/icon.swift` draws it. The shape is settled by Onur, from before the colors changed; the white isn't yet. Not a starburst, which would read as another company's mark | Onur |
 | Increase Contrast | Not designed | The designer, on its own card |
 | The safe area's numbers, a sheet's corner radius, the keyboard's height | Mockup guesses. The system's own in the app | Nobody: never copied |
 | Six more hues (`bot-indigo` to `bot-lilac`), and the face that looks while a bot's page loads | Built as in this file | Onur, from the pictures of card #214 |
@@ -1260,6 +1302,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `card`, `card-waiting`, `card-loading`, `card-gone` | The newest words, or what the card asks for while no run has started | The title and its facts stay under the bar. A note that starts nobody says so |
 | `card-text-yours`, `card-text-outside`, `card-text-someone` | The title, then what the card asks for | It can't be taken for a comment, and a bot's never for yours. The warning is whole. The line is there only with something under it |
 | `card-text-long` | The newest words | The page opens at its newest line, however long the text is. Who wrote it is over its first piece alone |
+| `card-can-go-on`, `run-can-go-on` | The tray beside "can go on" | The line under it says where: the phone has no answer for it. No button |
 | `card-asks`, `card-finished` | The ask's notice | It opens the ask: no answer is given from the chat |
 | `card-not-done`, `card-failed`, `card-mac-away` | Your words, the failure, the reach line | Says what sending starts. A failure's words are the Mac's |
 | `bots`, `bots-new`, `bots-states` | The faces, then the bright trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |

@@ -3,7 +3,7 @@
 //! and what's refused. A test plays the browser.
 
 use forge_mcp::{
-    Clear, Connection, Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn,
+    Care, Connection, Credentials, Instance, Limits, McpError, Remote, RemoteAuth, SignIn,
     Supervisor, Transport,
 };
 use serde_json::{Map, Value, json};
@@ -122,7 +122,7 @@ fn signed_in(url: &str, kept: &Arc<Memory>) -> Transport {
 
 /// A connection whose refreshes nobody waits for.
 async fn open(transport: &Transport) -> Result<Connection, McpError> {
-    Connection::open(transport, LIMIT, &TaskTracker::new(), &Clear::default()).await
+    Connection::open(transport, LIMIT, &TaskTracker::new(), &Care::default()).await
 }
 
 async fn echo(c: &Connection) -> Result<String, McpError> {
@@ -332,14 +332,9 @@ async fn a_refresh_outlives_the_call_that_needed_it() {
         let kept = Arc::new(Memory::default());
         sign_in(&url, &kept).await;
         let refreshes = TaskTracker::new();
-        let c = Connection::open(
-            &signed_in(&url, &kept),
-            LIMIT,
-            &refreshes,
-            &Clear::default(),
-        )
-        .await
-        .expect("open");
+        let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes, &Care::default())
+            .await
+            .expect("open");
         ran_out(&kept);
         let before = kept.kept();
         say(&dir, &json!({ "expires_in": 60, "hold": "refresh" }));
@@ -449,14 +444,9 @@ async fn a_stopped_server_refreshes_no_sign_in() {
     let kept = Arc::new(Memory::default());
     sign_in(&url, &kept).await;
     let refreshes = TaskTracker::new();
-    let c = Connection::open(
-        &signed_in(&url, &kept),
-        LIMIT,
-        &refreshes,
-        &Clear::default(),
-    )
-    .await
-    .expect("open");
+    let c = Connection::open(&signed_in(&url, &kept), LIMIT, &refreshes, &Care::default())
+        .await
+        .expect("open");
     echo(&c).await.expect("a call");
     refreshes.close();
     ran_out(&kept);

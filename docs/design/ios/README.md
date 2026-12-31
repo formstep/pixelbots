@@ -226,6 +226,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | Page | Shows |
 |---|---|
 | [card](card.html) | A card at work, and what was said on it |
+| [card-can-go-on](card-can-go-on.html) | Its run can go on once you say so on the Mac |
 | [card-asks](card-asks.html) | Its bot asks you |
 | [card-waiting](card-waiting.html) | It waits for another card |
 | [card-text-yours](card-text-yours.html) | What a card of yours asks for, and a comment of yours under it |
@@ -268,6 +269,7 @@ pictures separate. These are browser-layout checks, not proof of app navigation 
 | [used-loading](used-loading.html), [used-mac-away](used-mac-away.html) | Loading, and the last numbers while the Mac is away |
 | [routines](routines.html), [routine](routine.html) | The routines, and one |
 | [runs](runs.html), [run](run.html), [run-failed](run-failed.html) | The runs, one at work, and one that failed |
+| [run-can-go-on](run-can-go-on.html) | A run that can go on once you say so on the Mac |
 | [settings](settings.html), [settings-forget](settings-forget.html) | Settings, and forgetting this Mac |
 
 ### Knowledge

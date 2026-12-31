@@ -25,12 +25,14 @@ import Testing
         private let state: AsyncStream<LinkState>.Continuation
         private let demo = DemoLink()
         private let answers: [String: String]
+        /// What the made-up factory has by another name, letter for letter.
+        private let renamed: [String: String]
         private let refused: Mutex<Set<String>>
 
-        init(answers: [String: String] = [:], refused: Set<String> = []) {
+        init(answers: [String: String] = [:], refused: Set<String> = [], renamed: [String: String] = [:]) {
             (states, state) = AsyncStream.makeStream()
             notes = AsyncStream { _ in }
-            self.answers = answers
+            (self.answers, self.renamed) = (answers, renamed)
             self.refused = Mutex(refused)
         }
 
@@ -41,12 +43,20 @@ import Testing
 
         func call(_ method: Method, _ params: Data) async throws -> Data {
             if let data = try changed(method.rawValue) { return data }
-            return try await demo.call(method, params)
+            return named(try await demo.call(method, named(params, back: true)))
         }
 
         func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
             if let data = try changed(method.rawValue) { return data }
-            return try await demo.call(method, params)
+            return named(try await demo.call(method, named(params, back: true)))
+        }
+
+        private func named(_ data: Data, back: Bool = false) -> Data {
+            guard !renamed.isEmpty, var text = String(data: data, encoding: .utf8) else { return data }
+            for (name, other) in renamed {
+                text = back ? text.replacing(other, with: name) : text.replacing(name, with: other)
+            }
+            return Data(text.utf8)
         }
 
         private func changed(_ name: String) throws -> Data? {
@@ -184,6 +194,47 @@ import Testing
         try await stage.settle()
         try keep(stage, "whole", "results")
         #expect(try await stage.heard().contains { $0.label == "After" && $0.role == "AXRadioButton" })
+    }
+
+    private nonisolated static let long = [
+        "Semicolons, not commas": "Write semicolons and not commas between the columns of every export that Excel opens",
+        "mobile till": "the till that runs on a phone at the market on Saturdays",
+        "developer": "the-one-who-writes-all-of-the-code",
+        "Nightly e2e": "Every night from one end to the other",
+    ]
+
+    /// Names nobody has thought of stay in their rows in the smallest window.
+    @Test(arguments: ["bot:the-one-who-writes-all-of-the-code", "board:shop", "activity", "settings", "card:83"])
+    func longNamesStayInTheirRows(_ place: String) async throws {
+        let (stage, _) = try await stage(
+            place, Changed(renamed: Self.long), Self.window.with { $0.screen.width = Desk.leastWindow.width })
+        try keep(stage, "long", place.split(separator: ":").first.map(String.init) ?? place)
+        // A board scrolls sideways.
+        for one in try await stage.heard() where one.role == "AXButton" && place != "board:shop" {
+            #expect(
+                one.frame.minX >= 0 && one.frame.maxX <= Desk.leastWindow.width, "\(one.label) at \(one.frame)")
+        }
+    }
+
+    /// No page needs more than the smallest window has, whatever things are
+    /// called. One that did stood out of it at both ends, without its head
+    /// and its prompt.
+    @Test(arguments: places + ["card:83", "run:145", "waiting:48", "bot:the-one-who-writes-all-of-the-code"])
+    func everyPageFitsTheSmallestWindow(_ place: String) async throws {
+        let session = Session(link: Changed(renamed: Self.long), clock: .demo(), grace: .zero)
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: Desk.leastWindow),
+            styleMask: [.titled, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: DeskView(session: session, opening: place))
+        window.contentView = host
+        try await until { session.shown?.bots.value != nil && session.shown?.asks.isSettled == true }
+        // What's pushed comes half a second after its first place.
+        try await Task.sleep(for: .milliseconds(1_200))
+        host.layoutSubtreeIfNeeded()
+        let bar = host.safeAreaInsets.top
+        #expect(host.fittingSize.height <= Desk.leastWindow.height + bar, "\(host.fittingSize)")
     }
 
     /// The smallest window, and one as wide as a large screen.

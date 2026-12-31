@@ -4,11 +4,11 @@
 use crate::McpError;
 use crate::auth::{Credentials, signed_client};
 use crate::bounded::Bounded;
-use crate::child::{Launch, Process};
+use crate::child::{Care, Launch, Process};
 use crate::http;
 use crate::requests::Requests;
 use crate::signed::Signed;
-use crate::stderr::{Clear, Stderr};
+use crate::stderr::Stderr;
 use crate::tool::{Called, Content, Tool};
 use rmcp::model::{
     CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, JsonObject,
@@ -124,7 +124,7 @@ impl Connection {
         transport: &Transport,
         limit: Duration,
         refreshes: &TaskTracker,
-        clear: &Clear,
+        care: &Care,
     ) -> Result<Self, McpError> {
         let client = ClientConfig::new(
             ClientCapabilities::default(),
@@ -134,7 +134,7 @@ impl Connection {
         let requests = Requests::default();
         let (process, service, signed) = match transport {
             Transport::Stdio(launch) => {
-                let (mut process, stdout, stdin) = Process::spawn(launch, clear)?;
+                let (mut process, stdout, stdin) = Process::spawn(launch, care)?;
                 match tokio::time::timeout(limit, speak(client, (stdout, stdin), &requests)).await {
                     Ok(Ok(service)) => (Some(process), service, None),
                     failed => {
@@ -279,18 +279,17 @@ impl Connection {
     /// [`Connection::open`]).
     pub async fn close(&self) {
         let (service, process) = (taken(&self.service), taken(&self.process));
+        // A local server ends first: once its input closes it may end by
+        // itself, and nothing says then whom it had started.
+        if let Some(process) = process {
+            process.stop().await;
+        }
         let ends = async {
             if let Some(mut service) = service {
                 let _ = service.close().await;
             }
         };
-        let stops = async {
-            if let Some(process) = process {
-                process.stop().await;
-            }
-        };
-        let (ended, ()) = tokio::join!(tokio::time::timeout(ENDS_WITHIN, ends), stops);
-        if ended.is_err() {
+        if tokio::time::timeout(ENDS_WITHIN, ends).await.is_err() {
             tracing::warn!("a server's connection didn't end within {ENDS_WITHIN:?}");
         }
         self.requests.end().await;
@@ -423,7 +422,7 @@ mod tests {
             &transport,
             Duration::from_secs(1),
             &TaskTracker::new(),
-            &Clear::default(),
+            &Care::default(),
         )
         .await
         {

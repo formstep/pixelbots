@@ -93,7 +93,7 @@ async fn the_run_reads_why_you_said_no_and_the_chat_says_it() {
     assert_eq!(run.told().await, "The person said no: use edit_file");
     assert_eq!(
         run.line().await,
-        "You denied `sed -i s/a/b/ x`, and developer is told why: \"use edit_file\"."
+        "You denied `sed -i s/a/b/ x`, and developer reads why when it goes on: \"use edit_file\"."
     );
     let id = i64::try_from(run.ask).expect("an id");
     let kept = run.d.store();
@@ -115,10 +115,7 @@ async fn a_no_without_words_is_told_as_before() {
         told.starts_with("You denied this; nothing was run."),
         "{told}"
     );
-    assert_eq!(
-        run.line().await,
-        "You denied `sed -i s/a/b/ x`; developer is told nothing ran."
-    );
+    assert_eq!(run.line().await, "You denied `sed -i s/a/b/ x`.");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -157,7 +154,7 @@ async fn a_secret_in_the_words_is_hidden() {
     );
     let line = run.line().await;
     assert!(
-        line.ends_with("told why: \"log in with [redacted] instead\"."),
+        line.ends_with("reads why when it goes on: \"log in with [redacted] instead\"."),
         "{line}"
     );
     let log = serde_json::to_string(&events(&run.client).await).expect("JSON");

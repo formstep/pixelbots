@@ -255,9 +255,11 @@ private struct DeskQuiet: View {
     let count: Int
     @Binding var isOpen: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
     var body: some View {
         Button {
-            withAnimation(Desk.quick) { isOpen.toggle() }
+            withAnimation(isStill ? nil : Desk.quick) { isOpen.toggle() }
         } label: {
             HStack(spacing: Space.s) {
                 Image(systemName: "chevron.right")
@@ -325,7 +327,7 @@ private struct DeskFaces: View {
                     DeskFace(look: looks[bot.id], isChosen: chosen == .bot(bot.id))
                 }
                 .buttonStyle(.plain)
-                .hovered(Desk.tileCorner + Desk.divide, wider: Desk.divide)
+                .hovered(Desk.tileCorner + Desk.divide, wider: Desk.divide, taller: Desk.divide)
                 .help(Text(verbatim: name))
                 .accessibilityLabel(Text(verbatim: name))
             }

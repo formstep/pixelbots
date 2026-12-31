@@ -182,6 +182,7 @@ struct LiveTests {
 
         try await reads(link)
         try await writesOnce(link)
+        try await opensALongChat(link, on: studio)
 
         // The app is left, and opened again straight away.
         link.close()
@@ -505,6 +506,39 @@ struct LiveTests {
         await refused("this request_id was used for another request") {
             try await link.call(.channelPost, try Wire.encode(other))
         }
+    }
+
+    /// A chat whose newest page is longer than a phone gets in an answer, as
+    /// the app's store reads it. Notes on a card start no bot.
+    private func opensALongChat(_ link: LastingLink, on studio: Studio) async throws {
+        #expect(try await studio.forge("card", "create", "Long words").ended())
+        let factories: [FactorySummary] = try await link.call(.factoryList, NoParams())
+        let factory = try #require(factories.first?.id)
+        let boards: [BoardSummary] = try await link.call(
+            .boardList, FactoryParams(factory: factory))
+        let card = try #require(boards.flatMap(\.numbers).max())
+        let long = String(repeating: "\u{6F22}", count: 90_000)
+        for at in 1...24 {
+            let _: PostResult = try await link.call(
+                .channelPost,
+                PostParams(factory: factory, channel: "#\(card)", text: "\(at) \(long)", requestId: UUID()))
+        }
+        let whole = HistoryParams(factory: factory, channel: "#\(card)", limit: 50)
+        await #expect { let _: [MessageInfo] = try await link.call(.channelHistory, whole) } throws: { error in
+            guard case LinkError.refused(let refusal) = error else { return false }
+            return refusal.isTooLong
+        }
+
+        let store = await FactoryStore(id: factory, link: link, clock: .phone)
+        let chat = await store.chat(.card(card))
+        await store.loadChat(.card(card))
+        let newest = await chat.messages.compactMap { Int($0.text.prefix { $0 != " " }) }
+        #expect(newest.last == 24 && newest.count < 24)
+        while await chat.hasOlder {
+            guard case .read = await store.readOlder(in: .card(card), once: {}) else { break }
+        }
+        let all = await chat.messages.compactMap { Int($0.text.prefix { $0 != " " }) }
+        #expect(all == Array(1...24), "\(all)")
     }
 
     private func refused(_ words: String, _ call: () async throws -> Data) async {

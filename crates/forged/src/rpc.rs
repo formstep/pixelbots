@@ -35,6 +35,7 @@ mod workflows;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded};
+use crate::phone::answers::Answerer;
 use crate::workflows::Control;
 use forge_core::caller::Caller;
 use forge_proto::{RpcError, code, method};
@@ -167,11 +168,24 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::RUN_DISCARD => ok(runs::discard(daemon, params(p)?).await?),
         method::EVENT_QUERY => ok(runs::events(daemon, params(p)?).await?),
 
-        method::APPROVAL_LIST => ok(approvals::list(daemon, params(p)?).await?),
-        method::APPROVAL_GET => ok(approvals::get(daemon, params(p)?).await?),
-        method::APPROVAL_RESOLVE => ok(approvals::resolve(daemon, params(p)?, by).await?),
+        method::APPROVAL_LIST => match by {
+            Caller::Mac => ok(approvals::list(daemon, params(p)?).await?),
+            Caller::Phone(_) => ok(approvals::to_phone::list(daemon, params(p)?).await?),
+        },
+        method::APPROVAL_GET => match by {
+            Caller::Mac => ok(approvals::get(daemon, params(p)?).await?),
+            Caller::Phone(_) => ok(approvals::to_phone::get(daemon, params(p)?).await?),
+        },
+        method::APPROVAL_RESOLVE => match by {
+            Caller::Mac => ok(approvals::resolve(daemon, params(p)?, Answerer::Mac).await?),
+            // Its answers come by [`write_from_phone`] alone.
+            Caller::Phone(_) => Err(Failure::new(
+                code::FORBIDDEN,
+                "a phone answers by a write with a request_id",
+            )),
+        },
         method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
-        method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?).await?),
+        method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?, by).await?),
         method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
         method::MEMORY_LIST => ok(memory::list(daemon, params(p)?).await?),
         method::MEMORY_SEARCH => ok(memory::search(daemon, params(p)?).await?),
@@ -206,6 +220,28 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::MCP_CONNECT_WAIT => ok(mcp::connect_wait(daemon, params(p)?).await?),
         method::MCP_DISCONNECT => ok(mcp::disconnect(daemon, params(p)?).await?),
 
+        other => more(daemon, other, p).await,
+    }
+}
+
+/// Handle the write with this id of the phone with this number. Its answer to
+/// an ask may be signed, and the signature is over the id too; for every
+/// other write it's as [`handle`] does it.
+pub async fn write_from_phone(
+    daemon: &Arc<Daemon>,
+    name: &str,
+    params: Value,
+    (number, request_id): (u32, String),
+) -> Reply {
+    if name == method::APPROVAL_RESOLVE {
+        return ok(approvals::to_phone::resolve(daemon, params, (number, request_id)).await?);
+    }
+    handle(daemon, name, params, Caller::Phone(number)).await
+}
+
+/// Routines, usage, phones, templates, the starter, settings and workflows.
+async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
+    match name {
         method::ROUTINE_LIST => ok(routines::list(daemon, params(p)?).await?),
         method::ROUTINE_GET => ok(routines::get(daemon, params(p)?).await?),
         method::ROUTINE_HISTORY => ok(routines::history(daemon, params(p)?).await?),
@@ -217,19 +253,13 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::USAGE_SUMMARY => ok(usage::summary(daemon, params(p)?).await?),
         method::USAGE_LIMITS => ok(usage::limits(daemon)),
 
-        other => more(daemon, other, p).await,
-    }
-}
-
-/// Phones, templates, the starter, settings and workflows.
-async fn more(daemon: &Arc<Daemon>, name: &str, p: Value) -> Reply {
-    match name {
         method::PHONE_PAIR_START => ok(phone::start(daemon, params(p)?).await?),
         method::PHONE_PAIR_WAIT => ok(phone::wait(daemon, params(p)?).await?),
         method::PHONE_PAIR_CONFIRM => ok(phone::confirm(daemon, params(p)?).await?),
         method::PHONE_PAIR_CANCEL => ok(phone::cancel(daemon, params(p)?).await?),
         method::PHONE_STATUS => ok(phone::status(daemon).await?),
         method::PHONE_REMOVE => ok(phone::remove(daemon, params(p)?).await?),
+        method::PHONE_SET => ok(phone::set(daemon, params(p)?).await?),
 
         method::TEMPLATE_PREVIEW => ok(templates::preview(daemon, params(p)?).await?),
         method::TEMPLATE_INSTALL => ok(templates::install(daemon, params(p)?).await?),
@@ -638,6 +668,20 @@ mod tests {
         ] {
             assert_eq!(Failure::half_done(e).into_rpc().code, code::INTERNAL);
         }
+    }
+
+    /// Past the phone's own way in, nothing would look at what it signed.
+    #[tokio::test]
+    async fn a_phones_answer_that_isnt_a_write_of_its_own_is_refused() {
+        let (_home, daemon, _host) = crate::testing::forged_with_factory().await;
+        let answered = async |by| {
+            let answer = serde_json::json!({ "id": 1, "answer": "once" });
+            let said = handle(&daemon, method::APPROVAL_RESOLVE, answer, by).await;
+            said.expect_err("refused").into_rpc().code
+        };
+        assert_eq!(answered(Caller::Phone(1)).await, code::FORBIDDEN);
+        // The Mac's is looked up: there's no such ask.
+        assert_eq!(answered(Caller::Mac).await, code::NOT_FOUND);
     }
 
     /// A client reads it from history and from the ask's event alike.

@@ -46,7 +46,7 @@ async fn a_file_git_opens_is_checked_like_a_file_tools() {
             "`git commit -F link/secret`: `link/secret` is outside the workspace; nothing was \
              run.",
             "`git fetch link main`: `link` is outside the workspace; nothing was run.",
-            "`git hash-object -w away/secret`: `sub/away/secret` is outside the workspace; \
+            "`git hash-object -w away/secret`: `away/secret` is outside the workspace; \
              nothing was run.",
         ]
     );
@@ -291,7 +291,7 @@ async fn a_project_inside_a_larger_repository_names_its_remotes() {
         assert!(result.contains("127.0.0.1"), "git reached for it: {result}");
     }
     assert!(
-        results[2].contains("/msg.txt` is outside the workspace, so it wasn't run"),
+        results[2].contains(": `msg.txt` is outside the workspace, so it wasn't run"),
         "{}",
         results[2]
     );

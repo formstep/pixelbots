@@ -42,12 +42,13 @@ async fn context(input: Input, filler: &str) -> (RunSummary, String) {
         Input::RunError => FakeTurn::Fail(LlmError::Provider("dummy failure".into())),
         _ => FakeTurn::text("Original work outcome."),
     };
-    let (mut d, app) = Daemon::start_in_app([turn], |f| {
+    let mut d = Daemon::reporting([turn], |f| {
         if matches!(input, Input::WorkflowError) {
             crate::workflows::workflow(f, "build", crate::workflows::ONE);
         }
     })
     .await;
+    let app = d.new_project(&[]).await;
     let (client, mut notes) = d.watcher().await;
     let _: CardInfo = call(
         &client,

@@ -158,6 +158,8 @@ mod old_channels;
 mod older_factory;
 #[path = "scenarios/on_cards.rs"]
 mod on_cards;
+#[path = "scenarios/phone_answers.rs"]
+mod phone_answers;
 #[path = "scenarios/phone_pairing.rs"]
 mod phone_pairing;
 #[path = "scenarios/phone_reads.rs"]

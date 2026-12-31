@@ -10,7 +10,7 @@
 use super::{Approval, COLUMNS, NewApproval, answer_from, ask, close, from_row};
 use crate::runs::Run;
 use crate::{Result, Tx};
-use forge_core::approval::{Ask, Closed, DoneAsk, Resolution, YesNo};
+use forge_core::approval::{Ask, Closed, DoneAsk, Resolution, Via, YesNo};
 use forge_core::caller::Caller;
 use forge_core::chat::Place;
 use rusqlite::{Connection, OptionalExtension};
@@ -24,6 +24,20 @@ pub fn open_done(conn: &Connection, number: i64) -> Result<Option<Approval>> {
         ))?
         .query_row([number], from_row)
         .optional()?)
+}
+
+/// Whether your last answer about card `number` is that it isn't done.
+pub(crate) fn last_said_not_done(conn: &Connection, number: i64) -> Result<bool> {
+    let last: Option<bool> = conn
+        .prepare_cached(
+            "SELECT status = 'rejected' FROM approvals
+             WHERE kind = 'done' AND status IN ('approved', 'rejected')
+                 AND json_extract(payload, '$.card') = ?1
+             ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([number], |r| r.get(0))
+        .optional()?;
+    Ok(last == Some(true))
 }
 
 /// Ask whether a card is done, now that its work has ended; `run` is the
@@ -48,7 +62,8 @@ pub fn ask_done(tx: &mut Tx<'_>, asked: DoneAsk, run: Option<&Run>) -> Result<Ap
 /// asked whether it's done, given `by` where you wrote it.
 pub fn not_done(tx: &mut Tx<'_>, number: i64, by: Caller) -> Result<()> {
     if let Some(open) = open_done(tx.conn(), number)? {
-        answer_from(tx, open.id, &Resolution::yes_no(YesNo::No), by)?;
+        let no = Resolution::yes_no(YesNo::No);
+        answer_from(tx, open.id, &no, Via::of(by).as_ref())?;
     }
     Ok(())
 }

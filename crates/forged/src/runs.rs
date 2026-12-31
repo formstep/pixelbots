@@ -8,7 +8,7 @@
 mod agent;
 pub mod budgets;
 pub mod claude;
-mod codex;
+pub mod codex;
 mod control;
 mod conversation;
 mod journal;
@@ -22,20 +22,21 @@ pub mod trust;
 
 use crate::daemon::Daemon;
 use crate::host::{FactoryHost, Loaded, post_notice};
+use crate::platform::sandbox::{Plants, planted};
 use crate::tools::FileMemory;
 use crate::workplaces::Workplaces;
 use crate::workspace::Workspace;
 use crate::{copies, worktrees};
 use agent::{Agent, End};
 pub use control::{RunControl, StopKind};
-use forge_core::approval::{Resolution, YesNo};
+use forge_core::approval::{Resolution, Via, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::budget::RunBudget;
 use forge_core::caller::Caller;
 use forge_core::config::Factory;
 use forge_core::conversation::ChatMessage;
 use forge_core::ids::IdGen;
-use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WorkspaceKind};
+use forge_core::run::{RunMode, RunStatus, StepKind, StepStatus, WaitReason, WorkspaceKind};
 use forge_store::runs::{NewRun, Run, StartedBy};
 use forge_store::{StoreError, Tx, approvals, file_changes, messages, runs, steps};
 pub use session::{asking, said_resets};
@@ -58,7 +59,15 @@ pub struct Start<'a> {
     pub authorization: Authorization,
     /// The run-start approval your answer approves (spec §7.5): answered in
     /// the transaction that makes the run, so two answers start it once.
-    pub approved: Option<i64>,
+    pub approved: Option<Approved<'a>>,
+}
+
+/// Your yes to the run-start approval `id`, on the phone `via` says or on
+/// this Mac.
+#[derive(Debug, Clone, Copy)]
+pub struct Approved<'a> {
+    pub id: i64,
+    pub via: Option<&'a Via>,
 }
 
 /// The budgets a new run of `bot` starts with, and its token budget; a
@@ -107,7 +116,8 @@ pub struct Planned {
     budget_tokens: i64,
     /// Interactive runs work in the project's folder itself (spec §7.1).
     places: Workplaces,
-    approved: Option<i64>,
+    /// The approval your yes answers, and the phone it came from.
+    approved: Option<(i64, Option<Via>)>,
     notice_id: String,
 }
 
@@ -128,7 +138,7 @@ impl Planned {
             budget,
             budget_tokens,
             places: host.workplaces(),
-            approved: req.approved,
+            approved: req.approved.map(|yes| (yes.id, yes.via.cloned())),
             notice_id: daemon.ids.new_uuid().to_string(),
         })
     }
@@ -147,8 +157,8 @@ impl Planned {
         not_as: Option<(i64, &str)>,
     ) -> Result<Run, StoreError> {
         let (bot, channel) = (&self.bot, &self.channel);
-        if let Some(id) = self.approved {
-            approvals::answer(tx, id, &Resolution::yes_no(YesNo::Yes), "you")?;
+        if let Some((id, via)) = &self.approved {
+            approvals::answer_from(tx, *id, &Resolution::yes_no(YesNo::Yes), via.as_ref())?;
         }
         let project = self.places.asked_in(tx.conn(), channel)?;
         let place = self.places.find(&project).map_err(StoreError::Conflict)?;
@@ -327,6 +337,9 @@ pub async fn run_ended(
     }
     daemon.quieter.notify_one();
     worktrees::remove(daemon, host, &worktrees::of_run(daemon, host, run_id)).await;
+    let (quarantine, id) = (planted::folder(&daemon.cfg.data_dir), run_id.to_string());
+    // Should it fail, a small file stays that nothing reads.
+    let _ = tokio::task::spawn_blocking(move || Plants::forget_run(&quarantine, &id)).await;
     failed.map_or(Ok(()), Err)
 }
 
@@ -337,6 +350,10 @@ async fn drive(
     control: Arc<RunControl>,
 ) -> Result<(), StoreError> {
     let line = Line::of(&host, &run).await?;
+    let is_answered = |why| !matches!(why, WaitReason::Question);
+    if run.status == RunStatus::Waiting && run.wait_reason.is_some_and(is_answered) {
+        queue_again(&daemon, &host, &run.id).await?;
+    }
     let (run, agent) = loop {
         // Before it takes a slot: the run it waits for may need one to go on.
         let its_turn = copies::turns::wait(&daemon, &host, &run, control.stopping()).await?;
@@ -635,6 +652,20 @@ async fn stop_before_start(
     })
     .await?;
     Ok(())
+}
+
+/// The run `id` has your answer, and waits only for its turn to go on: it's
+/// queued again, unless it's stopped meanwhile or asked you something else.
+async fn queue_again(daemon: &Daemon, host: &FactoryHost, id: &str) -> Result<(), StoreError> {
+    let id = id.to_string();
+    host.write(daemon.now_ms(), move |tx| {
+        let waits = runs::get(tx.conn(), &id)?.is_some_and(|run| run.status == RunStatus::Waiting);
+        if waits && !approvals::has_pending(tx.conn(), &id)? {
+            runs::set_status(tx, &id, RunStatus::Queued, None, None)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Keep the run `id` of `mode` as it is once stopped. A roll call that

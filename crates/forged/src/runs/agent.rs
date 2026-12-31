@@ -375,7 +375,7 @@ impl Agent {
                 };
                 let sandbox = match self.sandbox(bot, &ws) {
                     Ok(sandbox) => sandbox.map(|sandbox| {
-                        let plants = self.plants.get_or_init(|| sandbox.plants());
+                        let plants = self.plants.get_or_init(|| sandbox.plants_of(&self.run.id));
                         sandbox.keeping(Arc::clone(plants))
                     }),
                     Err(why) => return Outcome::refused(format!("{why}; nothing was run.")),

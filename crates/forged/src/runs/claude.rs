@@ -18,7 +18,7 @@ pub use events::{Event, Usage};
 
 use crate::bridge;
 use crate::daemon::Daemon;
-use crate::platform::process;
+use crate::platform::process::{self, started};
 use events::Events;
 use forge_core::config::Effort;
 use nix::sys::signal::Signal;
@@ -162,9 +162,10 @@ fn env(login: &BTreeMap<String, String>) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A session's `claude` and its process group, which all it starts is in
-/// too (`forged mcp`, for a run). They end together: by [`Process::end`],
-/// or when this is dropped, as when forged stops.
+/// A session's `claude` and its process group, which `forged mcp` is in too,
+/// for a run. They end together with all else it started: by
+/// [`Process::end`]. When this is dropped, as when forged stops, its group
+/// does.
 #[derive(Debug)]
 pub struct Process {
     pub(super) child: Child,
@@ -185,14 +186,15 @@ impl Process {
         stdout.ok_or_else(|| io::Error::other("claude has no stdout"))
     }
 
-    /// End it now: `SIGKILL` to its group, so a call it was making is left
-    /// without a result and `--resume` marks it unknown. Nothing of its group
-    /// runs any more when this is done, unless the kernel took longer to end
-    /// it than [`process::kill_groups`] waits (5 seconds). How `claude` ended
-    /// is its own doing if it had before.
+    /// End it now, with all it started: `SIGKILL`, so a call it was making is
+    /// left without a result and `--resume` marks it unknown. None of it runs
+    /// any more when this is done, unless the kernel took more than 5 seconds
+    /// to end it ([`started::kill_all_of`]). How `claude` ended is its own
+    /// doing if it had before.
     pub async fn end(mut self) -> io::Result<ExitStatus> {
         // Before `claude` is waited for: its number may be another's then.
-        process::kill_groups(&[self.group]).await;
+        let left = started::kill_all_of(self.group).await;
+        left.log("claude");
         self.child.wait().await
     }
 }
@@ -776,6 +778,27 @@ mod tests {
             let soon = Duration::from_secs(10);
             assert!(gone_within(group, soon).await, "dropped: {then}");
         }
+    }
+
+    /// A helper that left its group is found by its parent.
+    #[tokio::test]
+    async fn nothing_a_session_started_elsewhere_outlives_it() {
+        let home = tempfile::tempdir().expect("a home");
+        let alone = "/usr/bin/perl -e 'use POSIX; setsid(); $| = 1; print STDERR 1; \
+                     open(my $p, \">\", \"helper.pid\"); print $p $$; close($p); \
+                     exec(\"/bin/sleep\", \"600\")' > /dev/null 2>&1 & \
+                     until [ -s helper.pid ]; do /bin/sleep 0.05; done; \
+                     exec > /dev/null; wait";
+        let (process, _) = with_company(home.path(), alone).await;
+        let mut pid = String::new();
+        while pid.is_empty() {
+            pid = std::fs::read_to_string(home.path().join("helper.pid")).unwrap_or_default();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let group: [u32; 1] = [pid.parse().expect("its number")];
+        process.end().await.expect("how it ended");
+        let ended = tokio::time::timeout(Duration::from_secs(2), process::groups_end(&group));
+        assert!(ended.await.is_ok(), "it goes on");
     }
 
     /// Why a run's session failed is what `claude` said, not that Forge

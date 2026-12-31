@@ -196,7 +196,7 @@ impl Daemon {
             reader: crate::reader::Reader::default(),
             moving: Arc::default(),
             worktree_turns: crate::worktrees::Turns::default(),
-            mcp: forge_mcp::Supervisor::clearing(clear),
+            mcp: forge_mcp::Supervisor::caring(crate::mcp::care(clear)),
             sign_ins: crate::mcp::SignIns::default(),
             phones: crate::phone::Phones::open(&cfg),
             me: crate::me::Me::open(&cfg.data_dir),

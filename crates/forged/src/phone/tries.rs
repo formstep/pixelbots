@@ -26,6 +26,8 @@ pub(super) struct Tries {
     /// By the pairing door, whichever pairing it was. They're counted for
     /// the log's limit alone.
     pairing: Failed,
+    /// The same once a key was proven there, which any key is.
+    pairing_proven: Failed,
 }
 
 #[derive(Default)]
@@ -58,6 +60,12 @@ impl Tries {
         self.pairing.again(now)
     }
 
+    /// Another channel by the pairing door that broke once a key was proven:
+    /// how many this hour has with it.
+    pub(super) fn pairing_broke(&mut self, now: Timestamp) -> u32 {
+        self.pairing_proven.again(now)
+    }
+
     /// Phone `number` is gone.
     pub(super) fn forget(&mut self, number: u32) {
         self.phones.remove(&number);
@@ -80,7 +88,8 @@ impl Tries {
     /// How many numbers are kept.
     #[cfg(test)]
     pub(super) fn kept(&self) -> usize {
-        let all = self.phones.values().chain([&self.pairing]);
+        let pairings = [&self.pairing, &self.pairing_proven];
+        let all = self.phones.values().chain(pairings);
         all.map(|its| its.by_hour.len()).sum()
     }
 
@@ -95,6 +104,12 @@ impl Tries {
     #[cfg(test)]
     pub(super) fn at_pairing(&self) -> u32 {
         self.pairing.by_hour.values().sum()
+    }
+
+    /// How many are counted there once a key was proven.
+    #[cfg(test)]
+    pub(super) fn broken_at_pairing(&self) -> u32 {
+        self.pairing_proven.by_hour.values().sum()
     }
 }
 
@@ -194,6 +209,21 @@ mod tests {
             tries.pairing_failed(at(hour * HOUR));
         }
         assert_eq!(tries.kept(), 24 + 1, "and the phone's one");
+    }
+
+    #[test]
+    fn what_breaks_there_once_a_key_is_proven_has_a_count_of_its_own_too() {
+        let mut tries = failed(9, at(5));
+        tries.pairing_failed(at(5));
+        for times in 1..=12 {
+            assert_eq!(tries.pairing_broke(at(5)), times);
+        }
+        assert_eq!(said(&tries, at(5)), []);
+        assert_eq!(tries.pairing_failed(at(6)), 2);
+        for hour in 1..100 {
+            assert_eq!(tries.pairing_broke(at(hour * HOUR)), 1, "a new hour");
+        }
+        assert_eq!(tries.kept(), 24 + 2, "and one of each of the others");
     }
 
     /// Whoever it is may go on for as long as they like.

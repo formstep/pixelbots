@@ -8,6 +8,9 @@ public enum AnswerMeans: Sendable {
     case none
     /// Those that need no signature. This device has no key for the others.
     case unsigned
+    /// Those that need no signature, as the key is gone: a face or a finger
+    /// was added or removed since the device was paired.
+    case keyGone
     case signed(by: any AnswerKey)
 }
 
@@ -42,4 +45,6 @@ public enum SigningEnd: Error, Hashable, Sendable {
     /// The key is gone: a face or a finger was added or removed since the
     /// device was paired.
     case gone
+    /// iOS didn't let it sign, for another reason. It may the next time.
+    case failed
 }

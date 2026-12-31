@@ -119,7 +119,7 @@ enum Command {
     #[command(subcommand)]
     Github(cmd::github::GithubCommand),
     /// Your phones: pair one with this Mac through your Forge Relay, see
-    /// those that are, and remove one.
+    /// those that are, say what they may answer, and remove one.
     #[command(subcommand)]
     Phone(cmd::phone::PhoneCommand),
     /// What starts bots without you typing: see it, switch it on and off

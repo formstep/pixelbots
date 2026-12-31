@@ -1,0 +1,34 @@
+[
+  {
+    "id": 815,
+    "status": "pending",
+    "run": 153,
+    "requested_by": "qa",
+    "channel": "#81",
+    "ask": {
+      "kind": "budget",
+      "budget": "tool_calls",
+      "reached": "its tool-call budget (150 calls)",
+      "more": "150 more tool calls"
+    },
+    "answer": null,
+    "created_at_ms": 1798376470000,
+    "shown": "0a9b8c7d6e5f40312213f4e5d6c7b8a99a8b7c6d5e4f30211203f4e5d6c7b8a9"
+  },
+  {
+    "id": 818,
+    "status": "pending",
+    "run": 152,
+    "requested_by": "developer",
+    "channel": "#80",
+    "ask": {
+      "kind": "question",
+      "about": "which date the export has",
+      "question": "The order has two dates.\n\nWhich one goes in the file?",
+      "choices": ["When it was placed", "When it was sent"],
+      "tainted": true
+    },
+    "answer": null,
+    "created_at_ms": 1798376470000
+  }
+]

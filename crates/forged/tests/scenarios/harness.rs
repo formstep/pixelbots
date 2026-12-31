@@ -44,7 +44,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-pub const WAIT: Duration = Duration::from_secs(30);
+/// How long a test waits for one thing. A Mac that also builds takes a minute
+/// for a merge with its checks; nothing passes by waiting this long.
+pub const WAIT: Duration = Duration::from_secs(60);
 
 pub struct Daemon {
     pub home: tempfile::TempDir,
@@ -87,6 +89,12 @@ pub const MAC: &str = "test-mac";
 /// named after the factory.
 pub const MAIN: &str = "test-factory";
 
+/// Switch the lead's own reports off in the testkit factory in `factory`.
+fn without_reports(factory: &Path) {
+    let off = forge_testkit::FORGE_TOML.replace("[chat]\n", "[chat]\nreports = false\n");
+    forge_testkit::write(factory, "forge.toml", &off);
+}
+
 impl Daemon {
     /// A daemon serving the testkit factory, with `turns` scripted.
     pub async fn start(turns: impl IntoIterator<Item = FakeTurn>) -> Self {
@@ -94,7 +102,25 @@ impl Daemon {
     }
 
     /// Like [`Daemon::start`], with the factory changed by `setup` first.
+    ///
+    /// The lead reports nothing by itself, unless `setup` writes a
+    /// `forge.toml` of its own: a report
+    /// comes 30 seconds after what it's about, so on a busy Mac it would be a
+    /// run between a test's own, and take one of its turns.
     pub async fn start_with(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        setup: impl FnOnce(&Path),
+    ) -> Self {
+        Self::reporting(turns, |factory| {
+            without_reports(factory);
+            setup(factory);
+        })
+        .await
+    }
+
+    /// Like [`Daemon::start_with`], where the lead reports by itself, as it
+    /// does in a factory that says nothing of it.
+    pub async fn reporting(
         turns: impl IntoIterator<Item = FakeTurn>,
         setup: impl FnOnce(&Path),
     ) -> Self {

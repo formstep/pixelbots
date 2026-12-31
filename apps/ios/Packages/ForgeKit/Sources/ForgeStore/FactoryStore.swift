@@ -347,7 +347,9 @@ public final class FactoryStore: Identifiable {
         // A project says how many of its cards are left, and whether
         // something in it waits for you.
         case "approval": [.asks, .projects]
-        case "card": changed(card: event.about("card").flatMap { Int($0) })
+        case "card":
+            changed(card: event.about("card").flatMap { Int($0) })
+                .union(event.data?.toProject.map { [.board(project: $0), .boards] } ?? [])
         case "project": [.projects, .boards]
         // What's written in a quiet one wakes it.
         case "message": written(in: event.about("channel"))
@@ -388,8 +390,8 @@ public final class FactoryStore: Identifiable {
         boards(ofCard: number).union([.projects, .runs]).union(number.map { [.card($0)] } ?? [])
     }
 
-    /// A card on no board this phone has read is new, or was moved: which
-    /// board has it is asked for too.
+    /// A card on no board this phone has read is new: which board has it is
+    /// asked for too.
     private func boards(ofCard number: Int?) -> Set<Need> {
         let holding = number.flatMap { number in
             boards.value?.first { $0.numbers.contains(number) }
@@ -444,12 +446,14 @@ public final class FactoryStore: Identifiable {
         case .bots: await load(need, \.bots) { try await $0.call(.botList, factory) }
         case .projects: await load(need, \.projects) { try await $0.call(.projectList, factory) }
         case .runs:
-            let runs = RunsParams(factory: id, limit: Self.most)
-            await load(need, \.runs) { try await $0.call(.runList, runs) }
+            await load(need, \.runs, upTo: Self.most) {
+                try await $0.call(.runList, RunsParams(factory: id, limit: $1))
+            }
             runsWereRead()
         case .asks:
-            let asks = ApprovalsParams(factory: id, limit: Self.most)
-            await load(need, \.asks) { try await $0.call(.approvalList, asks) }
+            await load(need, \.asks, upTo: Self.most) {
+                try await $0.call(.approvalList, ApprovalsParams(factory: id, limit: $1))
+            }
         case .boards: await load(need, \.boards) { try await $0.call(.boardList, factory) }
         case .routines: await load(need, \.routines) { try await $0.call(.routineList, factory) }
         case .usage: await load(need, \.usage) { try await $0.call(.usageSummary, factory) }
@@ -459,9 +463,9 @@ public final class FactoryStore: Identifiable {
                 try await $0.call(.boardShow, board)
             }
         case .newest(let channel):
-            let newest = HistoryParams(factory: id, channel: channel, limit: Self.mostNewest)
-            await load(need, \.[newest: channel]) {
-                try await $0.call(.channelHistory, newest)
+            await load(need, \.[newest: channel], upTo: Self.mostNewest) {
+                try await $0.call(
+                    .channelHistory, HistoryParams(factory: id, channel: channel, limit: $1))
             }
         case .chat(let talk): await loadChat(talk)
         case .card(let number):
@@ -471,8 +475,10 @@ public final class FactoryStore: Identifiable {
             let run = RunParams(factory: id, run: number)
             await load(need, \.[run: number]) { try await $0.call(.runGet, run) }
         case .fires(let routine):
-            let its = RoutineParams(factory: id, name: routine, limit: Self.most)
-            await load(need, \.[fires: routine]) { try await $0.call(.routineHistory, its) }
+            await load(need, \.[fires: routine], upTo: Self.most) {
+                try await $0.call(
+                    .routineHistory, RoutineParams(factory: id, name: routine, limit: $1))
+            }
         case .documents:
             await take(need, \.documents) { try await $0.call(.documentList, factory) }
         case .document(let number):
@@ -516,6 +522,14 @@ public final class FactoryStore: Identifiable {
         } catch {
             if let words = Self.words(for: error) { self[keyPath: path].problem = words }
         }
+    }
+
+    /// The newest of something, or as many as fit in an answer.
+    private func load<Value: Sendable>(
+        _ need: Need, _ path: ReferenceWritableKeyPath<FactoryStore, Loaded<Value>>,
+        upTo most: Int, _ call: @Sendable (any Link, _ limit: Int) async throws -> Value
+    ) async {
+        await load(need, path) { link in try await fitting(most) { try await call(link, $0) }.read }
     }
 
     /// Changes something only the Mac app may, and reads it again. Gives what

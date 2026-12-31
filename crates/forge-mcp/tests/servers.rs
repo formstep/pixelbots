@@ -4,14 +4,15 @@
 //! runs each test as a task and reports them the way libtest does.
 
 use forge_mcp::{
-    Called, Clear, Connection, Content, Instance, Launch, Limits, McpError, Status, Supervisor,
-    Transport,
+    Called, Care, Connection, Content, Ends, Instance, Launch, Limits, McpError, Status,
+    Supervisor, Transport,
 };
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::task::TaskTracker;
 
@@ -34,7 +35,7 @@ fn main() {
         ));
         std::process::exit(i32::from(served.is_err()));
     }
-    let tests: [(&str, Test); 19] = [
+    let tests: [(&str, Test); 20] = [
         ("a_local_server_lists_its_tools_and_answers_calls", || {
             Box::pin(lists_and_calls())
         }),
@@ -46,6 +47,9 @@ fn main() {
         }),
         ("stopping_a_server_stops_everything_it_started", || {
             Box::pin(stops_its_group())
+        }),
+        ("a_server_ends_as_whoever_started_it_says", || {
+            Box::pin(ends_as_told())
         }),
         ("a_stop_kills_a_helper_that_ignores_being_told", || {
             Box::pin(stubborn_helper())
@@ -253,7 +257,7 @@ fn shared(server: &str) -> Instance {
 /// A connection to a server that takes no sign-in, so has nothing to
 /// refresh.
 async fn open(transport: &Transport) -> Result<Connection, McpError> {
-    Connection::open(transport, LIMIT, &TaskTracker::new(), &Clear::default()).await
+    Connection::open(transport, LIMIT, &TaskTracker::new(), &Care::default()).await
 }
 
 async fn lists_and_calls() {
@@ -328,6 +332,41 @@ async fn stops_its_group() {
     c.close().await;
     until_gone(server).await;
     until_gone(sleeper).await;
+}
+
+/// Whether it runs: one that has ended and waits to be reaped doesn't, and is
+/// alone in its group.
+fn runs(server: u32) -> bool {
+    let group = Pid::from_raw(i32::try_from(server).expect("a pid"));
+    nix::sys::signal::killpg(group, None).is_ok()
+}
+
+/// Who starts it says how it ends, and it goes on until then: whom it had
+/// started couldn't be told once it ended.
+async fn ends_as_told() {
+    let tools = Tools::new(&["pid"]);
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&told);
+    let care = Care {
+        ends: Some(Ends::new(move |server, grace| {
+            let kept = Arc::clone(&kept);
+            async move {
+                assert!(grace > Duration::ZERO);
+                // Longer than it takes to end once its input is closed.
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                kept.lock().expect("kept").push((server, runs(server)));
+            }
+        })),
+        ..Care::default()
+    };
+    let c = Connection::open(&tools.stdio(), LIMIT, &TaskTracker::new(), &care)
+        .await
+        .expect("open");
+    let server = c.pid().expect("a pid");
+    c.close().await;
+    assert_eq!(*told.lock().expect("told"), [(server, true)]);
+    // Nobody ended it, so it's killed.
+    until_gone(i32::try_from(server).expect("a pid")).await;
 }
 
 /// The server ends when it's told to, a helper of its own doesn't.

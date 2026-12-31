@@ -122,8 +122,8 @@ rules to hold (R§14, point 9). Where each is used here:
 `session.subscribe`, `session.ping`, `factory.list`, `bot.list`, `project.list`, `channel.history`,
 `channel.preview`, `board.list`, `board.show`, `card.show`, `run.list`, `run.get`, `routine.list`,
 `routine.history`, `usage.summary`, `usage.limits`, `settings.get`, `approval.list`, `approval.get`; and
-the writes `channel.post`, `run.cancel`, `approval.resolve`. `image.get`, `image.put`,
-`question.answer` and `phone.push` join it with the step that builds each.
+the writes `channel.post`, `run.cancel`, `approval.resolve`, `question.answer`. `image.get`,
+`image.put` and `phone.push` join it with the step that builds each.
 `channel.history`, `.post` and `.preview` kept their names and take any place to write: a project's
 name, a card as `#62`, `all` for the factory's chat. A test reads every method name out of the app's sources and
 fails on one that isn't on the list ([§12.1](#121-what-runs-where)).
@@ -451,7 +451,7 @@ and a round button brings you back down.
 | **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, what it asks ("qa asks to run `cargo test`", else the ask's head) and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
 | A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
 | **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
-| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
+| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop`. Under one that can go on: "Let this run go on from your Mac." | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
 | A run that ended otherwise than by finishing: a muted line under its last message: `■ stopped · 10:46`, `× failed · cargo test exited 101`, `■ interrupted · resume it on your Mac` | `run.list`: `status`, `updated_at_ms`, `error`. A run this phone stopped reads `■ stopped · you stopped it at 10:46` |
 
 **Stop** asks first, in Apple's confirmation dialog: "Stop ops's run?", **Stop run**, **Keep
@@ -514,8 +514,11 @@ Mockups of what comes next: [projects-writing.html](design/ios/projects-writing.
   the lead is known it's "Write to the lead · @ another bot". At the accessibility text sizes what follows the
   first name goes.
 - **Where it goes:** to the project from its page; from Waiting to the card the ask arose on, or to the
-  factory's chat when it's on none; else to the factory's chat, where the bots it names answer. For a bot's
-  page, or an ask on somebody else's card, the app puts `@developer` before the text unless you wrote it.
+  factory's chat when it's on none; else to the factory's chat, where the bots it names answer. On a bot's
+  page, or at an ask on somebody else's card, the app puts that bot's name before the text if you name
+  nobody outside code: on qa's page "@developer Please check" goes to developer alone. The name gets a line of
+  its own where, on the first line, it would change how what follows is read, as before a code block. The Mac
+  is asked about the same text that's sent.
 - **What's attached:** the last line of what's written on Activity and Used says where it's from, as the Mac
   writes it: `from factory`. One from the tabs, a project's page or a bot's has none.
 - **Before you send,** the line above the field says what sending starts, as in a project, from
@@ -636,7 +639,9 @@ Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-ask
 A card is a chat, written `#61`. It's opened from its project, so back leads there. Its head has its title, its column, its bot and what it waits for
 or starts. Under the head stands what it asks for, as the card's own text and not as a message: yours bare,
 a bot's under "Written by lead", with "A run that read content from outside wrote on this card" when that's
-so, and "Written by someone" when it isn't known who wrote it. A line parts it from what's said on the
+so, and "Written by someone" when it isn't known who wrote it. Over a text of yours it isn't said: with
+`tainted`, a run wrote the title then, and under the title stands "A run that read content from outside wrote its
+title". A line parts it from what's said on the
 card, once something was. Then come its bot's messages with the steps folded, your
 messages, and an ask's notice where it arose. A finished card asks whether it's done. That's said on the
 Mac, as it brings the card's changes into your files. A phone can say **Not yet**: write what's missing, and
@@ -648,7 +653,7 @@ its bot works on with that.
 | What it asks for, and who wrote it | `card.description`, `description_by`, `tainted` |
 | What's written on it | `channel.history { channel: "#61" }`, as in any chat ([§5.3](#53-a-chat)) |
 | An ask's notice | the pending ask in `approval.list` whose `run` is `card.run.number` |
-| The field: "Write to developer", or "Say what's missing" on a finished one, "Leave a note" on one nobody works on yet, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
+| The field: "Write to developer", or "Say what's missing" on a finished one, "Leave a note" on one in Backlog, Ready or Done or whose work comes in, or "Say what to do" on one whose work didn't come in twice in a row | `channel.preview` and `channel.post` with `channel` `#61` |
 
 The card's activity (`activity`) isn't shown: it's the machinery, and the Mac folds it too
 (ADR 27).
@@ -759,7 +764,8 @@ the project where it's at work first.
 
 - **The order in a project:** what goes on, what stopped or is finished, what waits, the backlog, what's done.
   The five newest done ones show, and "Show all 12".
-- **What you write here** goes to the factory's chat, addressed to that bot.
+- **What you write here** goes to the factory's chat, for that bot unless you name another
+  ([§5.4](#54-the-message-field)).
 - **Without a card:** "What lead works on stands here."
 - **What it may do, its instructions and its tokens** aren't here: they aren't on the wire for a phone.
 
@@ -802,7 +808,7 @@ and under it the bot, its state and when.
 | Part | Data |
 |---|---|
 | The bot's face and id, `run #152` | `run.bot`, `run.number` |
-| Its state and, while it hasn't ended, `■ Stop` (as in a chat) | `run.standing`, `run.status`, `run.created_at_ms`; `run.cancel` |
+| Its state and, while it hasn't ended, `■ Stop` (as in a chat). Under "can go on": "Let this run go on from your Mac." | `run.standing`, `run.status`, `run.created_at_ms`; `run.cancel` |
 | A row while an ask of this run waits, which opens it | `approval.list`, by `run` |
 | `asked` | `run.asked` |
 | `in`, a row that opens that chat | `run.channel`: "the factory's chat" or "csv-export" |
@@ -993,8 +999,9 @@ these lines, when:
 | forged sent the ask without `shown`, as it isn't whole: a change with lines left out, or a long card's text or comment of which only the start came (R§6.2) | "12 more changed lines aren't shown here. Your Mac shows the whole change." (`more`), or "This text goes on. Your Mac says more about it." |
 | The ask holds something this app can't show ([§6.7](#67-an-ask-the-app-doesnt-know)) | "This version of the app can't show all of it. Updating the app may." |
 
-The app learns that the key is gone when iOS refuses to find or use it; it then keeps "no answer
-key" with the pairing.
+The app learns that the key is gone when iOS refuses to find it, or refuses to use it while the faces
+or fingers set up are others than those it was made for; it then keeps "the answer key is gone" with
+the pairing. A cancel, a locked phone or too many wrong faces never count as that.
 
 ### 6.4 What each signed kind shows
 
@@ -1120,6 +1127,7 @@ works wherever a message can be sent.
 | What comes instead | The app |
 |---|---|
 | Face ID is cancelled or fails | sends nothing; the answers are on again |
+| iOS doesn't let the key sign for another reason, such as too many wrong faces | sends nothing: "Your answer wasn't signed, so nothing was sent. Try again, or answer on your Mac." |
 | `CONFLICT`, "approval 812 is already approved" | reads the ask again and shows how it stands ([§6.1](#61-what-every-ask-keeps)) |
 | `CONFLICT`, "the ask changed since it was shown; look again" | reads it again and shows it as changed ([§6.1](#61-what-every-ask-keeps)) |
 | `FORBIDDEN`, "this Mac takes that answer on the Mac only" | takes the switch as off ([§6.3](#63-a-signed-ask)) |
@@ -1480,7 +1488,7 @@ one the app can't read.
 |---|---|---|
 | The connection key (R§4.1) | the Secure Enclave | P-256, `kSecAttrTokenIDSecureEnclave`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no Face ID. Tag `forge.phone.<place>.connection` |
 | The answer key (R§4.1) | the Secure Enclave | the same, with `.privateKeyUsage` and `.biometryCurrentSet`: every signature asks for Face ID or Touch ID, and the key is gone once a face or finger is added or removed. Tag `forge.phone.<place>.answer` |
-| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one | the Keychain, one item | a generic password, service `forge`, account `pairing`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
+| The pairing: the relay's address, the place id, this phone's door, the hash of the Mac's key, the Mac's name, this phone's number and name on the Mac, the day of pairing, which connection key is its own and which answer key, if there is one, and what stood for the faces that one was made for | the Keychain, one item | a generic password, service `forge`, account `pairing`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronized |
 | Small settings: the shown factory, the lock switch, whether notifications were asked for | `UserDefaults` | nothing of your factory's content |
 
 No key can be exported, none is in a backup or in iCloud Keychain, and nothing in the Keychain is

@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 22] = [
+pub(super) const STEPS: [&str; 23] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -413,7 +413,13 @@ pub(super) const STEPS: [&str; 22] = [
         PRIMARY KEY (card, side)
     );
     ",
-    // 61: a project you deleted whose folders and older copies of the
+    // 61: what a phone's answer was signed over, and its signature
+    // (docs/spec-relay.md §6.2); neither for an answer that needs none.
+    r"
+    ALTER TABLE approvals ADD COLUMN via_shown TEXT;
+    ALTER TABLE approvals ADD COLUMN via_signature TEXT;
+    ",
+    // 62: a project you deleted whose folders and older copies of the
     // database aren't gone yet (ADR 71): written as its rows go, so that a
     // forged that's stopped then goes on.
     r"

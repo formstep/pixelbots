@@ -12,8 +12,8 @@ use super::{find, info, redactor_for};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use crate::rpc::wire;
-use crate::runs::{self, Start};
-use forge_core::approval::{Resolution, RunStartAsk, YesNo};
+use crate::runs::{self, Approved, Start};
+use forge_core::approval::{Resolution, RunStartAsk, Via, YesNo};
 use forge_core::authz::Authorization;
 use forge_core::run::RunMode;
 use forge_proto::{ApprovalInfo, AskedFolder, code};
@@ -58,14 +58,14 @@ pub(super) async fn answer(
     host: &Arc<FactoryHost>,
     approval: &Approval,
     ask: &RunStartAsk,
-    yes: YesNo,
+    (yes, via): (YesNo, Option<Via>),
 ) -> Result<ApprovalInfo, Failure> {
     let id = approval.id;
     if yes == YesNo::No {
         let resolution = Resolution::yes_no(YesNo::No);
         let answered = host
             .write(daemon.now_ms(), move |tx| {
-                approvals::answer(tx, id, &resolution, "you")
+                approvals::answer_from(tx, id, &resolution, via.as_ref())
             })
             .await?;
         daemon.quieter.notify_one();
@@ -89,7 +89,10 @@ pub(super) async fn answer(
         channel: &ask.channel,
         message: &ask.message,
         authorization: Authorization::YouApproved,
-        approved: Some(id),
+        approved: Some(Approved {
+            id,
+            via: via.as_ref(),
+        }),
     };
     runs::start(daemon, host, start).await?;
     let (answered, _) = find(host, wire(id)).await?;

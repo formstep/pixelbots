@@ -63,6 +63,20 @@ private let message = Data("a handshake".utf8)
         #expect(!key.isValidSignature(signature, for: Data("another".utf8)))
     }
 
+    /// With a key that asks for no face, as the simulator makes no other: the
+    /// way an answer is signed finds the key by its name, and signs.
+    @Test func anAnswerIsSignedByTheKeyItNamesAndByNoOther() throws {
+        let (made, other) = (try make(.connection), try make(.connection))
+        let signed = try #require(try vault.signAnswer(message, with: made.name))
+        let signature = try P256.Signing.ECDSASignature(derRepresentation: signed)
+        for (signer, isIts) in [(made.signer, true), (other.signer, false)] {
+            let key = try P256.Signing.PublicKey(derRepresentation: signer.publicKey())
+            #expect(key.isValidSignature(signature, for: message) == isIts)
+        }
+        try vault.delete(made.name)
+        #expect(try vault.signAnswer(message, with: made.name) == nil)
+    }
+
     @Test func aKeyIsTheEnclavesAndNeverLeavesIt() throws {
         let (has, key) = try look(at: try make(.connection).name)
         #expect(has[kSecAttrTokenID] as? String == kSecAttrTokenIDSecureEnclave as String)

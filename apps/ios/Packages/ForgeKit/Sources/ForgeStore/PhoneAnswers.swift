@@ -57,6 +57,8 @@ public final class PhoneAnswers {
 
     nonisolated static let changed = "This ask changed. Read it again."
     static let lost = "Your answer didn't reach your Mac. Answer again."
+    static let notSigned =
+        "Your answer wasn't signed, so nothing was sent. Try again, or answer on your Mac."
     static let notAccepted =
         "Your Mac didn't accept this phone's answer. Answer on your Mac, or pair this phone again."
     /// forged's own words, by which it says which refusal it is
@@ -73,6 +75,7 @@ public final class PhoneAnswers {
         case .none: .notYet
         case _ where !isTaken: .off(mac: mac)
         case .unsigned: .noKey
+        case .keyGone: .keyGone
         case .signed: isKeyGone ? .keyGone : .all
         }
     }
@@ -129,6 +132,9 @@ public final class PhoneAnswers {
         } catch SigningEnd.gone {
             isKeyGone = true
             standings[key]?.going = nil
+        } catch SigningEnd.failed {
+            standings[key]?.going = nil
+            standings[key]?.problem = Self.notSigned
         } catch {
             await failed(error, ask, key, in: factory)
         }
@@ -140,9 +146,9 @@ public final class PhoneAnswers {
         case .once: try await resolve(.once, ask, id, in: factory)
         case .deny: try await resolve(.deny, ask, id, in: factory)
         case .choice(let choice):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, choice: choice))
+            try await reply(ReplyParams(factory: factory.id, id: ask.id, choice: choice, requestId: id))
         case .words(let words):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, text: words))
+            try await reply(ReplyParams(factory: factory.id, id: ask.id, text: words, requestId: id))
         }
     }
 
@@ -163,10 +169,7 @@ public final class PhoneAnswers {
         _ = try await link.call(.approvalResolve, Wire.encode(its))
     }
 
-    /// Only the made-up factory takes one yet: `question.answer` joins what a
-    /// phone may call with step R9 of docs/spec-relay.md.
     private func reply(_ its: ReplyParams) async throws {
-        guard let link = link as? any DeskLink else { throw LinkError.notConnected }
         _ = try await link.call(.questionAnswer, Wire.encode(its))
     }
 

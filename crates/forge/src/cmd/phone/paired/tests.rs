@@ -67,6 +67,7 @@ fn away() -> PhoneConnection {
 fn the_phones_stand_in_columns_under_their_relay() {
     let expected = "\
 relay    relay.example · connected
+answers  on · phones may answer permission, budget, run start and gate asks
 
   1  iPhone 15   paired jan 2   here now
   2  iPad        paired jan 2   seen jan 3 18:02
@@ -87,8 +88,66 @@ fn how_the_connection_is_stands_beside_the_relay() {
         status.connection = connection;
         let listed = listed(&status, now());
         let (first, _) = listed.split_once("\n\n").expect("the phones stand apart");
-        assert_eq!(first, format!("relay    relay.example · {said}"));
+        assert_eq!(first, format!("relay    relay.example · {said}\n{ON}"));
     }
+}
+
+const ON: &str = "answers  on · phones may answer permission, budget, run start and gate asks";
+const OFF: &str = "answers  off · phones can't answer permission, budget, run start and gate asks";
+
+/// Under the relay, also after why that's away.
+#[test]
+fn what_phones_may_answer_stands_under_the_relay() {
+    for (signed_answers, line) in [(true, ON), (false, OFF)] {
+        for connection in [PhoneConnection::Connecting, away()] {
+            let status = PhoneStatus {
+                signed_answers,
+                connection,
+                ..status(three())
+            };
+            let listed = listed(&status, now());
+            let (first, _) = listed.split_once("\n\n").expect("the phones stand apart");
+            assert_eq!(first.lines().last(), Some(line));
+        }
+    }
+}
+
+/// It says so again when it stood that way already: forged answers alike.
+#[tokio::test]
+async fn the_switch_is_sent_as_you_named_it_and_fails_as_forged_does() {
+    let none = "No phone is paired. Pair one with forge phone pair.";
+    let answers_it = move |call: &Request| {
+        if call.params["signed_answers"] == true {
+            return ok(call, Value::Null);
+        }
+        let why = RpcError::new(code::CONFLICT, none);
+        encode(&Response::err(Some(call.id), why))
+    };
+    let (client, forged) = start(answers_it).await;
+    answers(&client, Switch::On).await.expect("on");
+    let why = answers(&client, Switch::Off).await.expect_err("refused");
+    assert_eq!(why.to_string(), none);
+    drop(client);
+    let calls = forged.calls().await.into_iter().skip(1);
+    let calls: Vec<(String, Value)> = calls.map(|call| (call.method, call.params)).collect();
+    let asked = |on: bool| {
+        let params = json!({ "signed_answers": on });
+        (method::PHONE_SET.to_string(), params)
+    };
+    assert_eq!(calls, [asked(true), asked(false)]);
+}
+
+#[test]
+fn a_switch_says_what_phones_may_answer_now() {
+    assert_eq!(
+        switched(Switch::On),
+        "Phones may answer permission, budget, run start and gate asks, after Face ID.\n"
+    );
+    assert_eq!(
+        switched(Switch::Off),
+        "Phones can't answer permission, budget, run start and gate asks.\n\
+         They can still answer mentions and questions.\n"
+    );
 }
 
 #[test]
@@ -97,7 +156,7 @@ fn without_a_phone_the_way_to_pair_one_is_said() {
     let mut status = status(Vec::new());
     status.connection = PhoneConnection::Off;
     let relay = "relay    relay.example · not connected\n";
-    assert_eq!(listed(&status, now()), format!("{relay}\n{none}"));
+    assert_eq!(listed(&status, now()), format!("{relay}{ON}\n\n{none}"));
     status.relay = None;
     assert_eq!(listed(&status, now()), none);
 }
@@ -256,8 +315,17 @@ fn the_list_as_printed() {
     one_fails.failed = vec![failed(2, 12, at(19, 17, 45))];
     let mut two_fail = status(three());
     two_fail.failed = vec![failed(1, 31, at(20, 18, 2)), failed(2, 12, at(19, 17, 45))];
+    let mut answers_off = status(three());
+    answers_off.signed_answers = false;
+    let mut never = status(Vec::new());
+    never.connection = PhoneConnection::Off;
+    never.relay = None;
     for (what, printed) in [
         ("list", listed(&status(three()), now())),
+        ("list, answers off", listed(&answers_off, now())),
+        ("list, never paired", listed(&never, now())),
+        ("answers on", switched(Switch::On)),
+        ("answers off", switched(Switch::Off)),
         ("connecting as one fails", listed(&one_fails, now())),
         ("connecting as two fails", listed(&two_fail, now())),
         ("the relay is away", listed(&is_away, now())),

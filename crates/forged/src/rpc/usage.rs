@@ -1,10 +1,10 @@
 //! `usage.*` (spec §14.2): what the factory's runs used today and this
-//! week, on this Mac's days, and how much of your subscription's limits is
+//! week, on this Mac's days, and how much of your subscriptions' limits is
 //! used on the whole Mac.
 
 use super::{Failure, host, loaded, projects, wire};
 use crate::daemon::Daemon;
-use crate::limits::{Limit, Limits};
+use crate::limits::{Kept, Limit, Limits};
 use forge_proto::{
     LimitsRead, ProviderLimits, UsageLimit, UsageLimits, UsageSummary, UsageSummaryParams, Used,
     UsedInDay,
@@ -17,21 +17,21 @@ use std::sync::Arc;
 /// What was last read of the limits, at once: a read that's due goes on in
 /// the background.
 pub fn limits(daemon: &Arc<Daemon>) -> UsageLimits {
-    let kept = Limits::look(daemon);
     let limit = |limit: Limit| UsageLimit {
         name: limit.name,
         percent: limit.percent,
         resets_at_ms: limit.resets_at_ms,
     };
+    let provider = |(name, kept): (&str, Kept)| ProviderLimits {
+        name: name.into(),
+        read: kept.read.map(|read| LimitsRead {
+            at_ms: read.at_ms,
+            limits: read.limits.into_iter().map(limit).collect(),
+        }),
+        unread: kept.unread,
+    };
     UsageLimits {
-        providers: vec![ProviderLimits {
-            name: "Claude".into(),
-            read: kept.read.map(|read| LimitsRead {
-                at_ms: read.at_ms,
-                limits: read.limits.into_iter().map(limit).collect(),
-            }),
-            unread: kept.unread.map(|why| why.to_string()),
-        }],
+        providers: Limits::look(daemon).into_iter().map(provider).collect(),
     }
 }
 

@@ -255,19 +255,19 @@ import Testing
         }
     }
 
-    /// Where a text's addresses, its lines and the areas added to the
-    /// addresses are.
+    /// Where a text's links and its lines are.
     private struct Laid {
-        var addresses: [AddressLine] = []
+        var links: [LinkLine] = []
         var lines: [CGRect] = []
-        var added: [CGRect] = []
         var room = CGRect.zero
+
+        var reaches: [CGRect] { links.map { $0.reach(in: room) } }
     }
 
     private func laid(_ text: String, isSelectable: Bool) async throws -> Laid {
         let markup = Markup(text)
         guard case .line(let line)? = markup.blocks.first else { return Laid() }
-        let ink = Ink(markup: markup, cards: [], measures: Measures(.large), scheme: .dark)
+        let ink = Ink(markup: markup, cards: [83], measures: Measures(.large), scheme: .dark)
         let words = Text(tapping: ink.words(of: line))
         var laid = Laid()
         let drawn = Group {
@@ -278,8 +278,7 @@ import Testing
             GeometryReader { room in
                 let _ = {
                     laid.room = CGRect(origin: .zero, size: room.size)
-                    laid.addresses = AddressLine.all(layouts, room)
-                    laid.added = laid.addresses.flatMap { $0.overAndUnder(in: laid.room) }
+                    laid.links = LinkLine.all(layouts, room)
                     laid.lines = layouts.flatMap { one in
                         let origin = room[one.origin]
                         return one.layout.map {
@@ -294,52 +293,84 @@ import Testing
         return laid
     }
 
-    /// A bare address on a line of its own is as high to hit as a button.
-    /// Over and under it a tap does what the system does with one on its
-    /// words. A test's process can't tap: a click ends it.
+    /// A bare address on a line of its own is as high to hit as a button. A
+    /// test's process can't tap: a click ends it.
     @Test func aBareAddressIsEasyToHit() async throws {
         for isSelectable in [false, true] {
             let one = try await laid("https://x.y/a", isSelectable: isSelectable)
-            let line = try #require(one.addresses.first)
-            #expect(one.addresses.count == 1 && line.url.absoluteString == "https://x.y/a")
+            let line = try #require(one.links.first)
+            #expect(one.links.count == 1 && line.url.absoluteString == "https://x.y/a")
             #expect(line.rect.height > 10 && line.rect.height < Space.tap)
-            #expect(one.added.count == 2, "over it and under it")
-            let high = line.rect.height + one.added.reduce(0) { $0 + $1.height }
-            #expect(abs(high - Space.tap) < 1, "\(high)")
+            #expect(abs(one.reaches[0].height - Space.tap) < 1, "\(one.reaches)")
         }
     }
 
-    /// What's added covers no other line of the text and nothing beside it:
-    /// a tap on a link over an address opens that link.
-    @Test func aBareAddressLeavesItsNeighborsAlone() async throws {
+    /// A tap opens the link it's on: each covers all its words, none of
+    /// another's, and nothing beside it.
+    @Test func aLinkLeavesItsNeighborsAlone() async throws {
         let address = "https://docs.example.com/" + String(repeating: "a", count: 60)
         for isSelectable in [false, true] {
             for text in [
                 "[The guide that says how this all works](https://x.y) \(address)",
                 "\(address) and then [the guide that says how this all works](https://x.y)",
                 "See https://x.y/a and [the guide that says how this all works, whole](https://x.y)",
+                "It's #83 that has this, with \(address) and once more #83",
             ] {
                 let laid = try await laid(text, isSelectable: isSelectable)
-                #expect(laid.lines.count > 1 && !laid.addresses.isEmpty, "\(text)")
-                for area in laid.added {
-                    #expect(laid.room.contains(area), "\(text): \(area)")
-                    for line in laid.lines {
-                        let shared = area.intersection(line)
-                        #expect(shared.isEmpty || shared.height < 0.5, "\(text): \(area), \(line)")
+                #expect(laid.lines.count > 1 && laid.links.count > 1, "\(text)")
+                for (at, area) in laid.reaches.enumerated() {
+                    #expect(area.insetBy(dx: 0, dy: -0.5).contains(laid.links[at].rect), "\(text)")
+                    #expect(area.width == laid.links[at].rect.width, "\(text)")
+                    // A blank at a line's end stands outside.
+                    #expect(laid.room.insetBy(dx: -Space.s, dy: -0.5).contains(area), "\(text): \(area)")
+                    for (other, line) in laid.links.enumerated() where other != at {
+                        let shared = area.intersection(line.rect)
+                        #expect(
+                            shared.isEmpty || shared.height < 0.5 || shared.width < 0.5,
+                            "\(text): \(area), \(line)")
                     }
                 }
             }
         }
-        // With room around them, only the outer lines of an address grow.
+        // As far as its text's room where no line is, and halfway to one.
         let url = try #require(URL(string: "https://x.y"))
         let rect = CGRect(x: 0, y: 40, width: 80, height: 20)
         let room = CGRect(x: 0, y: 0, width: 80, height: 100)
-        let grown = { (isFirst: Bool, isLast: Bool) in
-            AddressLine(url: url, rect: rect, isFirst: isFirst, isLast: isLast)
-                .overAndUnder(in: room).map(\.minY)
+        let reach = { (over: CGFloat?, under: CGFloat?) in
+            let area = LinkLine(url: url, rect: rect, over: over, under: under).reach(in: room)
+            return [area.minY, area.maxY]
         }
-        #expect(grown(true, false) == [0] && grown(false, true) == [60])
-        #expect(grown(false, false) == [] && grown(true, true) == [0, 60])
+        #expect(reach(nil, nil) == [0, 100] && reach(36, 64) == [38, 62])
+        #expect(reach(nil, 64) == [0, 62] && reach(36, nil) == [38, 100])
+    }
+
+    /// The lines say where their links are, and what's over all of them
+    /// takes the taps: a card's number too. In the Mac app nothing does,
+    /// where a link is the system's to click.
+    @Test func everyLinkOfATextTakesItsTapsOverAllLines() async throws {
+        let text = "#83 first\n[Two](https://x.y/2)\nwords\n\nhttps://x.y/3\n\n- a list's #83"
+        for isDesk in [false, true] {
+            var said: [String] = []
+            let view = MarkdownView(text: text, cards: [83])
+                .overlayPreferenceValue(LinkAreas.self) { areas in
+                    let _ = said = areas.map(\.url.absoluteString)
+                    Color.clear
+                }
+                .environment(\.isDesk, isDesk)
+            _ = try await Stage(view, of: Demo().session)
+            let all = ["forge-card:83", "https://x.y/2", "https://x.y/3", "forge-card:83"]
+            #expect(said == (isDesk ? [] : all))
+        }
+    }
+
+    /// What's added to a line for its links leaves it to be heard.
+    @Test func aLineWithALinkIsHeardWhole() async throws {
+        for text in ["See #83 now", "https://x.y/3", "[Two](https://x.y/2) and more"] {
+            let view = MarkdownView(text: text, cards: [83])
+            let heard = try await Stage(view, of: Demo().session).heard().map(\.label)
+            let first = text.split(separator: "]")[0].drop { $0 == "[" }
+            #expect(heard.count == 1 && heard[0].hasPrefix(first), "\(text): \(heard)")
+        }
     }
 
     /// As many as fit in what a chat shows of a message, all on one line.
@@ -674,7 +705,9 @@ import Testing
     /// The question has the whole address, however long.
     @Test func theQuestionHasTheWholeAddress() throws {
         let address = "https://docs.example.com/" + String(repeating: "a", count: 500) + "?b=c#d"
-        #expect(AsksToOpen.question(try #require(URL(string: address))) == "Open \(address)?")
+        let url = try #require(URL(string: address))
+        #expect(AsksToOpen.question(url) == "Open \(address)?")
+        #expect(AsksToOpen.shown(url).replacing("\u{200B}", with: "") == "Open \(address)?")
     }
 
     /// A long message in your bubble is cut nowhere, at any size.

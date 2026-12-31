@@ -13,7 +13,9 @@ use crate::routines::project;
 use crate::workflows::{TWO, begin, start, workflow};
 use forge::Client;
 use forge_llm::FakeTurn;
-use forge_proto::{CardInfo, GrantScope, Notification, PostResult, RunStatus, RunSummary, method};
+use forge_proto::{
+    CardInfo, GrantScope, Notification, PostResult, RunStatus, RunSummary, Standing, method,
+};
 use serde_json::{Value, json};
 use std::path::Path;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -166,6 +168,70 @@ async fn the_lead_gives_its_place_back_while_it_waits_for_you() {
     go(&d, &second).await;
     ends(&mut notes, &second).await;
     ends(&mut notes, &first).await;
+}
+
+/// With your answer given, a run waits for nobody but the one that has its
+/// place: it's queued, as before it began, and that time is none of its own.
+/// A forged that stops meanwhile goes on with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answered_run_is_queued_until_its_turn_and_that_time_doesnt_count() {
+    for restarts in [false, true] {
+        let mut d = holding(1).await;
+        let _project = d.new_project(&[]).await;
+        let (client, mut notes) = d.watcher().await;
+        d.fake.push([command("ls")]);
+        let began = std::time::Instant::now();
+        let first = only(post(&client, "all", BUSY).await);
+        go(&d, &first).await;
+        let asked = next_ask(&mut notes).await;
+        assert_eq!(status(&client, &first).await, RunStatus::Waiting);
+        let second = busy(&d, &client, 1).await.remove(0);
+
+        let once = resolve(&client, asked, GrantScope::Once, None).await;
+        once.expect("answered");
+        let queued = async || {
+            let run = run_detail(&client, first.number).await.run;
+            (run.standing == Standing::Queued).then_some(run)
+        };
+        let queued = eventually("it waits for its turn", queued).await;
+        assert_eq!(
+            (queued.status, queued.wait_reason),
+            (RunStatus::Queued, None)
+        );
+        let since = std::time::Instant::now();
+        d.fake.push(["Listed.", "Nothing."].map(FakeTurn::text));
+        let client = if restarts {
+            d.restart().await;
+            d.client().await
+        } else {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            client
+        };
+        let waited = since.elapsed();
+        if restarts {
+            tokio::join!(go(&d, &second), go(&d, &first));
+        } else {
+            go(&d, &second).await;
+        }
+        for run in [&second, &first] {
+            eventually("it's done", async || {
+                (status(&client, run).await == RunStatus::Completed).then_some(())
+            })
+            .await;
+        }
+        let all = began.elapsed();
+        let id = first.id.clone();
+        let run = d
+            .store()
+            .read(move |c| forge_store::runs::get(c, &id))
+            .await;
+        let ran = run.expect("read").expect("the run").running_ms;
+        let ran = std::time::Duration::from_millis(ran.try_into().expect("a time"));
+        assert!(
+            ran + waited <= all,
+            "{ran:?} of {all:?}, {waited:?} of it queued"
+        );
+    }
 }
 
 /// Its question is answered in its place, and so is the one that leads to.

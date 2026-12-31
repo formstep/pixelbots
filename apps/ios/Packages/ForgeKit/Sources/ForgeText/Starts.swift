@@ -45,6 +45,8 @@ public enum Writing: Hashable, Sendable {
     /// What a card's bot has done, as far as writing to it goes.
     public enum Card: Hashable, Sendable {
         case open
+        /// Nothing goes on: what names nobody is a note, and starts nobody.
+        case note
         case finished
         /// Finished, and its work didn't come in, twice in a row.
         case missed
@@ -57,15 +59,17 @@ extension CardInfo {
     /// forged says nothing more of it.
     public func writing(isAsked: Bool) -> Writing.Card {
         switch standing {
-        case .known(.didntComeIn): .missed
-        case _ where isAsked: .finished
-        case .known(.finished): .finished
-        case nil: [.known(.review), .known(.done)].contains(shownIn.actsAs) ? .finished : .open
-        case .known(.queued), .known(.working), .known(.asksYou), .known(.canGoOn),
-            .known(.waitsForClaude), .known(.notStarting), .known(.failed), .known(.stopped),
-            .known(.notStarted), .known(.paused), .known(.interrupted), .known(.waitsForCards),
-            .known(.needsABot), .known(.onNoBranch), .known(.comingIn), .other:
-            .open
+        case .known(.didntComeIn): return .missed
+        case _ where isAsked: return .finished
+        case .known(.finished): return .finished
+        // While its work comes in, its bot reads yours only if it's back.
+        case .known(.comingIn): return .note
+        default: break
+        }
+        return switch shownIn.actsAs {
+        case .known(.backlog), .known(.ready), .known(.done): .note
+        case .known(.review): standing == nil ? .finished : .open
+        case .known(.inProgress), .other: .open
         }
     }
 }
@@ -88,7 +92,7 @@ extension Starts {
             return Starts(.words("No bot is called @\(inALine(unknown))."))
         }
         if let first = preview.runs.first {
-            if case .card(let card, let own) = `where`, card != .open,
+            if case .card(let card, let own) = `where`, [.finished, .missed].contains(card),
                 !preview.mentioned || preview.runs.allSatisfy({ $0.bot == own })
             {
                 return goesOn(first)

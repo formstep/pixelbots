@@ -123,6 +123,32 @@ import Testing
         #expect(heard.contains { $0.role == "AXTextField" && $0.label == hint })
     }
 
+    /// What names nobody is a note where nothing goes on, and says so before
+    /// you write it.
+    @Test(arguments: [
+        ("backlog", "Leave a note", "Leave a note"), ("ready", "Leave a note", "Leave a note"),
+        ("in_progress", "Write to developer", "Write to lead, or to another bot with @"),
+        ("review", "Say what's missing", "Write to lead, or to another bot with @"),
+        ("done", "Leave a note", "Leave a note"),
+    ])
+    func thePromptOfACardSaysWhoReadsIt(
+        _ column: String, _ itsBot: String, _ nobodys: String
+    ) async throws {
+        let card = try #require(StagedLink.finished[.cardShow])
+            .replacing(#""standing": "finished","#, with: "")
+            .replacing("in_progress", with: column)
+        for (assignee, hint) in [(#"{"bot": "developer"}"#, itsBot), ("null", nobodys)] {
+            let answers: [ForgeWire.Method: String] = [
+                .cardShow: card.replacing(#"{"bot": "developer"}"#, with: assignee),
+                .approvalList: "[]", .channelHistory: "[]", .runList: "[]",
+            ]
+            let demo = try await Demo(link: StagedLink(answers: answers, isWriting: false))
+            let heard = try await stage(.card(83), demo.session, .dark).heard()
+            let prompts = heard.filter { $0.role == "AXTextField" }.map(\.label)
+            #expect(prompts == [hint], "\(column), \(assignee)")
+        }
+    }
+
     @Test func whatIsMissingSaysSo() async throws {
         let demo = try await Demo()
         for setting in Setting.all {

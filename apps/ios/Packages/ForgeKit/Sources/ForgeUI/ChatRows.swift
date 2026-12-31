@@ -193,7 +193,7 @@ struct TextButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .hovered()
+        .hovered(taller: -Space.s)
     }
 }
 
@@ -423,6 +423,19 @@ extension String {
     var spoken: String { replacing("`", with: "") }
 }
 
+/// Under how a run stands that can go on, on whatever isn't the Mac that says
+/// so: the mark there says you're needed.
+struct GoesOnThere: View {
+    @Environment(\.device) private var device
+
+    var body: some View {
+        Text(verbatim: device.said("Let this run go on from your Mac."))
+            .type(.footnote)
+            .foregroundStyle(Paint.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// How a run goes that hasn't ended, and its Stop.
 struct LiveLine: View {
     /// None where a notice over it says that it waits for you.
@@ -433,8 +446,16 @@ struct LiveLine: View {
     /// Whether no word of its bot's is over it, which would say whose it is.
     let isNamed: Bool
     let canStop: Bool
+    /// None unless it stopped on its way and waits for your word to go on.
+    let goesOn: GoesOn?
     /// None where the app can't send: then there's no button.
     let stop: (() async -> Void)?
+
+    /// Where you give that word: only on the Mac that runs Forge.
+    enum GoesOn {
+        case here(() async -> Void)
+        case there
+    }
 
     @State private var asks = false
     @State private var stopped = 0
@@ -442,6 +463,14 @@ struct LiveLine: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            line
+            if case .there = goesOn { GoesOnThere() }
+        }
+    }
+
+    @ViewBuilder
+    private var line: some View {
         let isLarge = size.isAccessibilitySize
         // Alone, Stop keeps to its edge at every size.
         let side = isLarge && standing != nil
@@ -456,6 +485,12 @@ struct LiveLine: View {
                     // As high as with the button beside it.
                     .frame(maxWidth: .infinity, minHeight: stop == nil ? Space.tap : nil, alignment: .leading)
                     .accessibilityLabel(Text(verbatim: spoken))
+            }
+            if case .here(let goOn) = goesOn {
+                Button("Go on") { Task { await goOn() } }
+                    .buttonStyle(AnswerStyle(isFirst: true))
+                    .disabled(!canStop)
+                    .accessibilityLabel(Text(verbatim: "Let \(bot)'s run go on"))
             }
             if let stop { button(stop) }
         }
@@ -478,6 +513,7 @@ struct LiveLine: View {
             .contentShape(.rect)
         }
         .buttonStyle(AsDrawn())
+        .hovered(taller: -Space.s)
         .disabled(!canStop)
         .accessibilityLabel(Text(verbatim: "Stop \(bot)'s run"))
         .confirmationDialog(

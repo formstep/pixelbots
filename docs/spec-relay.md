@@ -269,13 +269,17 @@ connects while the Mac is away is closed with 4404, and what it missed it gets f
 | A binary message | 65,536 bytes of TLS, plus the Mac's 4 | the object | the sender's socket is closed, 4413 |
 | A control message | 4,096 bytes | the object | 4400 |
 | Binary messages on one channel, each way | 12,000 a minute, about 13 MB a second | the object, in memory (a flood keeps it awake, so the count holds when it matters) | that phone's socket is closed, 4429, and the Mac is told `closed`. The Mac's socket and its other phones stay |
-| Control messages from a Mac | 600 a minute | the object | the Mac's socket is closed, 4429 |
+| Control messages from a Mac | 600 a minute, and one more for each channel opened in it: the Mac may have to close that one, and how many phones come isn't up to it | the object | the Mac's socket is closed, 4429 |
 | Doors open at a place | 9: 8 phones and a pairing | the object | the `doors` message is refused, 4400 |
 | Phone sockets at a place | one for each open door | the object | the older one by that door is closed, 4409 |
 | Upgrades and `push` requests from one IP address | 30 a minute | the Worker, with Cloudflare's [rate limit binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) | HTTP 429 |
 | Notifications to one device token | 6 a minute | the same binding | HTTP 429 |
 | Idle time | none: a silent socket sleeps and costs nothing | | |
 | A line of the protocol, a picture, requests at once | not the relay's: [§5.7](#57-limits-for-each-phone) | forged | |
+
+A phone counts what it gets itself, too. Apple's WebSocket always offers compression and workerd
+takes it, which makes a full message of TLS a few bytes longer on the way, so the app's socket lets
+1,024 bytes more through and then measures the message.
 
 Cloudflare's own limits sit above these: a received WebSocket message may be
 [32 MiB](https://developers.cloudflare.com/durable-objects/platform/limits/), an object may hold
@@ -1131,8 +1135,8 @@ doesn't, so:
    too on a file it has no type for, and on a method, a kind or an error without a file. An event's
    data has no type for most kinds, so forged's scenarios hold each event they're sent against the
    fixtures of its kind: one has the same fields, no more and no fewer, and what each field holds,
-   null too, is in one of them. What the relay's later steps add to a line (`signed`, `shown`) gets its fixtures with
-   them. Fixtures are added and never edited.
+   null too, is in one of them. What a step adds to a line, as R9 did `signed` and `shown`, gets its
+   fixtures with it. Fixtures are added and never edited.
 3. **A change that can't be added** makes `PHONE_VERSION` one more. forged goes on serving the
    earlier ones: `phone/compat.rs` rewrites what leaves forged for a phone of an older version, and
    what comes from one, and that version's fixtures are run through it.
@@ -1149,15 +1153,16 @@ whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone
 `phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
 about ended (`ended`, on the message in `channel.history` and in the ask's own last event). The setting for
 how many bots work at once made it 37. Both went to 38 with asks of kind `plan` and `project_change`,
-which an older TUI can't read. A phone gets `ended` too, and one that doesn't know it reads the message as before.
+which an older TUI can't read. `phone.set` made `PROTOCOL_VERSION` 42; what made those between is said
+beside it. A phone gets `ended` too, and one that doesn't know it reads the message as before.
 
 ### 5.4 What a phone may call
 
 **The list is `forge_proto::phone`,** `READS` and `WRITES`: the methods the app's spec names (its §3), and
 for the page that shows your limits `usage.limits` and `settings.get`, which holds whether work goes on
-by itself after one and nothing else. `image.get`, `image.put`, `question.answer` and `phone.push` join it
-with the step that builds each ([§12](#12-milestones)), and any other method with the card that shows it on
-the phone. Whoever adds one adds it to the test beside the list too.
+by itself after one and nothing else. `image.get`, `image.put` and `phone.push` join it with the step
+that builds each ([§12](#12-milestones)), and any other method with the card that shows it on the
+phone. Whoever adds one adds it to the test beside the list too.
 
 **Every line from a phone goes through `phone/calls.rs`, in this order:**
 
@@ -1197,7 +1202,7 @@ yours: the bot then does what it may do when you ask.
 ### 5.5 A write is done once
 
 Each write carries `request_id` in its params: a UUID as 36 lowercase characters. That's
-`channel.post`, `run.cancel` and `approval.resolve` now, and `question.answer`, `image.put` and
+`channel.post`, `run.cancel`, `approval.resolve` and `question.answer` now, and `image.put` and
 `phone.push` with the steps that build them. The app makes one for each thing a person does, and sends the same one when it sends that again.
 
 - Without one, or with one that's no UUID, the answer is an error: "a phone's write needs a
@@ -1275,7 +1280,9 @@ code, the digits, or the text of a message, a question or an answer.
 Handshakes that fail by one phone's door are logged one by one up to 10 in an hour, and then only
 when their number has doubled, with the number: whoever has a copied door can't fill the log. Those at
 the pairing door have the same limit and a count of their own, which goes on from one pairing to the
-next.
+next. Any key counts as proven there, so a channel by it that breaks after its handshake (broken TLS,
+10 seconds passed, too much sent) has that limit too, with a third count. A paired phone's channel
+that breaks once its key is proven has a line each time: nobody else can prove it.
 
 **A phone's acts are told from the Mac's** where one may want to know later. The events of a
 phone's write (`message.posted`, `run.cancelled`, `approval.resolved`) carry
@@ -1313,13 +1320,27 @@ Paired as phone 1.
 
 $ forge phone list
 relay    forge-relay.example.workers.dev · connected
+answers  on · phones may answer permission, budget, run start and gate asks
 
   1  iPhone 15   paired dec 24   here now
   2  iPad        paired jan 2    seen jan 3 18:02
 
 $ forge phone remove 2
 Removed phone 2 (iPad).
+
+$ forge phone answers off
+Phones can't answer permission, budget, run start and gate asks.
+They can still answer mentions and questions.
+
+$ forge phone answers on
+Phones may answer permission, budget, run start and gate asks, after Face ID.
 ```
+
+`answers` is the switch of [§6.1](#61-what-it-may-answer); off, its line is `off · phones can't answer
+permission, budget, run start and gate asks`. The command says the same when it was so already. It's kept
+when the last phone goes. Before a first phone was paired there's nothing to switch: the list has no such
+line, and the command is refused with "No phone is paired. Pair one with forge phone pair." A phone that's
+connected is told of a change in its next hello, and forged goes by it at once.
 
 `seen` is when a phone last came in. While the relay doesn't answer its line says since when, and
 the row under it why. Under the phones the list says that another Mac uses this Mac's place, with
@@ -1331,6 +1352,7 @@ phone came in. These are forgotten when forged restarts.
 ```text
 $ forge phone list
 relay    forge-relay.example.workers.dev · connected
+answers  on · phones may answer permission, budget, run start and gate asks
 
   1  iPhone 15   paired dec 24   here now
   2  iPad        paired jan 2    seen jan 3 18:02
@@ -1341,8 +1363,7 @@ the phone's key. If it goes on where the network is good, remove the phone and
 pair it again: that closes the old way in.
 ```
 
-The switch of [§6.1](#61-what-it-may-answer) gets a line, and each phone its notifications, with the
-steps that build them.
+Each phone gets its notifications there with the step that builds them.
 
 When its output isn't a terminal, `pair` prints the code's line alone and reads the `y` from its
 input, which is how the tests and the fake phone use it. With no relay kept and no `--relay`, it
@@ -1377,7 +1398,7 @@ Waiting for a phone…
 | `phone.pair.confirm { pairing, yes }` | your answer; gives `{ number }` |
 | `phone.pair.cancel { pairing }` | ends the pairing |
 | `phone.remove { number }` | gives `{ name, unfinished }`, once the keys went with the last phone or after 10 seconds |
-| `phone.set { relay?, pass?, signed_answers? }` | |
+| `phone.set { signed_answers }` | turns the switch. `relay` and `pass` join it with the step that moves a Mac to another relay ([§4.8](#48-moving-to-another-relay-address)) |
 
 **`pairing` is the pairing's id:** 16 random bytes as hex, new at each start, and made neither of
 the code nor of the digits. Without it your `y` would go to whichever phone asks at that moment. If
@@ -1443,6 +1464,9 @@ Refused for every kind:
   keep a rule on the Mac";
 - an edited command (`command` in the params): `FORBIDDEN`, "a phone can't edit a command".
 
+Refused for the third row: `words` with an answer, `FORBIDDEN`, "a phone's answer takes no words; say
+why on the Mac". The bot would read them, and they aren't in what the phone signs.
+
 **The switch** is `signed_answers` in `phone.toml`, on unless you turn it off with
 `forge phone answers off` or in the settings. Off, the third row is answered like the fourth:
 `FORBIDDEN`, "this Mac takes that answer on the Mac only". The hello tells the app
@@ -1466,9 +1490,10 @@ shown = SHA-256("forge-phone ask v1" ‖ 0x00 ‖ the JSON of
         {"factory":…, "id":…, "run":…, "requested_by":…, "channel":…, "ask":…})
 ```
 
-An ask that isn't sent whole has no `shown`, and so can't be answered from a phone: a write whose
-diff leaves lines out (`more` over 0), or a card's text or a comment of which only the start is
-sent. What you approve on a phone is what you could read there.
+An ask that isn't sent whole has no `shown`, and so can't be answered from a phone: a write or a
+card's changed description whose diff leaves lines out (`more` over 0), or a write whose diff isn't
+there at all. A card's text and a comment are always sent whole. What you approve on a phone is what
+you could read there. `shown` is there while the switch is off too.
 
 The JSON is forged's own writing of those six fields, in that order, as this phone's version gets
 them and with what forged takes out of text as secrets at that moment. The app never works `shown`
@@ -1498,9 +1523,9 @@ brings up Face ID. The request:
   "signed":{"shown":"<64 hex>","signature":"<base64 of the DER>"}}}
 ```
 
-`signed` is a phone's field: `phone/answers.rs` takes it out of the params, as `request_id` is
-taken out, before `rpc/approvals.rs` reads them, whose type refuses fields it doesn't know. On the
-Mac's socket it stays unknown and refused.
+`signed` is a phone's field: `rpc/approvals/to_phone.rs` takes it out of the params, as `request_id`
+is taken out, before `rpc/approvals.rs` reads them, whose type refuses fields it doesn't know. On
+the Mac's socket it stays unknown and refused.
 
 **What forged checks,** in this order, each with a test of its refusal:
 
@@ -1513,7 +1538,8 @@ Mac's socket it stays unknown and refused.
    in the request: else `CONFLICT`, "the ask changed since it was shown; look again".
 5. The signature holds for the bytes forged builds from its own values (its key's hash, this
    factory, this id, the answer in the params, its `shown`, the `request_id`) under this phone's
-   answer key in `phone.toml`: else `FORBIDDEN`, "the answer's signature doesn't match".
+   answer key in `phone.toml`: else `FORBIDDEN`, "the answer's signature doesn't match". Without its
+   own key at hand forged can't tell: `CONFLICT`, "this Mac's keys aren't at hand; try again".
 6. It resolves the ask as `once` or `deny` from the Mac would, in one transaction with the check of
    3, and keeps `via` on the approval: the phone's number, `shown` and the signature.
 
@@ -2002,10 +2028,10 @@ and none is ever removed or weakened.
 | `forge-phone`, the pairing code | every refusal of [§4.4](#44-the-pairing-code) |
 | forged, pairing | a wrong secret; a second try; one after 120 seconds; `n`; any line but the hello on the pairing door; a paired phone's door with the pairing's key; a `y` after the pairing's channel closed; `y`, `n`, waiting and cancelling with the id of a pairing that isn't the open one, while another phone asks; another relay while a phone is paired; an `open` by the pairing door after the first hello, also while its answer is on the way (it gets `close`, and no `Channel` is made); the pairing door after a new connection to the relay, once a hello was read; a door closed before the refusal arrived, for a wrong secret, `n` and 120 seconds (the phone reads each one's words); a phone that doesn't come back by its own door within 30 seconds (it's removed again), also when forged was restarted meanwhile, and when removing it fails at first; a ninth phone |
 | forged, a phone's channel (R3) | a handshake that isn't done 10 seconds after `open`, by a phone's door and by the pairing door: the channel is dropped and the relay told `close`; a hello that doesn't come within 10 seconds more; a channel that's `Full` ([§5.2](#52-the-connection-out)); more than 256 messages that wait to be read; an answer, or a next line, for a phone that was removed meanwhile; a channel whose number the relay gives out again |
-| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status` and `phone.remove` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list` and `forge phone remove 1` as a bot's command line |
+| forged, the list | every method not on it (the walk of [§5.4](#54-what-a-phone-may-call)); a line before the hello; a hello with a `session`; a version too old and too new, each with its `update`; `phone.pair.start`, `phone.status`, `phone.remove` and `phone.set` on a phone's channel and on a bot's session; `phone.push` on the Mac's socket; `forge phone pair`, `forge phone list`, `forge phone remove 1` and `forge phone answers on` and `off` as a bot's command line |
 | forged, writes | no `request_id`; one that's no UUID; one used again with other params; one whose first try forged didn't finish, or failed at after it had stored something; the 61st write in a minute; the 17th open request |
 | forged, a removed phone | its next line; its next connection; the rest of an answer that's going out, but for what the link has taken already ([§4.6](#46-removing-a-phone)), and its events; all of it also while the file can't be written, and as forged stops; a write it had begun is finished and not answered |
-| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; the switch off; `:model` in `channel.post`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a cut card's text, a cut comment), a changed ask, a signature by another key, one for another ask, factory, answer or `request_id`, the same line twice |
+| forged, answers | every kind against every answer of [§6.1](#61-what-it-may-answer); an edited command; `words` with a signed answer; the switch off; `:model` in `channel.post`; `approval.resolve` of a phone that isn't a write with a `request_id`; the six checks of [§6.2](#62-the-signature): a phone with no answer key, one that isn't paired, one that's removed, also while the file can't be written, no `signed`, an ask already answered, an ask that isn't sent whole (a cut diff, a write without one), a changed ask, the Mac's key not at hand, a signature by another key, one for another ask, factory, Mac, answer or `request_id`, the same line twice |
 | forged, events | every kind outside the seven groups and the four whole names of [§5.6](#56-events), those near the three of `project.` too; a field of these three that `project.list` doesn't have |
 | `ask_you`, `question.answer` | every row of [§7.3](#73-answering) and [§7.4](#74-limits); `ask_you` in an answer-only run |
 | Pictures | every row of `image.put` in [§8.2](#82-imageput-and-imageget); a picture of another factory, of another caller, or already on a message in `channel.post`; a fifth picture; `view_picture` of one the bot can't read; every refusal of `show_picture`; the child opening a file in your home folder, and connecting out |

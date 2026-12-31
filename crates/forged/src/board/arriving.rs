@@ -67,11 +67,12 @@ impl Starter {
         };
         // What only you can mend stands where you're asked again, if you are.
         let is_the_bots = matches!(cause, Cause::Conflicts { .. } | Cause::Check { .. });
-        let in_done = is_done(tx, arrival.card)?;
-        if is_the_bots || in_done {
+        let card = cards::get(tx.conn(), arrival.card)?;
+        let in_done = card.as_ref().filter(|card| card.is_done());
+        if is_the_bots || in_done.is_some() {
             let news = News::DidntComeIn {
                 onto: onto.into(),
-                to_do: in_done.then(|| after_all(onto, &cause)),
+                to_do: in_done.map(|card| after_all(onto, &cause, has_a_bot(card))),
                 why: cause,
                 at_ms: missed.at_ms,
                 again: missed.is_twice(),
@@ -79,7 +80,7 @@ impl Starter {
             self.news(tx, arrival.card, news)?;
         }
         if missed.next() == Next::WorksOn
-            && let Some(card) = cards::get(tx.conn(), arrival.card)?
+            && let Some(card) = card
             && let Some(run) = self.comes_back(tx, &card)?
         {
             return Ok(vec![run]);
@@ -159,9 +160,16 @@ fn is_done(tx: &Tx<'_>, number: i64) -> Result<bool, StoreError> {
     Ok(card.is_some_and(|card| card.is_done()))
 }
 
+fn has_a_bot(card: &Card) -> bool {
+    card.assignee
+        .as_ref()
+        .is_some_and(|who| who.bot().is_some())
+}
+
 /// How you bring in the work of a card in Done that `why` kept out of
-/// `onto`: nothing asks you about it, so there's no `y` to say.
-fn after_all(onto: &str, why: &Cause) -> String {
+/// `onto`: nothing asks you about it, so there's no `y` to say. A card that
+/// `has_a_bot` not would start nobody in Ready.
+fn after_all(onto: &str, why: &Cause, has_a_bot: bool) -> String {
     let first = match why {
         Cause::InTheWay { files } if files.len() == 1 => Some("Commit or stash it, then".into()),
         Cause::InTheWay { .. } => Some("Commit or stash them, then".into()),
@@ -171,7 +179,12 @@ fn after_all(onto: &str, why: &Cause) -> String {
         Cause::Conflicts { .. } | Cause::Check { .. } => None,
     };
     let first = first.unwrap_or_else(|| "To bring it in,".into());
-    format!("{first} move the card to Ready: its bot goes on, and you're asked again.")
+    let then = if has_a_bot {
+        "move the card to Ready: its bot"
+    } else {
+        "give the card a bot and move it to Ready: the bot"
+    };
+    format!("{first} {then} goes on, and you're asked again.")
 }
 
 /// Whether the turn of `arrival` isn't over.
@@ -296,7 +309,12 @@ mod tests {
         ] {
             let says =
                 format!("{first} move the card to Ready: its bot goes on, and you're asked again.");
-            assert_eq!(after_all("main", &why), says);
+            assert_eq!(after_all("main", &why, true), says);
+            let says = format!(
+                "{first} give the card a bot and move it to Ready: the bot goes on, and you're \
+                 asked again."
+            );
+            assert_eq!(after_all("main", &why, false), says);
         }
     }
 }

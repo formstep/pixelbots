@@ -142,6 +142,7 @@ struct DeskFirstBots: View {
                         }
                     }
                 }
+                .roomForGrounds()
                 .frame(maxHeight: Desk.picks)
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)

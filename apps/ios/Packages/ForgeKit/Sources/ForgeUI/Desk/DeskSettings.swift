@@ -177,7 +177,7 @@ struct SettingsRow<Control: View>: View {
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
-        HStack(spacing: Space.m) {
+        HStack(spacing: Space.l) {
             if let opens {
                 Button { whereabouts.push(opens) } label: { words }
                     .buttonStyle(.plain)
