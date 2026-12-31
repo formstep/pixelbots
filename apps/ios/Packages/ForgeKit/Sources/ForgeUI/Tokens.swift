@@ -198,6 +198,8 @@ enum Desk {
     static let results: CGFloat = 1_200
     /// How wide a picture that isn't there yet is for its height.
     static let picture: CGFloat = 1.6
+    /// The most a result's picture is high, so that a result fits in a window.
+    static let pictureHigh: CGFloat = 360
     /// The least a lane of a board gets before the board scrolls sideways.
     static let lane: CGFloat = 200
     /// How many cards of a column show at first, and how many more each time.

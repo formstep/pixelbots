@@ -148,6 +148,7 @@ private struct ResultPictures: View {
                 RoundedRectangle(cornerRadius: Corner.box)
                     .fill(Paint.raised)
                     .aspectRatio(Desk.picture, contentMode: .fit)
+                    .frame(maxWidth: Desk.picture * Desk.pictureHigh)
                     .accessibilityLabel(Text("The picture is on its way"))
             }
         }
@@ -324,8 +325,9 @@ private struct Single: View {
     }
 }
 
-/// A picture as wide as it may be, with an edge, since it can be as dark as
-/// the page.
+/// A picture as large as there's room for, and never so high that a result
+/// doesn't fit in the window: a click shows it large. It has an edge, since it
+/// can be as dark as the page.
 private struct Framed: View {
     let picture: NSImage
 
@@ -333,11 +335,20 @@ private struct Framed: View {
         Image(nsImage: picture)
             .resizable()
             .scaledToFit()
+            .frame(maxWidth: picture.widest)
             .clipShape(.rect(cornerRadius: Corner.box))
             .overlay {
                 RoundedRectangle(cornerRadius: Corner.box)
                     .strokeBorder(Paint.fieldEdge, lineWidth: Space.hair)
             }
+    }
+}
+
+extension NSImage {
+    /// How wide it may be: no higher than a result's pictures are, and no
+    /// larger than it is.
+    fileprivate var widest: CGFloat {
+        size.height > 0 ? min(size.width, size.width / size.height * Desk.pictureHigh) : 0
     }
 }
 
@@ -374,6 +385,7 @@ private struct Slid: View {
                     })
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         }
+        .frame(maxWidth: after.widest)
         .accessibilityElement()
         .accessibilityLabel(Text("Before and after"))
         .accessibilityValue(Text(share, format: .percent.precision(.fractionLength(0))))
