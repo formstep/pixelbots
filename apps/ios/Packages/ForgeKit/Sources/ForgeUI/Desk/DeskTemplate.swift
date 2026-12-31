@@ -81,6 +81,7 @@ struct DeskTemplate: View {
         }
         // What's read again after a change begins at its top.
         .id(template)
+        .roomForGrounds()
         .frame(height: Desk.picks)
         .disabled(isInstalling)
         if let problem = installing.problem { FailureLine(words: flowing(problem)) }
@@ -198,7 +199,7 @@ private struct TemplatePage: View {
                     Spacer(minLength: 0)
                 }
             }
-            .buttonStyle(DeskRowStyle())
+            .buttonStyle(DeskRowStyle(hangs: true))
             .accessibilityValue(isOpen ? "open" : "closed")
             if isOpen { TemplateText(text: file.text) }
         }

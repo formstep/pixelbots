@@ -97,6 +97,15 @@ private struct LighterWhenOver<Ground: Shape>: ViewModifier {
     }
 }
 
+extension View {
+    /// A scroll view that cuts nothing off a ground that hangs out of its
+    /// words: it's wider by as much at both sides, and its words stay put.
+    func roomForGrounds() -> some View {
+        contentMargins(.horizontal, Desk.halo, for: .scrollContent)
+            .padding(.horizontal, -Desk.halo)
+    }
+}
+
 /// A row of the Mac app's sidebar or of a list. The chosen one has the
 /// brightest ground and its tile is the accent's, the one under the pointer
 /// is a little lighter. It's drawn here since the system's own ground of a
