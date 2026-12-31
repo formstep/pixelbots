@@ -29,6 +29,24 @@ pub struct Found {
     pub fits: bool,
 }
 
+/// Which of those that share words come first.
+#[derive(Debug, Clone, Copy)]
+enum First {
+    /// The best match.
+    Match,
+    /// The highest score, and of those the best match.
+    Score,
+}
+
+impl First {
+    fn order(self) -> &'static str {
+        match self {
+            Self::Match => "bm25(memories_fts), m.updated_at DESC, m.id DESC",
+            Self::Score => "m.score DESC, bm25(memories_fts), m.updated_at DESC, m.id DESC",
+        }
+    }
+}
+
 /// What a bot's memory has for a run, the best first in each.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForRun {
@@ -54,7 +72,10 @@ pub fn search(
     let since = since_ms.unwrap_or(i64::MIN);
     let kept = "m.bot_id = ?2 AND m.updated_at >= ?3";
     match any_of(text) {
-        Some(words) => fitting(conn, kept, params![words, bot, since], limit),
+        Some(words) => {
+            let given = params![words, bot, since];
+            fitting(conn, kept, given, First::Match, limit)
+        }
         None => Ok(Vec::new()),
     }
 }
@@ -62,8 +83,8 @@ pub fn search(
 /// `bot`'s memories for a run in `project` that's asked `request`: up to 8
 /// of that project's, up to 4 others, and up to 4 marked ones to tell of.
 ///
-/// In the first two, those that share words with the request come first, the
-/// best match and then the newest first; the newest of the rest fill the
+/// In each, those that share words with the request come first, the highest
+/// score first; in the first two, the highest scores of the rest fill the
 /// room. One whose project isn't known is there only if it fits.
 pub fn for_run(conn: &Connection, bot: &str, project: &str, request: &str) -> Result<ForRun> {
     let words = any_of(request);
@@ -72,6 +93,7 @@ pub fn for_run(conn: &Connection, bot: &str, project: &str, request: &str) -> Re
             conn,
             "m.bot_id = ?2 AND (m.project = ?3 OR m.project IS NULL) AND m.tainted = 1",
             params![words, bot, project],
+            First::Score,
             MARKED,
         )?,
         None => Vec::new(),
@@ -95,25 +117,28 @@ fn group(
 ) -> Result<Vec<Found>> {
     let kept = "m.bot_id = ?2 AND m.project IS ?3 AND m.tainted = 0";
     let fit = match words {
-        Some(words) => fitting(conn, kept, params![words, bot, project], limit)?,
+        Some(words) => {
+            let given = params![words, bot, project];
+            fitting(conn, kept, given, First::Score, limit)?
+        }
         None => Vec::new(),
     };
-    // Some of the newest may fit, and be there already: with those, there
+    // Some of the highest may fit, and be there already: with those, there
     // are still enough to fill the room.
-    let newest = query(
+    let highest = query(
         conn,
         &format!(
             "SELECT {COLUMNS} FROM {FROM}
              WHERE m.bot_id = ?1 AND m.project IS ?2 AND m.tainted = 0 AND m.deleted_at IS NULL
                AND (m.general = 1 OR m.project IS NOT NULL)
-             ORDER BY m.updated_at DESC, m.id DESC LIMIT {limit}"
+             ORDER BY m.score DESC, m.updated_at DESC, m.id DESC LIMIT {limit}"
         ),
         params![bot, project],
     )?;
     let mut found: Vec<Found> = Vec::new();
     let fit = fit.into_iter().map(|memory| (memory, true));
-    let newest = newest.into_iter().map(|memory| (memory, false));
-    for (memory, fits) in fit.chain(newest) {
+    let highest = highest.into_iter().map(|memory| (memory, false));
+    for (memory, fits) in fit.chain(highest) {
         if found.len() < limit && found.iter().all(|f| f.memory.id != memory.id) {
             found.push(Found { memory, fits });
         }
@@ -122,11 +147,12 @@ fn group(
 }
 
 /// At most `limit` memories that match `?1` (from [`any_of`]) and are as
-/// `kept` says, the best match and then the newest first.
+/// `kept` says, ordered by what comes `first`, and then the newest first.
 fn fitting(
     conn: &Connection,
     kept: &str,
     params: impl Params,
+    first: First,
     limit: impl std::fmt::Display,
 ) -> Result<Vec<Memory>> {
     query(
@@ -134,7 +160,8 @@ fn fitting(
         &format!(
             "SELECT {COLUMNS} FROM {FROM} JOIN memories_fts f ON f.rowid = m.id
              WHERE memories_fts MATCH ?1 AND {kept} AND m.deleted_at IS NULL
-             ORDER BY bm25(memories_fts), m.updated_at DESC, m.id DESC LIMIT {limit}"
+             ORDER BY {} LIMIT {limit}",
+            first.order()
         ),
         params,
     )
@@ -284,7 +311,41 @@ mod tests {
         assert_eq!(found.await.unwrap().marked.len(), 4);
     }
 
-    /// The best match first, whenever it was written, then the newest.
+    /// Whenever it was written and however well it matches (ADR 67, point 5).
+    #[tokio::test]
+    async fn the_highest_score_comes_first_among_those_that_fit_and_among_the_rest() {
+        let (_dir, store) = store().await;
+        let kept = store.write(10, |tx| {
+            for (score, body) in [
+                (70, "Export the database at night, with all its tables."),
+                (50, "The database."),
+                (60, "Say it."),
+                (90, "Shoes."),
+            ] {
+                let id = learned(tx, "shop", body)?;
+                change(tx, id, &format!("score = {score}"))?;
+            }
+            Ok(())
+        });
+        kept.await.unwrap();
+        let (project, _) = given(&store, "shop").await;
+        let is = |body: &str, fits| (body.to_string(), fits);
+        assert_eq!(
+            project,
+            [
+                is("Export the database at night, with all its tables.", true),
+                is("The database.", true),
+                is("Shoes.", false),
+                is("Say it.", false),
+            ]
+        );
+        let found = store.read(|c| search(c, "qa", "the database", None, 9));
+        let found = found.await.unwrap();
+        assert_eq!(found[0].body, "The database.", "a search has its own order");
+    }
+
+    /// Those that fit first, whenever they were written, then the newest of
+    /// the rest, as all have the same score.
     #[tokio::test]
     async fn a_run_has_at_most_8_of_its_project_and_4_others() {
         let (_dir, store) = store().await;

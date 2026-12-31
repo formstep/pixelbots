@@ -2,8 +2,10 @@
 //!
 //! A bot saves, replaces and drops them during its runs; you see them and
 //! change none by hand. Local to this Mac and private to the bot; never in
-//! the factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
-//! makes room for a new one.
+//! the factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the one with the
+//! lowest [`score`] makes room for a new one.
+
+pub mod score;
 
 use crate::redact::Redactor;
 use crate::text::{Lines, unseen};

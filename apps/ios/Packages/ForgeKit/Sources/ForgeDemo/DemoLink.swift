@@ -28,6 +28,8 @@ public final class DemoLink: DeskLink {
     private let clock: WallClock
     /// The asks you answered, by factory.
     private let answered = Mutex<[String: Set<Int>]>([:])
+    /// The projects you deleted, by factory.
+    private let deleted = Mutex<[String: Set<String>]>([:])
 
     /// What the mockups' Mac is called.
     private static let mac = Hello(mac: "studio-mac", signedAnswers: true)
@@ -86,7 +88,61 @@ public final class DemoLink: DeskLink {
         else { throw LinkError.unreadable }
         // Long enough to see the code.
         if [.phonePairWait, .serverConnectWait].contains(method) { try await others() }
+        if [.projectDeletion, .projectDelete].contains(method) {
+            let (project, factory) = (asked.name ?? "", asked.factory ?? "")
+            let files = desk.countFiles(of: project)
+            return try delete(project, files: files, in: factory, isAsked: method == .projectDeletion)
+        }
         return try desk.answer(to: method, asked)
+    }
+
+    /// What goes with a project, and unless that's all that `isAsked`, it goes.
+    /// In forged's words where it can't.
+    private func delete(_ name: String, files: Int, in factory: String, isAsked: Bool) throws -> Data {
+        let conflict = { (words: String, reason: RpcError.InTheWay) in
+            LinkError.refused(RpcError(code: RpcError.conflict, message: words, inTheWay: .known(reason)))
+        }
+        let list = try Wire.decode([ProjectInfo].self, from: projects(Method.projectList, in: factory))
+        guard let project = list.first(where: { $0.name == name }) else {
+            throw refused("there's no project `\(name)`")
+        }
+        if project.main {
+            throw conflict(
+                "`\(name)` is the main project, which takes the work that names no other, so it can't be deleted",
+                .main)
+        }
+        let cards = cards(of: factory).filter { $0.project == name }
+        if let run = its(factory, \.runs).first(where: { run in
+            run.isActive && cards.contains { $0.number == run.card }
+        }) {
+            throw conflict(
+                "`\(name)` can't be deleted yet: run #\(run.number) (\(run.status)) still works in it: let it end "
+                    + "first, or end it with `forge run cancel \(run.number)`", .run)
+        }
+        if !isAsked {
+            deleted.withLock { _ = $0[factory, default: []].insert(name) }
+            say("project.deleted", "factory", in: factory, seq: its(factory) { $0.happened() })
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "name": name, "cards": cards.count, "open": project.open, "files": files,
+        ])
+    }
+
+    /// The projects or the boards, without those you deleted.
+    private func projects(_ method: ForgeWire.Method, in factory: String) throws -> Data {
+        let gone = deleted.withLock { $0[factory] ?? [] }
+        let all = try known(factory, method.rawValue)
+        guard !gone.isEmpty else { return all }
+        let list = try JSONSerialization.jsonObject(with: all) as? [[String: Any]] ?? []
+        let left = list.filter { its in
+            !gone.contains((its["name"] ?? its["project"]) as? String ?? "")
+        }
+        return try JSONSerialization.data(withJSONObject: left)
+    }
+
+    private func isDeleted(_ project: String?, in factory: String) -> Bool {
+        guard let project else { return false }
+        return deleted.withLock { $0[factory]?.contains(project) == true }
     }
 
     /// What still waits for you.
@@ -162,7 +218,12 @@ public final class DemoLink: DeskLink {
             let last = news(of: id, after: asked.sinceSeq ?? Self.before)
             if asked.deltas == true { goOn(in: id) }
             return try Wire.encode(SubscribeResult(factory: id, lastSeq: last))
+        case .projectList, .boardList:
+            return try projects(method, in: id)
         case .boardShow:
+            guard !isDeleted(asked.project, in: id) else {
+                throw refused("there's no project `\(asked.project ?? "")`")
+            }
             return try known(id, Self.board(asked.project ?? ""))
         case .channelHistory:
             return try Wire.encode(
@@ -190,7 +251,8 @@ public final class DemoLink: DeskLink {
         case .runCancel:
             return try Wire.encode(stop(asked.run ?? 0, in: id))
         case .cardShow:
-            guard let card = answers[id]?[Self.card(asked.number ?? 0)] else {
+            let its = cards(of: id).first { $0.number == asked.number }
+            guard let card = answers[id]?[Self.card(asked.number ?? 0)], !isDeleted(its?.project, in: id) else {
                 throw refused("there's no card #\(asked.number ?? 0)")
             }
             return card

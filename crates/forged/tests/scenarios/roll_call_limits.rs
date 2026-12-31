@@ -115,6 +115,7 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
             json!({ "text": "Ship on friday.", "why": "It says so." }),
         ),
         ("drop_memory", json!({ "number": 1, "why": "Not friday." })),
+        ("judge_memories", json!({ "held": [1] })),
         ("leave_note", json!({ "bot": "lead", "text": "Look." })),
         ("write_kept_file", json!({ "file": "plan.md", "text": "x" })),
         ("remove_kept_file", json!({ "file": "plan.md" })),

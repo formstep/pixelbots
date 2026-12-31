@@ -1,11 +1,12 @@
-//! Memories that are gone (ADR 67): replaced, dropped, let go to make room,
-//! an earlier bot's, or deleted by you when you still could.
+//! Memories that are gone (ADR 67): replaced, dropped, let go to make room
+//! or for want of use, an earlier bot's, or deleted by you when you still
+//! could.
 //!
 //! No search or run has one. For [`GONE_KEPT_MS`] you see it on its bot's
 //! page ([`lately`]), and its bot can read it by its number. Then its text
 //! goes for good; the row stays, so that no number is given out twice.
 
-use super::{COLUMNS, FROM, LEAST_USED, Memory, Refused, event_data, may_touch, query, subject};
+use super::{COLUMNS, FROM, LEAST_WORTH, Memory, Refused, event_data, may_touch, query, subject};
 use crate::{Result, Tx, runs};
 use forge_core::memory::GONE_KEPT_MS;
 use rusqlite::{Connection, params};
@@ -16,23 +17,26 @@ use serde_json::json;
 pub enum How {
     /// Another took its place.
     Replaced,
-    /// Its bot dropped it.
+    /// Its bot dropped it, or said once too often that it was wrong.
     Dropped,
-    /// It was the least used when its bot saved one too many.
+    /// It had the lowest score when its bot saved one too many.
     MadeRoom,
     /// You deleted it, before a bot alone kept its memories up.
     Deleted,
     /// Forge made a new bot with the id of the one that kept it.
     EarlierBot,
+    /// It wasn't needed for so many weeks that its score ran out.
+    Faded,
 }
 
 impl How {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Replaced,
         Self::Dropped,
         Self::MadeRoom,
         Self::Deleted,
         Self::EarlierBot,
+        Self::Faded,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -42,6 +46,7 @@ impl How {
             Self::MadeRoom => "made_room",
             Self::Deleted => "deleted",
             Self::EarlierBot => "earlier_bot",
+            Self::Faded => "faded",
         }
     }
 
@@ -55,8 +60,8 @@ impl How {
 pub struct Gone {
     pub at_ms: i64,
     pub how: How,
-    /// Why its bot dropped it. Why one was replaced, the other says
-    /// ([`Went::why`]).
+    /// Why its bot dropped it, or that it became one with another. Why one
+    /// was replaced otherwise, the other says ([`Went::why`]).
     pub why: Option<String>,
     /// The number of the run it went in, and that one's card.
     pub run: Option<i64>,
@@ -108,7 +113,7 @@ fn went(conn: &Connection, memory: Memory) -> Result<Went> {
     let gone = memory.gone.clone().expect("only one that's gone is asked");
     let mut next = replaced_by(conn, &memory)?;
     let its_reason = next.as_ref().and_then(|by| by.why.clone());
-    // Each is newer than the one it replaced, so this ends.
+    // Each still stood when the one before it went, so this ends.
     while let Some(by) = next.take_if(|by| by.gone.is_some()) {
         next = replaced_by(conn, &by)?;
     }
@@ -155,7 +160,8 @@ pub fn drop_one(
     Ok(Ok(memory))
 }
 
-/// Let the least used of `bot`'s memories go for a new one, which is
+/// Let the one of `bot`'s memories with the lowest score go for a new one,
+/// and the least used of those with the same. The new one is
 /// `marked` or not: a marked one takes no unmarked one's place. The one it's
 /// the `same_as` stays, as both stand. Whether one went.
 pub(super) fn make_room(
@@ -171,7 +177,7 @@ pub(super) fn make_room(
             "SELECT {COLUMNS} FROM {FROM}
              WHERE m.bot_id = ?1 AND m.deleted_at IS NULL AND (m.tainted = 1 OR ?2 = 0)
                  AND m.id IS NOT ?3
-             ORDER BY {LEAST_USED} LIMIT 1"
+             ORDER BY {LEAST_WORTH} LIMIT 1"
         ),
         params![bot, marked, same_as],
     )?;
@@ -445,7 +451,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn at_500_the_least_used_goes_and_never_an_unmarked_one_for_a_marked_one() {
+    async fn at_500_the_lowest_score_goes_and_never_an_unmarked_one_for_a_marked_one() {
         use forge_core::memory::MAX_PER_BOT;
         let (_dir, store) = store().await;
         let tried = store.write(10, |tx| {
@@ -482,8 +488,13 @@ mod tests {
             assert_eq!(how(tx, 4)?, Some(How::Replaced));
             assert_eq!(super::super::count(tx.conn(), "qa")?, MAX_PER_BOT);
 
-            // A marked one goes for a marked one, used more or not.
-            change(tx, 9, "tainted = 1, use_count = 7")?;
+            // The lowest score goes first, however much it was used.
+            change(tx, 20, "score = 48, use_count = 9")?;
+            save(tx, by_bot("qa", "yet another", &[]))?.expect("room is made");
+            assert_eq!(how(tx, 20)?, Some(How::MadeRoom));
+
+            // A marked one goes for a marked one, with a higher score or not.
+            change(tx, 9, "tainted = 1, use_count = 7, score = 90")?;
             save(tx, marked("from a page"))?.expect("room is made");
             assert_eq!(how(tx, 9)?, Some(How::MadeRoom));
             assert_eq!(super::super::count(tx.conn(), "qa")?, MAX_PER_BOT);

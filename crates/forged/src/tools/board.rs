@@ -792,6 +792,7 @@ pub(super) mod tests {
             let (_dir, store) = store().await;
             let what = format!("{call:?}");
             let written = store.write(1, move |tx| {
+                crate::testing::project(tx, "shop")?;
                 let card = NewCard {
                     project: "shop",
                     column: Column::Backlog,

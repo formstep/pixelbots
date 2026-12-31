@@ -177,6 +177,23 @@ pub async fn remove(daemon: &Daemon, host: &FactoryHost, at: &Path) {
     forget(at, kept);
 }
 
+/// Remove the worktree at `at` for good, and what the repository keeps of
+/// it, though a stopped forged removed its folder already: nobody makes one
+/// there again. Whether both are gone. The caller holds
+/// [`FactoryHost::copies`].
+pub async fn erase(daemon: &Daemon, host: &FactoryHost, at: &Path) -> bool {
+    if !making_ended(at).await {
+        return false;
+    }
+    if let Err(e) = git::worktree::remove(host.local.once_worked_in(), at).await {
+        tracing::warn!(worktree = %at.display(), error = %e, "a worktree wasn't removed");
+        return false;
+    }
+    let quarantine = planted::folder(&daemon.cfg.data_dir);
+    forget(at, Some((at.to_path_buf(), quarantine)));
+    true
+}
+
 /// Remove what a stopped forged left at `at` of a worktree it made or
 /// removed; whether it's gone.
 pub async fn clear(daemon: &Daemon, host: &FactoryHost, at: &Path) -> bool {

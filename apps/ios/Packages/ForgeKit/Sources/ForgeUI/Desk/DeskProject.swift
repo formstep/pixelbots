@@ -17,16 +17,16 @@ struct DeskProject: View {
     var opensWith: Int?
     @State var side = Side.chat
 
-    /// The card shown beside the board.
-    @State private var card: Int?
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
+        @Bindable var whereabouts = whereabouts
         Group {
             switch side {
             case .chat:
                 ChatScreen(session: session, store: store, talk: .project(name)).deskColumn()
             case .board:
-                DeskBoard(session: session, store: store, name: name, chosen: $card)
+                DeskBoard(session: session, store: store, name: name, chosen: $whereabouts.beside)
             case .files:
                 DeskFiles(session: session, store: store, project: name)
             }
@@ -44,19 +44,19 @@ struct DeskProject: View {
         // The board stays there, so that you go from card to card.
         .inspector(isPresented: showsCard) {
             Group {
-                if let card {
-                    DeskCardBeside(session: session, store: store, number: card) { self.card = nil }
+                if let card = whereabouts.beside {
+                    DeskCardBeside(session: session, store: store, number: card) { whereabouts.beside = nil }
                         .id(card)
                 }
             }
             .inspectorColumnWidth(min: Desk.beside.least, ideal: Desk.beside.ideal, max: Desk.beside.most)
         }
-        .onChange(of: side) { card = nil }
-        .task { if let opensWith { card = opensWith } }
+        .onChange(of: side) { whereabouts.beside = nil }
+        .task { if let opensWith { whereabouts.beside = opensWith } }
     }
 
     private var showsCard: Binding<Bool> {
-        Binding(get: { card != nil }, set: { if !$0 { card = nil } })
+        Binding(get: { whereabouts.beside != nil }, set: { if !$0 { whereabouts.beside = nil } })
     }
 }
 

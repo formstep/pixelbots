@@ -107,24 +107,28 @@ fn info(m: &Memory, secrets: &Redactor) -> MemoryInfo {
         by_you: m.created_by == "you" || m.user_actor_id.is_some(),
         updated_at_ms: m.updated_at_ms,
         last_used_at_ms: m.last_used_at_ms,
+        score: Some(m.score),
     }
 }
 
 /// The same of one that went, with how.
 fn gone_info(went: &Went, secrets: &Redactor) -> GoneMemory {
     let gone = &went.gone;
+    // Told as one that was dropped, for a reason of Forge's own, so that no
+    // client has to know another way to go.
+    let faded = (gone.how == How::Faded).then(|| "not needed for a while".to_string());
     GoneMemory {
         memory: info(&went.memory, secrets),
         gone: MemoryGone {
             at_ms: gone.at_ms,
             how: match gone.how {
                 How::Replaced => MemoryWent::Replaced,
-                How::Dropped => MemoryWent::Dropped,
+                How::Dropped | How::Faded => MemoryWent::Dropped,
                 How::MadeRoom => MemoryWent::MadeRoom,
                 How::Deleted => MemoryWent::Deleted,
                 How::EarlierBot => MemoryWent::EarlierBot,
             },
-            why: without(went.why.as_deref(), secrets),
+            why: faded.or_else(|| without(went.why.as_deref(), secrets)),
             place: place(gone.card, gone.chat.as_deref()),
             now: without(went.now.as_deref(), secrets),
         },

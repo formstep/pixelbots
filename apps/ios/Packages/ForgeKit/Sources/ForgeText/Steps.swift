@@ -74,6 +74,7 @@ public struct Step: Hashable, Sendable {
         case "propose_adr": return ("propose", "decision \(on)")
         case "save_memory": return ("save", "memory: \(on)")
         case "drop_memory": return ("drop", "memory \(on)")
+        case "judge_memories": return ("judge", "memories: \(on)")
         case "find_memories": return ("find", "memory: \(on)")
         case "leave_note": return ("leave", "note \(on)")
         case "show_result": return ("show", "result: \(on)")

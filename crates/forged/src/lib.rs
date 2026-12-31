@@ -14,6 +14,7 @@ mod checks;
 mod context;
 mod copies;
 mod daemon;
+mod erasing;
 mod files;
 mod findings;
 mod first_run;

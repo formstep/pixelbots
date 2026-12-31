@@ -104,11 +104,25 @@ says so and takes no answer until you've seen it as it is.
 | `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
 | `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
 
+**Deleting a project** (§4.4, ADR 71). "Delete…" is in the context menu of the project's row in the side, and ⌘⌫ does
+it for the project whose chat, board or files are open. With a card opened over it as a page, or beside its board,
+the key does nothing, and in a prompt with something written it deletes that text, as everywhere on a Mac. Both ask
+first, in the system's own dialog, "Delete shop?". It begins "This can't be undone." and says how many cards go, how
+many of them are open, and how many files, as `project.deletion` counts them, and that Forge's older backups of the whole
+factory go too. Cancel is the default button: Return and Esc delete nothing. If forged refuses, the dialog is "Can't
+delete shop": it says why and what to do in the app, for the reason forged's error names (`in_the_way`), and only
+closes. A reason the app doesn't know is said in forged's words. Then `project.delete` does it. Both calls are a
+`DeskMethod`: a Forge on another Mac has neither.
+
+**Where it's shown when it goes,** here, in the shell or in another window: a window goes to the factory's chat. An
+iPhone stays where it is and says "shop isn't there any more.", or that of its card (I§4.4). Both hear it by the event
+`project.deleted`, or find it missing from the list when they're connected again, and let go of all they had read of it.
+
 **A secret** is typed into a field that never shows it, goes to the Keychain, and isn't shown again. **A
 service** that needs a sign-in opens its own page in your browser.
 
-A card's workflow can be chosen on its page, until work on it has started. Everything else about a card, a
-bot or a project is changed by asking a bot (ADR 38).
+A card's workflow can be chosen on its page, until work on it has started. But for deleting a project,
+everything else about a card, a bot or a project is changed by asking a bot (ADR 38).
 
 ## 8. A Forge on another Mac
 

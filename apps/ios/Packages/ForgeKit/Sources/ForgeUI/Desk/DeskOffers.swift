@@ -98,43 +98,22 @@ private struct DeskOffer: View {
 }
 
 /// The keys the list takes before the prompt's field gets them.
-private struct Keys: NSViewRepresentable {
+private struct Keys: View {
     enum Key: UInt16 {
         case up = 126, down = 125, tab = 48, enter = 36, escape = 53
     }
 
     let pressed: (Key) -> Void
 
-    func makeNSView(context: Context) -> Listener { Listener() }
-    func updateNSView(_ view: Listener, context: Context) { view.pressed = pressed }
-
-    final class Listener: NSView {
-        var pressed: (Key) -> Void = { _ in }
-        private var monitor: Any?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            stop()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.window === window, let key = Key(rawValue: event.keyCode),
-                    // ⇧⏎ is a new line, and what's still being composed is the field's.
-                    event.modifierFlags.isDisjoint(with: [.shift, .command, .option, .control]),
-                    (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
-                else { return event }
-                pressed(key)
-                return nil
-            }
-        }
-
-        override func viewWillMove(toWindow new: NSWindow?) {
-            super.viewWillMove(toWindow: new)
-            if new == nil { stop() }
-        }
-
-        private func stop() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
+    var body: some View {
+        KeyListener { event, window in
+            guard !window.isSheet, let key = Key(rawValue: event.keyCode),
+                // ⇧⏎ is a new line, and what's still being composed is the field's.
+                event.modifierFlags.isDisjoint(with: [.shift, .command, .option, .control]),
+                (window.firstResponder as? NSTextView)?.hasMarkedText() != true
+            else { return false }
+            pressed(key)
+            return true
         }
     }
 }

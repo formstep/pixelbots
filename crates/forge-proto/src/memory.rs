@@ -25,6 +25,10 @@ pub struct MemoryInfo {
     pub by_you: bool,
     pub updated_at_ms: i64,
     pub last_used_at_ms: Option<i64>,
+    /// How much it's worth, in hundredths (ADR 67); an older forged doesn't
+    /// say.
+    #[serde(default)]
+    pub score: Option<i64>,
 }
 
 /// Which projects a memory is for.
@@ -51,7 +55,8 @@ pub struct GoneMemory {
 pub struct MemoryGone {
     pub at_ms: i64,
     pub how: MemoryWent,
-    /// In its bot's words, if it gave any.
+    /// In its bot's words, if it gave any; in Forge's for one that said the
+    /// same as another, was wrong too often or wasn't needed for a while.
     pub why: Option<String>,
     /// Where it went, as [`MemoryInfo::place`] says it.
     pub place: Option<String>,
@@ -65,9 +70,9 @@ pub struct MemoryGone {
 pub enum MemoryWent {
     /// Another took its place.
     Replaced,
-    /// Its bot dropped it.
+    /// Its bot dropped it, or its score ran out.
     Dropped,
-    /// It was the least used when its bot saved one too many.
+    /// It had the lowest score when its bot saved one too many.
     MadeRoom,
     /// You deleted it, when you still could.
     Deleted,
@@ -134,12 +139,21 @@ mod tests {
             by_you: false,
             updated_at_ms: 20,
             last_used_at_ms: None,
+            score: Some(60),
         };
         let wire = json!({
             "id": 4, "bot": "developer", "text": "Use npm for the scripts.", "tags": ["npm"],
             "whose": { "project": "shop" }, "why": "the lockfile was npm's", "place": "#72",
             "tainted": true, "by_you": false, "updated_at_ms": 20, "last_used_at_ms": null,
+            "score": 60,
         });
+        let mut older = wire.clone();
+        older.as_object_mut().expect("a memory").remove("score");
+        assert_eq!(
+            read::<MemoryInfo>(older).score,
+            None,
+            "from an older forged"
+        );
         let gone = GoneMemory {
             memory: memory.clone(),
             gone: MemoryGone {

@@ -94,7 +94,7 @@ pub use project_files::{
 };
 pub use projects::{
     FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
-    ProjectChangeParams, ProjectInfo, ProjectNewParams,
+    ProjectChangeParams, ProjectDeleteParams, ProjectDeletion, ProjectInfo, ProjectNewParams,
 };
 pub use reader::{
     ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
@@ -129,13 +129,17 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 45: a memory has its score, and may have gone with one, which an older
+/// client can't read.
 /// 44: an approval may be a `read_code` (whether a new factory's lead may
 /// read your code), which an older client can't read. `factory.init` takes
 /// the starter's `bots` to make, and `starter.suggest` and `starter.add` are
 /// gone.
+/// 43: `project.deletion` and `project.delete`, which an older client never
+/// calls.
 /// 42: `phone.set` and `bot.about`, which an older client never calls.
 /// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
@@ -266,7 +270,7 @@ pub const PROTOCOL_VERSION: u32 = 44;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 44;
+pub const MIN_PROTOCOL_VERSION: u32 = 45;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

@@ -10,6 +10,7 @@ import SwiftUI
 struct DeskSidebar: View {
     let session: Session
     @Binding var chosen: DeskPlace?
+    let deleting: Deleting
 
     @State private var showsQuiet = false
     @Environment(Whereabouts.self) private var whereabouts
@@ -106,7 +107,16 @@ struct DeskSidebar: View {
             pick(.project(project.name)) {
                 DeskProjectRow(project: project, isNew: store.hasNews(in: project.name))
             }
+            .contextMenu {
+                if store.isHere {
+                    Button("Delete…", role: .destructive) { delete(project, in: store) }
+                }
+            }
         }
+    }
+
+    private func delete(_ project: ProjectInfo, in store: FactoryStore) {
+        Task { await deleting.ask(project.name, in: store) }
     }
 
     private func pick(_ place: DeskPlace, @ViewBuilder row: () -> some View) -> some View {

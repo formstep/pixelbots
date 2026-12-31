@@ -174,7 +174,10 @@ fn memory_line(e: &EventRecord) -> String {
         _ => match d["gone"].as_str() {
             Some("replaced") => format!("{bot} replaced a memory{}", in_run("gone_run")),
             Some("dropped") => format!("{bot} dropped a memory{}", in_run("gone_run")),
-            Some("made_room") => format!("{bot}'s least used memory made room for a new one"),
+            Some("made_room") => {
+                format!("{bot}'s memory with the lowest score made room for a new one")
+            }
+            Some("faded") => format!("a memory of {bot}'s went: not needed for a while"),
             Some("earlier_bot") => format!("a memory of an earlier {bot} went for the new one"),
             _ => format!("you deleted {bot}'s memory"),
         },
@@ -302,8 +305,9 @@ mod tests {
             ("dropped", "qa dropped a memory in run #14"),
             (
                 "made_room",
-                "qa's least used memory made room for a new one",
+                "qa's memory with the lowest score made room for a new one",
             ),
+            ("faded", "a memory of qa's went: not needed for a while"),
             ("deleted", "you deleted qa's memory"),
             (
                 "earlier_bot",

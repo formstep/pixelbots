@@ -361,7 +361,9 @@ To the real factory:
 - [x] R2: `forge-phone`, the keys and TLS, and a fake phone (#205); `crates/forge-phone/**` and
   `apps/ios/phone/**` in `forge/forge.toml`'s `never_paths` are Onur's to add
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
-- [ ] R4: the hosted relay, deployed by Onur
+- [ ] R4: the hosted relay. Deployed on 2026-12-31 on Onur's own Cloudflare account, where the live
+  tests pass through it (`FORGE_LIVE_RELAY`, `apps/ios/scripts/live.mjs`); missing: Onur's phone from
+  another network
 - [ ] I6 with R10: the Swift package, pairing, and the real factory, read only
 - [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock. Built, forged's side
   (#287) and the app's (#209); missing: a try on Onur's phone, as "Usable when" says

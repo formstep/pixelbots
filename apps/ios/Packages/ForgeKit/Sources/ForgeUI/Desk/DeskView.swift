@@ -16,6 +16,7 @@ public struct DeskView: View {
     @State private var enlarged: Enlarged?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
+    @State private var deleting = Deleting()
     /// A card shown over the first place, for a script that takes pictures.
     private let pushed: Place?
     private let beside: Int?
@@ -37,7 +38,7 @@ public struct DeskView: View {
     public var body: some View {
         // Its column can't be put away by accident: what waits is there.
         NavigationSplitView(columnVisibility: $columns) {
-            DeskSidebar(session: session, chosen: $chosen)
+            DeskSidebar(session: session, chosen: $chosen, deleting: deleting)
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
@@ -90,7 +91,7 @@ public struct DeskView: View {
             }
         }
         .onChange(of: chosen) { before, _ in
-            whereabouts.open = [:]
+            (whereabouts.open, whereabouts.beside) = ([:], nil)
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
             if before == nil, let pushed {
@@ -100,6 +101,11 @@ public struct DeskView: View {
                 }
             }
         }
+        // Deleted here or in the shell, it's left for the factory's chat.
+        .onChange(of: projects) { before, now in
+            if let open = chosen?.project, before.contains(open), !now.contains(open) { go(to: .chat) }
+        }
+        .modifier(DeskDeleting(deleting: deleting, store: session.shown, open: whereabouts.project(at: chosen)))
         .task { session.start() }
         // The Dock says it while the window is behind others.
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
@@ -117,6 +123,8 @@ public struct DeskView: View {
             DeskTemplate(installing: installing) { self.installing = nil }
         }
     }
+
+    private var projects: [String] { (session.shown?.projects.value ?? []).map(\.name) }
 
     /// Goes where a command says, or has it done. Gives why it can't be.
     private func run(_ called: Called, in store: FactoryStore) -> String? {
@@ -207,6 +215,14 @@ enum DeskPlace: Hashable {
     case bot(String)
     case memory(String)
     case about(String)
+
+    /// The project whose chat, board or files it is.
+    var project: String? {
+        switch self {
+        case .project(let name), .board(let name), .files(let name): name
+        default: nil
+        }
+    }
 
     /// `waiting`, `board:shop`, `bot:qa`: how a script that takes pictures
     /// names one.

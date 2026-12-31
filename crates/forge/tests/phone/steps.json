@@ -126,6 +126,12 @@
     "verb": "drop"
   },
   {
+    "on": "memories: docs/A.md: a b",
+    "summary": "judge_memories docs/A.md: a b ",
+    "tool": "judge_memories",
+    "verb": "judge"
+  },
+  {
     "on": "memory: docs/A.md: a b",
     "summary": "find_memories docs/A.md: a b ",
     "tool": "find_memories",

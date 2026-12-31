@@ -155,6 +155,8 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::PROJECT_LIST => ok(projects::list(daemon, params(p)?).await?),
         method::PROJECT_NEW => ok(projects::new(daemon, params(p)?).await?),
         method::PROJECT_CHANGE => ok(projects::change(daemon, params(p)?).await?),
+        method::PROJECT_DELETION => ok(projects::deleting::deletion(daemon, params(p)?).await?),
+        method::PROJECT_DELETE => ok(projects::deleting::delete(daemon, params(p)?).await?),
         method::FOLDER_LIST => ok(folders::list(daemon, &params(p)?)?),
         method::FOLDER_LINK => ok(folders::link(daemon, params(p)?).await?),
         method::FOLDER_UNLINK => ok(folders::unlink(daemon, params(p)?).await?),

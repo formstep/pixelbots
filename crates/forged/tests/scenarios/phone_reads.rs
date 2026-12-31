@@ -111,6 +111,8 @@ async fn a_phone_reads_what_the_mac_does_and_changes_nothing() {
         (method::SETTINGS_SET, json!({ "go_on_after_limit": true })),
         (method::BOTS_AT_ONCE_GET, json!({})),
         (method::BOTS_AT_ONCE_SET, json!({ "runs": 6 })),
+        (method::PROJECT_DELETION, json!({ "name": "faq" })),
+        (method::PROJECT_DELETE, json!({ "name": "faq" })),
         (method::EVENT_QUERY, json!({ "limit": 10 })),
     ] {
         let refused = phone.call(method, params).await;
@@ -230,6 +232,16 @@ async fn a_phone_is_told_that_a_project_is_made_or_changed_and_no_more_than_it_m
             assert_eq!(its.get(field), Some(value), "{kind}: {field}");
         }
     }
+
+    // That one is gone says which, and the phone reads it no more.
+    let gone = json!({ "name": "incidents" });
+    let _: Value = call(&client, method::PROJECT_DELETE, gone).await;
+    let told = next(&mut phone).await;
+    assert_eq!(told["kind"], "project.deleted");
+    assert_eq!(told["data"], json!({ "project": "incidents" }));
+    let listed = phone.call(method::PROJECT_LIST, json!({})).await;
+    let listed = listed.expect("listed").to_string();
+    assert!(!listed.contains("incidents"), "{listed}");
     d.stop().await;
 }
 

@@ -200,8 +200,8 @@ says that it's connected: that's the state nobody needs told.
 - **A write that's refused** says forged's message where the thing was written: under the message,
   under the ask's buttons. Never a dialog over the screen, and never an error's code alone.
 - **`NOT_FOUND`** for what a screen was opened on (a project, a card, a run, an ask) replaces the
-  screen with one sentence: "Card #62 isn't there any more.", "csv-export isn't there any more." Mockup:
-  [card-gone.html](design/ios/card-gone.html).
+  screen with one sentence: "Card #62 isn't there any more.", "csv-export isn't there any more." The
+  prompt stays, and writes to the factory's chat. Mockup: [card-gone.html](design/ios/card-gone.html).
 - **`TOO_MANY`** (R§5.7) is shown as forged says it, "too many requests; wait a minute", and the
   app sends no write for 60 seconds.
 
@@ -1304,7 +1304,7 @@ again).
   | `run.` | `bot.list` and `run.list`; `run.get` if that run is on screen or its chat is ([§5.3](#53-a-chat)); `board.show` and `card.show` of what's on screen, which may stand otherwise. Any other board or card is asked for again once it's shown |
   | `approval.` | `approval.list` and `project.list`, whose `waits` it changes; `board.show` and `card.show` as for `run.`: "didn't come in" ends with such an event alone |
   | `card.` | `board.show` of that card's project; `project.list`, whose `open` it changes; `run.list`, whose `card_title` it may change; `card.show` if that card is on screen |
-  | `project.` | `project.list` and `board.list`. A phone is sent `project.made` and `project.changed` (R§5.6) |
+  | `project.` | `project.list` and `board.list`. A phone is sent `project.made`, `project.changed` and `project.deleted` (R§5.6) |
   | `routine.` | `routine.list` |
   | `artifact.` | nothing yet |
   | `factory.loaded` | `factory.list`, and everything for that factory |

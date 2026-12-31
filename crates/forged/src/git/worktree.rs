@@ -100,7 +100,7 @@ pub async fn commit_of(
 }
 
 /// Remove the worktree at `at`, changed files and all, and what the
-/// repositories `dirs` keep of it. Forge removes them, not git: git reads a
+/// repositories `dirs` keep of it, if either is there. Forge removes them, not git: git reads a
 /// folder's kind and then opens it by its name, so a process a run's
 /// command left running can swap one for a link in between and have git
 /// delete what the link leads to. Each folder is opened from the one above
@@ -136,7 +136,11 @@ fn removed(dirs: &[PathBuf], at: &Path) -> Result<(), String> {
         .iter()
         .filter_map(|records| kept_of(records, &at.join(".git")))
         .collect();
-    beneath::remove(above.as_fd(), name).map_err(failed)?;
+    match beneath::remove(above.as_fd(), name) {
+        // A forged that was killed had come that far.
+        Ok(()) | Err(Errno::ENOENT) => {}
+        Err(e) => return Err(failed(e)),
+    }
     for (records, name) in kept {
         beneath::remove(records.as_fd(), &name).map_err(failed)?;
     }

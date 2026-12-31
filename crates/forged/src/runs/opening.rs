@@ -146,8 +146,15 @@ impl Opening {
     /// `run` starts from this: it's journaled as the run's conversation,
     /// which is returned. Its memories that fit count as used once more, its
     /// notes are delivered into the run, and the run is tainted by what it
-    /// read.
-    pub(crate) fn begin(self, tx: &mut Tx<'_>, run: &Run) -> Result<Vec<ChatMessage>, StoreError> {
+    /// read. If it can judge its memories, it's told to.
+    pub(crate) fn begin(
+        mut self,
+        tx: &mut Tx<'_>,
+        run: &Run,
+    ) -> Result<Vec<ChatMessage>, StoreError> {
+        if self.can_judge(tx.conn(), run)? {
+            self.give(ChatMessage::user(context::JUDGE));
+        }
         let mut messages = self.given;
         messages.extend(self.asked);
         for message in &messages {
@@ -159,5 +166,107 @@ impl Opening {
         notes::deliver(tx, &self.notes, &run.id, run.number)?;
         trust::taint(tx, &run.id, &self.sources)?;
         Ok(messages)
+    }
+
+    /// Whether `run` can judge the memories it's given with their text. None
+    /// of those is marked, so a marked run can't (ADR 67, point 18), and one
+    /// that only answers changes none. Asked once all it reads is known.
+    fn can_judge(&self, conn: &Connection, run: &Run) -> Result<bool, StoreError> {
+        Ok(self.recalled.as_ref().is_some_and(|r| r.has_text)
+            && !run.mode.only_answers()
+            && self.sources.is_empty()
+            && !runs::tainted(conn, &run.id)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{FACTORY, card, forged_with_factory, new_run};
+    use forge_core::memory::score::Source;
+    use forge_core::run::WorkspaceKind;
+    use forge_store::memories::{For, NewMemory};
+    use forge_store::notes::NewNote;
+
+    /// What marks a run as it starts.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Reads {
+        Nothing,
+        AMarkedNote,
+        AMarkedCard,
+        /// It was marked while it was queued.
+        APageBefore,
+    }
+
+    /// One that's marked would be refused each, and one that only answers has
+    /// no tool for it.
+    #[tokio::test]
+    async fn only_a_run_that_can_judge_its_memories_is_told_to() {
+        let (_home, _daemon, host) = forged_with_factory().await;
+        let (loaded, projects) = (host.loaded().expect("it loads"), host.projects());
+        let begun = host.write(1, move |tx| {
+            let mut marked = card(tx)?;
+            marked.tainted = true;
+            runs::insert(tx, new_run("page", "lead", "all"))?;
+            runs::taint(tx, "page", "a page")?;
+            runs::insert(tx, new_run("learns", "developer", "all"))?;
+            let memory = NewMemory {
+                bot: "developer",
+                body: "The tests need Postgres.",
+                tags: &[],
+                why: "they failed",
+                run: "learns",
+                source: Source::Learned,
+                kept_for: For::ItsProject,
+                beside: None,
+            };
+            memories::save(tx, memory)?.expect("saved");
+            let secrets = Redactor::new(Vec::<String>::new());
+            let works = RunMode::Interactive;
+            let clean = RunMode::ALL.iter().map(|mode| (*mode, Reads::Nothing));
+            let marking = [Reads::AMarkedNote, Reads::AMarkedCard, Reads::APageBefore];
+            for (mode, reads) in clean.chain(marking.map(|reads| (works, reads))) {
+                let id = &format!("{mode} {reads:?}");
+                if reads == Reads::AMarkedNote {
+                    let note = NewNote {
+                        from_bot: "lead",
+                        to_bot: "developer",
+                        body: "A page says so.",
+                        run_id: "page",
+                    };
+                    notes::send(tx, note)?.expect("room");
+                }
+                let basis = Basis {
+                    factory: &loaded.factory,
+                    bot: loaded.bot("developer")?,
+                    mode,
+                    work: Work::on(&projects, FACTORY, WorkspaceKind::None),
+                    you: None,
+                    history: &[],
+                    request: "Do the tests pass?",
+                    secrets: &secrets,
+                };
+                let mut opening = Opening::of(tx.conn(), &basis)?;
+                if reads == Reads::AMarkedCard {
+                    opening.read(trust::of_cards([&marked]));
+                }
+                let new = NewRun {
+                    mode,
+                    ..new_run(id, "developer", "all")
+                };
+                let run = runs::insert(tx, new)?;
+                if reads == Reads::APageBefore {
+                    runs::taint(tx, id, "a page")?;
+                }
+                let messages = opening.begin(tx, &run)?;
+                let clean = !runs::tainted(tx.conn(), id)?;
+                assert_eq!(clean, reads == Reads::Nothing, "{id}");
+                let has = |words: &str| messages.iter().any(|m| m.content.contains(words));
+                assert!(has("The tests need Postgres."), "{id}");
+                assert_eq!(has(context::JUDGE), clean && !mode.only_answers(), "{id}");
+            }
+            Ok(())
+        });
+        begun.await.expect("begun");
     }
 }

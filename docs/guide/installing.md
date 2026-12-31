@@ -77,7 +77,8 @@ This puts the build you had before in place and starts it; the same command agai
 If the newer build changed the database, the older forged refuses to open it and says that it's
 "newer than this build". Nothing is lost: go forward again with `--back`, or go on with the copy
 from before the upgrade. **That copy doesn't have what you did since the upgrade**: messages, runs,
-cards and memories from after it stay in the newer database, which you keep aside. For each
+cards and memories from after it stay in the newer database, which you keep aside. If you deleted a
+project since the upgrade, that copy is gone too, so that nothing of the project is left. For each
 factory it names, here `acme` with a copy from before schema 38:
 
 ```sh
