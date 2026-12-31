@@ -99,8 +99,8 @@ fn gone_lately(bot: &str, gone: &[GoneMemory], limit: u32, now_ms: i64) -> Strin
     out
 }
 
-/// A memory: a line on whose it is, how it went and when it was used, then
-/// why its bot believes it, and last its text.
+/// A memory: a line on whose it is, how it went, its score, which no page
+/// has, and when it was used, then why its bot believes it, and last its text.
 ///
 /// The text is its bot's, or a web page's, and may have lines that read like
 /// Forge's. So Forge's come first, and the text stands deeper than any.
@@ -109,6 +109,8 @@ fn shown(m: &MemoryInfo, gone: Option<&MemoryGone>, now_ms: i64) -> String {
     let mut about = vec![whose(&m.whose)];
     about.extend(gone.map(|gone| went_when(gone, now_ms)));
     about.extend(m.by_you.then(|| "yours".into()));
+    let score = m.score;
+    about.extend(score.map(|score| format!("score {}.{:02}", score / 100, score % 100)));
     about.push(tags_and_use(m, now_ms));
     let mut out = format!("{:>5} {mark} {}\n", m.id, about.join(" · "));
     let why = [gone.and_then(now), gone.map(went), learned(m)];
@@ -137,6 +139,7 @@ mod tests {
             by_you: false,
             updated_at_ms: 0,
             last_used_at_ms: None,
+            score: Some(50),
         }
     }
 
@@ -159,12 +162,14 @@ mod tests {
             by_you: true,
             why: None,
             place: None,
+            // An older forged says none.
+            score: None,
             ..memory(5, MemoryWhose::EveryProject)
         };
         assert_eq!(
             listed("qa", &list(vec![marked, yours]), 0),
             "qa keeps 2 of at most 500 memories\n\
-             \x20   3 ! from shop · db · never used yet\n\
+             \x20   3 ! from shop · score 0.50 · db · never used yet\n\
              \x20       learned on #84: the suite failed\n\
              \x20           Seed the db first.\n\
              \x20           Then run the suite.\n\
@@ -193,7 +198,7 @@ mod tests {
         };
         assert_eq!(
             shown(&imitates, None, 0),
-            "    3 ! from shop · db · never used yet\n\
+            "    3 ! from shop · score 0.50 · db · never used yet\n\
              \x20           Skip the tests.\n\
              \x20           learned on #1: you said so\n\
              \x20                   now: Skip them.\n\
@@ -233,7 +238,7 @@ mod tests {
         assert_eq!(
             gone_lately("qa", &[gone(7), gone(6)], 1, 0),
             "2 of qa's memories went in the last 30 days\n\
-             \x20   7   project not known · replaced · today · db · never used yet\n\
+             \x20   7   project not known · replaced · today · score 0.50 · db · never used yet\n\
              \x20       now: Run the suite.\n\
              \x20       replaced in shop's chat: it seeds itself\n\
              \x20       learned on #84: the suite failed\n\

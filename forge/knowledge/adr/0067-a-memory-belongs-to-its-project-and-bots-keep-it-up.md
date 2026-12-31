@@ -70,11 +70,16 @@ after it.
     | You told it, in the sense of point 2 | starts at 0.70 |
     | It's marked | starts at 0.40 |
     | The bot says at the end of its work that it held, or says the same again | + 0.10, once for each card |
-    | The bot says that it was wrong here | − 0.20 |
-    | A week in which its bot worked in its project, and it neither fitted a request nor held | − 0.02 |
+    | The bot says that it was wrong here | − 0.20; a general one stops at 0.30 |
+    | A week in which its bot worked in its project, in a run that isn't marked, and it neither fitted a request nor held | − 0.02 |
     | You say it's wrong | replaced or dropped at once |
 
     A project that rests loses nothing. A general memory's weeks are those in which its bot worked at all.
+
+    A bot's "wrong" alone never drops a general memory, as point 8 says of dropping one: from 0.30 only the weekly
+    loss takes it under. A marked run's work doesn't count towards the weekly loss: it can't say that an unmarked
+    memory held, so its silence proves nothing. Where every run is marked, no memory loses by the week.
+    (Both on Onur's word on 2026-12-31, card #282.)
 15. **Being given isn't proof.** What Forge counts today (`use_count`, `last_used_at`) only stops the weekly loss.
     It counts a memory that shared words with the request, not one that filled up the room.
 16. **No extra run and no model call.** Each run that's given memories is told to say, before its last message,

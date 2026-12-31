@@ -34,6 +34,7 @@ pub use bots::{BotProposal, BotsCall};
 pub use call::{Call, CommandArgs, OwnCall};
 pub use files::{FileCall, FileChange, FileMemory, check_file_call, run_file_tool};
 pub use memory::find::FindMemoriesArgs;
+pub use memory::judge::{JudgeMemoriesArgs, MemoryVerdicts};
 pub use memory::{DropMemoryArgs, MemoryDrop, MemorySave, SaveMemoryArgs};
 pub use named::{Access, Tool};
 pub use notes::{LeaveNoteArgs, NoteSend};

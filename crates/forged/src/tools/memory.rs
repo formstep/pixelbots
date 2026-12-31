@@ -1,9 +1,10 @@
 //! A bot's memory (spec §5.3, §5.4): `save_memory` keeps a short note for
 //! the bot's later runs, freely, with no ask, and `drop_memory` lets one go.
-//! [`find`] looks them up. Each is written with the call's result, in one
-//! transaction, so once or not at all; whether the run had read untrusted
-//! text by then is read in that transaction, and marks the memory `!` (spec
-//! §16.1). Memories are private to the bot and never hold a secret (§16.2).
+//! [`find`] looks them up, and with [`judge`] a bot says which held. Each is
+//! written with the call's result, in one transaction, so once or not at
+//! all; whether the run had read untrusted text by then is read in that
+//! transaction, and marks the memory `!` (spec §16.1). Memories are private
+//! to the bot and never hold a secret (§16.2).
 //!
 //! One is of the run's project. One for every project is saved only if you
 //! told the bot so (ADR 67), which that transaction reads too. If the bot
@@ -11,11 +12,14 @@
 //! one is to them.
 
 pub mod find;
+pub mod judge;
 
 use super::{Cleared, Outcome, Write, board};
 use crate::context::{memory_named, memory_told};
+use forge_core::memory::score::Source;
 use forge_core::memory::{self, Kept, MAX_PER_BOT, MAX_WHY, Unkept};
 use forge_core::redact::Redactor;
+use forge_store::memories::score::{self, Came, Verdict};
 use forge_store::memories::{self, Beside, For, Memory, NewMemory, Refused, Whose};
 use forge_store::memories::{gone, matching};
 use forge_store::runs::{self, Run};
@@ -48,7 +52,7 @@ pub struct DropMemoryArgs {
     pub why: String,
 }
 
-/// The run that saves or drops, and its bot.
+/// The run that saves, drops or judges, and its bot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keeper {
     pub bot: String,
@@ -283,10 +287,17 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
         Some(Beside::SameAs(id)) => {
             let other = memories::current(tx.conn(), bot, id)?;
             if other.is_some_and(|other| says_it_already(&other, &run, m.kept_for)) {
-                return Ok((
-                    format!("Nothing new was saved: memory {id} says it already."),
-                    true,
-                ));
+                // It held, then. That a marked run can't say so of an
+                // unmarked one changes nothing here.
+                let came = score::judge(tx, bot, id, run_id, Verdict::Held)?;
+                let said = match came {
+                    Ok(came @ Came::General(_)) => {
+                        let came = judge::came_of(id, Verdict::Held, came);
+                        format!("Nothing new was saved. {came}")
+                    }
+                    _ => format!("Nothing new was saved: memory {id} says it already."),
+                };
+                return Ok((said, true));
             }
         }
         Some(Beside::Replaces(id)) if m.kept_for == For::ItsProject => {
@@ -313,6 +324,10 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
         tags: &m.tags,
         why: &m.why,
         run: run_id,
+        source: match told {
+            Ok(()) => Source::You,
+            Err(_) => Source::Learned,
+        },
         kept_for: m.kept_for,
         beside: m.beside,
     };
@@ -324,17 +339,22 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
 
 /// Whether `other` does for `run` what a new one that says the same would. A
 /// marked one doesn't in a run that isn't: what you say there is how a mark
-/// is left behind.
+/// is left behind. One whose project isn't known does if the run can say
+/// that it held, which makes it this project's.
 fn says_it_already(other: &Memory, run: &Run, kept_for: For) -> bool {
     let is_given = match &other.whose {
         Whose::EveryProject => true,
         Whose::Project(project) => kept_for == For::ItsProject && *project == run.project,
-        Whose::NotKnown => false,
+        Whose::NotKnown => kept_for == For::ItsProject && run.tainted == other.tainted,
     };
     is_given && (run.tainted || !other.tainted)
 }
 
 fn said_saved(saved: &Memory, run: &Run) -> String {
+    // It became one with the one it says the same as, which stays.
+    if let Some(stays) = saved.gone.as_ref().and_then(|gone| gone.replaced_by) {
+        return format!("Saved: memory {stays}, which says the same, is for every project now.");
+    }
     let mut said = format!("Saved as memory {}", saved.id);
     match &saved.whose {
         Whose::EveryProject => said.push_str(", for every project"),
@@ -401,7 +421,7 @@ fn held_elsewhere(memory: &Memory, run: &Run) -> Option<String> {
     }
 }
 
-/// Why a memory isn't saved or dropped, and what to do instead.
+/// Why a memory isn't saved, dropped or judged, and what to do instead.
 fn why_not(refused: Refused) -> String {
     match refused {
         Refused::Missing => "you have no memory of that number, or it's gone. `find_memories` \
@@ -409,6 +429,9 @@ fn why_not(refused: Refused) -> String {
             .into(),
         Refused::Unmarked => "this run read untrusted content, and that memory was saved without \
              any, so it stays as it is. Save what you learned beside it, as `new`."
+            .into(),
+        Refused::Elsewhere => "it's another project's, and only that one's runs show whether it \
+             holds."
             .into(),
         Refused::General => "that memory is for every project, and one for this project alone \
              doesn't take its place. Save yours as `new`: both stand, and in this project it \

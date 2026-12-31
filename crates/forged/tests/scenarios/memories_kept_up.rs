@@ -5,7 +5,9 @@
 
 use crate::harness::{Daemon, event, eventually, last_results, project_of, run_to_end, tainted};
 use crate::memories::{WHY, find, list, save};
+use forge_core::Clock;
 use forge_core::memory::GONE_KEPT_MS;
+use forge_core::memory::score::WEEK_MS;
 use forge_llm::FakeTurn;
 use forge_proto::{GoneMemory, MemoryWent, MemoryWhose};
 use serde_json::json;
@@ -75,6 +77,92 @@ async fn a_bot_told_to_forget_drops_a_memory_of_another_project() {
     })
     .await;
     assert_eq!(list(&client, "developer").await.gone, []);
+}
+
+/// A run that's given memories is told to say which held, and what it says
+/// moves their scores. What no request needs fades while its bot works, and
+/// goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_says_which_memories_held_and_the_unused_ones_fade() {
+    let d = Daemon::start([]).await;
+    let (client, mut notes) = d.watcher().await;
+    d.fake.push([save(SEED, &[]), FakeTurn::text("Saved.")]);
+    run_to_end(&client, &mut notes, "@developer remember", "completed").await;
+    let told = |n| crate::harness::asked(&d, n);
+    assert!(!told(0).contains("judge_memories"), "it was given none");
+    let score = async || list(&client, "developer").await.memories[0].score;
+    assert_eq!(score().await, Some(70), "you started that run");
+
+    d.fake.push([
+        FakeTurn::call("", "judge_memories", &json!({ "held": [1] })),
+        FakeTurn::text("They pass."),
+    ]);
+    let asks = "@developer do the tests pass with Postgres?";
+    run_to_end(&client, &mut notes, asks, "completed").await;
+    assert!(told(2).contains("judge_memories"), "{}", told(2));
+    assert_eq!(last_results(&d), ["Memory 1 held."]);
+    assert_eq!(score().await, Some(80));
+
+    // Nearly too low, and a week in which its bot did other work.
+    let low = |tx: &mut forge_store::Tx<'_>| {
+        Ok(tx.conn().execute("UPDATE memories SET score = 31", [])?)
+    };
+    d.store().write(d.clock.now_ms(), low).await.expect("low");
+    let week = Duration::from_millis(u64::try_from(WEEK_MS).expect("a while"));
+    d.clock.sleep(week);
+    d.fake.push([FakeTurn::text("Hello.")]);
+    run_to_end(&client, &mut notes, "@developer hello", "completed").await;
+    d.clock.sleep(week);
+    let gone = eventually("it goes", async || {
+        list(&client, "developer").await.gone.pop()
+    })
+    .await;
+    assert_eq!(gone.memory.id, 1);
+    assert_eq!(gone.gone.how, MemoryWent::Dropped);
+    assert_eq!(gone.gone.why.as_deref(), Some("not needed for a while"));
+    assert_eq!(gone.gone.place, None);
+}
+
+/// Not even in a run you told: what drops it there is `drop_memory`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bots_wrong_alone_never_drops_a_memory_for_every_project() {
+    let d = Daemon::start([]).await;
+    let (client, mut notes) = d.watcher().await;
+    let general = json!({ "text": SEED, "why": WHY, "every_project": true });
+    d.fake.push([
+        FakeTurn::call("", "save_memory", &general),
+        FakeTurn::text("Saved."),
+    ]);
+    let asks = "@developer remember for every project";
+    run_to_end(&client, &mut notes, asks, "completed").await;
+    assert_eq!(
+        list(&client, "developer").await.memories[0].whose,
+        MemoryWhose::EveryProject
+    );
+
+    for score in [50, 30, 30] {
+        d.fake.push([
+            FakeTurn::call("", "judge_memories", &json!({ "wrong": [1] })),
+            FakeTurn::text("They don't need it."),
+        ]);
+        let asks = "@developer do the tests need Postgres?";
+        run_to_end(&client, &mut notes, asks, "completed").await;
+        let stays = "Memory 1 was wrong. It's for every project, so it stays: say in your reply \
+                     that it's wrong, so that the person can tell you to forget it.";
+        assert_eq!(last_results(&d), [stays]);
+        let listed = list(&client, "developer").await;
+        assert_eq!(listed.gone, []);
+        assert_eq!(listed.memories[0].score, Some(score));
+    }
+
+    let drops = json!({ "number": 1, "why": "you said so" });
+    d.fake.push([
+        FakeTurn::call("", "drop_memory", &drops),
+        FakeTurn::text("Forgotten."),
+    ]);
+    let asks = "@developer forget that the tests need Postgres";
+    run_to_end(&client, &mut notes, asks, "completed").await;
+    assert_eq!(list(&client, "developer").await.count, 0);
 }
 
 /// The new one is shop's too, though you said it in the factory's chat.

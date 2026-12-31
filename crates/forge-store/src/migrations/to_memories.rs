@@ -93,6 +93,54 @@ fn a_memory_you_deleted_before_is_gone_by_you() {
     assert_eq!((gone.how, gone.at_ms), (How::Deleted, 7));
 }
 
+/// Its score is what it would start at now (ADR 67, points 14 and 23), its
+/// first week starts with the upgrade, and the card it was learned on counts
+/// as one it held on.
+#[test]
+fn a_memory_from_before_scores_starts_at_one() {
+    use crate::memories::list;
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = Connection::open(dir.path().join("x.db")).unwrap();
+    for sql in &MIGRATIONS[..62] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", 62).unwrap();
+    // Bare runs, without the channel and config they belong to.
+    conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    conn.execute_batch(
+        "INSERT INTO runs (id, number, bot, channel, status, authorization, mode,
+             workspace, root_id, config_snapshot, budget_tokens, created_at, updated_at,
+             project, card)
+         VALUES ('r', 1, 'qa', 'shop', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'r', 's', 1, 1, 1, 'shop', 7),
+             ('asked', 2, 'qa', '#8', 'completed', 'you_confirmed', 'interactive',
+                 'none', 'asked', 's', 1, 1, 1, 'shop', NULL);
+         INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
+             created_at, updated_at, project, general, deleted_at, gone)
+         VALUES ('qa', 'Learned.', '', 'r', 0, 'bot', 1, 9, 'shop', 0, NULL, NULL),
+             ('qa', 'Yours.', '', NULL, 0, 'you', 1, 8, NULL, 1, NULL, NULL),
+             ('qa', 'From a page.', '', 'asked', 1, 'bot', 1, 7, 'shop', 0, NULL, NULL),
+             ('qa', 'Went.', '', 'r', 0, 'bot', 1, 6, 'shop', 0, 5, 'earlier_bot');",
+    )
+    .unwrap();
+    migrate(&mut conn, &dir.path().join("backups")).unwrap();
+    let kept = list(&conn, "qa", 10).unwrap();
+    let scores: Vec<_> = kept.iter().map(|m| m.score).collect();
+    assert_eq!(scores, [50, 70, 40]);
+    let went = crate::memories::of_bot(&conn, "qa", 4).unwrap();
+    let how = went.expect("still read").gone.expect("gone").how;
+    assert_eq!(how, crate::memories::gone::How::EarlierBot);
+    let mut st = conn
+        .prepare("SELECT memory, card FROM memory_judged WHERE held ORDER BY memory")
+        .unwrap();
+    let judged = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    let judged: Vec<(i64, i64)> = judged.collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(judged, [(1, 7), (3, 8), (4, 7)]);
+    let unweighed = "SELECT COUNT(*) FROM memories WHERE weighed_at < 1700000000000";
+    let unweighed: i64 = conn.query_row(unweighed, [], |r| r.get(0)).unwrap();
+    assert_eq!(unweighed, 0);
+}
+
 /// The column that says how is made anew: each still says what it did.
 #[test]
 fn memories_that_went_before_a_new_bot_let_any_go_still_say_how() {

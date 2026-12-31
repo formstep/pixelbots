@@ -129,9 +129,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 45: a memory has its score, and may have gone with one, which an older
+/// client can't read.
 /// 44: an approval may be a `read_code` (whether a new factory's lead may
 /// read your code), which an older client can't read. `factory.init` takes
 /// the starter's `bots` to make, and `starter.suggest` and `starter.add` are
@@ -268,7 +270,7 @@ pub const PROTOCOL_VERSION: u32 = 44;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 44;
+pub const MIN_PROTOCOL_VERSION: u32 = 45;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

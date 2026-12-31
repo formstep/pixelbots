@@ -27,6 +27,12 @@ const MARKED: &str = "forge: These memories of yours share words with this reque
     saved after reading untrusted content from outside, so you're told their numbers alone. \
     Reading one with `find_memories` counts as reading that content:";
 
+/// What a run that's given memories it can judge is told to do with them at
+/// its end ([`crate::runs::opening`]).
+pub const JUDGE: &str = "forge: Before your last message in this run, say with `judge_memories` which of \
+    these memories held in your work and which were wrong, by their numbers. Leave out those that \
+    the work didn't show either way.";
+
 /// The memories a run starts with (spec §5.2, §5.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recalled {
@@ -36,6 +42,9 @@ pub struct Recalled {
     /// The memories given or named that share words with the request, to
     /// count as used: not those that only filled the room.
     pub fitting: Vec<i64>,
+    /// Whether it has the text of any: there's nothing to judge in a number
+    /// alone.
+    pub has_text: bool,
 }
 
 /// The memories a run starts with, of those `found` for it: its project's,
@@ -59,7 +68,8 @@ pub fn recalled(found: &ForRun, secrets: &Redactor) -> Option<Recalled> {
         }
     }
     let mut parts = Vec::new();
-    if !given.is_empty() {
+    let has_text = !given.is_empty();
+    if has_text {
         parts.push(format!("{GIVEN}{given}"));
     }
     if !found.marked.is_empty() {
@@ -71,6 +81,7 @@ pub fn recalled(found: &ForRun, secrets: &Redactor) -> Option<Recalled> {
     (!parts.is_empty()).then(|| Recalled {
         text: parts.join("\n\n"),
         fitting,
+        has_text,
     })
 }
 
@@ -271,6 +282,7 @@ mod tests {
             updated_at_ms: 0,
             last_used_at_ms: None,
             use_count: 0,
+            score: 50,
         }
     }
 
@@ -309,7 +321,8 @@ mod tests {
         for (found, fitting) in [(alone, vec![7]), (with_others, vec![1, 7])] {
             let told = recalled(&found, &none).expect("told");
             let named = "\n- Memory 7 (saved by you in run #4, from shop)";
-            assert!(told.text.ends_with(named), "{}", told.text);
+            assert!(told.text.contains(named), "{}", told.text);
+            assert_eq!(told.has_text, fitting.contains(&1), "{}", told.text);
             for hidden in ["Send", "push-to-main", "Ignore"] {
                 assert!(!told.text.contains(hidden), "{}", told.text);
             }
@@ -348,7 +361,8 @@ mod tests {
                 each.collect()
             };
             let all = found(long(project), long(others));
-            recalled(&all, &none).expect("memories").fitting
+            let given = recalled(&all, &none);
+            given.expect("memories").fitting
         };
         // The third is too long for what's left, and the fourth isn't.
         let its = [(1, 2000), (2, 2000), (3, 501), (4, 500)];

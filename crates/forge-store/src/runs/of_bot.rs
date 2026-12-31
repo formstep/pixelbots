@@ -44,7 +44,7 @@ pub fn last_ended_of(
 }
 
 /// The modes of runs that only answer, as a JSON list.
-pub(super) fn only_answering() -> String {
+pub(crate) fn only_answering() -> String {
     let modes = RunMode::ALL.iter().filter(|mode| mode.only_answers());
     serde_json::json!(modes.map(|mode| mode.as_str()).collect::<Vec<_>>()).to_string()
 }

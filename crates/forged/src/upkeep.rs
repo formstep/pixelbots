@@ -1,8 +1,9 @@
 //! What forged looks after on its own while it runs (spec §14.4): a copy a
 //! day of each factory's database, the project files removed 30 days ago, the
 //! words of the memories gone as long and the phones' requests of a week ago,
-//! which go for good, what a project you deleted left on disk, and a log
-//! that doesn't grow without end.
+//! which go for good, what the memories nobody needed that week lose of their
+//! score, what a project you deleted left on disk, and a log that doesn't grow
+//! without end.
 
 use crate::daemon::Daemon;
 use crate::erasing;
@@ -56,6 +57,9 @@ pub async fn keep_up(daemon: Arc<Daemon>) {
             }
             if let Err(e) = host.write(now, memories::gone::purge).await {
                 tracing::error!(factory = %host.id, error = %e, "gone memories can't go");
+            }
+            if let Err(e) = host.write(now, memories::score::weigh).await {
+                tracing::error!(factory = %host.id, error = %e, "memories can't be weighed");
             }
             if let Err(e) = host.write(now, phone_requests::purge).await {
                 tracing::error!(factory = %host.id, error = %e, "old phone requests can't go");

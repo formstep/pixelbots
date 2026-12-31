@@ -113,9 +113,9 @@ found something, or something failed and it found out why.
 > why, and is then deleted.
 >
 > **The score** goes from 0.3 to 0.9. A memory starts at 0.5, at 0.7 if you told the bot, at 0.4 if it's marked. It
-> gains 0.1 when its bot says that it held, once for each card, and loses 0.2 when its bot says that it was wrong. It
-> loses 0.02 in a week in which its bot worked in that project and it neither fitted a request nor held. Under 0.3
-> it's dropped. A bot keeps at most 500, and the lowest score makes room. A bot is asked at the end of its run, in
+> gains 0.1 when its bot says that it held, once for each card, and loses 0.2 when its bot says that it was wrong,
+> which takes a general one no lower than 0.3. It loses 0.02 in a week in which its bot worked in that project, in a
+> run that isn't marked, and it neither fitted a request nor held. Under 0.3 it's dropped. A bot keeps at most 500, and the lowest score makes room. A bot is asked at the end of its run, in
 > the same run.
 >
 > **Marked `!`** is one saved after its run read untrusted content (§16.1). The mark stays through every change. A

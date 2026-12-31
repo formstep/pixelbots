@@ -20,6 +20,7 @@ mod roll_calls;
 mod started_by;
 
 pub use lately::{ended_since, failed_since, last_end_of};
+pub(crate) use of_bot::only_answering;
 pub use of_bot::{going_of, last_ended_of};
 pub use recovery::{CUT_OFF, recover_after_crash};
 pub use roll_calls::roll_call;

@@ -112,6 +112,7 @@ mod tests {
             by_you: false,
             updated_at_ms: 0,
             last_used_at_ms: None,
+            score: Some(50),
         }
     }
 

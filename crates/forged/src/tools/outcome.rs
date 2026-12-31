@@ -2,7 +2,8 @@
 //! to write with it.
 
 use super::{
-    BoardWrite, FileChange, MemoryDrop, MemorySave, NoteSend, asking, project_files, proposals,
+    BoardWrite, FileChange, MemoryDrop, MemorySave, MemoryVerdicts, NoteSend, asking,
+    project_files, proposals,
 };
 use crate::git::Snapshot;
 
@@ -59,6 +60,8 @@ pub enum Write {
     Memory(MemorySave),
     /// A memory dropped.
     DropMemory(MemoryDrop),
+    /// Which memories held and which were wrong.
+    JudgeMemories(MemoryVerdicts),
     /// A note sent to another bot.
     Note(NoteSend),
     /// A version of a project's file, or one removed; boxed, as it carries

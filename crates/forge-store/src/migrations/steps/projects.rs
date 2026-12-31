@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 23] = [
+pub(super) const STEPS: [&str; 24] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -427,5 +427,36 @@ pub(super) const STEPS: [&str; 23] = [
         id      INTEGER PRIMARY KEY,
         folders TEXT NOT NULL -- JSON: its runs' ids, and `card-80` for a card's copy
     );
+    ",
+    // 63: a memory has a score, in hundredths (ADR 67, point 14). Those from
+    // before start as they would now, but that nobody knows which you told a
+    // bot for one project; their first week starts here. `memory_judged` is
+    // what each run said of one, and the run that saved it counts as one
+    // that said it held. Two that say the same become one, `merged_into`. A
+    // column's CHECK can't be changed, so `gone` is made anew for `faded`.
+    r"
+    ALTER TABLE memories ADD COLUMN score INTEGER NOT NULL DEFAULT 50;
+    UPDATE memories SET score = CASE WHEN tainted = 1 THEN 40 WHEN general = 1 THEN 70 ELSE 50 END;
+    ALTER TABLE memories ADD COLUMN weighed_at INTEGER NOT NULL DEFAULT 0;
+    UPDATE memories SET weighed_at = unixepoch() * 1000;
+    ALTER TABLE memories ADD COLUMN merged_into INTEGER
+        REFERENCES memories(id) ON DELETE SET NULL;
+    CREATE TABLE memory_judged (
+        memory INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        held   INTEGER NOT NULL CHECK (held IN (0, 1)), -- 0: it was wrong
+        card   INTEGER,                                 -- the one the run was on, if any
+        at     INTEGER NOT NULL,
+        PRIMARY KEY (memory, run_id, held)
+    ) WITHOUT ROWID;
+    INSERT INTO memory_judged (memory, run_id, held, card, at)
+        SELECT m.id, r.id, 1, COALESCE(r.card, CASE WHEN r.channel LIKE '#%'
+                THEN CAST(substr(r.channel, 2) AS INTEGER) END), m.created_at
+            FROM memories m JOIN runs r ON r.id = m.source_run_id;
+    ALTER TABLE memories RENAME COLUMN gone TO gone_before;
+    ALTER TABLE memories ADD COLUMN gone TEXT
+        CHECK (gone IN ('replaced', 'dropped', 'made_room', 'deleted', 'earlier_bot', 'faded'));
+    UPDATE memories SET gone = gone_before;
+    ALTER TABLE memories DROP COLUMN gone_before;
     ",
 ];

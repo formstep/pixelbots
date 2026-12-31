@@ -35,6 +35,7 @@ pub enum Tool {
     ProposeAdr,
     SaveMemory,
     DropMemory,
+    JudgeMemories,
     FindMemories,
     LeaveNote,
     ListKeptFiles,
@@ -102,7 +103,7 @@ enum Effect {
 }
 
 impl Tool {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::ReadFile,
         Self::ListFiles,
         Self::SearchFiles,
@@ -124,6 +125,7 @@ impl Tool {
         Self::ProposeAdr,
         Self::SaveMemory,
         Self::DropMemory,
+        Self::JudgeMemories,
         Self::FindMemories,
         Self::LeaveNote,
         Self::ListKeptFiles,
@@ -178,6 +180,7 @@ impl Tool {
             Self::ProposeAdr => ("propose_adr", Board(BoardAction::ProposeAdr), Changes),
             Self::SaveMemory => ("save_memory", Own, Changes),
             Self::DropMemory => ("drop_memory", Own, Changes),
+            Self::JudgeMemories => ("judge_memories", Own, Changes),
             Self::FindMemories => ("find_memories", Own, Reads),
             Self::LeaveNote => ("leave_note", Own, Changes),
             Self::ListKeptFiles => ("list_kept_files", ProjectFiles, Reads),
@@ -250,6 +253,7 @@ impl Tool {
             Self::ProposeAdr => return on_the_board(BoardAction::ProposeAdr),
             Self::SaveMemory => memory::spec(),
             Self::DropMemory => memory::drop_spec(),
+            Self::JudgeMemories => memory::judge::spec(),
             Self::FindMemories => memory::find::spec(),
             Self::LeaveNote => notes::spec(),
             Self::ListKeptFiles => project_files::list_spec(),
