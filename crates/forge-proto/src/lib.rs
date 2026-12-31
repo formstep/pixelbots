@@ -64,8 +64,8 @@ pub use mcp::{
     McpToolAsked, McpToolInfo, McpToolsAsk,
 };
 pub use memory::{
-    MemoryGone, MemoryInfo, MemoryList, MemoryListParams, MemorySearchParams, MemoryWent,
-    MemoryWhose,
+    GoneMemory, MemoryGone, MemoryInfo, MemoryList, MemoryListParams, MemorySearchParams,
+    MemoryWent, MemoryWhose,
 };
 pub use methods::{
     BotInfo, Check, DaemonStatus, Face, FactoryParams, FactorySummary, HelloParams, HelloResult,

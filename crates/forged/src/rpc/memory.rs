@@ -11,12 +11,11 @@ use crate::redaction;
 use forge_core::memory::MAX_PER_BOT;
 use forge_core::redact::Redactor;
 use forge_proto::{
-    MemoryGone, MemoryInfo, MemoryList, MemoryListParams, MemorySearchParams, MemoryWent,
-    MemoryWhose,
+    GoneMemory, MemoryGone, MemoryInfo, MemoryList, MemoryListParams, MemorySearchParams,
+    MemoryWent, MemoryWhose,
 };
-use forge_store::memories::gone::{self, How};
+use forge_store::memories::gone::{self, How, Went};
 use forge_store::memories::{self, Memory, Whose};
-use forge_store::{Connection, StoreError};
 
 /// The most memories one call lists: all a bot keeps.
 fn max_list() -> u32 {
@@ -33,15 +32,6 @@ struct Found {
     count: usize,
 }
 
-/// One that's gone, and what of others is told with it.
-struct Went {
-    memory: Memory,
-    /// Why the one that took its place was saved.
-    replaced_for: Option<String>,
-    /// The text that stands in its place now.
-    now: Option<String>,
-}
-
 pub async fn list(daemon: &Daemon, p: MemoryListParams) -> Result<MemoryList, Failure> {
     let host = host(daemon, p.factory.as_deref())?;
     let limit = p.limit.unwrap_or_else(max_list).min(max_list());
@@ -52,7 +42,7 @@ pub async fn list(daemon: &Daemon, p: MemoryListParams) -> Result<MemoryList, Fa
         .read(move |c| {
             Ok(Found {
                 kept: memories::list(c, &bot, limit)?,
-                gone: went(c, &bot, now_ms)?,
+                gone: gone::lately(c, &bot, now_ms)?,
                 count: memories::count(c, &bot)?,
             })
         })
@@ -85,26 +75,6 @@ pub async fn search(daemon: &Daemon, p: MemorySearchParams) -> Result<MemoryList
     Ok(listed(daemon, &host, &found).await)
 }
 
-/// `bot`'s memories that went lately, each with what the others say of it.
-fn went(conn: &Connection, bot: &str, now_ms: i64) -> Result<Vec<Went>, StoreError> {
-    let mut all = Vec::new();
-    for memory in gone::lately(conn, bot, now_ms)? {
-        let (mut replaced_for, mut now) = (None, None);
-        if let Some(gone) = &memory.gone
-            && let Some(by) = gone.replaced_by
-        {
-            replaced_for = memories::of_bot(conn, bot, by)?.and_then(|by| by.why);
-            now = gone::standing_for(conn, bot, gone)?.map(|standing| standing.body);
-        }
-        all.push(Went {
-            memory,
-            replaced_for,
-            now,
-        });
-    }
-    Ok(all)
-}
-
 async fn listed(daemon: &Daemon, host: &FactoryHost, found: &Found) -> MemoryList {
     let secrets = redaction::for_factory(daemon, host).await;
     MemoryList {
@@ -115,7 +85,7 @@ async fn listed(daemon: &Daemon, host: &FactoryHost, found: &Found) -> MemoryLis
     }
 }
 
-/// A memory without `secrets`, and nothing of how it went.
+/// A memory without `secrets`.
 fn info(m: &Memory, secrets: &Redactor) -> MemoryInfo {
     MemoryInfo {
         id: m.id,
@@ -137,30 +107,26 @@ fn info(m: &Memory, secrets: &Redactor) -> MemoryInfo {
         by_you: m.created_by == "you" || m.user_actor_id.is_some(),
         updated_at_ms: m.updated_at_ms,
         last_used_at_ms: m.last_used_at_ms,
-        gone: None,
     }
 }
 
 /// The same of one that went, with how.
-fn gone_info(went: &Went, secrets: &Redactor) -> MemoryInfo {
-    let gone = went.memory.gone.as_ref().map(|gone| MemoryGone {
-        at_ms: gone.at_ms,
-        how: match gone.how {
-            How::Replaced => MemoryWent::Replaced,
-            How::Dropped => MemoryWent::Dropped,
-            How::MadeRoom => MemoryWent::MadeRoom,
-            How::Deleted => MemoryWent::Deleted,
+fn gone_info(went: &Went, secrets: &Redactor) -> GoneMemory {
+    let gone = &went.gone;
+    GoneMemory {
+        memory: info(&went.memory, secrets),
+        gone: MemoryGone {
+            at_ms: gone.at_ms,
+            how: match gone.how {
+                How::Replaced => MemoryWent::Replaced,
+                How::Dropped => MemoryWent::Dropped,
+                How::MadeRoom => MemoryWent::MadeRoom,
+                How::Deleted => MemoryWent::Deleted,
+            },
+            why: without(went.why.as_deref(), secrets),
+            place: place(gone.card, gone.chat.as_deref()),
+            now: without(went.now.as_deref(), secrets),
         },
-        why: without(
-            gone.why.as_deref().or(went.replaced_for.as_deref()),
-            secrets,
-        ),
-        place: place(gone.card, gone.chat.as_deref()),
-        now: without(went.now.as_deref(), secrets),
-    });
-    MemoryInfo {
-        gone,
-        ..info(&went.memory, secrets)
     }
 }
 

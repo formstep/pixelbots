@@ -9,7 +9,7 @@
 use crate::tui::app::{App, Effect, Request};
 use crate::tui::places::View;
 use forge::text::card_of;
-use forge_proto::{MemoryInfo, MemoryList, MemoryWhose};
+use forge_proto::{MemoryGone, MemoryInfo, MemoryList, MemoryWhose};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 /// What a bot's memory page shows.
@@ -29,7 +29,14 @@ pub struct MemoryTab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group<'a> {
     pub of: Of<'a>,
-    pub memories: Vec<&'a MemoryInfo>,
+    pub memories: Vec<Entry<'a>>,
+}
+
+/// A memory on the page, and how it went if it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub memory: &'a MemoryInfo,
+    pub gone: Option<&'a MemoryGone>,
 }
 
 /// What the memories of a group have in common.
@@ -108,11 +115,12 @@ impl App {
         let mut groups: Vec<Group<'_>> = Vec::new();
         for memory in &list.memories {
             let of = Of::Kept(&memory.whose);
+            let entry = Entry { memory, gone: None };
             match groups.iter_mut().find(|group| group.of == of) {
-                Some(group) => group.memories.push(memory),
+                Some(group) => group.memories.push(entry),
                 None => groups.push(Group {
                     of,
-                    memories: vec![memory],
+                    memories: vec![entry],
                 }),
             }
         }
@@ -122,31 +130,36 @@ impl App {
             Of::Gone => (4, 0),
         });
         if !list.gone.is_empty() {
+            let gone = list.gone.iter().map(|went| Entry {
+                memory: &went.memory,
+                gone: Some(&went.gone),
+            });
             groups.push(Group {
                 of: Of::Gone,
-                memories: list.gone.iter().collect(),
+                memories: gone.collect(),
             });
         }
         groups
     }
 
     /// Every memory on the page, from its top.
-    fn memories_in_order(&self) -> Vec<&MemoryInfo> {
+    fn memories_in_order(&self) -> Vec<Entry<'_>> {
         let groups = self.memory_groups().into_iter();
         groups.flat_map(|group| group.memories).collect()
     }
 
     /// The selected memory: the one picked if it's still listed, else the
     /// first.
-    pub fn memory_lit(&self) -> Option<&MemoryInfo> {
+    pub fn memory_lit(&self) -> Option<Entry<'_>> {
         let all = self.memories_in_order();
-        let picked = all.iter().find(|m| Some(m.id) == self.memory.selected);
+        let is_picked = |entry: &&Entry<'_>| Some(entry.memory.id) == self.memory.selected;
+        let picked = all.iter().find(is_picked);
         picked.or(all.first()).copied()
     }
 
     /// The card the selected memory was learned on, if there's one to open.
     pub fn memory_card(&self) -> Option<u64> {
-        let card = card_of(self.memory_lit()?.place.as_deref()?)?;
+        let card = card_of(self.memory_lit()?.memory.place.as_deref()?)?;
         self.board.project_of(card).map(|_| card)
     }
 
@@ -169,13 +182,13 @@ impl App {
     }
 
     pub(super) fn pick_memory(&mut self, by: isize) {
-        let lit = self.memory_lit().map(|m| m.id);
+        let lit = self.memory_lit();
         let all = self.memories_in_order();
         let Some(last) = all.len().checked_sub(1) else {
             return;
         };
-        let at = all.iter().position(|m| Some(m.id) == lit).unwrap_or(0);
-        let next = all[at.saturating_add_signed(by).min(last)].id;
+        let at = all.iter().position(|m| Some(*m) == lit).unwrap_or(0);
+        let next = all[at.saturating_add_signed(by).min(last)].memory.id;
         self.memory.selected = Some(next);
     }
 }
@@ -188,7 +201,7 @@ pub(crate) mod tests {
     use crate::tui::keys::tests::{press, with_bots};
     use crate::tui::places::Place;
     use crate::tui::projects::tests::{listed as projects_listed, project, shop};
-    use forge_proto::{MemoryGone, MemoryWent};
+    use forge_proto::{GoneMemory, MemoryWent};
 
     /// One of developer's for every project, the second marked.
     pub(crate) fn memory(id: i64, text: &str) -> MemoryInfo {
@@ -204,7 +217,6 @@ pub(crate) mod tests {
             by_you: false,
             updated_at_ms: 0,
             last_used_at_ms: None,
-            gone: None,
         }
     }
 
@@ -216,16 +228,16 @@ pub(crate) mod tests {
     }
 
     /// `memory` once its bot dropped it.
-    pub(crate) fn dropped(memory: MemoryInfo) -> MemoryInfo {
-        MemoryInfo {
-            gone: Some(MemoryGone {
+    pub(crate) fn dropped(memory: MemoryInfo) -> GoneMemory {
+        GoneMemory {
+            memory,
+            gone: MemoryGone {
                 at_ms: 0,
                 how: MemoryWent::Dropped,
                 why: Some("it's wrong".into()),
                 place: Some("shop".into()),
                 now: None,
-            }),
-            ..memory
+            },
         }
     }
 
@@ -234,7 +246,7 @@ pub(crate) mod tests {
     }
 
     /// developer's memories, and those that went.
-    pub(crate) fn listed_with(memories: Vec<MemoryInfo>, gone: Vec<MemoryInfo>) -> Msg {
+    pub(crate) fn listed_with(memories: Vec<MemoryInfo>, gone: Vec<GoneMemory>) -> Msg {
         Msg::Memories {
             bot: "developer".into(),
             answer: Ok(MemoryList {
@@ -300,7 +312,7 @@ pub(crate) mod tests {
         let groups = app.memory_groups();
         let ids: Vec<Vec<i64>> = groups
             .iter()
-            .map(|group| group.memories.iter().map(|m| m.id).collect())
+            .map(|group| group.memories.iter().map(|m| m.memory.id).collect())
             .collect();
         // Nothing of web's, so no heading for it.
         assert_eq!(
@@ -320,7 +332,7 @@ pub(crate) mod tests {
                 vec![dropped(memory(5, "five"))],
             )
         };
-        let lit = |app: &App| app.memory_lit().map(|m| m.id);
+        let lit = |app: &App| app.memory_lit().map(|m| m.memory.id);
         app.update(all());
         assert_eq!(lit(&app), Some(3));
         for id in [1, 5, 5] {

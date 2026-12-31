@@ -12,7 +12,7 @@ use crate::tui::app::{App, Focus, Msg};
 use crate::tui::memory::tests::{listed_with, memory, of_project};
 use crate::tui::project::tests::{BIG, SMALL, SMALLEST};
 use crate::tui::view::factory::tests::local;
-use forge_proto::{MemoryGone, MemoryInfo, MemoryWent, MemoryWhose};
+use forge_proto::{GoneMemory, MemoryGone, MemoryInfo, MemoryWent, MemoryWhose};
 use jiff::civil::date;
 
 type State = (&'static str, fn() -> App);
@@ -59,7 +59,7 @@ const STATES: &[State] = &[
     (DROPPED, || lit(kept(), vec![npm(), orders()], 7)),
     (MADE_ROOM, || {
         let mut gone = went(yours(10), MemoryWent::MadeRoom, 1);
-        gone.whose = MemoryWhose::EveryProject;
+        gone.memory.whose = MemoryWhose::EveryProject;
         lit(kept(), vec![gone], 10)
     }),
     (DELETED, || {
@@ -93,16 +93,16 @@ fn at_the_page() -> App {
     app
 }
 
-fn opened(memories: Vec<MemoryInfo>, gone: Vec<MemoryInfo>) -> App {
+fn opened(memories: Vec<MemoryInfo>, gone: Vec<GoneMemory>) -> App {
     let mut app = at_the_page();
     app.update(listed_with(memories, gone));
     app
 }
 
-fn lit(memories: Vec<MemoryInfo>, gone: Vec<MemoryInfo>, id: i64) -> App {
+fn lit(memories: Vec<MemoryInfo>, gone: Vec<GoneMemory>, id: i64) -> App {
     let mut app = opened(memories, gone);
     app.memory.selected = Some(id);
-    assert_eq!(app.memory_lit().map(|m| m.id), Some(id));
+    assert_eq!(app.memory_lit().map(|m| m.memory.id), Some(id));
     app
 }
 
@@ -147,22 +147,21 @@ fn yours(id: i64) -> MemoryInfo {
 }
 
 /// `memory`, gone `days` ago on #88.
-fn went(memory: MemoryInfo, how: MemoryWent, days: i64) -> MemoryInfo {
-    let gone = MemoryGone {
-        at_ms: noon() - days * DAY,
-        how,
-        why: None,
-        place: Some("#88".into()),
-        now: None,
-    };
-    MemoryInfo {
-        gone: Some(gone),
-        ..memory
+fn went(memory: MemoryInfo, how: MemoryWent, days: i64) -> GoneMemory {
+    GoneMemory {
+        memory,
+        gone: MemoryGone {
+            at_ms: noon() - days * DAY,
+            how,
+            why: None,
+            place: Some("#88".into()),
+            now: None,
+        },
     }
 }
 
 /// The drawing's, that another took the place of.
-fn npm() -> MemoryInfo {
+fn npm() -> GoneMemory {
     let npm = MemoryInfo {
         tags: vec!["npm".into()],
         why: Some("the lockfile was npm's".into()),
@@ -171,20 +170,16 @@ fn npm() -> MemoryInfo {
         ..of_project("shop", 6, "Use npm for the shop's scripts.")
     };
     let mut npm = went(npm, MemoryWent::Replaced, 1);
-    if let Some(gone) = &mut npm.gone {
-        gone.why = Some("the lockfile is pnpm's now".into());
-        gone.now = Some("Use pnpm for the shop's scripts.".into());
-    }
+    npm.gone.why = Some("the lockfile is pnpm's now".into());
+    npm.gone.now = Some("Use pnpm for the shop's scripts.".into());
     npm
 }
 
-fn orders() -> MemoryInfo {
+fn orders() -> GoneMemory {
     let orders = of_project("shop", 7, "Orders export in one go.");
     let mut orders = went(orders, MemoryWent::Dropped, 18);
-    if let Some(gone) = &mut orders.gone {
-        gone.why = Some("the endpoint streams them".into());
-        gone.place = Some("shop".into());
-    }
+    orders.gone.why = Some("the endpoint streams them".into());
+    orders.gone.place = Some("shop".into());
     orders
 }
 

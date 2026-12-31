@@ -13,7 +13,7 @@ use super::text::{tail_cut, wrap, wrap_styled, wrap_under};
 use super::words::Words;
 use super::{MARGIN, Theme, airy, avatar, inside};
 use crate::tui::app::App;
-use crate::tui::memory::Of;
+use crate::tui::memory::{Entry, Of};
 use crate::tui::spots::{List, Listed, Pane};
 use forge::columns::wide;
 use forge::memories::{heading, learned, now, tags_and_use, went, went_when, whose};
@@ -85,7 +85,7 @@ fn unlisted(app: &App, t: &Theme, width: usize) -> Vec<Row> {
 }
 
 /// The groups of memories, `lit` picked, in a page `across` columns wide.
-fn listing(app: &App, t: &Theme, lit: &MemoryInfo, across: u16) -> Listing {
+fn listing(app: &App, t: &Theme, lit: Entry<'_>, across: u16) -> Listing {
     let width = usize::from(across.saturating_sub(MARGIN * 2));
     let mut listing = Listing {
         spare: LIST_ROWS - 1,
@@ -103,7 +103,7 @@ fn listing(app: &App, t: &Theme, lit: &MemoryInfo, across: u16) -> Listing {
         listing.rows.push(Row::text(MARGIN, name, t.strong));
         for m in group.memories {
             let own = listing.rows.len()..listing.rows.len() + 1;
-            let picked = m.id == lit.id;
+            let picked = m == lit;
             let row = line(t, m, picked, app.now_ms, width);
             listing.rows.push(if picked {
                 listing.picked = own.clone();
@@ -120,8 +120,9 @@ fn listing(app: &App, t: &Theme, lit: &MemoryInfo, across: u16) -> Listing {
 /// One memory in the list, `width` columns wide: `!` if it's marked, its
 /// first words, and at the right edge that it's yours, or how it went and
 /// when.
-fn line(t: &Theme, m: &MemoryInfo, picked: bool, now_ms: i64, width: usize) -> Row {
-    let right = match &m.gone {
+fn line(t: &Theme, entry: Entry<'_>, picked: bool, now_ms: i64, width: usize) -> Row {
+    let Entry { memory: m, gone } = entry;
+    let right = match gone {
         Some(gone) => went_when(gone, now_ms),
         None if m.by_you => "yours".into(),
         None => String::new(),
@@ -136,7 +137,7 @@ fn line(t: &Theme, m: &MemoryInfo, picked: bool, now_ms: i64, width: usize) -> R
     let room = width.saturating_sub(wide(flag) + beside);
     let text = tail_cut(&preview(m), room);
     let gap = width.saturating_sub(wide(flag) + wide(&text) + wide(&right));
-    let style = match (picked, &m.gone) {
+    let style = match (picked, gone) {
         (true, _) => t.strong,
         (false, Some(_)) => t.muted,
         (false, None) => t.text,
@@ -159,8 +160,8 @@ fn preview(m: &MemoryInfo) -> String {
 
 /// Why the bot believes a memory, and of one that went what stands in its
 /// place, why it went and whose it was, a line each.
-fn why(m: &MemoryInfo) -> Vec<String> {
-    let Some(gone) = &m.gone else {
+fn why(Entry { memory: m, gone }: Entry<'_>) -> Vec<String> {
+    let Some(gone) = gone else {
         return Vec::from_iter(learned(m));
     };
     let from = [Some(whose(&m.whose)), learned(m)].into_iter().flatten();
@@ -174,20 +175,21 @@ fn why(m: &MemoryInfo) -> Vec<String> {
 fn detail(
     app: &App,
     t: &Theme,
-    m: &MemoryInfo,
+    entry: Entry<'_>,
     shown: &Shown,
     width: usize,
     room: usize,
 ) -> Vec<Row> {
+    let m = entry.memory;
     let mut about = Vec::new();
     if m.tainted {
         about.extend(said(app, t, (MARKED, t.accent), width));
     }
-    for line in why(m) {
+    for line in why(entry) {
         about.extend(said(app, t, (&line, t.muted), width));
     }
     // A gone one's line has no room for it.
-    let yours = (m.by_you && m.gone.is_some()).then(|| "yours".to_string());
+    let yours = (m.by_you && entry.gone.is_some()).then(|| "yours".to_string());
     let facts = yours.into_iter().chain([tags_and_use(m, app.now_ms)]);
     let facts = facts.collect::<Vec<_>>().join(" · ");
     about.extend(said(app, t, (&facts, t.muted), width));
@@ -270,7 +272,8 @@ mod tests {
     use ratatui::crossterm::event::KeyCode;
 
     /// The rows under a list that shows nothing of `m`, `width` wide.
-    fn under(t: &Theme, m: &MemoryInfo, width: usize) -> Vec<Row> {
+    fn under(t: &Theme, memory: &MemoryInfo, width: usize) -> Vec<Row> {
+        let m = Entry { memory, gone: None };
         detail(&with_bots(), t, m, &Shown::default(), width, usize::MAX)
     }
 
@@ -324,13 +327,16 @@ mod tests {
             ("[guide](https://example.com)", true),
             ("**Seed** the database.", true),
         ] {
-            let m = memory(1, source);
+            let m = Entry {
+                memory: &memory(1, source),
+                gone: None,
+            };
             let t = Theme::color();
             let listing = Listing {
                 picked: 0..1,
-                ..Listing::unpicked(vec![line(&t, &m, true, 0, 94)])
+                ..Listing::unpicked(vec![line(&t, m, true, 0, 94)])
             };
-            let rows = detail(&with_bots(), &t, &m, &listing.shown(1), 90, usize::MAX);
+            let rows = detail(&with_bots(), &t, m, &listing.shown(1), 90, usize::MAX);
             let facts = rows.last().map(|row| row.line.to_string());
             assert_eq!(facts.as_deref(), Some("   db · never used yet"), "{source}");
             // Under the text stand why its bot believes it and its facts.
@@ -547,13 +553,13 @@ mod tests {
         let long = screen(&app, 80, 24);
         assert!(long.contains("↓ ") && long.contains(" more"), "{long}");
         // A click on the count goes on to them.
-        let first = app.memory_lit().map(|m| m.id);
+        let first = app.memory_lit().map(|m| m.memory.id);
         crate::tui::mouse::tests::click_on(&mut app, " more");
-        assert!(app.memory_lit().map(|m| m.id) > first);
+        assert!(app.memory_lit().map(|m| m.memory.id) > first);
         for _ in 0..40 {
             press(&mut app, KeyCode::Up);
         }
-        assert_eq!(app.memory_lit().map(|m| m.id), first);
+        assert_eq!(app.memory_lit().map(|m| m.memory.id), first);
         many[0].text = ["A line of it."; 40].join("\n");
         app.update(listed(many));
         for (width, height) in [(60, 20), (80, 24)] {

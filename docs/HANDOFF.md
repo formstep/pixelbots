@@ -161,7 +161,8 @@ Traps:
   refuses a run waiting for the limit (card #76); `forge daemon restart` resumes it.
 - One web page a bot reads marks what it writes after as untrusted, and that marks the next runs: a
   marked run can't use `ask_bot`, so bots stop asking each other. A memory it saved is told to later runs
-  by its number alone. If one is worth keeping, read it whole (`forge memory list`) and tell its bot in the
+  by its number alone. If one is worth keeping, read it whole (`forge memory list`, where
+  Forge's own lines come first and the memory's text stands deeper, whatever it says) and tell its bot in the
   factory's chat, in your own words and with its number: a run that has read nothing from outside saves
   what you say unmarked and drops the marked one. `operator/vouch.py` did that by hand and no longer works,
   as `forge memory add` and `delete` are gone (card #281). A card such a run made

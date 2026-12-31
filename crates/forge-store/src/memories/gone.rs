@@ -46,7 +46,8 @@ impl How {
 pub struct Gone {
     pub at_ms: i64,
     pub how: How,
-    /// Why its bot dropped it. Why one was replaced, the other says.
+    /// Why its bot dropped it. Why one was replaced, the other says
+    /// ([`Went::why`]).
     pub why: Option<String>,
     /// The number of the run it went in, and that one's card.
     pub run: Option<i64>,
@@ -66,10 +67,22 @@ pub(super) struct Going<'a> {
     pub why: Option<&'a str>,
 }
 
+/// A memory that went, and what those after it say of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Went {
+    pub memory: Memory,
+    pub gone: Gone,
+    /// Why its bot dropped it, or saved the one that took its place.
+    pub why: Option<String>,
+    /// The text that stands in its place now, however many times it was
+    /// replaced since; `None` if none does.
+    pub now: Option<String>,
+}
+
 /// `bot`'s memories that went less than [`GONE_KEPT_MS`] before `now_ms`, the
 /// last gone first.
-pub fn lately(conn: &Connection, bot: &str, now_ms: i64) -> Result<Vec<Memory>> {
-    query(
+pub fn lately(conn: &Connection, bot: &str, now_ms: i64) -> Result<Vec<Went>> {
+    let all = query(
         conn,
         &format!(
             "SELECT {COLUMNS} FROM {FROM}
@@ -77,24 +90,33 @@ pub fn lately(conn: &Connection, bot: &str, now_ms: i64) -> Result<Vec<Memory>> 
              ORDER BY m.deleted_at DESC, m.id DESC"
         ),
         params![bot, now_ms - GONE_KEPT_MS],
-    )
+    )?;
+    all.into_iter().map(|memory| went(conn, memory)).collect()
 }
 
-/// The one that stands in the place of `gone` now, however many times it was
-/// replaced since; `None` if none does.
-pub fn standing_for(conn: &Connection, bot: &str, gone: &Gone) -> Result<Option<Memory>> {
+/// `memory`, which is gone, with what those after it say of it.
+fn went(conn: &Connection, memory: Memory) -> Result<Went> {
+    let gone = memory.gone.clone().expect("only one that's gone is asked");
+    let mut next = replaced_by(conn, &memory)?;
+    let its_reason = next.as_ref().and_then(|by| by.why.clone());
     // Each is newer than the one it replaced, so this ends.
-    let mut next = gone.replaced_by;
-    while let Some(id) = next {
-        let Some(memory) = super::of_bot(conn, bot, id)? else {
-            return Ok(None);
-        };
-        next = match &memory.gone {
-            Some(gone) => gone.replaced_by,
-            None => return Ok(Some(memory)),
-        };
+    while let Some(by) = next.take_if(|by| by.gone.is_some()) {
+        next = replaced_by(conn, &by)?;
     }
-    Ok(None)
+    Ok(Went {
+        why: gone.why.clone().or(its_reason),
+        now: next.map(|standing| standing.body),
+        memory,
+        gone,
+    })
+}
+
+/// The one that took the place of `memory`, if one did, gone or not.
+fn replaced_by(conn: &Connection, memory: &Memory) -> Result<Option<Memory>> {
+    match memory.gone.as_ref().and_then(|gone| gone.replaced_by) {
+        Some(by) => super::of_bot(conn, &memory.bot, by),
+        None => Ok(None),
+    }
 }
 
 /// Drop `bot`'s memory `id` in the run `run_id`, for `why`; announced as
@@ -249,7 +271,7 @@ mod tests {
         assert_eq!(day_29, 0);
         let read = store.read(|c| {
             let gone = lately(c, "qa", 9 + GONE_KEPT_MS)?;
-            let ids: Vec<i64> = gone.iter().map(|m| m.id).collect();
+            let ids: Vec<i64> = gone.iter().map(|went| went.memory.id).collect();
             Ok((
                 of_bot(c, "qa", 3)?.is_some(),
                 ids,
@@ -283,27 +305,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_stands_in_its_place_is_the_last_that_replaced_it_unless_thats_gone_too() {
+    async fn one_that_went_says_why_and_what_stands_there_now_unless_thats_gone_too() {
         let (_dir, store) = store().await;
         let tried = store.write(10, |tx| {
             insert_run(tx, "r")?;
             let first = learned(tx, "shop", "Use npm.")?;
-            let instead_of = |id, body| NewMemory {
+            let instead_of = |id, body, why| NewMemory {
                 beside: Some(Beside::Replaces(id)),
+                why,
                 ..by_bot("qa", body, &[])
             };
-            let standing = |tx: &Tx<'_>| {
-                let gone = of_bot(tx.conn(), "qa", first)?.expect("read").gone;
-                standing_for(tx.conn(), "qa", &gone.expect("gone"))
+            // Each that went, the last first: its text, why, and what's there.
+            let all = |tx: &Tx<'_>| {
+                let went = lately(tx.conn(), "qa", 10)?.into_iter();
+                let said = went.map(|w| (w.memory.body, w.why.unwrap_or_default(), w.now));
+                Ok::<_, crate::StoreError>(said.collect::<Vec<_>>())
             };
-            let second = save(tx, instead_of(first, "Use yarn."))?.expect("saved");
-            assert_eq!(standing(tx)?, Some(second.clone()));
-            let third = save(tx, instead_of(second.id, "Use pnpm."))?.expect("saved");
-            assert_eq!(standing(tx)?, Some(third.clone()));
-            drop_one(tx, "qa", third.id, "r", "any will do")?.expect("dropped");
-            assert_eq!(standing(tx)?, None);
-            let left = list(tx.conn(), "qa", 9)?;
-            assert_eq!(left, []);
+            let one = |body: &str, why: &str, now: Option<&str>| {
+                (body.to_string(), why.to_string(), now.map(String::from))
+            };
+            let yarn = instead_of(first, "Use yarn.", "npm was slow");
+            let second = save(tx, yarn)?.expect("saved").id;
+            assert_eq!(
+                all(tx)?,
+                [one("Use npm.", "npm was slow", Some("Use yarn."))]
+            );
+            let pnpm = instead_of(second, "Use pnpm.", "yarn is old");
+            let third = save(tx, pnpm)?.expect("saved").id;
+            assert_eq!(
+                all(tx)?,
+                [
+                    one("Use yarn.", "yarn is old", Some("Use pnpm.")),
+                    one("Use npm.", "npm was slow", Some("Use pnpm.")),
+                ]
+            );
+            drop_one(tx, "qa", third, "r", "any will do")?.expect("dropped");
+            assert_eq!(
+                all(tx)?,
+                [
+                    one("Use pnpm.", "any will do", None),
+                    one("Use yarn.", "yarn is old", None),
+                    one("Use npm.", "npm was slow", None),
+                ]
+            );
+            assert_eq!(list(tx.conn(), "qa", 9)?, []);
             Ok(())
         });
         tried.await.unwrap();

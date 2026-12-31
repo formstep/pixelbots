@@ -25,7 +25,6 @@ pub struct MemoryInfo {
     pub by_you: bool,
     pub updated_at_ms: i64,
     pub last_used_at_ms: Option<i64>,
-    pub gone: Option<MemoryGone>,
 }
 
 /// Which projects a memory is for.
@@ -36,6 +35,14 @@ pub enum MemoryWhose {
     EveryProject,
     /// Its bot saved it before its project was kept.
     NotKnown,
+}
+
+/// A memory that went, as it was, and how it did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoneMemory {
+    pub memory: MemoryInfo,
+    pub gone: MemoryGone,
 }
 
 /// When, how and why a memory went.
@@ -100,7 +107,7 @@ pub struct MemoryList {
     pub memories: Vec<MemoryInfo>,
     /// Those that went in the last 30 days, the last gone first. A search
     /// has none.
-    pub gone: Vec<MemoryInfo>,
+    pub gone: Vec<GoneMemory>,
     pub count: u32,
     pub max: u32,
 }
@@ -125,28 +132,29 @@ mod tests {
             by_you: false,
             updated_at_ms: 20,
             last_used_at_ms: None,
-            gone: None,
         };
         let wire = json!({
             "id": 4, "bot": "developer", "text": "Use npm for the scripts.", "tags": ["npm"],
             "whose": { "project": "shop" }, "why": "the lockfile was npm's", "place": "#72",
             "tainted": true, "by_you": false, "updated_at_ms": 20, "last_used_at_ms": null,
-            "gone": null,
         });
-        let gone = MemoryInfo {
-            gone: Some(MemoryGone {
+        let gone = GoneMemory {
+            memory: memory.clone(),
+            gone: MemoryGone {
                 at_ms: 30,
                 how: MemoryWent::MadeRoom,
                 why: None,
                 place: Some("shop".into()),
                 now: None,
-            }),
-            ..memory.clone()
+            },
         };
-        let mut gone_wire = wire.clone();
-        gone_wire["gone"] = json!({
-            "at_ms": 30, "how": "made_room", "why": null, "place": "shop", "now": null,
+        let gone_wire = json!({
+            "memory": wire,
+            "gone": {
+                "at_ms": 30, "how": "made_room", "why": null, "place": "shop", "now": null,
+            },
         });
+        refused::<GoneMemory>(json!({ "memory": wire }));
         on_the_wire(
             &MemoryList {
                 memories: vec![memory],

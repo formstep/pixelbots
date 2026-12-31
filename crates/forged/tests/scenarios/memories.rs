@@ -206,12 +206,12 @@ async fn a_memory_is_shown_without_the_secrets_known_now() {
     d.store().write(now, as_before).await.expect("as it was");
     let shown = list(&client, "developer").await;
     assert_eq!((shown.memories.len(), shown.gone.len()), (1, 1));
-    for m in shown.memories.iter().chain(&shown.gone) {
+    for m in [&shown.memories[0], &shown.gone[0].memory] {
         assert_eq!(m.text, "it is [redacted]");
         assert_eq!(m.why.as_deref(), Some("for [redacted]"));
     }
-    let gone = shown.gone[0].gone.as_ref().expect("how it went");
-    assert_eq!(gone.why.as_deref(), Some("not [redacted]"));
+    let why = shown.gone[0].gone.why.as_deref();
+    assert_eq!(why, Some("not [redacted]"));
     let all = serde_json::to_string(&shown).unwrap();
     assert!(!all.contains(VALUE), "{all}");
 }
