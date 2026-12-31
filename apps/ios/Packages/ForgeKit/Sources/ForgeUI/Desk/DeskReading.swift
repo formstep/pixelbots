@@ -49,6 +49,8 @@ struct DeskGroupName: View {
 /// A row of the list: what it is, and under it who made it and when.
 struct DeskReadingRow: View {
     let title: String
+    /// What kind of thing it is.
+    var symbol: String?
     var under: String?
     var by: Look?
     let isChosen: Bool
@@ -56,6 +58,21 @@ struct DeskReadingRow: View {
 
     var body: some View {
         Button(action: choose) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .imageScale(.small)
+                        .foregroundStyle(isChosen ? Paint.text : .muted)
+                        .frame(width: Desk.tile)
+                }
+                words
+            }
+        }
+        .buttonStyle(DeskRowStyle(isChosen: isChosen))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var words: some View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(verbatim: title)
                     .type(.callout)
@@ -71,9 +88,6 @@ struct DeskReadingRow: View {
                     .foregroundStyle(Paint.muted)
                 }
             }
-        }
-        .buttonStyle(DeskRowStyle(isChosen: isChosen))
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

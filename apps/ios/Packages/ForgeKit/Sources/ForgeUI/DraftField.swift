@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import SwiftUI
 
 /// The draft's text measures its viewport. A native field can keep its old
@@ -48,8 +51,32 @@ struct DraftField: View {
                     // shorter than the exact line height of Body.
                     .lineLimit(nil)
                     .focused(isWriting)
+                    .modifier(WritesOn(isWriting: isWriting.wrappedValue))
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityLabel(Text(verbatim: hint.spoken))
             }
+    }
+}
+
+/// A Mac selects a field's whole text when it's given the keyboard, and the
+/// next key would replace what's there: a command, or your own draft.
+private struct WritesOn: ViewModifier {
+    let isWriting: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+            content.onChange(of: isWriting, initial: true) {
+                guard isWriting else { return }
+                Task {
+                    guard let field = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+                    let all = NSRange(location: 0, length: field.string.utf16.count)
+                    if field.selectedRange() == all, all.length > 0 {
+                        field.setSelectedRange(NSRange(location: all.length, length: 0))
+                    }
+                }
+            }
+        #else
+            content
+        #endif
     }
 }

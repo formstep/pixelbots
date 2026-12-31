@@ -33,11 +33,57 @@ public struct Knowledge: Sendable {
         return all.first { $0.kind == .known(.glossary) } ?? all.first
     }
 
+    /// Those whose name has `words`; a glossary stays, since its terms are
+    /// looked through too.
+    public func groups(with words: String) -> [Group] {
+        let words = words.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        return groups.compactMap { group in
+            let documents = group.documents.filter { document in
+                document.kind == .known(.glossary)
+                    || words.allSatisfy(document.title.lowercased().contains)
+            }
+            return documents.isEmpty ? nil : Group(name: group.name, documents: documents)
+        }
+    }
+
     private static func name(of kind: Word<DocumentInfo.Kind>) -> String {
         switch kind {
         case .known(.decision): "Decisions"
         case .known(.brief): "Specs"
         case .known(.glossary), .known(.product), .known(.design), .other: "Documents"
         }
+    }
+}
+
+/// A document's name without the number a decision's begins with.
+public struct Titled: Hashable, Sendable {
+    /// `3`, of `3. Semicolons in exports` and of `ADR 3: Semicolons`.
+    public let number: String?
+    public let words: String
+
+    public init(_ document: DocumentInfo) {
+        let title = inALine(document.title)
+        let bare = title.hasPrefix("ADR ") ? title.dropFirst(4) : title[...]
+        let number = bare.prefix(while: \.isNumber)
+        let rest = bare.dropFirst(number.count)
+        guard document.kind == .known(.decision), !number.isEmpty,
+            let mark = rest.first, ".:".contains(mark)
+        else {
+            (self.number, words) = (nil, title)
+            return
+        }
+        self.number = String(number)
+        words = String(rest.dropFirst().drop(while: \.isWhitespace))
+    }
+}
+
+extension String {
+    /// Without a first heading that says the document's own name again.
+    public func withoutTitle(_ title: String) -> String {
+        let text = drop(while: \.isWhitespace)
+        guard text.hasPrefix("# ") else { return self }
+        let line = text.prefix { !$0.isNewline }
+        guard inALine(String(line.dropFirst(2))) == inALine(title) else { return self }
+        return String(text.dropFirst(line.count).drop(while: \.isNewline))
     }
 }

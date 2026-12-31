@@ -54,6 +54,27 @@ public final class ModelsStore {
         draft = .selected(provider, model)
     }
 
+    /// Those to choose from, the one that's set among them.
+    public func models(of provider: ModelSetting.Provider) -> [String] {
+        guard case .selected(provider, let model) = current, !provider.models.contains(model) else {
+            return provider.models
+        }
+        return provider.models + [model]
+    }
+
+    /// Sets it at once.
+    public func choose(_ setting: ModelSetting) async {
+        guard canEdit else { return }
+        if let provider = setting.provider, let model = setting.model {
+            choose(provider)
+            chooseModel(model)
+        } else {
+            restoreDefaults()
+        }
+        guard draft == setting else { return }
+        await save()
+    }
+
     public func restoreDefaults() {
         guard canEdit else { return }
         draft = .defaults

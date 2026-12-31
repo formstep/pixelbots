@@ -13,7 +13,6 @@ struct DeskSettings: View {
 
     /// Why the last change didn't work.
     @State private var problem: String?
-    @State private var showsModels = false
 
     var body: some View {
         ScrollView {
@@ -30,12 +29,6 @@ struct DeskSettings: View {
         .scrollIndicators(.never)
         .underDeskHead("Settings") {}
         .modifier(KeptUp(store: store, needs: [.bots, .settings, .atOnce, .routines]))
-        .sheet(isPresented: $showsModels) {
-            ModelsDestination(
-                session: session, store: store, name: inALine(session.shownFactory?.name ?? "")
-            )
-            .frame(width: Desk.sheet.width, height: Desk.sheet.height)
-        }
     }
 
     @ViewBuilder
@@ -44,7 +37,7 @@ struct DeskSettings: View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsHead(name: "Bots")
             SettingsRow(
-                name: "Working at once", why: "More get more done, and use your Mac and your plan faster."
+                symbol: "person.2", name: "Working at once", why: "More get more done, and use your Mac and your plan faster."
             ) {
                 if let atOnce = shelf.atOnce.value {
                     Stepper(
@@ -58,7 +51,7 @@ struct DeskSettings: View {
                 }
             }
             SettingsRow(
-                name: "Go on after a usage limit",
+                symbol: "arrow.clockwise", name: "Go on after a usage limit",
                 why: "Work that stopped starts again by itself once the limit resets."
             ) {
                 if let settings = shelf.settings.value {
@@ -67,8 +60,8 @@ struct DeskSettings: View {
                     }
                 }
             }
-            SettingsRow(name: "Model", why: "What the bots think with, unless one has its own.") {
-                Button("Choose…") { showsModels = true }
+            SettingsRow(symbol: "brain", name: "Model", why: "What the bots think with. One that has its own keeps it.") {
+                DeskModel(store: store)
             }
         }
     }
@@ -79,13 +72,14 @@ struct DeskSettings: View {
             let isPaused = list.pausedAtMs != nil
             VStack(alignment: .leading, spacing: 0) {
                 SettingsHead(name: "Without being asked")
-                SettingsRow(name: "Let bots start by themselves", why: Self.why(list)) {
+                SettingsRow(symbol: "bolt", name: "Let bots start by themselves", why: Self.why(list)) {
                     SettingsSwitch(isOn: !isPaused) { isOn in
                         change { await store.set(routinesPaused: !isOn) }
                     }
                 }
                 ForEach(list.routines, id: \.name) { routine in
                     SettingsRow(
+                        symbol: "clock",
                         name: "\(inALine(routine.name).replacing("-", with: " ").sentence)",
                         why: "\(says(routine))"
                     ) {
@@ -143,22 +137,25 @@ private struct SettingsHead: View {
 
 /// What's set, one line on what it does, and its control at the right.
 private struct SettingsRow<Control: View>: View {
+    let symbol: String
     let name: LocalizedStringKey
     let why: LocalizedStringKey
     @ViewBuilder let control: Control
 
     var body: some View {
-        HStack(spacing: Space.xl) {
+        HStack(spacing: Space.m) {
+            DeskTile { Image(systemName: symbol).imageScale(.small) }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(name).type(.body).foregroundStyle(Paint.text)
                 Text(why).type(.footnote).foregroundStyle(Paint.muted)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: Space.m)
             control
         }
         .padding(.vertical, Space.m)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Paint.raised).frame(height: Space.hair)
+                .padding(.leading, Desk.tile + Space.m)
         }
         .accessibilityElement(children: .combine)
     }

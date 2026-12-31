@@ -140,6 +140,7 @@ struct Dock: View {
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.run) private var run
 
     init(
         hint: Hint?, writer: Writer?, canSend: Bool, room: CGFloat, head: CGFloat,
@@ -196,6 +197,8 @@ struct Dock: View {
                 if let writer {
                     Over(writer: writer, text: text, preview: preview, landed: landed) {
                         landed = nil
+                    } send: {
+                        send()
                     }
                 }
             }
@@ -224,6 +227,18 @@ struct Dock: View {
         guard let writer else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if isDesk, let called = Called.read(
+            text, bots: (writer.store.bots.value ?? []).map(\.id),
+            projects: (writer.store.projects.value ?? []).map(\.name))
+        {
+            switch called {
+            case .success(let called):
+                draft = ""
+                run(called, writer.store)
+            case .failure(let refusal): landed = Landed(refused: refusal.said)
+            }
+            return
+        }
         draft = ""
         // The chat you're in shows it: you may go on writing.
         if writer.isPage { isWriting = false }
@@ -238,6 +253,11 @@ struct Dock: View {
             landed = Landed(sent, of: writer)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Does a command of the Mac app.
+    @Entry var run: @MainActor (Called, FactoryStore) -> Void = { _, _ in }
 }
 
 // MARK: The prompt

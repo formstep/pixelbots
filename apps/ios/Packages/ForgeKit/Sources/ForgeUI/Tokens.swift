@@ -203,12 +203,21 @@ enum Desk {
     /// A creature's pixel in the sidebar's rows, and in a line of words.
     static let facePixel: CGFloat = 3
     static let wordPixel: CGFloat = 1
-    /// The settings, the sheet over them, and how faint what's paused is.
+    /// The settings, and how faint what's paused is.
     static let settings: CGFloat = 620
-    static let sheet = CGSize(width: 460, height: 560)
     static let off: Double = 0.45
-    /// The words of a glossary, beside what they mean.
+    /// The most of the list over the prompt that shows at once.
+    static let offers: CGFloat = 320
+    /// The words of a glossary, beside what they mean, and the letter before
+    /// those that begin with it.
     static let term: CGFloat = 170
+    static let letter: CGFloat = 28
+    /// A bot's face in the sidebar, whole.
+    static let face: CGFloat = 30
+    /// The models to choose from, over the settings.
+    static let models: CGFloat = 320
+    /// Cards of a bot that show at first, of each kind.
+    static let few = 5
     /// A card beside its board.
     static let beside: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (320, 400, 620)
     /// How much of a limit is used, as a ring, and a day's bar.

@@ -26,7 +26,7 @@ struct DeskBot: View {
                 DeskMemory(session: session, store: store, bot: bot)
             }
         }
-        .underDeskHead(inALine(bot)) {
+        .underDeskHead(inALine(bot), saysName: side == .memory) {
             Picker("Show", selection: $side) {
                 Text("Work").tag(Side.work)
                 Text("Memory").tag(Side.memory)

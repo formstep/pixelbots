@@ -18,6 +18,8 @@ public struct DeskView: View {
     /// A card shown over the first place, for a script that takes pictures.
     private let card: Int?
     private let beside: Int?
+    /// `chat:/new`: what's in the prompt then.
+    private let draft: String?
     @State private var columns = NavigationSplitViewVisibility.all
 
     /// `results` are the made-up factory's: forged has no method that gives
@@ -25,6 +27,7 @@ public struct DeskView: View {
     public init(session: Session, results: [Proof] = [], opening: String? = nil) {
         (self.session, self.results) = (session, results)
         first = opening.flatMap(DeskPlace.init) ?? .chat
+        draft = opening.flatMap { $0.hasPrefix("chat:") ? String($0.dropFirst(5)) : nil }
         card = opening.flatMap { $0.hasPrefix("card:") ? Int($0.dropFirst(5)) : nil }
         beside = CommandLine.arguments.last.flatMap(Int.init)
     }
@@ -57,6 +60,7 @@ public struct DeskView: View {
         .tint(Paint.accentFill)
         .environment(whereabouts)
         .environment(\.isDesk, true)
+        .environment(\.run) { run($0, in: $1) }
         .environment(\.enlarge) { enlarged = $0 }
         .environment(
             \.sidebar,
@@ -67,6 +71,10 @@ public struct DeskView: View {
         .onChange(of: session.shown?.id, initial: true) { _, shown in
             whereabouts.show(shown)
             chosen = first
+            if let draft, let store = session.shown {
+                store.chat(.lead).draft = draft
+                whereabouts.writeHere(on: .lead)
+            }
         }
         .onChange(of: chosen) { before, _ in
             whereabouts.open = [:]
@@ -80,6 +88,35 @@ public struct DeskView: View {
             }
         }
         .task { session.start() }
+    }
+
+    /// Goes where a command says, or has it done.
+    private func run(_ called: Called, in store: FactoryStore) {
+        switch called.command {
+        case .chat: go(to: .chat)
+        case .waiting: go(to: .waiting)
+        case .activity: go(to: .activity)
+        case .results: go(to: .results)
+        case .knowledge: go(to: .knowledge)
+        case .used: go(to: .used)
+        case .settings: go(to: .settings)
+        case .board: go(to: .board(called.words))
+        case .files: go(to: .files(called.words))
+        case .memory: go(to: .memory(called.words))
+        case .newProject, .newBot:
+            go(to: .chat)
+            // The lead knows by its beginning what's asked for (ADR 50).
+            let asks = called.command == .newBot ? "New bot" : "New project"
+            Task { _ = await store.send("\(asks): \(called.words)", to: .lead) }
+        case .pause, .resume:
+            go(to: .settings)
+            Task { _ = await store.set(routinesPaused: called.command == .pause) }
+        }
+    }
+
+    private func go(to place: DeskPlace) {
+        whereabouts.open = [:]
+        chosen = place
     }
 
     private var path: Binding<[Place]> {
@@ -199,9 +236,12 @@ extension View {
 
     /// The page's own head over it, in place of the window's bar: that one
     /// cuts the sidebar off, and in full screen it's grey.
-    func underDeskHead(_ title: String, @ViewBuilder beside: () -> some View) -> some View {
+    /// A page that says its name itself doesn't have it here too.
+    func underDeskHead(
+        _ title: String, saysName: Bool = true, @ViewBuilder beside: () -> some View
+    ) -> some View {
         let beside = beside()
-        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: title) { beside } }
+        return safeAreaInset(edge: .top, spacing: 0) { DeskHead(title: saysName ? title : "") { beside } }
             .background(Paint.canvas)
             .navigationTitle(Text(verbatim: title))
             .navigationBarBackButtonHidden()

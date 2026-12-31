@@ -11,27 +11,35 @@ struct DeskKnowledge: View {
     let store: FactoryStore
 
     @State private var chosen: Int?
+    @State private var words = ""
 
     var body: some View {
         let documents = store.shelf.documents
         let knowledge = Knowledge(documents.value ?? [])
         let shown = chosen ?? knowledge.first?.id
+        let groups = knowledge.groups(with: words)
         DeskReading {
+            DeskSearch(prompt: "Find", words: $words).padding(.bottom, Space.s)
             if let problem = documents.problem { EmptyLine("\(problem)") }
             if documents.value?.isEmpty == true {
                 EmptyLine("Nothing is written down yet.")
+            } else if groups.isEmpty, documents.value != nil {
+                EmptyLine("No document is called that.")
             }
-            ForEach(knowledge.groups, id: \.name) { group in
+            ForEach(groups, id: \.name) { group in
                 DeskGroupName(words: group.name)
                 ForEach(group.documents, id: \.id) { document in
-                    DeskReadingRow(title: inALine(document.title), isChosen: document.id == shown) {
+                    DeskReadingRow(
+                        title: Titled(document).words, symbol: document.kind.symbol,
+                        isChosen: document.id == shown
+                    ) {
                         chosen = document.id
                     }
                 }
             }
         } shown: {
             if let shown {
-                DeskDocument(session: session, store: store, id: shown).id(shown)
+                DeskDocument(session: session, store: store, id: shown, words: words).id(shown)
             }
         }
         .underDeskHead("Knowledge") {}
@@ -42,68 +50,113 @@ struct DeskKnowledge: View {
     }
 }
 
+extension Word<DocumentInfo.Kind> {
+    fileprivate var symbol: String {
+        switch self {
+        case .known(.glossary): "character.book.closed"
+        case .known(.decision): "checkmark.seal"
+        case .known(.brief): "list.bullet.rectangle"
+        case .known(.product): "shippingbox"
+        case .known(.design): "paintbrush"
+        case .other: "doc.text"
+        }
+    }
+
+    /// What it is, over its name.
+    fileprivate var name: String {
+        switch self {
+        case .known(.glossary): "What the words mean"
+        case .known(.decision): "Decision"
+        case .known(.brief): "Spec"
+        case .known(.product): "What it's for"
+        case .known(.design): "How it looks"
+        case .other: "Document"
+        }
+    }
+}
+
 private struct DeskDocument: View {
     let session: Session
     let store: FactoryStore
     let id: Int
+    /// Looked for in a glossary's terms too.
+    let words: String
 
     var body: some View {
         let read = store.shelf[document: id]
         if let problem = read.problem { EmptyLine("\(problem)") }
         if let document = read.value {
-            if document.artifact.kind == .known(.glossary) {
-                let glossary = Glossary(document.text)
-                if glossary.terms.isEmpty {
-                    DeskText(text: document.text, name: document.artifact.path)
-                } else {
-                    DeskGlossary(glossary: glossary)
-                }
+            let info = document.artifact
+            let glossary = info.kind == .known(.glossary) ? Glossary(document.text) : nil
+            head(info)
+            if let glossary, !glossary.terms.isEmpty {
+                DeskGlossary(glossary: glossary, words: words)
             } else {
-                DeskText(text: document.text, name: document.artifact.path)
+                DeskText(text: document.text.withoutTitle(info.title), name: info.path)
             }
-            foot(document.artifact)
         }
     }
 
-    /// `lead changed it on 12 December · knowledge/GLOSSARY.md`
-    private func foot(_ document: DocumentInfo) -> some View {
-        let clock = session.clock
-        let moment = Moment(clock.now(), calendar: clock.calendar)
-        let changed = document.atMs.map { at in
-            "Last changed by \(document.by.map(inALine) ?? "somebody"), \(moment.when(at))"
-        }
-        return Text(verbatim: [changed, inALine(document.path)].compactMap(\.self).joined(separator: " · "))
+    /// What it is, its name, and who changed it last.
+    private func head(_ document: DocumentInfo) -> some View {
+        let moment = Moment(session.clock.now(), calendar: session.clock.calendar)
+        let titled = Titled(document)
+        return VStack(alignment: .leading, spacing: Space.s) {
+            Text(verbatim: [document.kind.name, titled.number].compactMap(\.self).joined(separator: " "))
+                .type(.footnote)
+                .foregroundStyle(Paint.muted)
+            Text(verbatim: titled.words)
+                .type(.largeTitle)
+                .foregroundStyle(Paint.text)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: Space.s) {
+                if let by = document.by {
+                    FaceView(look: store.looks[by], pixel: Pixel.name)
+                    Text(verbatim: inALine(by))
+                }
+                if let at = document.atMs { Text(verbatim: moment.when(at)) }
+            }
             .type(.footnote)
             .foregroundStyle(Paint.muted)
-            .textSelection(.enabled)
-            .padding(.top, Space.xl)
+            .help(Text(verbatim: inALine(document.path)))
+        }
+        .textSelection(.enabled)
+        .padding(.bottom, Space.xxl)
     }
 }
 
-/// The words and what they mean, to look one up.
+/// The words and what they mean, under their letters.
 private struct DeskGlossary: View {
     let glossary: Glossary
-
-    @State private var words = ""
+    let words: String
 
     var body: some View {
-        let terms = glossary.terms(with: words)
-        DeskSearch(prompt: "Find a word", words: $words)
-            .padding(.bottom, Space.l)
-        if terms.isEmpty { EmptyLine("No word like that yet.") }
-        ForEach(Array(terms.enumerated()), id: \.offset) { _, term in
+        let found = glossary.terms(with: words)
+        // The list beside it is searched with the same words, so one that no
+        // term has leaves them all.
+        let terms = found.isEmpty ? glossary.terms(with: "") : found
+        ForEach(Array(terms.enumerated()), id: \.offset) { at, term in
+            let isFirst = at == 0 || terms[at - 1].letter != term.letter
             HStack(alignment: .firstTextBaseline, spacing: Space.l) {
-                Text(verbatim: inALine(term.name))
+                Text(verbatim: isFirst ? term.letter : "")
                     .type(.headline)
-                    .foregroundStyle(Paint.text)
-                    .frame(width: Desk.term, alignment: .leading)
-                MarkdownView(text: term.meaning, style: .desk).equatable()
+                    .foregroundStyle(Paint.muted)
+                    .frame(width: Desk.letter, alignment: .leading)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(verbatim: inALine(term.name)).type(.headline).foregroundStyle(Paint.text)
+                    MarkdownView(text: term.meaning, style: .deskMuted).equatable()
+                }
+                .textSelection(.enabled)
             }
-            .textSelection(.enabled)
-            .padding(.vertical, Space.m)
+            .padding(.top, at == 0 ? 0 : isFirst ? Space.xl : Space.m)
             .accessibilityElement(children: .combine)
         }
     }
+}
+
+extension Glossary.Term {
+    fileprivate var letter: String { inALine(name).prefix(1).uppercased() }
 }
 
 /// A field to look for something, on the prompt's glass.

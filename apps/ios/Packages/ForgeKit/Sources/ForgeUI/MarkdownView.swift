@@ -29,6 +29,7 @@ struct MarkdownStyle: Hashable {
 
     /// A note or a meaning in the Mac app.
     static let desk = MarkdownStyle(face: .body)
+    static let deskMuted = MarkdownStyle(face: .body, paint: .muted)
 
     static func yours(naming bots: Set<String>, hasMenu: Bool) -> MarkdownStyle {
         MarkdownStyle(

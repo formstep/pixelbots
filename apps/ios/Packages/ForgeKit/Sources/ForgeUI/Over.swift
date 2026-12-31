@@ -134,6 +134,11 @@ struct Landed: Equatable {
         }
     }
 
+    /// Why a command wasn't done.
+    init(refused words: String) {
+        self.init(starts: Starts(.words(words), isBad: true))
+    }
+
     private init(starts: Starts, talk: Talk? = nil) {
         (self.starts, self.talk) = (starts, talk)
     }
@@ -147,17 +152,61 @@ struct Over: View {
     let preview: PostPreview?
     let landed: Landed?
     let leave: () -> Void
+    /// Sends what's in the prompt.
+    var send: () -> Void = {}
 
     @Environment(Whereabouts.self) private var whereabouts
+    @Environment(\.isDesk) private var isDesk
+    /// The text at which you put the list away.
+    @State private var closedAt: String?
 
     var body: some View {
+        #if os(macOS)
+            if isDesk, let offers, closedAt != text {
+                DeskOffers(offers: offers, store: writer.store) { text = offers.text(taking: $0) } take: {
+                    text = offers.text(taking: $0)
+                    if goesAtOnce(offers) { send() }
+                } close: {
+                    closedAt = text
+                }
+                .padding(.bottom, Space.m)
+            } else {
+                line
+            }
+        #else
+            line
+        #endif
+    }
+
+    #if os(macOS)
+        private var offers: Offers? {
+            let store = writer.store
+            return Offers(
+                for: text, bots: (store.bots.value ?? []).map(\.id),
+                projects: (store.projects.value ?? []).map(\.name))
+        }
+
+        /// A command with nothing missing: `/used`, `/board shop`.
+        private func goesAtOnce(_ offers: Offers) -> Bool {
+            let store = writer.store
+            guard case .success = Called.read(
+                text, bots: (store.bots.value ?? []).map(\.id),
+                projects: (store.projects.value ?? []).map(\.name))
+            else { return false }
+            return true
+        }
+    #endif
+
+    @ViewBuilder private var line: some View {
         let store = writer.store
         let bots = mentioned(in: text, bots: (store.bots.value ?? []).map(\.id))
         Group {
-            if !bots.isEmpty {
+            if !bots.isEmpty, !isDesk {
                 chips(bots)
             } else if let landed {
                 sent(landed)
+            } else if isDesk, text.hasPrefix("/") {
+                CommandLine(text: text)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {
                 StartsLine(starts: starts, looks: looks)
                     .padding(.horizontal, Space.xs)
@@ -225,6 +274,25 @@ struct Over: View {
     }
 }
 
+/// What goes after the command you wrote out.
+private struct CommandLine: View {
+    let text: String
+
+    var body: some View {
+        let name = text.dropFirst().prefix { !$0.isWhitespace }
+        let words = text.dropFirst(1 + name.count)
+        if let command = Command(rawValue: name.lowercased()), case .words(let what) = command.takes,
+            words.allSatisfy(\.isWhitespace)
+        {
+            Text(verbatim: "Now say \(what), then press Return.")
+                .type(.subheadline)
+                .foregroundStyle(Paint.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.l)
+        }
+    }
+}
+
 /// Asks the Mac what sending the text would start, once you've stopped typing
 /// for a moment.
 struct Previewed: ViewModifier {
@@ -232,11 +300,14 @@ struct Previewed: ViewModifier {
     let text: String
     @Binding var preview: PostPreview?
 
+    @Environment(\.isDesk) private var isDesk
+
     private static let pause: Duration = .milliseconds(300)
 
     func body(content: Content) -> some View {
         content.task(id: text) {
-            guard let writer, !text.allSatisfy(\.isWhitespace) else {
+            // The Mac app does those itself.
+            guard let writer, !text.allSatisfy(\.isWhitespace), !(isDesk && text.hasPrefix("/")) else {
                 preview = nil
                 return
             }

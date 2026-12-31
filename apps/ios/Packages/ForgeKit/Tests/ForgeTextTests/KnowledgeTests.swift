@@ -68,3 +68,34 @@ private let table = """
 func aWrappedParagraphIsOneLine(text: String, whole: String) {
     #expect(text.unwrapped == whole)
 }
+
+private func document(_ id: Int, _ kind: String, _ title: String) throws -> DocumentInfo {
+    try Wire.decode(
+        DocumentInfo.self,
+        from: Data(#"{"id":\#(id),"kind":"\#(kind)","title":"\#(title)","path":"\#(id).md","pinned":false}"#.utf8))
+}
+
+@Test func aDecisionsNumberIsApartFromItsName() throws {
+    let titled = { (kind: String, title: String) in Titled(try document(1, kind, title)) }
+    #expect(try titled("decision", "3. Semicolons in exports").words == "Semicolons in exports")
+    #expect(try titled("decision", "ADR 50: The lead").number == "50")
+    #expect(try titled("decision", "ADR 50: The lead").words == "The lead")
+    #expect(try titled("decision", "30 days are enough").words == "30 days are enough")
+    #expect(try titled("brief", "3. A plan").number == nil)
+}
+
+@Test func aDocumentIsFoundByItsNameAndTheGlossaryAlwaysStays() throws {
+    let all = Knowledge([
+        try document(1, "glossary", "Glossary"), try document(2, "design", "Design"),
+        try document(3, "decision", "1. One provider"),
+    ])
+    #expect(all.groups(with: "").count == 2)
+    #expect(all.groups(with: "ONE prov").flatMap(\.documents).map(\.id) == [1, 3])
+    #expect(all.groups(with: "nothing").flatMap(\.documents).map(\.id) == [1])
+}
+
+@Test func aDocumentsOwnNameIsntSaidTwice() {
+    #expect("# Product\n\nIt sells.".withoutTitle("Product") == "It sells.")
+    #expect("# Other\n\nIt sells.".withoutTitle("Product") == "# Other\n\nIt sells.")
+    #expect("It sells.".withoutTitle("Product") == "It sells.")
+}

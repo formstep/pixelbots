@@ -80,7 +80,7 @@ struct DeskSidebar: View {
             DeskQuiet(count: store.quietProjects.count, isOpen: $showsQuiet)
             if showsQuiet { projects(store.quietProjects, in: store) }
         }
-        DeskNew(name: "New project") { begin("New project: ", in: store) }
+        DeskNew(name: "New project") { begin(.newProject, in: store) }
 
         let busy = store.team.filter { store.works($0) || $0.state != nil }
         let free = store.team.filter { bot in !busy.contains { $0.id == bot.id } }
@@ -95,7 +95,7 @@ struct DeskSidebar: View {
         if !free.isEmpty {
             DeskFaces(bots: free, looks: seen.looks, chosen: $chosen)
         }
-        DeskNew(name: "New bot") { begin("New bot: ", in: store) }
+        DeskNew(name: "New bot") { begin(.newBot, in: store) }
     }
 
     private func projects(_ projects: [ProjectInfo], in store: FactoryStore) -> some View {
@@ -114,9 +114,10 @@ struct DeskSidebar: View {
 }
 
 extension DeskSidebar {
-    /// The factory's chat with `words` in its prompt, for you to go on: the
-    /// lead makes what you describe, once you said yes to it.
-    private func begin(_ words: String, in store: FactoryStore) {
+    /// The factory's chat with the command in its prompt, for you to go on:
+    /// the lead makes what you describe, once you said yes to it.
+    private func begin(_ command: Command, in store: FactoryStore) {
+        let words = "/\(command.rawValue) "
         chosen = .chat
         whereabouts.open = [:]
         let chat = store.chat(.lead)
@@ -143,21 +144,20 @@ private struct DeskFactory: View {
                         .rotationEffect(.degrees(45))
                         .frame(width: Desk.tile, height: Desk.tile)
                     Text(verbatim: inALine(shown.name)).type(.headline)
+                    Spacer(minLength: Space.s)
                     if (session.factories.value?.count ?? 0) > 1 {
                         Image(systemName: "chevron.up.chevron.down")
                             .imageScale(.small)
                             .foregroundStyle(Paint.muted)
                     }
                 }
-                .contentShape(.rect)
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .hovered(Desk.tileCorner, wider: Space.xs)
-            .padding(.horizontal, Desk.rowSides + Desk.rowIn)
+            // As wide as the rows under it.
+            .buttonStyle(DeskRowStyle())
+            .padding(.horizontal, Desk.rowSides)
             .padding(.vertical, Space.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -211,7 +211,7 @@ private struct DeskProjectRow: View {
                 .lineLimit(1)
             Spacer(minLength: Space.s)
             if project.waits {
-                Text("asks you").type(.footnote).foregroundStyle(Paint.accentFill)
+                Text("needs you").type(.footnote).foregroundStyle(Paint.accentFill)
             } else if let left = project.left {
                 Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted)
             }
@@ -279,7 +279,7 @@ private struct DeskBotRow: View {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
                     Spacer(minLength: Space.s)
                     if let state {
-                        Text(verbatim: state.word)
+                        Text(verbatim: state == .asksYou ? "needs you" : state.word)
                             .type(.footnote)
                             .foregroundStyle(Paint(markOf: state))
                     }
@@ -304,7 +304,7 @@ private struct DeskFaces: View {
 
     var body: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: Desk.tile), spacing: Space.s, alignment: .leading)],
+            columns: [GridItem(.adaptive(minimum: Desk.face), spacing: Space.s, alignment: .leading)],
             alignment: .leading, spacing: Space.s
         ) {
             ForEach(bots, id: \.id) { bot in
@@ -339,7 +339,7 @@ private struct DeskHeader: View {
     }
 }
 
-private struct DeskTile<Content: View>: View {
+struct DeskTile<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.isDeskChosen) private var isChosen
@@ -367,7 +367,7 @@ private struct DeskFace: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Desk.tileCorner)
         FaceView(look: look, pixel: Desk.facePixel, isLooking: isLooking, isAwake: true)
-            .frame(width: Desk.tile, height: Desk.tile)
+            .frame(width: Desk.face, height: Desk.face)
             .overlay { if isChosen { shape.strokeBorder(Paint.accentFill, lineWidth: Desk.divide) } }
     }
 }
