@@ -14,7 +14,7 @@ import Testing
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5))) struct DeskWindow {
     private nonisolated static let window = Setting(
-        name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
+        name: "desk", screen: CGSize(width: 1_440, height: 900), foot: 0, head: 0)
     private nonisolated static let said = ProcessInfo.processInfo.environment
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
@@ -35,14 +35,17 @@ import Testing
 
     private nonisolated static let isOver = said["FORGE_OVER"] != nil
 
-    @Test func everyPlaceIsAClickAway() async throws {
-        let heard = try await stage("waiting") { $0.screen.height = 1_000 }.heard()
-        for place in [
-            "Chat", "Waiting for you", "Results", "Activity", "Knowledge", "Used", "Settings", "New project",
-            "New bot",
-        ] {
+    @Test func theSidebarHasOnlyChatResultsProjectsAndBots() async throws {
+        let heard = try await stage("chat") { _ in }.heard()
+        for place in ["Chat", "Results", "shop", "Bots", "developer", "New project", "New bot"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(place) }, "\(place)")
         }
+        for place in ["Waiting for you", "Activity", "Knowledge", "Used", "Settings"] {
+            #expect(!heard.contains { $0.role == "AXButton" && $0.label == place }, "\(place)")
+        }
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label.hasPrefix("lead") })
+        // Native menu buttons keep their label to themselves in this AX tree.
+        #expect(heard.contains { $0.role == "AXMenuButton" && $0.frame.maxX <= Desk.sidebar.most })
     }
 
     private func stage(_ place: String, _ change: (inout Setting) -> Void) async throws -> Stage {

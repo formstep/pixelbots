@@ -212,6 +212,7 @@ enum DeskPlace: Hashable {
     case chat
     case waiting
     case activity
+    case bots
     case used
     /// What the bots finished, to look at.
     case results
@@ -249,6 +250,7 @@ enum DeskPlace: Hashable {
         case ("chat", nil): self = .chat
         case ("waiting", nil): self = .waiting
         case ("activity", nil): self = .activity
+        case ("bots", nil): self = .bots
         case ("used", nil): self = .used
         case ("results", nil): self = .results
         case ("knowledge", nil): self = .knowledge
@@ -281,6 +283,9 @@ private struct DeskRoot: View {
         case .activity:
             ActivityScreen(session: session, store: store, tab: .bots)
                 .onDesk("Activity", hasRail: true)
+        case .bots:
+            ActivityScreen(session: session, store: store, tab: .bots)
+                .onDesk("Bots", hasRail: true)
         case .used:
             UsedScreen(session: session, store: store, tab: .bots).onDesk("Used")
         case .results: DeskResults(store: store)

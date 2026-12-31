@@ -4,9 +4,7 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// The factory at a glance: its chat and what waits, its projects, and its
-/// bots. Those that are at something stand with what it is; the others wait
-/// together as a row of faces, or each with its name where there are few.
+/// One way into the factory: the chat, results, projects and bots.
 struct DeskSidebar: View {
     let session: Session
     @Binding var chosen: DeskPlace?
@@ -16,31 +14,24 @@ struct DeskSidebar: View {
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
-        VStack(spacing: 0) {
-            list
-            pick(.settings) { DeskRow(name: "Settings", symbol: "gearshape.fill") }
-                .keyboardShortcut(",")
-                .padding(.horizontal, Desk.rowSides)
-                .padding(.vertical, Space.s)
-        }
-        .background { DeskSide() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    SidebarButton()
+        list
+            .background { DeskSide() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Spacer()
+                        SidebarButton()
+                    }
+                    .padding(.horizontal, Desk.rowSides)
+                    .frame(height: Desk.head)
+                    .contentShape(.rect)
+                    .gesture(WindowDragGesture())
+                    DeskFactory(session: session, chosen: $chosen)
                 }
-                .padding(.horizontal, Desk.rowSides)
-                .frame(height: Desk.head)
-                .padding(.bottom, Space.m)
-                .contentShape(.rect)
-                .gesture(WindowDragGesture())
-                DeskFactory(session: session)
             }
-        }
-        .toolbar(removing: .sidebarToggle)
-        .ignoresSafeArea(.container, edges: .top)
-        .modifier(DeskKeptUp(store: session.shown))
+            .toolbar(removing: .sidebarToggle)
+            .ignoresSafeArea(.container, edges: .top)
+            .modifier(DeskKeptUp(store: session.shown))
     }
 
     private var list: some View {
@@ -61,52 +52,36 @@ struct DeskSidebar: View {
     private func rows(_ store: FactoryStore) -> some View {
         let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
         pick(.chat) {
-            DeskRow(name: "Chat", symbol: "bubble.left.fill", isNew: store.hasNewsInFactorysChat)
-        }
-        pick(.waiting) {
-            DeskRow(name: "Waiting for you", symbol: "tray.fill", count: store.waiting)
+            DeskRow(name: "Chat", symbol: "bubble.left", count: store.waiting)
         }
         if store.isHere {
-            pick(.results) { DeskRow(name: "Results", symbol: "photo.fill") }
+            pick(.results) { DeskRow(name: "Results", symbol: "photo") }
         }
-        pick(.activity) { DeskRow(name: "Activity", symbol: "waveform.path.ecg") }
-        if store.isHere {
-            pick(.knowledge) { DeskRow(name: "Knowledge", symbol: "book.closed.fill") }
-        }
-        pick(.used) { DeskRow(name: "Used", symbol: "chart.bar.fill") }
-
-        DeskHeader(words: "Projects")
+        DeskSidebarHeading(words: "Projects", adding: "New project") { begin(.newProject, in: store) }
         projects(store.busyProjects, in: store)
         if !store.quietProjects.isEmpty {
             DeskQuiet(count: store.quietProjects.count, isOpen: $showsQuiet)
             if showsQuiet { projects(store.quietProjects, in: store) }
         }
-        DeskNew(name: "New project") { begin(.newProject, in: store) }
-
-        // Few bots all have a row, so that none moves as it begins to work.
-        let rows = store.team.filter {
-            store.team.count <= Desk.named || store.works($0) || $0.state != nil
+        DeskSidebarHeading(words: "Bots", adding: "New bot", open: { chosen = .bots }) {
+            begin(.newBot, in: store)
         }
-        let faces = store.team.filter { bot in !rows.contains { $0.id == bot.id } }
-        DeskHeader(words: "Bots")
-        ForEach(rows, id: \.id) { bot in
+        ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
             pick(.bot(bot.id)) {
-                DeskBotRow(
-                    bot: bot, look: seen.looks[bot.id], works: store.works(bot),
-                    on: store.run(of: bot).flatMap { $0.cardTitle ?? $0.routine })
+                DeskBotRow(bot: bot, look: seen.looks[bot.id], works: store.works(bot))
             }
             .deletes(.bot(bot.id), by: deleting, in: store)
         }
-        if !faces.isEmpty {
-            DeskFaces(bots: faces, looks: seen.looks, store: store, deleting: deleting, chosen: $chosen)
-        }
-        DeskNew(name: "New bot") { begin(.newBot, in: store) }
     }
 
     private func projects(_ projects: [ProjectInfo], in store: FactoryStore) -> some View {
         ForEach(projects, id: \.name) { project in
             pick(.project(project.name)) {
-                DeskProjectRow(project: project, isNew: store.hasNews(in: project.name))
+                Text(verbatim: inALine(project.name))
+                    .type(.body)
+                    .foregroundStyle(Paint.text)
+                    .lineLimit(1)
+                    .frame(height: Desk.tile, alignment: .leading)
             }
             .deletes(.project(project.name), by: deleting, in: store)
         }
@@ -117,11 +92,7 @@ struct DeskSidebar: View {
             .buttonStyle(DeskRowStyle(isChosen: chosen == place))
             .accessibilityAddTraits(chosen == place ? .isSelected : [])
     }
-}
 
-extension DeskSidebar {
-    /// The factory's chat with the command in its prompt, for you to go on:
-    /// the lead makes what you describe, once you said yes to it.
     private func begin(_ command: Command, in store: FactoryStore) {
         let words = "/\(command.rawValue) "
         chosen = .chat
@@ -132,42 +103,45 @@ extension DeskSidebar {
     }
 }
 
-/// The factory's name beside Forge's mark, and the others on this Mac.
+/// The factory's menu holds the less frequent destinations. A factory-wide
+/// pause will join it only when forged can actually pause all work (#330).
 private struct DeskFactory: View {
     let session: Session
+    @Binding var chosen: DeskPlace?
 
     @Environment(\.chooseForge) private var chooseForge
 
     var body: some View {
         if let shown = session.shownFactory {
             Menu {
-                ForEach(session.factories.value ?? [], id: \.id) { factory in
-                    Button(inALine(factory.name)) { session.choose(factory.id) }
+                Button("Used today", systemImage: "chart.pie") { chosen = .used }
+                Button("Settings", systemImage: "gearshape") { chosen = .settings }
+                    .keyboardShortcut(",")
+                let others = (session.factories.value ?? []).filter { $0.id != shown.id }
+                if !others.isEmpty {
+                    Divider()
+                    ForEach(others, id: \.id) { factory in
+                        Button(inALine(factory.name)) { session.choose(factory.id) }
+                    }
                 }
                 if let chooseForge {
                     Divider()
-                    Button("Another Forge…", action: chooseForge.does)
+                    Button("Another factory…", action: chooseForge.does)
                 }
             } label: {
                 HStack(spacing: Space.m) {
-                    RoundedRectangle(cornerRadius: Fixed.diamondCorner)
-                        .fill(Paint.accentFill)
-                        .frame(width: Desk.mark, height: Desk.mark)
-                        .rotationEffect(.degrees(45))
-                        .frame(width: Space.lead, height: Desk.tile)
                     Text(verbatim: inALine(shown.name)).type(.headline).foregroundStyle(Paint.text)
                         .lineLimit(1)
                     Spacer(minLength: Space.s)
-                    if (session.factories.value?.count ?? 0) > 1 || chooseForge != nil {
-                        Image(systemName: "chevron.up.chevron.down")
-                            .imageScale(.small)
-                            .foregroundStyle(Paint.muted)
-                    }
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(Paint.muted)
                 }
+                .frame(height: Desk.tile)
             }
+            .accessibilityLabel(Text(verbatim: inALine(shown.name)))
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            // As wide as the rows under it.
             .buttonStyle(DeskRowStyle())
             .padding(.horizontal, Desk.rowSides)
             .padding(.vertical, Space.s)
@@ -175,21 +149,17 @@ private struct DeskFactory: View {
     }
 }
 
-/// One of the factory's own pages, its symbol on a tile.
 private struct DeskRow: View {
     let name: LocalizedStringKey
     let symbol: String
     var count = 0
-    var isNew = false
 
     var body: some View {
         HStack(spacing: Space.m) {
-            DeskTile {
-                Image(systemName: symbol)
-                    .imageScale(.small)
-            }
-            .frame(width: Space.lead)
-            Text(name).type(.callout).foregroundStyle(Paint.text)
+            Image(systemName: symbol)
+                .foregroundStyle(Paint.muted)
+                .frame(width: Desk.tile, height: Desk.tile)
+            Text(name).type(.body).foregroundStyle(Paint.text)
             Spacer(minLength: Space.s)
             if count > 0 {
                 Text(count, format: .number)
@@ -198,65 +168,12 @@ private struct DeskRow: View {
                     .padding(.horizontal, Fixed.countSides)
                     .frame(minWidth: Fixed.count, minHeight: Fixed.count)
                     .background(Paint.accentFill, in: .capsule)
-            } else if isNew {
-                DeskDot()
             }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A project by its first letter, and how much is left in it.
-private struct DeskProjectRow: View {
-    let project: ProjectInfo
-    let isNew: Bool
-
-    var body: some View {
-        let name = inALine(project.name)
-        HStack(spacing: Space.m) {
-            DeskTile {
-                Text(verbatim: name.prefix(1).uppercased())
-                    .type(.subheadlineSemibold)
-            }
-            .frame(width: Space.lead)
-            HStack(spacing: Space.s) {
-                Text(verbatim: name)
-                    .type(.callout)
-                    .foregroundStyle(Paint.text)
-                    .fontWeight(isNew ? .semibold : .regular)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if project.waits {
-                    StateMark(standing: .asksYou)
-                } else if let left = project.left {
-                    Text(verbatim: left).type(.footnote).foregroundStyle(Paint.muted).fixedSize()
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct DeskNew: View {
-    let name: LocalizedStringKey
-    let act: () -> Void
-
-    var body: some View {
-        Button(action: act) {
-            HStack(spacing: Space.m) {
-                Image(systemName: "plus")
-                    .imageScale(.small)
-                    .frame(width: Space.lead, height: Desk.tile)
-                Text(name).type(.callout)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Paint.muted)
-        }
-        .buttonStyle(DeskRowStyle())
-    }
-}
-
-/// How many projects nothing goes on in. They open under it.
 private struct DeskQuiet: View {
     let count: Int
     @Binding var isOpen: Bool
@@ -267,14 +184,14 @@ private struct DeskQuiet: View {
         Button {
             withAnimation(isStill ? nil : Desk.quick) { isOpen.toggle() }
         } label: {
-            HStack(spacing: Space.m) {
+            HStack(spacing: Space.s) {
+                Text(verbatim: "\(count) quiet").type(.body)
                 Image(systemName: "chevron.right")
                     .imageScale(.small)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: Space.lead, height: Desk.tile)
-                Text(verbatim: "\(count) quiet").type(.callout)
                 Spacer(minLength: 0)
             }
+            .frame(height: Desk.tile)
             .foregroundStyle(Paint.muted)
         }
         .buttonStyle(DeskRowStyle())
@@ -282,82 +199,33 @@ private struct DeskQuiet: View {
     }
 }
 
-/// A bot at something: its face, and what it's at.
 private struct DeskBotRow: View {
     let bot: BotInfo
     let look: Look?
     let works: Bool
-    let on: String?
+
+    @Environment(\.measures) private var measures
+
+    private var needsYou: Bool { bot.state?.mark == .asks }
 
     var body: some View {
-        let state = works ? Standing.working : bot.state
         HStack(spacing: Space.m) {
             FaceView(look: look, pixel: Pixel.row, works: works, isAwake: true)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: Space.s) {
-                    Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
-                    Spacer(minLength: Space.s)
-                    if let state { StateMark(standing: state) }
-                }
-                if let on {
-                    Text(verbatim: inALine(on))
-                        .type(.footnote)
-                        .foregroundStyle(Paint.muted)
-                        .lineLimit(1)
-                }
+            Text(verbatim: inALine(bot.id)).type(.body).foregroundStyle(Paint.text).lineLimit(1)
+            Spacer(minLength: Space.s)
+            if needsYou || works {
+                (needsYou ? Symbol.waits : .works).drawn(marking: .footnote, measures)
+                    .foregroundStyle(needsYou ? Paint.accentFill : .good)
+                    .livingMarks(!needsYou && works)
+                    .help(Text(needsYou ? "needs you" : "working"))
+                    .accessibilityLabel(Text(needsYou ? "needs you" : "working"))
             }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The bots that are free, side by side.
-private struct DeskFaces: View {
-    let bots: [BotInfo]
-    let looks: Looks
-    let store: FactoryStore
-    let deleting: Deleting
-    @Binding var chosen: DeskPlace?
-
-    var body: some View {
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: Space.lead), spacing: Space.s, alignment: .leading)],
-            alignment: .leading, spacing: Space.s
-        ) {
-            ForEach(bots, id: \.id) { bot in
-                let name = inALine(bot.id)
-                Button { chosen = .bot(bot.id) } label: {
-                    DeskFace(look: looks[bot.id], isChosen: chosen == .bot(bot.id))
-                }
-                .buttonStyle(.plain)
-                .hovered(wider: Space.xs)
-                .deletes(.bot(bot.id), by: deleting, in: store)
-                .help(Text(verbatim: name))
-                .accessibilityLabel(Text(verbatim: name))
-            }
-        }
-        // Under the faces of the rows over them.
-        .padding(.horizontal, Desk.halo)
-        .padding(.vertical, Space.xs)
-    }
-}
-
-// MARK: Its parts
-
-private struct DeskHeader: View {
-    let words: LocalizedStringKey
-
-    var body: some View {
-        Text(words)
-            .type(.caption)
-            .foregroundStyle(Paint.muted)
-            .padding(.leading, Desk.halo)
-            .padding(.top, Space.l)
-            .padding(.bottom, Space.xs)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
+/// Shared by Settings and the administrative pages, not the sidebar's rows.
 struct DeskTile<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -378,33 +246,6 @@ struct DeskTile<Content: View>: View {
     }
 }
 
-/// A free bot's face, whole.
-private struct DeskFace: View {
-    let look: Look?
-    let isChosen: Bool
-
-    var body: some View {
-        FaceView(look: look, pixel: Pixel.row, isAwake: true)
-            .background {
-                if isChosen {
-                    RoundedRectangle(cornerRadius: Desk.rowCorner).fill(Paint.text).opacity(Desk.chosen)
-                        .padding(-Space.xs)
-                }
-            }
-    }
-}
-
-private struct DeskDot: View {
-    var body: some View {
-        Circle()
-            .fill(Paint.accentFill)
-            .frame(width: Fixed.unread, height: Fixed.unread)
-            .accessibilityLabel(Text("new messages"))
-    }
-}
-
-/// The sidebar's ground: the Mac's own material, with a light blue shade
-/// from its top.
 private struct DeskSide: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -412,7 +253,6 @@ private struct DeskSide: View {
         Rectangle()
             .fill(.ultraThinMaterial)
             .overlay {
-                // The canvas holds back the colors of what's behind the window.
                 Paint.canvas.color(scheme).opacity(Desk.held)
                 LinearGradient(
                     colors: Desk.shades.map { Paint.shade.color(scheme).opacity($0) },
@@ -422,8 +262,6 @@ private struct DeskSide: View {
     }
 }
 
-/// A list that goes on past an edge fades there, as nothing else says that it
-/// does. A fade in the ground's color would show on the Mac's material.
 private struct FadesOff: ViewModifier {
     private struct Edges: Equatable {
         var top = false
@@ -458,7 +296,6 @@ private struct FadesOff: ViewModifier {
     }
 }
 
-/// Keeps what the sidebar shows up to date, whatever is beside it.
 private struct DeskKeptUp: ViewModifier {
     let store: FactoryStore?
 
