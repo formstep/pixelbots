@@ -259,6 +259,7 @@ mod tests {
             source_run_id: Some("r".into()),
             run: Some(4),
             card: None,
+            chat: None,
             whose: Whose::NotKnown,
             tainted,
             replaces: None,

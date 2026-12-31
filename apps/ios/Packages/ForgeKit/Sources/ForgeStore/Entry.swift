@@ -45,6 +45,7 @@ public final class Entry {
     private var leaving: Leaving?
     /// A pairing begun meanwhile would lose its keys.
     private var isForgetting = false
+    @ObservationIgnored private var isInFront = false
 
     public let clock: WallClock
     @ObservationIgnored private let keeper: any MacKeeper
@@ -68,9 +69,12 @@ public final class Entry {
     /// The app is in front, so the phone is unlocked. Keys that weren't read
     /// yet are.
     public func cameToFront() {
+        let wasAway = !isInFront
+        isInFront = true
         switch stage {
         case .reading, .closed: readAgain()
-        case .unreadable, .unpaired, .paired: break
+        case .paired(let paired): if wasAway { paired.session.comeBack() }
+        case .unreadable, .unpaired: break
         }
     }
 
@@ -81,10 +85,16 @@ public final class Entry {
         work = Task { await read() }
     }
 
-    /// The app isn't in front any more. A pairing doesn't outlive that.
-    public func wentToBack() { leave(.leftApp) }
+    /// The app isn't in front any more. Neither a pairing nor a connection
+    /// outlives that.
+    public func wentToBack() {
+        isInFront = false
+        leave(.leftApp)
+        paired?.session.leave()
+    }
 
-    private func read() async {
+    /// `isNew` is whether the phone was paired just now.
+    private func read(isNew: Bool = false) async {
         isReading = true
         defer { isReading = false }
         do {
@@ -92,9 +102,9 @@ public final class Entry {
                 stage = .unpaired
                 return
             }
-            let session = Session(link: mac.link, clock: clock)
-            // Not when a screen comes: a phone just paired must be back at
-            // its Mac within 30 seconds.
+            let session = Session(link: mac.link, clock: clock, isNew: isNew)
+            if !isInFront { session.leave() }
+            // Not when a screen comes: a new phone can't wait for one.
             session.start()
             stage = .paired(Paired(mac: mac.name, number: mac.number, session: session))
         } catch {
@@ -124,7 +134,7 @@ public final class Entry {
         }
         // It's kept, even if you left just then, and the one before isn't.
         paired?.session.end()
-        await read()
+        await read(isNew: true)
     }
 
     public func cancel() { leave(.cancelled) }

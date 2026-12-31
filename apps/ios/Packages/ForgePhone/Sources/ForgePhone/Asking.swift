@@ -67,7 +67,7 @@ public struct Asking: Sendable {
         let pair = HelloParams.Pairing(
             secret: Secret(code.secret.hex), name: name,
             answerKey: answerKey?.base64EncodedString())
-        let params = HelloParams(client: client, phone: RelayLink.version, pair: pair)
+        let params = HelloParams(client: client, phone: RelayConnector.version, pair: pair)
         // It has one line: this one, and never a ping.
         let calls = Calls(over: lines, patience: patience) { _ in }
         let hello = Task {

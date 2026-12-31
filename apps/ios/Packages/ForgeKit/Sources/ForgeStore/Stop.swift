@@ -22,7 +22,7 @@ public struct Stop: Hashable, Sendable {
         case .notLetIn: kind = .notLetIn
         case .wrongMac: kind = .wrongMac
         case .update(let side, let words): kind = .update(side, words: words)
-        case .macAway, .relayAway, .offline, .tooMany, .left: return nil
+        case .macAway, .relayAway, .offline, .tooMany, .left, .unknown: return nil
         }
     }
 }

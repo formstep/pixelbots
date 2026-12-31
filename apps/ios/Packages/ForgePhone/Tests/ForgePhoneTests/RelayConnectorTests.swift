@@ -13,18 +13,17 @@ private func way(to relay: String) -> Way {
         mac: Data(repeating: 7, count: 32))
 }
 
-private func link(to relay: String, _ patience: Patience = Patience()) -> RelayLink {
-    RelayLink(way(to: relay), signer: SoftwareSigner(), client: "forge-ios/test", patience: patience)
+private func connector(to relay: String, _ patience: Patience = Patience()) -> RelayConnector {
+    RelayConnector(
+        way(to: relay), signer: SoftwareSigner(), client: "forge-ios/test", patience: patience)
 }
 
-/// What it says until it isn't connected any more.
-private func states(of link: RelayLink) async -> [LinkState] {
-    var said: [LinkState] = []
-    for await state in link.states {
-        said.append(state)
-        if case .closed = state { break }
+/// How a connection ends that never opens.
+private func end(at relay: String, _ patience: Patience = Patience()) async -> Ending {
+    await connector(to: relay, patience).connect { _, _ in
+        Issue.record("nobody there is the Mac")
+    } take: { _ in
     }
-    return said
 }
 
 @Test func onlyThisMachineIsReachedWithoutTLS() throws {
@@ -48,9 +47,7 @@ func whatIsNoAddressIsntAsked(relay: String) {
 @Test(.timeLimit(.minutes(1)))
 func aPhoneSaysWhereItWantsToInTheHeaders() async throws {
     let relay = try await OddRelay("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
-    let link = link(to: relay.address)
-    link.connect()
-    #expect(await states(of: link) == [.connecting, .closed(.relayAway)])
+    #expect(await end(at: relay.address) == .unreached)
     let lines = try #require(relay.requests.first).components(separatedBy: "\r\n")
     #expect(lines.first == "GET /v1/phone HTTP/1.1")
     let headers = lines.dropFirst().map { $0.lowercased() }
@@ -61,14 +58,37 @@ func aPhoneSaysWhereItWantsToInTheHeaders() async throws {
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [
-    ("429 Too Many Requests", Why.tooMany), ("500 Internal Server Error", .relayAway),
-    ("200 OK", .relayAway),
+    ("429 Too Many Requests", Ending.known(.tooMany)), ("500 Internal Server Error", .unreached),
+    ("200 OK", .unreached),
 ])
-func aRelayThatRefusesIsToldApart(status: String, why: Why) async throws {
+func aRelayThatRefusesIsToldApart(status: String, ending: Ending) async throws {
     let relay = try await OddRelay("HTTP/1.1 \(status)\r\nContent-Length: 0\r\n\r\n")
-    let link = link(to: relay.address)
-    link.connect()
-    #expect(await states(of: link) == [.connecting, .closed(why)])
+    #expect(await end(at: relay.address) == ending)
+}
+
+/// The time for the handshake is up before anything answered, so it's not
+/// the Mac that's away.
+@Test(.timeLimit(.minutes(1)))
+func aRelayThatSaysNothingWasntReached() async throws {
+    var patience = Patience()
+    patience.handshake = .milliseconds(200)
+    let silent = try await OddRelay(nil)
+    #expect(await end(at: silent.address, patience) == .unreached)
+    #expect(silent.requests.count == 1)
+    // This one takes the socket, and no Mac answers through it.
+    let open = try await TextRelay(nil)
+    #expect(await end(at: open.address, patience) == .known(.macAway))
+}
+
+/// Whoever leaves the app leaves the relay too.
+@Test(.timeLimit(.minutes(1)))
+func aConnectionThatsCancelledEndsItsSocket() async throws {
+    let relay = try await TextRelay(nil)
+    let connecting = Task { await end(at: relay.address) }
+    try await Task.sleep(for: .milliseconds(200))
+    connecting.cancel()
+    _ = await connecting.value
+    #expect(await relay.wasLeft())
 }
 
 /// Its door would go along.
@@ -77,22 +97,22 @@ func aPhoneIsntSentToAnotherRelay() async throws {
     let other = try await OddRelay("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
     let relay = try await OddRelay(
         "HTTP/1.1 302 Found\r\nLocation: http://\(other.address)/v1/phone\r\nContent-Length: 0\r\n\r\n")
-    let link = link(to: relay.address)
-    link.connect()
-    #expect(await states(of: link) == [.connecting, .closed(.relayAway)])
+    #expect(await end(at: relay.address) == .unreached)
     #expect(relay.requests.count == 1)
     #expect(other.requests.isEmpty)
 }
 
 @Test(.timeLimit(.minutes(1)))
-func withoutAConnectionNothingIsAskedAndItCanBeTriedAgain() async throws {
+func aRelayNobodyFindsIsTriedAgainAndThenSaidToBeAway() async throws {
     // Nobody listens there.
-    let link = link(to: "127.0.0.1:1")
+    let link = LastingLink(
+        over: connector(to: "127.0.0.1:1"), networks: AsyncStream { _ in }, sleep: { _ in })
     await #expect(throws: LinkError.notConnected) { try await link.call(.botList, Data("{}".utf8)) }
-    for _ in 0..<2 {
-        link.connect()
-        #expect(await states(of: link) == [.connecting, .closed(.relayAway)])
-    }
+    link.connect()
+    var said: [LinkState] = []
+    for await state in link.states.prefix(4) { said.append(state) }
+    #expect(said == [.connecting, .closed(.unknown), .connecting, .closed(.relayAway)])
+    link.close()
 }
 
 /// A socket in a test's hands.
@@ -103,6 +123,7 @@ private final class HeldSocket: PieceSocket {
 
     private let closed = Mutex(false)
     var isClosed: Bool { closed.withLock(\.self) }
+    var isReached: Bool { true }
 
     /// It gives the pieces, and then ends with `end` or stays open.
     init(_ pieces: [Data] = [], end: SocketEnd? = nil) {
@@ -168,9 +189,7 @@ func aSocketThatFailsIsClosed() async throws {
 @Test(.timeLimit(.minutes(1)))
 func aRelayThatSendsTextIsLeft() async throws {
     let relay = try await TextRelay()
-    let link = link(to: relay.address)
-    link.connect()
-    #expect(await states(of: link) == [.connecting, .closed(.relayAway)])
+    #expect(await end(at: relay.address) == .unreached)
     #expect(await relay.wasLeft())
 }
 
@@ -211,16 +230,19 @@ func aRelayThatAnswersItsPingsIsKept() async throws {
 
 @Test func anEndIsSaidAsWhatItMeans() {
     let update = { RpcError(code: 1, message: "old", update: $0) }
-    let ends: [(any Error, Why)] = [
-        (SocketEnd.closed(.door), .notLetIn), (SocketEnd.closed(.noMac), .macAway),
-        (SocketEnd.closed(.tooMany), .tooMany), (SocketEnd.closed(.replaced), .relayAway),
-        (SocketEnd.offline, .offline), (SocketEnd.lost, .relayAway),
-        (SocketEnd.nonsense, .relayAway), (PhoneError.WrongKey, .wrongMac),
-        (PhoneError.Handshake("x"), .macAway), (LinkError.noAnswer, .macAway),
-        (LinkError.refused(update(.known(.app))), .update(.app, words: "old")),
-        (LinkError.refused(update(.known(.mac))), .update(.mac, words: "old")),
-        (LinkError.refused(update(.other("both"))), .update(.mac, words: "old")),
-        (LinkError.refused(RpcError(code: 7, message: "no")), .macAway),
+    let ends: [(any Error, Ending)] = [
+        (SocketEnd.closed(.door), .known(.notLetIn)), (SocketEnd.closed(.noMac), .known(.macAway)),
+        (SocketEnd.closed(.again), .again), (SocketEnd.closed(.tooMany), .known(.tooMany)),
+        (SocketEnd.refused(.slowDown), .known(.tooMany)), (SocketEnd.closed(.replaced), .lost),
+        (SocketEnd.closed(.closed), .lost), (SocketEnd.closed(.badFrame), .lost),
+        (SocketEnd.closed(.tooLarge), .lost), (SocketEnd.offline, .known(.offline)),
+        (SocketEnd.lost, .lost), (SocketEnd.nonsense, .unreached), (SocketEnd.noRelay, .unreached),
+        (SocketEnd.unreachable, .unreached), (PhoneError.WrongKey, .known(.wrongMac)),
+        (PhoneError.Handshake("x"), .known(.macAway)), (LinkError.noAnswer, .known(.macAway)),
+        (LinkError.refused(update(.known(.app))), .known(.update(.app, words: "old"))),
+        (LinkError.refused(update(.known(.mac))), .known(.update(.mac, words: "old"))),
+        (LinkError.refused(update(.other("both"))), .known(.update(.mac, words: "old"))),
+        (LinkError.refused(RpcError(code: 7, message: "no")), .known(.macAway)),
     ]
-    for (end, why) in ends { #expect(Why(end) == why, "\(end)") }
+    for (end, ending) in ends { #expect(Ending(end) == ending, "\(end)") }
 }

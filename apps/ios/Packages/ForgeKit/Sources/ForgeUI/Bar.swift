@@ -76,16 +76,25 @@ struct BarTitleView: View {
     }
 }
 
+/// The way to another pairing, from a factory whose Mac doesn't answer.
+struct PairAgain {
+    /// The Mac this phone is paired with.
+    let mac: String
+    let act: () -> Void
+}
+
 /// The factory's name, top left: what goes on in it and what's used, the
 /// factories on this Mac, and Settings (docs/spec-ios.md §5.9, §5.14).
 struct FactoryMenu: View {
     let session: Session
+    let pairAgain: PairAgain?
     /// The most its label takes.
     let most: CGFloat
     let open: (Place) -> Void
     let openSettings: () -> Void
 
     var body: some View {
+        let pairAgain = Self.offers(pairAgain, session.reach)
         if let shown = session.shownFactory {
             let name = inALine(shown.name)
             Menu {
@@ -106,21 +115,49 @@ struct FactoryMenu: View {
                         item("Settings", .settings, act: openSettings)
                     }
                 }
+                if let pairAgain { Section { row(pairAgain) } }
             } label: {
-                Narrowed(width: most) {
-                    FactoryLabel(name: name, waitsElsewhere: session.waitsElsewhere)
-                }
-                .dynamicTypeSize(.large)
+                label(name, waitsElsewhere: session.waitsElsewhere)
             }
             .accessibilityLabel(
                 Text(
                     verbatim: Self.spoken(
-                        name, waitsElsewhere: session.waitsElsewhere, hasSettings: session.canSend))
+                        name, waitsElsewhere: session.waitsElsewhere, hasSettings: session.canSend,
+                        pairsAgain: pairAgain != nil))
             )
             .accessibilityShowsLargeContentViewer {
                 Text(verbatim: name)
             }
+        } else if let pairAgain {
+            // The Mac hasn't said yet which factories it has.
+            let mac = inALine(pairAgain.mac)
+            Menu {
+                row(pairAgain)
+            } label: {
+                label(mac, waitsElsewhere: false)
+            }
+            .accessibilityLabel(Text(verbatim: "\(mac). Pair again"))
+            .accessibilityShowsLargeContentViewer {
+                Text(verbatim: mac)
+            }
         }
+    }
+
+    /// Only while the Mac isn't connected. One that removed its last phone
+    /// has left the relay, which looks the same as one that sleeps.
+    static func offers(_ pairAgain: PairAgain?, _ reach: Reach?) -> PairAgain? {
+        reach?.kind == .macAway ? pairAgain : nil
+    }
+
+    private func row(_ pairAgain: PairAgain) -> some View {
+        item("Pair again", .pairAgain, act: pairAgain.act)
+    }
+
+    private func label(_ name: String, waitsElsewhere: Bool) -> some View {
+        Narrowed(width: most) {
+            FactoryLabel(name: name, waitsElsewhere: waitsElsewhere)
+        }
+        .dynamicTypeSize(.large)
     }
 
     /// `2 need a look`
@@ -161,10 +198,15 @@ struct FactoryMenu: View {
         factory.standing?.word ?? (waiting > 0 ? waitForYou(waiting) : nil)
     }
 
-    static func spoken(_ name: String, waitsElsewhere: Bool, hasSettings: Bool) -> String {
+    static func spoken(
+        _ name: String, waitsElsewhere: Bool, hasSettings: Bool, pairsAgain: Bool = false
+    ) -> String {
         let elsewhere = waitsElsewhere ? ", asks wait in another factory" : ""
-        let holds = hasSettings ? "what was used, factories and settings" : "what was used and factories"
-        return "Factory \(name)\(elsewhere). Its activity, \(holds)"
+        var holds = ["Its activity", "what was used", "factories"]
+        if hasSettings { holds.append("settings") }
+        if pairsAgain { holds.append("pairing again") }
+        let last = holds.removeLast()
+        return "Factory \(name)\(elsewhere). \(holds.joined(separator: ", ")) and \(last)"
     }
 }
 

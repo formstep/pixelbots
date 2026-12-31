@@ -245,17 +245,12 @@ fn work(app: &App) -> Vec<Hint> {
 
 /// In a bot's memories.
 fn memory(app: &App) -> Vec<Hint> {
-    let order = if app.memory.least_used {
-        "newest first"
-    } else {
-        "least used first"
-    };
-    let mut keys = vec![("↑/↓", "memory")];
-    if app.memory.current().is_some() {
-        keys.extend([("e", "edit"), ("d", "delete")]);
+    let mut keys = Vec::new();
+    if app.memory_lit().is_some() {
+        keys.push(Hint::new("↑/↓", "memory"));
     }
-    keys.extend([("a", "add"), ("u", order)]);
-    let mut keys = fixed(&keys);
+    let card = app.memory_card();
+    keys.extend(card.map(|card| Hint::new("⏎", format!("open #{card}"))));
     keys.push(hint::to_prompt(app));
     keys.push(hint::out(app));
     keys

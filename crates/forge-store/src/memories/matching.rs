@@ -200,7 +200,7 @@ fn any_of(text: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::memories::tests::{by_bot, change, learned, tags, told};
-    use crate::memories::{By, For, NewMemory, Whose, save};
+    use crate::memories::{For, NewMemory, Whose, save};
     use crate::testing::{insert_run, store};
 
     /// What qa is given in `project` for "database", and whether each fits.
@@ -227,7 +227,7 @@ mod tests {
             told(tx, "Say what you ran.")?;
             insert_run(tx, "r")?;
             let every = NewMemory {
-                by: By::Run("r", For::EveryProject),
+                kept_for: For::EveryProject,
                 ..by_bot("qa", "Never drop a database.", &[])
             };
             let every = save(tx, every)?.expect("room");
@@ -402,8 +402,8 @@ mod tests {
             learned(tx, "shop", "The tests need Postgres.")?;
             learned(tx, "web", "Use pnpm for the scripts, never npm.")?;
             let gone = learned(tx, "shop", "Tests need Redis.")?;
-            crate::memories::gone::delete(tx, gone)?;
             insert_run(tx, "r")?;
+            crate::memories::gone::drop_one(tx, "qa", gone, "r", "no")?.expect("dropped");
             save(tx, by_bot("developer", "Tests need Postgres.", &[]))?.expect("room");
             save(tx, by_bot("qa", "Say it.", &tags(&["postgres", "tests"])))?.expect("room");
             Ok(())

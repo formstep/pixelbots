@@ -110,11 +110,9 @@ pub mod method {
         /// asked again. It takes the card's number.
         pub const CARD_TAKE_BACK: &str = "card.take_back";
 
+        /// A bot's memories, to read: it keeps them up itself (ADR 67).
         pub const MEMORY_LIST: &str = "memory.list";
         pub const MEMORY_SEARCH: &str = "memory.search";
-        pub const MEMORY_CREATE: &str = "memory.create";
-        pub const MEMORY_UPDATE: &str = "memory.update";
-        pub const MEMORY_DELETE: &str = "memory.delete";
 
         pub const ARTIFACT_LIST: &str = "artifact.list";
         pub const ARTIFACT_GET: &str = "artifact.get";

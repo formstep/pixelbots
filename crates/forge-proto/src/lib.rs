@@ -64,8 +64,8 @@ pub use mcp::{
     McpToolAsked, McpToolInfo, McpToolsAsk,
 };
 pub use memory::{
-    MemoryCreateParams, MemoryInfo, MemoryList, MemoryListParams, MemoryParams, MemorySearchParams,
-    MemoryUpdateParams,
+    GoneMemory, MemoryGone, MemoryInfo, MemoryList, MemoryListParams, MemorySearchParams,
+    MemoryWent, MemoryWhose,
 };
 pub use methods::{
     BotInfo, Check, DaemonStatus, Face, FactoryParams, FactorySummary, HelloParams, HelloResult,
@@ -125,12 +125,16 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
 /// The protocol of the oldest client this build's forged still serves.
 ///
-/// 39: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
+/// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
 /// bot, or what one is told), which an older client can't read, and a `plan`
 /// has the bots it makes (`new_bots`), which one would pass over.
+/// 39: a memory says whose it is, what it was learned from and where, and
+/// how it went, which an older client can't read; `memory.list` has those
+/// that are gone and no order of its own (`least_used`), and `memory.create`,
+/// `memory.update` and `memory.delete` are gone (ADR 67).
 /// 38: an approval may be a `plan` or a `project_change` (a bot proposes a
 /// project, or changes to one), which an older client can't read.
 /// 37 has `settings.bots_at_once.*`, which an older forged doesn't know.
@@ -252,7 +256,7 @@ pub const PROTOCOL_VERSION: u32 = 39;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 39;
+pub const MIN_PROTOCOL_VERSION: u32 = 40;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

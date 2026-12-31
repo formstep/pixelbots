@@ -159,6 +159,46 @@ import Testing
         #expect(world.session.reach == nil)
     }
 
+    /// The line comes with the first reason, and that stands until another is
+    /// known. A try that fails as the last did isn't news to VoiceOver.
+    @Test func aLossWithoutAReasonIsSaidOnceOneIsKnown() async throws {
+        let world = try await World.open()
+        world.link.lose(.unknown)
+        try await world.until { !world.session.isOpen }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(world.session.reach == nil)
+        world.link.lose(.relayAway)
+        try await world.until { world.session.reach?.kind == .relayAway }
+        let said = world.session.reach
+        for why in [Why.unknown, .relayAway] {
+            world.pass(30)
+            world.link.lose(why)
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(world.session.reach == said, "\(why)")
+        }
+        // Once it's back, the old reason is gone too.
+        try await world.connect()
+        #expect(world.session.reach == nil)
+        world.link.lose(.unknown)
+        try await world.until { !world.session.isOpen }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(world.session.reach == nil)
+    }
+
+    @Test func whoComesBackIsntToldOfTheTimeAway() async throws {
+        let world = try await World.open()
+        world.link.lose(.macAway)
+        try await world.until { world.session.reach != nil }
+        world.session.leave()
+        try await world.until { world.session.reach == nil }
+        world.session.comeBack()
+        world.link.lose(.macAway)
+        try await world.until { world.session.reach != nil }
+        #expect(
+            world.session.reach?.words(in: world.session.clock.calendar).hasSuffix("at 10:44.")
+                == true)
+    }
+
     @Test func aScreenThatNeverLoadedDoesntSayHowThingsStood() async throws {
         let world = World()
         world.session.start()

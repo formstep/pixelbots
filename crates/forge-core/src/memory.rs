@@ -1,8 +1,8 @@
 //! Memories (spec §5.3): a bot's private notes.
 //!
-//! A bot saves, replaces and drops them during its runs; you view, edit
-//! and delete them. Local to this Mac and private to the bot; never in the
-//! factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
+//! A bot saves, replaces and drops them during its runs; you see them and
+//! change none by hand. Local to this Mac and private to the bot; never in
+//! the factory repo. Each bot keeps at most [`MAX_PER_BOT`]; the least used
 //! makes room for a new one.
 
 use crate::redact::Redactor;

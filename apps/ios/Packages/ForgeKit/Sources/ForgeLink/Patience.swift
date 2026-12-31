@@ -12,6 +12,12 @@ public struct Patience: Sendable {
     /// Between two questions whether the Mac is still there.
     public var ping: Duration = .seconds(20)
     public var pong: Duration = .seconds(10)
+    /// Before each next try to connect; the last one from then on.
+    public var waits: [Duration] = [1, 2, 4, 8, 16, 30].map { .seconds($0) }
+    /// Before the next try once too much was sent.
+    public var tooMany: Duration = .seconds(60)
+    /// How long a connection lasts until the waits start over.
+    public var steady: Duration = .seconds(60)
     /// Calls without an answer; more wait their turn. forged reads no
     /// further past 16.
     public var atOnce = 12

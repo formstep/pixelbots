@@ -35,7 +35,7 @@ public actor PhoneKeeper: MacKeeper {
         do {
             guard let pairing = try await pairings.current() else { return nil }
             let signer = try await pairings.signer(for: pairing)
-            let link = RelayLink(pairing.way, signer: signer, client: client)
+            let link = LastingLink(pairing.way, signer: signer, client: client)
             return KeptMac(name: pairing.mac, number: pairing.number, link: link)
         } catch KeepError.unreadable, KeepError.noKey {
             throw .unreadable

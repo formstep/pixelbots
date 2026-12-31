@@ -10,24 +10,27 @@ public struct Reach: Hashable, Sendable {
     }
 
     public var kind: Kind
-    /// When it last couldn't be reached.
-    public var at: Date
+    /// When it's tried again after too much was sent. None under a `Stop`,
+    /// where you try again yourself. The other waits are too short to say,
+    /// and a try that fails as the last one did changes nothing here.
+    public var againAt: Date?
     /// When what's on screen was last true. None before anything was read.
     public var stoodAt: Date?
 
-    private static let pause: TimeInterval = 60
+    private static let pause = TimeInterval(Patience().tooMany.components.seconds)
 
-    /// None where a screen of its own says why (`Stop`), and where the app
-    /// left by itself.
-    init?(_ why: Why, at: Date, stoodAt: Date?) {
+    /// None where a screen of its own says why (`Stop`), where the app left by
+    /// itself, and where it isn't known yet.
+    init?(_ why: Why, at: Date, stoodAt: Date?, goesOn: Bool = true) {
         switch why {
         case .macAway: kind = .macAway
         case .relayAway: kind = .relayAway
         case .offline: kind = .offline
-        case .tooMany: kind = .tooMany
-        case .notLetIn, .wrongMac, .update, .left: return nil
+        case .tooMany:
+            kind = .tooMany
+            if goesOn { againAt = at + Self.pause }
+        case .notLetIn, .wrongMac, .update, .left, .unknown: return nil
         }
-        self.at = at
         self.stoodAt = stoodAt
     }
 
@@ -48,7 +51,8 @@ public struct Reach: Hashable, Sendable {
             return moment.clock(moment.ms)
         }
         if kind == .tooMany {
-            return "Trying again at \(clock(at + Self.pause))."
+            return againAt.map { "Trying again at \(clock($0))." }
+                ?? "Wait a minute, then try again."
         }
         let why = "It may be asleep or off, or Forge isn't running."
         let age = stoodAt.map { "This is how things stood at \(clock($0))." }

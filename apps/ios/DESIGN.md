@@ -408,6 +408,7 @@ diamond doesn't say that something waits.
 | Closing a sheet or a picture shown whole | `xmark` |
 | A menu: Activity, Used, Settings, a factory with a problem, the chosen factory | `list.bullet`, `chart.bar`, `gearshape`, `exclamationmark`, `checkmark` |
 | The factory menu: Knowledge | `book.closed` |
+| The factory menu: Pair again | `qrcode` |
 | A menu: Photo Library, Take Photo, Paste (the pairing code) | `photo`, `camera`, `doc.on.clipboard` |
 | Share a picture | `square.and.arrow.up` |
 | The app or the Mac is too old for the other | `arrow.down.circle` |
@@ -593,6 +594,7 @@ slides.
 - **Words:** the spec's §4.3, whole, folded only as above.
 - **Nothing ever says "connected".** When the line is gone, the Mac is reached.
 - **It isn't red.** Being away from the Mac is ordinary.
+- **It has no button.** While the Mac isn't connected, "Pair again" is the last row of the factory menu. Before any factory is known, the menu carries the Mac's name and holds only that row.
 
 ### Empty line (`.empty`), failure (`.failure`), skeleton (`.skeleton`)
 

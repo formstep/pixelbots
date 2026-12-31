@@ -267,7 +267,6 @@ fn where_letters_are_text_or_an_answer_slash_and_bang_are_too() {
     let fixtures = [
         "a form, writing",
         "searching the log",
-        "deleting a memory",
         "typing how many bots work at once",
         "typing a secret's value",
         "a secret's value cut short",
