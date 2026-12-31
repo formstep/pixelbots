@@ -98,7 +98,7 @@ says so and takes no answer until you've seen it as it is.
 
 | Page | What it does | Calls |
 |---|---|---|
-| Results | What each card's work came to: before and after, beside each other or with a line you move, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
+| Results | What each card's work came to: before and after, beside each other, never so high that a result doesn't fit in the window (a click fills the window with one), and what was tried (§10.5) | `result.list`, `result.picture` |
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |

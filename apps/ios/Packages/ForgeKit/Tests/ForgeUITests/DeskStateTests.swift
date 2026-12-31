@@ -324,13 +324,14 @@ import Testing
         #expect(try await its("Let bots start by themselves")?.value == "0")
     }
 
-    /// One choice stands for all of them, and a click fills the window.
-    @Test func resultsAreComparedAllInOneWay() async throws {
+    /// Before and after are beside each other, with nothing to choose, and a
+    /// click fills the window.
+    @Test func resultsShowBeforeAndAfter() async throws {
         let (stage, session) = try await stage("results", Changed())
         try await until { session.shown?.shelf.results.value != nil }
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
-        #expect(try await stage.heard().count { $0.label == "Slide" } == 1)
+        #expect(try await !stage.heard().contains { $0.role == "AXRadioButton" })
         try #require(try await stage.heard().first { $0.label == "Before" && $0.role == "AXButton" }).press()
         try await Task.sleep(for: .milliseconds(500))
         try await stage.settle()

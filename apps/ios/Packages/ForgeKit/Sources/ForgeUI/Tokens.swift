@@ -268,9 +268,8 @@ enum Desk {
     static let named = 4
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 232, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
-    /// The line between before and after, and the knob on it.
+    /// A line down a page, and the gap between rows that light up.
     static let divide: CGFloat = 2
-    static let knob: CGFloat = 36
     /// How much of the shade there is from the sidebar's top to its foot,
     /// and how much of the canvas is under it.
     static let shades: [Double] = [0.17, 0.05]
