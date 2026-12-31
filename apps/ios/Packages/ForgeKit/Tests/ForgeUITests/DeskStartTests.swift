@@ -168,14 +168,15 @@ import Testing
         let store = try #require(session.shown)
         let info = try #require(store.waitingAsks.first)
         let seen = Seen(store, at: Moment(session.clock.now(), calendar: session.clock.calendar), isAway: false)
-        let stage = try await Stage(
-            DeskAsk(info: info, store: store, seen: seen)
-                .environment(\.isDesk, true).environment(\.device, .away),
-            of: session, Self.window)
+        let ask = DeskAsk(info: info, store: store, seen: seen)
+            .environment(\.isDesk, true).environment(\.device, .away)
+        let light = Self.window.with { $0.scheme = .light }
+        try await Stage(ask, of: session, light).picture().keep("desk-mention-away-light")
+        let stage = try await Stage(ask, of: session, Self.window)
         // A click in its first moment was meant for what was there before.
         try await Task.sleep(for: Desk.rest * 2)
         let heard = try await stage.heard()
-        try stage.picture().keep("desk-mention-away")
+        try stage.picture().keep("desk-mention-away-dark")
         #expect(heard.contains { $0.label == "Dismiss it" && $0.isOn })
         link.answer(.approvalList, "[]")
         try #require(heard.first { $0.label == "Seen" && $0.isOn }).press()

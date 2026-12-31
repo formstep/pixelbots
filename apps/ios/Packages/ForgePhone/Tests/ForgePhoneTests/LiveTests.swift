@@ -309,6 +309,8 @@ struct LiveTests {
                 return
             }
             second.close()
+            #expect(try await next(second) == .closed(.left))
+            try await writesAndAnswersAMention(over: second, in: folder)
             try await again.forget()
             #expect(try await again.current() == nil)
             #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
@@ -506,6 +508,48 @@ struct LiveTests {
         await refused("this request_id was used for another request") {
             try await link.call(.channelPost, try Wire.encode(other))
         }
+    }
+
+    /// As the app has it, with its stores: what's written is on disk until
+    /// the Mac has it, and the mention that comes back is dismissed.
+    @MainActor
+    private func writesAndAnswersAMention(over link: LastingLink, in folder: URL) async throws {
+        let kept = folder.appending(path: "kept", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let files = {
+            FileManager.default.enumerator(at: kept, includingPropertiesForKeys: nil)?
+                .compactMap { ($0 as? URL)?.pathExtension == "json" ? $0 : nil }.count
+        }
+        let session = Session(link: link, clock: .phone, in: kept)
+        session.start()
+        while session.shown?.asks.value == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let store = try #require(session.shown)
+        store.show([.asks])
+
+        let sending = Task { await store.send("@developer say hi to @you", to: .lead) }
+        guard case .posted = await sending.value else {
+            Issue.record("it isn't posted")
+            return
+        }
+        #expect(files() == 0, "the Mac has it")
+        let mention = { store.asks.value?.first { if case .mention = $0.ask { true } else { false } } }
+        for _ in 0..<500 where mention() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let ask = try #require(mention())
+        await store.answers.give(.deny, to: ask, in: store)
+        #expect(store.answers.taken == 1 && store.answers.standing(of: ask.id, in: store) == .init())
+        #expect(store.asks.value?.contains { $0.id == ask.id } == false)
+
+        // The app is left with a message on its way: it waits for the Mac.
+        let last = Task { await store.send("@you a note", to: .lead) }
+        while store.chat(.lead).outgoing.first?.firstSent == nil { await Task.yield() }
+        #expect(files() == 1, "on disk before it's sent")
+        session.leave()
+        guard case .posted = await last.value else {
+            Issue.record("the last one isn't posted")
+            return
+        }
+        #expect(files() == 0)
+        await session.hasLeft()
     }
 
     /// A chat whose newest page is longer than a phone gets in an answer, as
