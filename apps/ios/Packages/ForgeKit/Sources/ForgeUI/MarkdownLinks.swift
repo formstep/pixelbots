@@ -8,8 +8,8 @@ enum Bare: AttributedStringKey {
     static let name = "forge.bare"
 }
 
-/// The same, where the text is laid out.
-private struct BareMark: TextAttribute {
+/// A link's address, where the text is laid out.
+private struct LinkMark: TextAttribute {
     let url: URL
 }
 
@@ -24,15 +24,15 @@ extension AttributedString {
 }
 
 extension Text {
-    /// `words`, with each bare address marked where it's laid out.
+    /// `words`, with each link marked where it's laid out.
     init(tapping words: AttributedString) {
-        guard words.runs.contains(where: { $0[Bare.self] != nil }) else {
+        guard words.runs.contains(where: { $0.link != nil }) else {
             self.init(words)
             return
         }
-        let parts = words.runs[Bare.self].map { url, range in
+        let parts = words.runs[\.link].map { url, range in
             let part = Text(AttributedString(words[range]))
-            return url.map { part.customAttribute(BareMark(url: $0)) } ?? part
+            return url.map { part.customAttribute(LinkMark(url: $0)) } ?? part
         }
         self = Self.joined(parts[...])
     }
@@ -46,22 +46,58 @@ extension Text {
     }
 }
 
+/// Where a link stands in a text, and what a tap there does.
+struct LinkArea {
+    let url: URL
+    let at: Anchor<CGRect>
+    let open: OpenURLAction
+}
+
+struct LinkAreas: PreferenceKey {
+    static let defaultValue: [LinkArea] = []
+
+    static func reduce(value: inout [LinkArea], nextValue: () -> [LinkArea]) {
+        value += nextValue()
+    }
+}
+
 extension View {
-    /// Makes a bare address on a line of its own as high to hit as a button.
-    /// The words themselves are the system's to tap; what's added is over and
-    /// under them, in the text's own room.
+    /// Says where the links of this text can be hit, for `hitsLinks` around
+    /// it. A bare address on a line of its own is as high to hit as a button.
+    /// In the Mac app a link is the system's to click.
     @ViewBuilder
-    func reached(_ isBare: Bool) -> some View {
-        if isBare {
-            frame(minHeight: Space.tap)
-                .overlayPreferenceValue(Text.LayoutKey.self) { ReachOfAddresses(layouts: $0) }
-        } else {
+    func reached(_ words: AttributedString, isDesk: Bool) -> some View {
+        if isDesk || !words.runs.contains(where: { $0.link != nil }) {
             self
+        } else {
+            frame(minHeight: words.runs.contains { $0[Bare.self] != nil } ? Space.tap : nil)
+                .overlayPreferenceValue(Text.LayoutKey.self) { SaysLinkAreas(layouts: $0) }
+        }
+    }
+
+    /// Takes the taps on the links of the lines in it, over all of them: a
+    /// line whose words can be selected takes those up to 16 points over
+    /// itself, so half of a link right over it would do nothing.
+    func hitsLinks() -> some View {
+        overlayPreferenceValue(LinkAreas.self) { areas in
+            if !areas.isEmpty {
+                GeometryReader { room in
+                    ForEach(Array(areas.enumerated()), id: \.offset) { _, area in
+                        let rect = room[area.at]
+                        Color.clear
+                            .contentShape(.rect)
+                            .onTapGesture { area.open(area.url) }
+                            .frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
         }
     }
 }
 
-struct ReachOfAddresses: View {
+private struct SaysLinkAreas: View {
     let layouts: Text.LayoutKey.Value
 
     @Environment(\.openURL) private var openURL
@@ -69,53 +105,54 @@ struct ReachOfAddresses: View {
     var body: some View {
         GeometryReader { room in
             let bounds = CGRect(origin: .zero, size: room.size)
-            let areas = AddressLine.all(layouts, room).flatMap { line in
-                line.overAndUnder(in: bounds).map { (url: line.url, rect: $0) }
-            }
-            ForEach(Array(areas.enumerated()), id: \.offset) { _, area in
+            ForEach(Array(LinkLine.all(layouts, room).enumerated()), id: \.offset) { _, line in
+                let rect = line.reach(in: bounds)
                 Color.clear
-                    .contentShape(.rect)
-                    .onTapGesture { openURL(area.url) }
-                    .frame(width: area.rect.width, height: area.rect.height)
-                    .position(x: area.rect.midX, y: area.rect.midY)
+                    .frame(width: rect.width, height: rect.height)
+                    .anchorPreference(key: LinkAreas.self, value: .bounds) {
+                        [LinkArea(url: line.url, at: $0, open: openURL)]
+                    }
+                    .position(x: rect.midX, y: rect.midY)
             }
         }
-        .accessibilityHidden(true)
+        // Not hidden from VoiceOver, which hears nothing of these: hidden, on
+        // a Mac the whole line would be.
+        .allowsHitTesting(false)
     }
 }
 
-/// Where a line of a bare address stands in its text.
-struct AddressLine {
+/// Where a line of a link stands in its text.
+struct LinkLine {
     let url: URL
     let rect: CGRect
-    /// Whether the text has no line over it, and none under it.
-    let isFirst: Bool
-    let isLast: Bool
+    /// Where the line of text over it ends, and the one under it begins.
+    let over: CGFloat?
+    let under: CGFloat?
 
-    /// The room its text has over it and under it, up to `bounds`. Never
-    /// where another line is, nor outside: a tap there would open this
-    /// address in place of the one that's seen.
-    func overAndUnder(in bounds: CGRect) -> [CGRect] {
-        let over = isFirst ? rect.minY - bounds.minY : 0
-        let under = isLast ? bounds.maxY - rect.maxY : 0
-        return [(bounds.minY, over), (rect.maxY, under)].filter { $0.1 > 0 }.map {
-            CGRect(x: rect.minX, y: $0, width: rect.width, height: $1)
-        }
+    /// Where a tap opens it: up to halfway to its text's other lines, and as
+    /// far as `bounds`, its text's own room, where there's none.
+    func reach(in bounds: CGRect) -> CGRect {
+        let top = over.map { ($0 + rect.minY) / 2 } ?? min(bounds.minY, rect.minY)
+        let end = under.map { ($0 + rect.maxY) / 2 } ?? max(bounds.maxY, rect.maxY)
+        return CGRect(x: rect.minX, y: top, width: rect.width, height: end - top)
     }
 
-    static func all(_ layouts: Text.LayoutKey.Value, _ room: GeometryProxy) -> [AddressLine] {
+    static func all(_ layouts: Text.LayoutKey.Value, _ room: GeometryProxy) -> [LinkLine] {
         layouts.flatMap { anchored in
             let origin = room[anchored.origin]
+            let lines = anchored.layout.map {
+                $0.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+            }
             return anchored.layout.enumerated().flatMap { at, line in
-                let high = line.typographicBounds.rect
-                return line.compactMap { run -> AddressLine? in
-                    guard let mark = run[BareMark.self] else { return nil }
+                line.compactMap { run -> LinkLine? in
+                    guard let mark = run[LinkMark.self] else { return nil }
                     let wide = run.typographicBounds.rect
                     let rect = CGRect(
-                        x: wide.minX, y: high.minY, width: wide.width, height: high.height)
-                    return AddressLine(
-                        url: mark.url, rect: rect.offsetBy(dx: origin.x, dy: origin.y),
-                        isFirst: at == 0, isLast: at == anchored.layout.count - 1)
+                        x: wide.minX + origin.x, y: lines[at].minY, width: wide.width,
+                        height: lines[at].height)
+                    return LinkLine(
+                        url: mark.url, rect: rect, over: at > 0 ? lines[at - 1].maxY : nil,
+                        under: at + 1 < lines.count ? lines[at + 1].minY : nil)
                 }
             }
         }
@@ -161,6 +198,13 @@ struct AsksToOpen: ViewModifier {
 
     static func question(_ url: URL) -> String { "Open \(url.absoluteString)?" }
 
+    /// The same for the system's question, which takes no style of ours and
+    /// puts a hyphen where a word breaks: one that isn't in the address you
+    /// decide by. With a break allowed after each character it puts none.
+    static func shown(_ url: URL) -> String {
+        "Open \(url.absoluteString.map(String.init).joined(separator: "\u{200B}"))?"
+    }
+
     @State private var asked: URL?
     @Environment(\.openURL) private var openURL
 
@@ -184,7 +228,7 @@ struct AsksToOpen: ViewModifier {
                 }
             )
             .confirmationDialog(
-                Text(verbatim: asked.map(Self.question) ?? ""),
+                Text(verbatim: asked.map(Self.shown) ?? ""),
                 isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }),
                 titleVisibility: .visible, presenting: asked
             ) { url in

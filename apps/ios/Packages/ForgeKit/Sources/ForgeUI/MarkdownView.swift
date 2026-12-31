@@ -68,6 +68,7 @@ struct MarkdownPiece: View, Equatable {
                 view(reading.parts[at], hasCaret: at == reading.caret)
             }
         }
+        .hitsLinks()
         .frame(maxWidth: isWide ? .infinity : nil, alignment: .leading)
     }
 
@@ -208,6 +209,7 @@ private struct LineView: View {
     // the chat, and every line of it would be made anew.
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let ink = Ink(
@@ -246,11 +248,10 @@ private struct LineView: View {
     @ViewBuilder
     private func still(_ words: AttributedString) -> some View {
         let text = Text(tapping: words).foregroundStyle(style.paint)
-        let isBare = words.runs.contains { $0[Bare.self] != nil }
         if style.hasMenu {
-            text.reached(isBare)
+            text.reached(words, isDesk: isDesk)
         } else {
-            text.textSelection(.enabled).reached(isBare)
+            text.textSelection(.enabled).reached(words, isDesk: isDesk)
         }
     }
 }
