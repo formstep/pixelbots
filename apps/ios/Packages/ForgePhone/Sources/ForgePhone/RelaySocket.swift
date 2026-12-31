@@ -48,12 +48,21 @@ final class RelaySocket: NSObject, PieceSocket, URLSessionTaskDelegate {
         var within = Duration.seconds(relayWire().pongWithin)
     }
 
+    /// The most bytes a relay sends in one message.
+    private static let longest = Int(relayWire().longestMessage)
+
+    /// The system always offers to take messages compressed, a relay on
+    /// Cloudflare does so, and TLS only gets longer by it: a few bytes for each
+    /// block. The system counts them as they come, so a piece of the longest
+    /// kind needs room for those.
+    private static let compressing = 1_024
+
     private let task: URLSessionWebSocketTask
     private let pinging: Task<Void, Never>
 
     init(_ request: URLRequest, pings: Pings = Pings()) {
         let task = Self.session.webSocketTask(with: request)
-        task.maximumMessageSize = Int(relayWire().longestMessage)
+        task.maximumMessageSize = Self.longest + Self.compressing
         self.task = task
         pinging = Task { await Self.ping(task, pings) }
         super.init()
@@ -97,7 +106,9 @@ final class RelaySocket: NSObject, PieceSocket, URLSessionTaskDelegate {
         } catch {
             throw end(error)
         }
-        guard case .data(let piece) = message else { throw SocketEnd.nonsense }
+        guard case .data(let piece) = message, piece.count <= Self.longest else {
+            throw SocketEnd.nonsense
+        }
         return piece
     }
 

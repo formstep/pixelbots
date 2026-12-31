@@ -277,6 +277,10 @@ connects while the Mac is away is closed with 4404, and what it missed it gets f
 | Idle time | none: a silent socket sleeps and costs nothing | | |
 | A line of the protocol, a picture, requests at once | not the relay's: [§5.7](#57-limits-for-each-phone) | forged | |
 
+A phone counts what it gets itself, too. Apple's WebSocket always offers compression and workerd
+takes it, which makes a full message of TLS a few bytes longer on the way, so the app's socket lets
+1,024 bytes more through and then measures the message.
+
 Cloudflare's own limits sit above these: a received WebSocket message may be
 [32 MiB](https://developers.cloudflare.com/durable-objects/platform/limits/), an object may hold
 [32,768 hibernating sockets](https://developers.cloudflare.com/durable-objects/api/state/), and the

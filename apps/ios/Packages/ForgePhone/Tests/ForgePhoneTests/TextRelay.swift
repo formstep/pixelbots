@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// A WebSocket on this Mac that sends each phone a text, if it has one, and
-/// then keeps the socket open.
+/// A WebSocket on this Mac that sends each phone one message, a text or a
+/// piece, if it has one, and then keeps the socket open.
 final class TextRelay: Sendable {
     private let listener: NWListener
     private let left: AsyncStream<Void>
@@ -12,7 +12,16 @@ final class TextRelay: Sendable {
     let address: String
 
     /// `pongs` is whether it answers a ping.
-    init(_ words: String? = "hello", pongs: Bool = true) async throws {
+    convenience init(_ words: String? = "hello", pongs: Bool = true) async throws {
+        try await self.init(words.map { (Data($0.utf8), .text) }, pongs: pongs)
+    }
+
+    /// It sends a piece, as a relay does.
+    convenience init(piece: Data) async throws {
+        try await self.init((piece, .binary), pongs: true)
+    }
+
+    private init(_ first: (Data, NWProtocolWebSocket.Opcode)?, pongs: Bool) async throws {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let webSocket = NWProtocolWebSocket.Options()
@@ -23,7 +32,7 @@ final class TextRelay: Sendable {
         (left, leaves) = AsyncStream.makeStream()
         let (states, state) = AsyncStream<NWListener.State>.makeStream()
         listener.stateUpdateHandler = { state.yield($0) }
-        listener.newConnectionHandler = { [leaves] in Self.serve($0, words, leaves) }
+        listener.newConnectionHandler = { [leaves] in Self.serve($0, first, leaves) }
         listener.start(queue: .global())
         for await now in states {
             if case .ready = now { break }
@@ -46,14 +55,15 @@ final class TextRelay: Sendable {
     }
 
     private static func serve(
-        _ connection: NWConnection, _ words: String?, _ leaves: AsyncStream<Void>.Continuation
+        _ connection: NWConnection, _ first: (Data, NWProtocolWebSocket.Opcode)?,
+        _ leaves: AsyncStream<Void>.Continuation
     ) {
         connection.start(queue: .global())
-        if let words {
-            let text = NWConnection.ContentContext(
-                identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
+        if let (content, kind) = first {
+            let message = NWConnection.ContentContext(
+                identifier: "message", metadata: [NWProtocolWebSocket.Metadata(opcode: kind)])
             connection.send(
-                content: Data(words.utf8), contentContext: text,
+                content: content, contentContext: message,
                 completion: .contentProcessed { _ in })
         }
         listen(to: connection, leaves)
