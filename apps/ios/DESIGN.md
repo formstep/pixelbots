@@ -609,7 +609,8 @@ would, and both worked."), and each thing tried after `checkmark` in `good` or `
 ### A bot's page on the phone
 
 The face large and in the middle (a pixel of 8), the name in Title 2 under it, what the bot is for
-in Subheadline, `muted`, centered. Then its cards by project: the title in Body, how it stands in
+in Subheadline, `muted`: one line stands in the middle, a longer one is read from the leading
+edge. Then its cards by project: the title in Body, how it stands in
 Subheadline, and for one that goes on or failed how its bot's last words begin. No card has its
 number here. The prompt at the foot writes to the bot.
 

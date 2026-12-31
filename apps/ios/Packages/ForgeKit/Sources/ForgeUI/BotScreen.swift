@@ -108,6 +108,10 @@ struct BotHead: View {
         }
     }
 
+    private var about: some View {
+        MarkdownView(text: words ?? bot.description, style: .muted).equatable()
+    }
+
     /// The face large and in the middle, as over a chat, with who it is
     /// under it.
     private var onPhone: some View {
@@ -118,9 +122,12 @@ struct BotHead: View {
                 .type(.title2)
                 .foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
-            MarkdownView(text: words ?? bot.description, style: .muted).equatable()
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            // One line stands in the middle, under the name. A longer one is
+            // read from the leading edge, as every paragraph is.
+            ViewThatFits(in: .horizontal) {
+                about.fixedSize()
+                about.fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Space.xs)

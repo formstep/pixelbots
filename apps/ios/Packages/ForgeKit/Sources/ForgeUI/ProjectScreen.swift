@@ -50,15 +50,16 @@ struct ProjectScreen: View {
             EmptyLine("No cards yet. Write to \(inALine(name)) for a first one.")
         } else {
             ForEach(list.columns) { column in
-                self.column(column, seen)
+                self.column(column, seen, isFirst: column.id == list.columns.first?.id)
             }
         }
     }
 
     @ViewBuilder
-    private func column(_ column: BoardList.Column, _ seen: Seen) -> some View {
+    private func column(_ column: BoardList.Column, _ seen: Seen, isFirst: Bool) -> some View {
         let count = column.cards.count
-        SectionLabel(name: "\(column.name) \(count)")
+        // The first stands as near under the bar as on every other page.
+        SectionLabel(name: "\(column.name) \(count)", isFirst: isFirst)
         let cards = whole.contains(column.id) ? column.cards : column.folded
         ForEach(cards, id: \.number) { card in
             row(card, seen)
