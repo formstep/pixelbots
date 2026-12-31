@@ -105,6 +105,7 @@ mod tests {
             let bot = Bot {
                 config,
                 system_prompt: String::new(),
+                instructions_linked: false,
                 skills: Vec::new(),
                 template: None,
             };

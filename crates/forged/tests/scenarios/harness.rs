@@ -63,6 +63,9 @@ pub struct Daemon {
     /// How long a session may take to say your limits, from the next
     /// (re)start.
     pub limits_within: Duration,
+    /// The `claude` forged is started with, from the next (re)start: the fake
+    /// one, or `None` to have it look on the login environment's `PATH`.
+    pub claude: Option<PathBuf>,
     /// Run bots in the real Claude Code with your login environment, from
     /// the next (re)start: only for tests you opt in to.
     pub real_claude: bool,
@@ -130,6 +133,14 @@ impl Daemon {
         Self::serve(turns, root, factory).await
     }
 
+    /// A daemon that serves no factory yet. One a test makes with the id
+    /// [`MAIN`] in [`Daemon::factory_path`] is the one it serves then.
+    pub async fn without_a_factory(turns: impl IntoIterator<Item = FakeTurn>) -> Self {
+        let root = tempfile::tempdir().expect("a folder");
+        let factory = root.path().join("factory");
+        Self::up(turns, root, factory).await
+    }
+
     /// Like [`Daemon::start_with`], with its main project working in a new
     /// folder, `app`.
     pub async fn start_in_app(
@@ -170,6 +181,25 @@ impl Daemon {
         root: tempfile::TempDir,
         factory: PathBuf,
     ) -> Self {
+        let d = Self::up(turns, root, factory).await;
+        let client = d.client().await;
+        let _: serde_json::Value = client
+            .call(
+                method::FACTORY_REGISTER,
+                PathParams {
+                    path: d.factory.display().to_string(),
+                },
+            )
+            .await
+            .expect("register");
+        d
+    }
+
+    async fn up(
+        turns: impl IntoIterator<Item = FakeTurn>,
+        root: tempfile::TempDir,
+        factory: PathBuf,
+    ) -> Self {
         let home = tempfile::tempdir().expect("temp home");
         let fake = Arc::new(FakeModel::scripted(turns, Duration::ZERO));
         let model = tokio::net::UnixListener::bind(home.path().join("model.sock"))
@@ -186,6 +216,7 @@ impl Daemon {
             session_env: Vec::new(),
             starts_within: WAIT,
             limits_within: WAIT,
+            claude: Some(env!("CARGO_BIN_EXE_forge-fake-claude").into()),
             real_claude: false,
             programs: Vec::new(),
             mac: MAC.into(),
@@ -197,16 +228,6 @@ impl Daemon {
             task: None,
         };
         d.boot().await;
-        let client = d.client().await;
-        let _: serde_json::Value = client
-            .call(
-                method::FACTORY_REGISTER,
-                PathParams {
-                    path: d.factory.display().to_string(),
-                },
-            )
-            .await
-            .expect("register");
         d
     }
 
@@ -224,7 +245,7 @@ impl Daemon {
             }
         } else {
             forged::DaemonConfig {
-                claude: Some(env!("CARGO_BIN_EXE_forge-fake-claude").into()),
+                claude: self.claude.clone(),
                 bridge: env!("CARGO_BIN_EXE_forged").into(),
                 session_env: [
                     ("FORGE_FAKE_MODEL".into(), model.display().to_string()),

@@ -189,12 +189,13 @@ extension RunSummary {
     }
 
     /// What stands after its state under its last message: `you stopped it
-    /// at 10:46`, `cargo test exited 101`.
-    public func ending(stoppedHere at: Int?, _ moment: Moment) -> String {
+    /// at 10:46`, `cargo test exited 101`. `isHere` is whether forged is on
+    /// this Mac, where a run that was cut off is let go on.
+    public func ending(stoppedHere at: Int?, _ moment: Moment, isHere: Bool = false) -> String {
         if let at { return "you stopped it at \(moment.when(at))" }
         return switch status {
         case .known(.failed): error.map(flowing) ?? moment.when(updatedAtMs)
-        case .known(.interrupted), .known(.suspended): "resume it on your Mac"
+        case .known(.interrupted), .known(.suspended): isHere ? "it can go on" : "resume it on your Mac"
         default: moment.when(updatedAtMs)
         }
     }

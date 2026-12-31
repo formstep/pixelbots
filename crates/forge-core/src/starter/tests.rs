@@ -93,6 +93,23 @@ fn the_lead_is_told_when_to_propose_a_project_or_a_bot_and_to_write_on_the_cards
     }
 }
 
+/// A new factory's first conversation (spec §13.1). What the lead's first run
+/// is told besides is forged's (`first_run.rs`).
+#[test]
+fn the_lead_is_told_how_a_new_factorys_first_conversation_goes() {
+    let (_, told) = bot("lead").unwrap();
+    for says in [
+        "A new factory has you and no other bot.",
+        "in two or three sentences what it is, then ask what the person wants help with first",
+        "If you haven't read any code, say so",
+        "Ask one thing at a time",
+        "propose the first bots, only those that have work now",
+        "read it: the person is asked then",
+    ] {
+        assert!(told.contains(says), "{says}");
+    }
+}
+
 /// Only lead changes cards that are there, and starts work on one, for
 /// which it asks you each time unless you keep your answer (ADR 15, ADR
 /// 38). No starter bot writes in the factory's folder by a brief (ADR 19),

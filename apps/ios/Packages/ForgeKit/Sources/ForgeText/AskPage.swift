@@ -77,22 +77,19 @@ public struct AskPage: Hashable, Sendable {
     static let connect = "Connect to answer."
 
     /// Whether its answers are drawn and can't be given. "Not yet" is a
-    /// message, so it takes an app that `canSend`.
-    public func isOff(_ way: Way, canSend: Bool) -> Bool {
+    /// message, which every way takes.
+    public func isOff(_ way: Way) -> Bool {
         switch answers {
         case .signed, .choices, .mention: way == .notYet
-        case .notYet: !canSend
-        case nil: false
+        case .notYet, nil: false
         }
     }
 
     /// What stands under its answers, with why they're off.
-    public func under(_ way: Way, canSend: Bool, isAway: Bool = false) -> [String] {
-        guard isOff(way, canSend: canSend) else {
+    public func under(_ way: Way, isAway: Bool = false) -> [String] {
+        guard isOff(way) else {
             return under + (isAway && answers != nil ? [Self.connect] : [])
         }
-        // Its first line says what to write, which can't be sent.
-        if case .notYet = answers { return [Self.cantYet] + under.dropFirst() }
         return under + [Self.cantYet]
     }
 
@@ -212,6 +209,7 @@ extension AskPage {
         case .projectChange(let change): ask(change)
         case .newBot(let asked): ask(asked)
         case .botChange(let change): ask(change)
+        case .readCode(let asked): ask(asked)
         case .other:
             self.place = "\(who) · \(asked.value)"
             onMac = OnMac(
@@ -291,6 +289,7 @@ extension AskPage {
         case .newBot(let asked): return "\(inALine(asked.by)) proposes a new bot"
         case .botChange(let change):
             return "\(inALine(change.by)) proposes new instructions for \(inALine(change.bot))"
+        case .readCode(let asked): return "May \(inALine(asked.bot)) read your code?"
         case .other: return "Something new waits for you"
         }
     }
@@ -362,6 +361,15 @@ extension AskPage {
         onMac = Self.neverHere
         box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
         facts = [Fact("file", Self.code(proposal.file))]
+    }
+
+    private mutating func ask(_ asked: Ask.ReadCode) {
+        onMac = Self.neverHere
+        bot = nil
+        place = inALine(asked.folder)
+        notes = [
+            "It changes nothing by it. What it reads goes to Claude, as what any bot reads does."
+        ]
     }
 
     private mutating func ask(_ text: Ask.Text) {

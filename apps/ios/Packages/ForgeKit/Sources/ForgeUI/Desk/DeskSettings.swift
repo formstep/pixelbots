@@ -136,14 +136,14 @@ struct DeskSettings: View {
         return list.pausedAtMs == nil ? "Turn it off to pause everything below." : "Everything below is paused."
     }
 
-    /// `qa, every day at 02:00 · next tomorrow 02:00`
+    /// `qa · every day at 02:00`
     private func says(_ routine: RoutineInfo) -> String {
         let who =
             switch routine.action {
             case .bot(let bot): bot
             case .workflow(let name), .other(let name): name
             }
-        var words = [inALine(who), routine.when.map(inALine)].compactMap(\.self).joined(separator: ", ")
+        var words = [inALine(who), routine.when.map(inALine)].compactMap(\.self).joined(separator: " · ")
         if routine.switch == .known(.tripped) {
             words += " · stopped by itself after failing too often"
         }

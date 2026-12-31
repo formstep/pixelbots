@@ -18,10 +18,13 @@ struct ForgeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            switch way {
-            case .demo(let session): RootView(session: session)
-            case .mac(let entry): EntryView(entry: entry)
+            Group {
+                switch way {
+                case .demo(let session): RootView(session: session)
+                case .mac(let entry): EntryView(entry: entry)
+                }
             }
+            .listens()
         }
     }
 
@@ -31,6 +34,6 @@ struct ForgeApp: App {
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         let keeper = PhoneKeeper(client: "forge-ios/\(version ?? "0")")
-        return .mac(Entry(keeper, clock: .phone))
+        return .mac(Entry(keeper, clock: .phone, lock: AppLock(PhoneOwner())))
     }
 }

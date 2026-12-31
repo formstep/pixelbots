@@ -8,6 +8,7 @@ import Foundation
 /// was here before has left in the Keychain.
 public actor Pairings {
     private let vault: any Vault
+    private let kept: KeptFiles
     /// Of the try at pairing that's under way.
     private var making: NewKeys?
 
@@ -20,12 +21,18 @@ public actor Pairings {
             try start.isOver()
         }
         self.vault = vault
+        kept = KeptFiles(folder: folder)
         // Only beside a pairing it could read. A locked phone should refuse to
         // show one; should it say there's none instead, the keys stay too.
         if let pairing = try? Self.pairing(in: vault) {
             Self.deleteKeys(in: vault, but: pairing.keys)
+            try? kept.delete(but: pairing)
         }
     }
+
+    /// Where what's kept of a pairing's Mac is: no other pairing's files are
+    /// there, and they go with it.
+    func folder(of pairing: Pairing) -> URL { kept.folder(of: pairing) }
 
     /// The pairing to connect by; none if the phone isn't paired.
     ///
@@ -108,6 +115,8 @@ public actor Pairings {
         try vault.put(try pairing.item())
         making = nil
         Self.deleteKeys(in: vault, but: pairing.keys)
+        // What can't be deleted now is at the next start.
+        try? kept.delete(but: pairing)
         return pairing
     }
 
@@ -123,11 +132,19 @@ public actor Pairings {
         making = nil
     }
 
-    /// Deletes the pairing and every key. If it throws, something is still
-    /// there.
+    /// Deletes the pairing, every key and what's kept of the Mac. If it
+    /// throws, something is still there.
     public func forget() throws {
         making = nil
-        try vault.wipe()
+        // The files first: without the pairing no start would look for them.
+        try kept.delete(but: nil)
+        do {
+            try vault.wipe()
+        } catch {
+            // It's still paired, and what you write next needs its place.
+            if let left = try? Self.pairing(in: vault) { _ = kept.folder(of: left) }
+            throw error
+        }
     }
 
     private func isMaking(_ keys: NewKeys) -> Bool { making?.names == keys.names }

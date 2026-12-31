@@ -84,16 +84,15 @@ the contrast below.
 | `bot-plum` | `#A882A6` | `#491B4C` | |
 | `bot-moss` | `#8D9607` | `#20340C` | |
 | `bot-lilac` | `#C8C8F8` | `#443E6B` | |
-| `mark-link` | `#7FB4E0` | `#1B659F` | A link in Markdown, underlined |
+| `mark-link` | `#CDD2DB` | `#3C424C` | A link in Markdown, underlined. Neutral, as the line under it says that it opens |
 | `code-keyword`, `code-name`, `code-string`, `code-number` | `#BE9CEC` `#8FB8F0` `#C6CF92` `#DFA8CC` | `#7440BC` `#215DA8` `#596412` `#A13D79` | A code block's colors |
 | `stage`, `on-stage` | `#000000`, `#F6F6F8` | the same | The ground behind a picture shown whole, and text on it |
 
 **What a color means, and it means only that:**
 
 - **The accent is the person's.** The tray of what waits for you, how many wait on its tab, and the send
-  button when there's something to send. Besides those it has two places, as the spec's §2 lists
-  them: the one forward button of a first-run screen, and a switch that's on (the system's switch,
-  tinted `accent-fill`). It never colors a word, a tab's symbol, a link, a title, the cursor or a
+  button when there's something to send. Besides those it has one place: the
+  one forward button of a first-run screen. It never colors a word, a tab's symbol, a link, a title, the cursor or a
   decoration. **An answer of an ask never has it.**
 - **Green is "working", "comes in" and "added". Red is "stopped", a warning and "removed".** What failed or
   was refused has the softer red, and says so in words. Each
@@ -127,7 +126,7 @@ must be seen needs 3 to 1.
 | `bot-plum` | 6.41 | 5.47 | 13.60 | 12.12 |
 | `bot-moss` | 6.50 | 5.55 | 13.48 | 12.02 |
 | `bot-lilac` | 13.07 | 11.16 | 9.78 | 8.72 |
-| `mark-link` | 9.51 | 8.11 | 6.16 | 5.49 |
+| `mark-link` | 13.84 | 11.81 | 10.12 | 9.02 |
 | `code-keyword` | 9.16 | 7.82 | 6.56 | 5.85 |
 | `code-name` | 10.28 | 8.78 | 6.57 | 5.86 |
 | `code-string` | 12.74 | 10.88 | 6.45 | 5.75 |
@@ -395,6 +394,7 @@ diamond doesn't say that something waits.
 | To your previous message | arrow-up |
 | To the newest message | `arrow-down` |
 | Add a picture | `plus` |
+| Hold to talk | `microphone-fill` |
 | A picture that's no longer kept | `image` |
 | Answer on the Mac, answered on the Mac | `laptop` |
 | The Mac isn't connected | `moon-fill` |
@@ -637,7 +637,7 @@ anchored at the bottom.
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
 | Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
-| Under your message | `.under` | Footnote, muted: "Not sent yet". A refusal in `text` after `warning-circle` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart |
+| Under your message | `.under` | Footnote, muted: "Not sent yet", "Not confirmed". A refusal in `text` after `warning-circle` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart. One that couldn't be kept looks like a refusal: "This couldn't be saved here, so it wasn't sent." One first tried over 6 days ago has "Delete" alone: not confirmed, it says, muted, "Not confirmed, and too old to send again. Look on your Mac whether it arrived."; refused, it keeps the Mac's words |
 | A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
 | What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `warning-circle`, in `bad-soft`, hangs before its verb |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status-status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
@@ -767,6 +767,11 @@ The first tab: every ask, whole, each on a panel of its own. Built from the [ask
 Built on `TextField(axis: .vertical)` in a shape of ours: `field` with a `field-edge` outline,
 solid, `space-l` from the sides, 56 high with one line. The same in a chat, on a card and on a tab.
 
+- **Hold to talk** (`microphone-fill`, `text` on the disc) stands at the leading edge until pictures can be
+  sent. The mockups show the `plus` that comes then, and the microphone moves beside the send button. Held, it's
+  `on-accent` on `accent-fill`, and an empty prompt says "Listening…" in the hint's place, as your finger
+  covers the button. It answers with the system's start haptic. What went wrong is said in a popover at the
+  button. On a phone that doesn't know your language it's gone, and the words start `space-l` from the edge.
 - **Parts:** `plus` at the leading edge (the system's menu: Photo Library, Take Photo), the text in
   Body, the send button at the trailing edge. Each button is `tap` by `tap` with a disc of 36 in
   `raised`, 10 from the prompt's end.
@@ -822,22 +827,6 @@ posted has the Mac's words there in `text` after `warning-circle` in `bad-soft`,
 **Not connected:** the prompt stays on. In a chat, what you send is held under your bubble as "Not
 sent yet".
 
-### Before the app can send (`.field.off`)
-
-The app sends since 2026-12-31. The rest of I7 removes this section, its two mockups and their code; the
-signed answers stay off until I9.
-
-- **The prompt** keeps its shape, height and place, and says "Write on your Mac for now" in Body, `muted`,
-  on every screen that has one. Its two discs are at 40%, its words aren't, as they're the reason. It takes
-  no tap. VoiceOver reads it as text and skips the discs.
-- **Stop isn't there,** as nothing beside it would say why it's off. The run's state stays, in a line still
-  `tap` high. A line that held only Stop goes.
-- **Every answer is drawn and off,** "Not yet" too, under "Answer this on your Mac. This version of the app
-  can't yet." It says the same with the Mac away, as connecting wouldn't help.
-- **Nothing asks you to write:** an empty line keeps only its first sentence, and a project's instructions
-  don't say whom to write to. The factory's menu has no Settings, as Models is all it holds so far.
-- **The made-up factory** can send, and looks as everywhere else in this file.
-
 ### Ask (`.ask`)
 
 On `panel`: whole on the [Waiting](#waiting-ask-list) tab, and as a sheet from a card, a project's
@@ -889,8 +878,13 @@ chat or a run. The same parts in both, in this order, `space-l` apart, in one sc
   without passing it.
 - **Off** (`.off`): both at 40%, with the reason under them: "Connect to answer". After a
   change, they're off for 2 seconds under "This ask changed. Read it again."
-- **Going:** after a tap both are off and the tapped one shows the system's progress view in
-  place of its symbol.
+- **Going:** after a tap neither takes another. The tapped one stays at full strength and shows the
+  system's progress view in place of its symbol, or before its label where it has none; the other is at
+  40%. VoiceOver reads "Seen, sending".
+- **Failed:** both are on again, and under them stands a refusal (`.refused`): the Mac's words, or "Your
+  answer didn't reach your Mac. Answer again." It goes with the next tap. With the Mac away "Connect to
+  answer." stands there instead: never two lines.
+- **While Face ID asks** the ask stays in sight under its dialog: the cover doesn't come for it.
 - **A hidden character** in a command (`.hidden-mark`) is drawn as the spec's mark (`␊`, `␉`) in
   `bad`, so it can't pass for a space. A new line starts after `␊`.
 - **A command's words** are each a `.w`: a line wraps between words only, and a word longer than
@@ -945,6 +939,10 @@ A limit that's nearly used isn't said in the menu: the Mac reads the limits only
 
 **Activity** is rows under section labels ("Needs a look", "Now", "Next", "Done lately"). Its last
 group, Routines and Runs, has no label: it stands `space-3xl` under the rest (`.group`), without leads.
+
+**Settings, "This phone"** stands over Models: a no-lead row, "Face ID to open Forge", with the system's
+switch, tinted `muted` when it's on: its knob is white, and on the accent's white it couldn't be seen. Without a passcode the switch is off and disabled, and the row's second line, which wraps, says
+"Set a passcode on this phone to use this."
 
 Settings contains a Models row under the selected factory’s name. It pushes a factory-wide draft editor within the same sheet. Provider and Model are separate native menus with two-line row triggers. Values wrap whole. Restore defaults edits the draft only. The exact command precedes the standard Save button and plain Cancel button. No change is sent until Save. Unknown support and an unreachable Mac disable writes with a reason; neither is shown as defaults. A failed save preserves the draft and requires a read-only reload before another Save.
 
@@ -1018,9 +1016,13 @@ is a square with `r-picture` corners. A failure stands above the buttons as a `.
 
 ### App lock (`.lock`) and notifications
 
-The lock is the canvas with the app's mark and one standard button, "Unlock", with `faceid`. It
-shows nothing of the factory. A notification is the system's, with the app's icon and one of two
-sentences: "A bot needs you", "A bot answered you".
+The lock is the canvas with the app's mark, centered, and at the foot one standard button, "Unlock", with
+`faceid`. It shows nothing of the factory. The button is there as long as the app is locked, also while
+Face ID asks and after it was refused or cancelled, with no line of its own. **The cover** is the same
+without the button: it stands over everything, sheets too, whenever the app isn't active and isn't
+locked. The mark doesn't move between the two.
+
+A notification is the system's, with the app's icon and one of two sentences: "A bot needs you", "A bot answered you".
 
 ## The Mac app
 
@@ -1084,6 +1086,7 @@ The system's motion, and little of ours. Nothing moves to draw the eye.
 | An ask's content changing | Cross fade, 0.2 s, then the answers off for 2 s |
 | A skeleton to its list | Cross fade, 0.2 s |
 | The reach line arriving or leaving | Fade, 0.2 s; the content moves down with it |
+| The cover and the lock | Come at once, with no fade. Go with a fade, 0.2 s |
 | Progress | The system's `ProgressView`. No bar that fills by itself |
 | Previous-message capsule | Fade, 0.2 s, no lane collapse while browsing. A jump places the message at its measured top at once, with no travel animation, whether or not Reduce Motion is on |
 
@@ -1260,7 +1263,6 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `chat-ask` | The ask's notice | `card-asks` with the fold open. The step that failed has its mark. The notice opens the ask: no answer is given from the chat |
 | `chat-long` | The text, then "Show all 212 lines" | Nothing scrolls sideways but a table wider than the screen. The count is said |
 | `chat-failed` | The refusal under your message | The Mac's words, then "Send again" and "Delete" |
-| `chat-read-only`, `waiting-read-only` | The newest words, the first ask | Until I7. The prompt can't be taken for one that sends. No Stop. Every answer is off, with the reason |
 | `project`, `project-long`, `project-end` | The Chat row, then the bright trays | One list. A card's number is muted, its title isn't and wraps whole. What goes on is before the backlog. Backlog and Done show five and say how many there are. An empty column isn't there. "About" is last |
 | `project-empty`, `project-loading`, `project-failed`, `project-mac-away` | The sentence, the skeleton, the failure, the reach line | The Chat row is there, and the prompt is on |
 | `project-sent` | The line over the prompt | It says who is on it and where the answer comes. You're still where you were |

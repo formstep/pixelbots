@@ -24,15 +24,12 @@ pub async fn list(daemon: &Daemon, p: ArtifactListParams) -> Result<Vec<Artifact
     let host = host(daemon, p.factory.as_deref())?;
     let secrets = redaction::for_factory(daemon, &host).await;
     let homes = Homes::of(&host);
-    let mut found = {
-        let homes = homes.clone();
-        tokio::task::spawn_blocking(move || files::scan(&homes))
+    let found = {
+        let (homes, secrets) = (homes.clone(), secrets.clone());
+        tokio::task::spawn_blocking(move || files::scan(&homes, &secrets))
             .await
             .map_err(|e| Failure::internal(format!("the documents can't be read: {e}")))?
     };
-    for f in &mut found {
-        f.title = secrets.redact(&f.title).into_owned();
-    }
     let listed = host
         .write(daemon.now_ms(), move |tx| {
             artifacts::sync(tx, &found)?;

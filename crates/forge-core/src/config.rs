@@ -13,6 +13,7 @@ mod guarded;
 mod load;
 mod narrowing;
 mod read;
+mod said;
 mod schema;
 mod skills;
 mod team;
@@ -28,16 +29,21 @@ pub use load::workflows::{StepToml, WorkflowSection, WorkflowToml};
 pub use load::{Verified, load_factory, load_factory_with};
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
+pub use said::{Said, grant_said, said};
 pub use schema::{
     AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,
     ContextSection, Defaults, Effort, FactorySection, FileModes, FilePerms, ForgeToml, GitPerms,
     McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
 };
-pub use skills::{MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, front_matter, read_skill};
+pub use skills::{
+    MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, after_front_matter, front_matter, read_skill,
+    read_skill_without,
+};
 pub use team::{LEAD, Team};
 
 use crate::board::BoardAction;
 use crate::board::columns::Columns;
+use crate::files::ArtifactKind;
 use crate::git::GitAction;
 use crate::ids::Slug;
 use crate::permissions::{
@@ -78,8 +84,14 @@ pub fn is_credential_name(name: &str) -> bool {
 /// The newest factory schema this build understands.
 pub const SCHEMA_VERSION: u32 = 3;
 
-/// Knowledge a bot can opt into (spec §5.2). Nothing is included by default.
-pub const KNOWLEDGE_KINDS: &[&str] = &["glossary", "adr", "briefs"];
+/// The knowledge a bot can list, by what `bot.toml` calls it (spec §5.2): its
+/// runs are told what of that shares words with their request. None by
+/// default.
+pub const KNOWLEDGE_KINDS: [(&str, ArtifactKind); 3] = [
+    ("glossary", ArtifactKind::Glossary),
+    ("adr", ArtifactKind::Decision),
+    ("briefs", ArtifactKind::Brief),
+];
 
 /// A factory that passed validation.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -90,6 +102,9 @@ pub struct Factory {
     /// Which of `bots` leads them, as `forge` and they say.
     #[serde(skip)]
     lead: Slug,
+    /// The installed templates, by name, sorted.
+    #[serde(skip)]
+    pub templates: Vec<Slug>,
     pub bots: BTreeMap<Slug, Bot>,
     /// `policies/<name>.toml`, by name.
     pub policies: BTreeMap<String, PolicyToml>,
@@ -106,6 +121,10 @@ pub struct Bot {
     pub config: BotToml,
     /// The contents of the bot's instructions file.
     pub system_prompt: String,
+    /// Whether that file was reached through a link when it was read: then
+    /// its text may be another file's, such as a `bot.toml`'s.
+    #[serde(skip)]
+    pub instructions_linked: bool,
     /// The skills it lists, in that order.
     pub skills: Vec<Skill>,
     /// The installed template it's from; the factory's own if none.
@@ -124,6 +143,27 @@ impl Bot {
     /// Its `bot.toml`, by factory path.
     pub fn toml_path(&self) -> String {
         format!("{}/bot.toml", self.dir())
+    }
+
+    /// The file with its instructions, by factory path.
+    pub fn instructions_path(&self) -> String {
+        format!("{}/{}", self.dir(), self.config.context.system_prompt)
+    }
+
+    /// Whether the file its `bot.toml` calls its instructions is one that
+    /// holds settings, such as that `bot.toml` itself: what it says is what
+    /// a bot may do, which isn't shown or changed as its instructions are.
+    pub fn instructions_are_settings(&self) -> bool {
+        // In any case: a Mac's disk takes `BOT.TOML` for `bot.toml`.
+        self.instructions_path().to_lowercase().ends_with(".toml")
+    }
+
+    /// Whether it lists `kind` as knowledge its runs are told of.
+    pub fn lists(&self, kind: ArtifactKind) -> bool {
+        let listed = &self.config.context.knowledge;
+        KNOWLEDGE_KINDS
+            .iter()
+            .any(|(name, of)| *of == kind && listed.iter().any(|l| l == name))
     }
 }
 

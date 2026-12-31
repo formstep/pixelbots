@@ -3,6 +3,7 @@
 //! JSON-RPC 2.0, one JSON object per line, over a Unix socket. Clients depend
 //! on this crate only, never on the daemon's internals.
 
+mod about;
 mod approvals;
 mod arrivals;
 mod board;
@@ -35,14 +36,16 @@ mod usage;
 mod wire;
 mod workflows;
 
+pub use about::{BotAbout, BotAboutParams, RuleAbout, RuleMode, SkillAbout};
 pub use approvals::{
     Answered, ApprovalInfo, ApprovalListParams, ApprovalParams, ApprovalResolveParams, Ask,
     AskTarget, AskedFolder, AskedWrite, BotChangeAsk, BranchFile, BriefAsk, BudgetAsk, ComesIn,
     DecisionAsk, DiffKind, DiffLine, DoneAsk, DoneBranch, DoneChanged, EditAsk, EditedFile,
     FilesChanged, GateAsk, GivenTo, Keep, LastSaid, LineCount, MentionAsk, MoveAsk, NewBot,
     NewBotAsk, PermissionAsk, PlanAsk, PlanCard, PlanSetsOff, PlanThen, ProjectChangeAsk,
-    ProposalAsk, ProposalEditParams, ProposalText, QuestionAnswerParams, QuestionAsk, ReadyAsk,
-    RunStartAsk, Said, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk, Was,
+    ProposalAsk, ProposalEditParams, ProposalText, QuestionAnswerParams, QuestionAsk, ReadCodeAsk,
+    ReadyAsk, RunStartAsk, Said, SetsOff, SkillChangeAsk, StartAsk, StaysAsk, TermAsk, TrustAsk,
+    Was,
 };
 pub use arrivals::{
     CameIn, CardComing, CardNews, ComingNow, DidntComeIn, NotInWhy, Trouble, YourFiles,
@@ -112,8 +115,7 @@ pub use status::{
     Visibility, WaitReason, WorkflowStatus,
 };
 pub use templates::{
-    ChangedBy, StarterAddParams, StarterAdded, StarterBot, StarterSuggestParams,
-    StarterSuggestions, TemplateBot, TemplateBotChange, TemplateChange, TemplateFile, TemplateInfo,
+    ChangedBy, TemplateBot, TemplateBotChange, TemplateChange, TemplateFile, TemplateInfo,
     TemplateInstallParams, TemplateInstalled, TemplateListParams, TemplateMcp, TemplateNewBot,
     TemplatePreview, TemplatePreviewParams, TemplateUpdate, TemplateUpdateParams,
 };
@@ -127,12 +129,16 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 43;
+pub const PROTOCOL_VERSION: u32 = 44;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 44: an approval may be a `read_code` (whether a new factory's lead may
+/// read your code), which an older client can't read. `factory.init` takes
+/// the starter's `bots` to make, and `starter.suggest` and `starter.add` are
+/// gone.
 /// 43: `project.deletion` and `project.delete`, which an older client never
 /// calls.
-/// 42: `phone.set`, which an older client never calls.
+/// 42: `phone.set` and `bot.about`, which an older client never calls.
 /// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a
 /// bot, or what one is told), which an older client can't read, and a `plan`
@@ -262,7 +268,7 @@ pub const PROTOCOL_VERSION: u32 = 43;
 /// write on the board, which an older client can't read.
 /// 4: bots run in Claude Code: `tool.*` for their sessions, and a factory
 /// or a planned run names a model, no provider.
-pub const MIN_PROTOCOL_VERSION: u32 = 40;
+pub const MIN_PROTOCOL_VERSION: u32 = 44;
 
 /// Error codes. Negative codes are JSON-RPC's own; positive ones are Forge's.
 pub mod code {

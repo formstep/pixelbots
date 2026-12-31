@@ -229,6 +229,30 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
         #expect(try await phone.start().current() == new)
     }
 
+    /// Also the same Mac's: it knows the phone by another number now, and
+    /// would do what waited a second time.
+    @Test(arguments: [studio, laptop])
+    func whatWaitedForAPairingGoesWithIt(place: Data) async throws {
+        let pairings = try phone.start()
+        let old = await pairings.folder(of: try await pair(pairings, studio))
+        try Data("a message".utf8).write(to: old.appending(path: "outbox"))
+        let new = await pairings.folder(of: try await pair(pairings, place, door: "1"))
+        #expect(new != old && !FileManager.default.fileExists(atPath: old.path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: new.path).isEmpty)
+        // What the session before still writes doesn't come to the new one.
+        #expect(throws: (any Error).self) {
+            try Data("late".utf8).write(to: old.appending(path: "outbox"))
+        }
+    }
+
+    @Test func aStartKeepsWhatWaits() async throws {
+        let pairing = try await pair(try phone.start(), studio)
+        let waits = await (try phone.start()).folder(of: pairing).appending(path: "outbox")
+        try Data("a message".utf8).write(to: waits)
+        #expect(await (try phone.start()).folder(of: pairing) == waits.deletingLastPathComponent())
+        #expect(FileManager.default.fileExists(atPath: waits.path))
+    }
+
     @Test func keysOfThePairingBeforeThatCantBeDeletedGoAtTheNextStart() async throws {
         let pairings = try phone.start()
         try await pair(pairings, studio)
@@ -391,12 +415,30 @@ private func pair(_ pairings: Pairings, _ place: Data, door: Character = "0") as
     @Test(arguments: [FakeVault.Step.remove, .delete])
     func whatCantBeForgottenIsAnError(step: FakeVault.Step) async throws {
         let pairings = try phone.start()
-        try await pair(pairings, studio)
+        let folder = await pairings.folder(of: try await pair(pairings, studio))
         phone.refuses(step)
         await #expect(throws: FakeVault.locked) { try await pairings.forget() }
+        // Where it's still paired, what you write next is kept.
+        let isPaired = try await pairings.current() != nil
+        #expect(FileManager.default.fileExists(atPath: folder.path) == isPaired)
         phone.refuses()
         try await pairings.forget()
         #expect(phone.item == nil && phone.keys.isEmpty)
+    }
+
+    /// Without its pairing nobody would look for them again.
+    @Test func filesThatCantBeForgottenKeepThePairing() async throws {
+        let pairings = try phone.start()
+        let pairing = try await pair(pairings, studio)
+        let waits = await pairings.folder(of: pairing).appending(path: "outbox")
+        try Data("a message".utf8).write(to: waits)
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: phone.folder.path)
+        await #expect(throws: (any Error).self) { try await pairings.forget() }
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: phone.folder.path)
+        #expect(try await pairings.current() == pairing && phone.keys == Set(pairing.keys))
+        try await pairings.forget()
+        #expect(phone.item == nil && !files.fileExists(atPath: waits.path))
     }
 
     @Test func aNewInstallStartsClean() async throws {

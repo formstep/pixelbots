@@ -71,8 +71,6 @@ struct DayBars: View {
         .padding(.vertical, Space.m)
     }
 
-    private var longest: Int { max(used.days.map(\.tokens).max() ?? 0, used.most, 1) }
-
     private func row(_ day: UsedDays.Day) -> some View {
         let isToday = day == used.days.first
         return GridRow {
@@ -88,9 +86,9 @@ struct DayBars: View {
     }
 
     private func bar(_ day: UsedDays.Day, isToday: Bool) -> some View {
-        let share = Double(day.tokens) / Double(longest)
+        let share = Double(day.tokens) / Double(used.longest)
         // Today is what counts; the days before are there to compare.
-        let paint: Paint = day.tokens > used.most ? .failed : isToday ? .accentFill : .edge
+        let paint: Paint = day.tokens > used.most ?? .max ? .failed : isToday ? .accentFill : .edge
         return Capsule()
             .fill(Paint.raised)
             .overlay { Capsule().scale(x: share, anchor: .leading).fill(paint) }

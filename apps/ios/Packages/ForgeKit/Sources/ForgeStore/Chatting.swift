@@ -11,7 +11,7 @@ extension FactoryStore {
     /// The chat of `talk`, the same each time.
     public func chat(_ talk: Talk) -> ChatStore {
         if let chat = chats[talk] { return chat }
-        let chat = ChatStore(talk)
+        let chat = ChatStore(talk, outbox: outbox)
         chats[talk] = chat
         return chat
     }
@@ -133,49 +133,49 @@ extension FactoryStore {
     public func send(_ text: String, to talk: Talk, fromPage: Bool = false) async -> Sent {
         let chat = chat(talk)
         let message = Outgoing(id: UUID(), text: text, state: isConnected ? .going : .held)
-        chat.outgoing.append(message)
+        guard chat.writes(message) else {
+            if fromPage { chat.delete(message.id) }
+            return .refused(ChatStore.notKept)
+        }
         guard isConnected else { return .held }
         let sent = await deliver(message, in: chat)
         if fromPage, case .refused = sent { chat.delete(message.id) }
         return sent
     }
 
+    /// Whether all you can do with one is delete it.
+    public func isTooOld(_ message: Outgoing) -> Bool { message.isTooOld(at: now) }
+
     /// You asked for one that stayed to be sent.
     public func sendAgain(_ id: Outgoing.ID, in talk: Talk) async -> Sent {
         let chat = chat(talk)
-        guard isConnected, let message = chat.outgoing.first(where: { $0.id == id }) else {
-            return .held
+        guard let message = chat.outgoing.first(where: { $0.id == id }) else { return .held }
+        guard isConnected, message.state != .going, !message.isTooOld(at: now) else {
+            return message.resting == .held ? .held : .unconfirmed
         }
         chat.change(id, to: .going)
         return await deliver(message, in: chat)
     }
 
-    /// The Mac is reached again: what was held in the chat on screen goes.
-    /// The rest stays, since a message starts a bot, and one that goes
-    /// hours later, unseen, would surprise. One without an answer goes again
-    /// from any chat, soon after its first try: the Mac does it once.
-    func sendHeld() {
-        for case .chat(let talk) in front {
-            for message in chat(talk).outgoing where message.state == .held { sendNow(message, in: chat(talk)) }
-        }
-        guard link.writesOnce else { return }
+    /// The Mac is reached again: what was held in the chat on screen goes,
+    /// if the factory `isShown`. The rest stays, since a message starts a
+    /// bot, and one that goes hours later, unseen, would surprise. One
+    /// without an answer goes again from any chat, soon after its first try:
+    /// the Mac does it once. All in the order they were written.
+    func sendWaiting(isShown: Bool) {
         for chat in chats.values {
-            for message in chat.outgoing where message.state == .unconfirmed && isRecent(message) {
-                sendNow(message, in: chat)
+            let isOnScreen = isShown && front.contains(.chat(chat.talk))
+            for message in chat.outgoing {
+                let goes = switch message.state {
+                case .held: isOnScreen
+                case .unconfirmed: link.writesOnce && message.isRecent(at: now)
+                case .going, .refused: false
+                }
+                guard goes else { continue }
+                chat.change(message.id, to: .going)
+                _ = queued(message, in: chat)
             }
         }
-    }
-
-    private func sendNow(_ message: Outgoing, in chat: ChatStore) {
-        chat.change(message.id, to: .going)
-        _ = queued(message, in: chat)
-    }
-
-    /// For how long one that wasn't confirmed goes again by itself.
-    private static let recent = 10 * 60 * 1_000
-
-    private func isRecent(_ message: Outgoing) -> Bool {
-        message.firstSent.map { now - $0 < Self.recent } == true
     }
 
     private func deliver(_ message: Outgoing, in chat: ChatStore) async -> Sent {
@@ -195,13 +195,20 @@ extension FactoryStore {
     private func post(_ message: Outgoing, in chat: ChatStore) async -> Sent {
         // Only a bot's old chat has none, and it has no prompt.
         guard let place = chat.talk.place else { return .held }
+        // It waited for the one before it, and meanwhile the Mac may have
+        // gone, or you left the app.
+        guard isConnected else { return chat.rests(message.id) }
         // As it is by now: you may have asked for it again since.
-        let request = chat.sends(message.id, at: now) ?? message.request
+        guard let (request, isFirst) = chat.sends(message.id, at: now) else {
+            return .refused(ChatStore.notKept)
+        }
         let params = PostParams(
             factory: id, channel: place, text: message.text, requestId: request)
         do {
-            let result: PostResult = try await link.call(.channelPost, params)
-            chat.outgoing.removeAll { $0.id == message.id }
+            let result: PostResult = try await writes.during {
+                try await link.call(.channelPost, params)
+            }
+            chat.arrived(message.id)
             // One that names a card may go to that card.
             let went = Talk(place: result.message.channel, leader)
             chats[went]?.take(posted: result.message, note: result.note)
@@ -213,11 +220,13 @@ extension FactoryStore {
             chat.change(message.id, to: .refused(refusal.message))
             return .refused(refusal.message)
         } catch LinkError.tooLong {
+            if isFirst { chat.neverSent(message.id) }
             chat.change(message.id, to: .refused(Self.tooLong))
             return .refused(Self.tooLong)
         } catch LinkError.notConnected {
-            chat.change(message.id, to: .held)
-            return .held
+            // This try wasn't sent. One before it may have been.
+            if isFirst { chat.neverSent(message.id) }
+            return chat.rests(message.id)
         } catch {
             // It may be there. Sent again by itself, it could be there twice.
             chat.change(message.id, to: .unconfirmed)
@@ -234,8 +243,10 @@ extension FactoryStore {
         let request = stopping[run.id] ?? UUID()
         stopping[run.id] = request
         do {
-            let stopped: RunSummary = try await link.call(
-                .runCancel, RunParams(factory: id, run: run.number, requestId: request))
+            let params = RunParams(factory: id, run: run.number, requestId: request)
+            let stopped: RunSummary = try await writes.during {
+                try await link.call(.runCancel, params)
+            }
             guard stopped.number == run.number, stopped.id == run.id else {
                 throw LinkError.unreadable
             }

@@ -5,7 +5,6 @@ import Foundation
 /// The way to the forged on this Mac, by its socket. It comes back by itself
 /// as a phone's does, and it can write: whoever may open the socket is you.
 public final class LocalLink: DeskLink {
-    public let canSend = true
     public var states: AsyncStream<LinkState> { lasting.states }
     public var notes: AsyncStream<Note> { lasting.notes }
 

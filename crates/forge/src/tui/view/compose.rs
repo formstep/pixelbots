@@ -6,7 +6,6 @@
 //! of the body, and then shows those around the cursor; while the keys are
 //! elsewhere it has one, and so has a draft you left there.
 
-use super::first_launch;
 use super::page_prompt;
 use crate::tui::app::{App, ComposerMode, Focus, Screen};
 use crate::tui::spots::Target;
@@ -50,10 +49,9 @@ fn folded(app: &App) -> bool {
 pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, pad: u16) {
     // Nothing written, the keys are an ask's or a form's while one is open.
     let asks = app.card().is_some() && app.screen == Screen::Chat;
-    let form = asks || app.launch_form().is_some();
     let typing = app.dialog.is_none()
         && app.focus() == Focus::Typing
-        && (!form || app.composer_mode() != ComposerMode::Empty);
+        && (!asks || app.composer_mode() != ComposerMode::Empty);
     let row = |written: Span<'static>| Row::new(0, vec![written]);
     let text_area = Rect {
         y: area.y + pad,
@@ -102,7 +100,7 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
     };
     // Use the existing margin so wrapping, cursor and selection stay put.
     // A click on the mark lands before the first visible character.
-    if !text_area.is_empty() && (!form || app.no_to().is_some()) {
+    if !text_area.is_empty() && (!asks || app.no_to().is_some()) {
         let mark = Rect::new(text_area.x.saturating_sub(2), text_area.y, 1, 1);
         frame.render_widget(
             Span::styled("❯", if typing { t.accent } else { t.muted }),
@@ -122,9 +120,6 @@ pub(super) fn compose(frame: &mut Frame<'_>, app: &App, t: &Theme, area: Rect, p
 /// What you could write, or what the keys do instead, while it's empty, with
 /// `width` columns to say it in.
 fn placeholder(app: &App, width: usize) -> String {
-    if let Some(form) = app.launch_form() {
-        return first_launch::placeholder(form).to_string();
-    }
     if app.no_to().is_some() {
         // Gone, the ask takes no words any more, and the rule says so.
         return app

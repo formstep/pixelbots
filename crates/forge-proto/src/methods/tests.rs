@@ -509,12 +509,13 @@ fn forged_says_what_it_is_and_which_factories_it_has() {
                 name: "shop".into(),
                 path: "/code/shop".into(),
             }),
+            bots: vec!["qa".into()],
         },
         &json!({ "path": "/acme", "id": "acme", "name": "Acme", "model": null,
-            "folder": { "name": "shop", "path": "/code/shop" } }),
+            "folder": { "name": "shop", "path": "/code/shop" }, "bots": ["qa"] }),
     );
     let bare: InitParams = read(json!({ "path": "/acme", "id": "acme", "name": "Acme" }));
-    assert_eq!((bare.model, bare.folder), (None, None));
+    assert_eq!((bare.model, bare.folder, bare.bots), (None, None, vec![]));
 }
 
 #[test]

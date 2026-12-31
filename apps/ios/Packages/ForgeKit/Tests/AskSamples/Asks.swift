@@ -228,6 +228,7 @@ public enum Asks {
              "instructions": \(diff), "again": true, "changed": false, "stale": "it changed"}
             """
         ],
+        "read_code": [#"{"kind": "read_code", "bot": "lead", "folder": "~/git/shop"}"#],
         "done": dones,
     ]
 

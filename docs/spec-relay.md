@@ -1153,8 +1153,9 @@ whether a tainted run wrote a card (`tainted`) 35. Two things made it 36: `phone
 `phone.status` and `phone.remove`, which an older forged doesn't know, and how the ask a message is
 about ended (`ended`, on the message in `channel.history` and in the ask's own last event). The setting for
 how many bots work at once made it 37. Both went to 38 with asks of kind `plan` and `project_change`,
-which an older TUI can't read. `phone.set` made `PROTOCOL_VERSION` 42; what made those between is said
-beside it. A phone gets `ended` too, and one that doesn't know it reads the message as before.
+which an older TUI can't read. `phone.set` made `PROTOCOL_VERSION` 42, and asks of kind `read_code` made
+both 44; what made those between is said beside it. A phone gets `ended` too, and one that doesn't know
+it reads the message as before.
 
 ### 5.4 What a phone may call
 
@@ -1456,7 +1457,7 @@ Settled by Onur on 2026-12-24 (ADR 42). forged refuses the rest whatever the app
 | `mention` | `approval.resolve` with `once` or `deny` |
 | `question` | `question.answer` ([§7.3](#73-answering)) |
 | `permission`, `budget`, `run_start`, `gate` | `approval.resolve` with `once` or `deny`, signed after Face ID ([§6.2](#62-the-signature)), while the Mac's switch is on |
-| `trust`, `proposal`, `skill_change`, `mcp_tools`, `brief`, `term`, `decision`, and any kind added later | shown. `FORBIDDEN`, "answer this on the Mac" |
+| `trust`, `proposal`, `skill_change`, `mcp_tools`, `brief`, `term`, `decision`, `read_code`, and any kind added later | shown. `FORBIDDEN`, "answer this on the Mac" |
 
 Refused for every kind:
 

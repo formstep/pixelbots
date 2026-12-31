@@ -119,7 +119,7 @@ pub async fn change(daemon: &Daemon, p: ProjectChangeParams) -> Result<ProjectIn
 }
 
 pub(super) fn missing(named: &str) -> Failure {
-    let named = forge_core::launch::shown(named);
+    let named = forge_core::text::shown(named);
     Failure::not_found(format!(
         "there's no project `{named}`; `forge project list` shows which there are"
     ))
@@ -145,7 +145,7 @@ fn bots(host: &FactoryHost, ids: Vec<String>) -> Result<Vec<Slug>, Failure> {
                 .is_none_or(|l| l.factory.bots.contains_key(bot))
         });
         let Some(bot) = bot else {
-            let id = forge_core::launch::shown(id);
+            let id = forge_core::text::shown(id);
             return Err(Failure::not_found(format!("there's no bot `{id}`")));
         };
         if !bots.contains(&bot) {

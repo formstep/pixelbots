@@ -81,7 +81,7 @@ bash apps/ios/scripts/test.sh phone    # the app's ForgePhone; `live` pairs it w
 # Try it without Claude Code (the fake `claude`), in a throwaway daemon:
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
 cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
-cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots, `forge` suggests them
+cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots it has only the lead, which proposes the others
 cargo run --bin forge            # the TUI; `forge say "@developer hi"` for one message
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```

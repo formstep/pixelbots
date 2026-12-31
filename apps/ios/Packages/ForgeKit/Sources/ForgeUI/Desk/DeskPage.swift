@@ -72,6 +72,41 @@ struct Ruled<Rows: View>: View {
     }
 }
 
+/// A row that opens what's under it, and closes it again.
+struct DeskFold<Content: View>: View {
+    let name: String
+    /// What it is, in a line of its own.
+    let about: String?
+    @ViewBuilder let content: Content
+
+    @State private var isOpen = false
+
+    init(_ name: String, about: String? = nil, @ViewBuilder content: () -> Content) {
+        (self.name, self.about, self.content) = (name, about, content())
+    }
+
+    var body: some View {
+        Button { isOpen.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Image(systemName: isOpen ? "chevron.down" : "chevron.right").imageScale(.small)
+                    .foregroundStyle(Paint.muted)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(verbatim: inALine(name)).type(.callout).foregroundStyle(Paint.text)
+                    if let about {
+                        Text(verbatim: flowing(about)).type(.footnote).foregroundStyle(Paint.muted)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(DeskRowStyle(hangs: true))
+        .accessibilityValue(isOpen ? "open" : "closed")
+        if isOpen { content }
+    }
+}
+
 /// What was read; until then why it wasn't, with another try, or rows without
 /// words once it takes long enough to be seen.
 struct DeskLoaded<Value: Sendable, Content: View>: View {

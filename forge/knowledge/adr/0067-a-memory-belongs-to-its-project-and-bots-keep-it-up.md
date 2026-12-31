@@ -98,7 +98,9 @@ after it.
 
 21. **Bots only propose changes to knowledge,** as today. No score turns a memory into a rule.
 22. **Every run can look up** the glossary, decisions, specs, all the factory's skills and every bot's instructions,
-    read-only. Those are files in Git that you trusted. Another bot's memories aren't among them.
+    read-only. Another bot's memories aren't among them. Documents and skills are read as they are on disk now,
+    uncommitted edits included, whoever made them, and reading them doesn't mark the run. A bot's instructions are
+    read as Forge loaded them, once you trusted them.
 
 ### What's there today
 

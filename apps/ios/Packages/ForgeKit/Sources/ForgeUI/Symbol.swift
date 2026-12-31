@@ -26,6 +26,7 @@ enum Symbol: String, CaseIterable {
     case offline = "wifi-slash"
     case tooMany = "clock"
     case add = "plus"
+    case talk = "microphone-fill"
     case send = "arrow-up"
     case newest = "arrow-down"
     case onMac = "laptop"
@@ -87,6 +88,7 @@ enum Symbol: String, CaseIterable {
         case .offline: "\u{E4F2}"
         case .tooMany: "\u{E19A}"
         case .add: "\u{E3D4}"
+        case .talk: "\u{E326}"
         case .send: "\u{E08E}"
         case .newest: "\u{E03E}"
         case .onMac: "\u{E586}"
@@ -187,5 +189,12 @@ enum SystemSymbol: String, CaseIterable {
 
     var image: Image {
         Image(systemName: rawValue)
+    }
+
+    /// Before the words of a button that does more than they say.
+    func inButton(_ measures: Measures) -> some View {
+        image
+            .font(.system(size: measures.body.size * Fixed.buttonSymbol))
+            .accessibilityHidden(true)
     }
 }

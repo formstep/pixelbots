@@ -56,7 +56,6 @@ pub mod git;
 pub mod github;
 pub mod glossary;
 pub mod ids;
-pub mod launch;
 pub mod memory;
 pub mod new_bot;
 pub mod permissions;
@@ -72,6 +71,7 @@ pub mod starter;
 pub mod template;
 pub mod text;
 pub mod trust;
+pub mod words;
 pub mod workflow;
 
 pub use ids::{Clock, IdGen, RunId, Slug, SystemClock, UuidV7};

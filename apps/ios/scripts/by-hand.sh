@@ -25,6 +25,8 @@ echo "  phone pair --relay $FORGE_LIVE_RELAY"
 echo "  phone list"
 echo "  phone remove 1"
 echo "  say \"@developer hi\""
+echo "  say \"@developer run \`touch x\`\"     (an ask to answer)"
+echo "  say \"@developer ask me\"            (a question)"
 echo
 while read -r -p "forge " line && [ -n "$line" ]; do
   # Quotes hold words together, and nothing else is read into the line.

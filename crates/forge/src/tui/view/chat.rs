@@ -16,9 +16,7 @@ mod steps;
 mod talk;
 
 use super::ask::{self, Room, Shows, Start, card_in_chat};
-use super::cursor::Cursor;
 use super::field::{At, Shown};
-use super::first_launch;
 use super::install;
 use super::links::note_links;
 use super::on_rule::AtRight;
@@ -26,7 +24,6 @@ use super::rows::{Row, paint_targets};
 use super::words::{HANG, UNDER};
 use super::{MARGIN, Theme, inside};
 use crate::tui::app::App;
-use crate::tui::focus::KeysOn;
 use crate::tui::folds::Line as Steps;
 use crate::tui::mentions::Stands;
 use crate::tui::messages::{Place, Spot};
@@ -171,7 +168,7 @@ pub(in crate::tui) fn install_window(app: &App, area: Rect) -> (usize, usize) {
 /// How much of the plan that asks in a chat screen whose body is `area`
 /// shows; none if none does.
 pub(in crate::tui) fn plan_shows(app: &App, area: Rect) -> Option<Shows> {
-    let form = app.install_form().is_some() || app.launch_form().is_some();
+    let form = app.install_form().is_some();
     let asked = app.card().filter(|_| !form)?;
     let t = theme(app);
     let parts = Parts::of(app, &t, area);
@@ -266,7 +263,7 @@ impl Parts {
         };
         let width = usize::from(inner.width);
         let measure = usize::from(body.width + HANG);
-        let form = app.install_form().is_some() || app.launch_form().is_some();
+        let form = app.install_form().is_some();
         let ask = app.card().filter(|_| !form);
         // A card's page starts on the row every page does, but an ask on it
         // has that row before it's blank.
@@ -294,13 +291,9 @@ impl Parts {
         let Shown {
             rows: asked,
             cursor,
-        } = match (app.install_form(), app.launch_form()) {
-            (Some(form), _) => install::window(form, body.width, most, t).into(),
-            (None, Some(form)) => {
-                let picked = Cursor::of(app, KeysOn::Over);
-                first_launch::window(form, body.width, most, t, picked)
-            }
-            (None, None) => ask
+        } = match app.install_form() {
+            Some(form) => install::window(form, body.width, most, t).into(),
+            None => ask
                 .map(|a| card_in_chat(app, a, t, inner.width, room, most, start))
                 .unwrap_or_default()
                 .into(),
@@ -338,9 +331,6 @@ impl Parts {
             Constraint::Length(below),
         ])
         .areas(inner);
-        // With nothing said yet, a form starts where the messages would.
-        let first = app.launch_form().is_some() && app.entries().is_empty();
-        let top = if first { messages.y } else { card_area.y };
         Self {
             body,
             head_area,
@@ -348,7 +338,6 @@ impl Parts {
             messages,
             card_area: Rect {
                 x: column.x,
-                y: top,
                 width: column.width,
                 ..card_area
             },

@@ -14,7 +14,6 @@ public struct DeskView: View {
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
     @State private var enlarged: Enlarged?
-    @State private var firstBots: FirstBots?
     @State private var installing: Installing?
     @State private var aside: DeskAside?
     @State private var deleting = Deleting()
@@ -112,9 +111,6 @@ public struct DeskView: View {
         .onChange(of: session.waitingInAll, initial: true) { _, waits in
             NSApp?.dockTile.badgeLabel = waits == 0 ? nil : String(waits)
         }
-        .onChange(of: session.shown?.isNew == true, initial: true) { _, isNew in
-            if isNew { firstBots = session.shown?.firstBots() }
-        }
         .sheet(item: $aside) { aside in
             if let store = session.shown {
                 switch aside {
@@ -122,9 +118,6 @@ public struct DeskView: View {
                 case .about: DeskAbout(session: session, store: store) { self.aside = nil }
                 }
             }
-        }
-        .sheet(item: $firstBots) { first in
-            DeskFirstBots(first: first) { firstBots = nil }
         }
         .sheet(item: $installing) { installing in
             DeskTemplate(installing: installing) { self.installing = nil }
@@ -158,7 +151,6 @@ public struct DeskView: View {
             case .failure(let why): return why.said
             case nil: break
             }
-        case .starter: firstBots = store.firstBots()
         case .install: installing = store.installing(called.words)
         case .putBack: aside = .putBack
         case .about: aside = .about
@@ -222,6 +214,7 @@ enum DeskPlace: Hashable {
     case files(String)
     case bot(String)
     case memory(String)
+    case about(String)
 
     /// The project whose chat, board or files it is.
     var project: String? {
@@ -245,6 +238,7 @@ enum DeskPlace: Hashable {
         case ("settings", nil): self = .settings
         case ("files", let name?): self = .files(name)
         case ("memory", let name?): self = .memory(name)
+        case ("about", let name?): self = .about(name)
         case ("project", let name?): self = .project(name)
         case ("board", let name?): self = .board(name)
         case ("bot", let name?): self = .bot(name)
@@ -282,6 +276,7 @@ private struct DeskRoot: View {
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
         case .memory(let bot): DeskBot(session: session, store: store, bot: bot, side: .memory)
+        case .about(let bot): DeskBot(session: session, store: store, bot: bot, side: .about)
         }
     }
 }

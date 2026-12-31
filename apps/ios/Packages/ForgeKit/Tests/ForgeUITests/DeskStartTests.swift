@@ -108,9 +108,8 @@ import Testing
     }
 
     /// Through the relay there's nothing behind these.
-    @Test(arguments: [true, false])
-    func whatOnlyTheOtherMacCanDoIsntOffered(canSend: Bool) async throws {
-        let mac = KeptMac(name: "Studio", number: 3, link: StagedLink(canSend: canSend))
+    @Test func whatOnlyTheOtherMacCanDoIsntOffered() async throws {
+        let mac = KeptMac(name: "Studio", number: 3, link: StagedLink())
         let entry = Entry(Keeper(mac), clock: .demo())
         let stage = try await Stage(
             DeskAway(entry: entry).environment(\.isDesk, true), of: none, Self.window)
@@ -119,8 +118,8 @@ import Testing
         let heard = try await labels(stage)
         #expect(heard.contains { $0.hasPrefix("Chat") })
         #expect(!heard.contains("Knowledge"))
-        #expect(heard.contains("New project") == canSend && heard.contains("New bot") == canSend)
-        try stage.picture().keep("desk-away-\(canSend)")
+        #expect(heard.contains("New project") && heard.contains("New bot"))
+        try stage.picture().keep("desk-away")
     }
 
     @Test func aKeyThatStaysIsSaid() async throws {
@@ -136,7 +135,7 @@ import Testing
     /// An ask that came from another Mac is answered there: here it says so,
     /// and has no button of the Mac app's own.
     @Test func anAskFromAfarHasNoAnswerOfThisMacs() async throws {
-        let session = Session(link: StagedLink(canSend: false), clock: .demo())
+        let session = Session(link: StagedLink(), clock: .demo())
         session.start()
         try await until { session.shown?.asks.value != nil }
         let store = try #require(session.shown)
@@ -151,6 +150,38 @@ import Testing
         #expect(!heard.contains { $0.label.contains("Allow") || $0.label.contains("Deny") })
         #expect(heard.contains { $0.label.contains("the Mac that runs Forge") }, "\(heard.map(\.label))")
         try stage.picture().keep("desk-ask-away")
+    }
+
+    /// A mention needs no key, on a Mac that's paired like a phone too.
+    @Test func aMentionFromAfarIsAnsweredHere() async throws {
+        let mention = """
+            [{"id": 7, "status": "pending", "run": null, "requested_by": "qa", "answer": null,
+              "channel": "shop", "created_at_ms": 1798109000000,
+              "ask": {"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "@you"}}]
+            """
+        let link = StagedLink(
+            answers: [.approvalList: mention, .approvalResolve: "{}"], writesOnce: true,
+            answerMeans: .unsigned)
+        let session = Session(link: link, clock: .demo())
+        session.start()
+        try await until { session.shown?.asks.value != nil }
+        let store = try #require(session.shown)
+        let info = try #require(store.waitingAsks.first)
+        let seen = Seen(store, at: Moment(session.clock.now(), calendar: session.clock.calendar), isAway: false)
+        let ask = DeskAsk(info: info, store: store, seen: seen)
+            .environment(\.isDesk, true).environment(\.device, .away)
+        let light = Self.window.with { $0.scheme = .light }
+        try await Stage(ask, of: session, light).picture().keep("desk-mention-away-light")
+        let stage = try await Stage(ask, of: session, Self.window)
+        // A click in its first moment was meant for what was there before.
+        try await Task.sleep(for: Desk.rest * 2)
+        let heard = try await stage.heard()
+        try stage.picture().keep("desk-mention-away-dark")
+        #expect(heard.contains { $0.label == "Dismiss it" && $0.isOn })
+        link.answer(.approvalList, "[]")
+        try #require(heard.first { $0.label == "Seen" && $0.isOn }).press()
+        try await until { store.asks.value == [] }
+        #expect(link.calls.count { $0 == .approvalResolve } == 1)
     }
 }
 #endif

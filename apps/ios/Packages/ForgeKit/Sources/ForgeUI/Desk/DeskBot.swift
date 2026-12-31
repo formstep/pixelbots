@@ -4,13 +4,14 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A bot: what it works on, or what it remembers from one task to the next.
+/// A bot: what it works on, what it remembers from one task to the next, or
+/// what it's told and may do.
 struct DeskBot: View {
     let session: Session
     let store: FactoryStore
     let bot: String
 
-    enum Side: Hashable { case work, memory }
+    enum Side: Hashable { case work, memory, about }
 
     @State var side = Side.work
 
@@ -19,6 +20,7 @@ struct DeskBot: View {
             switch side {
             case .work: BotScreen(session: session, store: store, bot: bot, tab: .bots)
             case .memory: DeskMemory(session: session, store: store, bot: bot)
+            case .about: DeskBotAbout(session: session, store: store, bot: bot)
             }
         }
         .onDesk(inALine(bot), saysName: false) {
@@ -26,6 +28,7 @@ struct DeskBot: View {
                 Picker("Show", selection: $side) {
                     Text("Work").tag(Side.work)
                     Text("Memory").tag(Side.memory)
+                    Text("About").tag(Side.about)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()

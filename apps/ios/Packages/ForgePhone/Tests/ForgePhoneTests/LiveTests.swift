@@ -10,15 +10,15 @@ import Testing
 
 /// The made-up Mac of apps/ios/scripts/live.mjs: a throwaway forged with the
 /// fake `claude`, and the relay in workerd.
-private struct Studio {
-    var home, bin, relay, pass: String
+struct Studio {
+    var home, code, bin, relay, pass: String
 
     static let here: Studio? = {
         let of = { (name: String) in ProcessInfo.processInfo.environment["FORGE_LIVE_\(name)"] }
-        guard let home = of("HOME"), let bin = of("BIN"), let relay = of("RELAY"),
+        guard let home = of("HOME"), let code = of("CODE"), let bin = of("BIN"), let relay = of("RELAY"),
             let pass = of("PASS")
         else { return nil }
-        return Studio(home: home, bin: bin, relay: relay, pass: pass)
+        return Studio(home: home, code: code, bin: bin, relay: relay, pass: pass)
     }()
 
     /// `forge` with these words, on that Mac and never on yours.
@@ -31,7 +31,7 @@ private struct Studio {
 
 /// A `forge` that runs, and what it's told and says. One task at a time has
 /// it.
-private final class Forge: @unchecked Sendable {
+final class Forge: @unchecked Sendable {
     private let process = Process()
     private let typed = Pipe()
     private let printed = Pipe()
@@ -264,23 +264,12 @@ struct LiveTests {
             }
             #expect(try await keeper.current() == nil)
             #expect(keeper.reading(of: text) == .code)
-            var tries = 0
-            while true {
-                do {
-                    try await keeper.pair(with: text) { digits in
-                        let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
-                        let asks = try? await mac.says(until: "[y/N] ")
-                        #expect(
-                            asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ")
-                                == true)
-                        try? mac.type("y")
-                    }
-                    break
-                } catch PairingEnd.ranOut where tries < 50 {
-                    // The relay hears of a code's door a moment after it's shown.
-                    tries += 1
-                    try await Task.sleep(for: .milliseconds(100))
-                }
+            try await keeper.pairSoon(with: text) { digits in
+                let shown = "\(digits.prefix(3)) \(digits.suffix(3))"
+                let asks = try? await mac.says(until: "[y/N] ")
+                #expect(
+                    asks?.hasSuffix("Laptop asks to be paired. Does it show \(shown)? [y/N] ") == true)
+                try? mac.type("y")
             }
 
             let kept = try #require(try await keeper.current())
@@ -309,6 +298,8 @@ struct LiveTests {
                 return
             }
             second.close()
+            #expect(try await next(second) == .closed(.left))
+            try await writesAndAnswersAMention(over: second, in: folder)
             try await again.forget()
             #expect(try await again.current() == nil)
             #expect(try await studio.forge("phone", "remove", "\(kept.number)").ended())
@@ -344,24 +335,16 @@ struct LiveTests {
             client: "forge-mac/test", open: { try Pairings(in: FakeVault(), folder: folder) }
         ) { Pairer($0, name: "Laptop", client: "forge-mac/test") }
         let digits = Mutex("")
-        for left in (0..<50).reversed() {
-            do {
-                try await keeper.pair(with: text) { shown in
-                    digits.withLock { $0 = shown }
-                    while true {
-                        if case .asks(let asks) = await door.stage {
-                            #expect(asks.name == "Laptop" && asks.digits == shown)
-                            break
-                        }
-                        try? await Task.sleep(for: .milliseconds(20))
-                    }
-                    await door.answer(true)
+        try await keeper.pairSoon(with: text) { shown in
+            digits.withLock { $0 = shown }
+            while true {
+                if case .asks(let asks) = await door.stage {
+                    #expect(asks.name == "Laptop" && asks.digits == shown)
+                    break
                 }
-                break
-            } catch PairingEnd.ranOut where left > 0 {
-                // The relay hears of a code's door a moment after it's shown.
-                try await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(20))
             }
+            await door.answer(true)
         }
         let kept = try #require(try await keeper.current())
         kept.link.connect()
@@ -508,6 +491,48 @@ struct LiveTests {
         }
     }
 
+    /// As the app has it, with its stores: what's written is on disk until
+    /// the Mac has it, and the mention that comes back is dismissed.
+    @MainActor
+    private func writesAndAnswersAMention(over link: LastingLink, in folder: URL) async throws {
+        let kept = folder.appending(path: "kept", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let files = {
+            FileManager.default.enumerator(at: kept, includingPropertiesForKeys: nil)?
+                .compactMap { ($0 as? URL)?.pathExtension == "json" ? $0 : nil }.count
+        }
+        let session = Session(link: link, clock: .phone, in: kept)
+        session.start()
+        while session.shown?.asks.value == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let store = try #require(session.shown)
+        store.show([.asks])
+
+        let sending = Task { await store.send("@developer say hi to @you", to: .lead) }
+        guard case .posted = await sending.value else {
+            Issue.record("it isn't posted")
+            return
+        }
+        #expect(files() == 0, "the Mac has it")
+        let mention = { store.asks.value?.first { if case .mention = $0.ask { true } else { false } } }
+        for _ in 0..<500 where mention() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let ask = try #require(mention())
+        await store.answers.give(.deny, to: ask, in: store)
+        #expect(store.answers.taken == 1 && store.answers.standing(of: ask.id, in: store) == .init())
+        #expect(store.asks.value?.contains { $0.id == ask.id } == false)
+
+        // The app is left with a message on its way: it waits for the Mac.
+        let last = Task { await store.send("@you a note", to: .lead) }
+        while store.chat(.lead).outgoing.first?.firstSent == nil { await Task.yield() }
+        #expect(files() == 1, "on disk before it's sent")
+        session.leave()
+        guard case .posted = await last.value else {
+            Issue.record("the last one isn't posted")
+            return
+        }
+        #expect(files() == 0)
+        await session.hasLeft()
+    }
+
     /// A chat whose newest page is longer than a phone gets in an answer, as
     /// the app's store reads it. Notes on a card start no bot.
     private func opensALongChat(_ link: LastingLink, on studio: Studio) async throws {
@@ -545,6 +570,22 @@ struct LiveTests {
         await #expect { try await call() } throws: { error in
             guard case LinkError.refused(let refusal) = error else { return false }
             return refusal.message == words
+        }
+    }
+}
+
+extension PhoneKeeper {
+    /// Pairs, also where the relay hasn't heard yet of the code's door, which
+    /// it does a moment after the code is shown.
+    func pairSoon(
+        with code: String, _ shows: @escaping @Sendable (String) async -> Void
+    ) async throws {
+        for left in (0..<50).reversed() {
+            do {
+                return try await pair(with: code, show: shows)
+            } catch PairingEnd.ranOut where left > 0 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 }

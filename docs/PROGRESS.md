@@ -224,11 +224,10 @@ On `main`. Each part rests on an ADR accepted for 0.x, which may change.
 
 On `main`.
 
-- [x] First launch interview and bot suggestions from the `starter` template (ADR 22):
-  `starter.suggest` reads your project only once you say yes, within bounds
-  (`forge_core::launch`); `starter.add`; the TUI's form in `#all` while a factory has no bots,
-  and `/starter` (`starting.rs`, `first_launch/tests.rs`). `forge factory init` writes no bots;
-  `--bots` adds them.
+- [x] The first launch is a conversation with the lead (ADR 51, card #134): a new factory has the lead
+  alone, Forge asks once whether it may read your code (`read_code`), either answer starts it, and it
+  proposes the first bots (`forged::first_run`, `scenarios/first_run.rs`, `survives_kill/first_run.rs`).
+  The form with bots to tick (ADR 22) is gone. `forge factory init --bots` stays, for scripts.
 - [x] The first factory made in the TUI, with your code linked to it, and `/link-project`
   (`new_factory/tests.rs`, `calls/projects.rs`; a wrong folder is refused in words, 707fafa; the
   spec's words are under "Needs you")
@@ -364,14 +363,15 @@ To the real factory:
 - [ ] R3: pairing and reading: `forge phone pair`, `list`, `remove`
 - [ ] R4: the hosted relay, deployed by Onur
 - [ ] I6 with R10: the Swift package, pairing, and the real factory, read only
-- [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock. forged's side is
-  built (#287); the app's is #209
+- [ ] I7 with R5: writing to Travis, Stop, dismissing a mention, and the app lock. Built, forged's side
+  (#287) and the app's (#209); missing: a try on Onur's phone, as "Usable when" says
 
 Then:
 
 - [x] I3: asks, on the made-up factory (#210): answered in the simulator, with a key in memory
-- [ ] I9 with R9: signed answers, and the Mac's switch. forged's side is built (#292), a question's
-  answer from a phone too; the app's is #212
+- [ ] I9 with R9: signed answers, and the Mac's switch. forged's side (#292) and the app's (#212) are built:
+  `test.sh live` answers a command and a question through the relay. Missing: a try on Onur's phone, where
+  the key is in the Enclave and Face ID is real
 - [x] R6: `ask_you`, a bot's question to you, on the Mac (#211): the tool, `question.answer`, the card and
   `forge approval answer`. `scripts/asks_you.py` plays a bot that asks
 - [ ] I11 with R11: notifications
@@ -877,6 +877,20 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
     folder it began in, as the guide says of runs.
 
 ## Needs you
+
+- **The Mac app and all that came with it, into `main`** (2026-12-31; on `operator/mac-app` and
+  `dogfood-run`). Most of it is code that limits bots or lets a phone in, so it goes in by your yes, and into
+  the bots' Forge after that:
+  - The Mac app (ADR 69): it answers asks, lets phones in, sets secrets, connects to a Forge on another Mac,
+    makes a factory and installs a template. The bots' `show_result` tool feeds its Results.
+  - From the iPhone: sending with the app lock (#209), answering with Face ID (#210, #212, #292), Forge's
+    side of both (#287). Which asks a phone may answer is in spec-relay §6.
+  - What bots may do: #131, #249, #256, #259, #278, #285, #288, #290, #291 and #293.
+- **The relay on Cloudflare.** Nothing outside this Mac's network works before it: the steps, what they cost
+  and how to take each back are in [guide/phone.md](guide/phone.md). The Forge that runs has to be the new
+  build too.
+- **The terminal's screens go** (card #255), once you've tried the Mac app.
+- **The event log**: only the terminal's screens show it. A page in the app, a `forge` command, or let it go?
 
 - **Automatic backlog picks** ([ADR 61](../forge/knowledge/adr/0061-backlog-picks.md)).
   Local implementation only. Review the standing policy before installation and
@@ -1527,23 +1541,14 @@ Ideas to come back to. Not part of 1.0, not designed, and nothing here is decide
   has both rules (`ask`) already, as spec §5 gives it "propose to `knowledge/`": each proposal
   still waits for you. Say if it should wait for the ADR too.
 
-- **ADR 22: first launch suggests starter bots from what the repo holds** (M6, `draft/m6`;
-  accept, or say what to change). §13.1 doesn't say who reads your answer and the repo, where
-  the bots you add go, what `factory init` writes now, or which folder is "the repo".
-  Proposed: Forge's own rules, not a model's (no run starts and nothing is spent before you
-  have a team; a model-run interview can replace them later); the factory's linked project
-  is the repo, else the folder `forge` runs in, read only with your yes and within bounds;
-  the bots go to the factory's own `bots/`, not `forge.lock`; `factory init` writes none and
-  takes `--bots`. What the starter grants is yours to check, above all: **developer edits
+- **ADR 22: what the bots Forge ships may do** (M6; accept, or say what to change). The form that
+  suggested them went with card #134; a bot the lead proposes may still do as much as one of them.
+  Yours to check, above all: **developer edits
   files and commits on its own branch without asking** (it asks before pushing and before
   every command); lead makes cards without asking but asks before editing files;
   designer and qa ask before editing files and committing; reviewer, domain-expert and
   architect ask before editing files and never commit; ops and retro-bot only read. No
   starter bot has a command rule, so each asks before any command until you add one.
-  Also proposed: the TUI's form gives way to `/install` (a template installed closes it)
-  and `/starter` opens it again; forged asks only about a folder it would read (else it
-  says why and doesn't ask), and reads only the folder your yes was to, so a project linked
-  after it isn't read on it.
 
 - **ADR 15: lead's cards in Ready** (M5, `draft/m5`; accept, or say what to change).
   §9.3 lets lead make cards directly in Ready from your request, but names no rule

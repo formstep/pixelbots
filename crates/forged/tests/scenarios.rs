@@ -30,6 +30,8 @@ mod board;
 mod board_columns;
 #[path = "scenarios/board_tools.rs"]
 mod board_tools;
+#[path = "scenarios/bot_about.rs"]
+mod bot_about;
 #[path = "scenarios/bot_proposals.rs"]
 mod bot_proposals;
 #[path = "scenarios/bot_refusals.rs"]
@@ -80,6 +82,8 @@ mod env_commands;
 mod faces;
 #[path = "scenarios/findings.rs"]
 mod findings;
+#[path = "scenarios/first_run.rs"]
+mod first_run;
 #[path = "scenarios/gates.rs"]
 mod gates;
 #[path = "scenarios/git.rs"]
@@ -100,6 +104,8 @@ mod ignored_setup;
 mod installing;
 #[path = "scenarios/knowledge.rs"]
 mod knowledge;
+#[path = "scenarios/knowledge_looked_up.rs"]
+mod knowledge_looked_up;
 #[path = "scenarios/knowledge_proposals.rs"]
 mod knowledge_proposals;
 #[path = "scenarios/late_starts.rs"]

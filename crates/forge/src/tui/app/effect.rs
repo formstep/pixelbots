@@ -3,7 +3,6 @@
 
 use crate::tui::board::BoardCall;
 use crate::tui::composer::Outgoing;
-use crate::tui::first_launch::StarterCall;
 use crate::tui::install::TemplateCall;
 use crate::tui::knowledge::KnowledgeCall;
 use crate::tui::new_factory::Plan;
@@ -58,8 +57,6 @@ pub enum Editing {
     /// A template's bot's `bot.toml`, in `/install`'s form; what you save
     /// narrows the bot, if forged finds it does (spec §13.2, `p`).
     Template { bot: String, text: String },
-    /// A starter bot's `bot.toml`, in first launch's form; the same.
-    Starter { bot: String, text: String },
 }
 
 /// A call to forged.
@@ -160,6 +157,4 @@ pub enum Request {
     Routines(RoutineCall),
     /// `/install`'s form: a template previewed, or installed.
     Template(TemplateCall),
-    /// First launch's form: starter bots suggested, checked or added.
-    Starter(StarterCall),
 }

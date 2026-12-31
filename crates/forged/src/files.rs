@@ -8,6 +8,7 @@ use crate::local::Folder;
 use forge_core::files::{
     KNOWLEDGE, MAX_KNOWLEDGE, MAX_SHOWN, OF_THE_PROJECT, Origin, knowledge_kind, title,
 };
+use forge_core::redact::Redactor;
 use forge_store::artifacts::Found;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -44,9 +45,10 @@ impl Homes {
 
 /// The documents there are: the factory's knowledge, then what stands at the
 /// top of the main project's folder by the names in [`OF_THE_PROJECT`]. Each is a
-/// plain file inside its folder: a link is left out.
-pub fn scan(homes: &Homes) -> Vec<Found> {
-    let mut found = knowledge(&homes.factory);
+/// plain file inside its folder: a link is left out. Their titles are without
+/// `secrets`.
+pub fn scan(homes: &Homes, secrets: &Redactor) -> Vec<Found> {
+    let mut found = knowledge(&homes.factory, secrets);
     if let Some(root) = homes.root(Origin::Project) {
         let there = OF_THE_PROJECT.into_iter();
         let there = there.filter(|(path, ..)| inside::open(root, path).is_ok());
@@ -61,9 +63,10 @@ pub fn scan(homes: &Homes) -> Vec<Found> {
 
 /// The knowledge files in the factory at `root`, sorted by path: the
 /// glossary, the decisions and the specs, each a plain file inside the
-/// factory (a link, or a folder that leads out, is left out), at most
-/// [`MAX_KNOWLEDGE`].
-fn knowledge(root: &Path) -> Vec<Found> {
+/// factory (one reached through a link is left out), at most
+/// [`MAX_KNOWLEDGE`]. Their titles are without `secrets`, which are looked
+/// for before a title is cut, so that no part of one is left at its end.
+pub fn knowledge(root: &Path, secrets: &Redactor) -> Vec<Found> {
     let base = root.join(KNOWLEDGE);
     let mut paths = vec![forge_core::files::GLOSSARY.to_string()];
     for folder in ["adr", "briefs"] {
@@ -85,12 +88,11 @@ fn knowledge(root: &Path) -> Vec<Found> {
         let Some(kind) = knowledge_kind(&path) else {
             continue;
         };
-        let Ok(file) = inside::open(root, &path) else {
+        let Ok(file) = inside::open_unlinked(root, &path) else {
             continue;
         };
-        let head = head(file);
         found.push(Found {
-            title: title(&path, &head),
+            title: title(&path, &secrets.redact(&head(file))),
             path,
             kind,
         });
@@ -98,12 +100,17 @@ fn knowledge(root: &Path) -> Vec<Found> {
     found
 }
 
-/// The start of a file, as text as far as it reads; what can't be read is
-/// no title, so an error reads as nothing.
+/// The whole lines in the first [`HEAD`] bytes of a file, as text as far as
+/// it reads; what can't be read is no title, so an error reads as nothing.
 fn head(file: std::fs::File) -> String {
     let mut bytes = Vec::new();
-    if file.take(HEAD).read_to_end(&mut bytes).is_err() {
+    if file.take(HEAD + 1).read_to_end(&mut bytes).is_err() {
         bytes.clear();
+    }
+    if bytes.len() as u64 > HEAD {
+        // A line that goes on may have the start of a secret at its end.
+        let whole = bytes.iter().rposition(|byte| *byte == b'\n');
+        bytes.truncate(whole.unwrap_or_default());
     }
     String::from_utf8_lossy(&bytes).into_owned()
 }
@@ -138,9 +145,10 @@ impl std::fmt::Display for Unreadable {
 }
 
 /// The text of the document at `path`, relative to `root`, the folder it's in
-/// ([`inside::read`]).
+/// and reached through no link ([`inside::read_unlinked`]): the list leaves
+/// one that is out.
 pub fn read(root: &Path, path: &str) -> Result<String, Unreadable> {
-    inside::read(root, path, MAX_SHOWN).map_err(|e| match e {
+    inside::read_unlinked(root, path, MAX_SHOWN).map_err(|e| match e {
         ReadError::NotFound => Unreadable::Gone,
         ReadError::NotPlain => Unreadable::Outside,
         ReadError::TooBig(_) => Unreadable::TooLarge,
@@ -183,6 +191,7 @@ mod tests {
             root.join("knowledge/briefs"),
         )
         .unwrap();
+        let knowledge = |root: &Path| super::knowledge(root, &Redactor::default());
         let found = knowledge(&root);
         let listed: Vec<(&str, ArtifactKind, &str)> = found
             .iter()
@@ -202,6 +211,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!(knowledge(&root).len(), 3, "the specs, in their own folder");
+
+        // One listed before its folder became a link isn't opened either.
+        symlink("adr", root.join("knowledge/specs")).unwrap();
+        assert_eq!(read(&root, "knowledge/adr/0001-a.md").unwrap(), "# Use A\n");
+        let linked = read(&root, "knowledge/specs/0001-a.md");
+        assert!(matches!(linked, Err(Unreadable::Outside)), "{linked:?}");
+    }
+
+    /// Neither where a title is cut nor where the file is.
+    #[test]
+    fn no_title_ends_in_a_part_of_a_secret() {
+        const VALUE: &str = "tok-4f9a2c7e1b";
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let titled = |text: &str| {
+            forge_testkit::write(root, "knowledge/adr/0001-a.md", text);
+            let found = knowledge(root, &Redactor::new([VALUE.to_string()]));
+            found[0].title.clone()
+        };
+        let long = "x".repeat(110);
+        assert_eq!(
+            titled(&format!("# {long}{VALUE}\n")),
+            format!("{long}[redacted]")
+        );
+
+        // The heading is where the start of the file ends, all but `over`.
+        let head = usize::try_from(HEAD).unwrap();
+        let ends = |over: usize| {
+            let heading = format!("# Use {VALUE}");
+            let before = "x".repeat(head + over - heading.len() - 1);
+            titled(&format!("{before}\n{heading}\nWhy.\n"))
+        };
+        assert_eq!(ends(0), "Use [redacted]", "whole");
+        assert_eq!(ends(5), "0001-a", "a heading that's cut is none");
     }
 
     #[test]
@@ -219,7 +262,7 @@ mod tests {
                     path: path.into(),
                 }),
             };
-            let found = scan(&homes).into_iter();
+            let found = scan(&homes, &Redactor::default()).into_iter();
             let found = found.map(|f| (f.path, f.title));
             found.collect::<Vec<_>>()
         };

@@ -6,6 +6,7 @@
 //! dropped. Where the text isn't Forge's to refuse (a command a bot wants
 //! to run, what an MCP server says of its tools), it's [`marked`].
 
+use crate::template::unfit;
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
@@ -167,6 +168,27 @@ pub(crate) fn is_blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}'
 }
 
+/// The most of a name that [`shown`] says.
+const MOST_SHOWN: usize = 40;
+
+/// A `name` you or a bot gave, as Forge says it in a refusal: cut short, and
+/// with what a screen wouldn't show as it is escaped.
+pub fn shown(name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in name.chars().enumerate() {
+        if i == MOST_SHOWN {
+            out.push('…');
+            break;
+        }
+        if unfit(c).is_some() || c.is_whitespace() && c != ' ' {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// `text` in a line of Forge's own: [`marked`], with one space for each run
 /// of blanks. A long one would set what follows at the start of a line,
 /// where it reads like Forge's.
@@ -284,6 +306,15 @@ mod tests {
             "a⟨U+202E⟩b⟨U+E0041⟩␡⟨U+009B⟩c"
         );
         assert_eq!(marked("over\rwritten\r\n", Lines::Many), "over␍written\r\n");
+    }
+
+    #[test]
+    fn a_name_is_said_cut_short_and_with_what_you_wouldnt_see_escaped() {
+        assert_eq!(shown("ap\u{202e}i"), "ap\\u{202e}i");
+        assert_eq!(shown("a\tb c"), "a\\u{9}b c");
+        let long = "n".repeat(MOST_SHOWN);
+        assert_eq!(shown(&long), long);
+        assert_eq!(shown(&format!("{long}n")), format!("{long}…"));
     }
 
     /// What `ForgeText.marked` in apps/ios gives too: its test reads this.

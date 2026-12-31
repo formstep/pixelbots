@@ -88,8 +88,8 @@ struct WaitingScreen: View {
         let isOther = whereabouts.answers.map { $0 != ask.id } ?? false
         return AskView(
             page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
-            isOn: !isWriting && !isResting && !isOther && !seen.isAway, canSend: session.canSend,
-            isAway: seen.isAway, giving: giving
+            isOn: !isWriting && !isResting && !isOther && !seen.isAway, isAway: seen.isAway,
+            giving: giving
         )
         .padding(.vertical, Space.l)
         .padding(.horizontal, Space.m)

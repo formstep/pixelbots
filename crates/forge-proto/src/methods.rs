@@ -47,6 +47,7 @@ pub mod method {
         pub const CHANNEL_PREVIEW: &str = "channel.preview";
 
         pub const BOT_LIST: &str = "bot.list";
+        pub const BOT_ABOUT: &str = "bot.about";
 
         pub const SHELL_RECORD: &str = "shell.record";
         pub const MESSAGE_SHARE: &str = "message.share";
@@ -209,13 +210,6 @@ pub mod method {
         /// An installed template brought to a newer commit (ADR 26): shown,
         /// nothing written; or, given the commit and digest it showed, applied.
         pub const TEMPLATE_UPDATE: &str = "template.update";
-        /// First launch (spec §13.1, ADR 22), yours alone like templates: the
-        /// built-in `starter` template's bots, ticked or not by what Forge
-        /// reads in your project's folder, with your OK, and what you said.
-        pub const STARTER_SUGGEST: &str = "starter.suggest";
-        /// Write bots of the built-in `starter` template into the factory as
-        /// its own.
-        pub const STARTER_ADD: &str = "starter.add";
 
         /// Connect a folder to its repository on GitHub with your token, kept
         /// on this Mac, and forget it again. Yours alone; a bot's session can't
@@ -377,6 +371,10 @@ pub struct InitParams {
     /// without files.
     #[serde(default)]
     pub folder: Option<crate::NewFolder>,
+    /// Bots of the built-in `starter` to make with it, beside its lead, by
+    /// id; `all` is every one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bots: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

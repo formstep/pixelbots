@@ -44,14 +44,14 @@ impl App {
         let text = forge::text::clean(&text.replace("\r\n", "\n").replace('\r', "\n"));
         let blanked = |c: char| if c.is_whitespace() { ' ' } else { c };
         let line: String = text.chars().map(blanked).collect();
-        if self.form_pasted(&line) || self.new_factory_pasted(&line) || self.launch_pasted(&line) {
+        if self.form_pasted(&line) || self.new_factory_pasted(&line) {
             return Vec::new();
         }
         // A card or a form that hasn't settled doesn't take keys yet.
         let mode = match self.key_mode() {
-            KeyMode::Card { settled: false, .. }
-            | KeyMode::Install { settled: false }
-            | KeyMode::Launch { settled: false } => self.focus_mode(),
+            KeyMode::Card { settled: false, .. } | KeyMode::Install { settled: false } => {
+                self.focus_mode()
+            }
             mode => mode,
         };
         let mut effects = Vec::new();
@@ -230,14 +230,6 @@ impl App {
                 KeyCode::Esc => self.drop_install(),
                 KeyCode::Char('/') => self.start_command(),
                 _ if settled => self.install_key(key),
-                _ => self.key_in(self.focus_mode(), key),
-            },
-            // Its answer is yours to write, `/` and all.
-            KeyMode::Launch { settled } => match key.code {
-                KeyCode::Esc => self.drop_launch(),
-                _ if self.launch_writing() => self.launch_key(key),
-                KeyCode::Char('/') => self.start_command(),
-                _ if settled => self.launch_key(key),
                 _ => self.key_in(self.focus_mode(), key),
             },
             KeyMode::Completing(_) => self.palette_key(key).unwrap_or_else(|| self.typing(key)),

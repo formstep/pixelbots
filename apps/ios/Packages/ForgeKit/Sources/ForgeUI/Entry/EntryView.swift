@@ -32,6 +32,8 @@ public struct EntryView: View {
         .onChange(of: entry.pairing == nil) { _, isOver in
             if isOver, entry.endedOverFactory == nil { scanning.forget() }
         }
+        .environment(\.appLock, entry.lock)
+        .modifier(Covered(entry: entry))
         .onChange(of: phase, initial: true) { _, phase in follow(phase) }
     }
 
@@ -54,10 +56,12 @@ public struct EntryView: View {
     private func follow(_ phase: ScenePhase) {
         switch phase {
         case .active: entry.cameToFront()
-        case .background: entry.wentToBack()
+        case .background:
+            entry.wentToBack()
+            finish { await entry.hasLeft() }
         // As under Control Center. The app is still there.
-        case .inactive: break
-        @unknown default: break
+        case .inactive: entry.becameInactive()
+        @unknown default: entry.becameInactive()
         }
     }
 }

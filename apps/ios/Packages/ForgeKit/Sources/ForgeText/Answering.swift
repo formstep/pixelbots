@@ -102,6 +102,12 @@ public struct Answering: Hashable, Sendable {
         case .newBot(let asked): takes(asked.stale == nil ? "Make it" : nil, "Make nothing")
         case .botChange(let change):
             takes(change.stale == nil ? "Change it" : nil, "Leave it as it is")
+        case .readCode(let asked):
+            takes("Yes", "Not now")
+            under = [
+                "A yes covers the code of later projects too. Without one, "
+                    + "\(inALine(asked.bot)) asks before it reads any."
+            ]
         case .other: return
         }
         let more = info.ask.leftOut

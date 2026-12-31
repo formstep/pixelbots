@@ -18,7 +18,6 @@ private final class Shares: DeskLink {
     let hand = Mutex(Hand())
     var states: AsyncStream<LinkState> { AsyncStream { _ in } }
     var notes: AsyncStream<Note> { AsyncStream { _ in } }
-    let canSend = true
     var asked: [String] { hand.withLock(\.asked) }
 
     func connect() {}

@@ -299,13 +299,27 @@ impl Local {
 
     /// Add a personal grant for a bot; giving the same one twice keeps one.
     pub fn grant(&self, bot: &Slug, grant: Grant) -> anyhow::Result<()> {
-        grant
-            .to_rules(RuleSource::PersonalGrant)
-            .map_err(|e: RuleError| anyhow::anyhow!("{e}"))?;
+        self.grant_all(bot, [grant])
+    }
+
+    /// Add personal grants for a bot in one write: all are kept, or none.
+    pub fn grant_all(
+        &self,
+        bot: &Slug,
+        grants: impl IntoIterator<Item = Grant>,
+    ) -> anyhow::Result<()> {
+        let grants: Vec<Grant> = grants.into_iter().collect();
+        for grant in &grants {
+            grant
+                .to_rules(RuleSource::PersonalGrant)
+                .map_err(|e: RuleError| anyhow::anyhow!("{e}"))?;
+        }
         self.update(|state| {
             let list = state.grants.entry(bot.clone()).or_default();
-            if !list.contains(&grant) {
-                list.push(grant);
+            for grant in grants {
+                if !list.contains(&grant) {
+                    list.push(grant);
+                }
             }
             Ok(())
         })
@@ -565,6 +579,26 @@ mod tests {
             refused.contains("a grant for developer is invalid"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn grants_given_together_are_all_kept_or_none() {
+        use forge_core::approval::ReadCodeAsk;
+        let dir = tempfile::tempdir().unwrap();
+        let local = open(dir.path());
+        let lead = slug("lead");
+        let bad = Grant::Command {
+            rule: "a && b".into(),
+            mode: forge_core::permissions::Mode::Always,
+        };
+        let with_a_bad_one = ReadCodeAsk::grants().into_iter().chain([bad]);
+        local.grant_all(&lead, with_a_bad_one).unwrap_err();
+        assert!(local.grants(&lead).is_empty());
+
+        for _twice in 0..2 {
+            local.grant_all(&lead, ReadCodeAsk::grants()).unwrap();
+        }
+        assert_eq!(open(dir.path()).grants(&lead), ReadCodeAsk::grants());
     }
 
     #[test]

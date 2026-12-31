@@ -59,9 +59,8 @@ private func inBox(_ page: AskPage, _ name: String) -> String? {
             Fact("as", "you, on your Mac"), Fact("covers", "this one call"), Fact("asked", "02:31"),
         ])
     #expect(asked.answers == .signed("Allow once", "Deny"))
-    #expect(asked.isOff(.notYet, canSend: true) && asked.onMac == nil && asked.bot == "qa")
-    #expect(asked.under(.notYet, canSend: true) == [AskPage.cantYet])
-    #expect(asked.under(.notYet, canSend: false) == [AskPage.cantYet])
+    #expect(asked.isOff(.notYet) && asked.onMac == nil && asked.bot == "qa")
+    #expect(asked.under(.notYet) == [AskPage.cantYet])
 }
 
 @Test func aCommandSaysWhichPartsAskAndWhatTheyreGiven() throws {
@@ -302,7 +301,7 @@ func aCardsDescriptionIsNoFile(new: Bool, empty: Bool, added: Int, removed: Int,
     #expect(asked.head == "qa asks which button to use")
     #expect(asked.box == [.words("Which one?\nThis?")] && asked.answers == .choices(["Black"]))
     #expect(fact(asked, "holds") == "#85, until you answer" && asked.warnings.count == 1)
-    #expect(asked.isOff(.notYet, canSend: true))
+    #expect(asked.isOff(.notYet))
     let inChat = try page(ask, AskPlace(chat: "the factory's chat"))
     #expect(inChat.place == "The factory's chat")
     #expect(fact(inChat, "holds") == "qa's run #148, until you answer")
@@ -342,13 +341,11 @@ private func branch(_ comesIn: String = "null", files: String = "null", more: St
 /// It brings work into your files, which a phone never does.
 @Test func aCardsYesIsTheMacsAndItsNoIsHere() throws {
     let asked = try page(done(#", "said": {"bot": "reviewer", "text": "It reads well."}"#))
-    #expect(asked.answers == .notYet(card: 80) && !asked.isOff(.notYet, canSend: true))
+    #expect(asked.answers == .notYet(card: 80) && !asked.isOff(.notYet))
     #expect(asked.onMac?.head == "Say it's done on your Mac")
     #expect(asked.place == "shop · Refund" && asked.box == [.words("It reads well.")])
     #expect(asked.under == ["Say what's missing, and reviewer works on."])
-    #expect(asked.under(.notYet, canSend: true) == asked.under)
-    // Where nothing can be sent it's off, and nothing asks you to write.
-    #expect(asked.isOff(.notYet, canSend: false) && asked.under(.notYet, canSend: false) == [AskPage.cantYet])
+    #expect(asked.under(.notYet) == asked.under)
     // Nobody would work on with what you write.
     let nobody = try page(done(worksOn: "null"))
     #expect(nobody.answers == nil && nobody.under.isEmpty)
@@ -422,9 +419,6 @@ func workWithNowhereToGoTakesNoYes(comesIn: String, says: String) throws {
             "Say what's missing, and reviewer works on.",
             "It takes no yes until there's a place to bring it.",
         ])
-    #expect(
-        asked.under(.notYet, canSend: false)
-            == [AskPage.cantYet, "It takes no yes until there's a place to bring it."])
 }
 
 @Test func filesOfYoursInTheWayAreNamed() throws {
@@ -582,8 +576,8 @@ private func fixture(_ kind: String) throws -> ApprovalInfo {
 @Test(arguments: ["plan", "project_change", "new_bot", "bot_change"])
 func aPlanIsAnsweredOnTheMac(kind: String) throws {
     let asked = AskPage(try fixture(kind), AskPlace(chat: "the factory's chat"), leader, moment)
-    #expect(asked.answers == nil && !asked.isOff(.notYet, canSend: false))
-    #expect(asked.under(.notYet, canSend: false).isEmpty)
+    #expect(asked.answers == nil && !asked.isOff(.notYet))
+    #expect(asked.under(.notYet).isEmpty)
     #expect(asked.onMac?.head == "Answer this on your Mac")
 }
 
@@ -657,6 +651,17 @@ func aPlanIsAnsweredOnTheMac(kind: String) throws {
     let changed = try page(
         try #require(Asks.all["bot_change"]?.first).replacing(#""changed": false"#, with: #""changed": true"#))
     #expect(changed.warnings.first?.contains("a yes changes nothing") == true)
+}
+
+/// What the lead may read is said on the Mac only.
+@Test func whetherTheLeadMayReadYourCodeIsForges() throws {
+    let info = try Asks.info(try #require(Asks.all["read_code"]?.first), by: "forge")
+    let its = AskPage(info, AskPlace(chat: "lead"), leader, moment)
+    #expect(its.head == "May lead read your code?" && its.bot == nil && its.place == "~/git/shop")
+    #expect(its.facts == [Fact("asked", "02:31")])
+    #expect(its.notes.joined().contains("goes to Claude"))
+    #expect(its.answers == nil && its.onMac?.head == "Answer this on your Mac")
+    #expect(Answering(info).under.joined().contains("later projects too"))
 }
 
 @Test func whatTheAppDoesntKnowIsNeverGuessedAt() throws {

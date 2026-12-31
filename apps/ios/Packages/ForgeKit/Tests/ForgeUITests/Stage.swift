@@ -46,7 +46,8 @@ struct Setting {
     }
 }
 
-/// The system's parts around a screen, which a Mac doesn't have: the status
+/// The system's parts around an iPhone's screen, which a Mac doesn't have (the
+/// Mac app's own window is drawn without them, with no `head`): the status
 /// bar's room, the top bar's buttons, and what's at the foot. Only to lay a
 /// picture beside the mockups.
 private struct Phone<Screen: View>: View {
@@ -64,7 +65,7 @@ private struct Phone<Screen: View>: View {
                 HStack {
                     if place != nil {
                         glass { Image(systemName: "chevron.left") }
-                    } else if let shown = session.shownFactory {
+                    } else if setting.head > 0, let shown = session.shownFactory {
                         glass {
                             FactoryLabel(
                                 name: shown.name, waitsElsewhere: session.waitsElsewhere)
@@ -116,7 +117,8 @@ final class Stage {
 
     init(
         _ screen: some View, of session: Session, _ setting: Setting = .dark,
-        _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil
+        _ whereabouts: Whereabouts = Whereabouts(), at place: Place? = nil,
+        ears: Ears? = .hearing()
     ) async throws {
         let page = Phone(session: session, setting: setting, place: place) { screen }
             .frame(width: setting.screen.width, height: setting.screen.height)
@@ -126,6 +128,7 @@ final class Stage {
             .scrollIndicators(.never)
             .tint(Paint.text)
             .environment(whereabouts)
+            .environment(\.ears, ears)
             .environment(\.colorScheme, setting.scheme)
             .environment(\.dynamicTypeSize, setting.size)
             .environment(\.skeletonPause, setting.pause)

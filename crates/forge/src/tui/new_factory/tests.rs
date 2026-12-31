@@ -1,9 +1,7 @@
 use super::*;
 use crate::tui::app::Msg;
 use crate::tui::app::tests::message;
-use crate::tui::first_launch::tests as launch;
 use crate::tui::keys::tests::{press, type_text};
-use crate::tui::projects::tests::{listed, shop};
 use crate::tui::view::tests::screen;
 
 /// Forge started in `/Users/erik/code/shop`, a Git checkout, with no
@@ -117,38 +115,6 @@ fn what_forged_wont_do_is_said_in_the_field_to_put_right() {
     crate::tui::keys::tests::ctrl(&mut app, 'u');
     assert_eq!(press(&mut app, KeyCode::Enter), []);
     assert!(screen(&app, 80, 24).contains("The factory needs a folder."));
-}
-
-/// The factory opens on the runtime's next try, which may come before
-/// forged's answer has: the bots are suggested once, after both.
-#[test]
-fn the_bots_are_suggested_once_the_factory_and_its_code_are_there() {
-    let suggests = |effects: &[Effect]| {
-        let starter = |e: &&Effect| matches!(e, Effect::Request(Request::Starter(_)));
-        effects.iter().filter(starter).count()
-    };
-    let load = |app: &mut App| {
-        app.update(listed(vec![shop(&[])]));
-        app.update(launch::chat(Vec::new()));
-        app.update(launch::lead_alone())
-    };
-    let making = || {
-        let mut app = asked();
-        press(&mut app, KeyCode::Enter);
-        press(&mut app, KeyCode::Enter);
-        app
-    };
-    let mut app = making();
-    assert_eq!(suggests(&app.update(Msg::FactoryMade(Made::All))), 0);
-    app.update(connected());
-    assert!(app.new_factory.is_none());
-    assert_eq!(suggests(&load(&mut app)), 1);
-
-    let mut app = making();
-    app.update(connected());
-    assert_eq!(suggests(&load(&mut app)), 0, "not yet");
-    assert_eq!(suggests(&app.update(Msg::FactoryMade(Made::All))), 1);
-    assert_eq!(suggests(&load(&mut app)), 0, "once");
 }
 
 /// A factory made elsewhere meanwhile opens, and the form is gone with

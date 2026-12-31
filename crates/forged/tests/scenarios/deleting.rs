@@ -7,7 +7,7 @@
 use crate::copies::{folder_of, log, on_the_branch};
 use crate::harness::{
     Daemon, MAIN, call, command, event, events, eventually, git, history, may_write, next_ask,
-    next_ask_of, post, projects, refusal, resolve, run_detail, works_in, writes,
+    next_ask_of, post, projects, refusal, resolve, rpc, run_detail, works_in, writes,
 };
 use crate::routines::project;
 use forge::Client;
@@ -177,22 +177,33 @@ async fn a_project_that_something_works_in_isnt_deleted_nor_is_the_main_one() {
     let card = zoo(&client).await.number;
     post(&client, "zoo", "@developer count").await;
     let ask = next_ask(&mut notes).await;
-    let refused = async |name: &str, says: &str| {
+    let refused = async |name: &str, says: &str, data: Value| {
         for method in [method::PROJECT_DELETION, method::PROJECT_DELETE] {
-            let (code, why) = refusal(&client, method, json!({ "name": name })).await;
-            assert_eq!((code, why.as_str()), (code::CONFLICT, says), "{method}");
+            let refused: Result<Value, _> = client.call(method, json!({ "name": name })).await;
+            let refused = rpc(refused.expect_err(method));
+            assert_eq!(
+                (refused.code, refused.message.as_str()),
+                (code::CONFLICT, says)
+            );
+            assert_eq!(
+                refused.data.as_ref(),
+                Some(&data),
+                "{method}, for an app's own words"
+            );
         }
     };
     refused(
         "zoo",
         "`zoo` can't be deleted yet: run #1 (waiting) still works in it: let it end first, or \
          end it with `forge run cancel 1`",
+        json!({ "in_the_way": "run", "number": 1 }),
     )
     .await;
     refused(
         MAIN,
         "`test-factory` is the main project, which takes the work that names no other, so it \
          can't be deleted",
+        json!({ "in_the_way": "main" }),
     )
     .await;
     for method in [method::PROJECT_DELETION, method::PROJECT_DELETE] {

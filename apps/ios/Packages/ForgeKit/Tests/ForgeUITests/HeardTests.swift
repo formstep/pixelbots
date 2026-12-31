@@ -99,7 +99,7 @@ import Testing
             projects.map(\.label) == [
                 "Projects", "shop, asks you, 8 cards left, new messages",
                 "checkout, asks you, 2 cards left", "mobile till, 2 cards left",
-                "4 quiet projects", "Add a picture", "Send",
+                "4 quiet projects", "Talk", "Send",
                 "Write to lead, or to another bot with @", "", "Waiting, 3", "Projects", "Bots",
             ])
         #expect(labels(projects, "AXHeading") == ["Projects"])
@@ -179,19 +179,13 @@ import Testing
 
     @Test func theBarsButtonSaysWhatItOpens() {
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: true, hasSettings: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: true)
                 == "Factory acme, asks wait in another factory. Its activity, what was used, factories and settings")
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: false)
                 == "Factory acme. Its activity, what was used, factories and settings")
         #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: false)
-                == "Factory acme. Its activity, what was used and factories")
-        #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: false, pairsAgain: true)
-                == "Factory acme. Its activity, what was used, factories and pairing again")
-        #expect(
-            FactoryMenu.spoken("acme", waitsElsewhere: false, hasSettings: true, pairsAgain: true)
+            FactoryMenu.spoken("acme", waitsElsewhere: false, pairsAgain: true)
                 == "Factory acme. Its activity, what was used, factories, settings and pairing again")
     }
 

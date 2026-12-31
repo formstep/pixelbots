@@ -271,6 +271,7 @@ wire_enum!(
         ProjectChange => "project_change",
         NewBot => "new_bot",
         BotChange => "bot_change",
+        ReadCode => "read_code",
     }
 );
 
@@ -523,7 +524,8 @@ mod tests {
                 "plan",
                 "project_change",
                 "new_bot",
-                "bot_change"
+                "bot_change",
+                "read_code"
             ]
         );
         assert_eq!(

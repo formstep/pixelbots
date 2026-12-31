@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SECRET, hex, passHash } from "../../../relay/src/wire.ts";
+import { serveBots } from "./live-bot.mjs";
 
 const root = join(import.meta.dirname, "../../..");
 const built = join(root, "target/debug");
@@ -32,6 +33,8 @@ for (const name of ["forged", "forge", "forge-fake-claude"]) {
 if (!existsSync(wrangler)) stop("the relay has no packages: pnpm install --frozen-lockfile, in relay/");
 
 const home = mkdtempSync(join(tmpdir(), "forge-live-"));
+// Where its bots work, which mustn't be in Forge's own folder.
+const code = mkdtempSync(join(tmpdir(), "forge-live-code-"));
 const pass = hex(crypto.getRandomValues(new Uint8Array(SECRET)));
 // Only what programs need to start: no FORGE_…, no token of yours.
 const plain = { PATH: process.env.PATH, HOME: home, TMPDIR: tmpdir(), LANG: "en_US.UTF-8" };
@@ -40,6 +43,7 @@ const forge = {
   FORGE_HOME: home,
   FORGE_NO_LAUNCHD: "1",
   FORGE_CLAUDE: join(built, "forge-fake-claude"),
+  FORGE_FAKE_MODEL: join(home, "bots.sock"),
   FORGE_LOG: "warn",
 };
 const started = [];
@@ -110,7 +114,7 @@ async function endAll() {
   const stubborn = await remaining(groups, 5);
   for (const group of stubborn) signal(group, "SIGKILL");
   for (const group of await remaining(stubborn, 5)) console.error(`live.mjs: ${group} still runs`);
-  rmSync(home, { recursive: true, force: true });
+  for (const folder of [home, code]) rmSync(folder, { recursive: true, force: true });
 }
 
 let ending;
@@ -145,17 +149,19 @@ try {
       },
     },
   );
+  await serveBots(forge.FORGE_FAKE_MODEL);
   start(join(built, "forged"), [], { env: forge, stdio: ["ignore", "ignore", "inherit"] });
   await until("the relay", async () => (await fetch(`http://${relay}/v1/health`).catch(() => null))?.ok);
   await until("forged", () => existsSync(join(home, "forged.sock")));
 
   const cli = join(built, "forge");
-  await run(cli, ["factory", "init", join(home, "acme"), "--bots", "all"]);
+  await run(cli, ["factory", "init", join(home, "acme"), "--bots", "all", "--code", code]);
   await run(cli, ["say", "@developer hi"]);
 
   const beside = {
     ...process.env,
     FORGE_LIVE_HOME: home,
+    FORGE_LIVE_CODE: code,
     FORGE_LIVE_BIN: built,
     FORGE_LIVE_RELAY: relay,
     FORGE_LIVE_PASS: pass,

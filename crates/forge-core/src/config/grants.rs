@@ -55,6 +55,7 @@ pub fn grant_in_bot_toml(text: &str, grant: &Grant, rules: &RuleSet) -> Result<S
             add_entry(permissions, "commands", entry)?;
         }
         Grant::Files { op, mode } => set_mode(permissions, "files", op.as_str(), *mode)?,
+        Grant::Git { action, mode } => set_mode(permissions, "git", action.as_str(), *mode)?,
         Grant::Board { action, mode } => set_mode(permissions, "board", action.as_str(), *mode)?,
         Grant::Mcp { server, tool, mode } => {
             let mut entry = InlineTable::new();
@@ -109,6 +110,17 @@ fn with_grant(before: &BotToml, grant: &Grant) -> Result<BotToml, GrantError> {
             };
             if *slot == Mode::Never {
                 return Err(GrantError::Never(format!("files.{op}")));
+            }
+            *slot = *mode;
+        }
+        Grant::Git { action, mode } => {
+            let slot = match action {
+                crate::git::GitAction::Read => &mut p.git.read,
+                crate::git::GitAction::Write => &mut p.git.write,
+                crate::git::GitAction::Push => &mut p.git.push,
+            };
+            if *slot == Mode::Never {
+                return Err(GrantError::Never(format!("git.{action}")));
             }
             *slot = *mode;
         }
@@ -298,6 +310,46 @@ mod tests {
         .unwrap();
         let read: BotToml = toml::from_str(&after).unwrap();
         assert_eq!(read.permissions.board.comment, Some(Mode::Always));
+    }
+
+    #[test]
+    fn a_git_action_is_kept_as_its_own_mode_alone_unless_the_file_says_never() {
+        use crate::git::GitAction;
+        let grant = |action| Grant::Git {
+            action,
+            mode: Mode::Always,
+        };
+        let text = format!("{BOT}[permissions]\ngit = {{ write = \"never\" }}\n");
+        let after = grant_in_bot_toml(&text, &grant(GitAction::Read), &none()).expect("kept");
+        let read: BotToml = toml::from_str(&after).expect("reads");
+        let git = read.permissions.git;
+        assert_eq!(
+            (git.read, git.write, git.push),
+            (Mode::Always, Mode::Never, Mode::Ask)
+        );
+        assert_eq!(
+            grant_in_bot_toml(&text, &grant(GitAction::Write), &none()),
+            Err(GrantError::Never("git.write".into()))
+        );
+        for (mode, source) in [
+            (Mode::Never, crate::permissions::RuleSource::Bot),
+            (Mode::Ask, crate::permissions::RuleSource::FactoryPolicy),
+        ] {
+            let rules = RuleSet {
+                git: vec![crate::permissions::GitRule {
+                    action: GitAction::Read,
+                    mode,
+                    source,
+                }],
+                ..RuleSet::default()
+            };
+            let refused = grant_in_bot_toml(BOT, &grant(GitAction::Read), &rules);
+            assert!(
+                matches!(&refused, Err(GrantError::CantKeep(why)) if why.contains("git.read")),
+                "{refused:?}"
+            );
+            assert_eq!(rules.cant_keep(&grant(GitAction::Push)), None);
+        }
     }
 
     #[test]

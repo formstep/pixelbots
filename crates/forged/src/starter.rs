@@ -1,21 +1,55 @@
-//! The new factory that `forge factory init` writes (spec §13.1): with the
-//! built-in `starter` template's lead, as every factory has one (ADR 50), and
-//! no other bot yet. First launch suggests the others (`forge_core::starter`),
-//! and `starter.add` writes the ones you pick (ADR 22).
+//! The new factory that `factory.init` writes (spec §13.1): with the built-in
+//! `starter` template's lead, as every factory has one (ADR 50), which then
+//! proposes the others (ADR 51). A script may have more of the starter's bots
+//! made with it.
 
 use anyhow::{Context, bail, ensure};
 use forge_core::Slug;
 use forge_core::config::LEAD;
 use forge_core::starter;
+use forge_core::text::shown;
 use std::path::Path;
 
-/// Write a new factory with its lead into `dir`, which must not hold a
-/// factory yet, nor anything else but a new repository's files. Its bots will
-/// run in Claude Code, with `model` or Claude Code's default.
-pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::Result<()> {
-    Slug::new(id)?;
-    ensure!(!name.trim().is_empty(), "the factory needs a name");
-    let model = model.map(str::trim).filter(|m| !m.is_empty());
+/// What names every bot of the starter.
+const ALL: &str = "all";
+
+/// A factory to make.
+#[derive(Debug, Clone)]
+pub struct New {
+    pub id: String,
+    pub name: String,
+    /// What its bots run on in Claude Code; its default without one.
+    pub model: Option<String>,
+    /// Its bots, from [`bots`].
+    pub bots: Vec<&'static str>,
+}
+
+/// The starter's bots a new factory has, if you `named` these: the lead
+/// first, and every one for `all`. The error names those there aren't.
+pub fn bots(named: &[String]) -> Result<Vec<&'static str>, String> {
+    let is_known = |name: &&String| *name == ALL || starter::BOTS.contains(&name.as_str());
+    let unknown: Vec<String> = named
+        .iter()
+        .filter(|name| !is_known(name))
+        .map(|name| format!("`{}`", shown(name)))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(format!(
+            "the starter has no bot {}; it has {}",
+            unknown.join(", "),
+            starter::BOTS.join(", ")
+        ));
+    }
+    let is_named = |bot: &str| bot == LEAD || named.iter().any(|name| name == ALL || name == bot);
+    let bots = starter::BOTS.iter().copied();
+    Ok(bots.filter(|bot| is_named(bot)).collect())
+}
+
+/// Refuse to make the factory `new` in `dir` if its id or name can't be one,
+/// or if `dir` holds a factory, or anything else but a new repository's files.
+pub fn check(dir: &Path, new: &New) -> anyhow::Result<()> {
+    Slug::new(&new.id)?;
+    ensure!(!new.name.trim().is_empty(), "the factory needs a name");
     if dir.join("forge.toml").exists() {
         bail!("{} already holds a factory", dir.display());
     }
@@ -27,6 +61,19 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
             dir.join("forge").display()
         );
     }
+    Ok(())
+}
+
+/// Write the factory `new` into `dir`, unless [`check`] refuses it.
+pub fn write(dir: &Path, new: &New) -> anyhow::Result<()> {
+    check(dir, new)?;
+    let New {
+        id,
+        name,
+        model,
+        bots,
+    } = new;
+    let model = model.as_deref().map(str::trim).filter(|m| !m.is_empty());
     std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
 
     let name_toml = toml::Value::String(name.trim().to_string());
@@ -47,9 +94,12 @@ pub fn write(dir: &Path, id: &str, name: &str, model: Option<&str>) -> anyhow::R
         "knowledge/GLOSSARY.md",
         "# Glossary\n\n| Term | Meaning |\n|---|---|\n",
     )?;
-    let (toml, system) = starter::bot(LEAD).context("the starter has no lead")?;
-    put(dir, &format!("bots/{LEAD}/bot.toml"), toml)?;
-    put(dir, &format!("bots/{LEAD}/system.md"), system)
+    for bot in bots {
+        let (toml, system) = starter::bot(bot).context("the starter has no such bot")?;
+        put(dir, &format!("bots/{bot}/bot.toml"), toml)?;
+        put(dir, &format!("bots/{bot}/system.md"), system)?;
+    }
+    Ok(())
 }
 
 fn put(dir: &Path, rel: &str, text: &str) -> anyhow::Result<()> {
@@ -88,14 +138,28 @@ fn other_files(dir: &Path) -> anyhow::Result<Option<String>> {
 mod tests {
     use super::*;
 
+    /// ACME, with its lead alone.
+    fn acme() -> New {
+        New {
+            id: "acme".into(),
+            name: "ACME".into(),
+            model: None,
+            bots: vec![LEAD],
+        }
+    }
+
     #[test]
     fn writes_a_factory_that_validates() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "acme", "ACME \"Software\"", None).unwrap();
+        let named = New {
+            name: "ACME \"Software\"".into(),
+            ..acme()
+        };
+        write(dir.path(), &named).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.factory.name, "ACME \"Software\"");
         assert_eq!(f.forge.defaults.model, None);
-        assert_eq!(f.bots.len(), 1, "first launch suggests the others");
+        assert_eq!(f.bots.len(), 1, "the lead proposes the others");
         assert_eq!(f.team().lead.as_str(), "lead");
         assert_eq!(f.bots["lead"].config.bot.name, "Lead");
     }
@@ -103,14 +167,53 @@ mod tests {
     #[test]
     fn refuses_to_overwrite_or_take_bad_input() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "acme", "ACME", Some("sonnet")).unwrap();
+        let on_sonnet = New {
+            model: Some("sonnet".into()),
+            ..acme()
+        };
+        write(dir.path(), &on_sonnet).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.forge.defaults.model.as_deref(), Some("sonnet"));
-        write(dir.path(), "acme", "ACME", None).expect_err("a factory is there");
+        write(dir.path(), &acme()).expect_err("a factory is there");
         let other = tempfile::tempdir().unwrap();
-        write(other.path(), "Acme", "ACME", None).expect_err("not a slug");
-        write(other.path(), "acme", " ", None).expect_err("no name");
+        let not_a_slug = New {
+            id: "Acme".into(),
+            ..acme()
+        };
+        write(other.path(), &not_a_slug).expect_err("not a slug");
+        let nameless = New {
+            name: " ".into(),
+            ..acme()
+        };
+        write(other.path(), &nameless).expect_err("no name");
         assert!(!other.path().join("forge.toml").exists());
+    }
+
+    #[test]
+    fn a_script_names_the_starters_bots_and_the_lead_is_always_one() {
+        let named = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(ToString::to_string).collect();
+            bots(&names)
+        };
+        assert_eq!(named(&[]), Ok(vec![LEAD]));
+        let two = Ok(vec![LEAD, "developer", "qa"]);
+        assert_eq!(named(&["qa", "developer"]), two);
+        assert_eq!(named(&["qa", "lead", "developer", "qa"]), two);
+        assert_eq!(named(&["all"]), Ok(starter::BOTS.to_vec()));
+        let refused = named(&["qa", "ghost", "../qa", "all"]).expect_err("two aren't there");
+        assert!(
+            refused.contains("no bot `ghost`, `../qa`; it has lead,"),
+            "{refused}"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let all = New {
+            bots: named(&["all"]).unwrap(),
+            ..acme()
+        };
+        write(dir.path(), &all).unwrap();
+        let f = forge_core::config::load_factory(dir.path()).unwrap();
+        assert_eq!(f.bots.len(), starter::BOTS.len());
     }
 
     /// Bots never change files in a factory: one made among code would
@@ -119,7 +222,7 @@ mod tests {
     fn refuses_a_folder_that_already_has_other_files() {
         let code = tempfile::tempdir().unwrap();
         std::fs::write(code.path().join("index.html"), "<h1>hi</h1>").unwrap();
-        let refused = write(code.path(), "acme", "ACME", None).expect_err("code is there");
+        let refused = write(code.path(), &acme()).expect_err("code is there");
         assert!(refused.to_string().contains("`index.html`"), "{refused}");
         assert!(
             refused.to_string().contains("a folder of its own"),
@@ -131,7 +234,7 @@ mod tests {
         for name in [".git", ".DS_Store", "README.md", "LICENSE"] {
             std::fs::write(repo.path().join(name), "").unwrap();
         }
-        write(repo.path(), "acme", "ACME", None).expect("a new repository's files are fine");
-        write(&code.path().join("forge"), "acme", "ACME", None).expect("a new folder in it");
+        write(repo.path(), &acme()).expect("a new repository's files are fine");
+        write(&code.path().join("forge"), &acme()).expect("a new folder in it");
     }
 }

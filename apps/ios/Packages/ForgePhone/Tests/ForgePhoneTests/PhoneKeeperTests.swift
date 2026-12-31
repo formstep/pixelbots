@@ -53,6 +53,7 @@ private final class Phone: Sendable {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct PhoneKeeperTests {
+    private struct Unexpected: Error {}
     private let phone = Phone()
 
     @Test func aPastedCodeMakesItsMacTheCurrentOne() async throws {
@@ -62,11 +63,15 @@ private final class Phone: Sendable {
         try await keeper.pair(with: try aCode()) { digits in shown.withLock { $0.append(digits) } }
         #expect(shown.withLock(\.self) == ["482913"])
         let mac = try #require(try await keeper.current())
-        #expect(mac.name == "studio" && mac.number == 3 && mac.link.canSend)
+        #expect(mac.name == "studio" && mac.number == 3)
+        let kept = try #require(mac.folder, "what waits for this Mac needs a place")
+        #expect(FileManager.default.fileExists(atPath: kept.path))
+        guard case .signed = mac.link.answerMeans else { throw Unexpected() }
         #expect(phone.opens.withLock(\.self) == 1, "a second start deletes a try's keys")
         try await keeper.forget()
         #expect(try await keeper.current() == nil)
         #expect(phone.keys == 0 && phone.item == nil)
+        #expect(!FileManager.default.fileExists(atPath: kept.path), "forgotten with what waited for it")
     }
 
     @Test func onlyACodePairs() async throws {

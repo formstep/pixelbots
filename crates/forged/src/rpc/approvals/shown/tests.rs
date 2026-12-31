@@ -3,8 +3,8 @@ use super::*;
 use forge_core::approval::{
     AfterDone, ApprovalKind, AskTarget, BriefAsk, BudgetAsk, DecisionAsk, DoneAsk, EditedFile,
     GateAsk, Keep, LastSaid, McpToolAsked, McpToolsAsk, MentionAsk, PermissionAsk, PlanAsk,
-    ProjectChangeAsk, ProposalAsk, QuestionAsk, RunStartAsk, SkillChangeAsk, StaysAsk, TermAsk,
-    TrustAsk, TrustChange,
+    ProjectChangeAsk, ProposalAsk, QuestionAsk, ReadCodeAsk, RunStartAsk, SkillChangeAsk, StaysAsk,
+    TermAsk, TrustAsk, TrustChange,
 };
 use forge_core::budget::Exhausted;
 use forge_core::secret::SecretName;
@@ -105,19 +105,7 @@ fn hiding_targets() -> [AskTarget; 7] {
 fn hiding_asks() -> Vec<Ask> {
     let text = || HIDING.to_string();
     let texts = || vec![text()];
-    let keeps = [Keep::Rules(texts()), Keep::OnlyOnce(text())];
-    let mut asks: Vec<Ask> = hiding_targets()
-        .into_iter()
-        .zip(keeps.into_iter().cycle())
-        .map(|(target, keep)| {
-            Ask::Permission(PermissionAsk {
-                tool: text(),
-                target,
-                reason: Some(text()),
-                keep,
-            })
-        })
-        .collect();
+    let mut asks = hiding_permissions();
     asks.extend([
         Ask::Budget(BudgetAsk {
             budget: Exhausted::ToolCalls,
@@ -204,7 +192,29 @@ fn hiding_asks() -> Vec<Ask> {
         }),
     ]);
     asks.extend(hiding_projects().into_iter().chain(bot::hiding(HIDING)));
+    asks.push(Ask::ReadCode(ReadCodeAsk {
+        bot: forge_core::Slug::new("lead").expect("an id"),
+        folder: HIDING.into(),
+    }));
     asks
+}
+
+/// Asks for each of [`hiding_targets`], which a yes can keep or can't.
+fn hiding_permissions() -> Vec<Ask> {
+    let text = || HIDING.to_string();
+    let keeps = [Keep::Rules(vec![text()]), Keep::OnlyOnce(text())];
+    hiding_targets()
+        .into_iter()
+        .zip(keeps.into_iter().cycle())
+        .map(|(target, keep)| {
+            Ask::Permission(PermissionAsk {
+                tool: text(),
+                target,
+                reason: Some(text()),
+                keep,
+            })
+        })
+        .collect()
 }
 
 fn hiding_projects() -> [Ask; 2] {

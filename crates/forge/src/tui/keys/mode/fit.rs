@@ -439,7 +439,6 @@ const TALL_FIXTURES: &[Fixture] = &[
     ("settings with 12 of each part", full_settings),
     ("waiting, 30 asks", many_asks),
     ("an ask with a long command", long_command),
-    ("first launch, 30 bots", many_starters),
 ];
 
 /// A long line: what a bot or you wrote, wrapped over several rows.
@@ -703,22 +702,5 @@ fn long_command() -> App {
         &mut app,
         vec![ask(7, "shop", &line.join(" && "), &["cargo test …"])],
     );
-    app
-}
-
-/// First launch's list with 30 starter bots.
-fn many_starters() -> App {
-    use crate::tui::first_launch::tests::picking;
-    let mut app = picking();
-    let form = app.launch.as_mut().expect("first launch's form");
-    let first = form.picks[0].clone();
-    form.picks = (1..=30)
-        .map(|n| {
-            let mut pick = first.clone();
-            pick.bot.id = format!("bot-{n}");
-            pick.bot.name = format!("bot-{n}");
-            pick
-        })
-        .collect();
     app
 }

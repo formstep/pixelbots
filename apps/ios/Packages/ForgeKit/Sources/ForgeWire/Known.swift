@@ -154,6 +154,7 @@ extension Known {
         "bot_change": values("by", "bot", "file", "again", "changed", "stale").and([
             "instructions": diff
         ]),
+        "read_code": values("bot", "folder"),
         "project_change": values("by", "project", "tainted", "stale").and([
             "instructions": diff, "bots": was(.value),
         ]),

@@ -27,6 +27,30 @@ fn pair(word: &str, term: &str) -> (String, String) {
     (word.to_string(), term.to_string())
 }
 
+/// Of every table, with what each cell says by its column, but not a row
+/// whose cells would stand under others.
+#[test]
+fn the_terms_are_each_tables_rows() {
+    let broken = format!("{GLOSSARY}| Odd | one | too many |\n| Card game | Not work. |\n");
+    let terms = terms(&broken);
+    let names: Vec<&str> = terms.iter().map(|t| t.term.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Card", "Run", "Factory", "Pipe", "Bot", "Card game"]
+    );
+    let says = |at: usize| {
+        let each = terms[at]
+            .says
+            .iter()
+            .map(|(c, cell)| format!("{c}: {cell}"));
+        each.collect::<Vec<_>>()
+    };
+    assert_eq!(says(2), ["Meaning: A Git folder.", "In code: `Factory`"]);
+    assert_eq!(says(3), ["Meaning: A `a | b` thing.", "Avoid: stream"]);
+    let ours = super::terms(include_str!("../../../../forge/knowledge/GLOSSARY.md"));
+    assert!(ours.iter().any(|t| t.term == "Knowledge"), "{ours:?}");
+}
+
 /// Each row's Avoid cell, split on commas, in backticks or not; a table
 /// with no Avoid column, and an empty cell, avoid nothing.
 #[test]

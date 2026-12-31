@@ -46,7 +46,6 @@ impl App {
         self.shows_a_place()
             && self.dialog.is_none()
             && self.install_form().is_none()
-            && self.launch_form().is_none()
             && self.new_factory_form().is_none()
             && self.has_all_here()
     }

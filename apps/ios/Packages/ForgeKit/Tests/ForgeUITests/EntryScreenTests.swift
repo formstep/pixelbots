@@ -8,7 +8,7 @@ import Testing
 @testable import ForgeUI
 
 /// A phone's keys in a test's hands, as the screens ask for them.
-private final class StagedKeeper: MacKeeper {
+final class StagedKeeper: MacKeeper {
     enum Kept: Sendable {
         /// The Keychain is still being read.
         case waits

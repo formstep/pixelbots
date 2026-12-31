@@ -34,6 +34,8 @@ final class Whereabouts {
 
     /// The ask shown beside the list of what waits, in the Mac app.
     var ask: Int?
+    /// Or the run shown there, if you chose one.
+    var leftRun: Int?
 
     /// The card shown beside its board, in the Mac app.
     var beside: Int?

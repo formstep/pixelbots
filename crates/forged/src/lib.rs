@@ -17,6 +17,7 @@ mod daemon;
 mod erasing;
 mod files;
 mod findings;
+mod first_run;
 mod git;
 pub mod github;
 mod host;

@@ -34,6 +34,7 @@ public struct Shelf {
     private var lists: [String: Loaded<[FileInfo]>] = [:]
     private var files: [FileParams: Loaded<FileDetail>] = [:]
     private var kept: [String: Loaded<MemoryList>] = [:]
+    private var bots: [String: Loaded<BotAbout>] = [:]
 
     /// Lets go of what a project that's gone had.
     mutating func forget(project: String) {
@@ -67,5 +68,10 @@ public struct Shelf {
     public internal(set) subscript(memories bot: String) -> Loaded<MemoryList> {
         get { kept[bot] ?? Loaded() }
         set { kept[bot] = newValue }
+    }
+
+    public internal(set) subscript(about bot: String) -> Loaded<BotAbout> {
+        get { bots[bot] ?? Loaded() }
+        set { bots[bot] = newValue }
     }
 }

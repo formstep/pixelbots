@@ -4,7 +4,6 @@
 //! of each; `scripts/tui_shots.sh` drives the real thing, more slowly.
 
 use super::*;
-use crate::tui::first_launch::tests as launch;
 use crate::tui::keys::project::tests::on_board;
 use crate::tui::new_factory::tests as new_factory;
 use crate::tui::new_factory::{Field, Made};
@@ -122,10 +121,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
     own_columns.update(Msg::Board(BoardMsg::Loaded(prospects)));
     let mut card = crate::tui::card_page::tests::at_work();
     crate::tui::card_page::tests::asks_for(&mut card, REPORT);
-    let mut picked = launch::asking();
-    crate::tui::keys::tests::press(&mut picked, KeyCode::Down);
-    let mut answer = launch::answering();
-    crate::tui::keys::tests::type_text(&mut answer, "reviews, and keeping CI green");
     let mut refused = new_factory::naming();
     refused.update(Msg::FactoryMade(Made::Refused(
         Field::Factory,
@@ -171,9 +166,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
         ),
         ("new-factory", new_factory::asked()),
         ("new-factory-refused", refused),
-        ("first-launch", picked),
-        ("first-launch-answer", answer),
-        ("first-launch-bots", launch::picking()),
     ];
     screens.extend(card_comments::screens());
     screens.extend(states::states());

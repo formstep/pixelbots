@@ -5,7 +5,7 @@ import ForgeWire
 public enum Command: String, CaseIterable, Hashable, Sendable {
     case newProject = "new-project"
     case newBot = "new-bot"
-    case starter, install
+    case install
     case chat, waiting, board, files, memory, activity, results, knowledge, used, settings
     case pause, resume
     case putBack = "put-back"
@@ -27,7 +27,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         case .board, .files: .project
         case .memory: .bot
         case .chat, .waiting, .activity, .results, .knowledge, .used, .settings, .pause, .resume,
-            .starter, .install, .putBack, .about:
+            .install, .putBack, .about:
             .nothing
         }
     }
@@ -36,7 +36,7 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
     /// that's paired like one, may not ask for it.
     public var isForThisMac: Bool {
         switch self {
-        case .files, .memory, .knowledge, .results, .pause, .resume, .starter, .install, .putBack, .about: true
+        case .files, .memory, .knowledge, .results, .pause, .resume, .install, .putBack, .about: true
         case .newProject, .newBot, .chat, .waiting, .board, .activity, .used, .settings:
             false
         }
@@ -47,7 +47,6 @@ public enum Command: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .newProject: "Say what you want built. \(lead) suggests a project, and you decide."
         case .newBot: "Say what a new bot should do. \(lead) suggests one, and you decide."
-        case .starter: "Forge suggests bots it comes with, and you pick"
         case .install: "Add bots that somebody shares as a template"
         case .chat: "Talk with \(lead)"
         case .waiting: "What needs your answer"

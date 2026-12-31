@@ -138,6 +138,9 @@ fn not_tools(ask: u64) -> Vec<(&'static str, Value)> {
             method::PROPOSAL_EDIT,
             json!({ "id": ask, "content": "---\nname: x\ndescription: y\n---\n" }),
         ),
+        // What another bot is told and may do is yours to read, as is what it
+        // remembers.
+        (method::BOT_ABOUT, json!({ "bot": "developer" })),
         (method::MEMORY_LIST, json!({ "bot": "developer" })),
         (
             method::MEMORY_SEARCH,
@@ -262,8 +265,8 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
 }
 
 /// More a bot's session is refused: what starts bots without you,
-/// templates, whose preview fetches from a URL it names, the starter,
-/// which reads a folder it names and adds bots, and your Chrome.
+/// templates, whose preview fetches from a URL it names, a new factory with
+/// its bots, and your Chrome.
 fn starting_and_installing() -> Vec<(&'static str, Value)> {
     vec![
         // What starts bots without you.
@@ -291,8 +294,10 @@ fn starting_and_installing() -> Vec<(&'static str, Value)> {
         ),
         (method::TEMPLATE_LIST, Value::Null),
         (method::TEMPLATE_UPDATE, json!({ "name": "retro" })),
-        (method::STARTER_SUGGEST, json!({ "folder": "/" })),
-        (method::STARTER_ADD, json!({ "bots": ["developer"] })),
+        (
+            method::FACTORY_INIT,
+            json!({ "path": "/tmp/more", "id": "more", "name": "More", "bots": ["all"] }),
+        ),
         // Its pages are read under its rules, not as you.
         (
             method::READER_READ,

@@ -168,7 +168,7 @@ import Testing
             let stage = try await stage(.factorysChat, empty.session, setting)
             #expect(
                 try await stage.heard().first?.label
-                    == "Nothing here yet. Tell lead what you want built.")
+                    == "Say what you want, and lead proposes the work and the bots for it.")
             try stage.picture().keep("factory-chat-empty-\(setting.name)")
         }
     }

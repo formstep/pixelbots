@@ -105,6 +105,14 @@ extension Ask {
         public var stale: String?
     }
 
+    /// Whether a new factory's lead may read your code, which Forge asks once.
+    public struct ReadCode: Decodable, Hashable, Sendable {
+        /// The lead.
+        public var bot: String
+        /// Where your code is, as you'd write it: `~/git/shop`.
+        public var folder: String
+    }
+
     /// What an answer that's kept would keep.
     public enum Keep: Hashable, Sendable {
         /// These rules: `npx playwright test …`, or `files.delete`.

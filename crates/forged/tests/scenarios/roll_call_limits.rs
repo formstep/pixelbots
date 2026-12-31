@@ -166,6 +166,7 @@ async fn a_roll_call_only_reads_whatever_its_bots_rules_allow() {
         "list_files",
         "search_files",
         "read_skill",
+        "read_knowledge",
         "find_memories",
         "list_kept_files",
         "read_kept_file",

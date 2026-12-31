@@ -21,10 +21,11 @@ import Testing
 
         let states: AsyncStream<LinkState>
         let notes: AsyncStream<Note>
-        let canSend = true
         private let state: AsyncStream<LinkState>.Continuation
         private let demo = DemoLink()
-        private let answers: [String: String]
+        private let answers: Mutex<[String: String]>
+        /// What `approval.resolve` was called for, in order.
+        private let resolved = Mutex<[String]>([])
         /// What the made-up factory has by another name, letter for letter.
         private let renamed: [String: String]
         private let refused: Mutex<Set<String>>
@@ -32,7 +33,8 @@ import Testing
         init(answers: [String: String] = [:], refused: Set<String> = [], renamed: [String: String] = [:]) {
             (states, state) = AsyncStream.makeStream()
             notes = AsyncStream { _ in }
-            (self.answers, self.renamed) = (answers, renamed)
+            self.renamed = renamed
+            self.answers = Mutex(answers)
             self.refused = Mutex(refused)
         }
 
@@ -40,8 +42,14 @@ import Testing
         func close() { state.yield(.closed(.left)) }
         func lose() { state.yield(.closed(.macAway)) }
         func answersAgain() { refused.withLock { $0 = [] } }
+        var yeses: [String] { resolved.withLock { $0 } }
 
         func call(_ method: Method, _ params: Data) async throws -> Data {
+            if method == .approvalResolve {
+                let given = try Wire.decode(DeskAnswerParams.self, from: params)
+                resolved.withLock { $0.append("\(given.id) \(given.answer)") }
+                answers.withLock { $0["approval.list"] = "[]" }
+            }
             if let data = try changed(method.rawValue) { return data }
             return named(try await demo.call(method, named(params, back: true)))
         }
@@ -63,7 +71,7 @@ import Testing
             if refused.withLock({ $0.contains(name) }) {
                 throw LinkError.refused(RpcError(code: RpcError.invalidFactory, message: "the disk is full"))
             }
-            return answers[name].map { Data($0.utf8) }
+            return answers.withLock { $0[name] }.map { Data($0.utf8) }
         }
     }
 
@@ -71,7 +79,7 @@ import Testing
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
         "chat", "waiting", "results", "activity", "used", "knowledge", "settings", "board:shop", "files:shop",
-        "bot:developer", "memory:developer", "routine:nightly-e2e",
+        "bot:developer", "memory:developer", "about:developer", "routine:nightly-e2e",
     ]
 
     private func stage(_ place: String, _ link: Changed, _ setting: Setting = window) async throws
@@ -103,7 +111,7 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "board:shop": "board.show", "settings": "settings.get",
+        "memory:developer": "memory.list", "about:developer": "bot.about", "board:shop": "board.show", "settings": "settings.get",
         "activity": "run.list", "results": "result.list",
     ]
 
@@ -125,6 +133,7 @@ import Testing
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
         "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
         "results": ("result.list", "[]", "When a bot finishes something you can see"),
         "activity": ("run.list", "[]", "Nothing has happened yet"),
     ]
@@ -134,6 +143,112 @@ import Testing
         let (stage, _) = try await stage(place, Changed(answers: [method: answer]))
         try keep(stage, "empty", place)
         #expect(try await stage.heard().contains { $0.label.contains(words) })
+    }
+
+    /// Nobody asks for a run that Forge stopped under, so it would wait unseen.
+    @Test(arguments: [ColorScheme.dark, .light])
+    func aRunThatWasCutOffWaitsForYou(_ scheme: ColorScheme) async throws {
+        let runs = """
+            [{"number": 7, "id": "r7", "bot": "qa", "channel": "#85", "status": "interrupted",
+              "standing": "interrupted", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
+              "card": 85, "card_title": "Check the file in Excel"},
+             {"number": 8, "id": "r8", "bot": "developer", "channel": "#83", "status": "waiting",
+              "standing": "can_go_on", "created_at_ms": 1798108260000, "updated_at_ms": 1798108400000,
+              "card": 83, "card_title": "Semicolons, not commas"}]
+            """
+        let link = Changed(answers: ["run.list": runs, "approval.list": "[]"])
+        let (stage, session) = try await stage("waiting", link, Self.window.with { $0.scheme = scheme })
+        #expect(session.shown?.waiting == 2)
+        try keep(stage, "left-\(scheme)", "waiting")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("qa was interrupted") })
+        for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
+            #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
+        }
+        try #require(heard.first { $0.role == "AXButton" && $0.label.contains("developer can go on") }).press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.contains("The limit has reset") })
+    }
+
+    /// A factory as it's made: its lead, one project, and nothing said.
+    private nonisolated static let new = [
+        "bot.list": """
+        [{"id": "lead", "name": "lead", "description": "Plans the work", "status": "idle", "notes": 0,
+          "face": {"shape": 9, "hue": 0}, "proposes_projects": true, "proposes_bots": true}]
+        """,
+        "project.list": """
+        [{"name": "shop", "about": "", "bots": [], "answers": "lead", "open": 0, "waits": false,
+          "last_at_ms": 1798108920000, "quiet": false, "folder": "shop", "path": "/Users/you/code/shop",
+          "main": true}]
+        """,
+        "run.list": "[]", "board.list": "[]", "approval.list": "[]", "channel.history": "[]",
+    ]
+    /// It has a folder with code.
+    private nonisolated static let asks = new.merging([
+        "approval.list": "[\(readsCode("pending"))]", "approval.resolve": readsCode("approved"),
+        "channel.history": """
+        [{"seq": 1, "id": "m", "channel": "all", "ts_ms": 1798108920000, "author": "forge", "author_kind": "forge",
+          "text": "May lead read your code in ~/code/shop?",
+          "approval": {"asks": {"id": 1, "what": "May lead read your code in ~/code/shop?"}}}]
+        """,
+    ]) { $1 }
+
+    private nonisolated static func readsCode(_ status: String) -> String {
+        """
+        {"id": 1, "status": "\(status)", "run": null, "requested_by": "forge", "channel": "all", "answer": null,
+         "created_at_ms": 1798108920000, "ask": {"kind": "read_code", "bot": "lead", "folder": "~/code/shop"}}
+        """
+    }
+
+    private static let begins = "Say what you want, and lead proposes the work and the bots for it."
+
+    /// The first screen of a new factory: who the lead is, and one question.
+    @Test func aNewFactoryAsksInItsChatWhetherTheLeadMayReadYourCode() async throws {
+        let link = Changed(answers: Self.asks)
+        let (stage, session) = try await stage("chat", link)
+        try keep(stage, "new", "chat")
+        let heard = try await stage.heard()
+        #expect(heard.count { $0.label.contains("May lead read your code") } == 1)
+        for words in [Self.begins, "~/code/shop", "It changes nothing by it.", "later projects too"] {
+            #expect(heard.contains { $0.label.contains(words) }, "\(words)")
+        }
+        #expect(heard.contains { $0.label == "Not now" })
+        try #require(heard.first { $0.label == "Yes" }).press()
+        try await until { session.shown?.waitingAsks.isEmpty == true }
+        #expect(link.yeses == ["1 once"])
+    }
+
+    /// Your answer takes the ask's place, and the lead begins under it.
+    @Test(arguments: [
+        ("once", "You said yes: lead may read your code.", "This is a small shop in Rust. What do you want help with first?"),
+        ("deny", "You said not now: lead asks before it reads any code.", "I haven't read your code. What does it do?"),
+    ])
+    func yourAnswerIsSaidOnceAndTheLeadBegins(_ answer: String, _ said: String, _ begins: String) async throws {
+        let ended = #""ended": {"kind": "read_code", "command": false, "how": {"answered": {"answer": "\#(answer)", "edited": false}}}"#
+        let history = """
+            [{"seq": 1, "id": "m", "channel": "all", "ts_ms": 1798108920000, "author": "forge", "author_kind": "forge",
+              "text": "May lead read your code in ~/code/shop?", \(ended),
+              "approval": {"asks": {"id": 1, "what": "May lead read your code in ~/code/shop?"}}},
+             {"seq": 2, "id": "n", "channel": "all", "ts_ms": 1798108930000, "author": "forge", "author_kind": "forge",
+              "text": "\(said)", \(ended), "approval": {"answers": {"id": 1}}},
+             {"seq": 3, "id": "o", "channel": "all", "ts_ms": 1798108990000, "author": "lead", "author_kind": "bot",
+              "text": "\(begins)"}]
+            """
+        let (stage, _) = try await stage("chat", Changed(answers: Self.new.merging(["channel.history": history]) { $1 }))
+        try keep(stage, "answered-\(answer)", "chat")
+        let heard = try await stage.heard()
+        #expect(heard.count { $0.label.contains(said) } == 1)
+        #expect(heard.contains { $0.label.contains(begins) })
+        #expect(!heard.contains { $0.label == "Yes" || $0.label == "Not now" || $0.label.contains(Self.begins) })
+    }
+
+    /// Without code there's nothing to ask, and the prompt is the next step.
+    @Test func aNewFactoryWithoutCodeSaysWhatToDo() async throws {
+        let (stage, _) = try await stage("chat", Changed(answers: Self.new))
+        try keep(stage, "bare", "chat")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains(Self.begins) })
+        #expect(!heard.contains { $0.label.contains("read your code") })
     }
 
     /// What stands beside a board, which only a window on the screen shows.

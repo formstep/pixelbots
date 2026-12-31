@@ -27,7 +27,7 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
         let budget = #"{"kind": "budget", "budget": "x", "reached": "r", "more": "150 more tool calls"}"#
         for ask in [command, budget] {
             let page = try drawn(ask).on(way)
-            #expect(page.answers == nil && page.under(way, canSend: true).isEmpty)
+            #expect(page.answers == nil && page.under(way).isEmpty)
             #expect(page.onMac == .init(head: "Answer this on your Mac", why: why))
             // It's the ask as it was, but for the answers.
             #expect(try page.box == drawn(ask).box && page.facts == drawn(ask).facts)
@@ -43,7 +43,7 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
         ] {
             let whole = try drawn(ask, shown: nil)
             #expect(whole.on(way) == whole && whole.answers != nil)
-            #expect(!whole.isOff(way, canSend: true) && whole.under(way, canSend: true).isEmpty)
+            #expect(!whole.isOff(way) && whole.under(way).isEmpty)
         }
     }
 
@@ -64,34 +64,51 @@ private func drawn(_ ask: String, shown: String? = "ab") throws -> AskPage {
         let asked = try drawn(command).on(.all)
         #expect(asked.answers == .signed("Allow once", "Deny") && asked.onMac == nil)
         #expect(
-            asked.under(.all, canSend: true)
+            asked.under(.all)
                 == ["Keeping a rule or changing the command is done on your Mac."])
         let read = #"{"kind": "file", "op": "read", "path": "a"}"#
         #expect(
-            try drawn(Asks.permission(read)).on(.all).under(.all, canSend: true)
+            try drawn(Asks.permission(read)).on(.all).under(.all)
                 == ["Keeping a rule is done on your Mac."])
     }
 
     @Test func withoutTheMacItSaysToConnect() throws {
         let asked = try drawn(command).on(.all)
-        #expect(asked.under(.all, canSend: true, isAway: true).last == "Connect to answer.")
-        #expect(!asked.under(.all, canSend: true).contains("Connect to answer."))
+        #expect(asked.under(.all, isAway: true).last == "Connect to answer.")
+        #expect(!asked.under(.all).contains("Connect to answer."))
         // What can't be answered here doesn't get better by it.
         let off = try drawn(command).on(.noKey)
-        #expect(off.under(.noKey, canSend: true, isAway: true).isEmpty)
+        #expect(off.under(.noKey, isAway: true).isEmpty)
     }
 
     /// The names only the app would say wrongly: an ask's own aren't touched.
     @Test func anAppThatGivesNoneDrawsThemAllTheSame() throws {
         let asked = try drawn(command, shown: nil)
-        #expect(asked.on(.notYet) == asked && asked.isOff(.notYet, canSend: true))
-        #expect(asked.under(.notYet, canSend: true) == [AskPage.cantYet])
+        #expect(asked.on(.notYet) == asked && asked.isOff(.notYet))
+        #expect(asked.under(.notYet) == [AskPage.cantYet])
+    }
+
+    /// A mention and a question need no key.
+    @Test func whatNeedsNoSignatureIsAnsweredOnAnyWay() throws {
+        let mention = #"{"kind": "mention", "bot": "qa", "channel": "shop", "run": 1, "text": "x"}"#
+        let question = #"{"kind": "question", "about": "a", "question": "q", "choices": ["Red"]}"#
+        for ask in [mention, question] {
+            let seen = try drawn(ask, shown: nil)
+            for way in [AskPage.Way.all, .off(mac: "studio"), .noKey, .keyGone] {
+                #expect(seen.on(way) == seen && !seen.isOff(way))
+                #expect(seen.under(way) == seen.under)
+                #expect(seen.under(way, isAway: true) == seen.under + ["Connect to answer."])
+            }
+            #expect(seen.isOff(.notYet) && seen.under(.notYet) == seen.under + [AskPage.cantYet])
+        }
     }
 
     /// Each kind of docs/spec-ios.md §6.7: whatever the way, no answer.
     @Test(arguments: [AskPage.Way.notYet, .all, .noKey])
     func whatOnlyTheMacAnswersHasNoneOnAnyWay(way: AskPage.Way) throws {
-        let theirs = ["trust", "proposal", "mcp_tools", "plan", "project_change", "new_bot", "bot_change", "term"]
+        let theirs = [
+            "trust", "proposal", "mcp_tools", "plan", "project_change", "new_bot", "bot_change", "read_code", "term",
+        ]
         for kind in theirs {
             for ask in try #require(Asks.all[kind]) {
                 let page = try drawn(ask).on(way)

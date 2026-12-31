@@ -15,15 +15,18 @@ struct WideButton: View {
     var kind = Kind.standard
     /// Before the words. VoiceOver passes over it.
     let symbol: Symbol?
+    /// The same, for one of the system's.
+    let system: SystemSymbol?
     let act: () -> Void
 
     @Environment(\.measures) private var measures
 
     init(
         _ words: LocalizedStringKey, _ kind: Kind = .standard, symbol: Symbol? = nil,
-        act: @escaping () -> Void
+        system: SystemSymbol? = nil, act: @escaping () -> Void
     ) {
-        (self.words, self.kind, self.symbol, self.act) = (words, kind, symbol, act)
+        (self.words, self.kind, self.symbol, self.system) = (words, kind, symbol, system)
+        self.act = act
     }
 
     var body: some View {
@@ -33,6 +36,7 @@ struct WideButton: View {
                 if let symbol {
                     symbol.drawn(beside: face, measures).accessibilityHidden(true)
                 }
+                if let system { system.inButton(measures) }
                 Text(words)
             }
             .type(face)

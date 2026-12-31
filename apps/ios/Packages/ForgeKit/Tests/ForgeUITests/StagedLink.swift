@@ -15,7 +15,9 @@ final class StagedLink: Link {
 
     let states: AsyncStream<LinkState>
     let notes: AsyncStream<Note>
-    let canSend: Bool
+    /// As the relay's link, if a test says so.
+    let writesOnce: Bool
+    let answerMeans: AnswerMeans
     private let state: AsyncStream<LinkState>.Continuation
     private let demo = DemoLink()
     private let answers: Mutex<[Method: String]>
@@ -24,12 +26,12 @@ final class StagedLink: Link {
     private let asked = Mutex<[(method: Method, params: Data)]>([])
 
     /// `answers` are JSON as it is on the wire. Unless `isWriting`, no bot is
-    /// at a reply. Without `canSend` it only reads.
+    /// at a reply.
     init(
         answers: [Method: String] = [:], held: Set<Method> = [], isWriting: Bool = true,
-        canSend: Bool = true
+        writesOnce: Bool = false, answerMeans: AnswerMeans = .none
     ) {
-        self.canSend = canSend
+        (self.writesOnce, self.answerMeans) = (writesOnce, answerMeans)
         (states, state) = AsyncStream.makeStream()
         let (all, some) = (demo.notes, AsyncStream<Note>.makeStream())
         notes = isWriting ? all : some.stream

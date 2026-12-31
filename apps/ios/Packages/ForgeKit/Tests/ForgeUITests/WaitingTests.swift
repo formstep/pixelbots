@@ -70,7 +70,7 @@ import Testing
                 "designer asks which button to use, checkout · #40 Apple Pay on the web",
                 "Which button goes on the cart page?", "holds, #40, until you answer", "asked, 10:38",
                 "Black, as Apple's guide shows it", "White with an outline, as the other buttons",
-                "Answer in words", AskPage.cantYet, "Add a picture",
+                "Answer in words", AskPage.cantYet, "Talk",
             ])
         // An answer of this version isn't sent, and never looks as if it were.
         let on = heard.filter { $0.role == "AXButton" && $0.isOn }.map(\.label)
@@ -153,6 +153,7 @@ import Testing
                     "bots/developer/bot.toml changed outside Forge",
                     #"{"kind": "trust", "path": "bots/developer/bot.toml", "change": "changed", "sha256": "x", "diff": \#(diff)}"#
                 ),
+                ("May lead read your code?", try #require(Asks.all["read_code"]?.first)),
                 ("Something new waits for you", #"{"kind": "oracle"}"#),
             ]),
             // What a yes to them does, and what there is to know before it.
@@ -303,7 +304,7 @@ import Testing
             let page = AskPage(asks[0], store.place(of: asks[0]), store.leader, demo.seen().moment).on(.all)
             return try await Stage(
                 AskView(
-                    page: page, look: nil, talk: nil, isOn: !isAway, canSend: true, isAway: isAway,
+                    page: page, look: nil, talk: nil, isOn: !isAway, isAway: isAway,
                     giving: giving),
                 of: demo.session)
         }

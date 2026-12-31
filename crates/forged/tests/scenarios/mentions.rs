@@ -337,6 +337,7 @@ async fn your_handle_outlives_a_new_factory_and_a_restart() {
                 name: "Second".into(),
                 model: None,
                 folder: None,
+                bots: Vec::new(),
             },
         )
         .await

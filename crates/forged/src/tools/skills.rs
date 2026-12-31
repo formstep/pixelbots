@@ -3,7 +3,8 @@
 //! `SKILL.md`, or a file in its folder that `SKILL.md` points to. Only the
 //! skills the bot lists, only plain files inside the skill's folder, and
 //! only as forged reads them now: a change you accepted is read by the
-//! next call.
+//! next call. The others it looks up with `read_knowledge`
+//! ([`super::knowledge::reading`]).
 //!
 //! `propose_skill_change` proposes a new text for one of them: skills are
 //! shared with the team through Git, so the change waits for you as a
@@ -15,10 +16,12 @@
 
 use super::proposals::{Proposed, Proposer, Proposing, plain_text};
 use super::{Outcome, Write};
-use crate::inside::{self, ReadError};
+use crate::inside;
+use forge_core::Slug;
 use forge_core::approval::SkillChangeAsk;
-use forge_core::config::{MAX_SKILL, Skill, read_skill};
+use forge_core::config::{Factory, MAX_SKILL, Skill, read_skill, read_skill_without};
 use forge_core::redact::Redactor;
+use forge_core::template;
 use forge_core::text::{Lines, unseen};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -174,7 +177,7 @@ pub fn propose(
 /// characters but tabs and line ends, zero-width and direction ones),
 /// front matter that doesn't name the skill, or what looks like a secret,
 /// which Git would share.
-pub fn check_text(skill: &forge_core::Slug, text: &str, secrets: &Redactor) -> Result<(), String> {
+pub fn check_text(skill: &Slug, text: &str, secrets: &Redactor) -> Result<(), String> {
     let max = usize::try_from(MAX_SKILL).unwrap_or(usize::MAX);
     plain_text(text, max, "skills are shared through Git", secrets)?;
     read_skill(skill, text)
@@ -199,7 +202,6 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
         ));
     };
     let file = args.file.as_deref().unwrap_or(SKILL_MD);
-    let folder = root.join(skill.dir());
     if let (true, Some(text)) = (
         is_builtin(root, skill),
         forge_core::browser::builtin_skill(skill.id.as_str()),
@@ -213,21 +215,75 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
             ))
         };
     }
+    match text_of(root, skill, file) {
+        Ok(text) => {
+            let text = secrets.redact(&text);
+            Outcome::done(format!("{}/{file}:\n{text}", skill.dir()), None)
+        }
+        Err(why) => Outcome::refused(why),
+    }
+}
+
+/// The text of `file` in the folder of `skill`, in the factory at `root`: a
+/// plain file reached through no link, and not a hidden one: `.env` and
+/// `.git` are no part of a skill. The error is what the model is told.
+/// Blocking: file system work.
+pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String> {
     if !is_plain_relative(file) {
-        return Outcome::refused(format!(
-            "`{file}` must be a path inside the skill's folder, like `references/a.md`."
+        return Err(format!(
+            "`{file}` must be a path inside the skill's folder, like `references/a.md`, with \
+             nothing hidden in it."
         ));
     }
     let rel = format!("{}/{file}", skill.dir());
-    let text = match inside::holds(root, &folder) {
-        Ok(true) => inside::read(&folder, file, MAX_SKILL),
-        Ok(false) => Err(ReadError::NotPlain),
-        Err(e) => Err(e.into()),
-    };
-    match text {
-        Ok(text) => Outcome::done(format!("{rel}:\n{}", secrets.redact(&text)), None),
-        Err(e) => Outcome::refused(format!("{rel} can't be read: {e}.")),
+    inside::read_unlinked(root, &rel, MAX_SKILL).map_err(|e| format!("{rel} can't be read: {e}."))
+}
+
+/// The `SKILL.md` of `skill`, Forge's own included; none if it can't be read.
+/// Blocking: file system work.
+pub fn whole(root: &Path, skill: &Skill) -> Option<String> {
+    if is_builtin(root, skill) {
+        return forge_core::browser::builtin_skill(skill.id.as_str()).map(ToString::to_string);
     }
+    text_of(root, skill, SKILL_MD).ok()
+}
+
+/// Every skill in `factory`, whichever bot lists it: its own, then each
+/// installed template's, by name, described without `secrets`. One that
+/// couldn't be used is left out. Blocking: file system work.
+pub fn all(factory: &Factory, secrets: &Redactor) -> Vec<Skill> {
+    let root = factory.root.as_path();
+    let mut found = Vec::new();
+    for template in std::iter::once(None).chain(factory.templates.iter().map(Some)) {
+        let top = template::top(template);
+        for id in folders(&root.join(format!("{top}skills"))) {
+            let named = Skill {
+                id,
+                description: String::new(),
+                template: template.cloned(),
+            };
+            let Ok(text) = text_of(root, &named, SKILL_MD) else {
+                continue;
+            };
+            let read = read_skill_without(&named.id, &text, secrets);
+            if let Ok(Skill { description, .. }) = read {
+                found.push(Skill {
+                    description,
+                    ..named
+                });
+            }
+        }
+    }
+    found
+}
+
+/// The names in `dir` that a skill's folder can have, sorted.
+fn folders(dir: &Path) -> Vec<Slug> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+    let mut names: Vec<Slug> = names.filter_map(|name| Slug::new(name).ok()).collect();
+    names.sort();
+    names
 }
 
 /// Whether `skill` is Forge's own: one built in, which the factory at
@@ -237,18 +293,19 @@ fn is_builtin(root: &Path, skill: &Skill) -> bool {
         && !root.join(skill.dir()).exists()
 }
 
-/// A relative path that stays where it starts: no `..`, no root.
+/// A relative path that stays where it starts and has no hidden part: no
+/// `..`, no root, nothing that starts with a `.`.
 fn is_plain_relative(path: &str) -> bool {
-    !path.is_empty()
-        && Path::new(path)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
+    let plain = |part: Component<'_>| match part {
+        Component::Normal(name) => !name.as_encoded_bytes().starts_with(b"."),
+        _ => false,
+    };
+    !path.is_empty() && Path::new(path).components().all(plain)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_core::Slug;
     use std::os::unix::fs::symlink;
 
     fn skill(id: &str) -> Skill {
@@ -280,6 +337,9 @@ mod tests {
             "---\nname: tests\n---\nUse token sk-live-1.\n",
         );
         write("skills/tests/references/a.md", "More.");
+        for hidden in [".env", ".git/config", "references/.env"] {
+            write(&format!("skills/tests/{hidden}"), "PASSWORD=hunter2");
+        }
         write("skills/other/SKILL.md", "Not yours.");
         write("forge.toml", "[factory]");
         std::fs::write(outside.path().join("SKILL.md"), "outside").unwrap();
@@ -289,6 +349,7 @@ mod tests {
         )
         .unwrap();
         symlink(outside.path(), root.path().join("skills/far")).unwrap();
+        symlink(".git", root.path().join("skills/tests/shown")).unwrap();
         let skills = [skill("tests"), skill("far")];
         let secrets = Redactor::new(["sk-live-1".to_string()]);
         let read = |a: ReadSkillArgs| read(root.path(), &skills, &a, &secrets);
@@ -316,6 +377,19 @@ mod tests {
             (
                 args("tests", Some("/etc/passwd")),
                 "`/etc/passwd` must be a path inside the skill's folder",
+            ),
+            (args("tests", Some(".env")), "with nothing hidden in it"),
+            (
+                args("tests", Some(".git/config")),
+                "with nothing hidden in it",
+            ),
+            (
+                args("tests", Some("references/.env")),
+                "with nothing hidden in it",
+            ),
+            (
+                args("tests", Some("shown/config")),
+                "it isn't a plain file in the folder",
             ),
             (
                 args("tests", Some("away.md")),

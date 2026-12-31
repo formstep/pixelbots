@@ -25,8 +25,6 @@ struct DemoDesk {
         var bot: String?
         var content: String?
         var server: String?
-        var read: Bool?
-        var bots: [String]?
         var card: Int?
         var side: PictureSide?
     }
@@ -43,6 +41,7 @@ struct DemoDesk {
                 files.map { $0.info("file") }.filter { $0["project"] as? String == asked.project }
             case .fileGet: self.file(asked)
             case .memoryList: memories(of: asked.bot ?? "")
+            case .botAbout: file.info("about")[asked.bot ?? ""] ?? Self.plain
             case .resultList: file["results"] as? [Any] ?? []
             case .resultPicture: Self.picture(asked)
             // Nothing is kept: the demo says yes, and stays as it is.
@@ -50,8 +49,6 @@ struct DemoDesk {
             case .settingsSet: ["go_on_after_limit": true]
             case .phoneStatus: file["phones"]
             case .factoryInit: ["id": "shop", "name": "shop", "state": "ok"]
-            case .starterSuggest: starters(asked.read == true)
-            case .starterAdd: ["bots": asked.bots ?? []]
             case .templatePreview: file["template"]
             case .templateInstall: ["name": file.info("template")["name"] ?? "", "switched_off": ["weekly-speed"]]
             case .secretList: file["secrets"]
@@ -88,12 +85,6 @@ struct DemoDesk {
         return ["mime_type": "image/png", "data": data.base64EncodedString()]
     }
 
-    private func starters(_ read: Bool) -> [String: Any] {
-        var its = file.info("starters")
-        if !read { its["found"] = nil }
-        return its
-    }
-
     private var documents: [[String: Any]] { file["documents"] as? [[String: Any]] ?? [] }
     private var files: [[String: Any]] { file["files"] as? [[String: Any]] ?? [] }
 
@@ -112,6 +103,11 @@ struct DemoDesk {
             let text = found.info("texts")[String(number)]
         else { return nil }
         return ["file": found.info("file"), "shown": shown, "text": text, "versions": versions]
+    }
+
+    /// A bot without a word on it.
+    private static var plain: [String: Any] {
+        ["told": "", "skills": [Any](), "rules": [Any](), "policies": [Any]()]
     }
 
     private func memories(of bot: String) -> [String: Any] {

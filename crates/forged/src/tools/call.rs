@@ -37,11 +37,12 @@ pub enum Call {
     Mcp(mcp::McpCall),
 }
 
-/// A call of one of the bot's own tools: its skills, its memory, its
-/// project's files, and the lead's overview.
+/// A call of one of the bot's own tools: its skills, the factory's
+/// knowledge, its memory, its project's files, and the lead's overview.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnCall {
     Skill(SkillCall),
+    ReadKnowledge(knowledge::reading::ReadKnowledgeArgs),
     SaveMemory(SaveMemoryArgs),
     DropMemory(DropMemoryArgs),
     FindMemories(FindMemoriesArgs),
@@ -94,6 +95,7 @@ impl Call {
             Tool::CreateCardInProject => Self::CardElsewhere(args(name, arguments)?),
             Tool::MoveCardToProject => Self::Board(BoardCall::ToProject(args(name, arguments)?)),
             Tool::ReadSkill => Self::Own(OwnCall::Skill(SkillCall::Read(args(name, arguments)?))),
+            Tool::ReadKnowledge => Self::Own(OwnCall::ReadKnowledge(args(name, arguments)?)),
             Tool::ProposeSkillChange => {
                 Self::Own(OwnCall::Skill(SkillCall::Propose(args(name, arguments)?)))
             }
@@ -168,6 +170,7 @@ impl Call {
             Self::Board(BoardCall::ToProject(_)) => Tool::MoveCardToProject,
             Self::CardElsewhere(_) => Tool::CreateCardInProject,
             Self::Own(OwnCall::Skill(SkillCall::Read(_))) => Tool::ReadSkill,
+            Self::Own(OwnCall::ReadKnowledge(_)) => Tool::ReadKnowledge,
             Self::Own(OwnCall::Skill(SkillCall::Propose(_))) => Tool::ProposeSkillChange,
             Self::Knowledge(knowledge::Args::Brief(_)) => Tool::ProposeBrief,
             Self::Knowledge(knowledge::Args::Term(_)) => Tool::ProposeGlossaryTerm,
@@ -226,6 +229,7 @@ impl Call {
             Self::Board(b) => Cow::Owned(b.target()),
             Self::CardElsewhere(a) => Cow::Owned(a.target()),
             Self::Own(OwnCall::Skill(s)) => Cow::Owned(s.target()),
+            Self::Own(OwnCall::ReadKnowledge(k)) => Cow::Borrowed(k.target()),
             Self::Knowledge(k) => Cow::Owned(k.target()),
             Self::Projects(p) => Cow::Borrowed(p.target()),
             Self::Bots(b) => Cow::Borrowed(b.target()),

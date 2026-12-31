@@ -15,6 +15,8 @@ mod deleting;
 mod done;
 #[path = "survives_kill/findings.rs"]
 mod findings;
+#[path = "survives_kill/first_run.rs"]
+mod first_run;
 #[path = "survives_kill/folder.rs"]
 mod folder;
 #[path = "survives_kill/plans.rs"]

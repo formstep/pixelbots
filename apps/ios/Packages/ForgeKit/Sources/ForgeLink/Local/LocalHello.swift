@@ -17,7 +17,7 @@ struct LocalHello: Decodable, Sendable {
 /// The version of what a client and forged say to each other by the socket.
 /// A test holds it to forge-proto's.
 enum LocalProtocol {
-    static let version = 43
+    static let version = 44
 }
 
 extension Calls {

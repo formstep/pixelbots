@@ -37,9 +37,9 @@ pub enum FactoryCommand {
         /// Claude Code's own.
         #[arg(long)]
         model: Option<String>,
-        /// Starter bots to add at once, e.g. `developer,reviewer`, or `all`.
-        /// The lead is there without it, as every factory has one, and `forge`
-        /// suggests others the first time it opens.
+        /// Bots Forge ships to make with it, e.g. `developer,reviewer`, or
+        /// `all`. The lead is there without it, and proposes others as you
+        /// need them.
         #[arg(long, value_delimiter = ',')]
         bots: Vec<String>,
     },
@@ -172,21 +172,18 @@ pub async fn factory(
                 model,
                 path: path.display().to_string(),
                 folder: code,
+                bots,
             };
             let has_code = params.folder.is_some();
             let f: FactorySummary = registered(client.call(method::FACTORY_INIT, params).await)?;
             println!("{}", factory_line(&f));
-            let picked = !bots.is_empty();
-            if picked {
-                println!("{}", add_starters(client, &f.id, bots).await?);
-            }
             let params = FactoryParams {
                 factory: Some(f.id),
             };
             let projects: Vec<ProjectInfo> = client.call(method::PROJECT_LIST, params).await?;
             let main = projects.iter().find(|p| p.main);
             let unlinked = main.filter(|_| !has_code).map(|p| p.name.as_str());
-            println!("{}", next(unlinked, picked));
+            println!("{}", next(unlinked));
         }
         FactoryCommand::Register { folder } => {
             let path = absolute(&folder)?.display().to_string();
@@ -241,7 +238,7 @@ fn code_folder(written: &str) -> anyhow::Result<NewFolder> {
 
 /// What to do after a factory is made: give `main`, the project it came
 /// with, a folder if it has none, and open Forge.
-fn next(main: Option<&str>, picked: bool) -> String {
+fn next(main: Option<&str>) -> String {
     let link = match main.map(clean) {
         Some(main) => format!(
             "say where your code is, `forge folder link <name> <path>`, and have {main} work \
@@ -249,46 +246,10 @@ fn next(main: Option<&str>, picked: bool) -> String {
         ),
         None => String::new(),
     };
-    let to = if picked {
-        "talk to the bots"
-    } else {
-        "pick your bots"
-    };
     format!(
-        "next: {link}run `forge` in the folder with your code to {to}. They run in Claude Code, \
-         so log in once with `claude`."
+        "next: {link}run `forge` to talk to its lead. Its bots run in Claude Code, so log in once \
+         with `claude`."
     )
-}
-
-/// The starter's bot that leads (spec §6.1), which a new factory has.
-const LEAD: &str = "lead";
-
-/// Add the starter bots named to the new factory, every one of them for
-/// `all`, beside the lead, which is there: which were added.
-async fn add_starters(client: &Client, factory: &str, bots: Vec<String>) -> anyhow::Result<String> {
-    let mut bots: Vec<String> = if bots.iter().any(|b| b == "all") {
-        let ask = forge_proto::StarterSuggestParams {
-            factory: Some(factory.to_string()),
-            ..Default::default()
-        };
-        let all: forge_proto::StarterSuggestions =
-            client.call(method::STARTER_SUGGEST, ask).await?;
-        all.bots.into_iter().map(|b| b.id).collect()
-    } else {
-        bots
-    };
-    bots.retain(|bot| bot != LEAD);
-    let leads = "lead is there: it answers your messages that name no bot.";
-    if bots.is_empty() {
-        return Ok(leads.into());
-    }
-    let params = forge_proto::StarterAddParams {
-        factory: Some(factory.to_string()),
-        bots,
-        narrowed: std::collections::BTreeMap::new(),
-    };
-    let added: forge_proto::StarterAdded = client.call(method::STARTER_ADD, params).await?;
-    Ok(format!("added {}. {leads}", clean(&added.bots.join(", "))))
 }
 
 /// Load the factory's files again, and say which changes to them wait for
@@ -427,7 +388,13 @@ pub async fn daemon(command: DaemonCommand) -> anyhow::Result<()> {
 fn factory_line(f: &FactorySummary) -> String {
     let (id, path) = (clean(&f.id), clean(&f.path));
     match &f.problem {
-        None => format!("✓ {id} · {} · {} bots · {path}", clean(&f.name), f.bots),
+        None => {
+            let bots = match f.bots {
+                1 => "1 bot".to_string(),
+                n => format!("{n} bots"),
+            };
+            format!("✓ {id} · {} · {bots} · {path}", clean(&f.name))
+        }
         Some(why) => format!(
             "× {id} · degraded: {} · {path}\n  \
              once that's fixed: `forge factory reload --factory {id}`",
@@ -526,6 +493,8 @@ mod tests {
             bots: 2,
         };
         assert_eq!(factory_line(&f), "✓ acme · Acme · 2 bots · /factories/acme");
+        f.bots = 1;
+        assert_eq!(factory_line(&f), "✓ acme · Acme · 1 bot · /factories/acme");
         f.problem = Some(odd("forge.toml: unknown field"));
         assert_eq!(
             factory_line(&f),
@@ -592,57 +561,12 @@ mod tests {
             unnamed.contains("`forge folder link <name> <path>`"),
             "{unnamed}"
         );
-        assert!(
-            next(None, true).starts_with("next: run `forge` in the folder with your code to talk")
-        );
-        let unlinked = next(Some("shop"), false);
+        assert!(next(None).starts_with("next: run `forge` to talk to its lead."));
+        let unlinked = next(Some("shop"));
         assert!(
             unlinked.contains("`forge project change shop --folder <name>`"),
             "{unlinked}"
         );
-    }
-
-    /// A new factory has its lead: forged is never asked to add it, and
-    /// you're told it's there.
-    #[tokio::test]
-    async fn the_lead_is_there_with_the_bots_you_name_and_said() {
-        let told = "lead is there: it answers your messages that name no bot.";
-        for (named, added) in [
-            (&["qa"][..], &["qa"][..]),
-            (&["qa", "lead"], &["qa"]),
-            (&["all"], &["developer", "qa"]),
-            (&["lead"], &[]),
-        ] {
-            let (client, forged) = fake_forged::start(|call| {
-                if call.method == method::STARTER_SUGGEST {
-                    let bots = ["lead", "developer", "qa"].map(|id| {
-                        serde_json::json!({ "id": id, "name": id, "job": "",
-                            "permissions": "", "bot_toml": "", "ticked": true })
-                    });
-                    return fake_forged::ok(call, serde_json::json!({ "bots": bots }));
-                }
-                let bots = call.params["bots"].clone();
-                let bots = serde_json::from_value(bots).expect("bots");
-                let answer = forge_proto::StarterAdded {
-                    bots,
-                    files: Vec::new(),
-                };
-                fake_forged::ok(call, answer)
-            })
-            .await;
-            let named = named.iter().map(ToString::to_string).collect();
-            let said = add_starters(&client, "acme", named).await.expect("added");
-            drop(client);
-            let calls = forged.calls().await;
-            let adds = calls.iter().any(|c| c.method == method::STARTER_ADD);
-            assert_eq!(adds, !added.is_empty(), "{calls:?}");
-            let says = if adds {
-                format!("added {}. {told}", added.join(", "))
-            } else {
-                told.into()
-            };
-            assert_eq!(said, says);
-        }
     }
 
     /// Onur's install: the edit that repaired the factory waited, and

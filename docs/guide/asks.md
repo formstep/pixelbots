@@ -88,6 +88,9 @@ it may not do by its rules, it still asks for.
 A card whose bot has finished asks too, whether it's done: see
 [board-and-routines.md](board-and-routines.md#cards).
 
+Whether a new factory's lead may read your code is asked once, by Forge: see
+[bots.md](bots.md#your-first-conversation).
+
 A project the lead proposes, or a change to one, is an ask you answer with `y` or `n`: there's no rule to
 keep. What you see is all that's made, so read a long one to its end with `pgup` and `pgdn`; `y` waits
 until then. If it can't be made any more, it says why and takes only `n`. See

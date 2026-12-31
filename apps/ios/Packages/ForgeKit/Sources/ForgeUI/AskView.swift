@@ -13,8 +13,8 @@ struct AskView: View {
     let talk: Talk?
     /// Whether an answer can be given now.
     let isOn: Bool
-    /// Whether this app can write to the Mac.
-    let canSend: Bool
+    /// Off for a moment after it came, where asks take each other's place.
+    var takesTaps = true
     var isAway = false
     var giving = Giving()
     /// Whether the answers stand under this, as the Mac app's `DeskAnswers`.
@@ -37,11 +37,12 @@ struct AskView: View {
             }
             if !hasAnswersUnder {
                 // A Mac that's paired with another shows none it can't take.
-                if let answers = page.answers, device == .phone || canSend {
+                if let answers = page.answers, device == .phone || !page.isOff(giving.way) {
                     AskAnswers(
                         answers: answers, giving: giving,
-                        isOn: isOn && giving.standing.takesAnswers
-                            && !page.isOff(giving.way, canSend: canSend))
+                        isOn: isOn && giving.standing.takesAnswers && !page.isOff(giving.way)
+                    )
+                    .allowsHitTesting(takesTaps)
                 }
                 if !isAway, let problem = giving.standing.problem {
                     NotTaken(words: device.said(problem))
@@ -62,7 +63,8 @@ struct AskView: View {
 
     private var under: [String] {
         [giving.standing.note].compactMap(\.self)
-            + page.under(giving.way, canSend: canSend, isAway: isAway)
+            // One that's on its way needs nothing of you.
+            + page.under(giving.way, isAway: isAway && giving.standing.going == nil)
     }
 }
 
@@ -353,9 +355,7 @@ private struct AnswerButton: View {
                 if isGoing {
                     ProgressView().accessibilityHidden(true)
                 } else if isSigned {
-                    (device == .phone ? SystemSymbol.faceId : .touchId).image
-                        .font(.system(size: measures.body.size * Fixed.buttonSymbol))
-                        .accessibilityHidden(true)
+                    (device == .phone ? SystemSymbol.faceId : .touchId).inButton(measures)
                 }
                 Text(verbatim: words)
                     .type(.headline)
@@ -368,6 +368,7 @@ private struct AnswerButton: View {
             .background(Paint.raised, in: .rect(cornerRadius: Space.control / 2))
             .contentShape(.rect(cornerRadius: Space.control / 2))
         }
+        .buttonStyle(FaintWhenOff(isGoing: isGoing))
         .accessibilityLabel(
             Text(verbatim: isSigned ? device.said("\(words), asks for Face ID") : words))
         .accessibilityValue(isGoing ? Text("Sending") : Text(verbatim: ""))

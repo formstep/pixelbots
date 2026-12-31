@@ -441,7 +441,7 @@ fn an_empty_chat_says_who_reads_what_you_write() {
             let (width, height) = (80, 24);
             app.update(Msg::Resized { width, height });
             let text = screen(app, 80, 24);
-            let at = text.lines().position(|line| line.trim_end() == says);
+            let at = text.lines().position(|line| line.starts_with(says));
             at.unwrap_or_else(|| panic!("no {says:?}: {text}"))
         };
         // The factory's chat is the lead's own, so its face looks around in
@@ -455,15 +455,20 @@ fn an_empty_chat_says_who_reads_what_you_write() {
         let loaded_at = row_of(&mut app, loads);
         assert_eq!(loaded_at, 2, "right under the header");
         crate::tui::messages::tests::none_said(&mut app, chat);
-        says(&mut app, "Nothing here yet.");
-        assert_eq!(row_of(&mut app, "       Nothing here yet."), loaded_at);
+        let nothing = match chat {
+            "all" => "Say what you want, and lead proposes the work and the bots for it.",
+            _ => "Nothing here yet.",
+        };
+        says(&mut app, nothing);
+        let begins = format!("       {}", &nothing[..16]);
+        assert_eq!(row_of(&mut app, &begins), loaded_at);
 
         app.update(Msg::Runs(vec![run(1, chat, RunStatus::Running)]));
         says(&mut app, "");
         app.update(Msg::Runs(Vec::new()));
         show(&mut app, vec![ask(7, chat, "cargo test", &["cargo test"])]);
         let text = screen(&app, 120, 32);
-        let says = text.contains("Nothing here yet.");
+        let says = text.contains(&nothing[..16]);
         assert_eq!(says, chat == "all", "its asks stand on Waiting: {text}");
         app.update(Msg::Asks(Vec::new()));
     }

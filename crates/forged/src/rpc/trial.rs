@@ -2,7 +2,7 @@
 //! are copied under Forge's data with the change in them, and loaded as
 //! forged loads them, with the versions in force and the change's guarded
 //! files as making it would trust them. Installing a template (ADR 21) and
-//! adding starter bots (ADR 22) are tried so.
+//! updating one are tried so.
 
 use super::Failure;
 use super::factory_edit::blocking;

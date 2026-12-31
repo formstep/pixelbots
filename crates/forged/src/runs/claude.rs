@@ -25,7 +25,7 @@ use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use stderr::Stderr;
@@ -276,29 +276,49 @@ const HELD_FOR: u64 = 2_147_483_647;
 
 /// A run's MCP config on disk, where only you can read it, as it has the
 /// session's token. Claude Code reads it as it starts; it's gone when this
-/// is, however the session ended.
+/// is, however the session ended. A run that goes on may start its next
+/// session before the last one is through: each has a file of its own by the
+/// same name, and leaves the other's.
 #[derive(Debug)]
-struct Config(PathBuf);
+struct Config {
+    path: PathBuf,
+    file: (u64, u64),
+}
 
 impl Config {
     fn write(launch: &Launch<'_>) -> io::Result<Self> {
-        let config = Self(launch.surroundings.dir.join("mcp.json"));
+        let path = launch.surroundings.dir.join("mcp.json");
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let text = mcp_config(launch.bridge, launch.socket, launch.token).to_string();
         let mut file = std::fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
-            .open(&config.0)?;
+            .open(&path)?;
+        // From here on it goes with this, half written too.
+        let config = Self {
+            file: which(&file.metadata()?),
+            path,
+        };
         io::Write::write_all(&mut file, text.as_bytes())?;
         Ok(config)
     }
 }
 
+/// The disk a file is on, and its number there.
+fn which(file: &std::fs::Metadata) -> (u64, u64) {
+    (file.dev(), file.ino())
+}
+
 impl Drop for Config {
     fn drop(&mut self) {
-        // One that couldn't be written isn't there.
-        let _ = std::fs::remove_file(&self.0);
+        let now = std::fs::symlink_metadata(&self.path);
+        if now.is_ok_and(|now| which(&now) == self.file) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -319,13 +339,23 @@ fn on_path(login: &BTreeMap<String, String>) -> Option<PathBuf> {
     })
 }
 
+/// Why your login to Claude Code can't be used.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NoLogin {
+    #[error("not logged in: run `claude` once and log in")]
+    LoggedOut,
+    /// Claude Code gave no answer, for this reason.
+    #[error("{0}")]
+    Unknown(String),
+}
+
 /// What `claude auth status --json` says about your login: how you're
 /// logged in, or why it can't be used. Never your account: Forge doesn't
 /// show or keep it.
 pub async fn auth_status(
     program: &Path,
     login: &BTreeMap<String, String>,
-) -> Result<String, String> {
+) -> Result<String, NoLogin> {
     let mut cmd = Command::new(program);
     cmd.args(["auth", "status", "--json"])
         .env_clear()
@@ -335,18 +365,18 @@ pub async fn auth_status(
     let run = process::output(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(20), run)
         .await
-        .map_err(|_elapsed| "`claude auth status` didn't answer".to_string())?
-        .map_err(|e| format!("can't run {}: {e}", program.display()))?;
+        .map_err(|_elapsed| NoLogin::Unknown("`claude auth status` didn't answer".into()))?
+        .map_err(|e| NoLogin::Unknown(format!("can't run {}: {e}", program.display())))?;
     // What it said instead isn't passed on: it may name your account.
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|_bad| {
-        format!(
+        NoLogin::Unknown(format!(
             "`claude auth status` gave no answer Forge can read ({}); run it in a terminal to \
              see what it says",
             out.status
-        )
+        ))
     })?;
     if v["loggedIn"] != true {
-        return Err("not logged in: run `claude` once and log in".into());
+        return Err(NoLogin::LoggedOut);
     }
     let field = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     let how = [field("authMethod"), field("subscriptionType")]
@@ -375,7 +405,7 @@ impl Session {
             .mode(0o700)
             .create(launch.surroundings.dir)?;
         let config = Config::write(launch)?;
-        let args = run_args(launch, &config.0);
+        let args = run_args(launch, &config.path);
         let mut process = spawn(&launch.surroundings, args, Piped::All)?;
         let mut stdin = process
             .child
@@ -677,7 +707,7 @@ mod tests {
         assert_eq!(on_path(&BTreeMap::new()), None, "no PATH");
     }
 
-    async fn says(script: &str) -> Result<String, String> {
+    async fn says(script: &str) -> Result<String, NoLogin> {
         let dir = tempfile::tempdir().expect("a folder");
         let program = stand_in(dir.path(), script, 0o755);
         auth_status(&program, &BTreeMap::new()).await
@@ -692,14 +722,14 @@ mod tests {
         assert_eq!(says(&max).await, Ok("logged in (claude.ai, max)".into()));
         let out = format!(r#"echo '{{"loggedIn":false,{account}}}'; exit 1"#);
         let why = says(&out).await.expect_err("not logged in");
-        assert_eq!(why, "not logged in: run `claude` once and log in");
+        assert_eq!(why, NoLogin::LoggedOut);
         for unread in [
             "echo 'me@example.com is logged in'; echo me@example.com >&2; exit 3",
             "echo 'me@example.com: no such folder' >&2; exit 3",
         ] {
             let why = says(unread).await.expect_err("no answer");
             assert_eq!(
-                why,
+                why.to_string(),
                 "`claude auth status` gave no answer Forge can read (exit status: 3); run it in \
                  a terminal to see what it says"
             );
@@ -738,6 +768,22 @@ mod tests {
         let mode = std::fs::metadata(&config).expect("it").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         session.end().await;
+        assert!(!config.exists(), "it ended");
+    }
+
+    /// As when your limit resets while the session it stopped still ends.
+    #[tokio::test]
+    async fn a_session_leaves_the_config_of_the_runs_next_one() {
+        let home = tempfile::tempdir().expect("a home");
+        let (dir, login) = (home.path().join("run"), BTreeMap::new());
+        let config = dir.join("mcp.json");
+        let program = stand_in(home.path(), "exec /bin/cat", 0o755);
+        let start = || Session::start(&launch(&dir, &program, &login, Start::New("s1".into())));
+        let last = start().expect("started");
+        let next = start().expect("started");
+        last.end().await;
+        assert!(config.exists(), "the next one's");
+        next.end().await;
         assert!(!config.exists(), "it ended");
     }
 

@@ -14,7 +14,6 @@ mod dialog;
 mod drawn;
 pub(super) mod factory;
 mod field;
-mod first_launch;
 mod header;
 mod install;
 mod knowledge;

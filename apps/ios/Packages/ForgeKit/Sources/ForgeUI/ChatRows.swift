@@ -129,11 +129,17 @@ struct OutgoingView: View {
     let wide: CGFloat
     /// With the Mac away nothing can be sent.
     let isConnected: Bool
+    /// Then it can only be deleted.
+    let isTooOld: Bool
     let showAll: () -> Void
     let send: () -> Void
     let delete: () -> Void
 
     @Environment(\.measures) private var measures
+    @Environment(\.device) private var device
+
+    static let tooOld =
+        "Not confirmed, and too old to send again. Look on your Mac whether it arrived."
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.s) {
@@ -143,7 +149,10 @@ struct OutgoingView: View {
             switch message.state {
             case .going: EmptyView()
             case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)
-            case .unconfirmed: under("Not confirmed", sends: "Send again", canDelete: true)
+            case .unconfirmed:
+                under(
+                    isTooOld ? device.said(Self.tooOld) : "Not confirmed", sends: "Send again",
+                    canDelete: true)
             case .refused(let words): under(flowing(words), sends: "Send again", isBad: true, canDelete: true)
             }
         }
@@ -175,7 +184,7 @@ struct OutgoingView: View {
 
     @ViewBuilder
     private func buttons(_ sends: LocalizedStringKey) -> some View {
-        if isConnected { TextButton(words: sends, act: send) }
+        if isConnected, !isTooOld { TextButton(words: sends, act: send) }
         TextButton(words: "Delete", act: delete)
     }
 }
@@ -342,9 +351,24 @@ struct ForgeLine: View {
     }
 
     private var line: Text {
-        let words = Text(verbatim: held(words))
+        let words = coded
         guard let standing else { return words }
         return Text("\(Text.status(standing, measures, in: .footnote)) · \(words)")
+    }
+
+    private var coded: Text {
+        Self.parts(of: words).enumerated().reduce(Text(verbatim: "")) { line, part in
+            let text = Text(verbatim: held(part.element))
+            let isCode = !part.offset.isMultiple(of: 2)
+            return Text("\(line)\(isCode ? text.font(measures.mono(.footnote)) : text)")
+        }
+    }
+
+    /// Words, code, words and so on: what stands between two backticks is
+    /// code, without them. One that never ends is none.
+    nonisolated static func parts(of words: String) -> [String] {
+        let parts = words.split(separator: "`", omittingEmptySubsequences: false).map(String.init)
+        return parts.count.isMultiple(of: 2) ? [words] : parts
     }
 }
 
@@ -448,8 +472,7 @@ struct LiveLine: View {
     let canStop: Bool
     /// None unless it stopped on its way and waits for your word to go on.
     let goesOn: GoesOn?
-    /// None where the app can't send: then there's no button.
-    let stop: (() async -> Void)?
+    let stop: () async -> Void
 
     /// Where you give that word: only on the Mac that runs Forge.
     enum GoesOn {
@@ -482,8 +505,7 @@ struct LiveLine: View {
                 words(eyes)
                     .type(.subheadline)
                     .foregroundStyle(Paint.muted)
-                    // As high as with the button beside it.
-                    .frame(maxWidth: .infinity, minHeight: stop == nil ? Space.tap : nil, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel(Text(verbatim: spoken))
             }
             if case .here(let goOn) = goesOn {
@@ -492,13 +514,13 @@ struct LiveLine: View {
                     .disabled(!canStop)
                     .accessibilityLabel(Text(verbatim: "Let \(bot)'s run go on"))
             }
-            if let stop { button(stop) }
+            button
         }
         .padding(.top, -Space.s)
         .padding(.bottom, isLarge ? 0 : -Space.s)
     }
 
-    private func button(_ stop: @escaping () async -> Void) -> some View {
+    private var button: some View {
         Button {
             asks = true
         } label: {

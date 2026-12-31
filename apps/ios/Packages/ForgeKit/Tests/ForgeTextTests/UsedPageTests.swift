@@ -107,11 +107,11 @@ private func parts(
 // MARK: The factory's days
 
 private func usage(
-    _ tokens: [Int], lastFrom: Int = midnight, asks: Int = 0, answered: Int? = nil, failed: Int = 0
+    _ tokens: [Int], daily: Int = 2_000_000, lastFrom: Int = midnight, asks: Int = 0, answered: Int? = nil, failed: Int = 0
 ) -> UsageSummary {
     let count = tokens.count
     return UsageSummary(
-        dailyTokens: 2_000_000, today: .init(tokens: tokens.last ?? 0),
+        dailyTokens: daily, today: .init(tokens: tokens.last ?? 0),
         week: tokens.enumerated().map { index, used in
             .init(fromMs: lastFrom - (count - 1 - index) * 24 * hour, tokens: used)
         },
@@ -124,6 +124,15 @@ private func usage(
     #expect(used.days.map(\.words) == ["412k of 2M tokens", "1.2M", "1.3M", "890k"])
     #expect(used.days[0].spoken == "Today, 412 thousand of 2 million tokens")
     #expect(used.days[1].spoken == "Wednesday, 1.2 million tokens")
+}
+
+/// With a limit that's never to be reached every bar would be empty.
+@Test func aDayIsComparedWithItsLimitOrTheBusiestDay() {
+    #expect(UsedDays(usage([890_000, 412_000]), at: thursday).longest == 2_000_000)
+    #expect(UsedDays(usage([2_500_000, 412_000]), at: thursday).longest == 2_500_000)
+    let free = UsedDays(usage([890_000, 412_000], daily: 1_000_000_000_000), at: thursday)
+    #expect((free.longest, free.days[0].words) == (890_000, "412k tokens"))
+    #expect(free.days[0].spoken == "Today, 412 thousand tokens")
 }
 
 /// The Mac away since before midnight, or a page left open past it.

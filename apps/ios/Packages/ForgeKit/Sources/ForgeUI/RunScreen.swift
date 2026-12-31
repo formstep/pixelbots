@@ -125,9 +125,11 @@ private struct RunHead: View {
 
 /// What you can do about a run in the Mac app: stop one that goes on, let one
 /// that stopped on its way go on or give it up, and see its card.
-private struct RunActions: View {
+struct RunActions: View {
     let store: FactoryStore
     let run: RunSummary
+    /// Whether the way to the run is among them, off its own page.
+    var opensRun = false
     @Binding var problem: String?
 
     @Environment(\.isDesk) private var isDesk
@@ -149,6 +151,9 @@ private struct RunActions: View {
                         }
                         .disabled(!store.isConnected)
                     }
+                    if opensRun {
+                        Button("See what it did") { whereabouts.push(.run(run.number)) }
+                    }
                     if let card = run.card {
                         Button("Open card") { whereabouts.push(.card(card)) }
                             .help(Text(verbatim: "#\(card)"))
@@ -156,10 +161,11 @@ private struct RunActions: View {
                 }
                 .buttonStyle(AnswerStyle())
                 .confirmationDialog(
-                    Text(verbatim: "Stop \(inALine(run.bot))'s run?"), isPresented: $asks,
+                    Text(verbatim: run.isActive ? "Stop \(inALine(run.bot))'s run?" : "Give up \(inALine(run.bot))'s run?"),
+                    isPresented: $asks,
                     titleVisibility: .visible
                 ) {
-                    Button("Stop run", role: .destructive) { act { await store.stop(run) } }
+                    Button(run.isActive ? "Stop run" : "Give it up", role: .destructive) { act { await store.stop(run) } }
                     Button("Keep it", role: .cancel) {}
                 }
             }

@@ -80,6 +80,23 @@ public struct Outgoing: Identifiable, Hashable, Sendable {
     init(id: UUID, text: String, state: State) {
         (self.id, self.text, self.state, request) = (id, text, state, id)
     }
+
+    /// The Mac keeps for 7 days what came of a message, by its id
+    /// (docs/spec-relay.md §5.5). After that it would be another one to it.
+    private static let longest = 6 * 24 * 60 * 60 * 1_000
+    /// For how long one that wasn't confirmed goes again by itself.
+    private static let recent = 10 * 60 * 1_000
+
+    /// Whether it was first tried so long ago that it can't be sent again.
+    /// `now` is as the wire has times.
+    func isTooOld(at now: Int) -> Bool { !wasSent(within: Self.longest, of: now) }
+
+    func isRecent(at now: Int) -> Bool { firstSent != nil && wasSent(within: Self.recent, of: now) }
+
+    /// Either way: the phone's clock may have been set back since.
+    private func wasSent(within span: Int, of now: Int) -> Bool {
+        firstSent.map { abs(now - $0) < span } ?? true
+    }
 }
 
 /// What came of sending a message.
@@ -105,7 +122,7 @@ public final class ChatStore {
     /// The replies being written, in the order they began. One of a run
     /// that was stopped stays, as nothing else has its words.
     public private(set) var replies: [Reply] = []
-    public internal(set) var outgoing: [Outgoing] = []
+    public private(set) var outgoing: [Outgoing] = []
     /// What you're writing here.
     public var draft = ""
     /// What Forge says comes of a message, by its id: `developer reads it
@@ -126,9 +143,10 @@ public final class ChatStore {
     private var spots: [String: Spot] = [:]
     /// What's sent last: the next waits for it.
     @ObservationIgnored var sending: Task<Sent, Never>?
+    @ObservationIgnored private let outbox: Outbox
 
-    init(_ talk: Talk) {
-        self.talk = talk
+    init(_ talk: Talk, outbox: Outbox = Outbox()) {
+        (self.talk, self.outbox) = (talk, outbox)
     }
 
     /// Whether the first read is over, however it went.
@@ -210,16 +228,54 @@ public final class ChatStore {
 
     // MARK: What you wrote
 
+    /// What was here when the app was ended.
+    func finds(_ kept: [Outgoing]) { outgoing += kept }
+
+    /// A new one, on disk before anything is sent. One that couldn't be kept
+    /// is here all the same, and says so.
+    func writes(_ message: Outgoing) -> Bool {
+        outgoing.append(message)
+        return keeps(message)
+    }
+
     func change(_ id: Outgoing.ID, to state: Outgoing.State) {
         guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return }
         outgoing[at].state = state
+        // If it can't be written, what's there says that it was sent, and it
+        // goes again by the same id: the Mac does it once.
+        if state != .going { try? outbox.keep(outgoing[at], of: talk) }
     }
 
-    /// It's being sent: by what the Mac knows it.
-    func sends(_ id: Outgoing.ID, at now: Int) -> UUID? {
+    /// It's being sent, which is on disk before it is. Gives by what the Mac
+    /// knows it, and whether this is its first try. None if it isn't here
+    /// any more, or couldn't be kept.
+    func sends(_ id: Outgoing.ID, at now: Int) -> (request: UUID, isFirst: Bool)? {
         guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return nil }
-        if outgoing[at].firstSent == nil { outgoing[at].firstSent = now }
-        return outgoing[at].request
+        let request = outgoing[at].request
+        guard outgoing[at].firstSent == nil else {
+            // What's there already says when that was, and the same id.
+            try? outbox.keep(outgoing[at], of: talk)
+            return (request, false)
+        }
+        outgoing[at].firstSent = now
+        guard keeps(outgoing[at]) else {
+            outgoing[at].firstSent = nil
+            return nil
+        }
+        return (request, true)
+    }
+
+    /// Its first try never left the phone.
+    func neverSent(_ id: Outgoing.ID) {
+        guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return }
+        outgoing[at].firstSent = nil
+    }
+
+    /// Nothing is tried any more for now.
+    func rests(_ id: Outgoing.ID) -> Sent {
+        guard let message = outgoing.first(where: { $0.id == id }) else { return .held }
+        change(id, to: message.resting)
+        return message.resting == .held ? .held : .unconfirmed
     }
 
     /// The next try is another message to the Mac.
@@ -228,8 +284,31 @@ public final class ChatStore {
         (outgoing[at].request, outgoing[at].firstSent) = (UUID(), nil)
     }
 
-    /// Takes back one that isn't on its way.
+    /// The Mac has it.
+    func arrived(_ id: Outgoing.ID) {
+        outgoing.removeAll { $0.id == id }
+        try? outbox.remove(id)
+    }
+
+    /// Takes back one that isn't on its way. It stays while its file does, or
+    /// it would be back at the next start.
     public func delete(_ id: Outgoing.ID) {
-        outgoing.removeAll { $0.id == id && $0.state != .going }
+        guard let message = outgoing.first(where: { $0.id == id }), message.state != .going,
+            (try? outbox.remove(id)) != nil
+        else { return }
+        outgoing.removeAll { $0.id == id }
+    }
+
+    nonisolated static let notKept = "This couldn't be saved here, so it wasn't sent."
+
+    private func keeps(_ message: Outgoing) -> Bool {
+        do {
+            try outbox.keep(message, of: talk)
+            return true
+        } catch {
+            guard let at = outgoing.firstIndex(where: { $0.id == message.id }) else { return false }
+            outgoing[at].state = .refused(Self.notKept)
+            return false
+        }
     }
 }

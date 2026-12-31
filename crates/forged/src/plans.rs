@@ -241,7 +241,7 @@ fn routines_changed(shown: &[PlanSetsOff], now: &[PlanSetsOff]) -> Option<String
 }
 
 /// `path` as you know it, with your home folder as `~`.
-fn from_home(path: &Path) -> String {
+pub fn from_home(path: &Path) -> String {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
     let inside = home.and_then(|home| path.strip_prefix(home).ok());
     match inside {

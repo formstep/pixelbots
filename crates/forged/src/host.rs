@@ -13,6 +13,7 @@ pub use notices::{post_approval_notice, post_limit, post_news, post_notice};
 use loading::Config;
 
 use crate::daemon::Daemon;
+use crate::first_run::{self, Asking};
 use crate::local::{Folder, Local};
 use crate::platform::lock::create_private_dir;
 use crate::runs::slots::FactorySlots;
@@ -75,7 +76,8 @@ impl FactoryHost {
     /// validate leaves the factory degraded, never the daemon down.
     ///
     /// A factory without projects gets its main one here, in `code` if
-    /// that's given, or what it had before the store kept them.
+    /// that's given, or what it had before the store kept them. One made for
+    /// `code` asks whether its lead may read it, before anything runs.
     pub async fn open(
         daemon: &Daemon,
         id: &str,
@@ -89,8 +91,15 @@ impl FactoryHost {
         let folder = code.as_ref().map(|code| code.name.clone());
         let main = main_name(id, path, folder.as_ref()).await?;
         let was = before.clone().unwrap_or_default();
+        let asking = match &code {
+            Some(code) => Asking::about(daemon, path, code).await?,
+            None => None,
+        };
         let settle = move |tx: &mut Tx<'_>| {
-            projects::settle(tx, &main, folder.as_ref(), &was)?;
+            let is_new = projects::settle(tx, &main, folder.as_ref(), &was)?;
+            if let Some(asking) = asking.filter(|_| is_new) {
+                asking.put(tx)?;
+            }
             projects::all(tx.conn())
         };
         let (projects, _) = store.write(daemon.now_ms(), settle).await?;
@@ -161,6 +170,7 @@ impl FactoryHost {
             }
             Err(e) => tracing::error!(factory = %self.id, error = %e, "crash recovery failed"),
         }
+        first_run::keep_yes(self).await;
 
         // Queued and suspended runs go on, and so do waiting runs whose
         // question you answered before forged stopped: not those that asked

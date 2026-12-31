@@ -67,7 +67,7 @@ Forge runs a team of AI bots that build, test, review, document and repair your 
 | **Question** | A bot asking another bot something. Starts an answer-only run; needs no approval. |
 | **Note** | A message from one bot to another bot's next run. Never starts a run by itself. |
 | **Skill** | A reusable instruction package in the Agent Skills format: `SKILL.md` with `name` and `description` front matter, plus optional `references/` and `scripts/`. Shared through Git, and readable by other coding agents too. |
-| **Knowledge** | What all projects share, all of it in Git: the glossary, the decisions, the specs, and the product and design documents (§10.2). A bot's runs are given the first three only if its config lists them. |
+| **Knowledge** | What all projects share, all of it in Git: the glossary, the decisions, the specs, and the product and design documents (§10.2). Every run can look up the first three, and is told what of them fits its request if its bot's config lists them (§5.2). |
 | **Project file** | A text a project's bots write and read without asking, such as `websites.md` (§10.2). It belongs to that project alone and is kept in Forge's database, with its older versions. Not a file in the project's folder, which is code. |
 | **Memory** | A bot's private notes, saved, replaced and dropped by the bot during runs, each for one project or for every project. You see them all and change none by hand. Local only. |
 | **Template** | A Git folder that bundles bots, skills, routines and MCP needs, installed with `/install`. |
@@ -226,11 +226,11 @@ A column's `id` is its name in lowercase with `-` between words, unless given; i
 
 ### 5.1 Default team
 
-Forge suggests these at first launch (§13). None are hard-coded: each is an ordinary bot defined by files, shipped as the built-in `starter` template.
+A new factory has the lead and no other bot (§13.1). The others are what a bot it proposes may be like (§10.1), and `forge factory init --bots` makes them at once, for scripts. None are hard-coded: each is an ordinary bot defined by files, shipped as the built-in `starter` template.
 
 | Bot | Job | Default permissions |
 |---|---|---|
-| **lead** | Is in every project, and answers there what names no bot (§6.1). Knows how the whole factory is (§6.1). Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. Proposes projects and carries what you tell it to the cards it concerns, in any project (§10.1). Proposes bots, and new instructions for them. | read files, propose specs, board, propose projects and bots |
+| **lead** | Is in every project, and answers there what names no bot (§6.1). Knows how the whole factory is (§6.1). Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. Proposes projects and carries what you tell it to the cards it concerns, in any project (§10.1). Proposes bots, and new instructions for them. | ask before reading files and Git's history, propose specs, board, propose projects and bots |
 | **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
 | **developer** | Implements cards and fixes. | files, git, project build/test commands |
 | **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
@@ -245,7 +245,11 @@ Besides these permissions, every bot reads its project's files and writes them i
 
 ### 5.2 Instructions, skills and knowledge
 
-A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → knowledge documents → the bot's memories, of the run's project and for every project (§5.3) → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Every run but a roll call's, which has it with the rest of its bot's work (§6.2), is told its bot's other runs, so that a bot can say what it's working on: those in the same project that are queued, at work, wait or were cut off and can be resumed, as things stood when this run started, each with its card or the chat it's in and since when. It's five at most, newest first, with a count of the rest, and nothing if there are none. Runs that only answer aren't among them. The cards' titles are fenced as untrusted (§16.1), and one written after reading outside content is left out. A run in another project is left out, since chats and cards stay in their project (ADR 52). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
+A run's context is built in this order, each part only if the bot's config lists it: system instructions → skills (loaded when relevant) → the names of the knowledge that fits (below) → the bot's memories, of the run's project and for every project (§5.3) → the request and its context references. The lead's runs are told how the factory is as well (§6.1). Every run but a roll call's, which has it with the rest of its bot's work (§6.2), is told its bot's other runs, so that a bot can say what it's working on: those in the same project that are queued, at work, wait or were cut off and can be resumed, as things stood when this run started, each with its card or the chat it's in and since when. It's five at most, newest first, with a count of the rest, and nothing if there are none. Runs that only answer aren't among them. The cards' titles are fenced as untrusted (§16.1), and one written after reading outside content is left out. A run in another project is left out, since chats and cards stay in their project (ADR 52). Context references point at content (a card, a file, a diff); Forge fetches them through the same permission checks as tools. Whole conversations and whole folders are never pasted in.
+
+**Knowledge** (ADR 67). `knowledge` in a bot's config lists kinds: `glossary`, `adr` (the decisions) and `briefs` (the specs). A run is told the names of up to 5 terms and documents of those kinds whose name or title shares words with its request, and none of their text. A word that fewer names have counts for more, and numbers don't count. They're fenced as data. If none fits, nothing is said.
+
+**Looking it up.** With `read_knowledge` every run, a roll call and an answer to another bot too, lists and reads the glossary (whole, or one term), the decisions, the specs, all of the factory's skills with the files in their folders, those of installed templates among them, and what each bot is told, whatever its own bot's config lists. It needs no permission, changes nothing and doesn't mark the run. A long text is read 32 KB at a time. Documents and skills are read as they are in the factory's folder now, each a plain file inside it: a link, a file in a linked folder (even one that leads to another folder of the factory), a path that leads out, or a hidden file in a skill's folder (`.env`) is refused. `read_skill` refuses the same of a bot's own skills. So what they say may not be committed yet, and reading it doesn't mark the run, whoever wrote it. A bot's instructions are read as Forge loaded them, so a bot you haven't trusted yet isn't there. No other file of the factory is read so, and no bot's memories. A `bot.toml` isn't either, even where a bot's config names it as its instructions; instructions that were loaded through a link aren't there either. Secrets are removed before a title or a description is cut, so no part of one is left.
 
 ### 5.3 Memory
 
@@ -265,7 +269,7 @@ A bot saves short notes for its later runs with `save_memory`, freely, and keeps
 - **One that says the same** as a memory the run's project has already, or as a general one, isn't saved. It's saved with a link, and both stand, if the other is of another project or its project isn't known, if the new one is general and the other isn't, or if the other is marked and the run has read nothing from outside.
 - **`drop_memory` drops one,** with why. An unmarked one that's general or of another project is dropped only in a run that may save a general one. In any other, such as a card's, that's refused: the bot is told to say in its reply which one is wrong, so that you can tell it to forget it, and to save what holds in this project beside it. A run drops the unmarked ones of its own project, and those whose project isn't known, without your word, unless it has read something from outside. Tell the bot in the factory's chat, such as `@developer forget that the tests need Postgres`, and it does it in that run.
 - **What's gone** (replaced, dropped, or let go to make room) is given to no run. Its bot can read it by its number for 30 days, with what became of it, and you see it under `gone lately`. Then its text is deleted for good.
-- **A new bot starts with none.** Memories are kept by a bot's id. When you add a starter bot, install a template, or say yes to a bot a bot proposes (by itself or in a plan), and an earlier bot had a new one's id, what that one kept goes: for a starter bot or a template's before the new one's files are written, for a proposed one in the write that makes it yours. A bot that's new in a template's update is such a new one too. The preview, of a template or an update, says how many go. You see them under `gone lately` as `an earlier bot's`. A bot whose folder goes and comes back by itself, as in a checkout of another branch, keeps its own: while it waits for your trust, no other of its id is added, installed or brought by an update.
+- **A new bot starts with none.** Memories are kept by a bot's id. When you make a factory, install a template, or say yes to a bot a bot proposes (by itself or in a plan), and an earlier bot had a new one's id, what that one kept goes: for a new factory's bots or a template's before the new one's files are written, for a proposed one in the write that makes it yours. A bot that's new in a template's update is such a new one too. The preview, of a template or an update, says how many go. You see them under `gone lately` as `an earlier bot's`. A bot whose folder goes and comes back by itself, as in a checkout of another branch, keeps its own: while it waits for your trust, no other of its id is added, installed or brought by an update.
 - **A bot keeps at most 500.** The least used one makes room for a new one.
 - **A mark stays through every change.** One that replaces a marked one is marked, whichever run saves it. A marked one never becomes general. A marked run replaces and drops no unmarked memory: it saves its own beside it. A marked one never pushes out an unmarked one: with no marked one to go, it's refused. A run that has read nothing from outside may drop a marked one of any project by its number, and what you tell the bot in such a run is saved unmarked, as a new memory.
 
@@ -274,6 +278,7 @@ A roll call and an answer to another bot can look memories up and change none.
 ### 5.4 Getting better over time
 
 - **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why.
+- **Knowledge stands above them.** It's the rules and facts for every bot, in Git, and a bot only proposes a change to it. A memory is something to weigh and never a rule. With `read_knowledge` every run looks up the glossary, the decisions, the specs, the factory's skills and any bot's instructions (§5.2). Another bot's memories it can't read.
 - **Skills:** a bot may propose a change to a skill it uses. The change is shown as a diff in chat and waits for your OK, because skills are shared with the team through Git.
 - **Retros:** retro-bot writes on a card after it reaches Done or its workflow finishes: what went well, what slowed things down, numbered proposals (new skill, permission, prompt change). With your OK it invites the bots concerned to discuss. Accepting a proposal opens the matching form (`/new-skill`, `/edit-bot`); nothing changes until you confirm.
 
@@ -469,7 +474,7 @@ Every action on every screen is also a command. The palette (`/`) groups them:
 
 `/new-project <what for>` asks a bot and changes nothing itself (ADR 38). It goes to the factory's chat and sends your words there after `New project:`, as a message you typed; the lead proposes the project and your yes makes it (§10.1). If your words name a bot, or another bot than the lead has the rule for it (§8.1), the one that proposes is named first, and you confirm whom the message starts, as always. Without words the command stands in that chat's prompt, ready for them. What you had begun to write there stays: your words go under it and aren't sent yet. Where no bot has the rule it says so, and names `forge project new`. The sidebar's `+ new project` (§17.2) is the same command without words.
 
-`/new-bot <what it should do>` is the same for a bot: your words go there after `New bot:`, the lead proposes the bot (§10.1), and your yes makes it. It goes by the `bots` rule, and where no bot has that it says so and names `/starter`, which has the bots Forge ships.
+`/new-bot <what it should do>` is the same for a bot: your words go there after `New bot:`, the lead proposes the bot (§10.1), and your yes makes it. It goes by the `bots` rule, and where no bot has that it says so and names `/install`.
 
 ### 6.5 Shell for people (`!`)
 
@@ -614,10 +619,12 @@ In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a 
 
 **Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change.
 
+**Whether the lead may read your code** is asked by Forge once, with a new factory (§13.1). It's answered `once` or `deny`, on the Mac only, and forged refuses any other answer, words with it, and a phone's.
+
 ### 8.5 Scopes
 
 - **Team rules** live in `bots/<id>/bot.toml` and reach teammates through Git.
-- **Personal grants** live in the daemon's `local.toml` on your Mac and are never shared. They're kept by a bot's id and outlive it: when you add a starter bot whose id an earlier bot had, that one's are dropped before the new one's files are written, or it isn't added. A template's preview shows those its bots would have, and an update's those of the bots it brings. A bot a bot proposes isn't made while there are any (§10.1).
+- **Personal grants** live in the daemon's `local.toml` on your Mac and are never shared. They're kept by a bot's id and outlive it: when you make a factory where an earlier one with its id had a bot with the same id, that one's are dropped before the new files are written, or the factory isn't made. Your yes to the lead reading your code (§13.1) is kept so too: two grants, for reading files and for reading Git's history, and nothing that writes, runs a command or reads outside a project's folder. A template's preview shows those its bots would have, and an update's those of the bots it brings. A bot a bot proposes isn't made while there are any (§10.1).
 
 ### 8.6 Rules that can't be bypassed
 
@@ -865,12 +872,22 @@ Bots run in **Claude Code**, Anthropic's official CLI, on your own Claude subscr
 
 ### 13.1 First launch
 
-`forge factory init` makes the lead with the factory, so there's a bot to talk to from the start. Forge opens straight into the factory's chat, where it answers. While the lead is the only bot and neither of you has said anything, forge interviews you there. A message to the lead, or another bot in the factory, ends that; `/starter` brings it back.
-1. With your OK, it reads the project repo: languages, frameworks, size, tests, CI.
-2. It asks what the bots should help with.
-3. It suggests other bots from the built-in `starter` template, each with its job and main permissions. Bots you don't seem to need start unticked, with the reason.
-4. You tick the ones you want, adjust permissions (`p`) and add them, or use `/install` for a template instead.
-5. The new bots are set up one at a time (§6.3).
+The first launch is a conversation with the lead. Forge asks for the folder with your code, if there is one, and for the factory's, makes the factory with the lead alone and opens the factory's chat. `forge factory init` makes the same, and `--bots` adds more of the bots Forge ships, for scripts.
+
+1. **Forge asks whether the lead may read your code,** and in which folder. The ask is Forge's, stands in the chat and in Waiting, and is made once, in the write that makes the factory's first project. It says that the lead changes nothing by reading, and that what it reads goes to Claude, as what any bot reads does. Until you answer, no run starts and no file of yours is opened: Forge looks only at the names at the top of the folder, to see whether anything is in it.
+2. **Either answer starts the lead.** A yes is kept as yours on this Mac (§8.5): the lead reads files and Git's history without asking, in this project and in later ones. `never` still wins. After a no it reads nothing in its first run, and asks later when it needs to.
+3. **The lead says what it found** and asks what you want help with. No message of yours started this run, so it can't propose a project or a bot (§10.1): forged refuses both.
+4. **Your reply starts the run that can.** The lead proposes the first bots, only those with work to do, and the first project if the work takes several cards. You say yes to each proposal.
+
+If you gave no folder, or nothing but hidden files is in it, there's no ask. The empty chat says what to do, and your first message starts the lead. If you write to the lead before you answer the ask, your message starts it, and your answer then starts nothing.
+
+If forged stops between your answer and the first run, both are there when it starts again: the answer, Forge's line about it and the run are one write, and a yes that isn't in `local.toml` yet is written there before the run goes on.
+
+**When the lead can't start,** the chat says why and what to do, and your next message tries again:
+
+- Claude Code isn't installed: install it, and run `claude` once in a terminal to log in. Forge looks for it again with your next message.
+- It isn't logged in: run `claude` in a terminal and log in.
+- You're at your plan's limit: when it's over, and that the run goes on by itself then (§7.3).
 
 ### 13.2 Templates
 
@@ -1208,7 +1225,7 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 ## 20. Acceptance criteria for 1.0
 
 1. A user installs Forge, runs `forge`, and forged starts under launchd and survives a reboot.
-2. First launch reads the repo with consent, suggests bots, and those you add can work at once.
+2. After the first launch the lead reads the repo with your consent and proposes bots, and those you say yes to can work at once.
 3. Bot definitions load from the factory repo and are validated; invalid files are reported, not half-applied.
 4. A message that names no bot is answered by the lead; `@bot` typed by you starts a run after Enter.
 5. Every run records exactly one authorization (§7.5). No run starts from bot-written or external text without your approval, except as a workflow step or an answer-only question.

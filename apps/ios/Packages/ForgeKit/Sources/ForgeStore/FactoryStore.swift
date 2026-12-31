@@ -23,6 +23,8 @@ public enum Need: Hashable, Sendable {
     case files(project: String)
     case file(project: String, name: String, version: Int?)
     case memories(of: String)
+    /// What a bot is told and may do.
+    case about(String)
     case settings, atOnce, phones, secrets, servers
     case snapshots, workflows, checks, status
     case results
@@ -32,13 +34,13 @@ public enum Need: Hashable, Sendable {
     /// and that a card can start once your checkout is on a branch. It's
     /// asked for again after a minute on screen.
     var goesStale: Bool {
-        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self) || saysHowCardsStand || isDocument
+        [.usage, .phones, .secrets, .servers, .snapshots, .status].contains(self) || saysHowCardsStand || isWritten
     }
 
-    /// A document changes with a commit, which is no event.
-    private var isDocument: Bool {
+    /// A document and a bot's files change without an event that says which.
+    private var isWritten: Bool {
         switch self {
-        case .documents, .document: true
+        case .documents, .document, .about: true
         default: false
         }
     }
@@ -48,7 +50,7 @@ public enum Need: Hashable, Sendable {
         switch self {
         case .board, .card: true
         case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
-            .documents, .document, .files, .file, .memories, .settings,
+            .documents, .document, .files, .file, .memories, .about, .settings,
             .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status,
             .results, .picture:
             false
@@ -85,7 +87,6 @@ public final class FactoryStore: Identifiable {
     /// Whether forged is on this Mac, or made up: then the Mac app does
     /// everything. From another Mac it does what a paired phone may.
     public var isHere: Bool { link is any DeskLink }
-    public var canSend: Bool { link.canSend }
     /// Your answers from another device than the Mac.
     public let answers: PhoneAnswers
 
@@ -99,7 +100,7 @@ public final class FactoryStore: Identifiable {
     /// Each presentation starts a new draft, never a remembered command.
     public func editModels() -> ModelsStore {
         models?.close()
-        let editor = ModelsStore(factory: id, link: link, connected: isConnected)
+        let editor = ModelsStore(factory: id, link: link, connected: isConnected, writes: writes)
         models = editor
         return editor
     }
@@ -116,6 +117,8 @@ public final class FactoryStore: Identifiable {
 
     @ObservationIgnored let link: any Link
     @ObservationIgnored private let clock: WallClock
+    @ObservationIgnored let writes: Writes
+    @ObservationIgnored let outbox: Outbox
     /// Those that were opened, or that a bot writes in.
     @ObservationIgnored var chats: [Talk: ChatStore] = [:]
     /// The request to stop a run that has no answer yet, by the run's id.
@@ -131,11 +134,20 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored var isCatchingUp = false
     @ObservationIgnored var caughtUpAt = 0
 
-    init(id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil) {
+    /// `folder` is what's kept of the Mac, if anything is.
+    init(
+        id: String, link: any Link, clock: WallClock, answers: PhoneAnswers? = nil,
+        writes: Writes = Writes(), in folder: URL? = nil
+    ) {
         self.id = id
         self.link = link
-        self.answers = answers ?? PhoneAnswers(link)
+        self.answers = answers ?? PhoneAnswers(link, writes: writes)
         self.clock = clock
+        self.writes = writes
+        outbox = Outbox(of: id, in: folder)
+        for (place, kept) in Dictionary(grouping: outbox.read(), by: \.place) {
+            chat(Talk(place: place, .unknown)).finds(kept.map(Outgoing.init))
+        }
     }
 
     // MARK: What screens ask
@@ -540,6 +552,9 @@ public final class FactoryStore: Identifiable {
         case .memories(let bot):
             let its = MemoriesParams(factory: id, bot: bot)
             await take(need, \.[memories: bot]) { try await $0.call(.memoryList, its) }
+        case .about(let bot):
+            let its = MemoriesParams(factory: id, bot: bot)
+            await take(need, \.[about: bot]) { try await $0.call(.botAbout, its) }
         case .results:
             let its = ResultsParams(factory: id, limit: Self.most)
             await take(need, \.results) { try await $0.call(.resultList, its) }

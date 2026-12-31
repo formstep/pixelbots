@@ -16,7 +16,8 @@ private func short(_ count: Int) -> (String, (letter: String, word: String)) {
         switch count {
         case ..<1_000: (1, ("", ""))
         case ..<1_000_000: (1_000, ("k", " thousand"))
-        default: (1_000_000, ("M", " million"))
+        case ..<1_000_000_000: (1_000_000, ("M", " million"))
+        default: (1_000_000_000, ("B", " billion"))
         }
     let (whole, tenth) = (count / size, count % size * 10 / size)
     return (size > 1 && whole < 10 && tenth > 0 ? "\(whole).\(tenth)" : "\(whole)", unit)

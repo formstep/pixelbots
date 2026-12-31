@@ -21,7 +21,6 @@ private final class Porter: DeskLink {
 
     var states: AsyncStream<LinkState> { demo.states }
     var notes: AsyncStream<Note> { demo.notes }
-    let canSend = true
     var asked: [String] { hand.withLock(\.asked) }
 
     func connect() {}

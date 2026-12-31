@@ -24,7 +24,7 @@ struct DeskSendTests {
         chat.draft = text
         var ran: [Called] = []
         let dock = Dock(
-            hint: .lead("lead"), writer: writer, canSend: true, room: 600, head: 0,
+            hint: .lead("lead"), writer: writer, room: 600, head: 0,
             hasSafeFoot: true, isRaised: .constant(false)
         )
         .environment(whereabouts)

@@ -32,10 +32,10 @@ item as in the terminal.
 
 Without a factory the window asks for three things and no more: the folder with your code, if there is
 one; the factory's name; where it goes. `factory.init` checks them, and what's wrong stands at the field
-it's about. Then the lead is there, and the app offers bots that fit what's in the folder, one question
-at a time, each with its job and what it may do (`starter.suggest`, `starter.add`). `/starter` opens that
-again. "Let it do less" opens a bot's `bot.toml` before it's added: forged takes only what narrows it.
-Nothing is added without your yes.
+it's about. Then the window is the factory's chat, with the lead as its only bot (§13.1 of the
+[spec](spec.md)). One muted line says what the lead is for. With code in the folder, Forge asks under it
+whether the lead may read it: "Yes" or "Not now", and either starts the lead. Without code the line stands
+alone, and your first message starts it. The first bots come as asks from the lead, like any other.
 
 `/install` adds bots that somebody shares in a Git repository (`template.preview`, `template.install`).
 The sheet asks where they are, then shows all that would be written: each bot with what it may do, and with
@@ -60,12 +60,12 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 The prompt is the iPhone's (I§5.4), and it takes commands and names as you type:
 
 - `/` lists what Forge can do, each with a sentence on what comes of it: `/new-project`, `/new-bot`,
-  `/starter`, `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
+  `/install`, `/pause`, `/resume`, `/put-back`, `/about`, and the pages by name. Only what you type
   yourself at the start of a message is a command. A word Forge doesn't know is refused with your text
   kept, and never sent to a bot.
 - `@` lists the bots.
 - **Hold to talk:** while the button is held, Apple's recognizer turns what you say into text in the
-  prompt, on this Mac. Nothing is sent until you send it.
+  prompt, on this Mac. Nothing is sent until you send it (I§5.4).
 
 There are no shell commands (`!`) in the app.
 
@@ -83,6 +83,10 @@ give every answer the terminal has:
 - **"Done?"** has what the card's work changed, what its bot shows you of it (§10.5) as that bot's word, and a
   no with words.
 
+Runs that wait without an ask stand under the asks: one that Forge stopped under, one your plan's limit
+stopped once that has reset, and one whose Claude Code says nothing. Each says why it stands still, and you
+let it go on or give it up there.
+
 Nothing an ask covers is cut, and no answer is given by a key alone. An ask that changed while it was open
 says so and takes no answer until you've seen it as it is.
 
@@ -94,6 +98,7 @@ says so and takes no answer until you've seen it as it is.
 | Knowledge | The glossary, documents, decisions and specs, to read and to look something up in. You can pin one. | `artifact.*` |
 | A project's files | The texts its bots keep, with their older versions (§10.2) | `file.*` |
 | A bot's memory | What it remembers, for which project, and what it let go of in the last 30 days | `memory.list` |
+| About a bot | What it's told, its skills, and in plain words what it does by itself, asks you about and never does, with what you allowed it on this Mac. To read: a bot is changed by asking one | `bot.about` |
 | Settings | How many bots work at once, what happens at a usage limit, the model, routines on and off, all of them paused; services and secrets; phones and other Macs | `settings.*`, `routine.*`, `mcp.*`, `secret.*`, `phone.*` |
 | `/put-back` | What a git command threw away and Forge kept, to bring back | `git.snapshots`, `git.restore` |
 | `/about` | Which Forge this is, and what it finds when it looks itself over | `daemon.status`, `daemon.doctor` |
@@ -129,6 +134,10 @@ Secure Enclave, which never gives them out (R§4.1). What it may do is what R§5
 list on the other Mac: this app being a Mac opens nothing more. Removed over there, it says so and goes back
 to the first question.
 
+**What it does there** is what the iPhone does: it writes, stops a run and answers what a phone may (I§6), with
+Touch ID where the iPhone asks for Face ID. What you wrote and the other Mac doesn't have yet is kept on this
+one's disk and goes by the same rules (I§10.2). There's no app lock on a Mac.
+
 Both need a relay. There's none for everybody yet (R§3.9).
 
 ## 9. What the terminal has and the app doesn't
@@ -137,7 +146,6 @@ Both need a relay. There's none for everybody yet (R§3.9).
 - The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
   terminal's screens do.
 - Updating a template that's installed (`forge template update`): the terminal's screens never had it.
-- A bot's instructions and skills, to read.
 
 ## 10. How it's built
 

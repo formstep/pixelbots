@@ -40,9 +40,8 @@ fn file(bot: &Bot) -> Result<String, String> {
             "`{id}` comes with the template `{template}`, which an update of it changes"
         ));
     }
-    let file = format!("{}/{}", bot.dir(), bot.config.context.system_prompt);
-    // In any case: a Mac's disk takes `BOT.TOML` for `bot.toml`.
-    if file.to_lowercase().ends_with(".toml") {
+    let file = bot.instructions_path();
+    if bot.instructions_are_settings() {
         return Err(format!(
             "what `{id}` is told is in {file}, which holds settings"
         ));

@@ -96,10 +96,11 @@ async fn each_name_becomes_a_project_and_what_had_none_is_the_main_ones() {
             .map(|(project, folder)| (slug(project), slug(folder)))
             .into(),
     };
-    let ((), events) = store
+    let (is_new, events) = store
         .write(99, move |tx| settle(tx, &slug("factory"), None, &was))
         .await
         .expect("settled");
+    assert!(is_new);
     assert_eq!(events.len(), 3, "each is made: {events:?}");
 
     let after = store.read(on_each).await.expect("counted");

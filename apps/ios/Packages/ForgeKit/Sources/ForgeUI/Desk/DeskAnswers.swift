@@ -14,6 +14,9 @@ struct DeskAsk: View {
     /// missing on a card.
     var isInChat = false
 
+    /// The same rest as `DeskAnswers` has, for another Mac's mention.
+    @State private var isReady = false
+
     var body: some View {
         let whole = AskPage(info, store.place(of: info), store.leader, seen.moment)
         // Beside its forged the Mac app has answers of its own.
@@ -23,8 +26,14 @@ struct DeskAsk: View {
             AskView(
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
                 talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
-                canSend: store.canSend, isAway: seen.isAway, giving: giving,
-                hasAnswersUnder: store.isHere)
+                takesTaps: isReady, isAway: seen.isAway, giving: giving,
+                hasAnswersUnder: store.isHere
+            )
+            .task(id: info.id) {
+                isReady = false
+                try? await Task.sleep(for: Desk.rest)
+                if !Task.isCancelled { isReady = true }
+            }
             if store.isHere, case .done(let done) = info.ask {
                 DeskAskedResult(store: store, done: done, run: info.run)
             }

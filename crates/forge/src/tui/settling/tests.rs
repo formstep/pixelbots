@@ -1,11 +1,9 @@
 //! What isn't on screen doesn't settle, and is neither answered nor stopped.
 
 use crate::tui::after_limit::tests::may;
-use crate::tui::app::{App, Effect, Focus, Msg, Request, Screen};
+use crate::tui::app::{App, Effect, Focus, Msg, Request};
 use crate::tui::board::tests::arrives;
 use crate::tui::card_page::tests::SMALL;
-use crate::tui::first_launch::tests::asking;
-use crate::tui::first_launch::{StarterCall, Step};
 use crate::tui::install::TemplateCall;
 use crate::tui::install::tests::{preview, shown};
 use crate::tui::keys::asks::tests::{ask, settle};
@@ -162,15 +160,6 @@ fn a_form_has_the_keys_only_in_the_page() {
         };
         effects.iter().any(install)
     };
-    let reads = |effects: &[Effect]| {
-        let read = |effect: &Effect| {
-            matches!(
-                effect,
-                Effect::Request(Request::Starter(StarterCall::Suggest { .. }))
-            )
-        };
-        effects.iter().any(read)
-    };
     for (size, focus) in [
         ((80, 60), Focus::Places),
         ((80, 60), Focus::Navigating),
@@ -207,35 +196,7 @@ fn a_form_has_the_keys_only_in_the_page() {
             settle(&mut app);
             assert!(installs(&press(&mut app, KeyCode::Enter)), "{size:?}");
         }
-
-        let mut app = asking();
-        resize(&mut app, size);
-        app.put_keys(focus);
-        for key in [KeyCode::Down, KeyCode::Char('y')] {
-            assert!(!reads(&press(&mut app, key)), "{size:?}");
-        }
-        app.go_to_view(&Place::Factory, Some(View::Chat), focus);
-        for _ in 0..3 {
-            assert!(!reads(&press(&mut app, KeyCode::Enter)), "{size:?}");
-        }
-        let form = app.launch.as_ref().expect("the form");
-        assert_eq!((form.step, form.picked), (Step::Asking, None), "{size:?}");
-        settle(&mut app);
-        assert!(reads(&press(&mut app, KeyCode::Char('y'))), "{size:?}");
     }
-}
-
-/// `esc` among the places drops no form, and what's pasted there is no answer.
-#[test]
-fn out_of_the_page_a_form_is_neither_dropped_nor_written_in() {
-    let mut app = crate::tui::first_launch::tests::answering();
-    app.put_keys(Focus::Navigating);
-    press(&mut app, KeyCode::Esc);
-    press(&mut app, KeyCode::Char('x'));
-    app.paste("tests");
-    let form = app.launch.as_ref().expect("the form");
-    assert_eq!(form.answer.text(), "");
-    assert_eq!(app.screen, Screen::Chat);
 }
 
 /// A double press as an item takes the place of the one that went neither

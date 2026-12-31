@@ -62,7 +62,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .botPlum: (0xA882A6, 0x491B4C)
         case .botMoss: (0x8D9607, 0x20340C)
         case .botLilac: (0xC8C8F8, 0x443E6B)
-        case .markLink: (0x7FB4E0, 0x1B659F)
+        case .markLink: (0xCDD2DB, 0x3C424C)
         case .codeKeyword: (0xBE9CEC, 0x7440BC)
         case .codeName: (0x8FB8F0, 0x215DA8)
         case .codeString: (0xC6CF92, 0x596412)

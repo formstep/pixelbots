@@ -248,92 +248,6 @@ pub struct TemplateNewBot {
     pub memories: u32,
 }
 
-/// `starter.suggest`: the built-in `starter` template's bots, ticked or not.
-///
-/// Ticked by what Forge read in your project's folder and what you said
-/// (spec §13.1, ADR 22). Nothing is read unless `read`, which you OK first.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StarterSuggestParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// Read your project's folder: you said yes.
-    #[serde(default)]
-    pub read: bool,
-    /// The folder you're in: your project's, if the factory has no project
-    /// linked.
-    #[serde(default)]
-    pub folder: Option<String>,
-    /// What you said the bots should help with.
-    #[serde(default)]
-    pub answer: String,
-    /// `bot.toml`s you narrowed, by bot id, to check.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub narrowed: BTreeMap<String, String>,
-}
-
-/// What `starter.suggest` found and suggests.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StarterSuggestions {
-    /// The folder Forge reads if you say yes: the factory's project's, or
-    /// the one you're in. Said as Forge says a path.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
-    /// What Forge read in the folder, said in Forge's words: "a Rust
-    /// project in api/ with cargo test, and CI on GitHub Actions".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub found: Option<String>,
-    /// Why it read nothing, though you said yes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unread: Option<String>,
-    pub bots: Vec<StarterBot>,
-}
-
-/// A starter bot, as first launch suggests it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StarterBot {
-    pub id: String,
-    pub name: String,
-    pub job: String,
-    /// Its main permissions in words, as you narrowed them if you did.
-    pub permissions: String,
-    /// Its `bot.toml`, the starter's, to narrow.
-    pub bot_toml: String,
-    pub ticked: bool,
-    /// Why it starts unticked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
-    /// Why your narrowing of it isn't taken, if it isn't.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refused: Vec<String>,
-}
-
-/// `starter.add`: write bots of the built-in `starter` template into the
-/// factory as its own (spec §13.1, ADR 22).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StarterAddParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    /// The starter's bots to add, by id.
-    pub bots: Vec<String>,
-    /// A `bot.toml` you narrowed, by bot id: taken only if it narrows the
-    /// starter's (as `template.preview` takes one).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub narrowed: BTreeMap<String, String>,
-}
-
-/// What `starter.add` wrote, for you to commit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StarterAdded {
-    pub bots: Vec<String>,
-    /// The factory's files written, by path.
-    pub files: Vec<String>,
-}
-
 /// `template.list`: the templates installed in the factory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -406,19 +320,6 @@ mod tests {
             (None, Vec::new(), None, None)
         );
         refused::<TemplateUpdateParams>(json!({ "name": "web", "files": ["x"] }));
-        on_the_wire(
-            &StarterAddParams {
-                factory: None,
-                bots: vec!["qa".into()],
-                narrowed,
-            },
-            &json!({ "factory": null, "bots": ["qa"], "narrowed": { "qa": "read-only" } }),
-        );
-        refused::<StarterAddParams>(json!({ "bots": ["qa"], "bot_toml": "x" }));
-        assert_eq!(
-            read::<StarterSuggestParams>(json!({})),
-            StarterSuggestParams::default()
-        );
     }
 
     #[test]
@@ -568,41 +469,6 @@ mod tests {
         assert_eq!(
             (&sent["written"], &sent["removed"], &sent["base_unread"]),
             (&json!(["a"]), &json!(["b"]), &json!("it's gone"))
-        );
-    }
-
-    #[test]
-    fn a_starter_bot_comes_with_its_file_and_why_its_ticked() {
-        let bot = StarterBot {
-            id: "qa".into(),
-            name: "QA".into(),
-            job: "Tests what's built.".into(),
-            permissions: "standard".into(),
-            bot_toml: "id = \"qa\"".into(),
-            ticked: true,
-            why: Some("there's a tests folder".into()),
-            refused: Vec::new(),
-        };
-        let wire = json!({
-            "id": "qa", "name": "QA", "job": "Tests what's built.", "permissions": "standard",
-            "bot_toml": "id = \"qa\"", "ticked": true, "why": "there's a tests folder",
-        });
-        on_the_wire(&bot, &wire);
-        on_the_wire(
-            &StarterSuggestions {
-                folder: None,
-                found: None,
-                unread: None,
-                bots: vec![bot],
-            },
-            &json!({ "bots": [wire] }),
-        );
-        on_the_wire(
-            &StarterAdded {
-                bots: vec!["qa".into()],
-                files: vec!["bots/qa/bot.toml".into()],
-            },
-            &json!({ "bots": ["qa"], "files": ["bots/qa/bot.toml"] }),
         );
     }
 }
