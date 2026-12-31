@@ -26,13 +26,13 @@ public actor Pairings {
         // show one; should it say there's none instead, the keys stay too.
         if let pairing = try? Self.pairing(in: vault) {
             Self.deleteKeys(in: vault, but: pairing.keys)
-            try? kept.delete(but: pairing.way.place)
+            try? kept.delete(but: pairing)
         }
     }
 
     /// Where what's kept of a pairing's Mac is: no other pairing's files are
     /// there, and they go with it.
-    func folder(of pairing: Pairing) -> URL { kept.folder(at: pairing.way.place) }
+    func folder(of pairing: Pairing) -> URL { kept.folder(of: pairing) }
 
     /// The pairing to connect by; none if the phone isn't paired.
     ///
@@ -116,7 +116,7 @@ public actor Pairings {
         making = nil
         Self.deleteKeys(in: vault, but: pairing.keys)
         // What can't be deleted now is at the next start.
-        try? kept.delete(but: pairing.way.place)
+        try? kept.delete(but: pairing)
         return pairing
     }
 
@@ -136,8 +136,9 @@ public actor Pairings {
     /// throws, something is still there.
     public func forget() throws {
         making = nil
-        try vault.wipe()
+        // The files first: without the pairing no start would look for them.
         try kept.delete(but: nil)
+        try vault.wipe()
     }
 
     private func isMaking(_ keys: NewKeys) -> Bool { making?.names == keys.names }

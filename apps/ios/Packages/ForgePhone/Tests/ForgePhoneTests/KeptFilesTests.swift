@@ -9,8 +9,6 @@ import Testing
 @Suite final class KeptFilesTests {
     private let folder = FileManager.default.temporaryDirectory
         .appending(path: "forge-kept-\(UUID().uuidString)", directoryHint: .isDirectory)
-    private let studio = Data(repeating: 0xa1, count: 16)
-    private let laptop = Data(repeating: 0xb2, count: 16)
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -18,21 +16,19 @@ import Testing
         get throws { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
     }
 
-    @Test func eachPairingHasItsOwnAndOnlyOthersGo() throws {
+    /// Also those of a build before, which were named by the Mac's place.
+    @Test func onlyWhatsOfAPairingGoes() throws {
         let kept = KeptFiles(folder: folder)
         #expect(throws: Never.self) { try kept.delete(but: nil) }
-        let its = kept.folder(at: studio)
-        try Data("x".utf8).write(to: its.appending(path: "a"))
-        _ = kept.folder(at: laptop)
+        for name in [String(repeating: "a1", count: 16), String(repeating: "b2", count: 32)] {
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: name), withIntermediateDirectories: true)
+        }
         // What the app itself has there.
-        try Data().write(to: folder.appending(path: "installed"))
-        #expect(try names.count == 3)
-        try kept.delete(but: studio)
-        #expect(try names == [studio.hex, "installed"].sorted())
-        #expect(kept.folder(at: studio) == its)
-        #expect(FileManager.default.fileExists(atPath: its.appending(path: "a").path))
+        let others = ["installed", "a1", "seal"]
+        for name in others { try Data().write(to: folder.appending(path: name)) }
         try kept.delete(but: nil)
-        #expect(try names == ["installed"])
+        #expect(try names == others.sorted())
     }
 
     /// Whatever else is wrong with Face ID, the lock holds.

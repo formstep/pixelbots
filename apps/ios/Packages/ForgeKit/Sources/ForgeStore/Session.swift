@@ -330,8 +330,7 @@ public final class Session {
                 store.isCatchingUp = false
                 store.isConnected = true
                 store.startOver(isShown: store.id == shown?.id)
-                store.sendWaiting(isShown: store === shown)
-                answers.goOn(in: store)
+                goOn(store)
             }
             if let shown, !isLoaded(shown.id) {
                 shown.startOver(isShown: true)
@@ -417,12 +416,17 @@ public final class Session {
                     if recovered.id != store.id {
                         recovered.startOver(isShown: recovered.id == shown?.id)
                     }
-                    recovered.sendWaiting(isShown: recovered === shown)
-                    answers.goOn(in: recovered)
+                    goOn(recovered)
                 }
                 store.startOver(isShown: store.id == shown?.id)
             }
         }
+    }
+
+    /// A factory is reached again: what waited for that is sent.
+    private func goOn(_ store: FactoryStore) {
+        store.sendWaiting(isShown: store === shown)
+        answers.goOn(in: store)
     }
 
     /// Does `work` after what it was last given is done.

@@ -57,8 +57,13 @@ public final class PhoneAnswers {
         let since: Int
     }
 
-    private var standings: [Key: Standing] = [:]
-    @ObservationIgnored private var unanswered: [Key: Unanswered] = [:]
+    private struct Entry {
+        var standing = Standing()
+        /// While its answer waits for the Mac.
+        var unanswered: Unanswered?
+    }
+
+    private var entries: [Key: Entry] = [:]
     /// The Mac's name, and whether it takes signed answers, as its last hello
     /// said.
     private var mac = ""
@@ -106,7 +111,7 @@ public final class PhoneAnswers {
     }
 
     public func standing(of ask: Int, in factory: FactoryStore) -> Standing {
-        standings[Key(factory: factory.id, ask: ask)] ?? Standing()
+        entries[Key(factory: factory.id, ask: ask)]?.standing ?? Standing()
     }
 
     func opened(_ hello: Hello) { (mac, isTaken) = (hello.mac, hello.signedAnswers != false) }
@@ -119,20 +124,20 @@ public final class PhoneAnswers {
         for ask in new {
             guard let before = old.first(where: { $0.id == ask.id }), before != ask else { continue }
             let key = Key(factory: factory.id, ask: ask.id)
-            standings[key, default: Standing()].hasChanged = true
-            standings[key]?.problem = nil
+            entries[key, default: Entry()].standing.hasChanged = true
+            entries[key]?.standing.problem = nil
             letRest(key)
         }
         for ask in old where !new.contains(where: { $0.id == ask.id }) {
-            standings[Key(factory: factory.id, ask: ask.id)] = nil
+            entries[Key(factory: factory.id, ask: ask.id)] = nil
         }
     }
 
     private func letRest(_ key: Key) {
-        standings[key]?.isResting = true
+        entries[key]?.standing.isResting = true
         Task { [weak self, rest] in
             try? await Task.sleep(for: rest)
-            self?.standings[key]?.isResting = false
+            self?.entries[key]?.standing.isResting = false
         }
     }
 
@@ -142,23 +147,22 @@ public final class PhoneAnswers {
     /// one: while it's on its way there's no other.
     public func give(_ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore) async {
         let key = Key(factory: factory.id, ask: ask.id)
-        let before = standings[key] ?? Standing()
+        let before = entries[key]?.standing ?? Standing()
         guard factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
         else { return }
         var now = before
         (now.going, now.problem) = (answer, nil)
-        standings[key] = now
-        unanswered[key] = nil
+        entries[key] = Entry(standing: now)
         do {
             await carry(try await request(answer, to: ask, in: factory), in: factory)
         } catch SigningEnd.cancelled {
-            standings[key]?.going = nil
+            entries[key]?.standing.going = nil
         } catch SigningEnd.gone {
             isKeyGone = true
-            standings[key]?.going = nil
+            entries[key]?.standing.going = nil
         } catch {
-            standings[key]?.going = nil
-            standings[key]?.problem = Self.notSigned
+            entries[key]?.standing.going = nil
+            entries[key]?.standing.problem = Self.notSigned
         }
     }
 
@@ -176,7 +180,7 @@ public final class PhoneAnswers {
             _ = try await writes.during { try await link.call(request.method, request.params) }
             taken += 1
             await readAgain(factory)
-            standings[key] = nil
+            entries[key] = nil
         } catch let error as LinkError where error.isCut && link.writesOnce {
             waitForTheMac(
                 Unanswered(request: request, since: since ?? factory.now), key, in: factory)
@@ -189,11 +193,12 @@ public final class PhoneAnswers {
 
     /// The answer stays on its way until the Mac is back, for a while.
     private func waitForTheMac(_ its: Unanswered, _ key: Key, in factory: FactoryStore) {
-        unanswered[key] = its
+        entries[key, default: Entry()].unanswered = its
+        entries[key]?.standing.going = its.request.answer
         let left = max(0, Self.recent - abs(factory.now - its.since))
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(left))
-            guard let self, unanswered[key]?.request.id == its.request.id else { return }
+            guard let self, entries[key]?.unanswered?.request.id == its.request.id else { return }
             await drop(key, in: factory)
         }
     }
@@ -201,12 +206,13 @@ public final class PhoneAnswers {
     /// The Mac is reached again: what had no result goes once more, by the
     /// same id and with the same signature, or is dropped if that was too long ago.
     func goOn(in factory: FactoryStore) {
-        for (key, its) in unanswered where key.factory == factory.id {
+        for (key, entry) in entries where key.factory == factory.id {
+            guard let its = entry.unanswered else { continue }
             guard abs(factory.now - its.since) < Self.recent else {
                 Task { await drop(key, in: factory) }
                 continue
             }
-            unanswered[key] = nil
+            entries[key]?.unanswered = nil
             Task { await carry(its.request, since: its.since, in: factory) }
         }
     }
@@ -215,11 +221,12 @@ public final class PhoneAnswers {
     /// the ask still waits, which has to wait for the Mac itself.
     private func drop(_ key: Key, in factory: FactoryStore) async {
         guard factory.isConnected else {
-            standings[key]?.going = nil
+            entries[key]?.standing.going = nil
             return
         }
-        guard let its = unanswered.removeValue(forKey: key) else { return }
-        standings[key, default: Standing()].going = its.request.answer
+        guard let its = entries[key]?.unanswered else { return }
+        entries[key]?.unanswered = nil
+        entries[key]?.standing.going = its.request.answer
         await failed(LinkError.cut, its.request.ask, key, in: factory)
     }
 
@@ -302,17 +309,17 @@ public final class PhoneAnswers {
         // It may have been answered meanwhile, or this answer was taken after
         // all: then it's gone, and nothing is said.
         await readAgain(factory)
-        guard standings[key] != nil else { return }
-        standings[key]?.going = nil
+        guard entries[key] != nil else { return }
+        entries[key]?.standing.going = nil
         guard let now = factory.asks.value?.first(where: { $0.id == ask.id }) else {
-            standings[key] = nil
+            entries[key] = nil
             return
         }
         if isConflict, now != ask {
-            standings[key]?.hasChanged = true
+            entries[key]?.standing.hasChanged = true
             letRest(key)
         } else {
-            standings[key]?.problem = problem
+            entries[key]?.standing.problem = problem
         }
     }
 }

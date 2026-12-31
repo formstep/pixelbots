@@ -351,6 +351,33 @@ private struct StillOwner: OwnerCheck {
         #expect(world.link.written.count == 1 && key.signs.count == 1)
     }
 
+    /// You leave as it's about to go again, while a write keeps the link open:
+    /// nothing new is sent then, and it goes the next time.
+    @Test func whatWouldGoAgainAsYouLeaveWaitsForTheNextTime() async throws {
+        let world = try await world()
+        let (store, answers) = (try world.acme, world.session.answers)
+        world.link.fail(.questionAnswer, .cut)
+        await answers.give(.words("Green"), to: try info(Self.question), in: store)
+        world.link.fail(.questionAnswer, nil)
+        world.link.answer(.questionAnswer, "{}")
+        #expect(world.link.written.count == 1)
+        world.link.hold(.approvalResolve)
+        let asked = try ask(41, world)
+        let another = Task { await answers.give(.once, to: asked, in: store) }
+        try await world.until { world.link.isHolding }
+        answers.goOn(in: store)
+        world.session.leave()
+        #expect(world.link.closes == 0)
+        world.link.letGo()
+        await another.value
+        #expect(world.link.written.count == 2, "the question's answer waits")
+        #expect(answers.standing(of: 7, in: store).going == .words("Green"))
+        world.session.comeBack()
+        try await world.connect()
+        try await world.until { world.link.written.count == 3 }
+        #expect(world.link.written[2] == world.link.written[0])
+    }
+
     /// iOS's dialog makes the app inactive. What you answer stays in sight,
     /// and is covered as soon as you leave.
     @Test func whileItAsksForYourFaceTheAskIsntCovered() async throws {

@@ -1534,7 +1534,9 @@ each factory:
 
 It's a copy to show while the Mac is away, never the truth: everything is loaded again on each
 connection. It's kept as JSON files and picture files under
-`Application Support/Forge/<place>/<factory>/`; whole pictures are in `Caches`.
+`Application Support/Forge/<pairing>/<factory>/`; whole pictures are in `Caches`. The pairing's folder is
+named by its connection key, not by the Mac's place: paired again, the same Mac knows the phone by another
+number, and would do what waited from before a second time.
 
 ### 9.3 How it's protected
 
