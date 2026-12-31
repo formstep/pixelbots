@@ -171,7 +171,12 @@ async fn a_deleted_project_is_gone_and_its_folder_and_branches_arent() {
 /// than it's so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_project_whose_card_has_work_that_cant_be_committed_isnt_deleted() {
-    let turns = [writes("src/zoo.rs", "zebra\n"), FakeTurn::text("One.")];
+    let turns = [
+        writes("src/zoo.rs", "zebra\n"),
+        FakeTurn::text("One."),
+        command("git merge --abort"),
+        FakeTurn::text("The merge is given up."),
+    ];
     let d = Daemon::start_with(turns, may_write).await;
     let dir = project();
     git(dir.path(), &["config", "user.name", "You"]);
@@ -212,7 +217,15 @@ async fn a_project_whose_card_has_work_that_cant_be_committed_isnt_deleted() {
     let times = told.iter().filter(|said| said.text == why).count();
     assert_eq!(times, 1, "the card says why, once");
 
-    git(&copy, &["merge", "--abort"]);
+    // As the Mac app says: its bot puts that right, asked on the card, once
+    // you let it run the command.
+    post(&client, &format!("#{card}"), "@developer put that right").await;
+    let ask = next_ask(&mut notes).await;
+    let yes = resolve(&client, ask, GrantScope::Once, None).await;
+    yes.expect("taken");
+    next_ask_of(&client, &mut notes, ApprovalKind::Done).await;
+    moved(&client, card, "backlog").await;
+    assert!(!copy.join("src/yours.rs").exists(), "the merge is given up");
     for method in [method::PROJECT_DELETION, method::PROJECT_DELETE] {
         let _: ProjectDeletion = call(&client, method, zoo.clone()).await;
     }

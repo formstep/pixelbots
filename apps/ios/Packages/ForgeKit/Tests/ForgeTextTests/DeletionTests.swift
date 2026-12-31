@@ -34,7 +34,8 @@ private func deletion(_ name: String, cards: Int, open: Int, files: Int) throws 
     #expect(unknown.title == "Not known yet")
     #expect(
         unknown.words
-            == "Your Mac didn't answer, so a⟨U+202E⟩b may be deleted or not. If it stays in the list, try again.")
+            == "Forge didn't answer, so a⟨U+202E⟩b may be deleted or not. "
+            + "If it's still in the list in a few minutes, try again.")
 }
 
 private func whyItStays(_ data: String) throws -> String? {
@@ -56,7 +57,8 @@ private func whyItStays(_ data: String) throws -> String? {
     ),
     (
         #"{"in_the_way":"uncommitted","card":80}"#,
-        "Card #80 has work that can't be committed, and it would be lost. The card says why: see to that first."
+        "Card #80 has work that can't be committed, and it would be lost. The card says why. "
+            + "Ask its bot there to put that right, then try again."
     ),
 ])
 func whyAProjectStaysNamesNoCommand(_ data: String, _ words: String) throws {

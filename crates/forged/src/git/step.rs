@@ -7,7 +7,7 @@
 //! the branch's commit ([`tip`]), and the worktree is put back to it after
 //! ([`restore`]), so what they left behind is nobody's work.
 
-use super::{git, git_input, git_most};
+use super::{git, git_input, git_most, output, said};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -103,7 +103,14 @@ pub async fn land(top: &Path, env: &[(String, String)], work: &Work) -> Result<(
     // The worktree's index is the commit's tree already: `commit` added
     // the step's files to it.
     let to = ["update-ref", &work.branch, &work.sha, &work.parent];
-    git(top, env, &to).await.map(drop)
+    let ended = output(top, env, &to).await?;
+    if ended.status.success() {
+        return Ok(());
+    }
+    // Without the command, whose commit is another each time it's tried: the
+    // same reason is said once.
+    let why = String::from_utf8_lossy(&ended.stderr);
+    Err(said(why.lines().next().unwrap_or("git didn't say why")))
 }
 
 /// The full name of `branch`, if the worktree `top` has it checked out.
