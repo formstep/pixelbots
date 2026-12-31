@@ -18,6 +18,7 @@ fn preview() -> TemplatePreview {
             permissions: "[files]\nread = \"always\"\n".into(),
             narrowed_from: None,
             grants: vec!["kind = \"command\", rule = \"git push\", mode = \"always\"".into()],
+            memories: 3,
         }],
         skills: vec!["retro".into()],
         routines: vec!["look-back".into()],
@@ -62,6 +63,27 @@ fn a_preview_says_everything_installing_writes() {
     }
     assert!(!all.contains("pwned") && !all.contains('\u{1b}'), "{all}");
     assert!(!all.contains("can't be installed"), "{all}");
+}
+
+#[test]
+fn an_earlier_bots_memories_are_said_to_go_after_all_else_of_the_bot() {
+    let mut p = preview();
+    let last = |p: &TemplatePreview| {
+        let mut lines = bots(p);
+        let last = lines.pop().expect("a line");
+        (last.indent, last.tone, last.text)
+    };
+    let warned = |text: &str| (4, Tone::Warn, text.to_string());
+    let several = "3 memories of an earlier bot named retro-bot go when you install: the new one \
+                   starts with none";
+    assert_eq!(last(&p), warned(several));
+    p.bots[0].memories = 1;
+    let one = "1 memory of an earlier bot named retro-bot goes when you install: the new one \
+               starts with none";
+    assert_eq!(last(&p), warned(one));
+    p.bots[0].memories = 0;
+    let all = text(&bots(&p));
+    assert!(!all.contains("earlier bot"), "{all}");
 }
 
 #[test]

@@ -92,18 +92,28 @@ pub fn joined(
     loaded.with_bots(new).map(Arc::new)
 }
 
+/// Refuse `bots` if the factory at `root` has a folder of one of their names.
+pub fn none_there(root: &Path, bots: &[BotFiles]) -> Result<(), String> {
+    free(&in_bots(root)?, bots)
+}
+
+fn free(folder: &Folder, bots: &[BotFiles]) -> Result<(), String> {
+    match bots.iter().find(|bot| folder.has(&bot.id)) {
+        Some(there) => Err(format!(
+            "bots/{} is in the factory folder already; nothing was written",
+            there.id
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Write each of `bots` into the factory at `root` as `bots/<id>/`: all of
 /// them, or nothing. Half of it would wait for your trust, and be in the way
 /// of the next try. Nothing is written if a folder of one of their names is
 /// there now.
 pub fn write(root: &Path, bots: &[BotFiles]) -> Result<(), String> {
     let folder = in_bots(root)?;
-    if let Some(there) = bots.iter().find(|bot| folder.has(&bot.id)) {
-        return Err(format!(
-            "bots/{} is in the factory folder already; nothing was written",
-            there.id
-        ));
-    }
+    free(&folder, bots)?;
     for (at, bot) in bots.iter().enumerate() {
         let files = [("bot.toml", &*bot.toml), ("system.md", &*bot.system)];
         if let Err(e) = folder.put_whole(&bot.id, files) {

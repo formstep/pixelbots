@@ -15,7 +15,7 @@ use crate::host::FactoryHost;
 use crate::inside::ReadError;
 use crate::platform::login_env;
 use forge_core::Slug;
-use forge_core::config::{BotToml, Factory, narrowing_taken};
+use forge_core::config::{Bot, BotToml, Factory, narrowing_taken};
 use forge_core::routine::{Routine, Switch};
 use forge_core::template::{
     self, ForgeLock, Locked, Source, TEMPLATE_TOML, TemplateToml, check_at, check_folder,
@@ -24,7 +24,7 @@ use forge_proto::{
     TemplateBot, TemplateFile, TemplateInfo, TemplateInstallParams, TemplateInstalled,
     TemplateListParams, TemplateMcp, TemplatePreview, TemplatePreviewParams,
 };
-use forge_store::routines;
+use forge_store::{Connection, StoreError, memories, routines};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -80,7 +80,16 @@ pub async fn preview(
     let mut read = read(daemon, &p.url, &p.folder, p.at.as_deref()).await?;
     narrow(&mut read, &p.narrowed)?;
     let (refused, loaded) = tried(daemon, &host, &read).await?;
-    Ok(shown(&read, &refused, loaded.as_ref(), &host))
+    let ids = loaded.as_ref().map_or_else(Vec::new, |f| ids(f, &read));
+    let count = move |c: &Connection| {
+        let left = ids.into_iter().map(|id| {
+            let count = memories::count(c, &id)?;
+            Ok((id, u32::try_from(count).unwrap_or(u32::MAX)))
+        });
+        left.collect::<Result<BTreeMap<_, _>, StoreError>>()
+    };
+    let left = host.store.read(count).await?;
+    Ok(shown(&read, &refused, loaded.as_ref(), &left, &host))
 }
 
 /// `template.install`.
@@ -113,9 +122,14 @@ pub async fn install(
         .map(ToString::to_string)
         .collect();
     let (wrote, off) = (read.in_factory(), switched_off.clone());
+    let new = ids(&loaded, &read);
     // Written first: a crash before this leaves files nobody trusted, which
     // the next load asks you about, never trust in files that aren't there.
     host.write(daemon.now_ms(), move |tx| {
+        // The preview said so.
+        for id in &new {
+            memories::gone::earlier_bots(tx, id)?;
+        }
         trust_yours(tx, &wrote, &[])?;
         // On this Mac even where it kept a switch for one of that name.
         for name in &off {
@@ -339,19 +353,19 @@ async fn write(host: &FactoryHost, read: &Read) -> Result<Vec<String>, Failure> 
     Ok(written)
 }
 
-/// What installing `read` would write, as a preview shows it.
+/// What installing `read` would write, as a preview shows it. `left`: how
+/// many memories earlier bots with its bots' ids left.
 fn shown(
     read: &Read,
     refused: &[String],
     loaded: Option<&Factory>,
+    left: &BTreeMap<String, u32>,
     host: &FactoryHost,
 ) -> TemplatePreview {
     let about = &read.about;
     let in_force = host.loaded().ok();
     let bots = loaded.map_or_else(Vec::new, |f| {
-        f.bots
-            .values()
-            .filter(|b| b.template.as_ref() == Some(&about.template.name))
+        its_bots(f, read)
             .map(|b| TemplateBot {
                 id: b.config.bot.id.to_string(),
                 name: b.config.bot.name.clone(),
@@ -373,6 +387,7 @@ fn shown(
                             .replace('\n', ", ")
                     })
                     .collect(),
+                memories: left.get(b.config.bot.id.as_str()).copied().unwrap_or(0),
             })
             .collect()
     });
@@ -420,6 +435,17 @@ fn shown(
             .collect(),
         refused: refused.to_vec(),
     }
+}
+
+/// The bots of `factory` that are `read`'s.
+fn its_bots<'a>(factory: &'a Factory, read: &'a Read) -> impl Iterator<Item = &'a Bot> {
+    let its = |b: &&Bot| b.template.as_ref() == Some(&read.about.template.name);
+    factory.bots.values().filter(its)
+}
+
+fn ids(factory: &Factory, read: &Read) -> Vec<String> {
+    let its = its_bots(factory, read);
+    its.map(|b| b.config.bot.id.to_string()).collect()
 }
 
 /// The routines in `all` that are `read`'s.

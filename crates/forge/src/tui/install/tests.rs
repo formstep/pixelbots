@@ -15,6 +15,7 @@ pub(crate) fn preview(bots: usize) -> TemplatePreview {
         permissions: "[files]\nread = \"always\"\n".into(),
         narrowed_from: None,
         grants: Vec::new(),
+        memories: 0,
     };
     TemplatePreview {
         name: "retro".into(),

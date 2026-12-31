@@ -2,12 +2,14 @@
 //! read and shown in full, nothing written; then installed as you saw it,
 //! uncommitted, its guarded files trusted and its routines off.
 
+use crate::bot_refusals::keeps_a_rule_for;
 use crate::harness::{Daemon, approvals, git, rpc};
+use crate::memories::{kept_by, list};
 use crate::templates::{RETRO, switched};
 use forge_core::routine::Switch;
 use forge_core::template::ForgeLock;
 use forge_proto::{
-    Ask, BotInfo, FactoryParams, RoutineSwitch, TemplateInfo, TemplateInstallParams,
+    Ask, BotInfo, FactoryParams, MemoryWent, RoutineSwitch, TemplateInfo, TemplateInstallParams,
     TemplateInstalled, TemplateListParams, TemplatePreview, TemplatePreviewParams, code, method,
 };
 use std::collections::BTreeMap;
@@ -577,6 +579,47 @@ async fn a_grant_kept_for_its_bots_id_is_shown() {
     let grants = &shown.bots[0].grants;
     assert_eq!(grants.len(), 1, "{grants:?}");
     assert!(grants[0].contains("git push"), "{grants:?}");
+}
+
+/// Its bot's id is an earlier one's, which left a rule and memories: the
+/// preview says that it would have the rule and that the memories go. They go
+/// as it's installed, not before, and another bot's stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_templates_bot_starts_without_an_earlier_ones_memories() {
+    let repo = tempfile::tempdir().unwrap();
+    repository(repo.path(), RETRO);
+    let mut d = Daemon::start([]).await;
+    keeps_a_rule_for(&mut d, "retro-bot", "always").await;
+    kept_by(&d, "retro-bot", "Retros are on Friday.").await;
+    kept_by(&d, "retro-bot", "Keep them short.").await;
+    kept_by(&d, "developer", "Mine.").await;
+    let client = d.client().await;
+    let kept = async |bot| {
+        let list = list(&client, bot).await;
+        let gone: Vec<_> = list.gone.into_iter().map(|m| m.gone.how).collect();
+        (list.count, gone)
+    };
+
+    let shown = preview(&client, repo.path()).await;
+    assert_eq!(shown.refused, Vec::<String>::new());
+    assert_eq!((shown.bots[0].grants.len(), shown.bots[0].memories), (1, 2));
+    assert_eq!(kept("retro-bot").await, (2, vec![]));
+    let mut other = install(repo.path(), &shown);
+    other.digest = "0".repeat(64);
+    client
+        .call::<_, TemplateInstalled>(method::TEMPLATE_INSTALL, other)
+        .await
+        .map_err(rpc)
+        .expect_err("not what you saw");
+    assert_eq!(kept("retro-bot").await, (2, vec![]));
+
+    let _: TemplateInstalled = client
+        .call(method::TEMPLATE_INSTALL, install(repo.path(), &shown))
+        .await
+        .expect("installed");
+    let went = vec![MemoryWent::EarlierBot; 2];
+    assert_eq!(kept("retro-bot").await, (0, went));
+    assert_eq!(kept("developer").await, (1, vec![]));
 }
 
 /// A template as big as one may be is shown, all of it.

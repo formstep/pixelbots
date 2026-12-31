@@ -3,11 +3,11 @@
 //! and the ones you pick are written into the factory as its own.
 
 use crate::bot_refusals::keeps_a_rule_for;
-use crate::harness::{Daemon, approvals, git, history, post, rpc};
+use crate::harness::{Daemon, approvals, git, history, post, resolve, rpc};
 use crate::memories::{list, written_by_you};
 use forge_proto::{
-    Ask, BotInfo, FactoryParams, MemoryWent, StarterAddParams, StarterAdded, StarterSuggestParams,
-    StarterSuggestions, code, method,
+    Ask, BotInfo, FactoryParams, GrantScope, MemoryWent, StarterAddParams, StarterAdded,
+    StarterSuggestParams, StarterSuggestions, code, method,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -262,6 +262,98 @@ async fn a_bot_whose_kept_rules_cant_go_isnt_added() {
         .call(method::STARTER_ADD, add(&["developer"], &[]))
         .await
         .expect("nothing is in the way");
+}
+
+/// Whether this Mac keeps a rule for `developer`, and how many memories.
+async fn left(d: &Daemon, client: &forge::Client) -> (bool, u32) {
+    let local = d.factory_data().join("local.toml");
+    let text = std::fs::read_to_string(local).expect("local.toml");
+    let memories = list(client, "developer").await.count;
+    (text.contains("[[grants.developer]]"), memories)
+}
+
+/// A factory with only its lead, on a Mac that keeps a rule and a memory of
+/// an earlier `developer`.
+async fn after_an_earlier_developer() -> Daemon {
+    let mut d = only_a_lead().await;
+    keeps_a_rule_for(&mut d, "developer", "always").await;
+    written_by_you(&d, "Use npm.").await;
+    d
+}
+
+async fn adding_fails(client: &forge::Client) -> String {
+    let added = client.call::<_, StarterAdded>(method::STARTER_ADD, add(&["developer"], &[]));
+    added
+        .await
+        .map_err(rpc)
+        .expect_err("it isn't added")
+        .message
+}
+
+/// forged stops once a new bot's files are written and before they're yours:
+/// you're asked to trust them. Your yes gives it neither the rules nor the
+/// memories of an earlier bot with its id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_you_trust_after_its_adding_was_cut_off_has_nothing_of_an_earlier_one() {
+    let mut d = after_an_earlier_developer().await;
+    let client = d.client().await;
+    let store = async |d: &Daemon, sql: &'static str| {
+        let run = move |tx: &mut forge_store::Tx<'_>| Ok(tx.conn().execute(sql, []).map(drop)?);
+        d.store().write(1, run).await.expect(sql);
+    };
+    store(
+        &d,
+        "CREATE TRIGGER cut_off BEFORE INSERT ON factory_files \
+         WHEN NEW.path LIKE 'bots/developer/%' \
+         BEGIN SELECT RAISE(ABORT, 'cut off'); END",
+    )
+    .await;
+    adding_fails(&client).await;
+    assert!(d.factory_path().join("bots/developer/bot.toml").exists());
+    drop(client);
+    d.stop().await;
+    store(&d, "DROP TRIGGER cut_off").await;
+    d.boot().await;
+
+    let client = d.client().await;
+    let asks = approvals(&client).await;
+    let trusts = asks.iter().filter(|a| matches!(a.ask, Ask::Trust(_)));
+    for ask in trusts {
+        let yes = resolve(&client, ask.id, GrantScope::Once, None).await;
+        yes.expect("trusted");
+    }
+    assert!(bots(&client).await.contains(&"developer".to_string()));
+    assert_eq!(left(&d, &client).await, (false, 0));
+}
+
+/// So both go before there's a file of the new one to trust, however soon
+/// forged is killed.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_earlier_bot_left_goes_before_a_new_ones_files_are_there() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = after_an_earlier_developer().await;
+    let client = d.client().await;
+    let folder = d.factory_path().join("bots");
+    let mode = |mode| std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode));
+    mode(0o555).expect("nothing can be written there");
+    let why = adding_fails(&client).await;
+    mode(0o755).expect("as it was");
+    assert!(why.contains("bots/developer can't be written"), "{why}");
+    assert_eq!(left(&d, &client).await, (false, 0));
+}
+
+/// The earlier `developer` came back, as in a checkout of another branch, and
+/// waits for your trust: it keeps what it had.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_came_back_loses_nothing_to_one_you_add() {
+    let d = after_an_earlier_developer().await;
+    let client = d.client().await;
+    let theirs = "[bot]\nid = \"developer\"\nname = \"Developer\"\n";
+    forge_testkit::write(d.factory_path(), "bots/developer/bot.toml", theirs);
+    forge_testkit::write(d.factory_path(), "bots/developer/system.md", "Build.");
+    let why = adding_fails(&client).await;
+    assert!(why.contains("in the factory folder already"), "{why}");
+    assert_eq!(left(&d, &client).await, (true, 1));
 }
 
 /// Nothing is read unless you name the folder, and never the factory's,
