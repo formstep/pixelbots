@@ -60,6 +60,11 @@ no longer opens a form: it asks the lead for a bot, and your yes to what the lea
 (ADR 51). The terminal's sidebar has no `+ new bot` (Onur, 2026-12-31): the Mac app takes the terminal's
 place, and has it.
 
+**Deleting a project is yours by hand** (Onur, 2026-12-30: "it should be like one easy shortcut. And
+confirmation"). It's a real exception: the Mac app and `forge project delete` make the change themselves,
+and no bot can make or propose it. It's quick, it's rare, and nothing brings the project back, so it isn't
+for a bot to do on what it read in your words (ADR 71).
+
 **A prompt under every page.** Any screen takes a message. It goes to the bot it names, in that
 bot's own chat, with what's picked on the page attached. The page shows one muted line and changes
 when the work lands. The mockups are in

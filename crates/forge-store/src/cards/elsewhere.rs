@@ -6,7 +6,7 @@
 //! for it, is on its own board, so neither is left behind.
 
 use super::{By, COLUMNS, Card, current, end_of, found, from_row, held, subject};
-use crate::{Result, StoreError, Tx};
+use crate::{Result, StoreError, Tx, projects};
 use forge_core::Slug;
 use forge_core::board::Column;
 use forge_core::board::columns::ColumnId;
@@ -57,6 +57,7 @@ pub fn move_to_project(
     if let Some(why) = stays(tx.conn(), &card)? {
         return Err(StoreError::Conflict(why));
     }
+    projects::must_exist(tx.conn(), project.as_str())?;
     let rank = end_of(tx.conn(), project.as_str(), card.column)?;
     tx.conn().execute(
         "UPDATE cards SET project = ?2, column_id = ?3, rank = ?4, version = version + 1,
@@ -84,7 +85,7 @@ pub fn move_to_project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cards::testing::{bot, by_bot, make, new};
+    use crate::cards::testing::{bot, by_bot, make, new, store_with};
     use crate::cards::{NewCard, authors, create, get};
     use crate::testing::{insert_run, store};
     use forge_core::board::Who;
@@ -95,7 +96,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_card_goes_to_another_board_and_stays_as_far_as_it_was() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["pairing"]).await;
         let (cards, events) = store
             .write(1, |tx| {
                 insert_run(tx, "r")?;
@@ -122,6 +123,30 @@ mod tests {
             json!({ "number": 3, "changed": ["project"], "from_project": "shop",
                 "to_project": "pairing", "by": "bot:lead", "run": "r" })
         );
+    }
+
+    /// It was deleted after the bot looked.
+    #[tokio::test]
+    async fn no_card_is_made_in_or_goes_to_a_project_thats_gone() {
+        let (_dir, store) = store().await;
+        let tried = store.write(1, |tx| {
+            insert_run(tx, "r")?;
+            let number = make(tx, "Scan the code", Column::Backlog)?;
+            let there = NewCard {
+                project: "pairing",
+                ..new("Scan it there", Column::Backlog, None)
+            };
+            let moved = |by: By<'_>| move_to_project(tx, (number, 1), &pairing(), None, by);
+            let moved = by_bot("lead", moved);
+            Ok([moved, create(tx, &there, &Who::You)])
+        });
+        let (tried, _) = tried.await.expect("tried");
+        for refused in tried {
+            assert!(
+                matches!(&refused, Err(StoreError::NotFound(why)) if why.contains("`pairing`")),
+                "{refused:?}"
+            );
+        }
     }
 
     #[tokio::test]

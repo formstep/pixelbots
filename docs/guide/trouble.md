@@ -125,5 +125,6 @@ to try Forge apart from the one you use every day.
 
 **To go back to a day's copy**, put it in place of `forge.db`, as
 [going back to an older build](installing.md#go-back) does with the copy from before an upgrade.
-What happened since that copy was made is only in the database you put aside. The copies are on
+What happened since that copy was made is only in the database you put aside. Deleting a project removes
+the copies made before it, and leaves one new one. The copies are on
 the same disk as the rest, so they're no replacement for backing up your Mac.

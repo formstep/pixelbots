@@ -1,0 +1,19 @@
+2026-12-31 12:05:37.244 xcodebuild[45597:93527421] [MT] IDESchemeActionsInvocationRecord: Device <DVTiPhonePlaceholder: 0x7b51f96800 (Any iOS Device | undefined_arch)> is missing operatingSystemVersion, operatingSystemVersionWithBuildNumber.
+error: the following command failed with exit code 0 but produced no further output
+SwiftCompile normal arm64 (in target 'ForgeUI' from project 'ForgeKit')
+/Users/onur/git/forge/.dogfood/home/factories/forge-dev/worktrees/card-266/apps/ios/Packages/ForgeKit/Sources/ForgeUI/Dock.swift:267:21: warning: Storing a closure in '@Entry var run' may invalidate dependents on every update because closures may not be comparable. (from macro 'Entry ')
+265 | extension EnvironmentValues {
+266 |     /// Does a command of the Mac app, or says why it can't.
+267 |     @Entry var run: @MainActor (Called, FactoryStore) -> String? = { _, _ in nil }
+    |                     `- warning: Storing a closure in '@Entry var run' may invalidate dependents on every update because closures may not be comparable. (from macro 'Entry ')
+268 | }
+269 | 
+error: the following command failed with exit code 0 but produced no further output
+SwiftCompile normal arm64 /Users/onur/git/forge/.dogfood/home/factories/forge-dev/worktrees/card-266/apps/ios/Packages/ForgeKit/Sources/ForgeUI/Dock.swift (in target 'ForgeUI' from project 'ForgeKit')
+/Users/onur/git/forge/.dogfood/home/factories/forge-dev/worktrees/card-266/apps/ios/Packages/ForgeKit/Sources/ForgeUI/Dock.swift:267:21: warning: Storing a closure in '@Entry var run' may invalidate dependents on every update because closures may not be comparable. (from macro 'Entry ')
+265 | extension EnvironmentValues {
+266 |     /// Does a command of the Mac app, or says why it can't.
+267 |     @Entry var run: @MainActor (Called, FactoryStore) -> String? = { _, _ in nil }
+    |                     `- warning: Storing a closure in '@Entry var run' may invalidate dependents on every update because closures may not be comparable. (from macro 'Entry ')
+268 | }
+269 | 

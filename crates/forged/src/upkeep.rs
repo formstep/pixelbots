@@ -1,9 +1,11 @@
 //! What forged looks after on its own while it runs (spec §14.4): a copy a
 //! day of each factory's database, the project files removed 30 days ago, the
 //! words of the memories gone as long and the phones' requests of a week ago,
-//! which go for good, and a log that doesn't grow without end.
+//! which go for good, what a project you deleted left on disk, and a log
+//! that doesn't grow without end.
 
 use crate::daemon::Daemon;
+use crate::erasing;
 use crate::host::FactoryHost;
 use crate::log;
 use forge_store::{memories, phone_requests, project_files};
@@ -25,15 +27,27 @@ pub async fn keep_up(daemon: Arc<Daemon>) {
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut looked_at = None;
     while !daemon.is_draining() {
-        ticks.tick().await;
+        let deleted = tokio::select! {
+            _ = ticks.tick() => false,
+            () = daemon.deleted.notified() => true,
+        };
         // By the clock: the Mac may have slept.
         let now = daemon.now_ms();
-        if looked_at.is_some_and(|at| now - at < EVERY_MS) {
+        let day = day(now, &daemon.cfg.here.zone);
+        let due = looked_at.is_none_or(|at| now - at >= EVERY_MS);
+        if deleted || due {
+            // Here, so that no copy is made of what's to be erased.
+            for host in daemon.hosts() {
+                if let Err(e) = erasing::finish(&daemon, &host, &day).await {
+                    tracing::error!(factory = %host.id, error = %e, "a deleted project isn't all gone");
+                }
+            }
+        }
+        if !due {
             continue;
         }
         looked_at = Some(now);
         small_log(daemon.cfg.log.as_deref());
-        let day = day(now, &daemon.cfg.here.zone);
         for host in daemon.hosts() {
             copy(&host, day.clone()).await;
             let gone = host.write(now, project_files::purge).await;

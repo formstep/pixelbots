@@ -94,7 +94,7 @@ pub use project_files::{
 };
 pub use projects::{
     FolderChangeParams, FolderInfo, FolderLinkParams, FolderUnlinkParams, LEAD_CHAT, NewFolder,
-    ProjectChangeParams, ProjectInfo, ProjectNewParams,
+    ProjectChangeParams, ProjectDeleteParams, ProjectDeletion, ProjectInfo, ProjectNewParams,
 };
 pub use reader::{
     ReaderAsked, ReaderDone, ReaderNext, ReaderNextParams, ReaderOutcome, ReaderPage, ReaderReach,
@@ -136,6 +136,8 @@ pub const PROTOCOL_VERSION: u32 = 44;
 /// read your code), which an older client can't read. `factory.init` takes
 /// the starter's `bots` to make, and `starter.suggest` and `starter.add` are
 /// gone.
+/// 43: `project.deletion` and `project.delete`, which an older client never
+/// calls.
 /// 42: `phone.set` and `bot.about`, which an older client never calls.
 /// 41: `result.list` and `result.picture`, which an older client never calls.
 /// 40: an approval may be a `new_bot` or a `bot_change` (a bot proposes a

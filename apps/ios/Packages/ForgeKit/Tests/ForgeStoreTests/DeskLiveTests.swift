@@ -149,6 +149,31 @@ struct DeskLiveTests {
         #expect(await store.pin(glossary, glossary.pinned) == nil)
     }
 
+    /// `attic` is there for this alone.
+    @Test func aProjectIsDeletedAndTheMainOneIsnt() async throws {
+        let (session, store) = try await open()
+        defer { session.end() }
+        store.show([.projects, .boards, .board(project: "attic")])
+        await store.settled()
+        let main = try #require(store.projects.value?.first { $0.main })
+        guard case .refused(let why) = await store.deletion(of: main.name) else {
+            Issue.record("the main project can go")
+            return
+        }
+        #expect(why.contains("is the main project"))
+        guard case .goes(let what) = await store.deletion(of: "attic") else {
+            Issue.record("attic can't go")
+            return
+        }
+        #expect((what.cards, what.open, what.files) == (1, 0, 0))
+        #expect(await store.delete(project: "attic") == nil)
+        try await until { store.projects.value != nil && store.project("attic") == nil }
+        await store.settled()
+        #expect(store[board: "attic"].value == nil)
+        #expect(await store.delete(project: "attic") != nil, "it's gone already")
+        #expect(store.project("shop") != nil)
+    }
+
     @Test func servicesAndSecretsAreRead() async throws {
         let (session, store) = try await open()
         defer { session.end() }

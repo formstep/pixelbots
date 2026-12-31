@@ -27,6 +27,7 @@ mod bots;
 mod edits;
 mod elsewhere;
 pub mod finished;
+mod freed;
 mod held;
 mod making;
 mod moved;
@@ -36,6 +37,7 @@ pub use boards::{Count, counts, numbers, on_every_board, open, open_of, search, 
 pub use bots::{By, InRun, move_as_you};
 pub use edits::{Edit, Set, edit};
 pub use elsewhere::{move_to_project, stays};
+pub(crate) use freed::wait_no_more;
 pub use held::{held, hold, is_held, let_go};
 pub use making::{NewCard, create, create_planned, create_ready};
 pub use moved::{Moved, moved_since};
@@ -312,9 +314,31 @@ fn current(conn: &Connection, number: i64, version: i64) -> Result<Card> {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{By, Column, InRun, NewCard, Priority, Who, create};
-    use crate::{Result, Tx};
+    use crate::projects::{self, NewProject};
+    use crate::{Result, Store, Tx};
     use forge_core::Slug;
     use forge_core::redact::Redactor;
+
+    /// [`crate::testing::store`], with a board of each of `projects` beside
+    /// `shop`'s.
+    pub async fn store_with(projects: &'static [&'static str]) -> (tempfile::TempDir, Store) {
+        let (dir, store) = crate::testing::store().await;
+        let made = store.write(1, move |tx| {
+            for name in projects {
+                let new = NewProject {
+                    name: Slug::new(*name).unwrap(),
+                    about: String::new(),
+                    folder: None,
+                    columns: None,
+                    bots: Vec::new(),
+                };
+                projects::make(tx, &new)?;
+            }
+            Ok(())
+        });
+        made.await.unwrap();
+        (dir, store)
+    }
 
     pub fn bot(id: &str) -> Who {
         Who::Bot(Slug::new(id).unwrap())
@@ -359,13 +383,13 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{bot, by_bot, make, new};
+    use super::testing::{bot, by_bot, make, new, store_with};
     use super::*;
     use crate::testing::store;
 
     #[tokio::test]
     async fn cards_are_numbered_and_kept_in_column_order() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin"]).await;
         let (board, _) = store
             .write(1, |tx| {
                 let dev = bot("developer");
@@ -538,7 +562,7 @@ mod tests {
 
     #[tokio::test]
     async fn blockers_exist_on_the_same_board_and_never_go_round() {
-        let (_dir, store) = store().await;
+        let (_dir, store) = store_with(&["admin"]).await;
         let ((a, b, elsewhere), _) = store
             .write(1, |tx| {
                 let a = make(tx, "Export CSV", Column::Backlog)?;

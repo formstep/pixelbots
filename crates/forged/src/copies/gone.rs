@@ -9,6 +9,7 @@ use crate::daemon::Daemon;
 use crate::git::copying;
 use crate::host::FactoryHost;
 use crate::worktrees;
+use forge_core::Slug;
 use forge_store::card_arrivals::Step;
 use forge_store::card_copies::{self, Copy};
 use forge_store::{Connection, StoreError, card_arrivals, cards};
@@ -135,6 +136,39 @@ async fn remove(daemon: &Daemon, host: &FactoryHost, card: i64) -> Result<(), St
         tracing::info!(card, "a card's copy is removed");
         if let Err(e) = drop_branch(daemon, host, card).await? {
             tracing::warn!(card, error = %e, "the branch of a card whose work is in stays");
+        }
+    }
+    Ok(())
+}
+
+/// Commit what's in the copies of `project`'s cards, each onto its card's
+/// branch, before the project is deleted (ADR 71): the branches stay. What
+/// can't be committed goes with the copy, and is said in the log. The
+/// caller holds [`FactoryHost::copies`].
+pub async fn commit_all_in(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    project: &Slug,
+) -> Result<(), StoreError> {
+    let of = project.clone();
+    let read = move |c: &Connection| {
+        let mut its = Vec::new();
+        for copy in card_copies::there(c)? {
+            if cards::get(c, copy.card)?.is_some_and(|card| card.project == of.as_str()) {
+                its.push(copy);
+            }
+        }
+        Ok(its)
+    };
+    for copy in host.store.read(read).await? {
+        let card = copy.card;
+        if !Path::new(&copy.path).is_dir() {
+            continue;
+        }
+        left::settle(daemon, host, copy).await?;
+        let read = host.store.read(move |c| card_copies::of_card(c, card));
+        if let Some(why) = read.await?.and_then(|copy| copy.problem) {
+            tracing::warn!(card, %why, "what isn't committed goes with its project");
         }
     }
     Ok(())

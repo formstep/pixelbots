@@ -1,7 +1,7 @@
 use super::super::telling::LEFT_OUT;
 use super::*;
 use crate::testing::{
-    FACTORY, asks_a_bot_and_you, done_in_a_bots_words, forged_with_factory, new_run,
+    FACTORY, asks_a_bot_and_you, done_in_a_bots_words, forged_with_factory, new_run, project,
 };
 use forge_core::approval::QuestionAsk;
 use forge_core::board::{Column, Priority, Who};
@@ -29,9 +29,8 @@ async fn after(happened: impl FnOnce(&mut Tx<'_>) -> Stored<()> + Send + 'static
     let (home, _daemon, host) = forged_with_factory().await;
     let written = host.store.write(NOW, |tx| {
         snapshots::put(tx, "snap", "{}")?;
-        for channel in [LEAD_CHAT, SHOP] {
-            channels::ensure(tx, channel, "factory")?;
-        }
+        channels::ensure(tx, LEAD_CHAT, "factory")?;
+        project(tx, SHOP)?;
         happened(tx)
     });
     written.await.expect("written");

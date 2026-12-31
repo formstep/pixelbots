@@ -100,6 +100,30 @@ extension Pictures {
         }
     }
 
+    /// Its chat and a card of it are open while it's deleted on the Mac.
+    @Test(arguments: [
+        (Scene(name: "page", tab: .projects, place: .project("mobile till")), "mobile till isn't there any more."),
+        (Scene(name: "chat", tab: .projects, place: .chat("mobile till")), "mobile till isn't there any more."),
+        (Scene(name: "card", tab: .projects, place: .card(44)), "Card #44 isn't there any more."),
+    ])
+    func whatShowsAProjectSaysThatItWasDeleted(_ scene: Scene, _ words: String) async throws {
+        let demo = try await Demo()
+        for setting in [Setting.dark, .light] {
+            let stage = try await stage(scene, demo.session, setting)
+            if setting.scheme == .dark {
+                #expect(try await !stage.heard().contains { $0.label == words })
+                #expect(await demo.store.delete(project: "mobile till") == nil)
+                try await until { demo.store.project("mobile till") == nil }
+                await demo.session.settled()
+                try await stage.settle()
+            }
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label == words }, "\(heard.map(\.label))")
+            #expect(!heard.contains { $0.label == "Try again" })
+            try stage.picture().keep("project-deleted-\(scene.name)-\(setting.name)")
+        }
+    }
+
     /// At the accessibility sizes what was said keeps three lines, and at the
     /// others one.
     @Test func aProjectsChatLeavesRoomForItsCards() async throws {

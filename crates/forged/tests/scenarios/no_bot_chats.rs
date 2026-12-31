@@ -101,6 +101,7 @@ async fn a_bot_is_reached_and_stopped_in_the_factorys_chat_a_project_and_on_a_ca
 /// Takes the database back to how the Forge before left it, with all that
 /// was said in developer's own chat.
 const AS_BEFORE: &str = "
+    DROP TABLE deletes_unfinished;
     DROP TABLE result_pictures;
     DROP TABLE results;
     DROP TABLE phone_requests;

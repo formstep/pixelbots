@@ -1,0 +1,60 @@
+# 71. Only you delete a project, and nothing brings it back
+
+Date: 2026-12-31 · Status: proposed. That a project can be deleted, by one shortcut and a confirmation, and that
+it's gone at once are Onur's (2026-12-30, card #266). It's built, in forged, the shell and the Mac app.
+
+## Context
+
+A project was for good: its name, its board, its chat. Onur asked for a way to delete one: "Like when it's
+selected, it should be like one easy shortcut. And confirmation."
+
+ADR 38 says that screens change nothing and that you ask a bot instead. ADR 67 already says that a project's
+memories go with it.
+
+## Decision
+
+1. **An exception to ADR 38.** Deleting a project is yours by hand, in the Mac app and with `forge project delete`.
+   It's quick, it's rare, and it can't be undone, so it has to be your own hand and not a bot's reading of your words.
+2. **Only you, on the Mac that has the factory.** No bot has a tool for it and the lead can't propose it. forged
+   refuses both calls, `project.deletion` and `project.delete`, from a bot's session, a paired phone and a paired Mac.
+3. **It asks first,** and says what goes in numbers that forged counts: the cards, how many of them are open, and the
+   files. It begins "This can't be undone." To cancel is the default.
+4. **What goes:** the board and its cards, the chat and what was said on the cards, the project's files, its
+   memories (those already let go among them), its asks and results, what its runs said and did, and the copies of the
+   folder that its cards worked in.
+5. **What's never touched:** your folder, its branches and commits, the bots, other projects and general memories.
+   What a card's copy holds that isn't committed is committed on that card's branch first, as when a card is done.
+   Where Git can't do that, it goes with the copy, and Forge's log says so.
+6. **Refused, with the reason and what to do:** the main project, and one that has a run or a workflow run that isn't
+   over, a card whose work is coming in, or an open ask. A delete stops nothing. forged checks it in the transaction
+   that deletes, so nothing can start in between.
+7. **Gone at once, and really erased.** All rows go in one transaction, and the search index is made anew. Right after
+   it forged rewrites the database file, so the words aren't left in its free pages or its write-ahead log, and
+   removes the folders. A table says what's left to do, so forged goes on with it after a crash, and each hour if
+   something couldn't be removed.
+8. **Forge's older copies of the database go too:** the daily ones, and those from before an upgrade. They hold the
+   project whole. One new copy is made first, without it. A copy you made yourself under another name stays.
+9. **What still names it says so without its words.** The event `project.deleted` has the name and nothing else. A run
+   keeps its row with its bot, times and tokens, since what was used is counted from it, and a memory keeps its number,
+   which is never given again.
+10. **A card elsewhere that waited for one of its cards** waits for it no more. If it was in Ready it goes back to
+    Backlog, so a delete starts nothing.
+
+## Alternatives
+
+- **Archive, or keep it for 30 days** as a memory that goes. Onur decided against it: gone at once.
+- **Ask the lead.** Then a bot has a way to delete, and what a bot can be talked into, a web page it reads can try.
+- **Stop what's running and then delete.** A click meant for one thing would stop another.
+- **Leave the older copies of the database.** Seven days of them would still hold every word.
+
+## Consequences
+
+- After a delete there's one copy of the database, from that moment. You can't go back to an earlier day, nor to the
+  build from before an upgrade by the copy made then. The question in the shell says so.
+- **What isn't erased:** what was written in another chat, such as the lead's report of a finished card; what the
+  bots' Claude Code sessions wrote in `~/.claude/projects`, which is Claude Code's and which it removes itself, after 30
+  days unless you set that otherwise; Forge's log; Time Machine and any other backup of the Mac.
+- The branches of its cards stay in your repository. They're yours to delete.
+- A routine that names the project starts nothing, and says that there's no such project.
+- A phone is sent `project.deleted`, so that it doesn't show a project that's gone.
+- The name is free again. A project made under it begins empty, and its cards have new numbers.

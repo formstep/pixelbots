@@ -1,11 +1,15 @@
-//! `forge project list`, `new` and `change`: what the factory works on.
+//! `forge project list`, `new`, `change` and `delete`: what the factory
+//! works on.
 //! Where a project's folder is on this Mac is `forge folder`'s.
 
 use clap::{Args, Subcommand};
 use forge::Client;
 use forge::cards::list;
 use forge::text::clean;
-use forge_proto::{FactoryParams, ProjectChangeParams, ProjectInfo, ProjectNewParams, Set, method};
+use forge_proto::{
+    FactoryParams, ProjectChangeParams, ProjectDeleteParams, ProjectDeletion, ProjectInfo,
+    ProjectNewParams, Set, method,
+};
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum ProjectCommand {
@@ -25,6 +29,15 @@ pub enum ProjectCommand {
         name: String,
         #[command(flatten)]
         to: ProjectArgs,
+    },
+    /// Delete a project for good: its cards, its chat, its files and its
+    /// memories. Its folder on this Mac, its branches and commits, and the
+    /// bots stay. You're asked first.
+    Delete {
+        name: String,
+        /// Don't ask.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -84,9 +97,50 @@ pub async fn project(
             let params = change(factory, name, to);
             client.call(method::PROJECT_CHANGE, params).await?
         }
+        ProjectCommand::Delete { name, yes } => {
+            let params = ProjectDeleteParams { factory, name };
+            let said = delete(client, params, |question| super::confirmed(question, yes)).await?;
+            println!("{said}");
+            return Ok(());
+        }
     };
     println!("✓ {}", line(&project));
     Ok(())
+}
+
+/// Delete a project if you say yes to `confirmed`'s question, which says
+/// what goes; what came of it.
+async fn delete(
+    client: &Client,
+    params: ProjectDeleteParams,
+    confirmed: impl FnOnce(&str) -> anyhow::Result<bool>,
+) -> anyhow::Result<String> {
+    let goes: ProjectDeletion = client.call(method::PROJECT_DELETION, &params).await?;
+    if !confirmed(&question(&goes))? {
+        return Ok("Kept.".into());
+    }
+    let gone: ProjectDeletion = client.call(method::PROJECT_DELETE, &params).await?;
+    let (name, what) = (clean(&gone.name), counted(&gone));
+    Ok(format!("✓ deleted {name}: {what}"))
+}
+
+fn question(goes: &ProjectDeletion) -> String {
+    format!(
+        "This can't be undone. {}, its chat and its memories go, and so do Forge's older copies \
+         of its database. The folder on this Mac, its branches and the bots stay.\nDelete {}?",
+        counted(goes),
+        clean(&goes.name)
+    )
+}
+
+/// `12 cards (3 open), 2 files`
+fn counted(p: &ProjectDeletion) -> String {
+    let of = |n: u32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    let open = match p.open {
+        0 => String::new(),
+        n => format!(" ({n} open)"),
+    };
+    format!("{}{open}, {}", of(p.cards, "card"), of(p.files, "file"))
 }
 
 fn new(factory: Option<String>, name: String, is: ProjectArgs) -> ProjectNewParams {
@@ -248,6 +302,56 @@ mod tests {
         let (_, params) = asked(&words).await;
         assert_eq!(params["folder"], "clear");
         assert_eq!(params["bots"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_project_goes_only_once_you_said_yes_to_what_goes() {
+        for (yes, came, calls) in [
+            (
+                false,
+                "Kept.",
+                vec![method::HELLO, method::PROJECT_DELETION],
+            ),
+            (
+                true,
+                "✓ deleted faq: 12 cards (3 open), 1 file",
+                vec![
+                    method::HELLO,
+                    method::PROJECT_DELETION,
+                    method::PROJECT_DELETE,
+                ],
+            ),
+        ] {
+            let faq = ProjectDeletion {
+                name: "faq".into(),
+                cards: 12,
+                open: 3,
+                files: 1,
+            };
+            let (client, forged) =
+                fake_forged::start(move |call| fake_forged::ok(call, faq.clone())).await;
+            let params = ProjectDeleteParams {
+                factory: None,
+                name: "faq".into(),
+            };
+            let said = delete(&client, params, |question| {
+                assert!(question.starts_with("This can't be undone. 12 cards (3 open), 1 file"));
+                assert!(question.ends_with("\nDelete faq?"), "{question}");
+                Ok(yes)
+            });
+            assert_eq!(said.await.expect("answered"), came);
+            drop(client);
+            let asked = forged.calls().await;
+            let asked: Vec<_> = asked.iter().map(|call| call.method.as_str()).collect();
+            assert_eq!(asked, calls);
+        }
+        let none = ProjectDeletion {
+            name: "faq".into(),
+            cards: 1,
+            open: 0,
+            files: 0,
+        };
+        assert_eq!(counted(&none), "1 card, 0 files");
     }
 
     /// The columns' form is said where you look for it, with an example.
