@@ -193,10 +193,10 @@ struct SettingsRow<Control: View>: View {
 
     private var words: some View {
         HStack(spacing: Space.m) {
-            if let look {
-                FaceView(look: look, pixel: Pixel.tab).frame(width: Desk.tile)
-            } else {
-                DeskTile { Image(systemName: symbol).imageScale(.small) }
+            DeskTile {
+                if let look { FaceView(look: look, pixel: Pixel.name) } else {
+                    Image(systemName: symbol).imageScale(.small)
+                }
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(name).type(.body).foregroundStyle(Paint.text)

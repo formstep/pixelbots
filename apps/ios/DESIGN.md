@@ -1032,7 +1032,7 @@ in `Tokens.swift`.
 **The page.** One head, 34 high, with the page's name at the left, the way back before it, and what the page can
 switch between in its middle ("Chat, Board, Files"). That Forge isn't reached is said there, once, and nowhere on
 the page. Under it stands one column, at most 720 wide, in the middle. A page that's a list with what's chosen in it
-(what waits, knowledge, files) has the list at the left, 260 wide, and what you read right beside it. Results are as
+(what waits, knowledge, files) has the list at the left, 280 wide, and what you read right beside it. Results are as
 wide as 1,200, a board as wide as the window. What a page is about stands at its top in `title1` with one line
 under it, and a bot's face before it where it's a bot's.
 
@@ -1040,6 +1040,11 @@ under it, and a bot's face before it where it's a bot's.
 rows whose words all begin at the page's edge. A line, one of the screen's pixels, is drawn only between two rows
 that have controls. Only an ask, a card on a board and your own words have a ground. A list shows its first few and
 then "Show 10 more".
+
+**A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
+every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: the sidebar, what
+waits and activity have the same column for it (`lead`), with a symbol's tile in its middle. In settings, where the
+page is about something else, a small one stands on a symbol's tile.
 
 **Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
 and at 0.18 while it's pressed or chosen. A chosen row in the sidebar has its symbol in the accent. What has a ground

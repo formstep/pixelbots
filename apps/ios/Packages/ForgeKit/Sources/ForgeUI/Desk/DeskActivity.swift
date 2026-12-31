@@ -125,34 +125,35 @@ private struct MomentRow: View {
                     .type(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(Paint.muted)
-                    .frame(minWidth: Desk.clock, minHeight: Desk.tile, alignment: .leading)
-                FaceView(look: look, pixel: Pixel.tab, isLooking: moment.isNow)
-                    .frame(width: Desk.tile, height: Desk.tile)
-                VStack(alignment: .leading, spacing: Space.xs) {
+                    .frame(minWidth: Desk.clock, minHeight: Space.lead, alignment: .leading)
+                FaceView(look: look, pixel: Pixel.row, isLooking: moment.isNow)
+                VStack(alignment: .leading, spacing: 0) {
                     sentence
                         .type(.subheadline)
-                        .frame(minHeight: Desk.tile)
+                        .frame(minHeight: Space.lead)
                     if let under = moment.outcome {
                         Text(verbatim: under)
                             .type(.footnote)
                             .foregroundStyle(Paint.muted)
                             .lineLimit(2)
+                            // The face is higher than the sentence beside it.
+                            .padding(.top, -Space.xs)
                     }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, Space.s)
+            .padding(.vertical, Space.xs)
             // The line from this face to the next one.
             .background(alignment: .topLeading) {
                 if !isLast {
                     Rectangle()
                         .fill(Paint.raised)
                         .frame(width: Desk.divide)
-                        .padding(.top, Desk.tile + Space.s + Space.xs)
-                        // Down to the next row's face, as far from it as from this one.
-                        .padding(.bottom, -Space.s - Space.xs)
-                        .padding(.leading, Desk.clock + Space.l + (Desk.tile - Desk.divide) / 2)
+                        .padding(.top, Space.lead + Space.xs)
+                        // Over the room under this row and over the next one's face.
+                        .padding(.bottom, -Space.m)
+                        .padding(.leading, Desk.clock + Space.l + (Space.lead - Desk.divide) / 2)
                 }
             }
         }

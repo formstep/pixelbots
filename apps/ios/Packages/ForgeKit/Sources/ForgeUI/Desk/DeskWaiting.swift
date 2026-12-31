@@ -23,7 +23,7 @@ struct DeskWaiting: View {
         TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
             let seen = Seen(store, at: session.moment, isAway: session.reach != nil)
             DeskReading(isEmpty: store.asks.value?.isEmpty == true && left.isEmpty, empty: "Nothing waits for you.") {
-                DeskLoaded(store.asks, from: Desk.rowIn) { session.retry(needs) } content: { _ in
+                DeskLoaded(store.asks, from: Desk.halo) { session.retry(needs) } content: { _ in
                     ForEach(asks, id: \.id) { ask in
                         let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
                         WaitingRow(
@@ -70,10 +70,10 @@ private struct WaitingRow: View {
                     if !hasBot {
                         LeadSymbol(symbol: .asks, paint: .accentFill)
                     } else {
-                        FaceView(look: look, pixel: Pixel.tab)
+                        FaceView(look: look, pixel: Pixel.row)
                     }
                 }
-                .frame(width: Desk.tile)
+                .frame(width: Space.lead)
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text.coded(head, measures, in: .subheadlineSemibold)
                         .type(.subheadlineSemibold)

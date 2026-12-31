@@ -56,7 +56,7 @@ struct DeskModels: View {
             }
             if let failure = editor.failure {
                 FailureLine(words: flowing(failure)) { Task { await editor.reload() } }
-                    .padding(.horizontal, Desk.rowIn)
+                    .padding(.horizontal, Desk.halo)
             }
         }
         .padding(Space.s)

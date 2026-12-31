@@ -143,12 +143,12 @@ private struct DeskFactory: View {
                     Button("Another Forge…", action: chooseForge)
                 }
             } label: {
-                HStack(spacing: Space.s) {
+                HStack(spacing: Space.m) {
                     RoundedRectangle(cornerRadius: Fixed.diamondCorner)
                         .fill(Paint.accentFill)
                         .frame(width: Desk.mark, height: Desk.mark)
                         .rotationEffect(.degrees(45))
-                        .frame(width: Desk.tile, height: Desk.tile)
+                        .frame(width: Space.lead, height: Desk.tile)
                     Text(verbatim: inALine(shown.name)).type(.headline).foregroundStyle(Paint.text)
                         .lineLimit(1)
                     Spacer(minLength: Space.s)
@@ -177,11 +177,12 @@ private struct DeskRow: View {
     var isNew = false
 
     var body: some View {
-        HStack(spacing: Space.s) {
+        HStack(spacing: Space.m) {
             DeskTile {
                 Image(systemName: symbol)
                     .imageScale(.small)
             }
+            .frame(width: Space.lead)
             Text(name).type(.callout).foregroundStyle(Paint.text)
             Spacer(minLength: Space.s)
             if count > 0 {
@@ -206,11 +207,12 @@ private struct DeskProjectRow: View {
 
     var body: some View {
         let name = inALine(project.name)
-        HStack(spacing: Space.s) {
+        HStack(spacing: Space.m) {
             DeskTile {
                 Text(verbatim: name.prefix(1).uppercased())
                     .type(.subheadlineSemibold)
             }
+            .frame(width: Space.lead)
             Text(verbatim: name)
                 .type(.callout)
                 .foregroundStyle(Paint.text)
@@ -233,10 +235,10 @@ private struct DeskNew: View {
 
     var body: some View {
         Button(action: act) {
-            HStack(spacing: Space.s) {
+            HStack(spacing: Space.m) {
                 Image(systemName: "plus")
                     .imageScale(.small)
-                    .frame(width: Desk.tile, height: Desk.tile)
+                    .frame(width: Space.lead, height: Desk.tile)
                 Text(name).type(.callout)
                 Spacer(minLength: 0)
             }
@@ -257,11 +259,11 @@ private struct DeskQuiet: View {
         Button {
             withAnimation(isStill ? nil : Desk.quick) { isOpen.toggle() }
         } label: {
-            HStack(spacing: Space.s) {
+            HStack(spacing: Space.m) {
                 Image(systemName: "chevron.right")
                     .imageScale(.small)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: Desk.tile, height: Desk.tile)
+                    .frame(width: Space.lead, height: Desk.tile)
                 Text(verbatim: "\(count) quiet").type(.callout)
                 Spacer(minLength: 0)
             }
@@ -281,9 +283,8 @@ private struct DeskBotRow: View {
 
     var body: some View {
         let state = works ? Standing.working : bot.state
-        HStack(spacing: Space.s) {
-            FaceView(look: look, pixel: Desk.facePixel, isLooking: works, isAwake: true)
-                .frame(width: Desk.tile)
+        HStack(spacing: Space.m) {
+            FaceView(look: look, pixel: Pixel.row, isLooking: works, isAwake: true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Space.s) {
                     Text(verbatim: inALine(bot.id)).type(.callout).foregroundStyle(Paint.text).lineLimit(1)
@@ -314,7 +315,7 @@ private struct DeskFaces: View {
 
     var body: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: Desk.face), spacing: Space.s, alignment: .leading)],
+            columns: [GridItem(.adaptive(minimum: Space.lead), spacing: Space.s, alignment: .leading)],
             alignment: .leading, spacing: Space.s
         ) {
             ForEach(bots, id: \.id) { bot in
@@ -323,13 +324,13 @@ private struct DeskFaces: View {
                     DeskFace(look: looks[bot.id], isChosen: chosen == .bot(bot.id))
                 }
                 .buttonStyle(.plain)
-                .hovered(Desk.tileCorner + Desk.divide, wider: Desk.divide, taller: Desk.divide)
+                .hovered(wider: Space.xs)
                 .help(Text(verbatim: name))
                 .accessibilityLabel(Text(verbatim: name))
             }
         }
         // Under the faces of the rows over them.
-        .padding(.horizontal, Desk.rowIn - Space.xs)
+        .padding(.horizontal, Desk.halo)
         .padding(.vertical, Space.xs)
     }
 }
@@ -343,7 +344,7 @@ private struct DeskHeader: View {
         Text(words)
             .type(.caption)
             .foregroundStyle(Paint.muted)
-            .padding(.leading, Desk.rowIn)
+            .padding(.leading, Desk.halo)
             .padding(.top, Space.l)
             .padding(.bottom, Space.xs)
             .accessibilityAddTraits(.isHeader)
@@ -376,10 +377,13 @@ private struct DeskFace: View {
     let isChosen: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Desk.tileCorner)
-        FaceView(look: look, pixel: Desk.facePixel, isAwake: true)
-            .frame(width: Desk.face, height: Desk.face)
-            .overlay { if isChosen { shape.strokeBorder(Paint.accentFill, lineWidth: Desk.divide) } }
+        FaceView(look: look, pixel: Pixel.row, isAwake: true)
+            .background {
+                if isChosen {
+                    RoundedRectangle(cornerRadius: Desk.rowCorner).fill(Paint.text).opacity(Desk.chosen)
+                        .padding(-Space.xs)
+                }
+            }
     }
 }
 
