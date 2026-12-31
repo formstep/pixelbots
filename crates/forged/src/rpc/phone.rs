@@ -1,6 +1,7 @@
 //! `phone.*` (docs/spec-relay.md §5.9): pairing a phone, listing those that
-//! are, removing one and saying what they may answer, from this Mac alone. `server` refuses them on a
-//! bot's session, and no list of a phone's calls has them.
+//! are, removing one and saying what they may answer, from this Mac alone.
+//! `server` refuses them on a bot's session, and no list of a phone's calls
+//! has them.
 
 use super::{Failure, admitting};
 use crate::daemon::Daemon;

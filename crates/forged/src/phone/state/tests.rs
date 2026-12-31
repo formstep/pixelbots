@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::phone::keys::Keys;
+use crate::phone::paired::{Name, NewPhone};
 use crate::phone::pass;
 use crate::phone::tests::with_phones;
 use forge_phone::keys::MacKey;
@@ -110,6 +111,73 @@ fn a_phone_thats_to_be_removed_isnt_let_in() {
     assert!(!after, "it was let in");
     assert!(!state.came_in(1, now));
     assert_eq!(Paired::open(home.path()).unwrap().phones(), []);
+}
+
+/// Phone 1, paired without an answer key, and phones 2 and 3, each with the
+/// one that's given back for it.
+fn with_answer_keys(home: &Path) -> (State, [PublicKey; 2]) {
+    with_phones(home, "relay.example", 1);
+    let mut paired = Paired::open(home).unwrap();
+    let keys = [2, 3].map(|number| {
+        let key = || MacKey::generate().unwrap().public_key();
+        let answer_key = key();
+        let phone = NewPhone {
+            name: Name::claimed("iPhone 15"),
+            key: key(),
+            answer_key: Some(answer_key),
+            door: Hex([number; 16]),
+        };
+        let added = paired.add(&relay(), phone, at(0)).unwrap();
+        assert_eq!(added, u32::from(number));
+        paired.saw(added, at(0)).unwrap();
+        answer_key
+    });
+    (state(home), keys)
+}
+
+#[test]
+fn a_signed_answer_is_held_against_its_own_phones_key_and_this_macs() {
+    let home = tempfile::tempdir().unwrap();
+    let (mut state, [second, third]) = with_answer_keys(home.path());
+    // Nobody is connected yet, so the Mac's key wasn't looked up.
+    assert_eq!(state.signer(2).mac, None);
+    let way = way();
+    let mac = way.keys.mac.public_key().hash();
+    state.way = Some(way);
+    for (number, key) in [(2, second), (3, third)] {
+        let signer = state.signer(number);
+        assert_eq!(signer.key, Some(key), "phone {number}");
+        assert_eq!(signer.mac, Some(mac), "phone {number}");
+    }
+}
+
+#[test]
+fn a_phone_without_an_answer_key_and_one_that_isnt_there_have_none() {
+    let home = tempfile::tempdir().unwrap();
+    let (state, _) = with_answer_keys(home.path());
+    assert!(state.is_paired(1), "it's there, and has no answer key");
+    for number in [0, 1, 4, u32::MAX] {
+        assert_eq!(state.signer(number).key, None, "phone {number}");
+    }
+}
+
+/// At once, also while it can't be taken out of the file.
+#[test]
+fn a_removed_phones_answer_key_counts_no_more() {
+    for can_write in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let (mut state, [second, third]) = with_answer_keys(home.path());
+        assert_eq!(state.signer(2).key, Some(second));
+        may_write(home.path(), can_write);
+        let removed = state.remove(2, oneshot::channel().0, at(0));
+        let (its, others) = (state.signer(2).key, state.signer(3).key);
+        may_write(home.path(), true);
+        assert_eq!(removed.is_ok(), can_write);
+        let is_in_the_file = state.paired.phones().iter().any(|p| p.number == 2);
+        assert_eq!(is_in_the_file, !can_write);
+        assert_eq!(its, None, "{can_write}");
+        assert_eq!(others, Some(third), "{can_write}");
+    }
 }
 
 /// `seconds` after the pairings here begin.

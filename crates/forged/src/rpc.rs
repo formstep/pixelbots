@@ -174,17 +174,14 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
             Caller::Mac => ok(approvals::get(daemon, params(p)?).await?),
             Caller::Phone(_) => ok(approvals::to_phone::get(daemon, params(p)?).await?),
         },
-        method::APPROVAL_RESOLVE => {
-            let by = match by {
-                Caller::Mac => Answerer::Mac,
-                // One that's signed comes by [`resolve_from_phone`].
-                Caller::Phone(number) => Answerer::Phone {
-                    number,
-                    signed: None,
-                },
-            };
-            ok(approvals::resolve(daemon, params(p)?, by).await?)
-        }
+        method::APPROVAL_RESOLVE => match by {
+            Caller::Mac => ok(approvals::resolve(daemon, params(p)?, Answerer::Mac).await?),
+            // Its answers come by [`write_from_phone`] alone.
+            Caller::Phone(_) => Err(Failure::new(
+                code::FORBIDDEN,
+                "a phone answers by a write with a request_id",
+            )),
+        },
         method::PROPOSAL_GET => ok(approvals::proposed::text(daemon, params(p)?).await?),
         method::QUESTION_ANSWER => ok(approvals::question::answer(daemon, params(p)?, by).await?),
         method::PROPOSAL_EDIT => ok(approvals::proposed::edit(daemon, params(p)?).await?),
@@ -225,15 +222,19 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
     }
 }
 
-/// `approval.resolve` of phone `number`, which may be signed; the signature
-/// is over the write's `request_id` too.
-pub async fn resolve_from_phone(
+/// Handle the write with this id of the phone with this number. Its answer to
+/// an ask may be signed, and the signature is over the id too; for every
+/// other write it's as [`handle`] does it.
+pub async fn write_from_phone(
     daemon: &Arc<Daemon>,
+    name: &str,
     params: Value,
-    number: u32,
-    request_id: String,
+    (number, request_id): (u32, String),
 ) -> Reply {
-    ok(approvals::to_phone::resolve(daemon, params, (number, request_id)).await?)
+    if name == method::APPROVAL_RESOLVE {
+        return ok(approvals::to_phone::resolve(daemon, params, (number, request_id)).await?);
+    }
+    handle(daemon, name, params, Caller::Phone(number)).await
 }
 
 /// Routines, usage, phones, templates, the starter, settings and workflows.
@@ -665,6 +666,20 @@ mod tests {
         ] {
             assert_eq!(Failure::half_done(e).into_rpc().code, code::INTERNAL);
         }
+    }
+
+    /// Past the phone's own way in, nothing would look at what it signed.
+    #[tokio::test]
+    async fn a_phones_answer_that_isnt_a_write_of_its_own_is_refused() {
+        let (_home, daemon, _host) = crate::testing::forged_with_factory().await;
+        let answered = async |by| {
+            let answer = serde_json::json!({ "id": 1, "answer": "once" });
+            let said = handle(&daemon, method::APPROVAL_RESOLVE, answer, by).await;
+            said.expect_err("refused").into_rpc().code
+        };
+        assert_eq!(answered(Caller::Phone(1)).await, code::FORBIDDEN);
+        // The Mac's is looked up: there's no such ask.
+        assert_eq!(answered(Caller::Mac).await, code::NOT_FOUND);
     }
 
     /// A client reads it from history and from the ask's event alike.

@@ -1,6 +1,6 @@
 //! `phone.status`, `phone.remove` and `phone.set`: the phones paired with
-//! this Mac (docs/spec-relay.md §4.6, §5.9). Yours alone; neither a bot's session nor
-//! a phone can call them.
+//! this Mac (docs/spec-relay.md §4.6, §5.9). Yours alone; neither a bot's
+//! session nor a phone can call them.
 //!
 //! No key, no door and not the relay's pass is ever in what they answer.
 
