@@ -210,10 +210,9 @@ enum Desk {
     /// A list with what's chosen in it beside it: what waits, documents, files.
     /// In a small window the list has that share of the page and no less than
     /// a lane.
-    static let asks: CGFloat = 260
+    static let asks: CGFloat = 280
     static let asksShare: CGFloat = 0.38
-    /// A creature's pixel in the sidebar's rows, and in a line of words.
-    static let facePixel: CGFloat = 3
+    /// A creature's pixel in a line of words.
     static let wordPixel: CGFloat = 1
     /// A sheet with rows of its own.
     static let sheet: CGFloat = 560
@@ -235,8 +234,6 @@ enum Desk {
     /// and in the glossary the letter before the words that begin with it.
     static let term: CGFloat = 170
     static let letter: CGFloat = 28
-    /// A bot's face in the sidebar, whole.
-    static let face: CGFloat = 30
     /// The models to choose from, over the settings.
     static let models: CGFloat = 320
     /// An answer's height, and the sheet a text is changed in.
@@ -274,16 +271,16 @@ enum Desk {
     /// What stands before a sidebar's row, and how round it is.
     static let tile: CGFloat = 22
     static let tileCorner: CGFloat = 6
-    /// A sidebar's row: how far its ground is from the sides, what's in it
-    /// from the ground's edge, and how much of the text's color is in the chosen one's.
+    /// A sidebar's row: how far its ground is from the sides, and how much of
+    /// the text's color is in the chosen one's.
     static let rowSides: CGFloat = 8
-    static let rowIn: CGFloat = 6
     static let rowCorner: CGFloat = 8
     static let chosen: Double = 0.18
     /// Forge's mark over the sidebar.
     static let mark: CGFloat = 11
     /// What shows that the pointer is over something: how much of the text's
-    /// color, how much wider than the thing, and how fast it comes and goes.
+    /// color, how far its ground goes past the thing, as in every row, and how
+    /// fast it comes and goes.
     static let over: Double = 0.1
     static let halo: CGFloat = 8
     static let quick = Animation.easeOut(duration: 0.12)

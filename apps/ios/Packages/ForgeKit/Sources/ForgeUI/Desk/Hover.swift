@@ -127,7 +127,7 @@ struct DeskRowStyle: ButtonStyle {
             }
         configuration.label
             .environment(\.isDeskChosen, isChosen)
-            .padding(.horizontal, hangs ? Desk.halo : Desk.rowIn)
+            .padding(.horizontal, Desk.halo)
             .padding(.vertical, Space.xs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Paint.text).opacity(ground) }

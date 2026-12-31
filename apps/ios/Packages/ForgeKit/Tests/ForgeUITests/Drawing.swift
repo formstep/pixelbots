@@ -16,7 +16,9 @@ struct Drawn: CustomTestStringConvertible, CustomTestReflectable {
     /// `0xRRGGBB`, row by row from the top.
     let pixels: [UInt32]
 
-    static let scale = 2
+    /// Pixels a point. `FORGE_SCALE=1` draws as a Mac's screen that isn't
+    /// Retina does, where a face's pixel is a whole point.
+    static let scale = Int(ProcessInfo.processInfo.environment["FORGE_SCALE"] ?? "") ?? 2
 
     init(_ image: CGImage) throws {
         var pixels = [UInt32](repeating: 0, count: image.width * image.height)

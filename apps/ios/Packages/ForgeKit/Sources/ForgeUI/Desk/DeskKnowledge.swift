@@ -24,9 +24,9 @@ struct DeskKnowledge: View {
             empty: "Nothing is written down yet. Your bots write here what everybody should know."
         ) {
             DeskSearch(prompt: "Find", words: $words)
-            DeskLoaded(documents, from: Desk.rowIn, retry: retry) { _ in
+            DeskLoaded(documents, from: Desk.halo, retry: retry) { _ in
                 if groups.isEmpty {
-                    EmptyLine("No document is called that.").padding(Desk.rowIn)
+                    EmptyLine("No document is called that.").padding(Desk.halo)
                 }
                 ForEach(groups, id: \.name) { group in
                     DeskGroupName(words: group.name)

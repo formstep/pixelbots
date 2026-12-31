@@ -20,7 +20,7 @@ struct DeskReading<Items: View, Shown: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Desk.divide) { list }
                         // The words of its rows begin where the page's name does.
-                        .padding(.leading, Space.l - Desk.rowIn)
+                        .padding(.leading, Space.l - Desk.halo)
                         .padding(.trailing, Space.s)
                         .padding(.bottom, Space.xl)
                 }
@@ -54,7 +54,7 @@ struct DeskGroupName: View {
         Text(verbatim: words)
             .type(.caption)
             .foregroundStyle(Paint.muted)
-            .padding(.horizontal, Desk.rowIn)
+            .padding(.horizontal, Desk.halo)
             .padding(.top, Space.l)
             .padding(.bottom, Space.xs)
             .accessibilityAddTraits(.isHeader)
@@ -95,7 +95,7 @@ struct DeskReadingRow: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             if let under {
-                HStack(spacing: Space.xs) {
+                HStack(spacing: Space.s) {
                     if by != nil { FaceView(look: by, pixel: Pixel.name) }
                     Text(verbatim: under).lineLimit(1)
                 }

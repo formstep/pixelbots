@@ -22,7 +22,7 @@ struct DeskFiles: View {
             isEmpty: files.value?.isEmpty == true,
             empty: "What the bots write for this project stands here."
         ) {
-            DeskLoaded(files, from: Desk.rowIn) { session.retry([.files(project: project)]) } content: { files in
+            DeskLoaded(files, from: Desk.halo) { session.retry([.files(project: project)]) } content: { files in
                 ForEach(files, id: \.number) { file in
                     let by = file.newest.by
                     DeskReadingRow(
