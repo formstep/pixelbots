@@ -146,9 +146,9 @@ public final class PhoneAnswers {
         case .once: try await resolve(.once, ask, id, in: factory)
         case .deny: try await resolve(.deny, ask, id, in: factory)
         case .choice(let choice):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, choice: choice))
+            try await reply(ReplyParams(factory: factory.id, id: ask.id, choice: choice, requestId: id))
         case .words(let words):
-            try await reply(ReplyParams(factory: factory.id, id: ask.id, text: words))
+            try await reply(ReplyParams(factory: factory.id, id: ask.id, text: words, requestId: id))
         }
     }
 
@@ -169,10 +169,7 @@ public final class PhoneAnswers {
         _ = try await link.call(.approvalResolve, Wire.encode(its))
     }
 
-    /// Only the made-up factory takes one yet: `question.answer` joins what a
-    /// phone may call with step R9 of docs/spec-relay.md.
     private func reply(_ its: ReplyParams) async throws {
-        guard let link = link as? any DeskLink else { throw LinkError.notConnected }
         _ = try await link.call(.questionAnswer, Wire.encode(its))
     }
 

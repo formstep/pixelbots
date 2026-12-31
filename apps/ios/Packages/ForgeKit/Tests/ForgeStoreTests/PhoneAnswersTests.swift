@@ -3,6 +3,7 @@ import ForgeDemo
 import ForgeText
 import ForgeWire
 import Foundation
+import Repository
 import Synchronization
 import Testing
 
@@ -91,6 +92,20 @@ private final class HeldKey: AnswerKey {
         let its = try Wire.decode(AnswerParams.self, from: try #require(world.link.written.first))
         #expect(its.signed == nil && its.id == 7)
         #expect(key.signs.isEmpty)
+    }
+
+    /// A choice or your words, over a link that has no Mac's own calls.
+    @Test func aQuestionIsAnsweredWithoutAFace() async throws {
+        let world = try await world(.unsigned)
+        world.link.answer(.questionAnswer, "{}")
+        let (store, asked) = (try world.acme, try info(Self.question))
+        await world.session.answers.give(.choice(2), to: asked, in: store)
+        await world.session.answers.give(.words("Green"), to: asked, in: store)
+        let sent = try world.link.written.map { try Wire.decode(ReplyParams.self, from: $0) }
+        #expect(sent.map(\.choice) == [2, nil] && sent.map(\.text) == [nil, "Green"])
+        #expect(sent.allSatisfy { $0.id == 7 && $0.factory == "acme" })
+        #expect(Set(sent.compactMap(\.requestId)).count == 2)
+        #expect(key.signs.isEmpty && world.session.answers.taken == 2)
     }
 
     /// Each answer is another request, and one tap is one.
@@ -239,6 +254,14 @@ private final class HeldKey: AnswerKey {
         let (answers, _) = try await refused(
             RpcError.forbidden, "this Mac takes that answer on the Mac only")
         #expect(answers.way == .off(mac: "studio-mac"))
+    }
+
+    /// The app tells these two refusals from others by their words.
+    @Test func theRefusalsItKnowsAreForgeds() throws {
+        let forged = try Repository.text("crates/forged/src/phone/answers.rs")
+        for words in [PhoneAnswers.macOnly, PhoneAnswers.badSignature] {
+            #expect(forged.contains("forbidden(\"\(words)\")"), "\(words)")
+        }
     }
 
     @Test func aSignatureThatDoesntHoldSaysWhatToDo() async throws {

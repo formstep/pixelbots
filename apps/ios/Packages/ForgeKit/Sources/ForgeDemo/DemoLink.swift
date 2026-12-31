@@ -87,7 +87,6 @@ public final class DemoLink: DeskLink {
         else { throw LinkError.unreadable }
         // Long enough to see the code.
         if [.phonePairWait, .serverConnectWait].contains(method) { try await others() }
-        if method == .questionAnswer { take(asked.id, in: asked.factory ?? "") }
         return try desk.answer(to: method, asked)
     }
 
@@ -198,7 +197,7 @@ public final class DemoLink: DeskLink {
             return card
         case .approvalList:
             return try JSONSerialization.data(withJSONObject: asks(in: id))
-        case .approvalResolve:
+        case .approvalResolve, .questionAnswer:
             try check(asked, in: id)
             take(asked.id, in: id)
             return Data("{}".utf8)

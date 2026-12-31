@@ -18,6 +18,7 @@ public enum Method: String, Sendable, CaseIterable {
     case runCancel = "run.cancel"
     case approvalList = "approval.list"
     case approvalResolve = "approval.resolve"
+    case questionAnswer = "question.answer"
     case boardList = "board.list"
     case boardShow = "board.show"
     case cardShow = "card.show"
@@ -30,7 +31,7 @@ public enum Method: String, Sendable, CaseIterable {
     /// Whether it changes something on the Mac.
     public var isWrite: Bool {
         switch self {
-        case .channelPost, .runCancel, .approvalResolve: true
+        case .channelPost, .runCancel, .approvalResolve, .questionAnswer: true
         case .hello, .ping, .factoryList, .subscribe, .botList, .projectList, .channelHistory,
             .channelPreview, .runList, .runGet, .approvalList, .boardList, .boardShow, .cardShow,
             .routineList, .routineHistory, .usageSummary, .usageLimits, .settingsGet:
@@ -175,6 +176,27 @@ public struct AnswerParams: Codable, Hashable, Sendable {
         public init(shown: String, signature: Data) {
             (self.shown, self.signature) = (shown, signature.base64EncodedString())
         }
+    }
+}
+
+/// For `question.answer`: a choice or your words, one of the two.
+public struct ReplyParams: Codable, Hashable, Sendable {
+    public var factory: String
+    public var id: Int
+    /// The first is 1.
+    public var choice: Int?
+    public var text: String?
+    /// A phone's has one, as every write of it.
+    public var requestId: String?
+
+    public init(factory: String, id: Int, choice: Int, requestId: UUID? = nil) {
+        (self.factory, self.id, self.choice) = (factory, id, choice)
+        self.requestId = requestId?.onTheWire
+    }
+
+    public init(factory: String, id: Int, text: String, requestId: UUID? = nil) {
+        (self.factory, self.id, self.text) = (factory, id, text)
+        self.requestId = requestId?.onTheWire
     }
 }
 
