@@ -13,7 +13,6 @@ import Testing
 final class FakeLink: Link {
     let states: AsyncStream<LinkState>
     let notes: AsyncStream<Note>
-    let canSend = true
     /// As the relay's link, or as the one to this Mac's forged.
     let writesOnce: Bool
     private let state: AsyncStream<LinkState>.Continuation
@@ -23,6 +22,7 @@ final class FakeLink: Link {
     private struct Hand {
         var asked: [String] = []
         var requests: [String] = []
+        var last: [ForgeWire.Method: Data] = [:]
         var connects = 0
         var closes = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
@@ -55,6 +55,7 @@ final class FakeLink: Link {
         let request = json?["request_id"] as? String
         let error = hand.withLock { hand in
             hand.asked.append(line)
+            hand.last[method] = params
             hand.requests += [request].compactMap(\.self)
             return hand.errors[method]
         }
@@ -108,6 +109,9 @@ final class FakeLink: Link {
         }
     }
 
+    /// What it was last called with.
+    func last(_ method: ForgeWire.Method) -> Data? { hand.withLock { $0.last[method] } }
+
     func fail(_ method: ForgeWire.Method, _ error: LinkError?) {
         hand.withLock { $0.errors[method] = error }
     }
@@ -154,16 +158,22 @@ final class World {
     }
 
     /// The phone is new for as long as `newFor` says, if it does.
-    init(grace: Duration = .zero, newFor: Duration? = nil, writesOnce: Bool = true) {
+    init(
+        grace: Duration = .zero, newFor: Duration? = nil, writesOnce: Bool = true,
+        patience: Duration = .seconds(3), in folder: URL? = nil
+    ) {
         link = FakeLink(writesOnce: writesOnce)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         let clock = WallClock(calendar: calendar) { [time] in time.now.withLock { $0 } }
-        session = Session(link: link, clock: clock, grace: grace, newFor: newFor)
+        session = Session(
+            link: link, clock: clock, grace: grace, newFor: newFor, patience: patience, in: folder)
     }
 
-    static func open(writesOnce: Bool = true) async throws -> World {
-        let world = World(writesOnce: writesOnce)
+    static func open(
+        writesOnce: Bool = true, patience: Duration = .seconds(3), in folder: URL? = nil
+    ) async throws -> World {
+        let world = World(writesOnce: writesOnce, patience: patience, in: folder)
         world.session.start()
         try await world.connect()
         _ = world.link.asked()

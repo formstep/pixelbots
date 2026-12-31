@@ -1,3 +1,4 @@
+import ForgeStore
 import SwiftUI
 
 // What only iOS has. The package's tests run on a Mac, where none of this
@@ -30,7 +31,51 @@ var settingsPage: URL? {
     #endif
 }
 
+/// Lets `work` go on after the app was left. iOS gives it some seconds, and
+/// a Mac, which doesn't stop an app, needs none of this.
+@MainActor
+func finish(_ work: @escaping @MainActor () async -> Void) {
+    #if os(iOS)
+        let time = TimeLeft()
+        Task {
+            await work()
+            time.end()
+        }
+    #endif
+}
+
+#if os(iOS)
+    /// The time iOS gives an app that was left. It's given back once.
+    @MainActor
+    private final class TimeLeft {
+        private var task = UIBackgroundTaskIdentifier.invalid
+
+        init() {
+            task = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() }
+        }
+
+        func end() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+    }
+#endif
+
 extension View {
+    /// The cover over what stands over this view. A Mac's window has none.
+    func coversSheets(_ entry: Entry) -> some View {
+        #if os(iOS)
+            background {
+                if entry.lock != nil {
+                    CoverWindow(entry: entry, isCovered: entry.isCovered, isLocked: entry.isLocked)
+                }
+            }
+        #else
+            self
+        #endif
+    }
+
     /// The phone doesn't lock by itself while it `isOn`.
     func keepsAwake(_ isOn: Bool) -> some View {
         #if os(iOS)

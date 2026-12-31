@@ -13,10 +13,15 @@ struct AskView: View {
     let talk: Talk?
     /// Whether an answer can be given now.
     let isOn: Bool
-    /// Whether this app can write to the Mac.
-    let canSend: Bool
+    /// Off for a moment after it came, where asks take each other's place.
+    var takesTaps = true
+    var isAway = false
+    /// What became of your answer to a mention.
+    var dismissal: Dismissal?
     /// Whether the answers stand under this, as the Mac app's `DeskAnswers`.
     var hasAnswersUnder = false
+    /// Answers a mention.
+    var dismiss: (AnswerParams.Answer) -> Void = { _ in }
 
     @Environment(\.measures) private var measures
     @Environment(\.device) private var device
@@ -35,13 +40,19 @@ struct AskView: View {
             }
             if !hasAnswersUnder {
                 // A Mac that's paired with another shows none it can't take.
-                if let answers = page.answers, device == .phone || canSend {
-                    AskAnswers(answers: answers, isOn: isOn && !page.isOff(canSend: canSend))
+                if let answers = page.answers, device == .phone || !page.isOff {
+                    AskAnswers(
+                        answers: answers, isOn: isOn && !page.isOff, going: going, dismiss: dismiss
+                    )
+                    .allowsHitTesting(takesTaps)
                 }
-                ForEach(page.under(canSend: canSend), id: \.self) { words in
-                    Text(verbatim: device.said(words))
-                        .type(.footnote)
-                        .foregroundStyle(Paint.muted)
+                ForEach(page.underAnswers, id: \.self) { under(device.said($0)) }
+                if case .mention = page.answers, going == nil {
+                    if isAway {
+                        under("Connect to answer.")
+                    } else if let why = dismissal?.failure {
+                        Refusal(words: flowing(device.said(failure: why)))
+                    }
                 }
             }
             if case .mention(let chat) = page.answers, let talk {
@@ -50,6 +61,18 @@ struct AskView: View {
             if !hasAnswersUnder, let onMac = page.onMac { OnMacView(onMac: onMac) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The answer that's on its way.
+    private var going: AnswerParams.Answer? {
+        guard let dismissal, dismissal.isGoing(isAway: isAway) else { return nil }
+        return dismissal.answer
+    }
+
+    private func under(_ words: String) -> some View {
+        Text(verbatim: words)
+            .type(.footnote)
+            .foregroundStyle(Paint.muted)
     }
 }
 
@@ -266,6 +289,8 @@ private struct ChangeView: View {
 private struct AskAnswers: View {
     let answers: AskPage.Answers
     let isOn: Bool
+    let going: AnswerParams.Answer?
+    let dismiss: (AnswerParams.Answer) -> Void
 
     @Environment(Whereabouts.self) private var whereabouts
 
@@ -283,13 +308,13 @@ private struct AskAnswers: View {
             case .notYet(let card):
                 AnswerButton(words: "Not yet") { whereabouts.write(on: .card(card)) }
             case .mention:
-                AnswerButton(words: "Seen") {}
-                AnswerButton(words: "Dismiss it") {}
+                AnswerButton(words: "Seen", isGoing: going == .once) { dismiss(.once) }
+                AnswerButton(words: "Dismiss it", isGoing: going == .deny) { dismiss(.deny) }
             }
         }
         .buttonStyle(FaintWhenOff())
         .lighterWhenOver()
-        .disabled(!isOn)
+        .disabled(!isOn || going != nil)
     }
 }
 
@@ -297,6 +322,7 @@ private struct AskAnswers: View {
 private struct AnswerButton: View {
     let words: String
     var isSigned = false
+    var isGoing = false
     let act: () -> Void
 
     @Environment(\.measures) private var measures
@@ -304,10 +330,10 @@ private struct AnswerButton: View {
     var body: some View {
         Button(action: act) {
             HStack(spacing: Space.s) {
-                if isSigned {
-                    SystemSymbol.faceId.image
-                        .font(.system(size: measures.body.size * Fixed.buttonSymbol))
-                        .accessibilityHidden(true)
+                if isGoing {
+                    ProgressView()
+                } else if isSigned {
+                    SystemSymbol.faceId.inButton(measures)
                 }
                 Text(verbatim: words)
                     .type(.headline)
@@ -320,7 +346,13 @@ private struct AnswerButton: View {
             .background(Paint.raised, in: .rect(cornerRadius: Space.control / 2))
             .contentShape(.rect(cornerRadius: Space.control / 2))
         }
-        .accessibilityLabel(Text(verbatim: isSigned ? "\(words), asks for Face ID" : words))
+        .buttonStyle(FaintWhenOff(isGoing: isGoing))
+        .accessibilityLabel(Text(verbatim: spoken))
+    }
+
+    private var spoken: String {
+        if isGoing { return "\(words), sending" }
+        return isSigned ? "\(words), asks for Face ID" : words
     }
 }
 

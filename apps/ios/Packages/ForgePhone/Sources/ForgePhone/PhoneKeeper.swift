@@ -36,7 +36,8 @@ public actor PhoneKeeper: MacKeeper {
             guard let pairing = try await pairings.current() else { return nil }
             let signer = try await pairings.signer(for: pairing)
             let link = LastingLink(pairing.way, signer: signer, client: client)
-            return KeptMac(name: pairing.mac, number: pairing.number, link: link)
+            let folder = await pairings.folder(of: pairing)
+            return KeptMac(name: pairing.mac, number: pairing.number, link: link, folder: folder)
         } catch KeepError.unreadable, KeepError.noKey {
             throw .unreadable
         } catch {

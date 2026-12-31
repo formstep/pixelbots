@@ -21,8 +21,6 @@ public final class Session {
     public let clock: WallClock
     /// Connection availability is distinct from a factory's load state.
     public var macConnected: Bool { isOpen }
-    /// Whether this app can write to the Mac, connected or not.
-    public var canSend: Bool { link.canSend }
     /// As `FactoryStore.isHere`.
     public var isHere: Bool { link is any DeskLink }
 
@@ -56,18 +54,31 @@ public final class Session {
     /// How long it's new at most.
     @ObservationIgnored private let newFor: Duration?
     @ObservationIgnored private var aging: Task<Void, Never>?
+    /// How long leaving the app waits for the answers to what was sent.
+    @ObservationIgnored private let patience: Duration
+    @ObservationIgnored private let writes = Writes()
+    /// Runs while the app was left and waits for them.
+    @ObservationIgnored private var leaving: Task<Void, Never>?
+    /// What's kept of this Mac. None for the one the app runs on.
+    @ObservationIgnored private let folder: URL?
 
-    public convenience init(link: any Link, clock: WallClock, isNew: Bool = false) {
+    public convenience init(link: any Link, clock: WallClock, isNew: Bool = false, in folder: URL? = nil) {
         self.init(
-            link: link, clock: clock, grace: Self.grace, newFor: isNew ? .seconds(30) : nil)
+            link: link, clock: clock, grace: Self.grace, newFor: isNew ? .seconds(30) : nil,
+            in: folder)
     }
 
     /// The phone is new if there's a `newFor`.
-    init(link: any Link, clock: WallClock, grace: Duration, newFor: Duration? = nil) {
+    init(
+        link: any Link, clock: WallClock, grace: Duration, newFor: Duration? = nil,
+        patience: Duration = .seconds(3), in folder: URL? = nil
+    ) {
         self.link = link
         self.clock = clock
         self.grace = grace
         self.newFor = newFor
+        self.patience = patience
+        self.folder = folder
         isNew = newFor != nil
     }
 
@@ -95,10 +106,36 @@ public final class Session {
 
     /// The app isn't in front any more: in the background it does nothing,
     /// but for a new phone's first connection, which is closed once it opens,
-    /// is refused or took too long.
+    /// is refused or took too long. What was sent has a moment to be answered.
     func leave() {
         isAway = true
-        if !isNew { link.close() }
+        guard !isNew, leaving == nil else { return }
+        guard isOpen, writes.areUnderWay else { return link.close() }
+        opening?.cancel()
+        following?.cancel()
+        // Nothing new is sent.
+        stores.values.forEach { $0.isConnected = false }
+        writes.onceDone = { [weak self] in self?.close() }
+        leaving = Task { [weak self, patience] in
+            try? await Task.sleep(for: patience)
+            if !Task.isCancelled { self?.close() }
+        }
+    }
+
+    /// The wait is over.
+    private func close() {
+        leaving?.cancel()
+        (leaving, writes.onceDone) = (nil, nil)
+        link.close()
+    }
+
+    /// Back once the connection is closed, after the app was left. iOS stops
+    /// the app then.
+    func hasLeft() async {
+        await leaving?.value
+        for _ in 0..<20 where isAway && isOpen {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     /// From here on the phone is only connected in front.
@@ -111,6 +148,8 @@ public final class Session {
     /// The app is in front again. A stop stays one until you try again.
     func comeBack() {
         isAway = false
+        // The stores were told that it's gone, so the next one begins anew.
+        if leaving != nil { close() }
         if listening.isEmpty {
             start()
         } else if stop == nil {
@@ -122,7 +161,10 @@ public final class Session {
     public func end() {
         let tasks = [opening, following, telling, readingLimits, aging]
         (listening + tasks.compactMap(\.self)).forEach { $0.cancel() }
-        link.close()
+        // Nobody listens any more, so they're told here: what's still queued
+        // isn't sent, nor kept again where it was deleted.
+        stores.values.forEach { $0.isConnected = false }
+        close()
     }
 
     /// Connects once more, after a stop.
@@ -284,7 +326,8 @@ public final class Session {
                 store.isCatchingUp = false
                 store.isConnected = true
                 store.startOver(isShown: store.id == shown?.id)
-                if store === shown { store.sendHeld() }
+                store.sendWaiting(isShown: store === shown)
+                store.sendLostAnswers()
             }
             if let shown, !isLoaded(shown.id) {
                 shown.startOver(isShown: true)
@@ -302,7 +345,8 @@ public final class Session {
             guard isOpen, !Task.isCancelled else { return }
             factories = Loaded(value: list)
             for factory in list where stores[factory.id] == nil {
-                stores[factory.id] = FactoryStore(id: factory.id, link: link, clock: clock)
+                stores[factory.id] = FactoryStore(
+                    id: factory.id, link: link, clock: clock, writes: writes, in: folder)
             }
             for (id, store) in stores where !isLoaded(id) {
                 store.isConnected = false
@@ -352,6 +396,8 @@ public final class Session {
     }
 
     private func take(_ note: Note) {
+        // Replayed once you're back, as nothing is read for it now.
+        guard leaving == nil else { return }
         if case .delta(let delta) = note { stores[delta.factory]?.take(delta) }
         guard case .event(let event) = note, let store = stores[event.factory] else { return }
         store.take(event, isShown: store.id == shown?.id)
@@ -366,7 +412,8 @@ public final class Session {
                     if recovered.id != store.id {
                         recovered.startOver(isShown: recovered.id == shown?.id)
                     }
-                    if recovered === shown { recovered.sendHeld() }
+                    recovered.sendWaiting(isShown: recovered === shown)
+                    recovered.sendLostAnswers()
                 }
                 store.startOver(isShown: store.id == shown?.id)
             }

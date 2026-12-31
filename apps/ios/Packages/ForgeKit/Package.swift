@@ -35,7 +35,8 @@ let package = Package(
         .testTarget(name: "ForgeLinkTests", dependencies: ["ForgeLink", "Repository"]),
         .testTarget(
             name: "ForgeTextTests", dependencies: ["ForgeText", "Repository", "AskSamples"]),
-        .testTarget(name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo"]),
+        .testTarget(
+            name: "ForgeStoreTests", dependencies: ["ForgeStore", "ForgeDemo", "AskSamples"]),
         .testTarget(
             name: "ForgeUITests",
             dependencies: ["ForgeUI", "ForgeDemo", "Repository", "AskSamples"]),

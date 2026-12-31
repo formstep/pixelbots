@@ -18,7 +18,6 @@ public final class LastingLink: Link {
 
     public let states: AsyncStream<LinkState>
     public let notes: AsyncStream<Note>
-    public let canSend = true
     public let writesOnce = true
 
     private let happen: AsyncStream<Life.Event>.Continuation

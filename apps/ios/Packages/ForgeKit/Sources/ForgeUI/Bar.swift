@@ -109,11 +109,8 @@ struct FactoryMenu: View {
                         row(factory, isShown: factory.id == shown.id)
                     }
                 }
-                // It holds only what's written from here.
-                if session.canSend {
-                    Section {
-                        item("Settings", .settings, act: openSettings)
-                    }
+                Section {
+                    item("Settings", .settings, act: openSettings)
                 }
                 if let pairAgain { Section { row(pairAgain) } }
             } label: {
@@ -122,8 +119,7 @@ struct FactoryMenu: View {
             .accessibilityLabel(
                 Text(
                     verbatim: Self.spoken(
-                        name, waitsElsewhere: session.waitsElsewhere, hasSettings: session.canSend,
-                        pairsAgain: pairAgain != nil))
+                        name, waitsElsewhere: session.waitsElsewhere, pairsAgain: pairAgain != nil))
             )
             .accessibilityShowsLargeContentViewer {
                 Text(verbatim: name)
@@ -198,12 +194,9 @@ struct FactoryMenu: View {
         factory.standing?.word ?? (waiting > 0 ? waitForYou(waiting) : nil)
     }
 
-    static func spoken(
-        _ name: String, waitsElsewhere: Bool, hasSettings: Bool, pairsAgain: Bool = false
-    ) -> String {
+    static func spoken(_ name: String, waitsElsewhere: Bool, pairsAgain: Bool = false) -> String {
         let elsewhere = waitsElsewhere ? ", asks wait in another factory" : ""
-        var holds = ["Its activity", "what was used", "factories"]
-        if hasSettings { holds.append("settings") }
+        var holds = ["Its activity", "what was used", "factories", "settings"]
         if pairsAgain { holds.append("pairing again") }
         let last = holds.removeLast()
         return "Factory \(name)\(elsewhere). \(holds.joined(separator: ", ")) and \(last)"

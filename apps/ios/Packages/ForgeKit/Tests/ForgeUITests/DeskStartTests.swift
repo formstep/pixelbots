@@ -108,9 +108,8 @@ import Testing
     }
 
     /// Through the relay there's nothing behind these.
-    @Test(arguments: [true, false])
-    func whatOnlyTheOtherMacCanDoIsntOffered(canSend: Bool) async throws {
-        let mac = KeptMac(name: "Studio", number: 3, link: StagedLink(canSend: canSend))
+    @Test func whatOnlyTheOtherMacCanDoIsntOffered() async throws {
+        let mac = KeptMac(name: "Studio", number: 3, link: StagedLink())
         let entry = Entry(Keeper(mac), clock: .demo())
         let stage = try await Stage(
             DeskAway(entry: entry).environment(\.isDesk, true), of: none, Self.window)
@@ -119,8 +118,8 @@ import Testing
         let heard = try await labels(stage)
         #expect(heard.contains { $0.hasPrefix("Chat") })
         #expect(!heard.contains("Knowledge"))
-        #expect(heard.contains("New project") == canSend && heard.contains("New bot") == canSend)
-        try stage.picture().keep("desk-away-\(canSend)")
+        #expect(heard.contains("New project") && heard.contains("New bot"))
+        try stage.picture().keep("desk-away")
     }
 
     @Test func aKeyThatStaysIsSaid() async throws {
@@ -136,7 +135,7 @@ import Testing
     /// An ask that came from another Mac is answered there: here it says so,
     /// and has no button of the Mac app's own.
     @Test func anAskFromAfarHasNoAnswerOfThisMacs() async throws {
-        let session = Session(link: StagedLink(canSend: false), clock: .demo())
+        let session = Session(link: StagedLink(), clock: .demo())
         session.start()
         try await until { session.shown?.asks.value != nil }
         let store = try #require(session.shown)

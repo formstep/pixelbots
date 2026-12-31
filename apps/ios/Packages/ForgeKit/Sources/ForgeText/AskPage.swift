@@ -57,23 +57,17 @@ public struct AskPage: Hashable, Sendable {
     /// What stands under answers that this version of the app can't give.
     public static let cantYet = "Answer this on your Mac. This version of the app can't yet."
 
-    /// Whether its answers are drawn and can't be given: they come with
-    /// milestone I3. "Not yet" is a message, so it takes an app that `canSend`.
-    public func isOff(canSend: Bool) -> Bool {
+    /// Whether its answers are drawn and can't be given: a signed one and a
+    /// question's come with milestone I9.
+    public var isOff: Bool {
         switch answers {
-        case .signed, .choices, .mention: true
-        case .notYet: !canSend
-        case nil: false
+        case .signed, .choices: true
+        case .notYet, .mention, nil: false
         }
     }
 
     /// What stands under its answers, with why they're off.
-    public func under(canSend: Bool) -> [String] {
-        guard isOff(canSend: canSend) else { return under }
-        // Its first line says what to write, which can't be sent.
-        if case .notYet = answers { return [Self.cantYet] + under.dropFirst() }
-        return under + [Self.cantYet]
-    }
+    public var underAnswers: [String] { isOff ? under + [Self.cantYet] : under }
 }
 
 /// One of the Mac's names, and what stands beside it.

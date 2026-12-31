@@ -25,7 +25,6 @@ private final class Doorkeeper: DeskLink {
 
     var states: AsyncStream<LinkState> { demo.states }
     var notes: AsyncStream<Note> { demo.notes }
-    let canSend = true
     var asked: [String] { hand.withLock(\.asked) }
 
     func connect() {}
@@ -180,7 +179,6 @@ private final class Doorkeeper: DeskLink {
         struct Plain: Link {
             let states = AsyncStream<LinkState> { $0.finish() }
             let notes = AsyncStream<Note> { $0.finish() }
-            let canSend = true
             func call(_ method: ForgeWire.Method, _ params: Data) async throws -> Data { params }
             func connect() {}
             func close() {}

@@ -14,13 +14,25 @@ struct DeskAsk: View {
     /// missing on a card.
     var isInChat = false
 
+    /// The same rest as `DeskAnswers` has, for another Mac's mention.
+    @State private var isReady = false
+
     var body: some View {
         let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
         VStack(alignment: .leading, spacing: Space.xl) {
             AskView(
                 page: page, look: page.bot.flatMap { seen.looks[$0] },
                 talk: isInChat ? nil : store.talk(of: info), isOn: !seen.isAway,
-                canSend: store.canSend, hasAnswersUnder: store.isHere)
+                takesTaps: isReady, isAway: seen.isAway, dismissal: store.dismissal(of: info.id),
+                hasAnswersUnder: store.isHere
+            ) { answer in
+                Task { await store.answer(mention: info.id, answer) }
+            }
+            .task(id: info.id) {
+                isReady = false
+                try? await Task.sleep(for: Desk.rest)
+                if !Task.isCancelled { isReady = true }
+            }
             if store.isHere, case .done(let done) = info.ask {
                 DeskAskedResult(store: store, done: done, run: info.run)
             }

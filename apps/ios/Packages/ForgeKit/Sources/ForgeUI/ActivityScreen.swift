@@ -44,7 +44,7 @@ struct ActivityScreen: View {
     private func groups(_ seen: Seen) -> some View {
         let groups = store.overview(at: seen.moment).groups
         if groups.isEmpty, store.runs.value != nil {
-            if session.canSend, let lead = store.leader.called {
+            if let lead = store.leader.called {
                 EmptyLine("Nothing is going on. Tell \(lead) what you want built.")
             } else {
                 EmptyLine("Nothing is going on.")

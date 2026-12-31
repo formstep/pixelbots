@@ -187,4 +187,11 @@ enum SystemSymbol: String, CaseIterable {
     var image: Image {
         Image(systemName: rawValue)
     }
+
+    /// Before the words of a button that does more than they say.
+    func inButton(_ measures: Measures) -> some View {
+        image
+            .font(.system(size: measures.body.size * Fixed.buttonSymbol))
+            .accessibilityHidden(true)
+    }
 }

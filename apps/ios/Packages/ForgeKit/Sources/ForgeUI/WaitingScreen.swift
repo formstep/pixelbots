@@ -82,8 +82,11 @@ struct WaitingScreen: View {
         let page = AskPage(ask, store.place(of: ask), store.leader, seen.moment)
         return AskView(
             page: page, look: page.bot.flatMap { seen.looks[$0] }, talk: store.talk(of: ask),
-            isOn: !isWriting && !isResting && !seen.isAway, canSend: session.canSend
-        )
+            isOn: !isWriting && !isResting && !seen.isAway, isAway: seen.isAway,
+            dismissal: store.dismissal(of: ask.id)
+        ) { answer in
+            Task { await store.answer(mention: ask.id, answer) }
+        }
         .padding(.vertical, Space.l)
         .padding(.horizontal, Space.m)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.bubble))

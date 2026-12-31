@@ -24,10 +24,13 @@ public final class ModelsStore {
     private var generation = UUID()
     @ObservationIgnored private let link: any Link
 
-    init(factory: String, link: any Link, connected: Bool) {
+    @ObservationIgnored private let writes: Writes
+
+    init(factory: String, link: any Link, connected: Bool, writes: Writes = Writes()) {
         self.factory = factory
         self.link = link
         self.connected = connected
+        self.writes = writes
     }
 
     public var loading: Bool { phase == .loading }
@@ -126,9 +129,11 @@ public final class ModelsStore {
         phase = .saving
         confirmed = false
         do {
-            let result: PostResult = try await link.call(
-                .channelPost,
-                PostParams(factory: factory, channel: "all", text: draft.command, requestId: UUID()))
+            let params = PostParams(
+                factory: factory, channel: "all", text: draft.command, requestId: UUID())
+            let result: PostResult = try await writes.during {
+                try await link.call(.channelPost, params)
+            }
             guard valid(ticket) else { return }
             guard result.runs.isEmpty else { throw LinkError.unreadable }
         } catch {

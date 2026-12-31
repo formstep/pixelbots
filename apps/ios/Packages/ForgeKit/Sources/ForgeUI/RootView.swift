@@ -180,18 +180,24 @@ private struct NotBuilt: View {
             EmptyLine("This screen isn't built yet.")
                 .padding(.horizontal, Space.margin)
         }
-        .docked(nil, canSend: false)
+        .docked(nil)
         .background(Paint.canvas)
     }
 }
 
-private struct SettingsSheet: View {
+struct SettingsSheet: View {
     let session: Session
+
+    @Environment(\.appLock) private var lock
 
     var body: some View {
         Sheet(session: session, title: Text("Settings")) {
+            if let lock {
+                SectionLabel(name: "This phone", isFirst: true)
+                LockSwitch(lock: lock)
+            }
             if let factory = session.shownFactory, let store = session.shown {
-                SectionLabel(name: factory.name, isFirst: true)
+                SectionLabel(name: factory.name, isFirst: lock == nil)
                 NavigationLink {
                     ModelsDestination(session: session, store: store, name: factory.name)
                 } label: {

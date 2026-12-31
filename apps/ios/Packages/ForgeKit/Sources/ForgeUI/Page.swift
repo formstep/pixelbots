@@ -182,7 +182,7 @@ struct Scrolling<Content: View>: View {
         }
         .environment(\.listTop, top)
         .environment(\.isMacAway, session.reach != nil)
-        .docked(hint, writer, canSend: session.canSend, under: head, isWriting: isWriting)
+        .docked(hint, writer, under: head, isWriting: isWriting)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: whereabouts.toTop[tab]) {

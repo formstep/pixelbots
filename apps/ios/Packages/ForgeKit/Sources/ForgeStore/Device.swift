@@ -26,7 +26,7 @@ public enum Device: Sendable {
 
     /// Why a call failed. forged's own words stay as they are.
     public func said(failure words: String) -> String {
-        FactoryStore.ownFailures.contains(words) ? said(words) : words
+        FactoryStore.ownFailures.contains(words) || words == Dismissal.didntReach ? said(words) : words
     }
 }
 

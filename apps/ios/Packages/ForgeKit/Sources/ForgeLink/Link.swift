@@ -7,9 +7,6 @@ public protocol Link: Sendable {
     /// Both streams are for one reader.
     var states: AsyncStream<LinkState> { get }
     var notes: AsyncStream<Note> { get }
-    /// Whether anything can be written by it. Where it can't, no screen
-    /// offers to.
-    var canSend: Bool { get }
     /// Whether the Mac does a write once, by its `request_id`, however often
     /// it's sent (docs/spec-relay.md §5.5). Only then does one whose answer
     /// was lost go again by itself.
