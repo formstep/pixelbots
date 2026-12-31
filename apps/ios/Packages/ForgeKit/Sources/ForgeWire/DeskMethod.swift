@@ -17,6 +17,9 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     case routineRunNow = "routine.run_now"
     case runResume = "run.resume"
     case questionAnswer = "question.answer"
+    case cardTakeBack = "card.take_back"
+    case workflowPause = "workflow.pause"
+    case workflowResume = "workflow.resume"
     case proposalGet = "proposal.get"
     case proposalEdit = "proposal.edit"
 
@@ -24,7 +27,8 @@ public enum DeskMethod: String, Sendable, CaseIterable {
     public var isWrite: Bool {
         switch self {
         case .settingsSet, .atOnceSet, .routineOn, .routineOff, .routinesPause, .routinesResume,
-            .routineRunNow, .runResume, .questionAnswer, .proposalEdit:
+            .routineRunNow, .runResume, .questionAnswer, .proposalEdit, .cardTakeBack,
+            .workflowPause, .workflowResume:
             true
         case .documentList, .documentGet, .fileList, .fileGet, .memoryList, .atOnceGet, .proposalGet:
             false
@@ -131,7 +135,6 @@ public struct AtOnceParams: Codable, Hashable, Sendable {
     }
 }
 
-/// For `routine.enable` and `routine.disable`.
 /// For `run.resume`.
 public struct OneRunParams: Codable, Hashable, Sendable {
     public var factory: String
@@ -140,6 +143,7 @@ public struct OneRunParams: Codable, Hashable, Sendable {
     public init(factory: String, run: Int) { (self.factory, self.run) = (factory, run) }
 }
 
+/// For `routine.enable`, `routine.disable` and `routine.run_now`.
 public struct NamedRoutineParams: Codable, Hashable, Sendable {
     public var factory: String
     public var name: String

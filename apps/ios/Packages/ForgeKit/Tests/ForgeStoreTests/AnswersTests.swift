@@ -79,6 +79,35 @@ private final class AskedLink: DeskLink {
                 #"run.resume {"factory":"acme","run":152}"#,
                 #"routine.run_now {"factory":"acme","name":"nightly-e2e"}"#,
             ])
+    }
+
+    @Test func aCardIsHeldBackOnlyFromTheMac() async {
+        let flow = CardWorkflowRun(number: 7, status: .known(.running))
+        let hold = { (store: FactoryStore) in
+            _ = await store.takeBack(card: 85)
+            _ = await store.set(flow, of: 85, isPaused: true)
+            _ = await store.set(flow, of: 85, isPaused: false)
+        }
+        let link = AskedLink()
+        await hold(FactoryStore(id: "acme", link: link, clock: .demo()))
+        #expect(
+            link.writes == [
+                #"card.take_back {"factory":"acme","number":85}"#,
+                #"workflow.pause {"factory":"acme","number":7}"#,
+                #"workflow.resume {"factory":"acme","number":7}"#,
+            ])
+        let phone = FakeLink()
+        await hold(FactoryStore(id: "acme", link: phone, clock: .demo()))
+        #expect(phone.asked() == [])
+    }
+
+    @Test func aPhoneNeitherGoesOnWithARunNorStartsARoutine() async throws {
+        let run = try #require(await {
+            let store = FactoryStore(id: "acme", link: AskedLink(), clock: .demo())
+            store.show([.runs])
+            await store.settled()
+            return store.runs.value?.first
+        }())
         let phone = FakeLink()
         let there = FactoryStore(id: "acme", link: phone, clock: .demo())
         _ = await there.goOn(with: run)

@@ -92,3 +92,21 @@ func aCardThatWaitsForYouIsNeverFoldedAway(column: CardColumn, standing: Stands)
     #expect(card(1, .ready, priority: .known(.low)).notes == [])
     #expect(card(1, .ready, priority: .other("someday")).notes == ["someday"])
 }
+
+@Test func onlyWhatsOnItsWayIsHeldBack() {
+    let held = { (standing: Stands?, status: CardWorkflowRun.Status?, youPaused: Bool) in
+        var its = card(85, .review, standing: standing)
+        its.workflowRun = status.map {
+            CardWorkflowRun(number: 7, status: .known($0), youPaused: youPaused)
+        }
+        return CardHold(its)?.words
+    }
+    #expect(held(.comingIn, nil, false) == "Take back your yes")
+    #expect(held(.working, .running, false) == "Pause")
+    #expect(held(.paused, .paused, true) == "Go on")
+    #expect(held(.asksYou, .paused, false) == "Try again")
+    for status in [CardWorkflowRun.Status.waitingGate, .completed, .failed, .cancelled] {
+        #expect(held(.asksYou, status, false) == nil)
+    }
+    #expect(held(.working, nil, false) == nil)
+}

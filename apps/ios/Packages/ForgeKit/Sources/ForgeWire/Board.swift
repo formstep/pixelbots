@@ -75,11 +75,30 @@ public struct CardInfo: Decodable, Hashable, Sendable {
     public var coming: Coming?
     /// The newest run it started.
     public var run: CardRun?
+    /// The run of its workflow, if it goes through one.
+    public var workflowRun: CardWorkflowRun?
     /// The cards it waits for that aren't done.
     public var waitsFor: [Int]?
 
     public var shownIn: ColumnInfo {
         place?.column ?? ColumnInfo(column)
+    }
+}
+
+public struct CardWorkflowRun: Decodable, Hashable, Sendable {
+    public enum Status: String, Sendable, CaseIterable {
+        case running, paused, completed, failed, cancelled
+        /// Only your answer moves it.
+        case waitingGate = "waiting_gate"
+    }
+
+    public var number: Int
+    public var status: Word<Status>
+    /// Paused because you paused it, not because a step asks you.
+    public var youPaused: Bool?
+
+    public init(number: Int, status: Word<Status>, youPaused: Bool? = nil) {
+        (self.number, self.status, self.youPaused) = (number, status, youPaused)
     }
 }
 

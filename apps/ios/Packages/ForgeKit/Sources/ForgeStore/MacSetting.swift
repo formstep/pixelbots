@@ -1,6 +1,6 @@
 import ForgeWire
 
-/// What you set in the Mac app. Each gives what to say if it didn't work.
+/// What you set, start and take back in the Mac app. Each gives what to say if it didn't work.
 extension FactoryStore {
     public func set(goesOnAfterLimit: Bool) async -> String? {
         await change(.settingsSet, MacSettings(goOnAfterLimit: goesOnAfterLimit), then: .settings)
@@ -30,5 +30,16 @@ extension FactoryStore {
     /// Lets a run that stopped on its way go on from where it was.
     public func goOn(with run: RunSummary) async -> String? {
         await change(.runResume, OneRunParams(factory: id, run: run.number), then: .run(run.number))
+    }
+
+    /// Takes back your yes to a card whose work is on its way in.
+    public func takeBack(card: Int) async -> String? {
+        await change(.cardTakeBack, CardParams(factory: id, number: card), then: .card(card))
+    }
+
+    /// Pauses the workflow a card goes through, or lets it go on.
+    public func set(_ flow: CardWorkflowRun, of card: Int, isPaused: Bool) async -> String? {
+        let its = CardParams(factory: id, number: flow.number)
+        return await change(isPaused ? .workflowPause : .workflowResume, its, then: .card(card))
     }
 }

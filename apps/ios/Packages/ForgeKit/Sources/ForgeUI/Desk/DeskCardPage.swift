@@ -23,7 +23,7 @@ struct DeskCardPage: View {
                 TimelineView(.periodic(from: .now, by: KeptUp.tick)) { _ in
                     let clock = session.clock
                     CardFacts(
-                        card: card,
+                        store: store, card: card,
                         seen: Seen(
                             store, at: Moment(clock.now(), calendar: clock.calendar),
                             isAway: session.reach != nil))
@@ -78,11 +78,13 @@ struct DeskCardBeside: View {
 
 /// How it stands, who works on it, and the cards before and after it.
 private struct CardFacts: View {
+    let store: FactoryStore
     let card: CardInfo
     let seen: Seen
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -92,6 +94,14 @@ private struct CardFacts: View {
                 } else {
                     Text(verbatim: inALine(card.shownIn.name)).foregroundStyle(Paint.text)
                 }
+            }
+            if let hold = CardHold(card) {
+                Button(hold.words) { Task { problem = await act(hold) } }
+                    .buttonStyle(AnswerStyle())
+                    .disabled(!store.isConnected)
+            }
+            if let problem {
+                Text(verbatim: problem).type(.footnote).foregroundStyle(Paint.bad)
             }
             fact("With") {
                 HStack(spacing: Space.s) {
@@ -117,6 +127,14 @@ private struct CardFacts: View {
             }
         }
         .type(.subheadline)
+    }
+
+    private func act(_ hold: CardHold) async -> String? {
+        switch hold {
+        case .yes: await store.takeBack(card: card.number)
+        case .pause(let flow): await store.set(flow, of: card.number, isPaused: true)
+        case .goOn(let flow): await store.set(flow, of: card.number, isPaused: false)
+        }
     }
 
     private func fact(_ name: LocalizedStringKey, @ViewBuilder value: () -> some View) -> some View {
