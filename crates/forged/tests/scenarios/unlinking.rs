@@ -9,6 +9,7 @@ use crate::harness::{
     Daemon, MAC, MAIN, bot_toml, call, chat_seen, command, event, eventually, git, last_results,
     link_folder, next_ask, post, refusal, resolve, run_detail, run_to_end, runs, works_in,
 };
+use crate::memories::save;
 use crate::routines::{self, MANY_LOOKS, REVIEW, commit, project, seen, started};
 use crate::workflows::{until, workflow};
 use forge::client::Client;
@@ -265,7 +266,13 @@ instruction = "Build it."
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unlinked_folders_secrets_stay_hidden() {
     const VALUE: &str = "tok-4f9a2c7e1b";
-    let d = Daemon::start_with([command("cat notes.txt"), FakeTurn::text("done")], |f| {
+    let turns = [
+        command("cat notes.txt"),
+        FakeTurn::text("done"),
+        save(&format!("The token is {VALUE}"), &[]),
+        FakeTurn::text("not saved"),
+    ];
+    let d = Daemon::start_with(turns, |f| {
         let cat = "[permissions]\ncommands = [{ rule = \"cat …\", mode = \"always\" }]";
         bot_toml(f, "developer", cat);
     })
@@ -285,17 +292,15 @@ async fn an_unlinked_folders_secrets_stay_hidden() {
     link_folder(&client, "web", &web).await;
     works_in(&client, MAIN, "web").await;
 
-    let memory = json!({ "bot": "developer", "text": format!("The token is {VALUE}") });
-    let (_, why) = refusal(&client, method::MEMORY_CREATE, memory).await;
-    assert!(why.contains("looks like a secret"), "{why}");
-    run_to_end(
-        &client,
-        &mut notes,
-        "@developer read the notes",
-        "completed",
-    )
-    .await;
+    let asks = "@developer read the notes";
+    run_to_end(&client, &mut notes, asks, "completed").await;
     let printed = last_results(&d).join("\n");
     assert!(printed.contains("the token is [redacted]"), "{printed}");
     assert!(!d.stored().contains(VALUE));
+
+    run_to_end(&client, &mut notes, "@developer remember it", "completed").await;
+    let said = last_results(&d).join("\n");
+    assert!(said.contains("Nothing was saved: "), "{said}");
+    assert!(said.contains("looks like a secret"), "{said}");
+    assert_eq!(crate::memories::list(&client, "developer").await.count, 0);
 }

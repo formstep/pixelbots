@@ -1,6 +1,6 @@
 //! Memories (spec §5.3, Appendix A `memories`): a bot's private notes.
 //! [`matching`] finds them by their words, and [`gone`] has what became of
-//! those that are replaced, dropped or deleted.
+//! those that went.
 //!
 //! Each records whose it is ([`Whose`]), the run that saved it, and whether
 //! that had read untrusted text by then (`tainted`, shown as `!`). What a
@@ -43,15 +43,17 @@ pub struct Memory {
     pub source_run_id: Option<String>,
     pub run: Option<i64>,
     pub card: Option<i64>,
+    /// The chat that run was in, as its place is named.
+    pub chat: Option<String>,
     pub whose: Whose,
     pub tainted: bool,
     /// The one it took the place of.
     pub replaces: Option<i64>,
     /// One of another project that says the same, as its bot said.
     pub same_as: Option<i64>,
-    /// `bot` or `you`.
+    /// `bot`, or `you` for one you wrote when you still could.
     pub created_by: String,
-    /// Who of you last wrote it, if you did: your handle, or `you`.
+    /// Who of you last wrote it, if you ever did: your handle, or `you`.
     pub user_actor_id: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
@@ -66,18 +68,11 @@ pub struct NewMemory<'a> {
     pub bot: &'a str,
     pub body: &'a str,
     pub tags: &'a [String],
-    pub why: Option<&'a str>,
-    pub by: By<'a>,
+    pub why: &'a str,
+    /// The id of the run that saves it, whose taint it takes (spec §16.1).
+    pub run: &'a str,
+    pub kept_for: For,
     pub beside: Option<Beside>,
-}
-
-/// Who saves a memory.
-#[derive(Debug, Clone, Copy)]
-pub enum By<'a> {
-    /// The run with this id, whose taint it takes (spec §16.1).
-    Run(&'a str, For),
-    /// You: your handle, or `you`. It's for every project.
-    You(&'a str),
 }
 
 /// What a run saves a memory for.
@@ -117,7 +112,8 @@ pub enum Refused {
 const COLUMNS: &str = "m.id, m.bot_id, m.body, m.tags, m.source_run_id, r.number, m.tainted, \
      m.created_by, m.user_actor_id, m.created_at, m.updated_at, m.last_used_at, m.use_count, \
      m.project, m.general, m.why, r.card, m.replaces, m.same_as, m.deleted_at, m.gone, \
-     m.gone_why, g.number, g.card, (SELECT n.id FROM memories n WHERE n.replaces = m.id)";
+     m.gone_why, g.number, g.card, (SELECT n.id FROM memories n WHERE n.replaces = m.id), \
+     r.channel, g.channel";
 const FROM: &str = "memories m LEFT JOIN runs r ON r.id = m.source_run_id \
      LEFT JOIN runs g ON g.id = m.gone_run_id";
 /// Never used first, then the fewest uses, then the longest unused.
@@ -137,6 +133,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
             why: r.get(21)?,
             run: r.get(22)?,
             card: r.get(23)?,
+            chat: r.get(26)?,
             replaced_by: r.get(24)?,
         }),
         None => None,
@@ -150,6 +147,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
         source_run_id: r.get(4)?,
         run: r.get(5)?,
         card: r.get(16)?,
+        chat: r.get(25)?,
         whose,
         tainted: r.get(6)?,
         replaces: r.get(17)?,
@@ -184,14 +182,8 @@ fn may_touch(marked_run: bool, memory: &Memory) -> bool {
 /// goes, or the least used if its bot keeps [`MAX_PER_BOT`] already. A
 /// refused one changes nothing.
 pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refused>> {
-    let (run, you, created_by, kept_for) = match new.by {
-        By::Run(run, kept_for) => (Some(run), None, "bot", kept_for),
-        By::You(you) => (None, Some(you), "you", For::EveryProject),
-    };
-    let marked_run = match run {
-        Some(run) => crate::runs::tainted(tx.conn(), run)?,
-        None => false,
-    };
+    let NewMemory { run, kept_for, .. } = new;
+    let marked_run = crate::runs::tainted(tx.conn(), run)?;
     let (old, same_as) = match new.beside {
         Some(Beside::Replaces(id)) => match current(tx.conn(), new.bot, id)? {
             Some(old) => (Some(old), None),
@@ -230,19 +222,17 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
         return Ok(Err(Refused::Full));
     }
     tx.conn().execute(
-        "INSERT INTO memories (bot_id, user_actor_id, body, tags, source_run_id, tainted,
-             created_by, created_at, updated_at, general, why, replaces, same_as, project)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?10, ?11, ?12,
-             CASE WHEN ?9 THEN NULL
-                  ELSE COALESCE(?13, (SELECT project FROM runs WHERE id = ?5)) END)",
+        "INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
+             created_at, updated_at, general, why, replaces, same_as, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'bot', ?6, ?6, ?7, ?8, ?9, ?10,
+             CASE WHEN ?7 THEN NULL
+                  ELSE COALESCE(?11, (SELECT project FROM runs WHERE id = ?4)) END)",
         params![
             new.bot,
-            you,
             new.body,
             new.tags.join(" "),
             run,
             tainted,
-            created_by,
             tx.now_ms(),
             kept_for == For::EveryProject,
             new.why,
@@ -312,48 +302,10 @@ pub fn list(conn: &Connection, bot: &str, limit: u32) -> Result<Vec<Memory>> {
     )
 }
 
-/// `bot`'s memories, the least used first: the order they make room in.
-pub fn least_used(conn: &Connection, bot: &str, limit: u32) -> Result<Vec<Memory>> {
-    query(
-        conn,
-        &format!(
-            "SELECT {COLUMNS} FROM {FROM} WHERE m.bot_id = ?1 AND m.deleted_at IS NULL
-             ORDER BY {LEAST_USED} LIMIT ?2"
-        ),
-        params![bot, limit],
-    )
-}
-
 fn query(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Memory>> {
     let mut st = conn.prepare_cached(sql)?;
     let rows = st.query_map(params, from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// Replace a memory's text, and its tags unless `tags` is `None`, with
-/// yours (`you`: your handle, or `you`); announced as `memory.updated`.
-/// Where it came from, and its mark, stay.
-pub fn update(
-    tx: &mut Tx<'_>,
-    id: i64,
-    body: &str,
-    tags: Option<&[String]>,
-    you: &str,
-) -> Result<Memory> {
-    let changed = tx.conn().execute(
-        "UPDATE memories SET body = ?2, tags = COALESCE(?3, tags), user_actor_id = ?4,
-             updated_at = ?5
-         WHERE id = ?1 AND deleted_at IS NULL",
-        params![id, body, tags.map(|t| t.join(" ")), you, tx.now_ms()],
-    )?;
-    if changed == 0 {
-        return Err(crate::StoreError::NotFound(format!(
-            "there's no memory {id}"
-        )));
-    }
-    let updated = must_get(tx.conn(), id)?;
-    tx.event("memory.updated", &subject(id), event_data(&updated))?;
-    Ok(updated)
 }
 
 /// The memories that fitted what a run was asked: each used once more, now.
@@ -374,7 +326,7 @@ fn subject(id: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::gone::delete;
+    use super::gone::drop_one;
     use super::matching::search;
     use super::*;
     use crate::testing::{insert_run, store};
@@ -388,30 +340,33 @@ mod tests {
             bot,
             body,
             tags,
-            why: Some("it was so"),
-            by: By::Run("r", For::ItsProject),
+            why: "it was so",
+            run: "r",
+            kept_for: For::ItsProject,
             beside: None,
         }
     }
 
     /// Saves for qa what it learned in a run of `project`, a new one each time.
     pub(super) fn learned(tx: &mut Tx<'_>, project: &str, body: &str) -> Result<i64> {
-        let id = format!("{project}: {body}");
-        insert_run(tx, &id)?;
+        let run = format!("{project}: {body}");
+        insert_run(tx, &run)?;
         let of = "UPDATE runs SET project = ?2 WHERE id = ?1";
-        tx.conn().execute(of, [id.as_str(), project])?;
-        let by = By::Run(&id, For::ItsProject);
+        tx.conn().execute(of, [run.as_str(), project])?;
         let new = NewMemory {
-            by,
+            run: &run,
             ..by_bot("qa", body, &[])
         };
         Ok(save(tx, new)?.expect("room").id)
     }
 
-    /// Saves for qa what's for every project.
+    /// Saves for qa what you told it for every project, in a new run.
     pub(super) fn told(tx: &mut Tx<'_>, body: &str) -> Result<i64> {
+        let run = format!("told: {body}");
+        insert_run(tx, &run)?;
         let new = NewMemory {
-            by: By::You("onur"),
+            run: &run,
+            kept_for: For::EveryProject,
             ..by_bot("qa", body, &[])
         };
         Ok(save(tx, new)?.expect("room").id)
@@ -440,67 +395,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_edit_is_searched_a_deleted_one_is_gone_and_use_orders_whats_least_used() {
+    async fn the_last_written_is_listed_first_and_whats_gone_is_neither_listed_nor_found() {
         let (_dir, store) = store().await;
-        let none = Vec::new();
-        let (ids, _) = store
-            .write(10, move |tx| {
-                insert_run(tx, "r")?;
-                let mut ids = Vec::new();
-                for body in ["alpha note", "beta note", "gamma note"] {
-                    ids.push(save(tx, by_bot("qa", body, &none))?.expect("saved").id);
-                }
-                Ok(ids)
-            })
-            .await
-            .unwrap();
-        let (a, b, c) = (ids[0], ids[1], ids[2]);
-        let ((), events) = store
-            .write(20, move |tx| {
-                let edited = update(tx, a, "omega note", Some(&tags(&["greek"])), "onur")?;
-                assert_eq!(edited.user_actor_id.as_deref(), Some("onur"));
-                assert_eq!(edited.created_by, "bot", "where it came from stays");
-                delete(tx, b)?;
-                // A deleted memory can't be edited, or deleted again; the
-                // transaction goes on.
-                assert!(matches!(
-                    update(tx, b, "edited after", None, "onur"),
-                    Err(crate::StoreError::NotFound(_))
-                ));
-                assert!(matches!(delete(tx, b), Err(crate::StoreError::NotFound(_))));
-                used(tx, &[c])?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-        assert_eq!(kinds, ["memory.updated", "memory.deleted"]);
-        let bodies = |found: Vec<Memory>| found.into_iter().map(|m| m.body).collect::<Vec<_>>();
-        let (alpha, omega, greek, beta, all, least) = store
+        for (now, body) in [(10, "alpha note"), (20, "beta note"), (30, "gamma note")] {
+            let kept = store.write(now, move |tx| learned(tx, "shop", body));
+            kept.await.unwrap();
+        }
+        let dropped = store.write(40, |tx| {
+            insert_run(tx, "r")?;
+            drop_one(tx, "qa", 2, "r", "it was wrong")
+        });
+        dropped.await.unwrap().0.expect("dropped");
+        let (all, found, recent) = store
             .read(|c| {
                 Ok((
-                    search(c, "qa", "alpha", None, 10)?,
-                    search(c, "qa", "omega", None, 10)?,
-                    search(c, "qa", "greek", None, 10)?,
-                    search(c, "qa", "beta", None, 10)?,
                     list(c, "qa", 10)?,
-                    least_used(c, "qa", 10)?,
+                    search(c, "qa", "beta", None, 10)?,
+                    search(c, "qa", "note", Some(15), 10)?,
                 ))
             })
             .await
             .unwrap();
-        assert!(alpha.is_empty(), "the old text is out of the index");
-        assert_eq!(bodies(omega), ["omega note"]);
-        assert_eq!(bodies(greek), ["omega note"]);
-        assert!(beta.is_empty(), "deleted");
-        assert_eq!(bodies(all), ["omega note", "gamma note"]);
-        assert_eq!(bodies(least), ["omega note", "gamma note"], "used last");
-        let recent = store.read(|c| search(c, "qa", "note", Some(15), 10));
-        assert_eq!(
-            bodies(recent.await.unwrap()),
-            ["omega note"],
-            "written since 15"
-        );
+        let bodies = |found: Vec<Memory>| found.into_iter().map(|m| m.body).collect::<Vec<_>>();
+        assert_eq!(bodies(all), ["gamma note", "alpha note"]);
+        assert_eq!(found, []);
+        assert_eq!(bodies(recent), ["gamma note"], "written since 15");
     }
 
     /// Runs of the project `shop`: `r`, clean, and `m`, marked.
@@ -512,7 +431,8 @@ mod tests {
 
     fn instead_of(id: i64, run: &str, kept_for: For) -> NewMemory<'_> {
         NewMemory {
-            by: By::Run(run, kept_for),
+            run,
+            kept_for,
             beside: Some(Beside::Replaces(id)),
             ..by_bot("qa", "The newer.", &[])
         }
@@ -594,7 +514,8 @@ mod tests {
                 assert_eq!(refused, Err(Refused::Marked), "{run}");
             }
             let new = NewMemory {
-                by: By::Run("m", For::EveryProject),
+                run: "m",
+                kept_for: For::EveryProject,
                 ..by_bot("qa", "From another page.", &[])
             };
             assert_eq!(save(tx, new)?, Err(Refused::Marked));

@@ -157,7 +157,6 @@ pub(super) fn screens() -> Vec<(&'static str, App)> {
             crate::tui::dialog::tests::discarding_by_command(),
         ),
         ("warning-run", crate::tui::dialog::tests::discarding()),
-        ("warning-memory", crate::tui::dialog::tests::forgetting()),
         ("warning-secret", crate::tui::dialog::tests::unsetting()),
         ("warning-server", crate::tui::dialog::tests::disconnecting()),
         ("form", crate::tui::dialog::form::tests::writing()),

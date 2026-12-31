@@ -23,6 +23,7 @@
 //! cargo test -p forge --locked --bin forge the_places_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge every_other_page_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge a_bots_page_as_drawn -- --nocapture --test-threads 1
+//! cargo test -p forge --locked --bin forge a_bots_memory_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge drawn::faces -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_knowledge_tab_as_drawn -- --nocapture --test-threads 1
 //! cargo test -p forge --locked --bin forge the_settings_screens_as_drawn -- --nocapture --test-threads 1
@@ -74,6 +75,7 @@ mod knowledge;
 mod limits;
 mod markdown;
 mod markdown_files;
+mod memory;
 mod mentions;
 mod one_cursor;
 mod pages;

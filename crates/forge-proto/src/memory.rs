@@ -1,8 +1,7 @@
-//! A bot's memories (spec §5.3): `memory.list`, `memory.search`,
-//! `memory.create`, `memory.update` and `memory.delete`.
+//! A bot's memories (spec §5.3): `memory.list` and `memory.search`.
 //!
-//! Only you call them: a bot saves memories with its `save_memory` tool,
-//! and its session may call no method. Who wrote a memory is never a param.
+//! Only you call them, and they change nothing: a bot keeps its memories up
+//! with its tools, and its session may call no method.
 
 use serde::{Deserialize, Serialize};
 
@@ -14,29 +13,74 @@ pub struct MemoryInfo {
     pub bot: String,
     pub text: String,
     pub tags: Vec<String>,
-    /// The run that saved it, if a bot did.
-    pub run: Option<i64>,
+    pub whose: MemoryWhose,
+    /// What it was learned from, in its bot's words, if that was kept.
+    pub why: Option<String>,
+    /// Where it was learned: a card (`#84`), or else the chat its run was in,
+    /// as `channel.history` names it. `None` if you wrote it.
+    pub place: Option<String>,
     /// Saved after its run read untrusted content: shown as `!`.
     pub tainted: bool,
-    /// Whether you wrote it, or edited it since.
+    /// Whether you once wrote it, or edited it.
     pub by_you: bool,
-    pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub last_used_at_ms: Option<i64>,
-    /// How many runs it was given to.
-    pub use_count: i64,
 }
 
-/// `memory.list`: a bot's memories, the last written first, or the least
-/// used first to prune.
+/// Which projects a memory is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryWhose {
+    Project(String),
+    EveryProject,
+    /// Its bot saved it before its project was kept.
+    NotKnown,
+}
+
+/// A memory that went, as it was, and how it did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoneMemory {
+    pub memory: MemoryInfo,
+    pub gone: MemoryGone,
+}
+
+/// When, how and why a memory went.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryGone {
+    pub at_ms: i64,
+    pub how: MemoryWent,
+    /// In its bot's words, if it gave any.
+    pub why: Option<String>,
+    /// Where it went, as [`MemoryInfo::place`] says it.
+    pub place: Option<String>,
+    /// The text that stands in its place now, if one does.
+    pub now: Option<String>,
+}
+
+/// How a memory went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryWent {
+    /// Another took its place.
+    Replaced,
+    /// Its bot dropped it.
+    Dropped,
+    /// It was the least used when its bot saved one too many.
+    MadeRoom,
+    /// You deleted it, when you still could.
+    Deleted,
+}
+
+/// `memory.list`: a bot's memories, the last written first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryListParams {
     #[serde(default)]
     pub factory: Option<String>,
     pub bot: String,
-    #[serde(default)]
-    pub least_used: bool,
+    /// The most of those it keeps.
     #[serde(default)]
     pub limit: Option<u32>,
 }
@@ -61,42 +105,11 @@ pub struct MemorySearchParams {
 #[serde(deny_unknown_fields)]
 pub struct MemoryList {
     pub memories: Vec<MemoryInfo>,
+    /// Those that went in the last 30 days, the last gone first. A search
+    /// has none.
+    pub gone: Vec<GoneMemory>,
     pub count: u32,
     pub max: u32,
-}
-
-/// `memory.create`: a memory you write for a bot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryCreateParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub bot: String,
-    pub text: String,
-    #[serde(default)]
-    pub tags: Vec<String>,
-}
-
-/// `memory.update`: your text for a memory, and its tags (`None` keeps
-/// them).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryUpdateParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub id: i64,
-    pub text: String,
-    #[serde(default)]
-    pub tags: Option<Vec<String>>,
-}
-
-/// `memory.delete`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryParams {
-    #[serde(default)]
-    pub factory: Option<String>,
-    pub id: i64,
 }
 
 #[cfg(test)]
@@ -106,57 +119,66 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn a_memory_says_where_it_came_from_and_how_often_it_was_used() {
+    fn a_memory_says_whose_it_is_what_it_was_learned_from_and_how_it_went() {
         let memory = MemoryInfo {
             id: 4,
             bot: "developer".into(),
-            text: "The shop's tests need Postgres up.".into(),
-            tags: vec!["shop".into(), "tests".into()],
-            run: Some(152),
+            text: "Use npm for the scripts.".into(),
+            tags: vec!["npm".into()],
+            whose: MemoryWhose::Project("shop".into()),
+            why: Some("the lockfile was npm's".into()),
+            place: Some("#72".into()),
             tainted: true,
             by_you: false,
-            created_at_ms: 10,
             updated_at_ms: 20,
             last_used_at_ms: None,
-            use_count: 3,
         };
         let wire = json!({
-            "id": 4, "bot": "developer", "text": "The shop's tests need Postgres up.",
-            "tags": ["shop", "tests"], "run": 152, "tainted": true, "by_you": false,
-            "created_at_ms": 10, "updated_at_ms": 20, "last_used_at_ms": null, "use_count": 3,
+            "id": 4, "bot": "developer", "text": "Use npm for the scripts.", "tags": ["npm"],
+            "whose": { "project": "shop" }, "why": "the lockfile was npm's", "place": "#72",
+            "tainted": true, "by_you": false, "updated_at_ms": 20, "last_used_at_ms": null,
         });
-        on_the_wire(&memory, &wire);
-        let list = MemoryList {
-            memories: vec![memory],
-            count: 1,
-            max: 200,
+        let gone = GoneMemory {
+            memory: memory.clone(),
+            gone: MemoryGone {
+                at_ms: 30,
+                how: MemoryWent::MadeRoom,
+                why: None,
+                place: Some("shop".into()),
+                now: None,
+            },
         };
+        let gone_wire = json!({
+            "memory": wire,
+            "gone": {
+                "at_ms": 30, "how": "made_room", "why": null, "place": "shop", "now": null,
+            },
+        });
+        refused::<GoneMemory>(json!({ "memory": wire }));
         on_the_wire(
-            &list,
-            &json!({ "memories": [wire], "count": 1, "max": 200 }),
+            &MemoryList {
+                memories: vec![memory],
+                gone: vec![gone],
+                count: 1,
+                max: 500,
+            },
+            &json!({ "memories": [wire], "gone": [gone_wire], "count": 1, "max": 500 }),
         );
+        on_the_wire(&MemoryWhose::EveryProject, &json!("every_project"));
+        on_the_wire(&MemoryWhose::NotKnown, &json!("not_known"));
     }
 
     #[test]
     fn listing_and_searching_name_a_bot_and_default_the_rest() {
         let listed: MemoryListParams = read(json!({ "bot": "qa" }));
-        assert_eq!(
-            listed,
-            MemoryListParams {
-                factory: None,
-                bot: "qa".into(),
-                least_used: false,
-                limit: None,
-            }
-        );
+        assert_eq!((listed.factory, listed.limit), (None, None));
         on_the_wire(
             &MemoryListParams {
                 factory: Some("acme".into()),
                 bot: "qa".into(),
-                least_used: true,
                 limit: Some(5),
             },
-            &json!({ "factory": "acme", "bot": "qa", "least_used": true, "limit": 5 }),
+            &json!({ "factory": "acme", "bot": "qa", "limit": 5 }),
         );
         let searched: MemorySearchParams = read(json!({ "bot": "qa", "query": "postgres" }));
         assert_eq!((searched.since_ms, searched.limit), (None, None));
@@ -172,43 +194,5 @@ mod tests {
         );
         refused::<MemoryListParams>(json!({}));
         refused::<MemorySearchParams>(json!({ "bot": "qa" }));
-    }
-
-    /// Who wrote a memory, and which run, are forged's to say: no param
-    /// names them.
-    #[test]
-    fn nobody_writes_a_memory_as_a_bot_or_a_run() {
-        let made: MemoryCreateParams = read(json!({ "bot": "qa", "text": "x" }));
-        assert_eq!(made.tags, Vec::<String>::new());
-        on_the_wire(
-            &MemoryCreateParams {
-                factory: None,
-                bot: "qa".into(),
-                text: "x".into(),
-                tags: vec!["a".into()],
-            },
-            &json!({ "factory": null, "bot": "qa", "text": "x", "tags": ["a"] }),
-        );
-        for extra in ["run", "by", "by_you", "tainted", "created_by"] {
-            let mut create = json!({ "bot": "qa", "text": "x" });
-            create[extra] = json!(1);
-            refused::<MemoryCreateParams>(create);
-            let mut update = json!({ "id": 1, "text": "x" });
-            update[extra] = json!(1);
-            refused::<MemoryUpdateParams>(update);
-        }
-        // Tags left out keep the memory's own; an empty list clears them.
-        let kept: MemoryUpdateParams = read(json!({ "id": 1, "text": "x" }));
-        assert_eq!(kept.tags, None);
-        let cleared: MemoryUpdateParams = read(json!({ "id": 1, "text": "x", "tags": [] }));
-        assert_eq!(cleared.tags, Some(Vec::new()));
-        on_the_wire(
-            &MemoryParams {
-                factory: None,
-                id: 9,
-            },
-            &json!({ "factory": null, "id": 9 }),
-        );
-        refused::<MemoryParams>(json!({ "id": 9, "bot": "qa" }));
     }
 }

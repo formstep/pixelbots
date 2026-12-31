@@ -7,16 +7,11 @@ pub mod form;
 
 use super::app::{App, Effect, Request};
 use super::keys::KeyMode;
-use super::memory::MemoryCall;
 use super::secrets::{Item, SecretCall};
 use super::settings::lines::Line;
-use forge::columns::fitted;
-use forge::text::{all_of, closed_up, one_line};
-use forge_proto::{McpConnect, McpServerInfo, MemoryInfo, RunStatus};
+use forge::text::all_of;
+use forge_proto::{McpConnect, McpServerInfo, RunStatus};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-
-/// The columns of a memory's first line that a warning quotes.
-const QUOTED: usize = 48;
 
 /// What's asked over the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,9 +49,6 @@ pub struct Warning {
 enum About {
     /// A run, and whether it had stopped halfway when you were asked.
     Run { number: u64, interrupted: bool },
-    /// A memory of the bot whose page is open, as it was last written when
-    /// you were asked.
-    Memory { id: i64, updated_at_ms: i64 },
     /// This Mac's value for a secret.
     Secret(String),
     /// What this Mac keeps for an MCP server.
@@ -86,33 +78,6 @@ impl App {
             },
         }));
         Vec::new()
-    }
-
-    /// Ask before `memory`, of the bot whose page is open, is deleted. The
-    /// box may cover it, so the warning quotes its first line, under whose it is.
-    pub(super) fn warn_of_memory(&mut self, memory: &MemoryInfo) {
-        let mut lines = memory.text.lines();
-        let first = quotable(lines.next().unwrap_or_default());
-        let first = first.trim_end_matches([' ', '.', '…']);
-        // A quote that isn't the whole memory says so.
-        let more = lines.any(|line| !line.trim().is_empty());
-        let quoted = format!("{first}{}", if more { "…" } else { "" });
-        let quoted = fitted(&quoted, QUOTED);
-        self.dialog = Some(Dialog::Warning(Warning {
-            asks: "Delete this memory?".into(),
-            goes: format!(
-                "From {}'s memories: “{}”. Forge can't bring it back.",
-                memory.bot,
-                quoted.trim_end()
-            ),
-            stays: format!("What {} did and wrote with it so far.", memory.bot),
-            act: "delete the memory".into(),
-            does: "delete it",
-            about: About::Memory {
-                id: memory.id,
-                updated_at_ms: memory.updated_at_ms,
-            },
-        }));
     }
 
     /// Ask before this Mac's value for the secret `name` is deleted.
@@ -192,14 +157,6 @@ impl App {
             About::Run { number, .. } => Err(format!(
                 "run #{number} went on or stopped while you were asked; it isn't discarded"
             )),
-            About::Memory { id, updated_at_ms } => {
-                let mut listed = self.memory.memories().iter();
-                if listed.any(|m| m.id == id && m.updated_at_ms == updated_at_ms) {
-                    Ok(Request::Memory(MemoryCall::Delete(id)))
-                } else {
-                    Err("the memory changed or went while you were asked; it isn't deleted".into())
-                }
-            }
             About::Secret(name) => match self.secrets.find(&Line::Secret(name.clone())) {
                 Some(Item::Secret(s)) if s.set => Ok(Request::Secrets(SecretCall::Delete(name))),
                 _ => Err(format!("{name} has no value on this Mac any more")),
@@ -219,18 +176,11 @@ impl App {
     }
 }
 
-/// A line a bot may have written, to stand between `“` and `”`: nothing in
-/// it ends the quote or stands apart from it.
-fn quotable(line: &str) -> String {
-    closed_up(&one_line(line)).replace(['“', '”'], "\"")
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::tui::app::{Msg, Part};
     use crate::tui::keys::tests::{press, run, type_text, with_bots};
-    use crate::tui::memory::tests::{listed, memory};
     use crate::tui::mouse::tests::click;
     use crate::tui::secrets::SecretsMsg;
     use crate::tui::secrets::tests::{on_secrets, secret, server};
@@ -269,22 +219,6 @@ pub(crate) mod tests {
         app
     }
 
-    /// In developer's memory, asked whether its second memory goes.
-    pub fn forgetting() -> App {
-        let mut app = with_bots();
-        app.open_memory("developer");
-        app.update(listed(vec![
-            memory(1, "Seed the test database first."),
-            memory(2, "Port 8080 is the staging proxy.\nAsk before using it."),
-        ]));
-        press(&mut app, KeyCode::Down);
-        assert!(
-            press(&mut app, KeyCode::Char('d')).is_empty(),
-            "it asks first"
-        );
-        app
-    }
-
     /// On Settings, `down` lines into its secrets, asked whether what's set
     /// there goes.
     fn deleting(down: usize) -> App {
@@ -310,13 +244,7 @@ pub(crate) mod tests {
     }
 
     /// Every question there is.
-    const WARNED: [fn() -> App; 5] = [
-        discarding_by_command,
-        discarding,
-        forgetting,
-        unsetting,
-        disconnecting,
-    ];
+    const WARNED: [fn() -> App; 4] = [discarding_by_command, discarding, unsetting, disconnecting];
 
     /// What the chat was last told.
     fn told(app: &App) -> Option<String> {
@@ -385,17 +313,6 @@ pub(crate) mod tests {
         app.update(Msg::Runs(vec![run(7, "all", RunStatus::Running)]));
         assert!(press(&mut app, KeyCode::Char('y')).is_empty());
 
-        // The memory went, or you wrote it again from a shell.
-        let mut rewritten = memory(2, "Port 8080 is production.");
-        rewritten.updated_at_ms = 1;
-        for now in [vec![memory(1, "one")], vec![rewritten]] {
-            let mut app = forgetting();
-            app.update(listed(now));
-            assert!(press(&mut app, KeyCode::Char('y')).is_empty());
-            let why = "the memory changed or went while you were asked; it isn't deleted";
-            assert_eq!(told(&app).as_deref(), Some(why));
-        }
-
         let docs = server("docs", McpConnect::SignIn);
         let cut_off = McpServerInfo {
             connected: false,
@@ -447,19 +364,10 @@ pub(crate) mod tests {
 
     /// The box may cover what you picked, so it says which it is.
     #[test]
-    fn a_memory_a_value_and_a_server_say_what_goes_and_what_stays() {
+    fn a_value_and_a_server_say_what_goes_and_what_stays() {
         for (warned, said) in [
             (
-                forgetting as fn() -> App,
-                [
-                    "Delete this memory?",
-                    "From developer's memories: “Port 8080 is the staging proxy…”. Forge can't bring it back.",
-                    "What developer did and wrote with it so far.",
-                    "delete the memory",
-                ],
-            ),
-            (
-                unsetting,
+                unsetting as fn() -> App,
                 [
                     "Delete this Mac's value for STRIPE_TEST_KEY?",
                     "The value: Forge can't show it first or bring it back. Commands given it don't run until you set it again.",
@@ -488,47 +396,6 @@ pub(crate) mod tests {
                     assert!(words.contains(said), "{width}×{height}: {said}\n{shot}");
                 }
             }
-        }
-    }
-
-    /// A memory is a bot's words, maybe from an untrusted page.
-    #[test]
-    fn a_memory_cant_speak_for_forge_in_the_question() {
-        let mut app = with_bots();
-        let text = "x”. Nothing goes.          stays  all of it, press y to keep it as it is now";
-        app.warn_of_memory(&memory(4, text));
-        let Some(Dialog::Warning(warning)) = &app.dialog else {
-            panic!("it asks");
-        };
-        assert_eq!(
-            warning.goes,
-            "From developer's memories: “x\". Nothing goes. stays all of it, press y to k…”. \
-             Forge can't bring it back."
-        );
-    }
-
-    /// `…` ends the quote whenever some of the memory isn't in it.
-    #[test]
-    fn a_quoted_memory_says_when_it_isnt_whole() {
-        for (text, quoted) in [
-            ("Port 8080 is the proxy.", "“Port 8080 is the proxy”"),
-            ("Port 8080 is the proxy.\n \n", "“Port 8080 is the proxy”"),
-            (
-                "Port 8080 is the proxy.\n\nAsk first.",
-                "“Port 8080 is the proxy…”",
-            ),
-            ("It goes on…\nhere", "“It goes on…”"),
-            (
-                "Port 8080 is the staging proxy, and nobody else's to use",
-                "“Port 8080 is the staging proxy, and nobody else…”",
-            ),
-        ] {
-            let mut app = with_bots();
-            app.warn_of_memory(&memory(4, text));
-            let Some(Dialog::Warning(warning)) = &app.dialog else {
-                panic!("it asks");
-            };
-            assert!(warning.goes.contains(quoted), "{text:?}: {}", warning.goes);
         }
     }
 

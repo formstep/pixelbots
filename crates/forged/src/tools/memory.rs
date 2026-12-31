@@ -16,7 +16,7 @@ use super::{Cleared, Outcome, Write, board};
 use crate::context::{memory_named, memory_told};
 use forge_core::memory::{self, Kept, MAX_PER_BOT, MAX_WHY, Unkept};
 use forge_core::redact::Redactor;
-use forge_store::memories::{self, Beside, By, For, Memory, NewMemory, Refused, Whose};
+use forge_store::memories::{self, Beside, For, Memory, NewMemory, Refused, Whose};
 use forge_store::memories::{gone, matching};
 use forge_store::runs::{self, Run};
 use forge_store::{Connection, StoreError, Tx};
@@ -311,8 +311,9 @@ pub fn put(tx: &mut Tx<'_>, m: &MemorySave) -> Result<(String, bool), StoreError
         bot,
         body: &m.body,
         tags: &m.tags,
-        why: Some(&m.why),
-        by: By::Run(run_id, m.kept_for),
+        why: &m.why,
+        run: run_id,
+        kept_for: m.kept_for,
         beside: m.beside,
     };
     Ok(match memories::save(tx, new)? {

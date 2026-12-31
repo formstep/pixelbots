@@ -12,6 +12,7 @@ pub mod columns;
 pub mod faces;
 pub mod folders;
 pub mod glyphs;
+pub mod memories;
 pub mod mentions;
 pub mod pairing;
 pub mod routines;
