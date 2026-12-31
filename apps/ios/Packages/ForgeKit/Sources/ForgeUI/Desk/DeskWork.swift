@@ -94,11 +94,13 @@ struct DeskMore: View {
     let of: Int
     let first: Int
 
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
     var body: some View {
         let left = of - shown
         if left > 0 || shown > first {
             Button {
-                withAnimation(Motion.fade) { shown = left > 0 ? shown + Desk.cards : first }
+                withAnimation(isStill ? nil : Motion.fade) { shown = left > 0 ? shown + Desk.cards : first }
             } label: {
                 ShowMore(words: left > 0 ? "Show \(min(left, Desk.cards)) more" : "Show fewer", hasLead: false)
             }

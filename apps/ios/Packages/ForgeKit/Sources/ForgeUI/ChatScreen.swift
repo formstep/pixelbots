@@ -664,7 +664,7 @@ private struct NewestButton: View {
                 .frame(width: Space.tap, height: Space.tap)
                 .contentShape(.circle)
         }
-        .buttonStyle(AsDrawn())
+        .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .lighterWhenOver(in: Circle())
         .accessibilityLabel("To the newest message")

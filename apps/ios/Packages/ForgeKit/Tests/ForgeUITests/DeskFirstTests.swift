@@ -57,6 +57,31 @@ import Testing
         try stage.picture().keep("desk-first-picks")
     }
 
+    /// Everything it would write is there, and only once you've seen its end
+    /// can it be added.
+    @Test func aTemplateIsReadBeforeItsAdded() async throws {
+        let demo = try await Demo()
+        let installing = try #require(demo.store.installing("https://git.example/mira/bots"))
+        let stage = try await Stage(
+            DeskTemplate(installing: installing) {}.environment(\.isDesk, true), of: demo.session, Self.window)
+        try stage.picture().keep("desk-template-asks")
+        installing.look()
+        try await until { if case .shown = installing.stage { true } else { false } }
+        try await stage.settle()
+        try stage.picture().keep("desk-template-shown")
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("web-care 1.2.0") })
+        #expect(heard.contains { $0.label.contains("4f2a91c07de85b1c36f9a2d4470be1385c6ea912") })
+        #expect(heard.contains { $0.label.contains("Scroll to the end") })
+        try heard.first { $0.label == "Add it" }?.press()
+        try await stage.settle()
+        if case .shown = installing.stage {} else { Issue.record("it was added unread") }
+        let less = try await Stage(
+            DeskRules(bot: "Speed", rules: "mode = \"standard\"") { _ in nil }.environment(\.isDesk, true),
+            of: demo.session, Self.window)
+        try less.picture().keep("desk-template-less")
+    }
+
     @Test func filesAreBroughtBackAndForgeLooksItselfOver() async throws {
         let demo = try await Demo()
         let store = demo.store

@@ -255,9 +255,11 @@ private struct DeskQuiet: View {
     let count: Int
     @Binding var isOpen: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
     var body: some View {
         Button {
-            withAnimation(Desk.quick) { isOpen.toggle() }
+            withAnimation(isStill ? nil : Desk.quick) { isOpen.toggle() }
         } label: {
             HStack(spacing: Space.s) {
                 Image(systemName: "chevron.right")

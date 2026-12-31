@@ -1,9 +1,9 @@
 #if os(macOS)
 import SwiftUI
 
-/// A switch in the accent's color while it's on. The system's own is gray
-/// both ways as soon as another window is in front, and then only the knob's
-/// side says which it is.
+/// A switch in the accent's color while it's on, and gray while it's off. The
+/// system's own can be gray both ways, and then only the knob's side says
+/// which it is.
 struct DeskSwitchStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
@@ -40,7 +40,7 @@ struct DeskSwitchStyle: ToggleStyle {
             configuration.label
                 .lighterWhenOver(ink)
                 .environment(\.isPressed, configuration.isPressed)
-                .pressable(in: Capsule(style: .circular))
+                .clickable(in: .capsule)
         }
     }
 }

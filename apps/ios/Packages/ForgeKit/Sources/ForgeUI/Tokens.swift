@@ -465,8 +465,15 @@ private struct SetIn: ViewModifier {
         content
             .font(measures.font(face))
             .lineHeight(.exact(points: measures.scale(face).line + more))
+            .typesettingLanguage(.explicit(asWritten))
     }
 }
+
+/// No language at all. In one it knows, iOS puts a hyphen where a word is
+/// longer than its line, and a path or a command then shows a character
+/// that isn't in it. A sheet doesn't take this over from what's under it, so
+/// it goes with each text's style.
+private let asWritten = Locale.Language(identifier: "zxx")
 
 extension View {
     /// Sets text in a style, each line as high as DESIGN.md says.
