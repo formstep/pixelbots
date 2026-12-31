@@ -200,13 +200,16 @@ impl Agent {
 
     /// Refuse the call you said `no` to, decided by you as it was asked.
     async fn denied(&self, no: &approvals::Approval) -> Result<Gate, StoreError> {
-        let run_id = self.run.id.clone();
-        let decisions = self
-            .host
-            .store
-            .read(move |c| permission_decisions::for_run(c, &run_id))
-            .await?;
-        let asked = decisions.into_iter().find(|d| d.approval_id == Some(no.id));
+        let (run_id, ask) = (self.run.id.clone(), no.id);
+        let read = move |c: &_| permission_decisions::asked(c, &run_id, ask);
+        let asked = self.host.store.read(read).await?;
+        if asked.is_none() {
+            tracing::error!(
+                run = self.run.number,
+                approval = no.id,
+                "a call you refused has no decision of its ask, so the log doesn't say it"
+            );
+        }
         Ok(Gate::now(Settle::Refuse {
             text: said_no(no),
             decision: asked.map(|asked| permission_decisions::Decision {

@@ -4,7 +4,7 @@
 
 use crate::{Result, Tx, named, named_if_any};
 use forge_core::permissions::{Capability, DecidedBy, Verdict};
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::json;
 
@@ -51,6 +51,18 @@ pub fn for_run(conn: &Connection, run_id: &str) -> Result<Vec<Decision>> {
     )?;
     let rows = st.query_map([run_id], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What the ask `approval` of a run was about, as it was asked: the first
+/// decision that names it, before the one your answer makes.
+pub fn asked(conn: &Connection, run_id: &str, approval: i64) -> Result<Option<Decision>> {
+    let mut st = conn.prepare_cached(
+        "SELECT run_id, call_key, capability, target, outcome, matched_rule, source, approval_id
+         FROM permission_decisions WHERE run_id = ?1 AND approval_id = ?2 ORDER BY id LIMIT 1",
+    )?;
+    Ok(st
+        .query_row(params![run_id, approval], from_row)
+        .optional()?)
 }
 
 /// How many of a run's calls each verdict decided: allowed, asked, refused.
@@ -103,7 +115,10 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Decision> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::approvals;
     use crate::testing::{insert_run, store};
+    use forge_core::approval::{Ask, BudgetAsk};
+    use forge_core::budget::Exhausted;
 
     #[tokio::test]
     async fn decisions_are_kept_and_announced() {
@@ -145,6 +160,56 @@ mod tests {
                 true
             )
         );
+    }
+
+    /// Your answer to an ask is a decision of its own, which names the ask
+    /// too: what was asked is the first.
+    #[tokio::test]
+    async fn an_asks_decision_is_the_one_that_asked() {
+        let (_dir, store) = store().await;
+        let decided = |target: &str, outcome, approval_id| Decision {
+            run_id: "r".into(),
+            call_key: "r/2/0".into(),
+            capability: Capability::Command,
+            target: target.into(),
+            outcome,
+            matched_rule: None,
+            source: None,
+            approval_id,
+        };
+        let asked_it = decided("cargo test", Verdict::Ask, Some(2));
+        let all = [
+            decided("ls", Verdict::Allow, None),
+            decided("make", Verdict::Ask, Some(1)),
+            asked_it.clone(),
+            decided("cargo test", Verdict::Deny, Some(2)),
+        ];
+        store
+            .write(3, move |tx| {
+                insert_run(tx, "r")?;
+                for _ in 1..=2 {
+                    let ask = Ask::Budget(BudgetAsk {
+                        budget: Exhausted::Tokens,
+                        reached: "r".into(),
+                        more: "m".into(),
+                    });
+                    let new = approvals::NewApproval {
+                        ask: &ask,
+                        run_id: Some("r"),
+                        call_key: None,
+                        requested_by: "developer",
+                        channel: Some("all"),
+                    };
+                    approvals::ask(tx, new)?;
+                }
+                all.iter().try_for_each(|d| record(tx, "run:1", d))
+            })
+            .await
+            .unwrap();
+        let of = async |run: &'static str, ask| store.read(move |c| asked(c, run, ask)).await;
+        assert_eq!(of("r", 2).await.unwrap(), Some(asked_it));
+        assert_eq!(of("r", 8).await.unwrap(), None);
+        assert_eq!(of("other", 2).await.unwrap(), None);
     }
 
     #[tokio::test]
