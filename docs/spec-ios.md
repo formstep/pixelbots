@@ -451,7 +451,7 @@ and a round button brings you back down.
 | **A notice of an ask** (`approval` is `asks`): while that ask waits, a row with `◆`, what it asks ("qa asks to run `cargo test`", else the ask's head) and a chevron, which opens the ask ([§6](#6-asks)). Once it's answered, the notice is Forge's muted line | `approval.id`, `approval.what`, and whether `approval.list` still has that id |
 | A message's pictures, at most four in a row | `pictures[]`: `id`, `width`, `height`, `trust`, `gone`; each from `image.get { id, size: "small" }` |
 | **A reply being written:** its text as it comes | `run.delta` → `run_id`, `reply`, `text`, for this `channel`. When the message with that `run_id` and `reply` is posted, it takes the draft's place |
-| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop` | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
+| **The live line,** one for each run of this chat that goes on, under its run's newest words, or at the chat's end while it has none: its state ([§4.9](#49-states)) and `■ Stop`. Under one that can go on: "Let this run go on from your Mac." | `run.list`: runs whose `channel` is this one and whose `status` is `queued`, `running` or `waiting` |
 | A run that ended otherwise than by finishing: a muted line under its last message: `■ stopped · 10:46`, `× failed · cargo test exited 101`, `■ interrupted · resume it on your Mac` | `run.list`: `status`, `updated_at_ms`, `error`. A run this phone stopped reads `■ stopped · you stopped it at 10:46` |
 
 **Stop** asks first, in Apple's confirmation dialog: "Stop ops's run?", **Stop run**, **Keep
@@ -639,7 +639,9 @@ Mockups: [card.html](design/ios/card.html), [card-asks.html](design/ios/card-ask
 A card is a chat, written `#61`. It's opened from its project, so back leads there. Its head has its title, its column, its bot and what it waits for
 or starts. Under the head stands what it asks for, as the card's own text and not as a message: yours bare,
 a bot's under "Written by lead", with "A run that read content from outside wrote on this card" when that's
-so, and "Written by someone" when it isn't known who wrote it. A line parts it from what's said on the
+so, and "Written by someone" when it isn't known who wrote it. Over a text of yours it isn't said: with
+`tainted`, a run wrote the title then, and under the title stands "A run that read content from outside wrote its
+title". A line parts it from what's said on the
 card, once something was. Then come its bot's messages with the steps folded, your
 messages, and an ask's notice where it arose. A finished card asks whether it's done. That's said on the
 Mac, as it brings the card's changes into your files. A phone can say **Not yet**: write what's missing, and
@@ -806,7 +808,7 @@ and under it the bot, its state and when.
 | Part | Data |
 |---|---|
 | The bot's face and id, `run #152` | `run.bot`, `run.number` |
-| Its state and, while it hasn't ended, `■ Stop` (as in a chat) | `run.standing`, `run.status`, `run.created_at_ms`; `run.cancel` |
+| Its state and, while it hasn't ended, `■ Stop` (as in a chat). Under "can go on": "Let this run go on from your Mac." | `run.standing`, `run.status`, `run.created_at_ms`; `run.cancel` |
 | A row while an ask of this run waits, which opens it | `approval.list`, by `run` |
 | `asked` | `run.asked` |
 | `in`, a row that opens that chat | `run.channel`: "the factory's chat" or "csv-export" |

@@ -237,7 +237,8 @@ struct ChatScreen: View {
 
     private func cardHead(_ detail: CardDetail, _ seen: Seen) -> some View {
         CardHead(
-            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks)
+            card: detail.card, then: seen.next(after: detail.card), looks: seen.looks,
+            warning: detail.titleWarning)
     }
 
     // MARK: Its lines
@@ -563,12 +564,16 @@ struct ChatScreen: View {
     private func live(
         _ run: RunSummary, isNamed: Bool, isSaid: Bool, _ seen: Seen
     ) -> some View {
-        LiveLine(
+        let act = { (act: @escaping @MainActor (RunSummary) async -> String?) in
+            { @MainActor in notStopped = await act(run) }
+        }
+        return LiveLine(
             standing: isSaid ? nil : run.state,
             time: isSaid ? nil : seen.lasted(since: run.createdAtMs),
             bot: inALine(run.bot), look: seen.looks[run.bot], isNamed: isNamed,
             canStop: store.isConnected,
-            stop: session.canSend ? { notStopped = await store.stop(run) } : nil)
+            goesOn: run.standing != .known(.canGoOn) ? nil : store.isHere ? .here(act(store.goOn)) : .there,
+            stop: session.canSend ? act(store.stop) : nil)
     }
 
     // MARK: The prompt

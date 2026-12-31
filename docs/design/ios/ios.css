@@ -1047,3 +1047,7 @@ html[data-device="se"] { --keyboard: 260px; }
 .field.off .disc { color: var(--muted); opacity: 0.4; }
 .live { min-height: var(--tap); }
 .paste-field .hint { color: var(--muted); }
+
+/* Where a run is let go on belongs to its status, not to the bot's words. */
+.run-state { display: flex; flex-direction: column; gap: var(--space-xs); }
+.run-state > .live, .run-state > .forge-line { margin: 0; }

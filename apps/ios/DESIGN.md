@@ -645,7 +645,7 @@ anchored at the bottom.
 | Forge's other lines | `.forge-line` | Footnote, muted, with the state's mark if there's one: "stopped · you stopped it at 10:46" |
 | Markdown in a message or a card's text | `.md-heading`, `code`, `a`, `ul`, `.table` | A heading is Reading, semibold, in `text`: New York, as the words under it. A table is Subheadline, in Figtree, which has no italic here, so a word in italics stands upright in a table; a cell one line unless it's wider than the text around the table. A table wider than the screen runs to the screen's edge and scrolls sideways by itself. Bullets are muted and hang. Code in a line is monospaced on a chip of `panel`. A link is `mark-link`, underlined. Yours keeps Body/Figtree, including its semibold headings; a bot's keeps Reading/New York. Your bubble spans the available width when it contains code or a table. Its code block is raised, with code in text and the language in muted. |
 | A code block | `.code-block` | Footnote monospaced on `panel`, `r-box`, no outline, its language in muted over it. It wraps, and where a line goes on it's set in by two characters. Past 40 lines, "Show all 212 lines" |
-| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name |
+| A reply being written | `.caret`, `.live` | It stands where it began, and stays there when it's finished. A block caret after the last character, in code too, never on a line alone. Under it the bot's status at the leading edge and Stop at the trailing edge, one such line for each run. A run with no words yet has its line at the chat's end, and there it begins with the bot's face and name. Under one that can go on stands "Let this run go on from your Mac.", Footnote, muted, `space-xs` below; on a run's page it stands before the facts. The Mac that runs Forge has **Go on** beside Stop instead |
 | An ask where it arose | `.ask-notice` | A `panel` row, `r-box`, at least `control` high: `tray` in `accent-fill`, the ask's head, `caret-right`. It opens the ask's sheet |
 | Pictures | `.pictures`, `.picture` | 132 by 96, `r-picture`, at most four. Yours at the trailing edge over your bubble, a bot's under its words |
 | A picture's note | `.picture-note` | Footnote, muted: "from outside" |
@@ -690,9 +690,12 @@ text. It's the card's own text and no message: no bubble, no speaker, no time.
 - **A bot's** (`.theirs`) is Reading, and over it, `space-m` above the first line, stands who wrote it
   (`.written`): its face, `space-s`, "Written by " in `muted` and its name in its hue, all Subheadline, regular.
   A message's name is semibold and has a time; this has neither.
-- **After content from outside** a warning stands `space-xs` under that line, whoever wrote the text but you:
+- **After content from outside** a warning stands `space-xs` under that line, when a bot wrote the text:
   `exclamation-mark` in `bad`, then "A run that read content from outside wrote on this card" in `text`,
   Subheadline. Its mark is centered under the face, so both lines' words start on one edge. Never folded or cut.
+  Over a text of yours or of Forge's it would accuse the wrong one: what such a run wrote was the title then. So it
+  stands under the title, `space-xs` below, as "A run that read content from outside wrote its title". On a card
+  without a text it stands there too, with the words for the card.
 - **When it isn't known who wrote it** a bot may have, so it's drawn as a bot's: `circle-dashed` in `muted`,
   "Written by someone", Reading. Never as yours.
 - **Forge's** has "Written by Forge" without a mark, and the text in Body.
@@ -1299,6 +1302,7 @@ Every mockup, what the eye lands on first, and what must not go wrong. Files are
 | `card`, `card-waiting`, `card-loading`, `card-gone` | The newest words, or what the card asks for while no run has started | The title and its facts stay under the bar. A note that starts nobody says so |
 | `card-text-yours`, `card-text-outside`, `card-text-someone` | The title, then what the card asks for | It can't be taken for a comment, and a bot's never for yours. The warning is whole. The line is there only with something under it |
 | `card-text-long` | The newest words | The page opens at its newest line, however long the text is. Who wrote it is over its first piece alone |
+| `card-can-go-on`, `run-can-go-on` | The tray beside "can go on" | The line under it says where: the phone has no answer for it. No button |
 | `card-asks`, `card-finished` | The ask's notice | It opens the ask: no answer is given from the chat |
 | `card-not-done`, `card-failed`, `card-mac-away` | Your words, the failure, the reach line | Says what sending starts. A failure's words are the Mac's |
 | `bots`, `bots-new`, `bots-states` | The faces, then the bright trays | The whole team, the lead first. The state after the card is never cut; the title is. The Chat row is the factory's chat and not a bot |

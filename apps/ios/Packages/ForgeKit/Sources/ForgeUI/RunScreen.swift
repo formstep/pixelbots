@@ -38,6 +38,7 @@ struct RunScreen: View {
     @ViewBuilder
     private func body(of page: RunPage, _ run: RunSummary) -> some View {
         VStack(alignment: .leading, spacing: Space.l) {
+            if run.standing == .known(.canGoOn), !store.isHere { GoesOnThere() }
             ForEach(page.warnings, id: \.self) { words in
                 if isDesk {
                     FailureLine(words: words).padding(.vertical, -Space.m)

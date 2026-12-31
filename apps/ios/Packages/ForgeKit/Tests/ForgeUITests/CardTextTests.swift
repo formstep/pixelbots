@@ -14,14 +14,14 @@ import Testing
     private nonisolated static let lead = #"{"bot": "lead"}"#
     private nonisolated static let asks = "One for the customer, one for the shop."
     private static let before = "What the card asks for, written by "
-    private static let warning = "A run that read content from outside wrote on this card"
+    private nonisolated static let warning = "A run that read content from outside wrote on this card"
+    private nonisolated static let ofTitle = "A run that read content from outside wrote its title"
 
     // MARK: Whose it is
 
     @Test(arguments: [Setting.dark, .light, .narrow])
     func yoursStandsBareUnderTheTitle(_ setting: Setting) async throws {
-        // Even where the Mac says it's tainted: it's your text.
-        let stage = try await stage(card(Self.asks, by: Self.you, tainted: true), setting)
+        let stage = try await stage(card(Self.asks, by: Self.you), setting)
         let heard = try await stage.heardInTurn()
         let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice, ") })
         let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
@@ -57,6 +57,29 @@ import Testing
         #expect(ends(drawn, setting) == [])
     }
 
+    /// A text that a bot wrote any of stays that bot's. So what such a run
+    /// wrote on a card with a text of yours or Forge's is the title, and over
+    /// the text the warning would accuse the wrong one.
+    @Test(arguments: [Setting.dark, .light], [
+        (asks, you, ofTitle), (asks, #""forge""#, ofTitle), (nil, you, warning), (nil, lead, warning),
+    ] as [(String?, String, String)])
+    func aTitleFromOutsideIsWarnedOf(
+        _ setting: Setting, _ card: (text: String?, by: String, says: String)
+    ) async throws {
+        let stage = try await stage(self.card(card.text, by: card.by, tainted: true), setting)
+        let heard = try await stage.heard()
+        let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice") })
+        #expect(head.label.hasPrefix("Print a receipt twice. \(card.says), Backlog"))
+        #expect(heard.filter { $0.label.contains("content from outside") }.count == 1, "once")
+        let drawn = try stage.picture()
+        try drawn.keep("card-title-outside-\(setting.name)")
+        #expect(drawn.has(.bad, in: head.frame, setting.scheme))
+        if card.text != nil {
+            let text = try #require(heard.first { $0.label == Self.asks })
+            #expect(!drawn.has(.bad, in: under(text.frame), setting.scheme))
+        }
+    }
+
     /// One the app doesn't know may be a bot, and one the factory no longer
     /// has is one.
     @Test(arguments: [
@@ -64,7 +87,8 @@ import Testing
         (#"{"bot": "gone"}"#, "gone"), (#""forge""#, "Forge"),
     ])
     func whoeverElseWroteItIsSaid(_ by: String, _ name: String) async throws {
-        for tainted in [false, true] {
+        // Forge wrote its own: the warning is the title's then.
+        for tainted in name == "Forge" ? [false] : [false, true] {
             let stage = try await stage(card(Self.asks, by: by, tainted: tainted))
             let heard = try await stage.heard()
             let who = try #require(heard.first { $0.label.hasPrefix(Self.before) })
@@ -126,7 +150,7 @@ import Testing
     @Test(arguments: [nil, "", " \n\n "])
     func withoutATextThereIsNoGapAndNoLine(_ text: String?) async throws {
         let said = [message(1, by: "lead", "It's on the board.")]
-        let stage = try await stage(card(text, by: Self.lead, tainted: true, said: said))
+        let stage = try await stage(card(text, by: Self.lead, said: said))
         let heard = try await stage.heard()
         #expect(!heard.contains { $0.label.hasPrefix(Self.before) })
         let head = try #require(heard.first { $0.label.hasPrefix("Print a receipt twice, ") })
