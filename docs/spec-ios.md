@@ -182,6 +182,8 @@ While it shows:
 - Every answer's button is off, with "Connect to answer." under them
   ([§10.3](#103-what-you-answer)). Stop is off too.
 - Pulling a list down tries to connect now.
+- Under "Your Mac isn't connected" alone, the factory menu ends with **Pair again**, which takes a new
+  code. A Mac that removed its last phone has left the relay, and looks the same as one that sleeps.
 
 The line leaves when the connection is back and the screen has loaded again. Nothing on a screen
 says that it's connected: that's the state nobody needs told.
@@ -1222,16 +1224,16 @@ target that doesn't use it (tried, [§17](#17-what-couldnt-be-confirmed)).
 | | `ForgeDemo` | `DemoLink`: the made-up factory of the mockups behind the `Link` protocol, with bots that answer by script | `ForgeLink` |
 | | `ForgeUI` | every screen and component, the tokens of DESIGN.md | `ForgeStore`, `ForgeText` |
 | ForgePhone | `ForgePhoneFFI` | the binary framework built from `apps/ios/phone` | |
-| | `ForgePhone` | UniFFI's generated Swift, `RelayLink` (a `Link` over `URLSessionWebSocketTask` and `PhoneChannel`), `EnclaveSigner`, pairing | `ForgePhoneFFI`, `ForgeLink` |
+| | `ForgePhone` | UniFFI's generated Swift, `RelayConnector` (one connection over `URLSessionWebSocketTask` and `PhoneChannel`), `EnclaveSigner`, pairing | `ForgePhoneFFI`, `ForgeLink` |
 
-The app target holds the entry and nothing else: it makes a `RelayLink`, or a `DemoLink` when
+The app target holds the entry and nothing else: it makes a `LastingLink`, or a `DemoLink` when
 started with `-demo` (UI tests, App Review, a look without a Mac), and hands it to `ForgeUI`.
 
 ```swift
 public protocol Link: Sendable {
     var states: AsyncStream<LinkState> { get }   // .connecting, .open(Hello), .closed(Why)
     var notes: AsyncStream<Note> { get }         // .event(EventRecord), .delta(RunDelta)
-    var canSend: Bool { get }                    // false for RelayLink until milestone I7
+    var canSend: Bool { get }                    // false for LastingLink until milestone I7
     func call(_ method: Method, _ params: Data) async throws -> Data
     func connect()
     func close()
@@ -1242,7 +1244,13 @@ A link carries the JSON and doesn't look into it. An extension over `call` takes
 of `ForgeWire`'s types, and says so when the app can't read one.
 
 `Why` is one of: `macAway`, `relayAway`, `offline`, `tooMany`, `notLetIn`, `wrongMac`,
-`update(app | mac, words)`, `left` (the app closed it).
+`update(app | mac, words)`, `left` (the app closed it), `unknown` (not known yet, and it's tried
+again).
+
+`LastingLink` is the `Link` that comes back by itself, by the table of
+[§10.1](#101-the-connections-life). It makes one connection at a time through a `Connector`, whose
+`Ending` says what the table needs, such as whether the relay was reached. A `connect()` while a
+`close()` is still ending makes a new connection once the old one has ended.
 
 ### 8.4 State, and how events change it
 
@@ -1333,7 +1341,7 @@ app doesn't ask whether it runs in a simulator.
 `Pairings` decides what's kept and deleted when ([§9.1](#91-keys), [§9.4](#94-when-its-deleted)), over
 a `Vault`: `EnclaveVault` on iOS, and one in memory in the tests on a Mac.
 
-**`RelayLink`** runs the loop of R§4.3 over one `URLSessionWebSocketTask`: each binary message
+**`RelayConnector`** runs the loop of R§4.3 over one `URLSessionWebSocketTask`: each binary message
 goes to `received`, lines are taken with `nextLine` until there's none, and every `toSend` is sent
 as one binary message. Lines are JSON-RPC; requests are matched to answers by `id`.
 
@@ -1776,7 +1784,7 @@ are in R§12. No time is given.
 |---|---|---|---|
 | **I1** | The folder, `project.yml`, ForgeKit with `DemoLink`, the tokens of `apps/ios/DESIGN.md`, the three tabs with the projects, a project's page, the bots and Activity, the prompt over them (sending comes with I2), the factory menu, the count of what waits | DESIGN.md | The app runs in the simulator and on Onur's phone and shows the made-up factory's three tabs in light and dark. `swift test` passes, and `check.sh` has `ios package` |
 | **I2** | A chat: the Markdown reader, `marked`, the fold, a reply as it's written, the message field, the prompt on the other screens, what you wrote and didn't send; the fixtures of the words | | You write to a made-up bot and its scripted reply comes in piece by piece with code and a fold. The Rust and Swift tests read the same fixtures |
-| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `RelayLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent: the prompt says "Write on your Mac for now", and there's no Stop and no Settings in the menu | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
+| **I6** with R10 | The Rust package and pairing: `build-phone.sh`, ForgePhone, the keys, scanning, pasting, the digits, `LastingLink`, the hello, every read, events; "not let in" and pairing again ([§5.16](#516-not-let-in)), and a clean start after a new install, so that a phone removed on the Mac isn't stuck. Until I7 nothing can be sent: the prompt says "Write on your Mac for now", and there's no Stop and no Settings in the menu | R2, R3; R4 to leave the desk | Onur's phone pairs with their Mac and shows their real factory, read only, changing as the bots work. Removed on the Mac, it can be paired again. `check.sh` has `ios app` |
 | **I7** with R5 | Writes: messages, Stop, dismissing a mention; the outbox, its files protected as [§9.3](#93-how-its-protected) says; the app lock ([§5.15](#515-the-app-lock)) and the cover | I6 | Onur writes to the lead from anywhere: a message from the phone starts a bot and its reply streams in. In flight mode and back, each row of §10.2 is seen once. After a minute away the app asks for Face ID |
 | **I3** | Asks, on the made-up factory: what waits, a question, each signed kind with a software key, the asks answered on the Mac, an unknown one | | In the simulator a question is answered and a command allowed. Each row of §6.3 and §6.7 has its test |
 | **I9** with R9 | Signed answers: `shown`, the answer key, Face ID, the Mac's switch (`forge phone answers`). After it, a question's answer, with R6 | I3, I7; R6 for the question | A command is allowed once from the phone with Face ID. With the switch off on the Mac, the answers aren't offered. A bot's `ask_you` is answered from the phone |
