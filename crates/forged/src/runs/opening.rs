@@ -80,7 +80,7 @@ impl Opening {
         let asked = given.split_off(1);
         let id = bot.config.bot.id.as_str();
         let found = memories::matching::for_run(conn, id, work.project(), request)?;
-        let recalled = context::recalled(&found, secrets);
+        let recalled = context::recalled(&found, mode, secrets);
         let mut opening = Self {
             given,
             asked,

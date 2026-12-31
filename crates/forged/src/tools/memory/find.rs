@@ -140,7 +140,8 @@ fn went(gone: &Gone, secrets: &Redactor) -> String {
         }
         (How::Replaced, None) => said.push_str("another took its place"),
         (How::Dropped, _) => said.push_str("you dropped it"),
-        (How::MadeRoom, _) => said.push_str("it was the least used, and made room for another"),
+        (How::MadeRoom, _) => said.push_str("it had the lowest score, and made room for another"),
+        (How::Faded, _) => said.push_str("it wasn't needed for a while"),
         (How::Deleted, _) => said.push_str("the person deleted it"),
         (How::EarlierBot, _) => said.push_str("an earlier bot with your id kept it, not you"),
     }

@@ -158,6 +158,8 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         // Forged says `5: it's wrong` of one that's dropped, and the words
         // or the number of what's looked up.
         "drop_memory" => ("drop", format!("memory {on}")),
+        // `held 3, 5; wrong 7`.
+        "judge_memories" => ("judge", format!("memories: {on}")),
         "find_memories" => ("find", format!("memory: {on}")),
         "leave_note" => ("leave", format!("note {on}")),
         "show_result" => ("show", format!("result: {on}")),
@@ -380,6 +382,11 @@ pub(crate) mod tests {
             ),
             ("save_memory", "uses SQLite", "save memory: uses SQLite"),
             ("drop_memory", "5: it's wrong", "drop memory 5: it's wrong"),
+            (
+                "judge_memories",
+                "held 3, 5; wrong 7",
+                "judge memories: held 3, 5; wrong 7",
+            ),
             ("find_memories", "tests", "find memory: tests"),
             ("leave_note", "for qa: look", "leave note for qa: look"),
             ("show_result", "It opens", "show result: It opens"),

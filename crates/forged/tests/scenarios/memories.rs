@@ -13,6 +13,7 @@ use crate::harness::{
 use forge::Client;
 use forge_core::Clock;
 use forge_core::memory::MAX_PER_BOT;
+use forge_core::memory::score::Source;
 use forge_llm::FakeTurn;
 use forge_proto::{
     GrantScope, MemoryList, MemoryListParams, MemorySearchParams, MemoryWhose, method,
@@ -294,7 +295,7 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
     let kept = list(&client, "developer").await;
     assert_eq!((kept.count, kept.memories[0].text.as_str()), (1, SEED));
 
-    // At 500, the least used makes room.
+    // At 500, the lowest score makes room.
     let run = detail.run.id;
     d.store()
         .write(1, move |tx| {
@@ -307,6 +308,7 @@ async fn a_memory_with_a_secret_or_hidden_text_is_never_kept_and_a_bot_keeps_500
                     run: &run,
                     kept_for: For::ItsProject,
                     beside: None,
+                    source: Source::Learned,
                 };
                 memories::save(tx, new)?.expect("room");
             }

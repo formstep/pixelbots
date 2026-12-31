@@ -3,8 +3,8 @@
 
 use super::{
     AskBotArgs, AskYouArgs, BoardCall, BotProposal, BotsCall, DropMemoryArgs, FileCall,
-    FindMemoriesArgs, LeaveNoteArgs, OverviewArgs, ProjectFileCall, ProjectsCall, SaveMemoryArgs,
-    SkillCall, Tool, board, card_comments, knowledge, mcp, results,
+    FindMemoriesArgs, JudgeMemoriesArgs, LeaveNoteArgs, OverviewArgs, ProjectFileCall,
+    ProjectsCall, SaveMemoryArgs, SkillCall, Tool, board, card_comments, knowledge, mcp, results,
 };
 use forge_core::redact::Redactor;
 use serde::Deserialize;
@@ -45,6 +45,7 @@ pub enum OwnCall {
     ReadKnowledge(knowledge::reading::ReadKnowledgeArgs),
     SaveMemory(SaveMemoryArgs),
     DropMemory(DropMemoryArgs),
+    JudgeMemories(JudgeMemoriesArgs),
     FindMemories(FindMemoriesArgs),
     LeaveNote(LeaveNoteArgs),
     ProjectFile(ProjectFileCall),
@@ -106,6 +107,7 @@ impl Call {
             Tool::ProposeAdr => Self::Knowledge(knowledge::Args::Decision(args(name, arguments)?)),
             Tool::SaveMemory => Self::Own(OwnCall::SaveMemory(args(name, arguments)?)),
             Tool::DropMemory => Self::Own(OwnCall::DropMemory(args(name, arguments)?)),
+            Tool::JudgeMemories => Self::Own(OwnCall::JudgeMemories(args(name, arguments)?)),
             Tool::FindMemories => Self::Own(OwnCall::FindMemories(args(name, arguments)?)),
             Tool::LeaveNote => Self::Own(OwnCall::LeaveNote(args(name, arguments)?)),
             Tool::ListKeptFiles => {
@@ -177,6 +179,7 @@ impl Call {
             Self::Knowledge(knowledge::Args::Decision(_)) => Tool::ProposeAdr,
             Self::Own(OwnCall::SaveMemory(_)) => Tool::SaveMemory,
             Self::Own(OwnCall::DropMemory(_)) => Tool::DropMemory,
+            Self::Own(OwnCall::JudgeMemories(_)) => Tool::JudgeMemories,
             Self::Own(OwnCall::FindMemories(_)) => Tool::FindMemories,
             Self::Own(OwnCall::LeaveNote(_)) => Tool::LeaveNote,
             Self::Own(OwnCall::ProjectFile(f)) => match f {
@@ -235,6 +238,7 @@ impl Call {
             Self::Bots(b) => Cow::Borrowed(b.target()),
             Self::Own(OwnCall::SaveMemory(m)) => Cow::Borrowed(m.text.as_str()),
             Self::Own(OwnCall::DropMemory(m)) => Cow::Owned(format!("{}: {}", m.number, m.why)),
+            Self::Own(OwnCall::JudgeMemories(m)) => Cow::Owned(m.target()),
             Self::Own(OwnCall::FindMemories(m)) => match (&m.words, m.number) {
                 (Some(words), _) => Cow::Borrowed(words.as_str()),
                 (None, Some(number)) => Cow::Owned(number.to_string()),
@@ -485,6 +489,7 @@ mod tests {
         for (tool, args) in [
             ("save_memory", r#"{"text":"a","why":"b","project":"shop"}"#),
             ("drop_memory", r#"{"number":1,"why":"b","project":"shop"}"#),
+            ("judge_memories", r#"{"held":[1],"project":"shop"}"#),
             ("find_memories", r#"{"words":"a","project":"shop"}"#),
             ("list_kept_files", r#"{"project":"shop"}"#),
             ("read_kept_file", r#"{"file":"a.md","project":"shop"}"#),

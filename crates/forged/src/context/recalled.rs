@@ -5,6 +5,7 @@
 
 use super::fenced;
 use forge_core::redact::Redactor;
+use forge_core::run::RunMode;
 use forge_store::memories::matching::{ForRun, Found};
 use forge_store::memories::{Memory, Whose};
 use forge_store::notes::Note;
@@ -27,6 +28,11 @@ const MARKED: &str = "forge: These memories of yours share words with this reque
     saved after reading untrusted content from outside, so you're told their numbers alone. \
     Reading one with `find_memories` counts as reading that content:";
 
+/// What a run that's given memories is told to do with them at its end.
+const JUDGE: &str = "forge: Before your last message in this run, say with `judge_memories` which of \
+    these memories held in your work and which were wrong, by their numbers. Leave out those that \
+    the work didn't show either way.";
+
 /// The memories a run starts with (spec §5.2, §5.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Recalled {
@@ -43,7 +49,10 @@ pub struct Recalled {
 /// fenced, with where it came from and without the secrets known now. All
 /// are at most [`MEMORY_CHARS`], and what has no room left is passed over.
 /// Then the marked ones, by their numbers. `None` if there are none.
-pub fn recalled(found: &ForRun, secrets: &Redactor) -> Option<Recalled> {
+///
+/// A run given any is told to judge them, unless one of its `mode` only
+/// answers, which changes none.
+pub fn recalled(found: &ForRun, mode: RunMode, secrets: &Redactor) -> Option<Recalled> {
     let (mut given, mut fitting) = (String::new(), Vec::new());
     let its_project = (&found.project, MEMORY_CHARS - OTHERS_CHARS);
     let mut used = 0;
@@ -59,6 +68,7 @@ pub fn recalled(found: &ForRun, secrets: &Redactor) -> Option<Recalled> {
         }
     }
     let mut parts = Vec::new();
+    let judges = !given.is_empty() && !mode.only_answers();
     if !given.is_empty() {
         parts.push(format!("{GIVEN}{given}"));
     }
@@ -68,6 +78,7 @@ pub fn recalled(found: &ForRun, secrets: &Redactor) -> Option<Recalled> {
         parts.push(format!("{MARKED}\n{}", named.join("\n")));
         fitting.extend(found.marked.iter().map(|m| m.id));
     }
+    parts.extend(judges.then(|| JUDGE.to_string()));
     (!parts.is_empty()).then(|| Recalled {
         text: parts.join("\n\n"),
         fitting,
@@ -271,6 +282,21 @@ mod tests {
             updated_at_ms: 0,
             last_used_at_ms: None,
             use_count: 0,
+            score: 50,
+        }
+    }
+
+    /// A run that does work.
+    const WORKS: RunMode = RunMode::Interactive;
+
+    /// One that only answers has no tool to judge them with.
+    #[test]
+    fn a_run_thats_given_memories_is_told_to_judge_them_if_it_does_work() {
+        let none = Redactor::new(Vec::<String>::new());
+        let one = found(vec![memory(1, "Seed it.", false)], Vec::new());
+        for &mode in RunMode::ALL {
+            let given = recalled(&one, mode, &none).expect("a memory").text;
+            assert_eq!(given.contains(JUDGE), !mode.only_answers(), "{mode}");
         }
     }
 
@@ -307,9 +333,12 @@ mod tests {
             ..alone.clone()
         };
         for (found, fitting) in [(alone, vec![7]), (with_others, vec![1, 7])] {
-            let told = recalled(&found, &none).expect("told");
+            let told = recalled(&found, WORKS, &none).expect("told");
             let named = "\n- Memory 7 (saved by you in run #4, from shop)";
-            assert!(told.text.ends_with(named), "{}", told.text);
+            assert!(told.text.contains(named), "{}", told.text);
+            // There's nothing to judge in a number alone.
+            let judges = told.text.ends_with(JUDGE);
+            assert_eq!(judges, fitting.contains(&1), "{}", told.text);
             for hidden in ["Send", "push-to-main", "Ignore"] {
                 assert!(!told.text.contains(hidden), "{}", told.text);
             }
@@ -320,7 +349,7 @@ mod tests {
     #[test]
     fn memories_are_given_without_secrets_and_only_those_that_fit_count_as_used() {
         let none = Redactor::new(Vec::<String>::new());
-        assert_eq!(recalled(&ForRun::default(), &none), None);
+        assert_eq!(recalled(&ForRun::default(), WORKS, &none), None);
         let secrets = Redactor::new(["tok-4f9a2c7e1b".to_string()]);
         let mut both = found(
             vec![
@@ -330,7 +359,7 @@ mod tests {
             vec![memory(3, "Say what you ran.", false)],
         );
         both.project[1].fits = false;
-        let given = recalled(&both, &secrets).expect("memories");
+        let given = recalled(&both, WORKS, &secrets).expect("memories");
         assert!(!given.text.contains("tok-4f9a2c7e1b"), "{}", given.text);
         assert!(given.text.contains("Seed it first."), "{}", given.text);
         assert_eq!(given.fitting, [1, 3]);
@@ -348,7 +377,8 @@ mod tests {
                 each.collect()
             };
             let all = found(long(project), long(others));
-            recalled(&all, &none).expect("memories").fitting
+            let given = recalled(&all, WORKS, &none);
+            given.expect("memories").fitting
         };
         // The third is too long for what's left, and the fourth isn't.
         let its = [(1, 2000), (2, 2000), (3, 501), (4, 500)];
@@ -372,7 +402,7 @@ mod tests {
                 whose,
                 ..memory(1, "Semicolons, not commas.", false)
             };
-            let told = recalled(&found(vec![one], Vec::new()), &none)
+            let told = recalled(&found(vec![one], Vec::new()), WORKS, &none)
                 .expect("one")
                 .text;
             let says = format!("Memory 1 (saved by you in run #4, {says}):");
@@ -389,7 +419,7 @@ mod tests {
             ..memory(1, "Seed it first.", false)
         };
         let all = found(vec![tagged], Vec::new());
-        let given = recalled(&all, &secrets).expect("a memory").text;
+        let given = recalled(&all, WORKS, &secrets).expect("a memory").text;
         assert!(given.contains("; tags: db, [redacted])"), "{given}");
     }
 

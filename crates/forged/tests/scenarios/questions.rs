@@ -242,6 +242,7 @@ async fn an_answering_run_only_reads() {
             command("ls"),
             FakeTurn::call("", "save_memory", &json!({ "text": "x", "why": "x" })),
             FakeTurn::call("", "drop_memory", &json!({ "number": 1, "why": "x" })),
+            FakeTurn::call("", "judge_memories", &json!({ "held": [1] })),
             FakeTurn::call(
                 "",
                 "leave_note",
@@ -266,8 +267,8 @@ async fn an_answering_run_only_reads() {
     let (client, mut notes) = d.watcher().await;
     post(&client, "all", "@developer rename").await;
     event(&mut notes, "run.completed", "run:1").await;
-    let said = tool_results(&d.fake.requests()[12].messages);
-    assert_eq!(said.len(), 11, "{said:?}");
+    let said = tool_results(&d.fake.requests()[13].messages);
+    assert_eq!(said.len(), 12, "{said:?}");
     for said in said {
         assert!(
             said.starts_with("Not run: you're answering another bot's question"),

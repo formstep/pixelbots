@@ -545,6 +545,7 @@ impl Agent {
                     Some(Write::Ask(asks)) => tools::asking::put(tx, asks)?,
                     Some(Write::Memory(m)) => tools::memory::put(tx, m)?,
                     Some(Write::DropMemory(m)) => tools::memory::put_drop(tx, m)?,
+                    Some(Write::JudgeMemories(m)) => tools::memory::judge::put(tx, m)?,
                     Some(Write::Note(n)) => tools::notes::put(tx, n)?,
                     Some(Write::ProjectFile(f)) => tools::project_files::put(tx, f)?,
                     Some(Write::Result(r)) => tools::results::put(tx, r)?,
@@ -701,8 +702,8 @@ impl Agent {
 
     /// Run one of the bot's own tools: read one of its skills, from the
     /// factory folder as it is now, propose a change to it, look up the
-    /// factory's knowledge, save, drop or find a memory, read or write its
-    /// project's files, or look over the factory it leads.
+    /// factory's knowledge, save, drop, judge or find memories, read or
+    /// write its project's files, or look over the factory it leads.
     async fn own(&self, call: OwnCall) -> Outcome {
         let call = match call {
             OwnCall::Skill(call) => call,
@@ -716,6 +717,7 @@ impl Agent {
             }
             OwnCall::SaveMemory(args) => return self.save_memory(args).await,
             OwnCall::DropMemory(args) => return self.drop_memory(args).await,
+            OwnCall::JudgeMemories(args) => return self.judge_memories(args),
             OwnCall::FindMemories(args) => return self.find_memories(args).await,
             OwnCall::LeaveNote(args) => {
                 let secrets = self.secrets().await;

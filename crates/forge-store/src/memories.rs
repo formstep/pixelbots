@@ -1,6 +1,6 @@
 //! Memories (spec §5.3, Appendix A `memories`): a bot's private notes.
-//! [`matching`] finds them by their words, and [`gone`] has what became of
-//! those that went.
+//! [`matching`] finds them by their words, [`score`] says how much each is
+//! worth, and [`gone`] has what became of those that went.
 //!
 //! Each records whose it is ([`Whose`]), the run that saved it, and whether
 //! that had read untrusted text by then (`tainted`, shown as `!`). What a
@@ -11,11 +11,14 @@
 
 pub mod gone;
 pub mod matching;
+pub mod score;
 
 use crate::{Result, Tx, named};
 use forge_core::memory::MAX_PER_BOT;
+use forge_core::memory::score::{Source, held, start};
 use gone::{Going, Gone, How};
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use score::Verdict;
 use serde_json::json;
 
 /// Which projects a memory is for (ADR 67).
@@ -59,6 +62,8 @@ pub struct Memory {
     pub updated_at_ms: i64,
     pub last_used_at_ms: Option<i64>,
     pub use_count: i64,
+    /// In hundredths (`forge_core::memory::score`).
+    pub score: i64,
     pub gone: Option<Gone>,
 }
 
@@ -71,6 +76,7 @@ pub struct NewMemory<'a> {
     pub why: &'a str,
     /// The id of the run that saves it, whose taint it takes (spec §16.1).
     pub run: &'a str,
+    pub source: Source,
     pub kept_for: For,
     pub beside: Option<Beside>,
 }
@@ -93,13 +99,16 @@ pub enum Beside {
     SameAs(i64),
 }
 
-/// Why a memory isn't saved or dropped.
+/// Why a memory isn't saved, dropped or judged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
     /// The bot has none of that number, or it's gone.
     Missing,
-    /// The run is marked, and the memory it would replace or drop isn't.
+    /// The run is marked, and the memory it would replace, drop or judge
+    /// isn't.
     Unmarked,
+    /// It's another project's, where alone it shows whether it holds.
+    Elsewhere,
     /// A project's would take a general one's place.
     General,
     /// It would be marked, and for every project.
@@ -112,12 +121,13 @@ pub enum Refused {
 const COLUMNS: &str = "m.id, m.bot_id, m.body, m.tags, m.source_run_id, r.number, m.tainted, \
      m.created_by, m.user_actor_id, m.created_at, m.updated_at, m.last_used_at, m.use_count, \
      m.project, m.general, m.why, r.card, m.replaces, m.same_as, m.deleted_at, m.gone, \
-     m.gone_why, g.number, g.card, (SELECT n.id FROM memories n WHERE n.replaces = m.id), \
-     r.channel, g.channel";
+     m.gone_why, g.number, g.card, \
+     COALESCE(m.merged_into, (SELECT n.id FROM memories n WHERE n.replaces = m.id)), \
+     r.channel, g.channel, m.score";
 const FROM: &str = "memories m LEFT JOIN runs r ON r.id = m.source_run_id \
      LEFT JOIN runs g ON g.id = m.gone_run_id";
-/// Never used first, then the fewest uses, then the longest unused.
-const LEAST_USED: &str = "m.use_count, COALESCE(m.last_used_at, m.created_at), m.id";
+/// The lowest score first, then the fewest uses, then the longest unused.
+const LEAST_WORTH: &str = "m.score, m.use_count, COALESCE(m.last_used_at, m.created_at), m.id";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
     let tags: String = r.get(3)?;
@@ -158,6 +168,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Memory> {
         updated_at_ms: r.get(10)?,
         last_used_at_ms: r.get(11)?,
         use_count: r.get(12)?,
+        score: r.get(27)?,
         gone,
     })
 }
@@ -172,29 +183,31 @@ fn event_data(m: &Memory) -> serde_json::Value {
     })
 }
 
-/// Whether a run may replace or drop `memory`: a marked run changes nothing
-/// that isn't marked too.
+/// Whether a run may replace, drop or judge `memory`: a marked run changes
+/// nothing that isn't marked too.
 fn may_touch(marked_run: bool, memory: &Memory) -> bool {
     !marked_run || memory.tainted
 }
 
 /// Save a memory; announced as `memory.saved`. The one it takes the place of
-/// goes, or the least used if its bot keeps [`MAX_PER_BOT`] already. A
-/// refused one changes nothing.
+/// goes, or the one with the lowest score if its bot keeps [`MAX_PER_BOT`]
+/// already. A refused one changes nothing.
+///
+/// If it says the same as another project's, both held once, and may become
+/// one for every project at once ([`score`]): the one returned is as it is
+/// after that, and gone if the other stays.
 pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refused>> {
     let NewMemory { run, kept_for, .. } = new;
     let marked_run = crate::runs::tainted(tx.conn(), run)?;
-    let (old, same_as) = match new.beside {
-        Some(Beside::Replaces(id)) => match current(tx.conn(), new.bot, id)? {
-            Some(old) => (Some(old), None),
-            None => return Ok(Err(Refused::Missing)),
-        },
-        Some(Beside::SameAs(id)) if current(tx.conn(), new.bot, id)?.is_none() => {
-            return Ok(Err(Refused::Missing));
-        }
-        Some(Beside::SameAs(id)) => (None, Some(id)),
+    let (old, same) = match new.beside {
         None => (None, None),
+        Some(Beside::Replaces(id)) => (current(tx.conn(), new.bot, id)?, None),
+        Some(Beside::SameAs(id)) => (None, current(tx.conn(), new.bot, id)?),
     };
+    if new.beside.is_some() && old.is_none() && same.is_none() {
+        return Ok(Err(Refused::Missing));
+    }
+    let same_as = same.as_ref().map(|same| same.id);
     let tainted = marked_run || old.as_ref().is_some_and(|old| old.tainted);
     if tainted && kept_for == For::EveryProject {
         return Ok(Err(Refused::Marked));
@@ -221,12 +234,19 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
     {
         return Ok(Err(Refused::Full));
     }
+    let general = kept_for == For::EveryProject;
+    // Two of two projects, both marked or neither: each held where it is.
+    let same = same.filter(|same| {
+        !general && same.tainted == tainted && matches!(same.whose, Whose::Project(_))
+    });
+    let score = start(new.source, tainted);
+    let score = if same.is_some() { held(score) } else { score };
     tx.conn().execute(
         "INSERT INTO memories (bot_id, body, tags, source_run_id, tainted, created_by,
-             created_at, updated_at, general, why, replaces, same_as, project)
+             created_at, updated_at, general, why, replaces, same_as, project, score, weighed_at)
          VALUES (?1, ?2, ?3, ?4, ?5, 'bot', ?6, ?6, ?7, ?8, ?9, ?10,
              CASE WHEN ?7 THEN NULL
-                  ELSE COALESCE(?11, (SELECT project FROM runs WHERE id = ?4)) END)",
+                  ELSE COALESCE(?11, (SELECT project FROM runs WHERE id = ?4)) END, ?12, ?6)",
         params![
             new.bot,
             new.body,
@@ -234,17 +254,26 @@ pub fn save(tx: &mut Tx<'_>, new: NewMemory<'_>) -> Result<Result<Memory, Refuse
             run,
             tainted,
             tx.now_ms(),
-            kept_for == For::EveryProject,
+            general,
             new.why,
             old.as_ref().map(|old| old.id),
             same_as,
             its_project,
+            score,
         ],
     )?;
     let id = tx.conn().last_insert_rowid();
     let saved = must_get(tx.conn(), id)?;
     tx.event("memory.saved", &subject(id), event_data(&saved))?;
-    Ok(Ok(saved))
+    // The card it was learned on doesn't count again as one it held on.
+    let run = score::run(tx.conn(), run)?;
+    score::keep_verdict(tx, id, &run, Verdict::Held)?;
+    let Some(same) = same else {
+        return Ok(Ok(saved));
+    };
+    score::held(tx, &same, &run)?;
+    let saved = of_bot(tx.conn(), new.bot, id)?;
+    Ok(Ok(saved.expect("it was saved just now")))
 }
 
 /// A memory that isn't gone.
@@ -342,6 +371,7 @@ mod tests {
             tags,
             why: "it was so",
             run: "r",
+            source: Source::Learned,
             kept_for: For::ItsProject,
             beside: None,
         }
@@ -366,6 +396,7 @@ mod tests {
         insert_run(tx, &run)?;
         let new = NewMemory {
             run: &run,
+            source: Source::You,
             kept_for: For::EveryProject,
             ..by_bot("qa", body, &[])
         };

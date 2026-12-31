@@ -1,10 +1,10 @@
 //! A run's calls about its bot's memories (spec §5.3). They may be of any
 //! project, so they're checked and shown without the secrets of each. What
-//! is saved or dropped is written with the call's result.
+//! is saved, dropped or judged is written with the call's result.
 
 use super::Agent;
-use crate::tools::memory::{self, Keeper, find};
-use crate::tools::{DropMemoryArgs, FindMemoriesArgs, Outcome, SaveMemoryArgs};
+use crate::tools::memory::{self, Keeper, find, judge};
+use crate::tools::{DropMemoryArgs, FindMemoriesArgs, JudgeMemoriesArgs, Outcome, SaveMemoryArgs};
 use forge_core::redact::Redactor;
 use forge_store::{Connection, StoreError};
 
@@ -20,13 +20,17 @@ impl Agent {
         memory::drop_one(&args, self.keeper(), &secrets)
     }
 
+    pub(super) fn judge_memories(&self, args: JudgeMemoriesArgs) -> Outcome {
+        judge::judge(args, self.keeper())
+    }
+
     pub(super) async fn find_memories(&self, args: FindMemoriesArgs) -> Outcome {
         let bot = self.run.bot.clone();
         self.with_memories(move |conn, secrets| find::find(conn, &bot, &args, secrets))
             .await
     }
 
-    /// This run, as what saves or drops its bot's memories.
+    /// This run, as what saves, drops or judges its bot's memories.
     fn keeper(&self) -> Keeper {
         Keeper {
             bot: self.run.bot.clone(),

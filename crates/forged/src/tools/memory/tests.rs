@@ -1,4 +1,5 @@
 use super::find::{FindMemoriesArgs, find};
+use super::judge::{self, JudgeMemoriesArgs};
 use super::*;
 use crate::testing::{FACTORY, new_run};
 use forge_core::Slug;
@@ -91,6 +92,26 @@ fn dropping(tx: &mut Tx<'_>, run: &str, number: i64, why: &str) -> (String, bool
         Some(Write::DropMemory(m)) => put_drop(tx, &m).expect("written"),
         other => panic!("{other:?}"),
     }
+}
+
+fn judging(tx: &mut Tx<'_>, run: &str, held: &[i64], wrong: &[i64]) -> (String, bool) {
+    let args = JudgeMemoriesArgs {
+        held: held.into(),
+        wrong: wrong.into(),
+    };
+    let checked = judge::judge(args, by(run));
+    match checked.write {
+        Some(Write::JudgeMemories(m)) => judge::put(tx, &m).expect("written"),
+        other => {
+            assert_eq!(other, None);
+            (checked.text, checked.ok)
+        }
+    }
+}
+
+fn score_of(tx: &Tx<'_>, id: i64) -> i64 {
+    let found = memories::get(tx.conn(), id).expect("read");
+    found.expect("a memory").score
 }
 
 fn numbered(tx: &Tx<'_>, bot: &str, number: i64) -> Outcome {
@@ -383,6 +404,123 @@ async fn a_mark_stays_and_a_marked_run_changes_nothing_unmarked() {
         let (_, ok) = dropping(tx, "told", 4, "you said so");
         assert!(ok);
         assert!(!runs::tainted(tx.conn(), "told")?);
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// ADR 67, point 14: what a memory starts at says who it's from.
+#[tokio::test]
+async fn a_run_says_which_held_and_which_were_wrong() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        for (run, text, starts) in [
+            ("told", "The tests need Postgres.", 70),
+            ("card", "Clippy runs last.", 50),
+            ("marked", "A page about zebras.", 40),
+        ] {
+            let (said, ok) = call(tx, run, &args(text));
+            assert!(ok, "{said}");
+            let id = memories::count(tx.conn(), "developer")?;
+            assert_eq!(score_of(tx, i64::try_from(id).expect("few")), starts);
+        }
+
+        let said = judging(tx, "card", &[1], &[2]);
+        let both = "Memory 1 held.\nMemory 2 was wrong.";
+        assert_eq!(said, (both.into(), true));
+        assert_eq!([1, 2].map(|id| score_of(tx, id)), [80, 30]);
+        let said = judging(tx, "card", &[1], &[2]);
+        let again = "Memory 1 held, which counts once for each card, and has.\nMemory 2 was \
+                     wrong, which this run said already.";
+        assert_eq!(said, (again.into(), true));
+        assert_eq!([1, 2].map(|id| score_of(tx, id)), [80, 30]);
+
+        let (said, ok) = judging(tx, "card", &[1], &[1]);
+        assert!(!ok && said.contains("in both"), "{said}");
+        let said = judging(tx, "card", &[], &[]);
+        assert_eq!(said, ("Kept as they are.".into(), true));
+        let (said, ok) = judging(tx, "told", &[9], &[2]);
+        assert!(!ok && said.contains("no memory of that number"), "{said}");
+        assert!(said.contains("wrong once too often"), "{said}");
+        assert!(memories::current(tx.conn(), "developer", 2)?.is_none());
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// A page can't raise what the bot knows, nor bring it down.
+#[tokio::test]
+async fn a_marked_run_judges_nothing_unmarked_and_none_judges_another_projects() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        call(tx, "card", &args("The tests need Postgres."));
+        call(tx, "card", &args("Clippy runs last."));
+        of_shop(tx, 2);
+        call(tx, "marked", &args("A page about zebras."));
+        for (held, wrong) in [([1].as_slice(), [].as_slice()), (&[], &[1])] {
+            for run in ["marked", "told-marked"] {
+                let (said, ok) = judging(tx, run, held, wrong);
+                assert!(!ok && said.contains("wasn't judged"), "{run}: {said}");
+                assert!(said.contains("read untrusted content"), "{run}: {said}");
+            }
+        }
+        for run in ["card", "told"] {
+            for (held, wrong) in [([2].as_slice(), [].as_slice()), (&[], &[2])] {
+                let (said, ok) = judging(tx, run, held, wrong);
+                assert!(!ok && said.contains("another project's"), "{run}: {said}");
+            }
+        }
+        assert_eq!([1, 2].map(|id| score_of(tx, id)), [50, 50]);
+        // Its own kind it judges.
+        let (said, ok) = judging(tx, "told-marked", &[3], &[]);
+        assert!(ok, "{said}");
+        assert_eq!(score_of(tx, 3), 50);
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+#[tokio::test]
+async fn one_said_again_held_and_takes_the_project_it_held_in() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        call(tx, "card", &args("The tests need Postgres."));
+        tx.conn()
+            .execute("UPDATE memories SET project = NULL", [])?;
+        let same = SaveMemoryArgs {
+            same_as: Some(1),
+            ..args("The tests need Postgres.")
+        };
+        let (said, ok) = call(tx, "told", &same);
+        let already = "Nothing new was saved: memory 1 says it already.";
+        assert_eq!((&*said, ok), (already, true));
+        let kept = memories::get(tx.conn(), 1)?.expect("saved");
+        assert_eq!(kept.whose, Whose::Project(FACTORY.into()));
+        assert_eq!(kept.score, 60);
+        Ok(())
+    });
+    tried.await.expect("tried");
+}
+
+/// ADR 67, point 3, as its bot is told of it.
+#[tokio::test]
+async fn two_projects_that_say_the_same_make_one_for_every_project() {
+    let (_dir, store) = store().await;
+    let tried = store.write(2, |tx| {
+        call(tx, "told", &args("The tests need Postgres."));
+        of_shop(tx, 1);
+        tx.conn().execute("UPDATE memories SET score = 80", [])?;
+        let same = SaveMemoryArgs {
+            same_as: Some(1),
+            ..args("The tests need Postgres.")
+        };
+        // 0.90 and 0.60 are 0.75 together.
+        assert_eq!(call(tx, "card", &same).0, "Saved as memory 2.");
+        let (said, ok) = judging(tx, "told", &[2], &[]);
+        assert!(ok && said.contains("memory 1, for every project"), "{said}");
+        let one = memories::get(tx.conn(), 1)?.expect("it stays");
+        assert_eq!((one.whose, one.score), (Whose::EveryProject, 80));
+        assert!(memories::current(tx.conn(), "developer", 2)?.is_none());
         Ok(())
     });
     tried.await.expect("tried");

@@ -184,15 +184,20 @@ there start with those memories, the ones that share words with what it's asked 
 that holds everywhere, tell the bot yourself: `@docs-writer remember for every project: say which
 commands you ran`. A card, a routine or a run that read something from outside can't save one for
 every project. A memory from before Forge kept this says `project not known`, and a run gets it only if
-it fits what's asked.
+it fits what's asked. Once it holds in a run, it's that project's.
+
+Each memory has a score, from 0.3 to 0.9. At the end of its work a bot says which memories held and which were
+wrong: that moves their scores, and those with the highest come first in later runs. One that nobody needs loses
+a little each week its bot works in that project, and goes when its score runs out. When a bot learned the same
+in two projects, and it held often enough in both, it becomes one memory for every project by itself.
 
 Bots keep their memories up themselves. Tell one what's wrong or has changed, in the factory's chat:
 `@docs-writer forget that the build needs Node 18`, or `@docs-writer why do you believe that?`. It finds
 the memory you mean, in any project, and drops it, replaces it or says what it learned it from. By itself,
 on a card or in a routine, it changes what it learned in that project, not what holds for every project or in
 another one. It may drop one marked `!` from any project, unless that run read something from outside. What's
-replaced or dropped can still be read for 30 days, and then its text is deleted. At 500 the least used one
-makes room. A bot you add from the starter or a template, or say yes to when a bot proposes it, begins with
+replaced or dropped can still be read for 30 days, and then its text is deleted. At 500 the one with the
+lowest score makes room. A bot you add from the starter or a template, or say yes to when a bot proposes it, begins with
 no memories, also if an earlier bot had its id: that one's are listed with what's gone. What you answered
 "always on this Mac" for the earlier one is dropped as you add a bot from the starter; a template's preview
 shows it, and the new bot has it too. The same goes for a bot that a template's update brings. If the folder
@@ -202,7 +207,7 @@ later runs are told its number and not its words.
 
 You see everything a bot keeps and change none of it by hand. `/memory docs-writer` opens its page: its
 memories by project, what went lately, and under the list why the bot believes the one you're on. `⏎` opens
-the card it was learned on. From a shell:
+the card it was learned on. From a shell, where you see the scores too:
 
 ```sh
 forge memory list docs-writer
