@@ -10,17 +10,21 @@ public struct RootView: View {
     /// None on the made-up factory, which nothing is paired with.
     let pairAgain: PairAgain?
 
+    /// What a script asked to see first, as `StartsAt` reads it.
+    let opening: StartsAt?
+
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
     /// The screen's width.
     @State private var wide: CGFloat = 0
 
-    public init(session: Session) {
-        self.init(session: session, pairAgain: nil)
+    /// `opening` is what shows first, for a script that takes pictures.
+    public init(session: Session, opening: String? = nil) {
+        self.init(session: session, pairAgain: nil, opening: opening.flatMap(StartsAt.init))
     }
 
-    init(session: Session, pairAgain: PairAgain?) {
-        (self.session, self.pairAgain) = (session, pairAgain)
+    init(session: Session, pairAgain: PairAgain?, opening: StartsAt? = nil) {
+        (self.session, self.pairAgain, self.opening) = (session, pairAgain, opening)
     }
 
     public var body: some View {
@@ -38,7 +42,13 @@ public struct RootView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wide = $0 }
         .environment(whereabouts)
         .environment(\.tabMarks, TabMarks(session.shown))
-        .onChange(of: session.shown?.id, initial: true) { _, shown in whereabouts.show(shown) }
+        .onChange(of: session.shown?.id, initial: true) { old, shown in
+            whereabouts.show(shown)
+            if old == nil, shown != nil, let opening {
+                whereabouts.start(at: opening)
+                showsSettings = opening.isSettings
+            }
+        }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
     }

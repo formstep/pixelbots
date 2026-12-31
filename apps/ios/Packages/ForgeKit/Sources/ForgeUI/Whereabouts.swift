@@ -78,6 +78,12 @@ final class Whereabouts {
         }
     }
 
+    /// Where a script asked to begin.
+    func start(at opening: StartsAt) {
+        tab = opening.tab
+        open[tab] = opening.places
+    }
+
     /// Another factory is shown: each tab is at its first screen.
     func show(_ shown: String?) {
         (open, beside) = ([:], nil)
@@ -112,4 +118,35 @@ enum Place: Hashable {
     case routine(String)
     case routines
     case runs
+}
+
+/// Where the app begins when a script says so with `-open <place>`: a tab, and
+/// what's open on it. It's for pictures of the made-up factory.
+struct StartsAt: Equatable {
+    var tab = Tabs.waiting
+    var places: [Place] = []
+    var isSettings = false
+
+    init?(_ written: String) {
+        let parts = written.split(separator: ":", maxSplits: 1).map(String.init)
+        switch (parts.first, parts.dropFirst().first) {
+        case ("waiting", nil): break
+        case ("projects", nil): tab = .projects
+        case ("bots", nil): tab = .bots
+        case ("quiet", nil): (tab, places) = (.projects, [.quiet])
+        case ("project", let name?): (tab, places) = (.projects, [.project(name)])
+        case ("chat", nil): (tab, places) = (.bots, [.factorysChat])
+        case ("chat", let name?): (tab, places) = (.projects, [.project(name), .chat(name)])
+        case ("card", let number?): (tab, places) = (.projects, [Int(number).map(Place.card) ?? .runs])
+        case ("bot", let bot?): (tab, places) = (.bots, [.bot(bot)])
+        case ("activity", nil): places = [.activity]
+        case ("used", nil): places = [.used]
+        case ("runs", nil): places = [.activity, .runs]
+        case ("routines", nil): places = [.activity, .routines]
+        case ("run", let number?): places = [Int(number).map(Place.run) ?? .runs]
+        case ("routine", let name?): places = [.routine(name)]
+        case ("settings", nil): isSettings = true
+        default: return nil
+        }
+    }
 }
