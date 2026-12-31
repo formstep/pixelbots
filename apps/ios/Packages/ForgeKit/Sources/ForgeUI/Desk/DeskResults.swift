@@ -62,12 +62,61 @@ private struct ResultView: View {
                 .buttonStyle(.plain)
                 .lighterWhenOver()
             }
-            if result.tainted { DeskOutside() }
-            if result.has(.after) { ResultPictures(store: store, result: result) }
-            if !result.tried.isEmpty {
-                Tried(bot: inALine(result.bot), tried: result.tried)
+            ResultShown(store: store, result: result)
+        }
+    }
+}
+
+/// The pictures of a result, and what was tried.
+private struct ResultShown: View {
+    let store: FactoryStore
+    let result: ResultInfo
+
+    var body: some View {
+        if result.tainted { DeskOutside() }
+        if result.has(.after) { ResultPictures(store: store, result: result) }
+        if !result.tried.isEmpty {
+            Tried(bot: inALine(result.bot), tried: result.tried)
+        }
+    }
+}
+
+/// What a card's work came to, where you're asked whether it's done. All of
+/// it is its bot's word, and it says so.
+struct DeskAskedResult: View {
+    let store: FactoryStore
+    let done: Ask.Done
+    /// The run after which you're asked.
+    let run: Int?
+
+    var body: some View {
+        let result = store.shelf.results.value?.first { $0.card == done.card }
+        VStack(alignment: .leading, spacing: Space.l) {
+            if let result {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(verbatim: "What \(inALine(result.bot)) shows you")
+                        .type(.subheadline)
+                        .foregroundStyle(Paint.muted)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(verbatim: inALine(result.words))
+                        .type(.headline)
+                        .foregroundStyle(Paint.text)
+                    if isOlder(result) {
+                        Text("\(inALine(result.bot)) worked on it again since.")
+                            .type(.footnote)
+                            .foregroundStyle(Paint.muted)
+                    }
+                }
+                ResultShown(store: store, result: result)
             }
         }
+        .task(id: store.isConnected) { store.want(.results) }
+    }
+
+    /// Whether its bot was at the card once more and showed nothing new.
+    /// Another's run after it is most often a review.
+    private func isOlder(_ result: ResultInfo) -> Bool {
+        done.said?.bot == result.bot && run.map { result.run < $0 } == true
     }
 }
 
@@ -158,6 +207,7 @@ private struct Tried: View {
         let came =
             switch (failed, tried.count) {
             case (0, 1): "It worked."
+            case (0, 2): "Both worked."
             case (0, let all): "All \(all) worked."
             case (let some, let all): "\(some) of \(all) didn't work."
             }

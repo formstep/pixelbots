@@ -4,8 +4,8 @@
 
 use forge_proto::{
     ALL, ApprovalInfo, BoardInfo, BoardSummary, BotInfo, CardDetail, FactorySummary, MacSettings,
-    MessageInfo, ProjectInfo, RoutineFire, RoutineList, RunSummary, StepInfo, UsageLimits,
-    UsageSummary,
+    MessageInfo, ProjectInfo, ResultInfo, RoutineFire, RoutineList, RunSummary, StepInfo,
+    UsageLimits, UsageSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -37,6 +37,9 @@ fn the_made_up_factory_is_in_the_wires_shape() {
     let mac = read("limits.json");
     is_wire::<UsageLimits>("usage.limits", &mac["usage.limits"]);
     is_wire::<MacSettings>("settings.get", &mac["settings.get"]);
+    // Only the Mac app's.
+    let desk = read("acme-desk.json");
+    is_wire::<Vec<ResultInfo>>("result.list", &desk["results"]);
     for file in ["acme.json", "notes-app.json"] {
         let mut factory = read(file);
         // The app makes each project's board out of this one.
