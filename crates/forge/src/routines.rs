@@ -1,6 +1,5 @@
-//! Routines in words (spec §9.1), the same in `forge routine` and on
-//! the factory page: how one is on this Mac, what last happened to it and
-//! when it's due next.
+//! Routines in words (spec §9.1), as `forge routine` says them: how one is
+//! on this Mac, what last happened to it and when it's due next.
 
 use crate::text::clean;
 use crate::when::near;
@@ -12,15 +11,12 @@ use forge_proto::{
 /// What letting them all start again did.
 pub const RESUMED: &str = "Routines start their bots again.";
 
-/// What lets them all start again, as it's typed in the TUI.
-pub const RESUME: &str = "/routines resume-all";
-/// And in a shell.
-pub const RESUME_IN_SHELL: &str = "forge routine resume-all";
+/// What lets them all start again.
+const RESUME: &str = "forge routine resume-all";
 
-/// What pausing them all did, with the runs it left going; `resume` is what
-/// ends it where this is read.
-pub fn paused(paused: &RoutinesPaused, resume: &str) -> String {
-    let what = format!("No routine starts anything until you let them again (`{resume}`)");
+/// What pausing them all did, with the runs it left going.
+pub fn paused(paused: &RoutinesPaused) -> String {
+    let what = format!("No routine starts anything until you let them again (`{RESUME}`)");
     let numbers = |all: &[u64]| all.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
     let mut going = Vec::new();
     if !paused.under_way.is_empty() {
@@ -40,11 +36,11 @@ pub fn paused(paused: &RoutinesPaused, resume: &str) -> String {
 }
 
 /// Why none of them starts anything here, if none does, and what to do
-/// about it; `resume` is what ends a pause where this is read.
-pub fn none_start(list: &RoutineList, resume: &str) -> Option<String> {
+/// about it.
+pub fn none_start(list: &RoutineList) -> Option<String> {
     if list.paused_at_ms.is_some() {
         return Some(format!(
-            "paused, all of them, until you let them start again (`{resume}`)"
+            "paused, all of them, until you let them start again (`{RESUME}`)"
         ));
     }
     if list.here {
@@ -168,9 +164,9 @@ mod tests {
                 under_way: under_way.to_vec(),
                 workflow_runs: workflow_runs.to_vec(),
             };
-            paused(&all, RESUME)
+            super::paused(&all)
         };
-        assert!(paused(&[], &[]).ends_with("(`/routines resume-all`)."));
+        assert!(paused(&[], &[]).ends_with("(`forge routine resume-all`)."));
         assert!(paused(&[3, 4], &[]).ends_with("yours to cancel: run #3, #4."));
         assert!(
             paused(&[3], &[2]).ends_with("yours to cancel: run #3; workflow run #2."),
@@ -218,22 +214,17 @@ mod tests {
             paused_at_ms: paused,
             routines: Vec::new(),
         };
-        assert_eq!(
-            none_start(&list(Some("erik-mbp"), true, None), RESUME),
-            None
-        );
-        let said = |l: RoutineList| none_start(&l, RESUME).expect("none start");
+        assert_eq!(none_start(&list(Some("erik-mbp"), true, None)), None);
+        let said = |l: RoutineList| none_start(&l).expect("none start");
         assert!(said(list(Some("kari-mbp"), false, None)).contains("they run on kari-mbp"));
         assert_eq!(
             said(list(None, false, None)),
             "no Mac runs them yet: name one in forge.toml, with `[routines]` and \
              `host = \"erik-mbp\"` for this one"
         );
-        let paused = list(Some("erik-mbp"), true, Some(5));
         assert_eq!(
-            none_start(&paused, RESUME_IN_SHELL).expect("paused"),
+            said(list(Some("erik-mbp"), true, Some(5))),
             "paused, all of them, until you let them start again (`forge routine resume-all`)"
         );
-        assert!(said(paused).ends_with("again (`/routines resume-all`)"));
     }
 }

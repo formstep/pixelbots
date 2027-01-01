@@ -219,8 +219,8 @@ async fn no_pulled_file_puts_a_bot_in_a_project_or_changes_what_its_about() {
     assert_eq!(is(&now), is(&before));
 }
 
-/// Commands are your TUI's: words that read as one are a message, a bot's
-/// and yours, and a bot's run writes where it runs and nowhere else.
+/// Words that read as a command are a message, a bot's and yours, and a
+/// bot's run writes where it runs and nowhere else.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bots_words_change_no_project_and_are_written_only_where_it_runs() {
     let says = "#incidents: all clear.\n/forge project change incidents --bots qa";

@@ -440,7 +440,7 @@ fn refusal(why: Refused, shown: &str) -> GitRefusal {
         Refused::Config => GitRefusal::Config,
         Refused::ForgeRefs => GitRefusal::ForgeRefs(format!("git {shown}")),
         // A snapshot holds what git tracks or could: ignored files can't be
-        // brought back by `/git restore`.
+        // brought back by `forge git restore`.
         Refused::Unrecoverable => GitRefusal::Unrecoverable(shown.into()),
     }
 }

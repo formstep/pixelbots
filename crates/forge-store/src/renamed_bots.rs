@@ -26,6 +26,15 @@ pub struct Pending {
     pub folder: String,
     pub new_folder: String,
     pub files: Vec<Rewrite>,
+    pub local: Identity,
+}
+
+/// Exact original local state. Mandatory in the journal: old journals without
+/// this proof must be refused, not interpreted as absent grants and pins.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identity {
+    pub grants: Option<Vec<forge_core::permissions::Grant>>,
+    pub pin: Option<String>,
 }
 
 /// The old names and their current ids. An old name is not a forwarding alias.
@@ -100,7 +109,7 @@ pub fn begin(tx: &mut Tx<'_>, plan: &Pending) -> Result<()> {
 
 /// Refuse starts by either name during the file work, and by an old name
 /// forever after it. Calling an old @ name must say the new one, not start it.
-pub(crate) fn must_stay(conn: &Connection, bot: &str) -> Result<()> {
+pub fn must_stay(conn: &Connection, bot: &str) -> Result<()> {
     let new: Option<String> = conn
         .query_row("SELECT bot FROM renamed_bots WHERE old = ?1", [bot], |r| {
             r.get(0)
@@ -117,6 +126,60 @@ pub(crate) fn must_stay(conn: &Connection, bot: &str) -> Result<()> {
         return Err(StoreError::Conflict(
             "a bot rename is unfinished; restart forged to finish it".into(),
         ));
+    }
+    Ok(())
+}
+
+/// Check structured bot references, never arbitrary instruction text. This is
+/// used at the transactional admission boundaries for captured configurations.
+pub(crate) fn references(conn: &Connection, value: &serde_json::Value) -> Result<()> {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (key, value) in fields {
+                match (key.as_str(), value) {
+                    ("bot" | "by", serde_json::Value::String(bot)) => must_stay(conn, bot)?,
+                    ("bot", serde_json::Value::Object(bot)) => {
+                        if let Some(id) = bot.get("id").and_then(serde_json::Value::as_str) {
+                            must_stay(conn, id)?;
+                        }
+                    }
+                    ("bots", serde_json::Value::Array(bots)) => {
+                        for bot in bots.iter().filter_map(serde_json::Value::as_str) {
+                            must_stay(conn, bot)?;
+                        }
+                    }
+                    ("new_bots", serde_json::Value::Array(bots)) => {
+                        for bot in bots {
+                            if let Some(id) = bot.get("id").and_then(serde_json::Value::as_str) {
+                                must_stay(conn, id)?;
+                            }
+                        }
+                    }
+                    ("assignee" | "created_by", serde_json::Value::String(who)) => {
+                        if let Some(bot) = who.strip_prefix("bot:") {
+                            must_stay(conn, bot)?;
+                        }
+                    }
+                    ("path" | "file", serde_json::Value::String(path)) => file(conn, path)?,
+                    _ => {}
+                }
+                references(conn, value)?;
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                references(conn, value)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn file(conn: &Connection, path: &str) -> Result<()> {
+    let parts = path.split('/').collect::<Vec<_>>();
+    if let ["bots", bot, ..] | ["templates", _, "bots", bot, ..] = parts.as_slice() {
+        must_stay(conn, bot)?;
     }
     Ok(())
 }
@@ -191,7 +254,119 @@ mod tests {
             folder: "bots/developer".into(),
             new_folder: "bots/backend-developer".into(),
             files: vec![],
+            local: Identity::default(),
         }
+    }
+
+    fn stale_admissions_are_refused(tx: &mut Tx<'_>, bot: &str, current: bool) -> Result<()> {
+        use crate::{approvals, proposals, snapshots, workflow_runs};
+        use forge_core::approval::{Ask, NewBotAsk, RunStartAsk};
+        let check = |error: StoreError| {
+            assert!(matches!(error, StoreError::Conflict(_)));
+            assert!(
+                error.to_string().contains(if current {
+                    "now called `backend-developer`"
+                } else {
+                    "rename is unfinished"
+                }),
+                "{error}"
+            );
+        };
+        check(faces::settle(tx, &[bot.into()]).unwrap_err());
+        let body =
+            json!({"workflows": {"build": {"step": [{"kind": "bot", "bot": bot}]}}}).to_string();
+        snapshots::put(tx, bot, &body)?;
+        check(
+            workflow_runs::insert(
+                tx,
+                workflow_runs::NewWorkflowRun {
+                    id: "late-workflow",
+                    number: 1,
+                    workflow: "build",
+                    version: 1,
+                    config_snapshot: bot,
+                    inputs: &json!({}),
+                    channel: "all",
+                    project: "shop",
+                    card: None,
+                    worktree: None,
+                    authorization: forge_core::authz::Authorization::Workflow,
+                    chain: None,
+                    budget_tokens: 100,
+                    routine: None,
+                },
+            )
+            .unwrap_err(),
+        );
+        let file = format!("bots/{bot}/bot.toml");
+        check(
+            proposals::add(
+                tx,
+                proposals::NewProposal {
+                    approval_id: 999,
+                    kind: "bot",
+                    target_path: &file,
+                    origin_run_id: None,
+                    tainted: false,
+                    base_sha256: "",
+                    content: "",
+                },
+            )
+            .unwrap_err(),
+        );
+        let new = forge_core::new_bot::NewBot {
+            id: Slug::new(bot).unwrap(),
+            name: "A bot".into(),
+            job: "Work".into(),
+            instructions: "Work".into(),
+            like: Slug::new("backend-developer").unwrap(),
+            bot_toml: String::new(),
+        };
+        for ask in [
+            Ask::NewBot(Box::new(NewBotAsk {
+                by: "lead".into(),
+                bot: new,
+            })),
+            Ask::RunStart(RunStartAsk::new(bot, "lead", "all", 1, "said", "Work")),
+        ] {
+            check(
+                approvals::ask(
+                    tx,
+                    approvals::NewApproval {
+                        ask: &ask,
+                        run_id: None,
+                        call_key: None,
+                        requested_by: "lead",
+                        channel: Some("all"),
+                    },
+                )
+                .unwrap_err(),
+            );
+        }
+        assert!(workflow_runs::get(tx.conn(), "late-workflow")?.is_none());
+        assert_eq!(
+            tx.conn()
+                .query_row("SELECT count(*) FROM approvals", [], |r| r.get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reservations_cover_stale_workflows_creation_proposals_and_asks() {
+        let (_dir, store) = store().await;
+        store
+            .write(10, |tx| {
+                let p = plan();
+                begin(tx, &p)?;
+                stale_admissions_are_refused(tx, p.bot.as_str(), false)?;
+                stale_admissions_are_refused(tx, p.to.as_str(), false)?;
+                finish(tx, &p)?;
+                stale_admissions_are_refused(tx, p.bot.as_str(), true)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

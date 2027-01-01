@@ -708,8 +708,8 @@ async fn a_call_of_a_server_disconnected_since_is_refused_with_how_to_connect_it
     assert_eq!(
         last_results(&d),
         [
-            "`github.echo` can't be called: `github` isn't connected on this Mac: `/connect \
-             github`."
+            "`github.echo` can't be called: `github` isn't connected on this Mac: `forge \
+             mcp connect github`."
         ]
     );
 }

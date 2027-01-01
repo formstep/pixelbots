@@ -18,9 +18,9 @@ what it finds becomes follow-ups and cards.
    since the last pass. Look for things the summary can't count: a bot that misread its card, a
    wrong or half-done fix, a reply that would confuse you.
 3. **The newcomer trial** ([newcomer.md](newcomer.md)), on a release build of the milestone.
-4. **The screens.** `cargo build --bins && scripts/tui_shots.sh <folder>` (fake `claude`, a
-   throwaway daemon), then compare each shot with its mockup in [docs/design/](../design/).
-   Note what differs, what's missing, and what doesn't fit at the small size.
+4. **The screens.** Use the Mac app against a throwaway Forge, with its fake `claude`, never your
+   everyday Forge. Compare what you see with the app spec and [app drawings](../design/README.md).
+   Note what differs, what's missing, and what doesn't fit in a narrow window.
 
 ## Reading the summary
 

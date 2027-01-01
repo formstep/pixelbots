@@ -54,6 +54,15 @@ impl<'a> Written<'a> {
     pub(super) async fn new(host: &'a FactoryHost, new: &[NewBot]) -> Result<Self, Failure> {
         let no_load = host.hold_loads().await;
         let bots: Vec<BotFiles> = new.iter().map(BotFiles::of).collect();
+        let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+        host.store
+            .read(move |conn| {
+                for id in ids {
+                    forge_store::renamed_bots::must_stay(conn, &id)?;
+                }
+                Ok(())
+            })
+            .await?;
         let (root, files) = (host.path.clone(), bots.clone());
         let write = move || new_bots::write(&root, &files).map_err(Failure::conflict);
         blocking("bots", write).await?;
@@ -78,6 +87,9 @@ impl<'a> Written<'a> {
         let ids: Vec<String> = self.bots.iter().map(|bot| bot.id.clone()).collect();
         let tells = tells(daemon, asked, new_on_disk(&self.bots));
         move |tx| {
+            for id in &ids {
+                forge_store::renamed_bots::must_stay(tx.conn(), id)?;
+            }
             for id in &ids {
                 gone::earlier_bots(tx, id)?;
             }

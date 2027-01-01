@@ -187,6 +187,13 @@ pub fn number(tx: &mut Tx<'_>) -> Result<i64> {
 /// Start a workflow run: `workflow.started`.
 pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
     crate::projects::must_exist(tx.conn(), new.project)?;
+    if let Some(body) = crate::snapshots::get(tx.conn(), new.config_snapshot)? {
+        let snapshot: Value =
+            serde_json::from_str(&body).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        if let Some(workflow) = snapshot.get("workflows").and_then(|w| w.get(new.workflow)) {
+            crate::renamed_bots::references(tx.conn(), workflow)?;
+        }
+    }
     let number = new.number;
     let (root_id, depth) = new.chain.unwrap_or((new.id, 0));
     let tree = new.worktree;

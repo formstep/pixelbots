@@ -4,8 +4,8 @@
 //! the columns a terminal gives it. Counted any other way, a row could be
 //! wider than it says, and what's past its end isn't shown.
 
-use ratatui::buffer::CellWidth;
 use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 /// The most columns of a piece: wide letters and emoji take two.
 const WIDEST: usize = 2;
@@ -40,12 +40,15 @@ pub fn wide(text: &str) -> usize {
 }
 
 /// The columns one piece takes. A control character isn't drawn.
+///
+/// The half-wide marks `ﾞ` and `ﾟ` count one more than they may take: at
+/// worst a line ends early, and none runs past the terminal's edge.
 fn width(piece: &str) -> usize {
     if piece.contains(char::is_control) {
-        0
-    } else {
-        usize::from(piece.cell_width())
+        return 0;
     }
+    let marks = piece.matches(['\u{FF9E}', '\u{FF9F}']).count();
+    piece.width() + marks
 }
 
 /// A piece too wide to be one, parted where it would grow past [`WIDEST`]:
@@ -211,11 +214,11 @@ mod tests {
         }
         // However many marks join a letter, each takes the columns it's
         // drawn in, and they're told apart.
-        for text in [
-            format!("\"{}", "\u{FF9E}".repeat(120)),
-            format!("⚠️{}", "\u{FF9F}".repeat(5)),
+        for (text, takes) in [
+            (format!("\"{}", "\u{FF9E}".repeat(120)), 241),
+            (format!("⚠️{}", "\u{FF9F}".repeat(5)), 12),
         ] {
-            assert_eq!(wide(&text), usize::from(text.cell_width()), "{text}");
+            assert_eq!(wide(&text), takes, "{text}");
             assert!(drawn(&text).all(|(_, w)| w <= WIDEST));
             let back: String = drawn(&text).map(|(piece, _)| piece).collect();
             assert_eq!(back, text);

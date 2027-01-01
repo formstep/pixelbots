@@ -1,7 +1,7 @@
 //! How a run, a bot and a card stands (spec §17.2), in one word.
 //!
-//! It's worked out here alone and sent with each, so the terminal, the CLI
-//! and the phone say the same of it. What's theirs is the mark, the color
+//! It's worked out here alone and sent with each, so the apps and the CLI
+//! say the same of it. What's theirs is the mark, the color
 //! and the word they show for it.
 
 use crate::board::{Column, Who};

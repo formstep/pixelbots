@@ -1,9 +1,8 @@
 //! A template in words (spec §13.2, ADR 21).
 //!
-//! The same in `forge template` and in `/install`'s form: what installing
-//! it would write, all of it. Every word from the template is text from
-//! outside: cleaned of terminal escapes and shown as the template's, never
-//! as Forge's.
+//! What installing it would write, all of it. Every word from the template is
+//! text from outside: cleaned of terminal escapes and shown as the
+//! template's, never as Forge's.
 
 use crate::text::{clean, closed_up, one_line, short};
 use forge_proto::{
@@ -11,19 +10,10 @@ use forge_proto::{
 };
 use std::path::Path;
 
-/// How a line of a preview reads.
+/// Whose words a line of a preview is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// What the template is.
-    Title,
-    /// A heading: Bots, Files.
-    Heading,
-    /// Forge's own words.
-    Plain,
-    /// What's said in passing.
-    Muted,
-    /// What stops it, or wants your attention.
-    Warn,
+pub enum Whose {
+    Forge,
     /// A line of one of the template's files: shown after [`GUTTER`], as
     /// no line of Forge's is.
     File,
@@ -34,44 +24,39 @@ pub enum Tone {
 /// command that installs what you saw.
 pub const GUTTER: &str = "│ ";
 
-/// How much of each file a preview shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shown {
-    /// Its path.
-    Paths,
-    /// Its path, then its text.
-    InFull,
-}
-
 /// One line of a preview, at its indent in spaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub indent: u16,
-    pub tone: Tone,
+    pub whose: Whose,
     pub text: String,
 }
 
 /// A line at `indent`. One of Forge's holds the template's words with one
 /// space between them, so no run of spaces in them can push what follows
 /// to a row of its own, as if Forge said it; a file's line is as it is.
-fn line(indent: u16, tone: Tone, text: impl Into<String>) -> Line {
+fn line(indent: u16, whose: Whose, text: impl Into<String>) -> Line {
     let text = text.into();
-    let text = match tone {
-        Tone::File => text,
-        _ => closed_up(&one_line(&text)).trim().to_string(),
+    let text = match whose {
+        Whose::File => text,
+        Whose::Forge => closed_up(&one_line(&text)).trim().to_string(),
     };
-    Line { indent, tone, text }
+    Line {
+        indent,
+        whose,
+        text,
+    }
 }
 
 /// Every line of `p`, in order.
 ///
 /// What it is, its bots with their permissions, its skills, routines
-/// and MCP needs, then each file, by path or in full, then why
-/// it can't be installed, if it can't.
-pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
-    let mut lines = vec![line(0, Tone::Title, heading(p))];
+/// and MCP needs, then each file in full, then why it can't be installed, if
+/// it can't.
+pub fn shown(p: &TemplatePreview) -> Vec<Line> {
+    let mut lines = vec![line(0, Whose::Forge, heading(p))];
     if !p.description.trim().is_empty() {
-        lines.push(line(0, Tone::Plain, one_line(&p.description)));
+        lines.push(line(0, Whose::Forge, one_line(&p.description)));
     }
     let folder = if p.folder.is_empty() {
         String::new()
@@ -79,8 +64,8 @@ pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
         format!(", folder {}", one_line(&p.folder))
     };
     let from = format!("from {}{folder}, commit {}", one_line(&p.url), p.commit);
-    lines.push(line(0, Tone::Muted, from));
-    lines.push(line(0, Tone::Plain, ""));
+    lines.push(line(0, Whose::Forge, from));
+    lines.push(line(0, Whose::Forge, ""));
     lines.extend(bots(p));
     let named = |label: &str, names: Vec<String>, after: &str| {
         let names = if names.is_empty() {
@@ -88,7 +73,7 @@ pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
         } else {
             names.join(", ")
         };
-        line(0, Tone::Plain, format!("{label}: {names}{after}"))
+        line(0, Whose::Forge, format!("{label}: {names}{after}"))
     };
     let skills = p.skills.iter().map(|s| one_line(s));
     lines.push(named("Skills", skills.collect(), ""));
@@ -101,38 +86,36 @@ pub fn shown(p: &TemplatePreview, files: Shown) -> Vec<Line> {
     lines.push(named("Routines", routines, off));
     for need in &p.mcp {
         let server = one_line(&need.server);
-        let (tone, text) = if need.in_factory {
-            (Tone::Plain, format!("MCP server {server}: in this factory"))
+        let text = if need.in_factory {
+            format!("MCP server {server}: in this factory")
         } else {
-            let text = format!(
-                "MCP server {server}: not in this factory's mcp/servers.toml; add it, then /connect it"
-            );
-            (Tone::Warn, text)
+            format!(
+                "MCP server {server}: not in this factory's mcp/servers.toml; add it, then \
+                 connect it with `forge mcp connect`"
+            )
         };
-        lines.push(line(0, tone, text));
+        lines.push(line(0, Whose::Forge, text));
     }
-    lines.push(line(0, Tone::Plain, ""));
+    lines.push(line(0, Whose::Forge, ""));
     lines.push(line(
         0,
-        Tone::Heading,
+        Whose::Forge,
         format!(
             "Files, {} as the template has them (text from outside, not Forge's)",
             p.files.len()
         ),
     ));
     for f in &p.files {
-        lines.push(line(0, Tone::Muted, format!("── {}", one_line(&f.path))));
-        if files == Shown::InFull {
-            for text in clean(&f.text).lines() {
-                lines.push(line(2, Tone::File, text));
-            }
+        lines.push(line(0, Whose::Forge, format!("── {}", one_line(&f.path))));
+        for text in clean(&f.text).lines() {
+            lines.push(line(2, Whose::File, text));
         }
     }
     if !p.refused.is_empty() {
-        lines.push(line(0, Tone::Plain, ""));
-        lines.push(line(0, Tone::Warn, "It can't be installed as it is:"));
+        lines.push(line(0, Whose::Forge, ""));
+        lines.push(line(0, Whose::Forge, "It can't be installed as it is:"));
         for why in &p.refused {
-            lines.push(line(2, Tone::Warn, one_line(why)));
+            lines.push(line(2, Whose::Forge, one_line(why)));
         }
     }
     lines
@@ -156,7 +139,7 @@ fn heading(p: &TemplatePreview) -> String {
 /// what you narrowed in them), any grant it would have on this Mac and how
 /// many memories of an earlier bot go.
 fn bots(p: &TemplatePreview) -> Vec<Line> {
-    let mut lines = vec![line(0, Tone::Heading, format!("Bots, {}", p.bots.len()))];
+    let mut lines = vec![line(0, Whose::Forge, format!("Bots, {}", p.bots.len()))];
     for (i, b) in p.bots.iter().enumerate() {
         let about = if b.description.trim().is_empty() {
             String::new()
@@ -169,15 +152,15 @@ fn bots(p: &TemplatePreview) -> Vec<Line> {
             String::new()
         };
         let who = format!("{nth}{} ({}){about}", one_line(&b.id), one_line(&b.name));
-        lines.push(line(2, Tone::Plain, who));
+        lines.push(line(2, Whose::Forge, who));
         let yours = clean(&b.permissions);
         if let Some(theirs) = b.narrowed_from.as_deref().map(clean) {
             narrowed(&theirs, &yours, &mut lines);
         } else {
             let said = "its permissions, as they'd be in force:";
-            lines.push(line(4, Tone::Muted, said));
+            lines.push(line(4, Whose::Forge, said));
             for text in yours.lines() {
-                lines.push(line(4, Tone::File, text));
+                lines.push(line(4, Whose::File, text));
             }
         }
         left_behind(&b.id, &b.grants, b.memories, "install", &mut lines);
@@ -193,9 +176,9 @@ fn left_behind(id: &str, grants: &[String], memories: u32, do_it: &str, lines: &
             "and your grants on this Mac for a bot named {}, which it would have too:",
             one_line(id)
         );
-        lines.push(line(4, Tone::Warn, kept));
+        lines.push(line(4, Whose::Forge, kept));
         for g in grants {
-            lines.push(line(6, Tone::Warn, one_line(g)));
+            lines.push(line(6, Whose::Forge, one_line(g)));
         }
     }
     let (memories, go) = match memories {
@@ -208,7 +191,7 @@ fn left_behind(id: &str, grants: &[String], memories: u32, do_it: &str, lines: &
          none",
         one_line(id)
     );
-    lines.push(line(4, Tone::Warn, said));
+    lines.push(line(4, Whose::Forge, said));
 }
 
 /// A bot's permissions as you narrowed them: each line the template's
@@ -218,22 +201,22 @@ fn narrowed(theirs: &str, yours: &str, lines: &mut Vec<Line>) {
     let Some(diff) = diff(theirs, yours) else {
         lines.push(line(
             4,
-            Tone::Warn,
+            Whose::Forge,
             "its permissions, as you narrowed them:",
         ));
-        lines.extend(yours.lines().map(|l| line(4, Tone::File, l)));
+        lines.extend(yours.lines().map(|l| line(4, Whose::File, l)));
         lines.push(line(
             4,
-            Tone::Muted,
+            Whose::Forge,
             "the template's own, which you narrowed:",
         ));
-        lines.extend(theirs.lines().map(|l| line(4, Tone::File, l)));
+        lines.extend(theirs.lines().map(|l| line(4, Whose::File, l)));
         return;
     };
     let said = "its permissions, as you narrowed them (− the template's, + yours):";
-    lines.push(line(4, Tone::Warn, said));
+    lines.push(line(4, Whose::Forge, said));
     for (mark, text) in diff {
-        lines.push(line(4, Tone::File, format!("{mark} {text}")));
+        lines.push(line(4, Whose::File, format!("{mark} {text}")));
     }
 }
 
@@ -287,7 +270,7 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
     let mut lines = vec![
         line(
             0,
-            Tone::Title,
+            Whose::Forge,
             format!(
                 "Update template {} from {} to {}",
                 one_line(&u.name),
@@ -297,34 +280,34 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
         ),
         line(
             0,
-            Tone::Muted,
+            Whose::Forge,
             format!("from {}{folder}, commit {}", one_line(&u.url), u.to),
         ),
-        line(0, Tone::Plain, ""),
+        line(0, Whose::Forge, ""),
     ];
     if u.files.is_empty() && u.from == u.to {
         let said = "Nothing to update: your copy is the template's.";
-        lines.push(line(0, Tone::Plain, said));
+        lines.push(line(0, Whose::Forge, said));
     } else if u.files.is_empty() {
         let said = format!(
             "Your copy has the template's changes already: applying only pins forge.lock to {}.",
             short(&u.to)
         );
-        lines.push(line(0, Tone::Plain, said));
+        lines.push(line(0, Whose::Forge, said));
     }
     for bot in &u.bots {
         let said = format!(
             "{}'s permissions change (− now, + after):",
             one_line(&bot.id)
         );
-        lines.push(line(0, Tone::Warn, said));
+        lines.push(line(0, Whose::Forge, said));
         as_changed(&bot.before, &bot.after, 4, &mut lines);
     }
     let from_before = |bot: &&TemplateNewBot| !bot.grants.is_empty() || bot.memories > 0;
     for bot in u.new_bots.iter().filter(from_before) {
         lines.push(line(
             0,
-            Tone::Warn,
+            Whose::Forge,
             format!("{} is new:", one_line(&bot.id)),
         ));
         left_behind(&bot.id, &bot.grants, bot.memories, "update", &mut lines);
@@ -335,7 +318,7 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
             "Routines it adds or changes, switched off on this Mac: {} (you switch each on)",
             names.join(", ")
         );
-        lines.push(line(0, Tone::Warn, said));
+        lines.push(line(0, Whose::Forge, said));
     }
     if let Some(why) = &u.base_unread {
         let said = format!(
@@ -344,24 +327,24 @@ pub fn updated(u: &TemplateUpdate) -> Vec<Line> {
             short(&u.from),
             one_line(why)
         );
-        lines.push(line(0, Tone::Warn, said));
+        lines.push(line(0, Whose::Forge, said));
     }
     if !u.files.is_empty() {
-        lines.push(line(0, Tone::Plain, ""));
+        lines.push(line(0, Whose::Forge, ""));
         let said = format!(
             "Files, {} changed (text from outside, not Forge's)",
             u.files.len()
         );
-        lines.push(line(0, Tone::Heading, said));
+        lines.push(line(0, Whose::Forge, said));
     }
     for f in &u.files {
         changed(f, &mut lines);
     }
     if !u.refused.is_empty() {
-        lines.push(line(0, Tone::Plain, ""));
-        lines.push(line(0, Tone::Warn, "It can't be applied as it is:"));
+        lines.push(line(0, Whose::Forge, ""));
+        lines.push(line(0, Whose::Forge, "It can't be applied as it is:"));
         for why in &u.refused {
-            lines.push(line(2, Tone::Warn, one_line(why)));
+            lines.push(line(2, Whose::Forge, one_line(why)));
         }
     }
     lines
@@ -384,16 +367,16 @@ fn changed(f: &TemplateChange, lines: &mut Vec<Line>) {
             "you both changed it, and the template removed it: yours is removed"
         }
     };
-    lines.push(line(0, Tone::Muted, format!("── {path}: {what}")));
+    lines.push(line(0, Whose::Forge, format!("── {path}: {what}")));
     let (yours, theirs) = (f.yours.as_deref(), f.theirs.as_deref());
     match (f.by, &f.base) {
         (ChangedBy::Yours, _) => {}
         (ChangedBy::Both, Some(base)) => {
-            lines.push(line(2, Tone::Muted, "yours (− at install, + yours):"));
+            lines.push(line(2, Whose::Forge, "yours (− at install, + yours):"));
             as_changed(base, yours.unwrap_or_default(), 2, lines);
             lines.push(line(
                 2,
-                Tone::Muted,
+                Whose::Forge,
                 "the template's (− at install, + the template's):",
             ));
             as_changed(base, theirs.unwrap_or_default(), 2, lines);
@@ -413,17 +396,17 @@ fn as_changed(old: &str, new: &str, indent: u16, lines: &mut Vec<Line>) {
     let (old, new) = (clean(old), clean(new));
     if let Some(diff) = diff(&old, &new) {
         for (mark, text) in diff {
-            lines.push(line(indent, Tone::File, format!("{mark} {text}")));
+            lines.push(line(indent, Whose::File, format!("{mark} {text}")));
         }
         return;
     }
     lines.extend(
         old.lines()
-            .map(|l| line(indent, Tone::File, format!("− {l}"))),
+            .map(|l| line(indent, Whose::File, format!("− {l}"))),
     );
     lines.extend(
         new.lines()
-            .map(|l| line(indent, Tone::File, format!("+ {l}"))),
+            .map(|l| line(indent, Whose::File, format!("+ {l}"))),
     );
 }
 

@@ -14,5 +14,6 @@ pub mod login_env;
 pub mod notify;
 pub mod process;
 pub mod realpath;
+pub mod rename;
 pub mod sandbox;
 pub mod secrets;

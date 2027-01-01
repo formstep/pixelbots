@@ -20,13 +20,13 @@ screens. The `forge` command stays, for scripts and for what §9 lists.
 The first time, the window asks where your Forge is, and remembers the answer:
 
 - **On this Mac.** The app talks to `forged` over its socket (in `FORGE_HOME`, else in `~/Library/Application Support/forge`) and may
-  call everything the terminal may.
+  call the local command-line client's methods.
 - **On another Mac.** This Mac is paired with that one as an iPhone is (§8).
 - **Just look around.** A made-up factory. Nothing is connected to, and it isn't remembered.
 
 "Settings" has the way back to the question. Without `forged` running the window says so and has one
 button that starts it, also over a page that was open when it stopped, if the app has a Forge inside: `forge daemon start`, which makes `forged` a login
-item as in the terminal.
+item as in the command-line client.
 
 ## 3. From nothing to a factory
 
@@ -147,7 +147,7 @@ that names an ask opens Chat with that exact question selected, even if the ask 
 
 Left/right arrows move between questions only while the question's field is empty; Escape means Later.
 Return never answers a permission, including a denial in words. The answers have the same neutral style.
-On this Mac you can give every answer the terminal has:
+On this Mac you can give the full set of local answers:
 
 - **Allow once,** or **deny,** with words to the bot if you like.
 - **What a yes can keep** is under a button of its own, each with the exact rule it writes: for this run,
@@ -215,8 +215,7 @@ The work page has no workflow picker or other card facts.
 ## 8. A Forge on another Mac
 
 **Letting one in.** Settings, "Phones and other Macs", shows a code. The other device reads it, both show
-six digits, and you say on this Mac whether they're the same. This is R§4.5, with the window in the place
-of the terminal.
+six digits, and you say on this Mac whether they're the same. This is R§4.5, using the app's confirmation.
 
 **Being let in.** The app takes the code by paste, shows the digits, and keeps its keys in this Mac's
 Secure Enclave, which never gives them out (R§4.1). What it may do is what R§5.4 gives a phone, by the same
@@ -229,12 +228,22 @@ one's disk and goes by the same rules (I§10.2). There's no app lock on a Mac.
 
 Both need a relay. There's none for everybody yet (R§3.9).
 
-## 9. What the terminal has and the app doesn't
+## 9. The removal and what must come first
 
-- `!` and what a shell printed, shared with a chat.
-- The event log. No `forge` command shows it either, so it needs one, or a decision to let it go, before the
-  terminal's screens do.
-- Updating a template that's installed (`forge template update`): the terminal's screens never had it.
+[tui-to-mac.md](tui-to-mac.md) preserves designer's inventory and Onur's answer of 2026-12-31.
+The eight small leftovers and the searchable event log go without replacements. Shell commands
+run in Terminal; paste what bots should read into the chat. `forge watch` prints new events.
+
+The prerequisites have been settled in `dogfood-run` (operator, card #255):
+
+- **#296:** `#` finds cards and Up recalls your messages. In the simpler app, Talk about a loaded
+  kept file carries it into Chat (§5); documents have no prompt attachment. The claim about
+  slash commands and `!` working on the Mac is gone.
+- **#297 and #298:** dropped for the simpler app (#327), not missing work to recreate. The chosen
+  project, work and question pages in §4–6 take precedence over the inventory's earlier About,
+  board-action and Waiting proposals.
+
+Updating an installed template remains a command: `forge template update`.
 
 ## 10. How it's built
 

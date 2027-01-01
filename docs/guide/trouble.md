@@ -11,8 +11,8 @@ forge status
 yours alone, that forged runs as a login item, what your login environment gives commands, that
 each factory loads, that Claude Code is installed and logged in, and that Google Chrome is
 there for the browser. It also says when the forged that runs is another build than your
-`forge`, as after an upgrade until forged is restarted; the TUI's footer says so too. It exits
-non-zero when a check fails. `/doctor` in the TUI shows the same.
+`forge`, as after an upgrade until forged is restarted. It exits non-zero when a check fails.
+The Mac app's `/about` shows its service checks.
 `status` shows forged's version, its factories and how many runs are going.
 
 A factory that doesn't load says why in both. Check its folder for every problem at once, fix
@@ -40,7 +40,7 @@ forge daemon install
 
 `restart` suspends running runs, and they go on by themselves when forged is back. `stop` waits
 until forged has ended, which can take a minute or two while runs reach the end of a step; the
-next `forge` command starts it again, and a TUI that's open waits for it. `install` sets up the
+next `forge` command starts it again; the app also offers "Start Forge". `install` sets up the
 login item if `forge doctor` says forged wasn't started by launchd; `uninstall` removes it. A Forge
 you keep apart with `FORGE_NO_LAUNCHD` refuses both: a Mac has one login item, the Forge's you use.
 
@@ -51,20 +51,19 @@ forge runs
 forge run show 12
 ```
 
-`show` prints a run's journal: every model turn and tool call, with how each ended. In the TUI,
-`runs` in the factory's `activity` lists them; `log` there shows every event, and `f` searches it. `forge
-watch` prints events as they happen.
+`show` prints a run's journal: every model turn and tool call, with how each ended. In the Mac app,
+Activity's "Every run" lists them. `forge watch` prints events as they happen.
 
 **A run waits.** It's `waiting` for your answer to an ask (`permission`), for more budget
 (`budget`), for another bot's answer (`question`), or until your Claude subscription's usage
 limit resets. Answer what's in Waiting (`forge approval list`). A usage limit needs nothing: the
 run goes on by itself once it resets, also if Forge was restarted meanwhile. With `go on after a
-limit` off in the settings it asks you first (`go_on`): press `y` in Waiting, or `forge run
+limit` off in the settings it asks you first (`go_on`): choose "Go on" on the run, or `forge run
 resume 12`. Forge sends one macOS notification when those runs come to ask, across all
 factories, and doesn't repeat it after a restart.
 
 Signed Claude Code in to another account? `forge run resume 12` starts a run now even while it
-still waits for the old limit's reset. In the terminal, open Runs and press `r` (`go on now`).
+still waits for the old limit's reset. The app's "Go on" on the run does the same.
 The old timer won't start it twice; if it reaches the limit again, it waits again.
 
 **Claude Code doesn't start.** A run is `waiting` for `start` when Claude Code was started and
@@ -81,7 +80,7 @@ list` shows an ask about it that waits ([MCP servers](connections.md#mcp-servers
 card back into Ready.
 
 **A run was cut off.** If forged was killed or your Mac lost power while a run was going, the
-run is `interrupted` and waits for you in the TUI's Waiting. `forge approval list` shows it too,
+run is `interrupted` and waits for you in the app's Waiting. `forge approval list` shows it too,
 after the asks, with the two commands that answer it:
 
 ```sh
@@ -115,7 +114,6 @@ crash, look for a stray `cargo` or `npm` before you start again.
 | copies of it, one a day, the last seven | `factories/<id>/backups/daily-<date>.db` there |
 | this Mac's folders, personal grants and how many bots work at once | `factories/<id>/local.toml` there |
 | workflow runs' worktrees | `factories/<id>/worktrees/` there |
-| the TUI's display settings | `tui.toml` there |
 | forged's log | `~/Library/Logs/forge/forged.log`, older parts in `.1` to `.3` |
 | secrets and MCP connections | the Keychain |
 

@@ -143,7 +143,7 @@ pub async fn doctor(client: &Client) -> anyhow::Result<()> {
 }
 
 fn check_line(c: &Check) -> String {
-    let glyph = forge::glyphs::check(c.status).glyph;
+    let glyph = forge::glyphs::check(c.status);
     format!("{glyph} {:<22} {}", clean(&c.name), clean(&c.detail))
 }
 

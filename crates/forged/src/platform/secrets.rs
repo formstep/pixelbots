@@ -473,7 +473,7 @@ mod tests {
         assert_eq!(store.get("acme/mcp/docs").expect("get"), None);
     }
 
-    /// A refresh of a sign-in as `/disconnect` forgets it: whichever comes
+    /// A refresh of a sign-in as a disconnect forgets it: whichever comes
     /// first, nothing is kept after both.
     #[test]
     fn a_value_replaced_as_its_deleted_isnt_put_back() {

@@ -1,5 +1,5 @@
-//! Asks in words (spec §8.4, §7.3, §8.6), the same in the TUI and the CLI.
-//! What a bot wrote is cleaned of terminal escapes (spec §16.8).
+//! Asks in words (spec §8.4, §7.3, §8.6), and the answers each takes. What a
+//! bot wrote is cleaned of terminal escapes (spec §16.8).
 
 mod bot;
 mod cards;
@@ -8,20 +8,17 @@ mod plan;
 mod question;
 mod read_code;
 
-pub use bot::{bot_change_title, called, may_do, new_bot_title, retold_warning};
+pub use bot::{called, may_do, retold_warning};
 pub use cards::{
-    CARD_FROM_OUTSIDE, Changed, changes, description_words, if_kept, start_words, starts_nothing,
-    starts_tainted, starts_who,
+    CARD_FROM_OUTSIDE, changes, description_words, if_kept, start_words, starts_tainted, starts_who,
 };
 pub use done::{
-    ahead_words, both_words, changed_words, edited_words, files_words, finished, lines_words,
-    question, since_words, stays_words, untested_words,
+    ahead_words, both_words, changed_words, edited_words, finished, since_words, stays_words,
+    untested_words,
 };
-pub use plan::{
-    before_title, change_title, change_warning, plan_title, plan_warning, starts_words, then_word,
-};
+pub use plan::{before_title, change_warning, plan_warning, then_word};
 pub use question::choice_words;
-pub use read_code::{READS_ONLY, read_code_title};
+pub use read_code::READS_ONLY;
 
 use crate::text::{at_place, clean, one_line};
 use forge_proto::{
@@ -208,17 +205,11 @@ pub fn whole_text(id: u64) -> String {
     format!("`forge approval text {id}` prints the text whole")
 }
 
-/// A text a bot proposes for a factory file, as the CLI and the TUI show
-/// it: a change to one of its skills, a new brief, a glossary term or a
-/// decision record.
+/// A text a bot proposes for a factory file: a change to one of its skills,
+/// a new brief, a glossary term or a decision record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Proposed<'a> {
     pub kind: ProposedKind,
-    pub bot: &'a str,
-    /// The skill's name, the brief's, the term or the decision's.
-    pub name: &'a str,
-    /// The words a term avoids; none for the others.
-    pub avoid: &'a [String],
     pub file: &'a str,
     pub reason: &'a str,
     pub tainted: bool,
@@ -238,27 +229,6 @@ pub enum ProposedKind {
     Decision,
 }
 
-impl Proposed<'_> {
-    /// What it is, with who proposes it: `qa proposes the brief export`.
-    pub fn title(&self) -> String {
-        match self.kind {
-            ProposedKind::SkillChange => {
-                format!("{} proposes a change to the skill {}", self.bot, self.name)
-            }
-            ProposedKind::Brief => format!("{} proposes the brief {}", self.bot, self.name),
-            ProposedKind::Term => format!(
-                "{} proposes the glossary term `{}`{}",
-                self.bot,
-                self.name,
-                avoiding(self.avoid)
-            ),
-            ProposedKind::Decision => {
-                format!("{} proposes the decision {}", self.bot, self.name)
-            }
-        }
-    }
-}
-
 /// The words a term avoids, as its title says them: ``, avoiding
 /// `purchase`, `buy` ``; nothing for none.
 fn avoiding(words: &[String]) -> String {
@@ -273,9 +243,6 @@ impl<'a> From<&'a SkillChangeAsk> for Proposed<'a> {
     fn from(s: &'a SkillChangeAsk) -> Self {
         Self {
             kind: ProposedKind::SkillChange,
-            bot: &s.bot,
-            name: &s.skill,
-            avoid: &[],
             file: &s.file,
             reason: &s.reason,
             tainted: s.tainted,
@@ -290,9 +257,6 @@ impl<'a> From<&'a BriefAsk> for Proposed<'a> {
     fn from(b: &'a BriefAsk) -> Self {
         Self {
             kind: ProposedKind::Brief,
-            bot: &b.bot,
-            name: &b.name,
-            avoid: &[],
             file: &b.file,
             reason: &b.reason,
             tainted: b.tainted,
@@ -307,9 +271,6 @@ impl<'a> From<&'a TermAsk> for Proposed<'a> {
     fn from(t: &'a TermAsk) -> Self {
         Self {
             kind: ProposedKind::Term,
-            bot: &t.bot,
-            name: &t.term,
-            avoid: &t.avoid,
             file: &t.file,
             reason: &t.reason,
             tainted: t.tainted,
@@ -324,9 +285,6 @@ impl<'a> From<&'a DecisionAsk> for Proposed<'a> {
     fn from(d: &'a DecisionAsk) -> Self {
         Self {
             kind: ProposedKind::Decision,
-            bot: &d.bot,
-            name: &d.name,
-            avoid: &[],
             file: &d.file,
             reason: &d.reason,
             tainted: d.tainted,
@@ -357,48 +315,30 @@ pub enum Act {
     InWords,
 }
 
-/// One answer an ask takes, the same wherever it's offered: the TUI's
-/// keys, footer and card, and the CLI.
+/// One answer an ask takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
-    /// The keys that give it in the TUI; the first is the one shown.
-    pub keys: &'static [char],
     pub act: Act,
     /// What it does, in a few words.
     pub label: Cow<'static, str>,
-    /// What else it does, each in a row of its own under that.
+    /// What else it does, each by itself.
     pub also: Vec<String>,
-    /// Why it can't be given to this ask, if it can't: it isn't offered,
-    /// and its key says why.
-    pub refused: Option<String>,
 }
 
 impl Answer {
-    pub fn new(keys: &'static [char], act: Act, label: impl Into<Cow<'static, str>>) -> Self {
+    pub fn new(act: Act, label: impl Into<Cow<'static, str>>) -> Self {
         Self {
-            keys,
             act,
             label: label.into(),
             also: Vec::new(),
-            refused: None,
         }
-    }
-
-    /// The key shown for it.
-    pub fn key(&self) -> char {
-        self.keys.first().copied().unwrap_or(' ')
-    }
-
-    /// Whether it's offered: it isn't refused.
-    pub fn offered(&self) -> bool {
-        self.refused.is_none()
     }
 }
 
 /// The answers `ask` takes, in the order they're shown (spec §8.4, §7.3,
 /// §8.6).
 /// - A permission ask: allow once; allow for this run, always on this Mac,
-///   or always for the team, which keep a rule and are refused when no
+///   or always for the team, which keep a rule and aren't among them when no
 ///   rule can keep it; deny; and, for a command, editing it first.
 /// - Any other ask: yes (`once`) and no (`deny`), each in its own words; a
 ///   skill change's, a brief's, a term's meaning or a decision's text can
@@ -411,14 +351,14 @@ impl Answer {
 /// - A bot's question: one of its choices, or your own words.
 pub fn answers(ask: &Ask) -> Vec<Answer> {
     let yes_no = |yes: Cow<'static, str>, no: &'static str| {
-        let mut answers = vec![Answer::new(&['y', '1'], Act::Answer(GrantScope::Once), yes)];
+        let mut answers = vec![Answer::new(Act::Answer(GrantScope::Once), yes)];
         if matches!(
             ask,
             Ask::SkillChange(_) | Ask::Brief(_) | Ask::Term(_) | Ask::Decision(_)
         ) {
-            answers.push(Answer::new(&['e'], Act::Edit, "edit it first"));
+            answers.push(Answer::new(Act::Edit, "edit it first"));
         }
-        answers.push(Answer::new(&['n'], Act::Answer(GrantScope::Deny), no));
+        answers.push(Answer::new(Act::Answer(GrantScope::Deny), no));
         answers
     };
     match ask {
@@ -442,10 +382,10 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
                 let once = Act::Answer(GrantScope::Once);
                 Answer {
                     also,
-                    ..Answer::new(&['y', '1'], once, does)
+                    ..Answer::new(once, does)
                 }
             });
-            let no = done::no(d).map(|no| Answer::new(&['n'], Act::SayWhatsMissing, no));
+            let no = done::no(d).map(|no| Answer::new(Act::SayWhatsMissing, no));
             yes.into_iter().chain(no).collect()
         }
         Ask::Trust(t) => {
@@ -462,25 +402,19 @@ pub fn answers(ask: &Ask) -> Vec<Answer> {
 }
 
 fn permission(p: &PermissionAsk) -> Vec<Answer> {
-    let refused = (!p.keepable())
-        .then(|| "no rule can keep this; allow it once (1) or deny it (n)".to_string());
-    let keeping = |keys, scope, label| Answer {
-        refused: refused.clone(),
-        ..Answer::new(keys, Act::Answer(scope), label)
-    };
-    let mut answers = vec![
-        Answer::new(&['1'], Act::Answer(GrantScope::Once), "allow once"),
-        keeping(&['2', 'y'], GrantScope::Run, "allow for this run"),
-        keeping(&['3'], GrantScope::Mac, "always allow on this Mac"),
-        keeping(
-            &['4'],
-            GrantScope::Team,
-            "always allow, and share with the team",
-        ),
-        Answer::new(&['n'], Act::Answer(GrantScope::Deny), "deny"),
-    ];
+    let answer = |scope, label| Answer::new(Act::Answer(scope), label);
+    let mut answers = vec![answer(GrantScope::Once, "allow once")];
+    if p.keepable() {
+        let team = "always allow, and share with the team";
+        answers.extend([
+            answer(GrantScope::Run, "allow for this run"),
+            answer(GrantScope::Mac, "always allow on this Mac"),
+            answer(GrantScope::Team, team),
+        ]);
+    }
+    answers.push(answer(GrantScope::Deny, "deny"));
     if matches!(p.target, AskTarget::Command { .. }) {
-        answers.push(Answer::new(&['e'], Act::Edit, "edit"));
+        answers.push(Answer::new(Act::Edit, "edit"));
     }
     answers
 }
@@ -724,6 +658,30 @@ mod tests {
         ] {
             assert_eq!(given_words(line, &given), says, "{line}");
         }
+    }
+
+    #[test]
+    fn what_no_rule_can_keep_is_allowed_once_or_denied() {
+        use GrantScope::{Deny, Mac, Once, Run, Team};
+        let given = |keep| {
+            let ask = Ask::Permission(PermissionAsk {
+                tool: "run_command".into(),
+                target: AskTarget::Comment {
+                    card: 1,
+                    text: String::new(),
+                },
+                reason: None,
+                keep,
+            });
+            let acts = answers(&ask).into_iter().map(|answer| answer.act);
+            acts.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            given(Keep::Rules(vec!["echo".into()])),
+            [Once, Run, Mac, Team, Deny].map(Act::Answer)
+        );
+        let once = Keep::OnlyOnce("it's a push".into());
+        assert_eq!(given(once), [Once, Deny].map(Act::Answer));
     }
 
     #[test]

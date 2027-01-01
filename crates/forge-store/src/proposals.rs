@@ -56,6 +56,7 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Proposal> {
 }
 
 pub fn add(tx: &mut Tx<'_>, new: NewProposal<'_>) -> Result<Proposal> {
+    crate::renamed_bots::file(tx.conn(), new.target_path)?;
     tx.conn().execute(
         "INSERT INTO proposals
              (approval_id, kind, target_path, origin_run_id, tainted, base_sha256, content, project)
@@ -114,6 +115,9 @@ pub fn waiting_for(conn: &Connection, target_path: &str) -> Result<bool> {
 /// Replace the text a proposal would write (your edit); its base stays.
 /// Announced as `approval.edited`, so every client shows the new text.
 pub fn set_content(tx: &mut Tx<'_>, approval_id: i64, content: &str) -> Result<()> {
+    if let Some(proposal) = by_approval(tx.conn(), approval_id)? {
+        crate::renamed_bots::file(tx.conn(), &proposal.target_path)?;
+    }
     tx.conn().execute(
         "UPDATE proposals SET content = ?2 WHERE approval_id = ?1",
         params![approval_id, content],

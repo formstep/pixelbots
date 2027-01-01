@@ -3,9 +3,8 @@
 //! One line a run, and a run with its steps and what to know before going
 //! on with it. Fetching runs and acting on them stays with the commands.
 
-use crate::cards::CAN_GO_ON;
 use crate::text::{at_place, clean, place, short};
-use forge_proto::{RunDetail, RunStatus, RunSummary, Standing, StepStatus, WaitReason};
+use forge_proto::{RunDetail, RunStatus, RunSummary, Standing, StepStatus};
 
 /// One run on one line: number, status, bot, place, tokens.
 pub fn line(r: &RunSummary) -> String {
@@ -49,43 +48,11 @@ pub fn may_go_on(runs: &[RunSummary]) -> Vec<&RunSummary> {
     by_number(runs, |r| r.standing == Standing::CanGoOn)
 }
 
-/// Your Claude limit, reached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AtLimit {
-    /// When it resets, if that's known and still ahead.
-    pub until_ms: Option<i64>,
-}
-
-/// Whether you're at your Claude limit at `now_ms`, by Forge's own `runs`:
-/// for as long as one waits for the reset, also while others work on, and
-/// until the latest reset that any of them waits for.
-pub fn at_limit(runs: &[RunSummary], now_ms: i64) -> Option<AtLimit> {
-    let waits = |run: &&RunSummary| run.standing == Standing::WaitsForClaude;
-    let mut waiting = runs.iter().filter(waits).peekable();
-    waiting.peek()?;
-    let resets = waiting.filter_map(|run| run.limit_resets_at_ms);
-    let until_ms = resets.filter(|at| *at > now_ms).max();
-    Some(AtLimit { until_ms })
-}
-
-/// What a run waits for, where its details are said: `waits: budget`.
-pub fn waits(why: WaitReason) -> String {
-    match why {
-        WaitReason::GoOn => CAN_GO_ON.into(),
-        why => format!("waits: {why}"),
-    }
-}
-
 fn by_number(runs: &[RunSummary], which: impl Fn(&RunSummary) -> bool) -> Vec<&RunSummary> {
     let mut found: Vec<_> = runs.iter().filter(|r| which(r)).collect();
     found.sort_unstable_by_key(|r| r.number);
     found
 }
-
-/// Why a run's Claude Code may not start, and what becomes of the run.
-pub const DOESNT_START: &str = "macOS may be asking you about it, in a window of its own, as it \
-                                can after an update of Claude Code. The run goes on by itself \
-                                once Claude Code starts.";
 
 /// What a run that your Claude limit stopped asks once it has reset.
 pub const MAY_GO_ON: &str = "Claude's limit has reset: may it go on?";
@@ -116,7 +83,7 @@ pub fn waiting_line(r: &RunSummary) -> String {
 
 fn status(r: &RunSummary) -> String {
     // A glyph and a word, never color alone (spec §17.1).
-    format!("{} {}", crate::glyphs::standing(r.standing).glyph, r.status)
+    format!("{} {}", crate::glyphs::standing(r.standing), r.status)
 }
 
 /// A run, its steps, and what to know before going on with it: every step
@@ -347,68 +314,6 @@ mod tests {
         let runs = [asks, still, went_on, second];
         let numbers: Vec<u64> = may_go_on(&runs).iter().map(|r| r.number).collect();
         assert_eq!(numbers, [2, 4]);
-    }
-
-    /// It's the latest reset of the runs that still wait, and gone with the
-    /// last of them, whatever else works.
-    #[test]
-    fn youre_at_the_limit_while_a_run_waits_for_the_reset() {
-        let waits = |number, resets| RunSummary {
-            number,
-            standing: Standing::WaitsForClaude,
-            limit_resets_at_ms: resets,
-            ..summary()
-        };
-        let is = |standing, run: RunSummary| RunSummary { standing, ..run };
-        let until = |until_ms| Some(AtLimit { until_ms });
-        let (first, last) = (waits(1, Some(100)), waits(2, Some(200)));
-        let works = is(Standing::Working, summary());
-        let asks = is(Standing::CanGoOn, waits(3, None));
-        let cancelled = is(Standing::Stopped, last.clone());
-        for (what, runs, now, at) in [
-            (
-                "two",
-                vec![first.clone(), last.clone()],
-                50,
-                until(Some(200)),
-            ),
-            (
-                "one passed",
-                vec![first.clone(), last.clone()],
-                100,
-                until(Some(200)),
-            ),
-            (
-                "both passed",
-                vec![first.clone(), last.clone()],
-                200,
-                until(None),
-            ),
-            (
-                "the last cancelled",
-                vec![first.clone(), cancelled.clone()],
-                50,
-                until(Some(100)),
-            ),
-            ("both ended", vec![cancelled], 50, None),
-            (
-                "another works",
-                vec![works.clone(), first.clone()],
-                50,
-                until(Some(100)),
-            ),
-            ("no time said", vec![waits(4, None)], 50, until(None)),
-            (
-                "one said, one not",
-                vec![waits(4, None), first],
-                50,
-                until(Some(100)),
-            ),
-            ("it has reset", vec![asks, works], 50, None),
-            ("no runs", Vec::new(), 50, None),
-        ] {
-            assert_eq!(at_limit(&runs, now), at, "{what}");
-        }
     }
 
     /// A run's error can quote a model or a command: it prints cleaned.

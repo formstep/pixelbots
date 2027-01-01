@@ -64,42 +64,152 @@ fn table(table: &mut dyn TableLike, old: &Slug, new: &Slug) {
             }
             _ => {}
         }
-        if let Some(inner) = item.as_table_like_mut() {
-            self::table(inner, old, new);
-        } else if let Some(array) = item.as_array_of_tables_mut() {
-            for inner in array.iter_mut() {
-                self::table(inner, old, new);
+        match item {
+            Item::Table(inner) => self::table(inner, old, new),
+            Item::ArrayOfTables(array) => {
+                for inner in array.iter_mut() {
+                    self::table(inner, old, new);
+                }
             }
+            Item::Value(value) => nested(value, old, new),
+            Item::None => {}
         }
     }
 }
 
-/// References in prose and instructions, including @ mentions and paths.
-/// A bot id is a whole identifier, not a substring of another bot's id.
+fn nested(value: &mut Value, old: &Slug, new: &Slug) {
+    match value {
+        Value::InlineTable(inner) => table(inner, old, new),
+        Value::Array(array) => {
+            for value in array.iter_mut() {
+                nested(value, old, new);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Only explicit mentions and an inline code span containing exactly the id
+/// are certain prose references. Front matter, URLs and code blocks stay put.
 pub fn renamed_mentions(text: &str, old: &Slug, new: &Slug) -> String {
-    let identifier = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let front = front_matter_end(text);
+    let certain = |at: usize| {
+        let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        at >= front
+            && !in_url(text, at)
+            && forge_text::code::indentation(&text[line..]).1 < forge_text::code::SET_IN
+    };
+    let mut edits = forge_text::mention_spans(text)
+        .into_iter()
+        .filter(|(at, name)| *name == old.as_str() && certain(at.start))
+        .map(|(at, _)| (at, format!("@{new}")))
+        .collect::<Vec<_>>();
+    // The shared Markdown reader owns quoted/list fences and inline code.
+    // Only a whole inline span containing the id is a proven reference.
+    for at in forge_text::code::spans(text) {
+        let code = &text[at.clone()];
+        let ticks = code.bytes().take_while(|b| *b == b'`').count();
+        if ticks > 0
+            && ticks < 3
+            && code.len() == old.as_str().len() + 2 * ticks
+            && code[ticks..code.len() - ticks] == *old.as_str()
+            && code.ends_with(&"`".repeat(ticks))
+            && certain(at.start)
+        {
+            let marks = "`".repeat(ticks);
+            edits.push((at, format!("{marks}{new}{marks}")));
+        }
+    }
+    edits.sort_by_key(|(at, _)| at.start);
     let mut changed = String::with_capacity(text.len());
     let mut end = 0;
-    for (at, word) in text.match_indices(old.as_str()) {
-        if text[..at].chars().next_back().is_some_and(identifier)
-            || text[at + word.len()..]
-                .chars()
-                .next()
-                .is_some_and(identifier)
-        {
-            continue;
-        }
-        changed.push_str(&text[end..at]);
-        changed.push_str(new.as_str());
-        end = at + word.len();
+    for (at, replacement) in edits {
+        changed.push_str(&text[end..at.start]);
+        changed.push_str(&replacement);
+        end = at.end;
     }
     changed.push_str(&text[end..]);
     changed
 }
 
+fn front_matter_end(text: &str) -> usize {
+    if !text
+        .lines()
+        .next()
+        .is_some_and(|line| matches!(line, "---" | "+++"))
+    {
+        return 0;
+    }
+    let mut end = 0;
+    for (number, line) in text.split_inclusive('\n').enumerate() {
+        end += line.len();
+        if number > 0 && matches!(line.trim(), "---" | "..." | "+++") {
+            return end;
+        }
+    }
+    text.len()
+}
+
+fn in_url(text: &str, at: usize) -> bool {
+    let start = text[..at]
+        .rmatch_indices(char::is_whitespace)
+        .next()
+        .map_or(0, |(i, space)| i + space.len());
+    let end = text[at..]
+        .find(char::is_whitespace)
+        .map_or(text.len(), |i| at + i);
+    let token = &text[start..end];
+    token.contains("://") || token.starts_with("www.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prose_changes_only_certain_references() {
+        let old = Slug::new("developer").unwrap();
+        let new = Slug::new("backend-developer").unwrap();
+        let text = "---\nname: developer\ndescription: '@developer'\n---\nAsk @developer and `developer`, not developer or developer-two.\nhttps://developer.apple.com/@developer https://site/`developer`\n```rust\n@developer `developer`\n```\n    @developer\n`bots/developer/system.md` `call @developer`\n";
+        assert_eq!(
+            renamed_mentions(text, &old, &new),
+            "---\nname: developer\ndescription: '@developer'\n---\nAsk @backend-developer and `backend-developer`, not developer or developer-two.\nhttps://developer.apple.com/@developer https://site/`developer`\n```rust\n@developer `developer`\n```\n    @developer\n`bots/developer/system.md` `call @developer`\n"
+        );
+    }
+
+    #[test]
+    fn quoted_and_list_code_blocks_and_toml_front_matter_are_untouched() {
+        let old = Slug::new("developer").unwrap();
+        let new = Slug::new("backend-developer").unwrap();
+        for text in [
+            "> ```\n> @developer `developer`\n> ```\n",
+            "- ~~~\n  @developer `developer`\n  ~~~\n",
+            "+++\nname = 'developer'\ndescription = '@developer'\n+++\n",
+        ] {
+            assert_eq!(renamed_mentions(text, &old, &new), text);
+        }
+        assert_eq!(
+            renamed_mentions("Ask\u{2003}@developer", &old, &new),
+            "Ask\u{2003}@backend-developer"
+        );
+    }
+
+    #[test]
+    fn inline_workflow_steps_move_as_well_as_tables() {
+        let text = "step = [{ key = 'work', kind = 'bot', bot = 'developer', instruction = 'Ask @developer' }]\n[workflow]\nid = 'build'\nversion = 1\n";
+        let after = renamed_bot_file(
+            text,
+            &Slug::new("developer").unwrap(),
+            &Slug::new("backend-developer").unwrap(),
+        )
+        .unwrap();
+        let doc: toml::Value = toml::from_str(&after).unwrap();
+        assert_eq!(doc["step"][0]["bot"].as_str(), Some("backend-developer"));
+        assert_eq!(
+            doc["step"][0]["instruction"].as_str(),
+            Some("Ask @backend-developer")
+        );
+    }
 
     #[test]
     fn an_implicit_lead_becomes_explicit() {
@@ -148,7 +258,7 @@ mod tests {
                 &old,
                 &new
             ),
-            "@code-reviewer reviewer-two `bots/code-reviewer/system.md`"
+            "@code-reviewer reviewer-two `bots/reviewer/system.md`"
         );
         let policy = "bots = ['reviewer']\ncommands = [{rule = 'reviewer …', mode = 'never'}]\n";
         let after: toml::Value =

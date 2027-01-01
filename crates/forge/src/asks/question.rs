@@ -5,15 +5,11 @@ use super::{Act, Answer};
 use crate::text::clean;
 use forge_proto::QuestionAsk;
 
-/// The key of each choice, the first's first: a question has at most four.
-const KEYS: [&[char]; 4] = [&['1'], &['2'], &['3'], &['4']];
-
-/// No `y` or `n`: a question is neither allowed nor denied.
+/// Neither a yes nor a no: a question is neither allowed nor denied.
 pub(super) fn answers(q: &QuestionAsk) -> Vec<Answer> {
-    let picks = q.choices.iter().zip(KEYS).zip(1..);
-    let picks =
-        picks.map(|((choice, key), n)| Answer::new(key, Act::Pick(n), choice_words(choice)));
-    let words = Answer::new(&['e'], Act::InWords, "answer in words");
+    let picks = q.choices.iter().zip(1..);
+    let picks = picks.map(|(choice, n)| Answer::new(Act::Pick(n), choice_words(choice)));
+    let words = Answer::new(Act::InWords, "answer in words");
     picks.chain([words]).collect()
 }
 
@@ -38,18 +34,18 @@ mod tests {
                 tainted: false,
             };
             let all = answers(&asked).into_iter();
-            all.map(|a| (a.keys, a.act, a.label.to_string()))
+            all.map(|a| (a.act, a.label.into_owned()))
                 .collect::<Vec<_>>()
         };
-        let words: (&[char], _, _) = (&['e'], Act::InWords, "answer in words".to_string());
+        let words = (Act::InWords, "answer in words".to_string());
         assert_eq!(offered(&[]), std::slice::from_ref(&words));
         assert_eq!(
             offered(&["black", "white\n  n  deny\u{1b}[2J", "red", "blue"]),
             [
-                (&['1'][..], Act::Pick(1), "black".into()),
-                (&['2'], Act::Pick(2), "white n deny".into()),
-                (&['3'], Act::Pick(3), "red".into()),
-                (&['4'], Act::Pick(4), "blue".into()),
+                (Act::Pick(1), "black".into()),
+                (Act::Pick(2), "white n deny".into()),
+                (Act::Pick(3), "red".into()),
+                (Act::Pick(4), "blue".into()),
                 words,
             ]
         );

@@ -11,7 +11,7 @@ they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 ## Positioning
 
 **Pixelbots is a Mac app where a team of AI bots builds, tests, reviews and repairs your software.**
-An iPhone app goes with it, and the terminal's screens go once the Mac app does all they do
+An iPhone app goes with it; `forge` keeps the command-line tools
 ([ADR 69](forge/knowledge/adr/0069-the-mac-app-takes-the-terminal-screens-place.md)). You talk to the team in a chat. The bots have the tools a team has: a board, files, routines and
 projects they work on together. You follow what happens and step in where they need your yes.
 
@@ -50,14 +50,13 @@ matters, with all I need to decide."
 
 Every screen is in impeccable's **Operate** mode: the person completes a task.
 
-- **The sidebar** has every place: what waits, the factory, the projects, the bots. It says which project asks you.
-  In a narrow terminal it's hidden until you ask for it.
-- **Waiting** has everything that waits on you: one ask open and whole, and a row for each of the others. You
-  answer there.
-- **A project** has its cards in columns, its chat, its files and what it's about.
-- **A bot** shows what it works on in every project, and how it's set up.
-- **The factory** has a chat, where the lead answers what belongs to no project; its activity; what was used; the
-  knowledge all projects share; and the settings.
+The chosen layout is [the simpler apps](docs/design/simple/README.md).
+
+- **The sidebar** has the lead, bots and projects. The lead's count says what needs you.
+- **Chat** is where you ask and answer: questions stand above the lead's prompt.
+- **A project** shows Now, Done, Next and Files, with its bots and what it's about.
+- **A bot** shows Now and its timeline across projects.
+- **Settings** holds knowledge, services, permissions, memory, routines and usage; the factory's menu opens it.
 
 ## Personality
 

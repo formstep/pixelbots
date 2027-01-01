@@ -355,11 +355,11 @@ pub(super) async fn in_force(
         // A factory from before the file was guarded, or a file made
         // outside Forge where there was none.
         format!(
-            "{rel} isn't trusted yet, and waits for your answer (`/asks`): answer it, then try again"
+            "{rel} isn't trusted yet, and waits for your answer in Waiting: answer it, then try again"
         )
     } else {
         format!(
-            "{rel} was changed outside Forge, and the change waits for your answer (`/asks`): \
+            "{rel} was changed outside Forge, and the change waits for your answer in Waiting: \
              answer it, then try again"
         )
     };

@@ -58,7 +58,7 @@ fn holder(said: &str) -> Option<Pid> {
 }
 
 /// Whether nobody holds the lock on `file`. Its process id alone wouldn't
-/// say: a forged that an open TUI started keeps its id until the TUI ends.
+/// say: a forged that ended keeps its id until what started it has noticed.
 fn free(file: &File) -> anyhow::Result<bool> {
     match file.try_lock() {
         Ok(()) => {

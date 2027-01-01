@@ -50,16 +50,16 @@ Forge again. The lead then asks each time.
 
 Type `/new-bot explain each release to our customers`, or just write it in the factory's chat. The
 lead may ask you a question or two, then proposes the bot. The ask is in Waiting and shows its name
-and job, what it may do, what it asks you before and what it never does, and all that it's told. `y`
+and job, what it may do, what it asks you before and what it never does, and all that it's told. Yes
 makes it: Forge writes `bots/<id>/bot.toml` and `system.md` from what you just read, and it can work
-at once. `n` makes nothing. Commit the new folder to share the bot with your team.
+at once. No makes nothing. Commit the new folder to share the bot with your team.
 
 A bot made so may do as much as one of the bots Forge ships, but never as much as its lead. For more,
 change the `[permissions]` in its `bot.toml` yourself: no bot can.
 
 To have a bot work otherwise from now on, tell the lead: `tester should always test with an empty file`. It
 proposes the new instructions, and you see the lines that go and come. Nothing else of the bot changes.
-If you edited them while the ask waited, `y` writes nothing and you're asked again with yours.
+If you edited them while the ask waited, yes writes nothing and you're asked again with yours.
 
 If the lead had read something from outside, it proposes no bot and no instructions. Ask it again in a
 new message.
@@ -165,21 +165,14 @@ Removing the folder by hand, or pulling a teammate's commit that removes it, wor
 You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is
 every bot; in a project's chat are its bots and the lead.
 
-At the left stand the places: what waits for you, the factory, your projects and the bots. `↑/↓` go
-through them and each shows its page at once; `←/→` go through its views, `⏎` goes into the page and
-`esc` comes back out. In a terminal under 110 columns `esc` brings the places up. Projects nobody has
-touched for three days stand last.
+The Mac app's sidebar has the lead, bots and projects. Choose a project for Now, Done, Next and
+Files; choose a bot for Now and its timeline. Only Chat has a prompt. Talk to a bot, Talk about
+a project and Talk about this work open Chat with the right words begun, keeping your draft.
+Settings holds knowledge, memory, routines and the team's controls.
 
-A project has its `board` of cards, its `chat`, its `files` once it has some, and what it's `about`.
-On an open card `tab` writes on it; on the board it writes to the project. A bot has its `work` in
-every project and its `memory`. What you write on its page goes to the factory's chat, to that bot.
-The factory has its `chat`, its `activity`, what was `used`, the `knowledge` all projects share and
-the `settings`.
-What you began to write stays with its card, its bot or its chat.
-
-Mention the bots you want, by id (`@tester`) or by the `name` in their `bot.toml`, and they answer. Forge
-shows every bot by its id, the lead as `lead`. It first shows `starts docs-writer · ⏎ start · esc edit`: Enter starts them. On a bot's page
-you needn't mention it.
+Mention the bots you want, by id (`@tester`) or by the `name` in their `bot.toml`, and they answer.
+The line over the prompt says whom your message starts; Enter sends it. Talk to a bot begins
+its mention for you.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
@@ -249,9 +242,9 @@ of a bot with that id is back and waits for your trust, nothing is added until y
 One marked `!` was saved after its bot read something from outside:
 later runs are told its number and not its words.
 
-You see everything a bot keeps and change none of it by hand. `/memory docs-writer` opens its page: its
-memories by project, what went lately, and under the list why the bot believes the one you're on. `⏎` opens
-the card it was learned on. From a shell, where you see the scores too:
+You see everything a bot keeps and change none of it by hand. Open its Memory page in the app:
+memories by project, what went lately, and why the bot believes each one. A memory names the
+card it was learned on. From a shell, where you see the scores too:
 
 ```sh
 forge memory list docs-writer
@@ -300,8 +293,8 @@ daily_tokens = 3000000
 With `max_concurrent_runs` at work, the next waits for one to end. The lead's answer to you doesn't:
 it has a place of its own beside them, one message at a time.
 
-`max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set `bots at once` in
-the factory's `settings`: `⏎`, a number from 1 to 6, `⏎`. It holds at once and in place of the one
+`max_concurrent_runs` goes to every Mac with the factory. For this Mac alone, set "Working at once"
+in the Mac app's Settings to a number from 1 to 6. It holds at once and in place of the one
 in `forge.toml`, and a lower number stops nobody at work. Only you can set it, there: no bot, no phone
 and no `forge` command does. To go back to the number in `forge.toml`, stop forged
 (`forge daemon stop`), take `bots_at_once` out of the factory's `local.toml`

@@ -10,7 +10,7 @@ told you answered.
     export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude FORGE_FAKE_MODEL=$FORGE_HOME/m.sock
     python3 scripts/asks_you.py "$FORGE_FAKE_MODEL" &
     target/debug/forge factory init "$FORGE_HOME/acme" --bots lead,developer
-    target/debug/forge            # the TUI: write "@developer the button, please"
+    target/debug/forge say "@developer the button, please"    # or in the Mac app: `forge` says how
 
 When you're done: `target/debug/forge daemon stop`, then `kill %1`.
 """

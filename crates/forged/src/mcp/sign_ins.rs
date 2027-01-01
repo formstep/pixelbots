@@ -1,4 +1,4 @@
-//! Sign-ins under way (`/connect` for a server that signs you in with
+//! Sign-ins under way (connecting a server that signs you in with
 //! OAuth): each waits in the background for your browser to come back, and
 //! whoever asked can wait for how it went.
 

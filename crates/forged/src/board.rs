@@ -11,7 +11,7 @@
 //! asked whether it's done ([`done`]). Your yes brings its work in first,
 //! if it's on a branch, and [`arriving`] says what comes of that.
 //!
-//! Which workflow: the one you named on the card (`/workflow`), else the
+//! Which workflow: the one you named on the card, else the
 //! factory's one workflow whose `input` is `card` and that can work where
 //! the card is (one in a branch needs its project's folder); with none, one
 //! run of its bot. The spec says only "the workflow for its assigned bot"

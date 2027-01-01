@@ -263,7 +263,7 @@ async fn a_bot_without_the_rule_proposes_and_changes_nothing() {
     assert_eq!(asked_by_runs(&client).await, []);
 }
 
-/// What `/new-project` goes by.
+/// What the apps go by to ask for a new one.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_list_of_bots_says_who_may_propose_a_project() {
     let d = Daemon::start_with([], lead).await;

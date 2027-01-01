@@ -72,8 +72,7 @@ fn each_bot_has_both_files_and_nothing_else_is_in_it() {
 }
 
 /// Its tools say what they do; when to use which is the lead's to know. The
-/// words are what `/new-project` and `/new-bot` begin a message with
-/// (`tui/wanted.rs`).
+/// words are what a message begins with that asks for a project or a bot.
 #[test]
 fn the_lead_is_told_when_to_propose_a_project_or_a_bot_and_to_write_on_the_cards_there_are() {
     let (_, told) = bot("lead").unwrap();

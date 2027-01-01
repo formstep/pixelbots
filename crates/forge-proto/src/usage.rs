@@ -1,5 +1,4 @@
-//! `usage.summary`: what the factory's runs used (spec §14.2), for the
-//! factory page. A run counts on the day it was made, with all it used,
+//! `usage.summary`: what the factory's runs used (spec §14.2). A run counts on the day it was made, with all it used,
 //! as the budgets that stop routines count it.
 
 use serde::{Deserialize, Serialize};

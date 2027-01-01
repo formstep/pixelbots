@@ -1,5 +1,5 @@
-//! `usage.limits`: how much of your subscriptions' limits is used (ADR 56),
-//! for the factory page. They're the whole Mac's, not a factory's: all your
+//! `usage.limits`: how much of your subscriptions' limits is used (ADR 56).
+//! They're the whole Mac's, not a factory's: all your
 //! use counts, also outside Forge. The method takes no params.
 
 use serde::{Deserialize, Serialize};

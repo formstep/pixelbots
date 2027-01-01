@@ -37,7 +37,18 @@ pub fn card_of(name: &str) -> Option<u64> {
 /// Remove ANSI/OSC escape sequences and control characters, keeping
 /// newlines and tabs.
 pub fn clean(s: &str) -> String {
-    strip(s, |c| matches!(c, '\n' | '\t'))
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => skip_escape(&mut chars),
+            '\u{9b}' => skip_csi(&mut chars),
+            '\n' | '\t' => out.push(c),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Text that stands on one line, such as a command, cleaned: a line break
@@ -97,43 +108,6 @@ fn blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{2800}'
 }
 
-/// The most blanks in a row that [`exactly`] leaves as they are: as deep as
-/// code is usually set in.
-const FEW_BLANKS: usize = 8;
-
-/// A part of what an answer covers, as an ask shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stretch {
-    Theirs(String),
-    /// So many blanks, which Forge says in words: drawn, they would push
-    /// what follows them out of sight, or to where Forge's words stand.
-    Blanks(usize),
-}
-
-/// A command, a rule or a path on [`one_line`], its long runs of blanks
-/// counted. `⋯` is Forge's sign before that count, so one in `text` is
-/// shown as `⟨U+22EF⟩`: no words of a bot read as the count.
-pub fn exactly(text: &str) -> Vec<Stretch> {
-    let text = one_line(text).replace('⋯', "⟨U+22EF⟩");
-    let chars: Vec<char> = text.chars().collect();
-    let mut stretches = Vec::new();
-    let mut theirs = String::new();
-    for run in chars.chunk_by(|a, b| blank(*a) == blank(*b)) {
-        if run.len() <= FEW_BLANKS || !blank(run[0]) {
-            theirs.extend(run);
-            continue;
-        }
-        if !theirs.is_empty() {
-            stretches.push(Stretch::Theirs(std::mem::take(&mut theirs)));
-        }
-        stretches.push(Stretch::Blanks(run.len()));
-    }
-    if !theirs.is_empty() {
-        stretches.push(Stretch::Theirs(theirs));
-    }
-    stretches
-}
-
 /// `text` with one space for each run of blanks, for a sentence of Forge's
 /// that quotes a name: no run of spaces in it can push what follows to a
 /// line of its own, as if Forge said it.
@@ -176,125 +150,6 @@ pub fn printed(s: &str, out: Out) -> std::borrow::Cow<'_, str> {
         Out::Terminal => clean(s).into(),
         Out::File => s.into(),
     }
-}
-
-/// `text` with only what's drawn of it, to copy from a screen: without the
-/// characters that are drawn as nothing or reorder the text around them,
-/// which could carry what you never saw.
-///
-/// Those that make one picture of an emoji and what follows it stay.
-pub fn seen(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        let after = out.chars().next_back();
-        let kept = match c {
-            '\u{FE0F}' => after.is_some_and(pictured),
-            '\u{200D}' => {
-                after.is_some_and(|c| c == '\u{FE0F}' || pictured(c))
-                    && chars.peek().is_some_and(|c| pictured(*c))
-            }
-            _ => !hides(c),
-        };
-        if kept {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Whether `c` is a picture, which `U+FE0F` asks for in color and `U+200D`
-/// joins with another.
-fn pictured(c: char) -> bool {
-    matches!(
-        c,
-        '\u{2190}'..='\u{23FF}'
-            | '\u{24C2}'
-            | '\u{25AA}'..='\u{27BF}'
-            | '\u{2900}'..='\u{2BFF}'
-            | '\u{1F000}'..='\u{1FAFF}'
-    )
-}
-
-/// Whether `c` is drawn as nothing or reorders the text around it: the
-/// characters forged refuses in what a model reads (`forge-core`'s `text`,
-/// which the client has no use for otherwise).
-fn hides(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{061C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180B}'..='\u{180F}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF0}'..='\u{FFFB}'
-            | '\u{13430}'..='\u{13442}'
-            | '\u{16FE4}'
-            | '\u{1BCA0}'..='\u{1BCA3}'
-            | '\u{1D159}'
-            | '\u{1D173}'..='\u{1D17A}'
-            | '\u{E0000}'..='\u{E0FFF}'
-    )
-}
-
-/// Terminal tab stops are this many columns apart.
-const TAB: usize = 8;
-
-/// What a terminal showed, as plain text.
-///
-/// Escape sequences go, a carriage return starts its line again (progress
-/// bars keep their last state), a backspace takes back the character before
-/// it and tabs become spaces.
-pub fn screen_text(s: &str) -> String {
-    let kept = strip(s, |c| matches!(c, '\n' | '\t' | '\r' | '\u{8}'));
-    let mut out = String::with_capacity(kept.len());
-    for (i, line) in kept.split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
-        let start = out.len();
-        for c in line.trim_end_matches('\r').chars() {
-            match c {
-                '\r' => out.truncate(start),
-                '\u{8}' => {
-                    if out.len() > start {
-                        out.pop();
-                    }
-                }
-                // To the next tab stop, as the terminal showed it.
-                '\t' => {
-                    let column = out[start..].chars().count();
-                    out.extend(std::iter::repeat_n(' ', TAB - column % TAB));
-                }
-                c => out.push(c),
-            }
-        }
-    }
-    out
-}
-
-/// Remove escape sequences and the control characters `keep` doesn't name.
-fn strip(s: &str, keep: impl Fn(char) -> bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\u{1b}' => skip_escape(&mut chars),
-            '\u{9b}' => skip_csi(&mut chars),
-            c if keep(c) => out.push(c),
-            c if c.is_control() => {}
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 fn skip_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
@@ -384,26 +239,12 @@ mod tests {
         assert_eq!(super::flowing(" \n "), "");
     }
 
-    /// The client doesn't use forge-core, so its list is a copy.
     #[test]
     fn all_of_reads_as_a_sentence_does() {
         assert_eq!(all_of::<&str>(&[]), "");
         assert_eq!(all_of(&["name"]), "name");
         assert_eq!(all_of(&["name", "bots"]), "name and bots");
         assert_eq!(all_of(&["#1", "#2", "#3"]), "#1, #2 and #3");
-    }
-
-    #[test]
-    fn what_hides_is_what_forged_says_hides() {
-        let list = |source: &str| {
-            let (_, from) = source.split_once("fn hides(c: char)").expect("the list");
-            let (list, _) = from.split_once("\n}\n").expect("its end");
-            let quoted = list.split('\'').skip(1).step_by(2).map(String::from);
-            quoted.collect::<Vec<_>>()
-        };
-        let theirs = list(include_str!("../../forge-core/src/text.rs"));
-        assert!(theirs.len() > 20, "{theirs:?}");
-        assert_eq!(list(include_str!("text.rs")), theirs);
     }
 
     use super::*;
@@ -421,43 +262,10 @@ mod tests {
     }
 
     #[test]
-    fn what_is_copied_is_what_is_seen() {
-        let hidden = "rm\u{200B} -r\u{202E}f \u{E0041}\u{E0042}build\u{2060}";
-        assert_eq!(seen(hidden), "rm -rf build");
-        assert_eq!(seen("a\u{200D}b \u{FE0F}c"), "ab c", "joining no emoji");
-        let pictures = "\u{26A0}\u{FE0F} \u{1F469}\u{200D}\u{1F4BB} \u{1F1F9}\u{1F1F7} e\u{301}";
-        assert_eq!(seen(pictures), pictures);
-    }
-
-    #[test]
     fn a_run_of_blanks_is_one_space() {
         assert_eq!(closed_up(" a  b\n\tc "), " a b c ");
         let blanks = "\u{a0}\u{2003}\u{2800}\u{3000}";
         assert_eq!(closed_up(&format!("a{blanks}b")), "a b");
-    }
-
-    #[test]
-    fn a_long_run_of_blanks_is_counted_and_a_short_one_kept() {
-        let theirs = |text: &str| Stretch::Theirs(text.into());
-        let eight = format!("a{}b", " ".repeat(8));
-        assert_eq!(exactly(&eight), [theirs(&eight)]);
-        let mixed = "\u{a0}\u{3000}\u{2800} ".repeat(100);
-        assert_eq!(
-            exactly(&format!("{mixed}rm{}-rf /{mixed}", " ".repeat(9))),
-            [
-                Stretch::Blanks(400),
-                theirs("rm"),
-                Stretch::Blanks(9),
-                theirs("-rf /"),
-                Stretch::Blanks(400),
-            ]
-        );
-        assert_eq!(exactly("a\n\tb"), [theirs("a␊␉b")]);
-        assert_eq!(exactly(""), []);
-        for own in ["⋯ 400 blanks", "⋯\u{a0}400\u{a0}blanks"] {
-            let shown = own.replace('⋯', "⟨U+22EF⟩");
-            assert_eq!(exactly(own), [theirs(&shown)], "never Forge's count");
-        }
     }
 
     #[test]
@@ -494,25 +302,5 @@ mod tests {
                 assert!(whole.starts_with(&part), "{text:?} cut at {at}: {part:?}");
             }
         }
-    }
-
-    #[test]
-    fn a_terminal_transcript_reads_as_it_looked() {
-        assert_eq!(screen_text("hi\r\nthere\r\n"), "hi\nthere\n");
-        assert_eq!(screen_text("10%\r50%\r100%\ndone"), "100%\ndone");
-        assert_eq!(
-            screen_text("^D\u{8}\u{8}hi"),
-            "hi",
-            "an echoed ^D taken back"
-        );
-        assert_eq!(
-            screen_text("\u{8}\u{8}a\nb\u{8}c"),
-            "a\nc",
-            "never past the line"
-        );
-        assert_eq!(
-            screen_text("\u{1b}[32mok\u{1b}[0m \u{1b}]0;t\u{7}x"),
-            "ok x"
-        );
     }
 }

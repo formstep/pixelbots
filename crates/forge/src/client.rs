@@ -5,7 +5,7 @@
 
 use forge_proto::{
     HelloParams, HelloResult, Incoming, Notification, PROTOCOL_VERSION, Request, Response,
-    RpcError, code, decode, encode, method,
+    RpcError, decode, encode, method,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -33,12 +33,6 @@ pub enum ClientError {
 }
 
 impl ClientError {
-    /// Whether forged runs but speaks no protocol this build does: one of
-    /// the two was upgraded, or went back, without the other.
-    pub fn is_another_version(&self) -> bool {
-        matches!(self, Self::Rpc(refused) if refused.code == code::VERSION_MISMATCH)
-    }
-
     /// Whether no forged answered: none is there, or the one that was
     /// starting or stopping went away.
     pub fn is_not_up(&self) -> bool {
@@ -165,6 +159,7 @@ async fn read_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use forge_proto::code;
     use tokio::net::UnixListener;
 
     /// Connect to a forged that speaks only protocol `speaks`; the

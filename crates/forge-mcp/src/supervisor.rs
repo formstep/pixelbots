@@ -51,7 +51,7 @@ impl Default for Limits {
     }
 }
 
-/// What's known of an instance now, for `/doctor` and `forge mcp servers`.
+/// What's known of an instance now, for `forge doctor` and `forge mcp servers`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
     pub running: bool,

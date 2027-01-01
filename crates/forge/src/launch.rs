@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 /// Set, it keeps a Forge apart from your login item: forge starts its forged
 /// in the background itself.
-const NO_LAUNCHD: &str = "FORGE_NO_LAUNCHD";
+pub const NO_LAUNCHD: &str = "FORGE_NO_LAUNCHD";
 
 /// How long forged gets to come up.
 const COMES_UP_WITHIN: Duration = Duration::from_secs(10);
@@ -84,17 +84,7 @@ fn didnt_come_up(log: &log::Since, e: ClientError) -> anyhow::Error {
     }
 }
 
-/// Connect again after forged went away. Under launchd it's launchd's to
-/// bring back: one you stopped (`forge daemon stop`) or uninstalled stays
-/// so, whatever is still open.
-pub async fn reconnect() -> anyhow::Result<Client> {
-    if use_launchd() {
-        return Ok(Client::connect(&paths::socket_path()).await?);
-    }
-    connect().await
-}
-
-/// What `forge doctor` and `/doctor` show: forged's own checks, then
+/// What `forge doctor` shows: forged's own checks, then
 /// whether it's the build this forge would start.
 pub async fn doctor(client: &Client) -> Result<Vec<Check>, ClientError> {
     let mut checks: Vec<Check> = client.call(method::DAEMON_DOCTOR, ()).await?;

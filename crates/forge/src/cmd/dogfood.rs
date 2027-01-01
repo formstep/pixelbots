@@ -57,7 +57,7 @@ pub fn run(asked: Dogfood) -> anyhow::Result<()> {
     }
 }
 
-/// Open its TUI: made first, or upgraded if you say so.
+/// Say how to open it: made first, or upgraded if you say so.
 fn open(place: &Place) -> anyhow::Result<()> {
     if !place.is_made() {
         place.make()?;
