@@ -15,7 +15,7 @@ struct ChatScrollTests {
         scroll.stands(geometry(at: 200), startsAtTop: false)
         #expect(!scroll.isAtEnd)
         #expect(scroll.position.viewID(type: String.self) == "your-message")
-        scroll.toEnd(isStill: true)
+        scroll.toEnd()
         #expect(scroll.follows)
         #expect(scroll.position.edge == .bottom)
     }
@@ -33,6 +33,35 @@ struct ChatScrollTests {
         #expect(scroll.position.viewID(type: ChatAnchor.self) == group)
         #expect(scroll.position.viewID(type: String.self) == nil)
         #expect(!scroll.follows)
+    }
+
+    @Test func aMeasuredMessageInTheVisiblePageNeedsOnlyOneMove() {
+        let scroll = ChatScroll()
+        let page = ChatAnchor.history("last")
+        scroll.laysOut(ChatOrder(rows: ["first", "last"], groups: ["first": page, "last": page]))
+        scroll.viewport(CGRect(x: 0, y: 0, width: 400, height: 600))
+        scroll.measures(page, frame: CGRect(x: 0, y: -180, width: 400, height: 300))
+        scroll.measures("first", frame: CGRect(x: 0, y: -180, width: 400, height: 40))
+        scroll.seek("first", in: page)
+        #expect(scroll.position.viewID(type: String.self) == "first")
+        // A prefetched page may already have frames but no addressable rows.
+        scroll.measures(page, frame: CGRect(x: 0, y: -480, width: 400, height: 300))
+        scroll.seek("first", in: page)
+        #expect(scroll.position.viewID(type: ChatAnchor.self) == page)
+    }
+
+    @Test func newestCancelsAPendingJumpEvenWhileCoasting() {
+        let scroll = ChatScroll()
+        scroll.moves(.decelerating, in: geometry(at: 200), startsAtTop: false)
+        scroll.toMessage("first")
+        var measurements = 0
+        scroll.onMeasure = { _ in measurements += 1 }
+        scroll.toEnd()
+        scroll.stands(geometry(at: 600), startsAtTop: false)
+        scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false)
+        #expect(measurements == 0)
+        #expect(scroll.follows && !scroll.browses && !scroll.showsPrevious)
+        #expect(scroll.position.edge == .bottom)
     }
 
     @Test func onlyAReaderAtTheEndResumesFollowing() {
@@ -160,7 +189,7 @@ struct ChatScrollTests {
         scroll.stands(geometry(at: 600), startsAtTop: false)
         scroll.toMessage("a")
         scroll.lands()
-        scroll.toEnd(isStill: true)
+        scroll.toEnd()
         scroll.stands(geometry(at: 300), startsAtTop: false)
         #expect(!scroll.follows)
     }

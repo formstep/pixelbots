@@ -17,7 +17,6 @@ struct ChatEdges<Head: View>: ViewModifier {
     @ViewBuilder let top: Head
 
     @Environment(\.isDesk) private var isDesk
-    @Environment(\.accessibilityReduceMotion) private var isStill
 
     func body(content: Content) -> some View {
         if isDesk {
@@ -30,10 +29,8 @@ struct ChatEdges<Head: View>: ViewModifier {
                             .shown(isReadable)
                             .frame(maxWidth: .infinity)
                             .background(Paint.canvas)
-                            .transition(.opacity)
                     }
                 }
-                .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
                 .padding(.top, head)
                 .overlay(alignment: .top) {
                     ChatTopEdge(scroll: scroll, previous: previous) { top }
@@ -46,10 +43,8 @@ struct ChatEdges<Head: View>: ViewModifier {
                         NewestButton(act: toNewest)
                             .padding(.bottom, Space.m)
                             .shown(isReadable)
-                            .transition(.opacity)
                     }
                 }
-                .animation(isStill ? nil : Motion.fade, value: scroll.isAtEnd)
                 .barred(.top) {
                     top.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
                 }
@@ -76,14 +71,15 @@ private struct NewestButton: View {
 
     var body: some View {
         Button(action: act) {
-            Symbol.newest.drawn(Fixed.discSymbol)
+            Symbol.newest.drawn(Space.l)
                 .foregroundStyle(Paint.text)
+                .frame(width: Fixed.disc, height: Fixed.disc)
+                .modifier(NewestGround())
+                .lighterWhenOver(in: Circle())
                 .frame(width: Space.tap, height: Space.tap)
-                .contentShape(.circle)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .modifier(NewestGround())
-        .lighterWhenOver(in: Circle())
         .accessibilityLabel("To the newest message")
     }
 }

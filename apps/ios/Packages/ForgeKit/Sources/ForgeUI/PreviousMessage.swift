@@ -206,11 +206,11 @@ final class PreviousMessage {
                 scroll.alignMessage(id)
             }
         }
-        // The group first: the row in it may not be laid out yet.
-        if let group = order.groups[id] {
-            scroll.toMessage(group)
+        if scroll.hasArrived(at: id) {
+            scroll.lands()
+            lands(on: id)
         } else {
-            scroll.toMessage(id)
+            scroll.seek(id, in: order.groups[id])
         }
     }
 

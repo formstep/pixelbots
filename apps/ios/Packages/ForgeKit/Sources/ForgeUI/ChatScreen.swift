@@ -166,13 +166,16 @@ struct ChatScreen: View {
     }
 
     private func findPrevious() {
+        // A second tap may arrive before SwiftUI has measured the target.
+        // Retry that request without replacing its jump with a search.
+        if previous.isBusy { return previous.goes(in: scroll, isReadable: true) }
         scroll.browse()
         previous.find(in: store, talk: talk, once: scroll.awaitsOlder)
     }
 
     private func toNewest() {
         previous.cancel()
-        scroll.toEnd(isStill: isStill)
+        scroll.toEnd()
     }
 
     private func toTop() {
@@ -183,6 +186,9 @@ struct ChatScreen: View {
     // MARK: The screen
 
     private func screen(_ seen: Seen) -> some View {
+        // A geometry callback runs on every scroll tick. Resolve the card,
+        // its runs and whether this chat is new only when the view updates.
+        let startsAtTop = self.startsAtTop
         let isPinned = !size.isAccessibilitySize
         let isReadable = room.isReadable(measures)
         let showsNewest = !scroll.isAtEnd && !scroll.follows
@@ -264,7 +270,6 @@ struct ChatScreen: View {
             // What you just wrote is what you want to see.
             if new != nil, new != old { toNewest() }
         }
-        .animation(isStill ? nil : Motion.fade, value: scroll.showsPrevious)
     }
 
     @ViewBuilder

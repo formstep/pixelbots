@@ -58,20 +58,22 @@ struct PreviousLane: View {
                         .frame(width: Space.xl, height: Space.xl)
                         .accessibilityHidden(true)
                 } else {
-                    Symbol.previous.drawn(Space.xl).accessibilityHidden(true)
+                    Symbol.previous.drawn(Space.l).accessibilityHidden(true)
                 }
                 Text(words)
-                    .type(.subheadlineSemibold)
+                    .type(.footnote)
+                    .fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(Paint.text)
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.m)
-            .frame(minWidth: Space.tap, minHeight: Space.tap)
+            .padding(.horizontal, Space.m)
+            .padding(.vertical, Space.xs)
+            .frame(minHeight: Fixed.disc)
             .floating()
             .lighterWhenOver()
-            .contentShape(.capsule)
+            .frame(minWidth: Space.tap, minHeight: Space.tap)
+            .contentShape(.rect)
         }
         .buttonStyle(FaintWhenOff())
         .accessibilityLabel(label)

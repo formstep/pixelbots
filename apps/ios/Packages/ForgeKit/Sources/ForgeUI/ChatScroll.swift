@@ -38,8 +38,6 @@ final class ChatScroll {
         case stay(owes: Step?)
         /// Looks for where you asked to be. What you read stays in its place.
         case search(owes: Step?)
-        /// To the newest, animated. It's corrected only once it stopped.
-        case toEnd
         case toTop
         /// Holds what's read while older messages come over it.
         case hold(owes: Step?)
@@ -48,7 +46,7 @@ final class ChatScroll {
             get {
                 switch self {
                 case .stay(let step), .search(let step), .hold(let step): step
-                case .none, .jump, .toEnd, .toTop: nil
+                case .none, .jump, .toTop: nil
                 }
             }
             set {
@@ -56,7 +54,7 @@ final class ChatScroll {
                 case .stay: self = .stay(owes: newValue)
                 case .search: self = .search(owes: newValue)
                 case .hold: self = .hold(owes: newValue)
-                case .none, .jump, .toEnd, .toTop: break
+                case .none, .jump, .toTop: break
                 }
             }
         }
@@ -205,7 +203,7 @@ final class ChatScroll {
         switch move {
         case .none: move = .hold(owes: step)
         case .hold, .stay, .search: move.owes = step
-        case .jump, .toEnd, .toTop: break
+        case .jump, .toTop: break
         }
     }
 
@@ -301,6 +299,8 @@ final class ChatScroll {
 
     /// Without letting go of the place, which something else may hold by now.
     func endsJump() {
+        nextStep?.cancel()
+        nextStep = nil
         onMeasure = nil
         guard case .jump(let from) = move else { return }
         move = .stay(owes: from != nil && from == geometry?.contentOffset.y ? .any : nil)
@@ -324,7 +324,7 @@ final class ChatScroll {
     private func walks(to id: String) {
         guard nextStep == nil, steps < Self.mostSteps else { return }
         nextStep = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             nextStep = nil
             guard case .jump = move, !motion.isOn else { return }
             guard let next = way(to: id) else { return alignMessage(id) }
@@ -356,6 +356,7 @@ final class ChatScroll {
     /// A deliberate search must stop following before its first page, not
     /// only when a target is eventually found.
     func browse() {
+        cancelEndRetry()
         follows = false
         browses = true
         showsPrevious = true
@@ -373,7 +374,7 @@ final class ChatScroll {
         if isNearTop != now.isNearTop { isNearTop = now.isNearTop }
         // Rows not drawn yet have guessed heights. Correct only while the
         // reader follows, never while a finger or an animation moves them.
-        if !motion.isOn, move != .toEnd { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
+        if !motion.isOn { keepsEnd(now.offEnd, startsAtTop: startsAtTop) }
         onMeasure?(nil)
     }
 
@@ -411,7 +412,7 @@ final class ChatScroll {
     /// it owed, it owes none any more.
     private func takesAsOurs(_ moved: CGFloat) -> Bool {
         switch move {
-        case .jump, .toEnd: return true
+        case .jump: return true
         case .toTop: return moved < 0
         case .none, .stay, .search, .hold:
             guard let step = move.owes, step.isPaid(by: moved) else { return false }
@@ -424,6 +425,8 @@ final class ChatScroll {
     /// app held or looked for is over: a position kept would pin the chat.
     private func takesOver() {
         guard follows || move != .none else { return }
+        endsJump()
+        cancelEndRetry()
         (move, follows) = (.none, false)
         position = Self.free
         onTakeover?()
@@ -441,7 +444,7 @@ final class ChatScroll {
     private var isReaders: Bool {
         switch move {
         case .none, .hold: true
-        case .jump, .stay, .search, .toEnd, .toTop: false
+        case .jump, .stay, .search, .toTop: false
         }
     }
 
@@ -497,7 +500,7 @@ final class ChatScroll {
         guard misses > Self.missesAtOnce else { return jumpToEnd() }
         guard nextTry == nil else { return }
         nextTry = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             (nextTry, misses) = (nil, 0)
             if follows, !motion.isOn { jumpToEnd() }
         }
@@ -514,23 +517,28 @@ final class ChatScroll {
         atOnce { position.scrollTo(edge: .bottom) }
     }
 
-    func toEnd(isStill: Bool) {
-        resumes()
-        if isStill { return jumpToEnd() }
-        move = .toEnd
-        // Removed, not merely complete: before that the scroll still moves,
-        // and a jump has no effect.
-        withAnimation(.default, completionCriteria: .removed) {
+    private func cancelEndRetry() {
+        nextTry?.cancel()
+        nextTry = nil
+        misses = 0
+        seeksNewest = false
+    }
+
+    /// One transaction for the return and the change in available height.
+    /// An animation through estimated lazy pages can stop short or overshoot.
+    /// Only actual layout changes need the normal following corrections.
+    func toEnd() {
+        endsJump()
+        cancelEndRetry()
+        atOnce {
+            resumes()
+            position = Self.free
             position.scrollTo(edge: .bottom)
-        } completion: {
-            if self.move == .toEnd { self.move = .none }
-            // The system ends up to three points short, and the end may
-            // have moved meanwhile. A later browse must still win.
-            if self.follows { self.jumpToEnd() }
         }
     }
 
     func toTop(isStill: Bool) {
+        endsJump()
         browse()
         move = .toTop
         if isStill { return position.scrollTo(edge: .top) }
@@ -543,10 +551,23 @@ final class ChatScroll {
         }
     }
 
+    /// A measured message in a visible group is already addressable. Going to its page
+    /// first would briefly show a different message and can be a no-op
+    /// when the page already stands at the top.
+    func seek(_ id: String, in group: ChatAnchor?) {
+        if let group, frames[id] == nil || !isInView(id) {
+            toMessage(group)
+        } else {
+            toMessage(id)
+        }
+    }
+
     /// Stop following before asking SwiftUI to find this row. Later deltas
     /// cannot turn a deliberate landing into a return to the end. It goes at
     /// once for everyone: nothing shows yet that an animated jump lands.
     func toMessage<ID: Hashable & Sendable>(_ id: ID) {
+        nextStep?.cancel()
+        nextStep = nil
         browse()
         steps = 0
         move = .jump(from: geometry?.contentOffset.y)
