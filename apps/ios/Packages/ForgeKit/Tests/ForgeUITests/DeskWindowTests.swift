@@ -40,6 +40,11 @@ import Testing
                 $0.screen = CGSize(width: 1_180, height: 780)
             }
             try comparison.picture().keep("w-project-comparison-\(scheme)")
+            let narrow = try await self.stage(place) {
+                $0.scheme = scheme
+                $0.screen = Desk.leastWindow
+            }
+            try narrow.picture().keep("w-project-narrow-\(scheme)")
         }
     }
 

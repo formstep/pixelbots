@@ -46,7 +46,7 @@ enum Paint: String, CaseIterable, ShapeStyle {
         case .muted: (0xA6A6A6, 0x555A63)
         case .accentFill: (0xFFFFFF, 0x1F2126)
         case .onAccent: (0x000000, 0xFFFFFF)
-        case .shade: (0x5F8FC4, 0x7FA8DA)
+        case .shade: (0x8C8C8C, 0xA6A6A6)
         case .good: (0x86C79A, 0x1B6E3F)
         case .bad: (0xE39187, 0xAD3527)
         case .badSoft: (0xC79A94, 0x854F49)

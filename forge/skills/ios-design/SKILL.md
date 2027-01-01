@@ -113,7 +113,7 @@ Use “The Mac app” in DESIGN.md and spec-mac.md.
   and “used” to machinery such as runs, triggers, taint and tokens.
 - Inspect pointer hover, selection and both together; text must not jump or become unreadable.
 - Use space and type rather than panels, except for asks. The prompt and search have glass;
-  the sidebar has the blue shade.
+  the sidebar has the grey shade.
 - Follow the Mac's accent first-answer rule rather than the phone's equal-answer styling.
 - Keep motion short and meaningful; nothing moves by itself except a bot's eyes.
 

@@ -101,10 +101,14 @@ func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         environment.colorScheme = scheme
         return paint.resolve(in: environment).resolve(in: environment)
     }
-    let dark = drawn(.shade, .dark)
-    #expect(abs(dark.red - 0x5F / 255) < 0.002 && abs(dark.blue - 0xC4 / 255) < 0.002)
-    let light = drawn(.shade, .light)
-    #expect(abs(light.red - 0x7F / 255) < 0.002 && abs(light.green - 0xA8 / 255) < 0.002)
+    for scheme in [ColorScheme.dark, .light] {
+        let grey = drawn(.shade, scheme)
+        #expect(abs(grey.red - grey.green) < 0.002 && abs(grey.green - grey.blue) < 0.002)
+    }
+    let dark = drawn(.botSky, .dark)
+    #expect(abs(dark.red - 0x7F / 255) < 0.002 && abs(dark.blue - 0xE0 / 255) < 0.002)
+    let light = drawn(.botSky, .light)
+    #expect(abs(light.red - 0x1B / 255) < 0.002 && abs(light.green - 0x65 / 255) < 0.002)
     #expect(dark.opacity == 1)
     #expect(abs(drawn(.fieldEdge, .dark).opacity - 0.24) < 0.002)
     #expect(abs(drawn(.fieldEdge, .light).opacity - 0.18) < 0.002)

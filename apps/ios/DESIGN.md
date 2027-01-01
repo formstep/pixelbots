@@ -56,7 +56,7 @@ has no Files part. The pictures of the built app in dark and light are what we c
 
 A color is a role. Code and mockups use the role's name, never a hex value. The ground, the greys,
 the text and the accent are the iPhone and the Mac app's own, as Onur asked on 2027-01-01, in both apps: soft charcoals like Claude's own app, not black; glass
-for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a light blue shade (`shade`). The bots' hues and what each other color means are the
+for the prompt, and a neutral accent, as bright as the ground is dark, in place of amber. The Mac app's sidebar alone has a neutral grey shade (`shade`). The bots' hues and what each other color means are the
 terminal's. The light values keep each role's hue and pass
 the contrast below.
 
@@ -72,7 +72,7 @@ the contrast below.
 | `muted` | `#A6A6A6` | `#555A63` | Second lines, labels, times, fact names, Forge's lines, the prompt's hint, the other tabs |
 | `accent-fill` | `#FFFFFF` | `#1F2126` | The accent, the brightest thing on the screen: the field of what waits for you, the count on the Waiting tab, the send button when it's ready, a first-run button |
 | `on-accent` | `#000000` | `#FFFFFF` | Text and symbols on `accent-fill` |
-| `shade` | `#5F8FC4` | `#7FA8DA` | The light blue over the Mac app's sidebar, never more than a sixth of it |
+| `shade` | `#8C8C8C` | `#A6A6A6` | The neutral grey over the Mac app's sidebar, never more than a sixth of it |
 | `good` | `#86C79A` | `#1B6E3F` | The mark of "working", an added line |
 | `bad` | `#E39187` | `#AD3527` | The mark of "stopped", a warning's mark, Stop's square, a removed line, "Forget this Mac" |
 | `bad-soft` | `#C79A94` | `#854F49` | Red taken halfway to grey: the mark of what failed or was refused, wherever it stands |
@@ -1026,7 +1026,7 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 **Sheets** are 560 wide with their name at the top and what ends them at the bottom right. A window with no factory
 yet asks one thing in a column of 420, in `title2`.
 
-**The sidebar** is the Mac's own material, made darker, with the blue shade from its top to its foot, `Desk.sidebar`
+**The sidebar** is the Mac's own material, made darker, with the grey shade from its top to its foot, `Desk.sidebar`
 (240 ideal). Bots stand above Projects. The lead is first, always large, fixed while the others scroll; its
 name and face open Chat (⌘1). With waiting work its count stands alone, never beside a duplicate needs-you mark.
 No Chat or Results row and no duplicate lead. Large bots have 32-point faces, names and one line on what they do:
