@@ -100,6 +100,8 @@ public final class FactoryStore: Identifiable {
     public var isHere: Bool { link is any DeskLink }
     /// Your answers from another device than the Mac.
     public let answers: PhoneAnswers
+    /// What the person is doing over the answers, re-read at dispatch too.
+    public let answerInteraction = AnswerInteraction()
 
     /// Whether the Mac is reached: what's written goes, and a run can be
     /// stopped.

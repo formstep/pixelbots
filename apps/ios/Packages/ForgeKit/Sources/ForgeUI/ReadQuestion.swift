@@ -24,18 +24,19 @@ struct ReadQuestion: View {
 
     private var answerer: Giving {
         var giving = store.isHere ? Giving() : Giving(info, in: store)
-        giving.wordsChanged = wordsChanged
+        let changed = giving.wordsChanged
+        giving.wordsChanged = { empty in changed(empty); wordsChanged(empty) }
         giving.isInPrompt = true
         let give = giving.give
         giving.give = { answer in
-            guard canAnswerNow else { return }
+            guard canAnswerNow, store.answerInteraction.allows(answer.interaction, to: info.id) else { return }
             give(answer)
         }
         return giving
     }
 
     private var canAnswerNow: Bool {
-        reading.allows(info) && !seen.isAway && store.isConnected
+        !store.answerInteraction.isEnlarged && reading.allows(info) && !seen.isAway && store.isConnected
             && store.asks.value?.contains(info) == true
     }
 

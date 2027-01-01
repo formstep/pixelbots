@@ -46,6 +46,7 @@ struct DeskAnswers: View {
                 DeskChoice(number: at + 1, words: choice) {
                     give(said: "You chose \(choice)") { await store.answer(question: info.id, choice: at + 1) }
                 }
+                .disabled(!store.answerInteraction.allows(.button, to: info.id))
             }
             if let command {
                 DeskField(
@@ -53,8 +54,10 @@ struct DeskAnswers: View {
                     isCode: true)
             }
             buttons(takes)
+                .disabled(!store.answerInteraction.allows(.button, to: info.id))
             if let its = takes.words {
                 DeskField(text: $words, hint: its.hint, submits: !isPermission) { say(its) }
+                    .disabled(!store.answerInteraction.allows(.words, to: info.id))
             }
             if words.unicodeScalars.count > Answering.most {
                 FailureLine(words: "That's more than \(Answering.most.formatted()) characters.")
@@ -64,7 +67,7 @@ struct DeskAnswers: View {
                 Text(verbatim: line).type(.footnote).foregroundStyle(Paint.muted)
             }
         }
-        .disabled(isSending || !isOn || !isReady)
+        .disabled(isSending || !isOn || !isReady || store.answerInteraction.isEnlarged)
         .task(id: info) {
             isReady = false
             try? await Task.sleep(for: Desk.rest)
@@ -73,6 +76,10 @@ struct DeskAnswers: View {
         .onChange(of: words.isEmpty && (command?.isEmpty ?? true), initial: true) { _, empty in
             wordsChanged(empty)
         }
+        .onChange(of: words.isEmpty, initial: true) { _, empty in
+            store.answerInteraction.writing(!empty, on: info.id)
+        }
+        .onDisappear { store.answerInteraction.writing(false, on: info.id) }
         .sheet(isPresented: $isWritingText) { DeskProposal(id: info.id, store: store) }
     }
 
@@ -133,7 +140,7 @@ struct DeskAnswers: View {
     private func say(_ its: Answering.Words) {
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty, words.unicodeScalars.count <= Answering.most else { return }
-        give(said: "You answered \(who) in your own words") {
+        give(said: "You answered \(who) in your own words", kind: .words) {
             switch its {
             case .answer: await store.answer(question: info.id, words: said)
             case .why, .missing: await store.answer(info.id, .deny, words: said)
@@ -147,10 +154,14 @@ struct DeskAnswers: View {
         if case .permission = info.ask { true } else { false }
     }
 
-    private func give(said: String, _ answer: @escaping @MainActor () async -> String?) {
+    private func give(
+        said: String, kind: AnswerInteraction.Answer = .button,
+        _ answer: @escaping @MainActor () async -> String?
+    ) {
         // Check again here: accessibility and an already-open More popover
         // must not bypass what the visible controls refuse.
-        guard accepts(), isOn, isReady, !isSending, store.isConnected,
+        guard store.answerInteraction.allows(kind, to: info.id),
+            accepts(), isOn, isReady, !isSending, store.isConnected,
             store.asks.value?.contains(info) == true else { return }
         isSending = true
         Task {

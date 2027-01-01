@@ -144,6 +144,7 @@ struct Dock: View {
     @State private var cameBack = 0
     @State private var recall = Recall()
     @State private var omittedFile: FileContext?
+    @State private var answerDraft = UUID()
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
     @Environment(\.isDesk) private var isDesk
@@ -207,7 +208,13 @@ struct Dock: View {
                 isWriting = true
             }
         }
-        .onDisappear { landed = nil }
+        .onChange(of: isWriting || !draft.isEmpty, initial: true) { _, writing in
+            writer?.store.answerInteraction.writingPrompt(writing, in: answerDraft)
+        }
+        .onDisappear {
+            landed = nil
+            writer?.store.answerInteraction.writingPrompt(false, in: answerDraft)
+        }
         .sensoryFeedback(.impact(weight: .light), trigger: went)
         .sensoryFeedback(.error, trigger: cameBack)
     }

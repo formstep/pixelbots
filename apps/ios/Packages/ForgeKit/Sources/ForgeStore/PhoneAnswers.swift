@@ -18,6 +18,10 @@ public final class PhoneAnswers {
         /// One of a question's, the first being 1.
         case choice(Int)
         case words(String)
+
+        public var interaction: AnswerInteraction.Answer {
+            if case .words = self { .words } else { .button }
+        }
     }
 
     /// How an ask stands here, beside what the Mac says of it.
@@ -129,12 +133,19 @@ public final class PhoneAnswers {
     /// What waits was read again: an ask that's still there may be another
     /// now.
     public func look(at new: [ApprovalInfo], after old: [ApprovalInfo], in factory: FactoryStore) {
+        let oneWent = old.contains { before in !new.contains { $0.id == before.id } }
         for ask in new {
-            guard let before = old.first(where: { $0.id == ask.id }), before != ask else { continue }
+            guard let before = old.first(where: { $0.id == ask.id }) else { continue }
             let key = Key(factory: factory.id, ask: ask.id)
-            entries[key, default: Entry()].standing.hasChanged = true
-            entries[key]?.standing.problem = nil
-            letRest(key)
+            if before != ask {
+                entries[key, default: Entry()].standing.hasChanged = true
+                entries[key]?.standing.problem = nil
+            }
+            // A disappearance can move another ask under the pointer too.
+            if before != ask || oneWent {
+                if entries[key] == nil { entries[key] = Entry() }
+                letRest(key)
+            }
         }
         for ask in old where !new.contains(where: { $0.id == ask.id }) {
             entries[Key(factory: factory.id, ask: ask.id)] = nil
@@ -156,13 +167,19 @@ public final class PhoneAnswers {
     public func give(_ answer: Given, to ask: ApprovalInfo, in factory: FactoryStore) async {
         let key = Key(factory: factory.id, ask: ask.id)
         let before = entries[key]?.standing ?? Standing()
-        guard factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
+        guard factory.answerInteraction.allows(answer.interaction, to: ask.id),
+            factory.isConnected, brings(ask), before.takesAnswers, ask.takes(answer), !ask.holdsMore
         else { return }
         var now = before
         (now.going, now.problem) = (answer, nil)
         entries[key] = Entry(standing: now)
         do {
-            await carry(try await request(answer, to: ask, in: factory), in: factory)
+            let request = try await request(answer, to: ask, in: factory)
+            guard factory.answerInteraction.allows(answer.interaction, to: ask.id) else {
+                entries[key]?.standing.going = nil
+                return
+            }
+            await carry(request, in: factory)
         } catch SigningEnd.cancelled {
             entries[key]?.standing.going = nil
         } catch SigningEnd.gone {

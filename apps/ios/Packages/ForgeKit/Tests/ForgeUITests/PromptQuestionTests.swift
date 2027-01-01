@@ -1,6 +1,7 @@
 import AppKit
 import AskSamples
 import ForgeDemo
+import ForgeText
 import ForgeWire
 import Foundation
 import SwiftUI
@@ -32,6 +33,114 @@ import Testing
     private func button(_ name: String, in stage: Stage) async throws -> Stage.Heard {
         let heard = try await stage.heard()
         return try #require(heard.first { $0.role == "AXButton" && $0.label == name }, "Missing \(name): \(heard.map(\.label))")
+    }
+
+    @Test func writingDisablesThisQuestionsButtonsAndAnotherMountedQuestionsButtons() async throws {
+        let ask = try #require(Asks.all["command"]?.first)
+        let (stage, demo, link, _) = try await stage(ask)
+        link.replace(String(json(ask).dropLast()) + "," +
+            "{\"id\":4,\"requested_by\":\"qa\",\"ask\":\(ask),\"created_at_ms\":95460001}]")
+        demo.store.retry([.asks])
+        await demo.store.settled()
+        let other = try #require(demo.store.asks.value?.first { $0.id == 4 })
+        let beside = try await Stage(DeskAnswers(info: other, store: demo.store), of: demo.session)
+        try await Task.sleep(for: Desk.rest * 2)
+        let here = try await button("Allow once", in: stage)
+        let there = try await button("Allow once", in: beside)
+        #expect(here.isOn && there.isOn)
+        try stage.picture().keep("answer-ready")
+        try await stage.write()
+        let editor = try #require(stage.draftEditor)
+        editor.insertText("keep these words", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await stage.settle()
+        try await beside.settle()
+        #expect(try await !button("Allow once", in: stage).isOn)
+        #expect(try await !button("Allow once", in: beside).isOn)
+        try stage.picture().keep("answer-writing")
+        here.press()
+        there.press()
+        try await stage.settle()
+        #expect(link.answers.isEmpty)
+        #expect(try await button("Send", in: stage).isOn)
+        try await button("Send", in: stage).press()
+        try await until { link.answers.count == 1 }
+        #expect(link.answers.first?.contains("keep these words") == true)
+    }
+
+    @Test func thePhonesOwnWordsKeepEveryChoiceOffAndClearingBringsThemBack() async throws {
+        let ask = try Asks.text(["kind": "question", "about": "which", "question": "Which?", "choices": ["Red", "Blue"]])
+        let link = StagedLink(answers: [.approvalList: json(ask), .questionAnswer: "{}"], answerMeans: .unsigned)
+        let demo = try await Demo(link: link)
+        let info = try #require(demo.store.asks.value?.first)
+        let page = AskPage(info, demo.store.place(of: info), demo.store.leader, demo.seen().moment)
+        var giving = Giving(info, in: demo.store)
+        giving.isInPrompt = true
+        let stage = try await Stage(
+            AskView(page: page, look: nil, talk: nil, isOn: true, giving: giving)
+                .environment(\.device, .phone), of: demo.session)
+        let choice = try await button("Red", in: stage)
+        let cached = giving.give
+        #expect(choice.isOn)
+        try await stage.write()
+        let editor = try #require(stage.draftEditor)
+        editor.insertText("Green", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await stage.settle()
+        #expect(try await !button("Red", in: stage).isOn)
+        #expect(try await button("Send", in: stage).isOn)
+        choice.press()
+        cached(.choice(1))
+        try await stage.settle()
+        #expect(!link.calls.contains(.questionAnswer))
+        editor.selectAll(nil)
+        editor.insertText("", replacementRange: editor.selectedRange())
+        editor.window?.makeFirstResponder(nil)
+        try await stage.settle()
+        #expect(try await button("Red", in: stage).isOn)
+        try await button("Red", in: stage).press()
+        try await until { link.calls.filter { $0 == .questionAnswer }.count == 1 }
+    }
+
+    @Test func aWholePictureBlocksHeldAnswersAndEscapeRestoresTheQuestionAndDraft() async throws {
+        let link = QuestionLink(json(Asks.done()))
+        let demo = try await Demo(link: link)
+        let setting = Setting(name: "window", screen: CGSize(width: 1_180, height: 900), foot: 0, head: 0)
+        let stage = try await Stage(DeskView(session: demo.session, opening: "waiting:3"),
+                                    of: demo.session, setting)
+        try await Task.sleep(for: Desk.rest * 2)
+        try await stage.scroll(listAt: 1)
+        try await stage.settle()
+        let yes = try await button("Yes, it's done", in: stage)
+        #expect(yes.isOn)
+        let after = try await button("After", in: stage)
+        after.press()
+        try await stage.settle()
+        #expect(demo.store.answerInteraction.isEnlarged)
+        #expect(try await !stage.heard().contains { $0.label == "Yes, it's done" })
+        yes.press()
+        try await stage.settle()
+        #expect(link.answers.isEmpty)
+        try stage.press(53)
+        try await stage.settle()
+        #expect(!demo.store.answerInteraction.isEnlarged)
+        #expect(try await button("Yes, it's done", in: stage).isOn)
+        try await stage.write()
+        let editor = try #require(stage.draftEditor)
+        editor.insertText("keep this draft", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await stage.settle()
+        let send = try await button("Send", in: stage)
+        try await button("After", in: stage).press()
+        try await stage.settle()
+        send.press()
+        try await stage.settle()
+        #expect(link.answers.isEmpty)
+        try stage.press(53)
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.role == "AXTextField" && $0.value == "keep this draft" })
+        #expect(try await button("Send", in: stage).isOn)
+        #expect(try await !button("Yes, it's done", in: stage).isOn)
+        try await button("Send", in: stage).press()
+        try await until { link.answers.count == 1 }
+        #expect(link.answers.first?.contains("keep this draft") == true)
     }
 
     @Test func aQuestionIsNotHiddenWhenThereIsNobodyToWriteTo() async throws {
@@ -199,6 +308,11 @@ import Testing
         try await button("Send", in: stage).press()
         try await stage.settle()
         #expect(link.answers.isEmpty)
+        #expect(try await !button("Allow once", in: stage).isOn)
+        let editor = try #require(stage.draftEditor)
+        editor.selectAll(nil)
+        editor.insertText("", replacementRange: editor.selectedRange())
+        try await stage.settle()
         link.hold(true)
         let yes = try await button("Allow once", in: stage)
         yes.press()

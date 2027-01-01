@@ -138,6 +138,53 @@ private struct StillOwner: OwnerCheck {
         #expect(key.signs.isEmpty && world.session.answers.taken == 2)
     }
 
+    @Test func writingRefusesCachedChoicesHereAndElsewhereButNotItsOwnWords() async throws {
+        let world = try await world(.unsigned)
+        world.link.answer(.questionAnswer, "{}")
+        let (store, asked) = (try world.acme, try info(Self.question))
+        let held = { await store.answers.give(.choice(1), to: asked, in: store) }
+        store.answerInteraction.writing(true, on: asked.id)
+        await held()
+        await store.answers.give(.choice(1), to: try info(Self.question, id: 8), in: store)
+        await store.answers.give(.once, to: try ask(41, world), in: store)
+        await store.answers.give(.words("elsewhere"), to: try info(Self.question, id: 8), in: store)
+        #expect(world.link.written.isEmpty && key.signs.isEmpty)
+        await store.answers.give(.words("Green"), to: asked, in: store)
+        #expect(world.link.written.count == 1)
+        store.answerInteraction.writing(false, on: asked.id)
+        await held()
+        #expect(world.link.written.count == 2)
+    }
+
+    @Test func anEnlargedPictureRefusesCachedRemoteAnswersUntilItCloses() async throws {
+        let world = try await world(.unsigned)
+        world.link.answer(.questionAnswer, "{}")
+        let (store, asked) = (try world.acme, try info(Self.question))
+        let held = { await store.answers.give(.choice(1), to: asked, in: store) }
+        store.answerInteraction.isEnlarged = true
+        await held()
+        await store.answers.give(.words("Green"), to: asked, in: store)
+        #expect(world.link.written.isEmpty)
+        store.answerInteraction.isEnlarged = false
+        await held()
+        #expect(world.link.written.count == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func interactionIsRecheckedAfterSigning(isPicture: Bool) async throws {
+        let world = try await world()
+        let (store, asked) = (try world.acme, try ask(41, world))
+        key.hold(true)
+        let giving = Task { await store.answers.give(.once, to: asked, in: store) }
+        try await world.until { !key.signs.isEmpty }
+        if isPicture { store.answerInteraction.isEnlarged = true }
+        else { store.answerInteraction.writing(true, on: 43) }
+        key.hold(false)
+        await giving.value
+        #expect(world.link.written.isEmpty)
+        #expect(store.answers.standing(of: asked.id, in: store).going == nil)
+    }
+
     /// Each answer is another request, and one tap is one.
     @Test func oneTapGivesOneAnswer() async throws {
         let world = try await world()
