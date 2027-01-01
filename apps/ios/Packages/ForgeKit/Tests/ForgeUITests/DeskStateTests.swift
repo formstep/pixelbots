@@ -174,8 +174,12 @@ import Testing
         #expect(!heard.contains { $0.label == "Glossary" })
         let product = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Product") })
         product.press()
-        try await files.settle()
-        heard = try await files.heard()
+        // The document is read only once it's chosen, which may take a moment.
+        for _ in 0..<40 {
+            heard = try await files.heard()
+            if heard.contains(where: { $0.label.contains("Small shops sell with it") }) { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(heard.contains { $0.label.contains("Small shops sell with it") })
         #expect(!heard.contains { $0.label.contains("Version ") })
 
