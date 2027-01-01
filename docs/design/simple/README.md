@@ -104,5 +104,9 @@ Under way: its name, what was asked, and Now with the bot's last word and "Stop"
 ## What goes from view
 
 The Waiting page and tab, a chat for each project and for each card, the list of chats, the board in columns, Activity as a page of its own, a card's facts, runs and their steps, "Try again",
-routines and their history, what a bot is told, its skills, its model and its memory. What's needed to run a factory and isn't above stays in Settings on the Mac: Knowledge, services and keys, phones and other Macs, what bots may do, how many work at once,
-routines, usage, other factories. Nothing goes from forged or from the `forge` command.
+and routine history.
+
+Routines opens from the factory menu on Mac and More on iPhone. Only the Mac hosting routines can change them. iPhone switches show the saved state and are disabled.
+The Mac factory menu also opens Used today, local Knowledge and Settings. Shared controls, services and keys,
+and paired devices live in Settings. The ellipsis beside each pixelbot on the local Mac opens Memory and About & permissions.
+Nothing goes from forged or from the `forge` command.

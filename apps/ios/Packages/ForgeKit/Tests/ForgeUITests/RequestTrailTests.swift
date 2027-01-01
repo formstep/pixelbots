@@ -72,7 +72,7 @@ import Testing
         let top = try await stage.heard()
         try await stage.scroll(widerThan: Desk.sidebar.most)
         let all = top + (try await stage.heard())
-        for name in ["What bots may do", "Memory", "Usage", "Used today"] {
+        for name in ["What bots may do", "Memory", "Usage", "Used today", "Without being asked", "Nightly e2e"] {
             #expect(!all.contains { $0.label == name })
         }
         for name in ["Working at once", "Services and keys", "Phones and other Macs"] {

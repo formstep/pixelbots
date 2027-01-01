@@ -19,6 +19,7 @@ import Testing
         let button = try #require(try await stage.heard().first { $0.role == "AXMenuButton" })
         let menu = try await stage.openMenu(button)
         let items = menu.items.filter { !$0.isSeparatorItem }
+        #expect(items.contains { $0.title == "Routines" })
         #expect(items.contains { $0.title == "Settings" })
         #expect(items.contains { $0.title == "Used today" })
         #expect(items.allSatisfy { $0.image != nil }, "\(items.map(\.title))")
@@ -26,6 +27,9 @@ import Testing
         if local {
             menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Knowledge" }))
             #expect(opened == .knowledge)
+        } else {
+            menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == "Routines" }))
+            #expect(opened == .routines)
         }
     }
 

@@ -24,6 +24,8 @@ import Testing
         let notes: AsyncStream<Note>
         private let state: AsyncStream<LinkState>.Continuation
         private let demo = DemoLink()
+        private let switches = Mutex<[DeskMethod]>([])
+        var changes: [DeskMethod] { switches.withLock { $0 } }
         private let answers: Mutex<[String: String]>
         /// What `approval.resolve` was called for, in order.
         private let resolved = Mutex<[String]>([])
@@ -56,6 +58,9 @@ import Testing
         }
 
         func call(_ method: DeskMethod, _ params: Data) async throws -> Data {
+            if [.routineOff, .routineOn, .routinesPause, .routinesResume].contains(method) {
+                switches.withLock { $0.append(method) }
+            }
             if let data = try changed(method.rawValue) { return data }
             return named(try await demo.call(method, named(params, back: true)))
         }
@@ -79,7 +84,7 @@ import Testing
     private nonisolated static let window = Setting(
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
-        "chat", "waiting", "done:shop", "bots", "used", "knowledge", "settings", "project:shop", "files:shop",
+        "chat", "waiting", "done:shop", "bots", "used", "knowledge", "routines", "settings", "project:shop", "files:shop",
         "bot:backend-developer", "memory:backend-developer", "about:backend-developer",
     ]
 
@@ -131,7 +136,7 @@ import Testing
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
         "memory:backend-developer": "memory.list", "about:backend-developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
-        "bots": "run.list", "done:shop": "result.list",
+        "routines": "routine.list", "bots": "run.list", "done:shop": "result.list",
     ]
 
     @Test(arguments: reads.keys.sorted()) func whatCantBeReadSaysWhyAndIsTriedAgain(_ place: String) async throws {
@@ -148,6 +153,7 @@ import Testing
     }
 
     private nonisolated static let empties = [
+        "routines": ("routine.list", #"{"here":true,"routines":[]}"#, "This factory has no routines"),
         "waiting": ("approval.list", "[]", "Shall I make it"),
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
@@ -319,16 +325,72 @@ import Testing
     }
 
     @Test func aSwitchSaysWhatItsOfAndWhetherItsOn() async throws {
-        let (stage, _) = try await stage("settings", Changed(), Self.window.with { $0.screen.height = 1_200 })
+        let (settings, _) = try await stage("settings", Changed())
+        let shared = try await settings.heard()
+        #expect(shared.contains { $0.label == "Go on after a usage limit" && $0.role == "AXCheckBox" })
+        #expect(!shared.contains { $0.label == "Nightly e2e" })
+        let (stage, session) = try await stage("routines", Changed())
         let its = { (name: String) in
             try await stage.heard().first { $0.label == name && $0.role == "AXCheckBox" }
         }
         #expect(try await its("Nightly e2e")?.value == "1")
         #expect(try await its("Heal incident")?.value == "0")
-        #expect(try await its("Go on after a usage limit") != nil)
-        try #require(try await its("Let bots start by themselves")).press()
+        #expect(try await its("Go on after a usage limit") == nil)
+        try #require(try await its("Allow routines to run")).press()
         try await stage.settle()
-        #expect(try await its("Let bots start by themselves")?.value == "0")
+        #expect(try await its("Allow routines to run")?.value == "0")
+        #expect(session.shown?.routines.value?.pausedAtMs != nil)
+        #expect(try await its("Nightly e2e")?.isOn == false)
+        try #require(try await its("Allow routines to run")).press()
+        try await stage.settle()
+        #expect(session.shown?.routines.value?.pausedAtMs == nil)
+        try #require(try await its("Nightly e2e")).press()
+        try await stage.settle()
+        #expect(session.shown?.routines.value?.routines.first { $0.name == "nightly-e2e" }?.switch == .known(.off))
+    }
+
+    @Test func aFailedRoutineChangeKeepsTheSavedSwitch() async throws {
+        let (stage, _) = try await stage("routines", Changed(refused: ["routine.disable"]))
+        let nightly = {
+            try await stage.heard().first { $0.label == "Nightly e2e" && $0.role == "AXCheckBox" }
+        }
+        try #require(try await nightly()).press()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.label.contains("disk is full") })
+        #expect(try await nightly()?.value == "1")
+    }
+
+    @Test(arguments: ["pause", "resume"], [true, false])
+    func routineShortcutChecksTheHost(_ command: String, _ host: Bool) async throws {
+        let link = Changed(answers: host ? [:] : ["routine.list": #"{"here":false,"routines":[]}"#])
+        let (stage, _) = try await stage("chat:/\(command)", link)
+        try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label == "Send" }).press()
+        let page = try await stage.heard()
+        #expect(page.contains { $0.role == "AXHeading" && $0.label == "Routines" })
+        let method: DeskMethod = command == "pause" ? .routinesPause : .routinesResume
+        #expect(link.changes == (host ? [method] : []))
+    }
+
+    @Test(arguments: [#"{"here":false,"routines":[]}"#, "unreadable"])
+    func noRoutineWritesWithoutAConfirmedHost(_ list: String) async throws {
+        let link = Changed(answers: ["routine.list": list])
+        let store = FactoryStore(id: "acme", link: link, clock: .demo())
+        #expect(await store.set("nightly-e2e", isOn: true) != nil)
+        #expect(await store.set("nightly-e2e", isOn: false) != nil)
+        #expect(await store.set(routinesPaused: true) != nil)
+        #expect(await store.set(routinesPaused: false) != nil)
+        #expect(link.changes.isEmpty)
+    }
+
+    @Test func onlyTheRoutineHostCanChangeSwitches() async throws {
+        let list = """
+            {"here":false,"routines":[{"name":"summary","action":{"kind":"bot","bot":"lead"},"switch":"on"}]}
+            """
+        let (stage, _) = try await stage("routines", Changed(answers: ["routine.list": list]))
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("This Mac doesn’t run") })
+        #expect(heard.contains { $0.label.contains("Summary") })
+        #expect(!heard.contains { $0.role == "AXCheckBox" })
     }
 
     /// A bot the sidebar marks as waiting for you says on its page with what,

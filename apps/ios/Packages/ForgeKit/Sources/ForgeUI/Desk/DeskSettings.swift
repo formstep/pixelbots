@@ -4,9 +4,7 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// What you set yourself: how much the bots do at once, what happens at a
-/// usage limit, their model, and what they do without being asked. The rest
-/// is the bots' to set up.
+/// Factory defaults, usage limits, connections and paired devices.
 struct DeskSettings: View {
     let session: Session
     let store: FactoryStore
@@ -17,20 +15,18 @@ struct DeskSettings: View {
 
     var body: some View {
         let shelf = store.shelf
-        let isRead = store.isHere
-            ? shelf.settings.value != nil && shelf.atOnce.value != nil : store.routines.isSettled
+        let isRead = !store.isHere || (shelf.settings.value != nil && shelf.atOnce.value != nil)
         Page(
             session, store, .chats,
             needs: store.isHere
-                ? [.bots, .settings, .atOnce, .routines, .secrets, .servers, .phones] : [.bots, .routines],
+                ? [.bots, .settings, .atOnce, .secrets, .servers, .phones] : [.bots],
             problems: store.isHere
-                ? [shelf.settings.problem, shelf.atOnce.problem, store.routines.problem] : [store.routines.problem],
+                ? [shelf.settings.problem, shelf.atOnce.problem] : [],
             isRead: isRead, hasPrompt: false
         ) { _ in
             if let problem { FailureLine(words: flowing(problem)) }
         } content: { _ in
             bots
-            routines
             if store.isHere {
                 DeskAccess(session: session, store: store)
                 DeskPhones(session: session, store: store)
@@ -89,65 +85,6 @@ struct DeskSettings: View {
         ) {
             DeskForget(entry: entry, paired: paired)
         }
-    }
-
-    @ViewBuilder
-    private var routines: some View {
-        if let list = store.routines.value, !list.routines.isEmpty {
-            let isPaused = list.pausedAtMs != nil
-            SectionLabel(name: "Without being asked")
-            SettingsRows {
-                if store.isHere {
-                    SettingsRow(symbol: .starts, name: "Let bots start by themselves", why: Self.why(list)) {
-                        SettingsSwitch("Let bots start by themselves", isOn: !isPaused) { isOn in
-                            change { await store.set(routinesPaused: !isOn) }
-                        }
-                    }
-                }
-                ForEach(list.routines, id: \.name) { routine in
-                    SettingsRow(
-                        symbol: .tooMany, look: look(routine), name: "\(readable(routine.name))",
-                        why: "\(says(routine))"
-                    ) {
-                        let isOn = routine.switch == .known(.on)
-                        if store.isHere {
-                            SettingsSwitch("\(readable(routine.name))", isOn: isOn) { isOn in
-                                change { await store.set(routine.name, isOn: isOn) }
-                            }
-                        } else {
-                            Text(isOn ? "On" : "Off").type(.body).foregroundStyle(Paint.muted)
-                        }
-                    }
-                    .opacity(isPaused ? Desk.off : 1)
-                    .disabled(isPaused)
-                }
-            }
-        }
-    }
-
-    /// The face of the bot that a routine starts.
-    private func look(_ routine: RoutineInfo) -> Look? {
-        guard case .bot(let bot) = routine.action else { return nil }
-        return store.looks[bot]
-    }
-
-    private static func why(_ list: RoutineList) -> LocalizedStringKey {
-        if !list.here { return "Another Mac runs these." }
-        return list.pausedAtMs == nil ? "Turn it off to pause everything below." : "Everything below is paused."
-    }
-
-    /// `qa · every day at 02:00`
-    private func says(_ routine: RoutineInfo) -> String {
-        let who =
-            switch routine.action {
-            case .bot(let bot): bot
-            case .workflow(let name), .other(let name): name
-            }
-        var words = [inALine(who), routine.when.map(inALine)].compactMap(\.self).joined(separator: " · ")
-        if routine.switch == .known(.tripped) {
-            words += " · stopped by itself after failing too often"
-        }
-        return words
     }
 
     private func change(_ set: @escaping () async -> String?) {

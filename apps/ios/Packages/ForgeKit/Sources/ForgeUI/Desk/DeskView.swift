@@ -191,6 +191,7 @@ public struct DeskView: View {
         case .settings: return "Settings"
         case .memory: return DeskBotDetail.memory.rawValue
         case .about: return DeskBotDetail.about.rawValue
+        case .routines: return "Routines"
         case .used: return "Used today"
         case .bots, .activity: return "Bots"
         case nil: return "Back"
@@ -275,7 +276,7 @@ public struct DeskView: View {
         case .putBack: aside = .putBack
         case .about: aside = .about
         case .pause, .resume:
-            go(to: .settings)
+            go(to: .routines)
             Task { _ = await store.set(routinesPaused: called.command == .pause) }
         }
         return nil
@@ -302,7 +303,6 @@ extension Place {
         case ("run", let number?): self = Int(number).map(Place.run) ?? .runs
         case ("routine", let name?): self = .routine(name)
         case ("runs", nil): self = .runs
-        case ("routines", nil): self = .routines
         default: return nil
         }
     }
@@ -315,6 +315,7 @@ enum DeskPlace: Hashable {
     case activity
     case bots
     case used
+    case routines
     /// All the accepted results of this project, from its Done section.
     case projectResults(String)
     /// The documents all projects share.
@@ -352,6 +353,7 @@ enum DeskPlace: Hashable {
         case ("waiting", nil): self = .chat
         case ("activity", nil): self = .activity
         case ("bots", nil): self = .bots
+        case ("routines", nil): self = .routines
         case ("used", nil): self = .used
         case ("done", let name?): self = .projectResults(name)
         case ("knowledge", nil): self = .knowledge
@@ -381,6 +383,8 @@ private struct DeskRoot: View {
             DeskBot(session: session, store: store)
         case .bots:
             DeskBot(session: session, store: store)
+        case .routines:
+            RoutinesScreen(session: session, store: store, tab: .chats).onDesk("Routines")
         case .used:
             UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
         case .projectResults(let name): DeskResults(session: session, store: store, project: name)

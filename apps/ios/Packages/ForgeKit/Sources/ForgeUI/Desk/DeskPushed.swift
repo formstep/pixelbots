@@ -38,7 +38,7 @@ struct DeskPushed: View {
                 DeskBot(session: session, store: store)
             }
         case .routines, .routine:
-            DeskSettings(session: session, store: store)
+            RoutinesScreen(session: session, store: store, tab: .chats).onDesk("Routines")
         case .used:
             UsedScreen(session: session, store: store, tab: .chats).onDesk("Used today")
         case .message(let talk, let id):

@@ -8,12 +8,15 @@ struct PhoneMenu: View {
     let pairAgain: PairAgain?
     let usage: () -> Void
     let settings: () -> Void
+    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         Menu {
             if let work = session.shownWork {
                 WorkMenuItem(work: work, symbol: work.isPaused ? "play.fill" : "pause.fill")
             }
+            Button("Routines", systemImage: "clock.arrow.circlepath") { whereabouts.push(.routines) }
+                .disabled(session.shown == nil)
             Button("Usage & limits", systemImage: "chart.pie", action: usage)
                 .disabled(session.shown == nil)
             Button("Settings", systemImage: "gearshape", action: settings)

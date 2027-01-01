@@ -1052,7 +1052,7 @@ Quiet projects start folded and quiet pixelbots start expanded. Each list unfold
 Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `space-s` before the name,
 `space-xs` above and below and `Desk.divide` between rows. The section headings have `space-m` above
 and a separate `Desk.button` add control. The factory menu uses native system images for Pause all work
-(Resume work while paused), Used today, Knowledge on this Mac, Settings and other factories.
+(Resume work while paused), Routines, Used today, Knowledge on this Mac, Settings and other factories.
 The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
 **Bots and Settings.** Bots opens everyone's Now and timeline by day. A pixelbot's page shows its
@@ -1060,9 +1060,15 @@ face, name and purpose above its timeline. On the Mac running the factory, the e
 opens Memory or About & permissions. The latter shows instructions, skills, rules and model details.
 Both pages keep the pixelbot selected in the sidebar. Back returns to that pixelbot.
 
-Settings holds shared controls for the factory model, concurrent work, usage limits, routines,
+Settings holds shared controls for the factory model, concurrent work, usage limits,
 services and keys, and paired devices. Used today opens from the factory menu. Settings, Memory and
 About & permissions have no prompt.
+
+**Routines.** Open the schedule from the factory menu on Mac or More on iPhone. Each row names the
+routine, the pixelbot or workflow it starts, and the schedule or event when known. A routine that
+stopped after repeated failures says so. Only the Mac hosting routines can change the list or each routine.
+Pausing the list preserves each switch. A paired Mac shows the state in words. The iPhone shows
+disabled system switches and says where to manage them. The page has no prompt.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing
 moves from its place: only colors and fades stay, and faces stand still.
@@ -1151,7 +1157,8 @@ The spec has every sentence. These rules are how a new one is written.
 | `read 14 files, edited 3, ran 2 commands` | Not said |
 | "412k of 2M tokens" | "A fifth of today's allowance", and a bar |
 | "1 run failed today" | "1 thing went wrong today" |
-| Runs, Routines | Not on the phone |
+| Runs | Not on the phone |
+| Routines | Read-only under More |
 
 ## States every screen has
 

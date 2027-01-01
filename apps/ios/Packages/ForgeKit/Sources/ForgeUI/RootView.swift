@@ -241,7 +241,7 @@ struct PushedScreen: View {
                     PhoneBots(session: session, store: store, tab: tab)
                 }
             case .runs: PhoneBots(session: session, store: store, tab: tab)
-            case .routine, .routines: SettingsSheet(session: session)
+            case .routine, .routines: RoutinesScreen(session: session, store: store, tab: tab)
             }
         } else {
             NotBuilt()

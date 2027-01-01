@@ -14,6 +14,7 @@ struct DeskFactory: View {
                 if let work = session.shownWork {
                     WorkMenuItem(work: work, symbol: work.isPaused ? "play.fill" : "pause.fill")
                 }
+                Button("Routines", systemImage: "clock.arrow.circlepath") { destination.does(.routines) }
                 Button("Used today", systemImage: "chart.pie") { destination.does(.used) }
                 if session.isHere {
                     Button("Knowledge", systemImage: "book") { destination.does(.knowledge) }
