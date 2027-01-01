@@ -49,7 +49,7 @@ is shown again. Its routines stay off until you switch them on. A Forge on anoth
 The chosen design is [the simpler apps](design/simple/README.md), with its `mac-*.png` drawings. It takes
 precedence over earlier screen descriptions. The iPhone changes are separate from this Mac implementation.
 
-- **The sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
+- **The grey sidebar** has Bots above Projects, with the lead first, always large and fixed while the rest scrolls.
   Its present name and face open the one Chat (also ⌘1); its white waiting count stands alone, never beside a
   second needs-you mark. There is no Chat or Results row and no duplicate lead. `+` beside Projects and Bots
   begins the corresponding sentence in Chat. Quiet projects unfold in place. Bots itself opens everyone's timeline.
@@ -137,10 +137,14 @@ for a card known to be Done. It replaces the durable Done answer notice naming t
 acknowledgment yields. Today's forged emits no durable Done answer sentence, so a display-only row
 occupies that time. Only a complete “You said #83 is done” notice can yield, never a card mentioned in
 another answer. Older results wait for that history page. Consecutive results of one project show three at most, then “4 more in shop”
-opening its paged Done. Whole After, sentence, check, project and arrow form one button to the work;
+opening its paged Done. Whole After, sentence, card number and title, check, project and arrow form one button to the work;
 without After only the picture is omitted. This is the same component on the phone, with no tab change.
 
-Messages, including yours, link existing project names, #card numbers displayed as titles, @bot names
+Every reply and result identifies its bot, including the lead, beside a muted time. Your time appears
+below your words. Chat shows decisions and lets you draft a replacement instruction as on the
+[iPhone](spec-ios.md#56-what-waits). This never changes a recorded answer or permission.
+
+Messages, including yours, link existing project names, card numbers with full titles, @bot names with their faces
 including hyphens, and unambiguous kept-file names or document paths already listed for this Mac.
 ForgeText finds names outside code, web addresses and Markdown links; hidden characters or unknown
 numbers create no link. Generated destinations stay in the app. Phone-style connections have no file

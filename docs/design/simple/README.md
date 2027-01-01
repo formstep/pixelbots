@@ -9,12 +9,12 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 
 ## Rules
 
-1. **You write and answer in one place, the chat with the lead.** No other page has a prompt. A bot, a project and a piece of
-   work have one button, "Talk to developer", "Talk about shop" or "Talk about this", which opens the chat with `@developer `, the project's
-   name or `#83 ` already in the prompt and the cursor after it. The lead passes on what's meant for a card.
+1. **Answer in Chat.** A project, a bot and a piece of work have their own prompt. Messages reach Chat
+   with the project, bot or card already named. Each draft stays with its page and factory.
 2. **One kind of row for work:** the bot's face, the work's name, and under it how it stands. Where the page is one bot's, no face.
-3. **Nothing is said twice.** The chat's messages from the lead carry no name, as the head has it; another bot's do.
-4. **No numbers of cards, no runs, no steps, no statuses** other than the ones below. A link still opens a card by its number.
+3. **Each reply identifies its author.** The bot's face, name and muted time stand together, including for
+   the lead. Your own time stands below your words.
+4. **Keep a card's number** in Chat and on the iPhone work page. List rows still use the title.
 5. **The marks are the ones Onur chose** (`PixelMark`, [DESIGN.md](../../../apps/ios/DESIGN.md#marks)): the moving tiles for a bot at work, the empty field
    for "needs you", the broken block for "got stuck". The same ones under a face, in the sidebar, in a row and in the white button over the prompt.
    Never a tray, a ring or a dot.
@@ -24,12 +24,12 @@ The factory runs by itself under its lead. A person comes to talk to the lead, t
 | | iPhone | Mac |
 |---|---|---|
 | Places | Three tabs: Chat, Projects, Bots | The sidebar: the bots, the lead first, then the projects |
-| Pause all work, Used today, Settings | "…" at the top right of the three tabs | The factory's name at the top of the sidebar |
+| Pause all work, usage and settings | "…" at the top right of the three tabs | The factory's name at the top of the sidebar |
 | How many questions wait | A white count on the Chat tab, on every screen | The same count beside the lead |
 
 **In the Mac's sidebar the bots stand over the projects, and the lead is the first of them** (Onur, 2026-12-31). There's no row "Chat": the lead's row opens the talk with it, and has its face, its present name, a bot's
 marks and the count of what waits. It's always large and stays in sight at the top while everything under it scrolls. There's no chat of the whole factory beside it: `@developer` is answered
-by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's face stands over the talk.
+by developer in the same talk, and everybody's results and questions come there. The iPhone's first tab keeps its chat icon, as the Bots tab is a face already; the lead's name opens its page.
  `+` beside Projects and Bots on the Mac begins the sentence in the chat, as today.
 
 ## Chat
@@ -53,13 +53,19 @@ The chat is home: whatever a bot names or finishes there opens with one click, a
 - **What's finished comes into the chat** (`mac-chat-result`, `iphone-chat`) as a bubble under the face of the bot that did it: a small picture of how it is now, whole and never cut, the sentence on what
   a person can do now, a check, the project, and an arrow. All of it is one link to its page, the picture too. Without a picture it's the sentence alone. It comes once the work is accepted, in the place
   of the line "You said … is done", so nothing is said twice. Several at once stand one under the other, at most three, then "4 more in shop", which opens the project's Done.
-- **Names in a message are links,** underlined and semibold: a project, a piece of work by its name (where a bot wrote `#83`, its name is shown), a file. A bot's name after `@` opens its page.
+- **Names in a message are links.** A round icon sits beside the project, card or file. A bot has its own face.
+  A reference like `#83` keeps its number and shows the full card title. A bot's name after `@` opens its page.
   Only what exists is a link, and a link goes to a page of the app, never out of it. What you wrote yourself reads the same way.
+- **Decisions stay in the conversation.** Change decision starts a new instruction. Change instruction
+  does the same on your own message. You can edit it before sending. The earlier answer stays in the record.
 - **Back names the page you came from** ("‹ lead", "‹ shop"), and it's as you left it: the chat at the same message with your words still in the prompt, the project as far down as you were.
   Escape or ⌘[ on the Mac and a swipe from the edge on the iPhone do the same. On the iPhone the page opens within the tab you're in, so its tab stays lit.
 - **The Mac's sidebar marks where the page belongs:** a result opened from the chat has its project marked.
 - **A page's second line leads on:** a piece of work names its project and its bot, both links.
 - **Two steps at most** from the chat to anything a message names.
+
+The iPhone's **…** menu opens **Usage & limits** in a sheet. Each provider has its own windows,
+percentages used and reset times. A full week on one provider says nothing about another.
 
 ## Projects
 
@@ -77,7 +83,7 @@ Projects nothing goes on in are one row, "4 quiet projects". There's no page of 
 
 ## Bots
 
-On the iPhone one page: the faces in a row, each with its mark, then one timeline: Now, Today, Yesterday. A tap on a face leaves only that bot's work and says in one line what the bot is for; a second tap brings all back.
+On the iPhone the lead comes first in the row of faces, each with its mark, then one timeline: Now, Today, Yesterday. A tap on a face leaves only that bot's work and says in one line what the bot is for; a second tap brings all back.
 On the Mac the sidebar's faces are that row: a bot's page has its face, its name, that line and its timeline; a click on the word "Bots" shows everybody's.
 **The Mac's sidebar shows every bot, and the ones that matter now large.** Large, with its name and what it does: the open project's bots, any bot at work, and any that needs you or got stuck.
 The others are small faces next to each other under them, on as many lines as it takes. A small face shows its name when the pointer is on it, has it for VoiceOver, and opens the bot's page with a click.
@@ -98,6 +104,6 @@ Under way: its name, what was asked, and Now with the bot's last word and "Stop"
 
 ## What goes from view
 
-The Waiting page and tab, a chat for each project and for each card, the list of chats, the board in columns, Activity as a page of its own, a card's facts, card numbers, runs and their steps, "Try again",
+The Waiting page and tab, a chat for each project and for each card, the list of chats, the board in columns, Activity as a page of its own, a card's facts, runs and their steps, "Try again",
 routines and their history, what a bot is told, its skills, its model and its memory. What's needed to run a factory and isn't above stays in Settings on the Mac: Knowledge, services and keys, phones and other Macs, what bots may do, how many work at once,
 routines, usage, other factories. Nothing goes from forged or from the `forge` command.

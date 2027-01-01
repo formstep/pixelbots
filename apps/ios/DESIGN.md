@@ -49,7 +49,7 @@ has no Files part. The pictures of the built app in dark and light are what we c
 | Bots | Who's working on what? | One bot's timeline, a piece of work or the waiting question in Chat |
 | A piece of work | What was asked, and what came of it? | Its project, its bot, a picture or Chat |
 | A picture | How was it before? How is it now? | The other picture, then back where you were |
-| … | How much have I used? What can I change here? | Used today, Settings, and the factory and pairing choices when needed |
+| … | How much have I used? What can I change here? | Usage & limits, Settings, and the factory and pairing choices when needed |
 | First run | How do I reach my Mac? | Scanning, pasting a code, the six digits |
 
 ## Color
@@ -283,15 +283,13 @@ press. A second tap returns to its first screen, and from there to the top. The 
 takes the tabs' place while you write. A sheet, the lock and a whole picture have no tabs.
 
 Chat has the lead's name, Projects and Bots have theirs, in Title 3 at the leading edge of the top bar. The
-lead's name opens its page. No face stands over Chat. At the trailing edge one glass capsule holds the limit
-and the system's … menu. The limit is a ring of 30 points, a 3-point line, with the percentage of the one
-nearest its end inside; it's `bad` once that's nearly used, opens Used, and isn't there before the Mac has
-said it. Back is the system's button on a pushed page.
+lead's name opens its page. No face stands over Chat. The system's … menu stands alone at the trailing edge.
+Back is the system's button on a pushed page.
 
-The menu has Pause all work (Resume work while paused), Used today and Settings. The pause item
-stands only when the Mac supports factory pause, with no confirmation.
-Show the factories when there's a choice, the present one checked. Pair again appears when
-needed. Used today pushes on the present tab. Settings is a system sheet.
+The menu has Pause all work with `pause.fill` (Resume work with `play.fill` while paused),
+Usage & limits and Settings. Pause appears when the Mac supports it. Show the factories when
+there's a choice, the present one checked. Pair again appears when needed. Usage & limits and
+Settings open as system sheets.
 
 **Factory pause, both apps (operator, #339).** Directly over the prompt, after all its other notices,
 stands “Paused since 14:05”, or “Paused since 31 December, 14:05” if not today. Use the 24-hour clock,
@@ -482,7 +480,6 @@ A bot's face looks left and right while the bot works or while that one bot's ow
 | `promptHeight` | 52 | The prompt with one line |
 | `bubbleShare` | 0.86 | The widest ordinary reply |
 | `bubbleGap` | 3 | Between bubbles of one message |
-| `ring`, `ringLine` | 84, 5 | A limit on Used today |
 | `pinnedTint`, `promptTint` | 0.6, 0.45 | Canvas in the glass |
 
 ### Work
@@ -503,6 +500,8 @@ A project's name in Title 3 semibold `text`, its standing sentence below in Subh
 `muted`, two lines at most in the list. At the trailing edge stand its most important mark
 and `chevron-right`. Needs you comes before got stuck, then working. Don't guess a state or
 invent progress. The quiet projects are one row, “4 quiet projects” with `chevron-right`.
+Inside the quiet list use the regular board symbol in muted grey. On a loaded project with no
+visible sections, explain where the first result will appear.
 
 A project's page starts with its name in Title 2 and the faces of its bots at the trailing
 edge, 16 by 14 each, without plates. Each opens that bot. Give each its own `tap` square
@@ -528,7 +527,7 @@ A phone has no Files part, even when the Mac has files.
 
 ### Bots
 
-A horizontal ScrollView, the other bots in the factory's order. Each is one button,
+The horizontal strip starts with the lead, followed by the other bots in factory order. Each is one button,
 `botChoice` by `botChoiceHeight`, with `space-s` between. The face is 48 by 42, the
 name Footnote regular, the mark underneath in its own nine-point-high room. Reserve that
 room when there is no mark. A long name widens its button and the strip scrolls.
@@ -632,11 +631,12 @@ An answer from a run with `taint_sources` puts `warns` in `bad` before the face 
 its one line with “From outside:”, before the name and answer. VoiceOver reads that warning
 first too. The remaining answer truncates at the end, never onto a second line.
 
-### Used today
+### Usage & limits
 
-- **Used** has a ring for each limit (`ring`, `ringLine`): the track in `raised`, the part used in
-  `text`, the percent in Title 3 in the middle, the limit's name in Subheadline semibold under
-  it and when it resets in Footnote, `muted`. Then "Used in this factory": a row for each day with
+- Show each provider in a separate panel. Put the verified factory selection first.
+  Each reported window has its name, percentage used, progress bar, warning and reset time
+  when known. At larger text sizes the percentage can move under the name.
+- Then show “Used in this factory” with a row for each day with
   its name, a bar and the percent of a day's share, today's in `text` and `accent-fill`, the
   others in `muted` and `edge`. Then what the bots needed of you today, in sentences. No token is
   named.
@@ -708,9 +708,9 @@ anchored at the bottom.
 | Part | Class | Look |
 |---|---|---|
 | A day | `.day` | Footnote, muted, centered: "Today", "12 June" |
-| Your message | `.mine` and `.bubble` | Body on `panel`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
+| Your message | `.mine` and `.bubble` | Body on `raised`, `r-bubble`, at the trailing edge, at most 80% wide. One of more than 40 lines is 80% wide, however short they are |
 | Under your message | `.under` | Footnote, muted: "Not sent yet", "Not confirmed". A refusal in `text` after `crack` in `bad-soft`, which stands on its first line, then "Send again" and "Delete" on the next. Where these two don't fit side by side they stack, `space-s` apart. One that couldn't be kept looks like a refusal: "This couldn't be saved here, so it wasn't sent." One first tried over 6 days ago has "Delete" alone: not confirmed, it says, muted, "Not confirmed, and too old to send again. Look on your Mac whether it arrived."; refused, it keeps the Mac's words |
-| A bot's message | `.says` | Reading, full width, no bubble. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
+| A bot's message | `.says` | Reading on `panel`, at the leading edge. `.who` over it, in every chat: face, name in the bot's hue (Subheadline semibold), time muted |
 | What a bot did | `.fold` | 44 high to tap. `caret-right`, "read 3 files, ran 1 command"; Subheadline, muted. What failed is counted last: "ran 2 commands, 1 failed". A card's comments are no file and have no count: "read 2 files, read comments, ran 1 command". Open: `caret-down`, and under it `.steps`, one line each: its verb, and what it acted on in the monospaced face. The verbs start at `margin + hang`; a failed step's `crack`, in `bad-soft`, hangs before its verb |
 | Forge's line about a card, in its project | `.card-line` in `.card-lines` | One line in Subheadline, muted: the card and its state as a [status](#status), " · ", the bot. Under it how its bot's last words begin, Body, two lines at most. `space-2xl` apart. The whole entry opens the card |
 | Forge's line when instructions change | `.card-line` | "instructions changed", and under it each line that went or came after "−" or "+", two at most. Opens the instructions |
@@ -724,9 +724,10 @@ anchored at the bottom.
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
 | To the newest | `.to-newest` | A round glass button, in the Mac app over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
-- **Your bubble is `panel`, not the accent.** The accent is what you're about to send, not what you sent.
-- **A bot's words are never in a bubble,** and what you say never out of one. Only the text of a card you
-  wrote stands without one, as it isn't said to anyone: [a card's text](#what-was-asked).
+- **Decision** uses a certificate mark, the question when known, your answer and a Change decision
+  button. The button prepares another message in the prompt. Only Send delivers it.
+- A card's original request stands without a bubble. On work without a result, use a compact
+  state and number above a Headline title and place the latest update above the request.
 
 **Previous message** (`.jump-lane`, `.message-jump`) is a native Button in a lane below the bar, which is solid `canvas` in the Mac app and see-through on a phone, reach/failure and any pinned card head. A centered capsule of the system's glass (the raised ground in the Mac app), text, Subheadline semibold, arrow-up and words Previous message, space-s apart; space-l at the sides and space-m vertically. Minimum tap each way; whole wrapped label at accessibility sizes. No shadow. Its label for VoiceOver is To your previous message. It floats close under the bar: the lane reserves its measured height during browsing, with space-s under the capsule, so a message you jump to lands clear of it, and the messages pass behind it, out of sight in the Mac app. What the lane says instead of the button (nothing earlier, a failure) is on glass too. To newest floats over the messages on a glass disc, space-m over the prompt, and takes no room of its own; in the Mac app it has its own bottom slot (`.chat-bottom`). The person gains a way to recover their question without losing their draft, and loses no system navigation or readable words. In these mockups `.chat-review`, `.chat-chrome` and `.chat-scroll` depict those measured regions, not fixed safe-area values to copy.
 
@@ -780,16 +781,18 @@ below distinguish their words even without color. Without a description, the ori
 
 ### Chat and its prompt
 
-Chat is the conversation with the lead. Its name isn't repeated over its replies.
-Another bot has its small face and name over the first of its bubbles. Yours stand at
+Chat is the conversation with the lead. Every reply has its bot's small face, name
+and a muted Footnote time over its first bubble, including the lead. At large text
+sizes let the time move under the name. Your time sits below the last bubble.
+Place Change instruction beside it for a single known card. Your words stand at
 the trailing edge on `raised`, a bot's at the leading edge on `panel`. Keep the author's
 identity, Markdown, previous-message navigation and the states of a message being sent.
 
-An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The sentence is Headline `text`, wrapping whole, inset `space-l` horizontally and `space-m` vertically around the text group. After `space-xs`, a `checkmark` in `good`, project in Footnote `muted`, and trailing `chevron-right` in `muted`. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The sentence is Headline `text`, wrapping whole, inset `space-l` horizontally and `space-m` vertically around the text group. After `space-xs`, a `checkmark` in `good`, project, card number and title in Footnote `muted`, and trailing `chevron-right` in `muted`. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, card number, title, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
 The preview's height is a maximum, not a reserved letterbox: its visible bottom to the sentence is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 
-Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Show a card’s title instead of its number. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
+Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Put the clipboard, board and document icons in small circles beside their links. Use the named bot’s pixel face for @mentions. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
 The prompt is a vertical TextField on the system's glass with a `hair` edge in
 `field-edge`. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body

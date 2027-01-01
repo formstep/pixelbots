@@ -60,10 +60,10 @@ you'd change, you ask a bot for, in the prompt on Chats, in a chat or on a bot's
 [The simpler apps](design/simple/README.md), chosen by Onur on 2026-12-31, is the phone's layout. It opens in the lead's chat and has three tabs: **Chat, Projects, Bots**. The question count is on
 Chat on every screen. Each tab keeps its own stack; choosing the open tab returns to its root,
 then to its top. Projects lists the active projects and one row of quiet ones, opening project
-pages rather than project conversations. Bots has a row of faces (without the lead), a filter
+pages rather than project conversations. Bots has a row of faces (lead first), a filter
 that toggles off on a second tap, and one timeline; questions are under Now, not in its history.
 
-The top-right **…** menu opens **Pause all work** (**Resume work** while paused), **Used today**
+The top-right **…** menu opens **Pause all work** (**Resume work** while paused), **Usage & limits**
 and **Settings**. Other factories and pairing again remain available when applicable. An older Mac
 without factory pause shows no switch. Pausing and resuming need no confirmation. Immediately over
 Chat's prompt, including when a question replaces it, stands “Paused since 14:05”, or
@@ -110,7 +110,7 @@ and `next`, at most 200 per page. Show more reads the next cursor; a failed page
 ones. The global newest window remains for Chat and the existing work reader. No new method or
 file access is granted.
 
-Chat has the lead's name at the top left, without a face and without repeating it over replies, and a single
+Chat has the lead's name at the top left, without a face in the title, and a single
 chat symbol on its tab. What scrolls runs to both edges behind the head and the foot, blurred and shaded
 (Onur, 2027-01-01).
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
@@ -443,15 +443,17 @@ is omitted until the Mac supplies one; instructions are not substituted for prog
 
 Quiet projects have one row with a chevron, "4 quiet projects", opening the existing quiet list.
 No projects says "No projects yet. Ask the lead for one in Chat." Failed reads retain known
-projects and an in-place retry; being away retains the reach line. Neither state invents work.
+projects and an in-place retry; being away retains the reach line. When Now, Next and results are all empty after successful reads,
+explain that there is no current work, even if completed cards without results exist. Quiet projects
+use the same board icon in muted grey.
 
 ### 5.3 A chat
 
 Drawing: [iphone-chat.png](design/simple/iphone-chat.png). The single conversation with the lead
 opens at its newest line and follows a reply until the person scrolls away. The round newest
 button returns there. Paging older messages and jumping to your previous message preserve the
-draft and the text being read. The lead's name stands at the top left and opens its page; lead replies don't repeat
-that attribution. Other bots retain theirs. The main project's `answers` identifies the lead;
+draft and the text being read. The lead's name stands at the top left and opens its page. Every bot reply and result
+shows its author's face, name and clock time, including replies from the lead. The main project's `answers` identifies the lead;
 its wire channel is `all` (ADR 50). A factory without one asks for a bot with @.
 
 Project and work pages have a prompt that writes here, not conversations of their own. Question links select
@@ -463,10 +465,10 @@ a session-only acknowledgment yields too. Today's forged emits no durable Done a
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
 of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
-one button: whole After picture when present, sentence, check, project, chevron. It opens the work,
+one button with the whole After picture when present, sentence, card number and title, check, project and chevron. It opens the work,
 not the picture viewer. A result without After omits only the picture.
 
-Existing project names, #card references shown as their titles, and @bot names (hyphens included)
+Existing project names, card numbers with a round card icon and the complete title, and @bot names with their own face (hyphens included)
 are semibold underlined links in messages, including yours. Only known destinations in the current
 factory link. ForgeText reads them outside code, Markdown links and web addresses; unknown numbers
 and hidden characters never create a link. The phone has no file links. Navigation pushes in the
@@ -482,8 +484,8 @@ sends one of these messages on reconnect. These retained messages always wait fo
 | Part | Data |
 |---|---|
 | The messages, oldest at the top, with a line for each day | `channel.history { channel, before, limit }` → `seq`, `id`, `author`, `author_kind`, `text`, `ts_ms`, `run_id`, `reply`, `approval`, `pictures` (R§8.3) |
-| **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it, drawn as Markdown ([§8.6](#86-markdown)). It's as wide as the page if it holds code or a table. No name; the time shows on a long press, with Copy | |
-| **A bot's reply** (`bot`): plain text at full width, drawn as Markdown ([§8.6](#86-markdown)) | |
+| **Your message** (`author_kind` `you`): a bubble at the trailing edge, its pictures above it, drawn as Markdown ([§8.6](#86-markdown)). It's as wide as the page if it holds code or a table. The time stands under the last bubble and stays on the long press menu with Copy | |
+| **A bot's reply** (`bot`): leading bubbles, drawn as Markdown ([§8.6](#86-markdown)) | |
 | A reply's head, in every chat: the bot's face, name and time, and under them the folded line of what it did | the fold: `run.get { run }` → `steps` of kind `tool_call` that finished between the run's message before and this one, worded by `words` ([§8.8](#88-what-the-app-works-out-as-the-mac-does)): "read 3 files, ran 1 command" |
 | The fold, opened by a tap: one line for each call, its verb and what it acted on; a failed one starts with `×` | `steps[]`: `tool`, `summary`, `status` |
 | **Forge's own line** (`forge`): muted and small, as `#58 done · developer` | |
@@ -630,7 +632,15 @@ The card/project comes from the same board and run lookups. Every canonical ask 
 is reused. Read to the end before an answer; a changed revision requires a new read and two-second
 rest. An ask disappearing also rests the remaining answers. No answer while the Mac is away,
 a question field is being written in, or a picture is enlarged; cached actions obey the same rule.
-Sending the question's own words remains possible. An acknowledged answer leaves a quiet Chat line.
+Sending the question's own words remains possible. An acknowledged answer leaves one decision in Chat. A saved answer takes the place
+of the local receipt. Pair it with its original question by request ID when the question is available.
+Only a structured answer counts. Keep the existing rules for hidden routine notices and accepted results.
+
+**Change decision** prepares a new instruction in Chat with the request number. **Change instruction**
+on your own message uses its message number and a single card reference when present. It is in the
+long press menu and beside the time for a known card. Neither action copies the old words, sends, answers
+a question, revokes a permission or changes history. A pending question or unrelated draft stays in place.
+The usual preview and Send apply.
 
 The Chat tab's count has all pending asks on every page. A bot/work row or an old ask link returns
 to Chat with that exact question selected, never another answering screen. With nothing waiting,
@@ -671,7 +681,8 @@ authorship remains unknown; a title written after outside content keeps its sepa
 The request is never a second conversation. Beyond 12,000 characters it ends with **Show all N
 characters**, opening the whole attributed request in this tab. No card number replaces its name.
 
-Under way, **Now** has the bot's last words from the existing card history, its failure reason
+For a card without a result, show its state and number above the title. Put the latest update
+before the original request and use **Latest update** for finished work. Under way, **Now** has the bot's last words from the existing card history, its failure reason
 when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
 sentence, with project/day/bot, whole Before and After pictures and **What was tried** before
 the original **What was asked**. A merely finished or unaccepted card never receives this
@@ -695,7 +706,11 @@ There is no factory-wide results destination.
 Activity has no page or tab: the Bots timeline (§5.10) takes its place, without routines, run
 numbers or steps. Removing Activity grants no connections, files or Knowledge calls.
 
-**Used today** is in **…**, pushed within the current tab, without a prompt.
+**Usage & limits** opens a sheet from **…** with no prompt. The phone reads limits while this sheet
+or the usage page is open. The toolbar shows no combined percentage. Group every reported window under
+its provider. Show the selected provider first when the factory's read-only `:model` preview identifies one.
+Keep all providers in the supplied order if unavailable. Show Claude's session as five hours. For Codex
+use the duration it reports. A missing window makes no claim about the allowance.
 
 **Used.** Mockups: [used.html](design/ios/used.html),
 [used-near.html](design/ios/used-near.html),
@@ -707,8 +722,8 @@ numbers or steps. Removing Activity grants no connections, files or Knowledge ca
 
 | Part | Data |
 |---|---|
-| **Your Claude limits:** each by its name, when it resets, and how much of it is used in percent. From 90% "nearly used", at 100% "reached" ([§4.9](#49-states)) | `usage.limits` → `providers[]`: `name`, `read` (`at_ms`, `limits[]`: `name`, `percent`, `resets_at_ms`), `unread` |
-| Under a reached one, while runs wait for it: "Run #152 goes on by itself once the limit resets.", or "Forge asks you about run #152 once the limit resets." | `run.list` (`standing` `waits_for_claude`), and the Mac's setting `go_on_after_limit` (`settings.get`). While that isn't known, nothing is said |
+| **Each provider’s limits** by name, when it resets, and how much of it is used in percent. From 90% "nearly used", at 100% "reached" ([§4.9](#49-states)) | `usage.limits` → `providers[]`: `name`, `read` (`at_ms`, `limits[]`: `name`, `percent`, `resets_at_ms`), `unread` |
+| Under a reached Claude limit while runs wait for Claude, show "Run #152 goes on by itself once the limit resets.", or "Pixelbots asks you about run #152 once the limit resets." | `run.list` (`standing` `waits_for_claude`), and the Mac's setting `go_on_after_limit` (`settings.get`). While that isn't known, nothing is said |
 | **Used in this factory:** today's tokens of the day's, then each day before it back to Monday | `usage.summary` → `today.tokens`, `daily_tokens`, `week[]` |
 | `needed you`: how often today, and how fast you answered | `asks`, `answered_in_ms` |
 | `went wrong`: how many of today's runs failed | `failed` |
