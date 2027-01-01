@@ -14,7 +14,7 @@ struct DeskPushed: View {
             DeskCardPage(session: session, store: store, number: number)
         case .projectResults(let name):
             DeskResults(session: session, store: store, project: name)
-        case .project(let name), .chat(let name):
+        case .project(let name), .chat(let name), .next(let name):
             DeskProject(session: session, store: store, name: name)
         case .bot(let bot), .old(let bot):
             DeskBot(session: session, store: store, bot: bot)
@@ -36,7 +36,7 @@ struct DeskPushed: View {
         case .message(let talk, let id):
             MessageScreen(session: session, store: store, tab: .chats, talk: talk, text: store.longText(id, in: talk))
                 .onDesk("Message")
-        case .ask:
+        case .ask, .questions:
             PushedScreen(session: session, place: place, tab: .chats).onDesk("Waiting for you")
         case .quiet:
             Page(

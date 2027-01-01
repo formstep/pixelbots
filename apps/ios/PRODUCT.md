@@ -85,9 +85,11 @@ that can't supply results says so. Sending pictures isn't built.
   Older phones, other widths and larger text aren't designed for or tested (Onur, 2026-12-30).
 - English. Every word is in a string catalog.
 - A phone reaches one Mac. That Mac may have several factories.
-- What a phone may answer: a question and a mention freely; a permission, a budget, a run's start
-  and a gate with "once" or "deny", after Face ID, while the Mac allows it. Every other ask is
-  shown and answered on the Mac.
+- A phone may answer a question and a mention freely. While the Mac allows signed answers,
+  it may answer a permission, a budget, a run's start and a gate with once or deny after
+  Face ID. A yes to “Is it done?” is signed too. Saying what's missing is a message,
+  not a signed denial. An ask the phone can't show whole or isn't allowed to answer is
+  answered on the Mac.
 
 ## Voice
 

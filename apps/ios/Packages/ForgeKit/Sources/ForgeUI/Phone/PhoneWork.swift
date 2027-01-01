@@ -19,27 +19,33 @@ struct PhoneWork: View {
             && store.boards.value.map { !$0.contains { $0.numbers.contains(number) } } == true
     }
 
+    private var result: ResultInfo? {
+        guard detail?.card.isDone == true else { return nil }
+        return store.shelf.results.value?.first { $0.card == number }
+    }
+
     var body: some View {
         let chat = store.chat(.card(number))
         Page(
-            session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .card(number), .chat(.card(number))],
-            problems: gone ? [] : [store[card: number].problem, chat.problem, store.runs.problem],
+            session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .chat(.card(number))],
+            problems: gone ? [] : [store[card: number].problem, chat.problem, store.runs.problem, store.shelf.results.problem],
             isRead: gone || detail != nil, hasPrompt: false
         ) { seen in
             if let detail {
-                PhoneWorkHead(detail: detail, seen: seen)
+                PhoneWorkHead(detail: detail, seen: seen, result: result)
             }
         } content: { seen in
             if gone {
                 EmptyLine("This work isn't here any more.")
             } else if let detail {
+                if let result { PhoneFinishedWork(store: store, result: result) }
                 if let words = detail.asksFor {
                     WrittenBy(written: detail.written, looks: seen.looks)
                     MarkdownView(text: words, style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id))))
                         .equatable()
                         .padding(.top, Space.s)
                 }
-                PhoneWorkNow(store: store, card: detail.card, seen: seen)
+                if result == nil { PhoneWorkNow(store: store, card: detail.card, seen: seen) }
             }
         }
         .environment(\.pageInset, Phone.pageInset)

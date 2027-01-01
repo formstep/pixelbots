@@ -5,10 +5,11 @@ import SwiftUI
 struct PhoneWorkHead: View {
     let detail: CardDetail
     let seen: Seen
+    var result: ResultInfo?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text(verbatim: inALine(detail.card.title)).type(.title2).foregroundStyle(Paint.text)
+            Text(verbatim: flowing(result?.words ?? detail.card.title)).type(.title2).foregroundStyle(Paint.text)
                 .accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.s) { links }
@@ -27,7 +28,10 @@ struct PhoneWorkHead: View {
                     .frame(minHeight: Space.tap)
             }
         }
-        if let bot = PhoneProjectWork.bot(detail.card) {
+        if let result {
+            Text(verbatim: seen.moment.day(result.atMs)).type(.subheadline).foregroundStyle(Paint.muted)
+        }
+        if let bot = result?.bot ?? PhoneProjectWork.bot(detail.card) {
             Opening(place: .bot(bot), spoken: inALine(bot)) {
                 HStack(spacing: Space.xs) {
                     InlineFace(look: seen.looks[bot], face: .subheadline)

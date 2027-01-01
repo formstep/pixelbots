@@ -390,6 +390,8 @@ final class Stage {
         var isOn: Bool
         /// From the screen's top left.
         var frame: CGRect
+        /// The system's adjustable action, as VoiceOver swipes upward.
+        var increment: @MainActor () -> Void = {}
         /// Does what a tap on it does.
         var press: @MainActor () -> Void
     }
@@ -442,7 +444,8 @@ final class Stage {
         return [
             Heard(
                 role: role, label: label, value: value, level: level, isSelected: isSelected,
-                isOn: element.isAccessibilityEnabled(), frame: turned
+                isOn: element.isAccessibilityEnabled(), frame: turned,
+                increment: { _ = element.accessibilityPerformIncrement() }
             ) { _ = element.accessibilityPerformPress() }
         ] + below
     }

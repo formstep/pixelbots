@@ -17,8 +17,8 @@ struct PhoneProject: View {
         let gone = store.projects.value != nil && project == nil
         Page(
             session, store, tab,
-            needs: gone ? [.projects] : [.bots, .projects, .asks, .board(project: name)],
-            problems: gone ? [store.projects.problem] : [board.problem, store.projects.problem, store.bots.problem, store.asks.problem],
+            needs: gone ? [.projects] : PhoneResultList.needs(name, in: store).union([.projects, .asks, .board(project: name)]),
+            problems: gone ? [store.projects.problem] : [board.problem, store.projects.problem, store.bots.problem, store.asks.problem, store.shelf.results.problem],
             isRead: gone || board.value != nil, hasPrompt: false
         ) { seen in
             if let project { PhoneProjectHead(project: project, seen: seen) }
@@ -31,8 +31,7 @@ struct PhoneProject: View {
                     PhoneSection(name: "Now")
                     ForEach(work.now, id: \.number) { PhoneWorkRow(card: $0, seen: seen) }
                 }
-                // Done and project-only All results arrive with #329's phone
-                // results read, not by using a Mac-only method on this link.
+                PhoneProjectDone(store: store, project: name, seen: seen)
                 if !work.next.isEmpty {
                     PhoneSection(name: "Next", all: work.next.count > 3 ? work.next.count : nil, open: { whereabouts.push(.next(name)) })
                     ForEach(work.next.prefix(3), id: \.number) { PhoneWorkRow(card: $0, seen: seen) }

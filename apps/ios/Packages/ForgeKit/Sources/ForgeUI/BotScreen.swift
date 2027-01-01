@@ -14,6 +14,7 @@ struct BotScreen: View {
 
     /// The projects whose done cards all show, once "Show all 12" was tapped.
     @State private var whole: Set<String> = []
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let known = store.bots.value?.first { $0.id == bot }

@@ -1,0 +1,118 @@
+import ForgeText
+import ForgeWire
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+@MainActor @Suite(.serialized) struct PhoneResults {
+    @Test func doneTilesOpenTheWorkAndAllKeepsTheProject() async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.results, .card(80), .card(97), .card(75)])
+        await demo.session.settled()
+        let whereAt = Whereabouts()
+        whereAt.tap(.projects)
+        for setting in [Setting.dark, .light] {
+            let stage = try await Stage(
+                PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen()),
+                of: demo.session, setting, whereAt)
+            let heard = try await stage.heard()
+            let tile = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
+            #expect(abs(tile.frame.width - Phone.resultWidth) < 1)
+            tile.press()
+            #expect(whereAt.open[.projects]?.last == .card(80))
+            #expect(!heard.contains { $0.label == "After, open picture" })
+            let all = try #require(heard.first { $0.label == "All 3" })
+            all.press()
+            #expect(whereAt.open[.projects]?.last == .projectResults("shop"))
+            #expect(PhoneResultList.project("checkout", in: demo.store).isEmpty)
+        }
+    }
+
+    @Test func projectShowsDoneWithoutFilesOrASecondPrompt() async throws {
+        let demo = try await Demo()
+        demo.store.show([.results, .card(75), .card(80), .card(97)])
+        await demo.session.settled()
+        let whereAt = Whereabouts()
+        whereAt.tap(.projects)
+        for setting in [Setting.dark, .light] {
+            let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects), of: demo.session, setting, whereAt, at: .project("shop"))
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label == "Done" })
+            #expect(!heard.contains { $0.label == "Files" || $0.role == "AXTextField" })
+            try stage.picture().keep("phone-project-results-\(setting.name)")
+        }
+    }
+
+    @Test func aSaturatedFactoryWindowNeverClaimsToBeAllProjectResults() async throws {
+        let result = #"{"card":80,"title":"Refunds","project":"shop","bot":"developer","run":1,"words":"Refunds work.","tried":[],"tainted":false,"at_ms":1,"pictures":[]}"#
+        let link = StagedLink(answers: [.resultList: "[" + Array(repeating: result, count: ResultsParams.maximum).joined(separator: ",") + "]"])
+        let demo = try await Demo(link: link)
+        demo.store.show([.results])
+        await demo.session.settled()
+        #expect(!PhoneResultList.isComplete("shop", in: demo.store))
+    }
+
+    @Test func aFailedReadNeverLooksLikeAnEmptyProject() async throws {
+        let link = StagedLink()
+        link.refuse(.resultList, "This Mac can't supply results.")
+        let demo = try await Demo(link: link)
+        let stage = try await Stage(ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects), of: demo.session)
+        await demo.session.settled()
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("This Mac can't supply results.") })
+        #expect(!heard.contains { $0.label.contains("When a bot finishes") })
+    }
+
+    @Test func unacceptedWorkNeverBecomesDone() async throws {
+        let demo = try await Demo()
+        demo.store.show([.results, .card(80), .card(97), .card(75)])
+        await demo.session.settled()
+        #expect(!PhoneResultList.project("shop", in: demo.store).contains { $0.card == 80 })
+        let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .chats), of: demo.session, at: .card(80))
+        #expect(try await !stage.heard().contains { $0.label == "What was tried" })
+    }
+
+    @Test func finishedWorkShowsResultPicturesTriedAndOriginalAttribution() async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.results, .card(80)])
+        await demo.session.settled()
+        for setting in [Setting.dark, .light] {
+            let stage = try await Stage(
+                PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .projects),
+                of: demo.session, setting, at: .card(80))
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label.contains("You can now refund single things") })
+            #expect(heard.contains { $0.label == "What was tried" })
+            #expect(heard.contains { $0.label == "What was asked" })
+            #expect(heard.contains { $0.label == "Before, open picture" })
+            #expect(heard.contains { $0.label == "After, open picture" })
+            #expect(!heard.contains { $0.role == "AXTextField" || $0.label == "Stop" })
+            try stage.picture().keep("phone-finished-\(setting.name)")
+        }
+    }
+
+    @Test func picturePagingAndClosingPreserveTheDraftAndQuestion() async throws {
+        let demo = try await Demo(link: FinishedDeskLink())
+        demo.store.show([.results, .card(80)])
+        await demo.session.settled()
+        let result = try #require(demo.store.shelf.results.value?.first { $0.card == 80 })
+        let whereAt = Whereabouts()
+        whereAt.ask = 41
+        demo.store.chat(.lead).draft = "Keep the receipt"
+        var closed = false
+        let stage = try await Stage(
+            PhonePictureViewer(store: demo.store, result: result, initial: .before) { closed = true },
+            of: demo.session, .dark, whereAt)
+        let heard = try await stage.heard()
+        let before = try #require(heard.first { $0.role == "AXSlider" && $0.label == "Before" && $0.value == "0" })
+        before.increment()
+        try await stage.settle()
+        #expect(try await stage.heard().contains { $0.role == "AXSlider" && $0.label == "After" && $0.value == "1" })
+        try #require(try await stage.heard().first { $0.label == "Close" && $0.role == "AXButton" }).press()
+        #expect(closed)
+        #expect(whereAt.ask == 41)
+        #expect(demo.store.chat(.lead).draft == "Keep the receipt")
+    }
+}

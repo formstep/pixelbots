@@ -155,7 +155,7 @@ struct FirstScreen: View {
             case .projects: PhoneProjects(session: session, store: store)
             case .bots: PhoneBots(session: session, store: store)
             case .waiting: WaitingScreen(session: session, store: store)
-            case .results: ResultsScreen(session: session, store: store)
+            case .results: NotBuilt()
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             }
@@ -174,9 +174,12 @@ struct PushedScreen: View {
     var body: some View {
         if let store = session.shown {
             switch place {
-            #if os(macOS)
-                case .projectResults(let name): DeskResults(session: session, store: store, project: name)
-            #endif
+            case .projectResults(let name):
+                #if os(macOS)
+                    DeskResults(session: session, store: store, project: name)
+                #else
+                    ResultsScreen(session: session, store: store, project: name, tab: tab)
+                #endif
             case .quiet: QuietScreen(session: session, store: store, tab: tab)
             case .project(let name):
                 PhoneProject(session: session, store: store, name: name, tab: tab)

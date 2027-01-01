@@ -91,10 +91,25 @@ Its hint is “Message lead · @ a bot”, using the actual lead's name. It grow
 keeps the draft and recipient preview, and hides the tabs while writing. Empty or oversized
 words still cannot be sent. The Mac's prompt is unchanged.
 
-Still to be built in the following #331 slices: Done and complete project results with #329,
-finished work and picture viewing, the new chat head and symbol, and removal of the obsolete
-screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
-the questions over the prompt. The old component and screen descriptions below remain only
+Done now reads #329's authorized results, shows up to three accepted results of that project
+sideways (173 × 119 whole pictures), and opens the work from the whole tile. When the existing
+factory result window is provably complete, All N opens that project's results in this tab.
+A finished work page uses the result sentence as its title, project/day/bot links, Before and
+After, What was tried and the original attributed What was asked. Unaccepted work never gets
+this finished presentation. Picture buttons there and in project results open a full-screen
+black stage: Before/After, horizontal paging, downward dismissal, Close and VoiceOver adjustment.
+The originating page, question and draft stay behind it. Unknown/failed picture reads never
+show a partial image. The old sliding comparison is removed from the phone.
+
+**Still blocked:** result.list has only a factory-wide 200-result window, not a project/card
+filter, total or cursor. A full window never claims All N. Older work outside that window cannot
+yet recover its result. Complete project results need the backend read extended; this is not a
+complete implementation of the picked All N design.
+
+Still to be built in the following #331 slices: the new chat head and symbol and removal of the
+obsolete screens and tests. #332 supplies result bubbles and in-app name links; #328 supplies
+the questions over the prompt. Its shared views are now merged, but the phone still uses its
+existing read-and-answer route until the tray integration is complete. The old component and screen descriptions below remain only
 for those parts not replaced yet; they do not reintroduce the removed tabs.
 
 **Previous layout (not the navigation of the staged build):** a list of conversations, a chat as the heart,
