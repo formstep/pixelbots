@@ -24,7 +24,9 @@ import Testing
         let before = try await stage.heard()
         let quiet = try #require(before.first { $0.role == "AXButton" && $0.label == "code-reviewer" })
         #expect(quiet.frame.width <= Space.tap)
-        let busy = try #require(before.first { $0.role == "AXButton" && $0.label.hasPrefix("backend-developer,") })
+        let busy = try #require(before.first {
+            $0.role == "AXButton" && $0.label.hasPrefix("backend-developer,") && $0.frame.minX < Desk.sidebar.most
+        })
         #expect(busy.frame.width > Space.tap)
         quiet.press()
         try await stage.settle()
@@ -67,7 +69,7 @@ import Testing
         #expect(!heard.contains { $0.role == "AXTextField" })
         #expect(!heard.contains { $0.label.contains("LFLF") })
         try #require(heard.first { $0.label == "Done, all 3" }).press()
-        try await until { session.shown?[card: 80].value != nil }
+        try await stage.settle()
         #expect(try await stage.heard().contains { $0.label.contains("You can now refund single things") })
     }
 
