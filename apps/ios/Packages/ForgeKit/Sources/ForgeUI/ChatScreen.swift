@@ -45,7 +45,7 @@ struct ChatScreen: View {
             guard isRead, let opening = whereabouts.messageOpening, opening.talk == talk else { return }
             whereabouts.messageOpening = nil
             scroll.browse()
-            previous.find(message: opening.id, in: store, talk: talk, once: scroll.awaitsOlder)
+            previous.find(message: opening.id, in: store, talk: talk, showing: reveal, once: scroll.awaitsOlder)
         }
     }
 
@@ -139,6 +139,19 @@ struct ChatScreen: View {
     private var bots: Set<String> { Set((store.bots.value ?? []).map(\.id)) }
 
     private var cards: Set<Int> { store.linkedCards(in: talk) }
+
+    /// History names a message; the chat lays out its reply, or the last
+    /// reply whose fold holds it. Reveal that fold before the measured jump.
+    private func reveal(_ message: MessageInfo) -> String {
+        let lines = chatLines(
+            chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
+            foldsRuns: card != nil, at: Moment(session.clock.now(), calendar: session.clock.calendar))
+        for case .bots(let last, let earlier) in lines where earlier.contains(where: { $0.id == message.id }) {
+            opened.insert(last.replyId)
+            return last.replyId
+        }
+        return message.authorKind == .known(.bot) ? message.replyId : message.id
+    }
 
     private func findPrevious() {
         scroll.browse()

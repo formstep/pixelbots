@@ -1,4 +1,6 @@
 import ForgeStore
+import ForgeText
+import ForgeWire
 import Foundation
 import Observation
 
@@ -113,10 +115,14 @@ final class PreviousMessage {
 
     /// A receipt names one exact message. The same measured jump is used,
     /// but never substitute a nearby message if history couldn't be read.
-    func find(message id: String, in store: FactoryStore, talk: Talk, once isReady: @escaping () async -> Void) {
+    func find(
+        message id: String, in store: FactoryStore, talk: Talk,
+        showing: @escaping (MessageInfo) -> String = { $0.authorKind == .known(.bot) ? $0.replyId : $0.id },
+        once isReady: @escaping () async -> Void
+    ) {
         cancel()
         let chat = store.chat(talk)
-        if chat.messages.contains(where: { $0.id == id }) { return finds(id) }
+        if let message = chat.messages.first(where: { $0.id == id }) { return finds(showing(message)) }
         state = .looking
         let ticket = generation
         job = Task { [weak self] in
@@ -125,7 +131,7 @@ final class PreviousMessage {
                 guard let self, generation == ticket else { return }
                 if case .failed(let why) = page { state = .failed(why); return }
                 if case .cancelled = page { state = .idle; return }
-                if chat.messages.contains(where: { $0.id == id }) { finds(id); return }
+                if let message = chat.messages.first(where: { $0.id == id }) { finds(showing(message)); return }
                 if !chat.hasOlder { break }
             }
             guard let self, generation == ticket else { return }

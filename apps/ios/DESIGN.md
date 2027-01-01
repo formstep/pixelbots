@@ -591,9 +591,16 @@ above the tabs. On Mac it is always the standalone bottom pill described below. 
 `muted`, bot names semibold in `text`, a face at the start and the state's mark at
 the end; truncate at the end. Fade without moving Talk. No close button. VoiceOver
 reads it once per change and names its message destination when focused. It stays
-while awaiting a bot; after all bots answer, need you or get stuck, it lasts about
-15 visible seconds. Opening it or sending again dismisses it. Offscreen time doesn't
-count. A tap pushes the actual message in Chat; Back returns to the page.
+while awaiting a bot, naming only those still awaited; after all bots answer, end, need
+you or get stuck, it lasts about 15 visible seconds. Interrupted and suspended work uses
+Chat's standing and mark (“can go on”, “waits for Claude”, or the Mac's standing), not the
+working mark, and is settled for this lifetime. Opening it or sending again dismisses it.
+Offscreen, background, question, enlarged-picture and sheet time doesn't count, including
+sheets over any child page in the Mac window. A tap pushes the actual displayed reply row
+in Chat (`run_id/reply`), opening its containing fold if necessary; Back returns to the page.
+An answer from a run with `taint_sources` puts `warns` in `bad` before the face and begins
+its one line with “From outside:”, before the name and answer. VoiceOver reads that warning
+first too. The remaining answer truncates at the end, never onto a second line.
 
 ### Used today
 

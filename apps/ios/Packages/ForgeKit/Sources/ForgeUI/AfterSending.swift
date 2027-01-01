@@ -13,6 +13,7 @@ final class AfterSending {
         let mark: Standing?
         let message: String
         let expires: Bool
+        var isFromOutside = false
     }
 
     let message: MessageInfo
@@ -33,26 +34,35 @@ final class AfterSending {
         let answers = messages.filter {
             $0.seq > message.seq && $0.authorKind == .known(.bot) && $0.runId.map(ids.contains) == true
         }
-        let expires = !runs.isEmpty && runs.allSatisfy { run in
-            answers.contains { $0.runId == run.id } || run.standing == .known(.asksYou)
-                || run.standing == .known(.failed) || Self.isOver(run)
+        // Compute this once for both the lifetime and the waiting names.
+        let waiting = runs.filter { run in
+            !answers.contains { $0.runId == run.id } && run.standing != .known(.asksYou)
+                && run.standing != .known(.failed) && !run.endedShort && !run.hasEnded
         }
+        let expires = waiting.isEmpty
         // A question or failure newer than an answer takes its place. Never
         // infer a reply from a run's truncated `said` field.
         let answer = answers.max { $0.seq < $1.seq }
-        let attention = runs.filter { [.known(.asksYou), .known(.failed)].contains($0.standing) }
-            .max { $0.updatedAtMs < $1.updatedAtMs }
+        let attention = runs.filter {
+            [.known(.asksYou), .known(.failed)].contains($0.standing)
+                || [.known(.interrupted), .known(.suspended)].contains($0.status)
+        }.max { $0.updatedAtMs < $1.updatedAtMs }
         if let attention, attention.updatedAtMs >= (answer?.tsMs ?? .min) {
-            let needs = attention.standing == .known(.asksYou)
+            let words = switch attention.standing {
+            case .known(.asksYou): "needs you"
+            case .known(.failed): "got stuck"
+            default: attention.state.word
+            }
             return Line(
-                starts: Starts(bot: attention.bot, .name(inALine(attention.bot)), .words(needs ? " needs you" : " got stuck")),
-                mark: needs ? .asksYou : .failed,
+                starts: Starts(bot: attention.bot, .name(inALine(attention.bot)), .words(" " + words)),
+                mark: attention.state,
                 message: answers.last(where: { $0.runId == attention.id })?.id ?? message.id, expires: expires)
         }
         if let answer {
-            return Line(
-                starts: Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? ""))),
-                mark: nil, message: answer.id, expires: expires)
+            let isFromOutside = runs.first { $0.id == answer.runId }?.taintSources?.isEmpty == false
+            var starts = Starts(bot: answer.author, .name(inALine(answer.author)), .words(" " + (brief(answer.text) ?? fromFirstSentence(answer.text) ?? "")))
+            if isFromOutside { starts.parts.insert(.words("From outside: "), at: 0) }
+            return Line(starts: starts, mark: nil, message: answer.id, expires: expires, isFromOutside: isFromOutside)
         }
         // Nobody is left to wait for. An answer that still comes takes its place.
         if expires, let last = runs.max(by: { $0.updatedAtMs < $1.updatedAtMs }) {
@@ -62,12 +72,8 @@ final class AfterSending {
                 mark: nil, message: message.id, expires: true)
         }
         return Line(
-            starts: .sent(runs.map(\.bot), "in the chat", isBusy: isBusy && runs.allSatisfy { $0.status == .known(.queued) }),
-            mark: runs.isEmpty ? nil : .working, message: message.id, expires: runs.isEmpty)
-    }
-
-    private static func isOver(_ run: RunSummary) -> Bool {
-        [.known(.completed), .known(.cancelled), .known(.rejected)].contains(run.status)
+            starts: .sent(waiting.map(\.bot), "in the chat", isBusy: isBusy && waiting.allSatisfy { $0.status == .known(.queued) }),
+            mark: waiting.isEmpty ? nil : .working, message: message.id, expires: runs.isEmpty)
     }
 
     func seen(_ line: Line, for time: Duration) {
