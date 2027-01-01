@@ -10,6 +10,7 @@ struct DeskLeftRun: View {
     let store: FactoryStore
     let seen: Seen
     var isInPrompt = false
+    @Environment(\.promptQuestionQueue) private var questionQueue
 
     @State private var problem: String?
     /// The same rest as an ask's answers have, where one takes another's place.
@@ -28,10 +29,12 @@ struct DeskLeftRun: View {
                         .type(.footnote)
                         .foregroundStyle(Paint.muted)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let questionQueue { QuestionControls(queue: questionQueue) }
             }
             Text(verbatim: left.words).type(.subheadline).foregroundStyle(Paint.text)
             if let problem { FailureLine(words: problem) }
-            RunActions(store: store, run: left.run, opensRun: true, equalAnswers: isInPrompt, problem: $problem)
+            RunActions(store: store, run: left.run, equalAnswers: isInPrompt, problem: $problem)
                 .disabled(!isReady || seen.isAway)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -50,6 +50,12 @@ extension CardDetail {
         }
     }
 
+    /// The request under a finished result. The result's headline is never
+    /// a substitute for the card's own title when there is no description.
+    var finishedRequest: String? {
+        asksFor ?? (card.title.allSatisfy(\.isWhitespace) ? nil : card.title)
+    }
+
     /// Its text. None if it has none, or nothing but spaces.
     var asksFor: String? {
         card.description.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }

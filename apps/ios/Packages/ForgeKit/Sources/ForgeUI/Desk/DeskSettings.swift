@@ -39,13 +39,20 @@ struct DeskSettings: View {
             if store.isHere {
                 SectionLabel(name: "Knowledge")
                 DeskSettingsLink(name: "Knowledge", symbol: .book, place: .knowledge)
-                SectionLabel(name: "What bots may do")
-                ForEach(store.team, id: \.id) { bot in
-                    DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .people, place: .about(bot.id))
+                // Keep each repeated bot ID inside its own lazy-row scope.
+                // Flattened sibling ForEachs otherwise reuse permission rows
+                // for memories as Settings scrolls.
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionLabel(name: "What bots may do")
+                    ForEach(store.team, id: \.id) { bot in
+                        DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .people, place: .about(bot.id))
+                    }
                 }
-                SectionLabel(name: "Memory")
-                ForEach(store.team, id: \.id) { bot in
-                    DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .book, place: .memory(bot.id))
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionLabel(name: "Memory")
+                    ForEach(store.team, id: \.id) { bot in
+                        DeskSettingsLink(name: "\(inALine(bot.id))", symbol: .book, place: .memory(bot.id))
+                    }
                 }
             }
             SectionLabel(name: "Usage")

@@ -9,8 +9,6 @@ import SwiftUI
 struct RunActions: View {
     let store: FactoryStore
     let run: RunSummary
-    /// Whether the way to the run is among them, off its own page.
-    var opensRun = false
     var equalAnswers = false
     @Binding var problem: String?
 
@@ -20,7 +18,7 @@ struct RunActions: View {
 
     var body: some View {
         let canAct = store.isHere && !run.hasEnded
-        if isDesk, canAct || run.card != nil {
+        if isDesk, canAct || work != nil {
             Flowing {
                 if canAct {
                     Group {
@@ -32,12 +30,8 @@ struct RunActions: View {
                     }
                     .disabled(!store.isConnected)
                 }
-                if opensRun {
-                    Button("See what it did") { whereabouts.push(.run(run.number)) }
-                }
-                if let card = run.card {
-                    Button("Open card") { whereabouts.push(.card(card)) }
-                        .help(Text(verbatim: "#\(card)"))
+                if let work {
+                    Button("Open work") { whereabouts.push(.card(work)) }
                 }
             }
             .buttonStyle(AnswerStyle())
@@ -50,6 +44,16 @@ struct RunActions: View {
                 Button("Keep it", role: .cancel) {}
             }
         }
+    }
+
+    /// A run without a known card has no work page. Never replace it with
+    /// the bots list, or promise a card the current board says is gone.
+    private var work: Int? {
+        guard let card = run.card else { return nil }
+        if let boards = store.boards.value {
+            return boards.contains { $0.numbers.contains(card) } ? card : nil
+        }
+        return store[card: card].value == nil ? nil : card
     }
 
     private func act(_ act: @escaping @MainActor () async -> String?) {

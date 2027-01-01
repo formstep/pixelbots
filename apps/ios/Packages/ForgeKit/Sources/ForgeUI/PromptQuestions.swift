@@ -96,36 +96,14 @@ struct PromptQuestions<Prompt: View>: View {
     }
 
     private func panel(_ item: QuestionItem, _ queue: Questions) -> some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            HStack(spacing: Space.s) {
-                if queue.ids.count > 1 {
-                    Button { queue.move(-1) } label: {
-                        Symbol.back.drawn(beside: .subheadline, measures)
-                            .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
-                    }
-                        .hovered(wider: 0, taller: 0)
-                        .disabled(queue.index == 0)
-                        .accessibilityLabel("Previous question")
-                    Text(verbatim: queue.position).type(.footnote).foregroundStyle(Paint.muted)
-                    Button { queue.move(1) } label: {
-                        Symbol.opens.drawn(beside: .subheadline, measures)
-                            .frame(width: Space.tap, height: Space.tap).contentShape(.rect)
-                    }
-                        .hovered(wider: 0, taller: 0)
-                        .disabled(queue.index == queue.ids.count - 1)
-                        .accessibilityLabel("Next question")
-                }
-                Spacer(minLength: 0)
-                Button { queue.later() } label: {
-                    Text("Later").type(.subheadlineSemibold)
-                        .frame(minWidth: Space.tap, minHeight: Space.tap).contentShape(.rect)
-                }
-                .hovered(wider: 0, taller: 0)
+        let hasControlRow = !isDesk && queue.ids.count > 1
+        return VStack(alignment: .leading, spacing: Space.s) {
+            if hasControlRow {
+                QuestionControls(queue: queue)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Paint.muted)
-            .frame(minHeight: Space.tap)
-            question(item)
+            question(item, extraHeadRoom: hasControlRow ? Space.tap + Space.s : 0)
+                .environment(\.promptQuestionQueue, hasControlRow ? nil : queue)
         }
         .padding(Space.l)
         .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
@@ -147,11 +125,11 @@ struct PromptQuestions<Prompt: View>: View {
         #endif
     }
 
-    @ViewBuilder private func question(_ item: QuestionItem) -> some View {
+    @ViewBuilder private func question(_ item: QuestionItem, extraHeadRoom: CGFloat) -> some View {
         switch item {
         case .ask(let ask):
             QuestionAsk(info: ask, store: context.store, seen: context.seen,
-                        room: max(0, room - workNoticeHeight - Space.tap - Space.l * 3)) {
+                        room: max(0, room - workNoticeHeight - Space.l * 2 - extraHeadRoom)) {
                 wordsAreEmpty = $0
             } answered: { line, doneCard in
                 record(line, ask: ask.id, doneCard: doneCard)

@@ -12,6 +12,5 @@ struct PhoneFinishedWork: View {
             PhoneResultPair(store: store, result: result).padding(.top, Space.s)
         }
         PhoneResultTried(result: result)
-        PhoneSection(name: "What was asked")
     }
 }

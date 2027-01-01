@@ -1,0 +1,138 @@
+import ForgeDemo
+import ForgeWire
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeUI
+
+@MainActor @Suite(.serialized) struct RequestTrailTests {
+    private func window(_ width: CGFloat, _ scheme: ColorScheme = .dark) -> Setting {
+        Setting(name: "mac-\(Int(width))-\(scheme)", scheme: scheme,
+                screen: CGSize(width: width, height: 900), foot: 0, head: 0)
+    }
+
+    @Test func settingsKeepsAllSixMemoryDestinationsAfterRecyclingRows() async throws {
+        let session = Session(link: RequestTrailLink(), clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: "settings"), of: session, window(1180))
+        try await until { session.shown?.bots.value != nil && session.shown?.shelf.settings.value != nil }
+        let store = try #require(session.shown)
+        let bots = store.team.map(\.id)
+        #expect(bots.count == 6)
+        for pass in 0..<2 {
+            if pass == 1 { try await stage.scroll(by: -10_000, widerThan: Desk.sidebar.most) }
+            try await stage.scroll(widerThan: Desk.sidebar.most)
+            for bot in bots {
+                let heard = try await stage.heard()
+                let heading = try #require(heard.first { $0.label == "Memory" && $0.role == "AXHeading" })
+                let row = try #require(heard.first {
+                    $0.role == "AXButton" && $0.label == bot && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY > heading.frame.maxY
+                }, "Missing memory for \(bot), pass \(pass)")
+                row.press()
+                try await until { store.shelf[memories: bot].value != nil }
+                let opened = try await stage.heard()
+                #expect(opened.contains { $0.label.contains("learned on") || $0.label.contains("hasn't noted anything yet") })
+                #expect(opened.contains { $0.label == bot && $0.frame.minX >= Desk.sidebar.ideal },
+                        "Expected the opened memory page to name \(bot): \(opened.map { "\($0.role) \($0.label) \($0.frame)" })")
+                let back = try #require(try await stage.heard().first {
+                    $0.role == "AXButton" && $0.label == "Settings" && $0.frame.minX >= Desk.sidebar.ideal && $0.frame.minY < Space.tap
+                })
+                back.press()
+                try await stage.settle()
+                try await stage.scroll(widerThan: Desk.sidebar.most)
+            }
+        }
+    }
+
+    @Test(arguments: [760.0, 1180.0], [ColorScheme.dark, .light])
+    func settingsGroupsAndIcons(_ width: Double, _ scheme: ColorScheme) async throws {
+        let session = Session(link: RequestTrailLink(), clock: .demo())
+        let stage = try await Stage(DeskView(session: session, opening: "settings"), of: session, window(width, scheme))
+        try await until { session.shown?.shelf.settings.value != nil }
+        try await stage.scroll(widerThan: Desk.sidebar.most)
+        let heard = try await stage.heard()
+        let permission = try #require(heard.first { $0.label == "What bots may do" && $0.role == "AXHeading" })
+        let memory = try #require(heard.first { $0.label == "Memory" && $0.role == "AXHeading" })
+        let usage = try #require(heard.first { $0.label == "Usage" && $0.role == "AXHeading" })
+        let rows = heard.filter { $0.role == "AXButton" && $0.frame.minX >= Desk.sidebar.ideal }
+        let rules = rows.filter { $0.frame.minY > permission.frame.maxY && $0.frame.maxY < memory.frame.minY }
+        let notes = rows.filter { $0.frame.minY > memory.frame.maxY && $0.frame.maxY < usage.frame.minY }
+        #expect(rules.count == 6)
+        #expect(notes.count == 6)
+        let picture = try stage.picture()
+        // The left-hand tile must not be reused across the two groups.
+        func tile(_ row: Stage.Heard) -> [UInt32] {
+            picture.pixels(CGRect(x: row.frame.minX + Space.xs, y: row.frame.midY - Desk.tile / 2,
+                                  width: Desk.tile, height: Desk.tile))
+        }
+        if let rule = rules.first, let note = notes.first {
+            #expect(tile(rule) != tile(note), "permissions use people, memories use books")
+            for row in rules { #expect(tile(row) == tile(rule)) }
+            for row in notes { #expect(tile(row) == tile(note)) }
+        }
+        try picture.keep("348-settings-scrolled-\(Int(width))-\(scheme)")
+    }
+
+    @Test(arguments: [83, 0, 99999])
+    func interruptedWorkHasOneRealDestinationOrNone(_ card: Int) async throws {
+        let demo = try await Demo(link: RequestTrailLink())
+        var run = try #require(demo.store.runs.value?.first)
+        run.card = card == 0 ? nil : card
+        run.status = .known(.interrupted)
+        run.standing = .known(.canGoOn)
+        let at = Whereabouts()
+        let stage = try await Stage(
+            RunActions(store: demo.store, run: run, problem: .constant(nil)).environment(\.isDesk, true),
+            of: demo.session, .dark, at)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "Go on" })
+        #expect(heard.contains { $0.label == "Give it up…" })
+        #expect(!heard.contains { ["See what it did", "Open card"].contains($0.label) })
+        let open = heard.filter { $0.role == "AXButton" && $0.label == "Open work" }
+        #expect(open.count == (card == 83 ? 1 : 0))
+        open.first?.press()
+        #expect(at.open[.chats] == (card == 83 ? [.card(83)] : nil))
+    }
+
+    @Test(arguments: ["Description of the original request", "", "   ", "absent"], [false, true])
+    func finishedWorkRetainsOnlyTheOriginalRequest(_ description: String, _ desk: Bool) async throws {
+        let title = description == "absent" ? " " : "Original request, not the result headline"
+        let link = RequestTrailLink(title: title, description: description == "absent" ? nil : description)
+        let demo = try await Demo(link: link)
+        let stage = try await Stage(
+            Group {
+                if desk { DeskPushed(session: demo.session, store: demo.store, place: .card(80)).environment(\.isDesk, true) }
+                else { PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .chats) }
+            }, of: demo.session, desk ? window(1180) : .dark, at: .card(80))
+        try await until { demo.store[card: 80].value != nil && demo.store.shelf.result(ofCard: 80) != nil }
+        try await stage.scroll()
+        let heard = try await stage.heard()
+        let request = description == "Description of the original request" ? description : title
+        #expect(heard.contains { $0.label == "What was asked" } == (description != "absent"))
+        if description != "absent" { #expect(heard.contains { $0.label.contains(request) }) }
+        #expect(demo.store[card: 80].value?.card.title == title)
+    }
+
+    @Test(arguments: [false, true], [ColorScheme.dark, .light])
+    func resultToRequestToWork(_ desk: Bool, _ scheme: ColorScheme) async throws {
+        let demo = try await Demo(link: RequestTrailLink(title: "Original long request to refund individual items without losing the rest of the order"))
+        let at = Whereabouts()
+        demo.store.show([.results])
+        await demo.store.settled()
+        let result = try #require(demo.store.shelf.result(ofCard: 80))
+        let resultStage = try await Stage(
+            ChatResultBubble(store: demo.store, result: result), of: demo.session,
+            desk ? window(1180, scheme) : Setting(name: "phone", scheme: scheme), at)
+        try #require(try await resultStage.heard().first { $0.role == "AXButton" && $0.label.contains(result.words) }).press()
+        #expect(at.open[.chats]?.last == .card(80))
+        let page = try await Stage(
+            Group {
+                if desk { DeskPushed(session: demo.session, store: demo.store, place: .card(80)).environment(\.isDesk, true) }
+                else { PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .chats) }
+            }, of: demo.session, desk ? window(1180, scheme) : Setting(name: "phone", scheme: scheme), at, at: .card(80))
+        try await until { demo.store[card: 80].value != nil }
+        try await page.scroll()
+        #expect(try await page.heard().contains { $0.label.contains("Original long request") })
+        try page.picture().keep("348-\(desk ? "mac" : "phone")-request-\(scheme)")
+    }
+}

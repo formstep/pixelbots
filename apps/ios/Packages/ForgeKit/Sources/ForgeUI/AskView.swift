@@ -20,13 +20,18 @@ struct AskView: View {
     /// Whether the answers stand under this, as the Mac app's `DeskAnswers`.
     var hasAnswersUnder = false
 
+    @Environment(\.promptQuestionQueue) private var questionQueue
+
     @Environment(\.measures) private var measures
     @Environment(\.device) private var device
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            AskHead(page: page, look: look, talk: talk)
+            HStack(alignment: .top, spacing: Space.s) {
+                AskHead(page: page, look: look, talk: talk)
+                if let questionQueue { QuestionControls(queue: questionQueue) }
+            }
             ForEach(page.warnings, id: \.self) { AskWarning(words: $0) }
             if !page.box.isEmpty { AskBox(parts: page.box) }
             let facts = page.facts.filter { $0.name != "asked" }
