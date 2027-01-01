@@ -17,7 +17,7 @@ struct PhoneProjectHead: View {
             }
             VStack(alignment: .leading, spacing: Space.s) {
                 Text(verbatim: inALine(project.name)).type(.title2).foregroundStyle(Paint.text)
-                ScrollView(.horizontal) { faces }.scrollIndicators(.hidden)
+                PhoneStrip { faces }
             }
         }
         .accessibilityAddTraits(.isHeader)

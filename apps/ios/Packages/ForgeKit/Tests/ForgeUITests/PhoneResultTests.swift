@@ -7,6 +7,19 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct PhoneResults {
+    @Test func fadesAppearOnlyWhereContentContinuesPastTheScreen() {
+        let fits = StripEdges(start: 0, end: 390, width: 390)
+        #expect(!fits.before && !fits.after)
+        let first = StripEdges(start: 0, end: 390, width: 900)
+        #expect(!first.before && first.after)
+        let middle = StripEdges(start: 240, end: 630, width: 900)
+        #expect(middle.before && middle.after)
+        let last = StripEdges(start: 510, end: 900, width: 900)
+        #expect(last.before && !last.after)
+        let paddingOnly = StripEdges(start: 8, end: 398, width: 410)
+        #expect(!paddingOnly.before && !paddingOnly.after)
+    }
+
     @Test func doneTilesOpenTheWorkWithoutARedundantAllLink() async throws {
         let demo = try await Demo(link: FinishedDeskLink())
         demo.store.show([.results, .projectResults("shop", before: nil), .card(80), .card(97), .card(75)])
@@ -15,11 +28,16 @@ import Testing
         whereAt.tap(.projects)
         for setting in [Setting.dark, .light] {
             let stage = try await Stage(
-                PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen()),
+                PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen())
+                    .padding(.horizontal, Phone.pageInset),
                 of: demo.session, setting, whereAt)
             let heard = try await stage.heard()
             let tile = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("You can now refund") })
-            #expect(abs(tile.frame.width - Phone.resultWidth - 2 * Space.m) < 1)
+            #expect(abs(tile.frame.width - Phone.resultWidth(in: setting.screen.width, single: false)) < 1)
+            #expect(abs(tile.frame.minX - Space.l) < 1)
+            #expect(tile.frame.width > setting.screen.width * 0.7)
+            #expect(tile.frame.maxX + Space.m + Space.xxl < setting.screen.width)
+            try stage.picture().keep("done-strip-\(setting.name)")
             tile.press()
             #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(!heard.contains { $0.label == "After, open picture" })

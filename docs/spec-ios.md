@@ -96,7 +96,7 @@ keeps the draft and recipient preview, and hides the tabs while writing. Empty o
 words still cannot be sent. The Mac's prompt is unchanged.
 
 Done now reads #329's authorized results, shows up to three accepted results of that project
-sideways (173 × 119 whole pictures), and opens the work from the whole tile. All N uses the
+sideways with whole pictures, and opens the work from the whole tile. All N uses the
 project-scoped reply's total and opens that project's paged results in this tab.
 A finished work page uses the result sentence as its title, project/day/bot links, Before and
 After, What was tried and the original attributed What was asked. Unaccepted work never gets
@@ -663,7 +663,10 @@ The title, bot face and state form one link to the work page. The state uses Pix
 moving tiles, empty field for needs you, broken block for got stuck. Cards cannot be moved here.
 
 Done has up to three accepted results from the project's `result.list` page, newest first.
-Each tile is a card with its whole picture, 173 × 119, sentence and day, pushed sideways. A tap opens
+The row has 16-point side margins and 12 points between cards. One card fills the row.
+With several, each takes 85% of the available width up to 320 points, leaving the next card in view.
+Keep the whole picture, sentence and day together. Here, in scrolling bot rows and in prompt choices,
+fade only the edges with more content beyond them. A tap on the card opens
 the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
 Compact Done previews omit the outside-content warning, including in VoiceOver. The full

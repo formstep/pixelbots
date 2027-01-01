@@ -7,7 +7,7 @@ struct ReferenceChips: View {
     @Binding var text: String
 
     var body: some View {
-        ScrollView(.horizontal) {
+        PhoneStrip(inset: Space.l) {
             HStack(spacing: Space.s) {
                 ForEach(references, id: \.self) { reference in
                     Button { fill(reference) } label: {
@@ -22,10 +22,7 @@ struct ReferenceChips: View {
                     .highPriorityGesture(TapGesture().onEnded { fill(reference) })
                 }
             }
-            .padding(.horizontal, Space.l)
         }
-        .scrollIndicators(.never)
-        .padding(.horizontal, -Space.l)
         .padding(.bottom, Space.m)
     }
 

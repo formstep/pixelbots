@@ -17,21 +17,25 @@ struct PhoneProjectDone: View {
             PhoneSection(name: "Done", all: store.shelf[results: project, before: nil].value.flatMap { $0.total > 3 ? $0.total : nil }) {
                 whereabouts.push(.projectResults(project))
             }
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: Space.s) {
+            PhoneStrip {
+                HStack(alignment: .top, spacing: Space.m) {
                     ForEach(results.prefix(3), id: \.card) { result in
                         Opening(place: .card(result.card), spoken: "\(flowing(result.words)), \(seen.moment.day(result.atMs)). Opens the work") {
                             VStack(alignment: .leading, spacing: Space.s) {
                                 if result.has(.after) {
                                     PhoneResultImage(store: store, result: result, side: .after)
-                                        .frame(width: Phone.resultWidth, height: Phone.resultHeight, alignment: .top)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: Phone.previewHeight, alignment: .top)
                                         .clipShape(.rect(cornerRadius: Corner.box))
                                 }
                                 Text(verbatim: flowing(result.words)).type(.subheadlineSemibold).foregroundStyle(Paint.text)
                                 Text(verbatim: seen.moment.day(result.atMs)).type(.footnote).foregroundStyle(Paint.muted)
                             }
-                            .frame(width: Phone.resultWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.m)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                Phone.resultWidth(in: width, single: results.count == 1)
+                            }
                             .frame(maxHeight: .infinity, alignment: .top)
                             .modifier(ResultGround())
                             .contentShape(.rect)
@@ -41,7 +45,6 @@ struct PhoneProjectDone: View {
                 // As high as the highest of them, and no higher.
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .scrollIndicators(.hidden)
         }
     }
 }

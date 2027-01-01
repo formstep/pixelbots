@@ -13,10 +13,15 @@ import Testing
         demo.store.show([.projectResults("shop", before: nil), .card(75)])
         await demo.session.settled()
         for setting in [Setting.dark, .light] {
-            let tile = try await Stage(PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen()), of: demo.session, setting)
+            let tile = try await Stage(
+                PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen())
+                    .padding(.horizontal, Phone.pageInset),
+                of: demo.session, setting)
             let heard = try await tile.heard()
             let warning = "Written after reading something from outside. Check it before you rely on it."
             #expect(!heard.contains { $0.label.contains(warning) })
+            let preview = try #require(heard.first { $0.role == "AXButton" && $0.label.contains("Receipts reach") })
+            #expect(abs(preview.frame.width - setting.screen.width + 2 * Space.l) < 1)
             #expect(heard.contains {
                 $0.role == "AXButton" && $0.label.hasPrefix("Receipts reach your mail.") && $0.label.hasSuffix("Opens the work")
             })
@@ -72,7 +77,7 @@ import Testing
                     }
                     #expect(choices.count == 2)
                     for choice in choices {
-                        #expect(choice.frame.minY >= Stage.bar + Space.s)
+                        #expect(choice.frame.minY >= Stage.bar + Space.s, "choice \(choice.frame)")
                         #expect(abs(choice.frame.height - Phone.botChoiceHeight) < 1)
                     }
                     try stage.picture().keep("review-whole-bots-\(selected ? "selected-" : "")\(setting.name)")
@@ -85,7 +90,7 @@ import Testing
             let linked = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "designer"), of: demo.session, setting, at)
             let face = try #require(try await linked.heard().first { $0.role == "AXButton" && $0.label.hasPrefix("designer,") })
             #expect(face.isSelected)
-            #expect(face.frame.minY >= Stage.bar + Space.s)
+            #expect(face.frame.minY >= Stage.bar + Space.s, "face \(face.frame)")
             #expect(face.frame.minX >= 0 && face.frame.maxX <= setting.screen.width)
             try linked.picture().keep("review-whole-linked-bot-\(setting.name)")
         }

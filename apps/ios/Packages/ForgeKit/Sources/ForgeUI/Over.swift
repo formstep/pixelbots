@@ -252,7 +252,7 @@ struct Over: View {
     private var looks: Looks { writer.store.looks }
 
     private func chips(_ bots: [String]) -> some View {
-        ScrollView(.horizontal) {
+        PhoneStrip(inset: Space.l) {
             HStack(spacing: Space.s) {
                 ForEach(bots, id: \.self) { bot in
                     Button {
@@ -269,10 +269,7 @@ struct Over: View {
                     .highPriorityGesture(TapGesture().onEnded { name(bot) })
                 }
             }
-            .padding(.horizontal, Space.l)
         }
-        .scrollIndicators(.never)
-        .padding(.horizontal, -Space.l)
     }
 
     /// Writes its name, once: the button and the tap may both say so.

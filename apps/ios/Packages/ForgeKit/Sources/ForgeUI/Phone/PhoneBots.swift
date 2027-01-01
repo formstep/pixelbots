@@ -34,7 +34,7 @@ struct PhoneBots: View {
         ) { _ in
         } content: { seen in
             ScrollViewReader { strip in
-                ScrollView(.horizontal) {
+                PhoneStrip {
                     HStack(alignment: .top, spacing: Space.s) {
                         ForEach(store.team, id: \.id) { bot in
                             PhoneBotChoice(
@@ -44,7 +44,6 @@ struct PhoneBots: View {
                         }
                     }
                 }
-                .scrollIndicators(.never)
                 .onChange(of: selected, initial: true) { _, bot in
                     if let bot { strip.scrollTo(bot, anchor: .center) }
                 }

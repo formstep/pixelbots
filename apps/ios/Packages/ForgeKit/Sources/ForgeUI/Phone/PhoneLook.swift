@@ -20,7 +20,13 @@ enum Phone {
     static let workRow: CGFloat = 58
     static let projectRow: CGFloat = 52
     static let workGap: CGFloat = 14
-    static let resultWidth: CGFloat = 173
+    /// A single result fills the row. Otherwise leave the start of
+    /// another card visible, including on a narrow phone.
+    static func resultWidth(in width: CGFloat, single: Bool) -> CGFloat {
+        let available = max(0, width - 2 * Space.l)
+        return single ? available : min(320, available * 0.85)
+    }
+    static let previewHeight: CGFloat = 160
     static let resultHeight: CGFloat = 119
     static let promptHeight: CGFloat = 52
     /// A face of the three on the Bots tab.

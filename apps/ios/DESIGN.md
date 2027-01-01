@@ -475,8 +475,9 @@ A bot's face looks left and right while the bot works or while that one bot's ow
 | `botChoiceHeight` | 92 | Its height |
 | `workRow` | 58 | Minimum height of a two-line row of work |
 | `workGap` | 14 | A work row's face to its words |
-| `resultWidth` | 173 | Half the 354-point content width after `space-s` |
-| `resultHeight` | 119 | The picture's room in Done and in a pair |
+| `resultWidth` | adaptive | One card fills the row. With more, use 85% of the inset width up to 320. |
+| `previewHeight` | 160 | A whole picture in Done |
+| `resultHeight` | 119 | One picture in a pair |
 | `promptHeight` | 52 | The prompt with one line |
 | `bubbleShare` | 0.86 | The widest ordinary reply |
 | `bubbleGap` | 3 | Between bubbles of one message |
@@ -513,8 +514,10 @@ three things to come, with All when there's more. A row that needs you opens Cha
 question. The others open the work.
 
 **Done** is a horizontal ScrollView of the three newest accepted results, newest first.
-Start at `pageInset`, `space-s` between them; let the third show at the screen's edge.
-Each result is one button. Fit After whole into `resultWidth` by `resultHeight` with
+Use 16 points on each side and 12 between cards. Let the next card show at the edge.
+Done, the scrolling bot rows and the prompt choices fade over the outer 24 points only
+where more content lies beyond the screen. A row that fits has no fade.
+Each result is one button. Fit After whole within the card at `previewHeight` with
 `r-box` corners; never fill and cut it. After `space-s` put the result sentence in
 Subheadline `text` and its day in Footnote `muted`. Without a picture put the sentence
 in the picture's place, once. The whole button opens the work, the picture too.

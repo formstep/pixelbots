@@ -197,7 +197,7 @@ import Testing
         let choices = try await stage.heard().filter { $0.role == "AXButton" && ($0.label == lead || $0.label.hasPrefix("\(lead),")) }
         #expect(choices.count == 1)
         let choice = try #require(choices.first)
-        #expect(choice.frame.minX == Phone.pageInset)
+        #expect(choice.frame.minX == Space.l)
         choice.press()
         try await stage.settle()
         #expect(try await stage.heard().contains { ($0.label == lead || $0.label.hasPrefix("\(lead),")) && $0.isSelected })
