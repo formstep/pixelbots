@@ -94,6 +94,7 @@ public struct RootView: View {
                         .pushed(place, in: session)
                 }
         }
+        .solidPhoneBar()
     }
 }
 
@@ -206,11 +207,13 @@ struct PushedScreen: View {
             case .activity: PhoneBots(session: session, store: store)
             case .used: UsedScreen(session: session, store: store, tab: tab)
             case .run(let number):
-                RunScreen(session: session, store: store, number: number, tab: tab)
-            case .runs: RunsScreen(session: session, store: store, tab: tab)
-            case .routine(let name):
-                RoutineScreen(session: session, store: store, name: name, tab: tab)
-            case .routines: RoutinesScreen(session: session, store: store, tab: tab)
+                if let card = store.runs.value?.first(where: { $0.number == number })?.card {
+                    PhoneWork(session: session, store: store, number: card, tab: tab)
+                } else {
+                    PhoneBots(session: session, store: store, tab: tab)
+                }
+            case .runs: PhoneBots(session: session, store: store, tab: tab)
+            case .routine, .routines: SettingsSheet(session: session)
             }
         } else {
             NotBuilt()

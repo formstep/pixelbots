@@ -109,7 +109,9 @@ Complete project/card reads are #334; no extra method or file access is granted 
 Chat has one lead face above its name, without repeating that name over replies, and a single
 chat symbol on its tab. The head and foot have solid grounds: no readable words cross controls.
 The standalone Waiting list and answer page are removed; old ask links return to Chat at that
-question while retaining the other tab's stack. #332 separately supplies result bubbles and in-app
+question while retaining the other tab's stack. Work that waits without an ask also comes into
+the question panel with its bot, work, explanation and the existing Mac-only instruction. A phone
+still cannot resume or discard it; Stop remains confirmed and off while away. #332 separately supplies result bubbles and in-app
 name links. No old component or screen description below reintroduces a removed destination.
 
 The system supplies Back and edge-swipe navigation; each destination opens inside its source
@@ -596,10 +598,11 @@ being away retains the reach line. **Talk about shop** begins the words in Chat 
 One work page opens within its source tab, with Back to the source. `card.show` supplies the
 name, project and bot links, original request, author and outside-content warnings. Unknown
 authorship remains unknown; a title written after outside content keeps its separate warning.
-The request is whole, never a second conversation. No card number replaces its name.
+The request is never a second conversation. Beyond 12,000 characters it ends with **Show all N
+characters**, opening the whole attributed request in this tab. No card number replaces its name.
 
-Under way, **Now** has the bot's last words from the existing card history and **Stop** after
-confirmation, disabled while the Mac is away. An accepted result changes the head to its result
+Under way, **Now** has the bot's last words from the existing card history, its failure reason
+when known, and **Stop** after confirmation, disabled while the Mac is away. An accepted result changes the head to its result
 sentence, with project/day/bot, whole Before and After pictures and **What was tried** before
 the original **What was asked**. A merely finished or unaccepted card never receives this
 accepted presentation. Missing work says “This work isn't here any more.” and cannot write.

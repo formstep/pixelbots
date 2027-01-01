@@ -256,7 +256,7 @@ enum Symbol: String, CaseIterable {
         case .asks: 1
         case .onMac: 1.3
         case .locked: 1.1
-        case .scan: Fixed.buttonSymbol
+        case .scan, .phoneChat, .phoneChatChosen: Fixed.buttonSymbol
         case .works, .failed, .waits, .warns: 0.9
         case .done: 0.8
         case .opens: 0.78

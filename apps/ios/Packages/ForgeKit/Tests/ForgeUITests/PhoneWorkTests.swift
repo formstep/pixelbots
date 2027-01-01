@@ -21,6 +21,8 @@ import Testing
             let heard = try await stage.heard()
             try stage.picture().keep("phone-project-\(setting.name)")
             #expect(heard.contains { $0.label == "Now" })
+            #expect(!heard.contains { $0.label == "All 1" }, "all of the result is already shown")
+            #expect(Symbol.phoneChat.share == Fixed.buttonSymbol, "Talk uses the standard button icon size")
             #expect(!heard.contains { $0.label.hasPrefix("In progress ") || $0.label == "About" || $0.label == "Files" })
             #expect(!heard.contains { $0.role == "AXTextField" })
             let talk = try #require(heard.first { $0.label == "Talk about shop" })
@@ -49,7 +51,12 @@ import Testing
             of: demo.session, .dark, at, at: .next("shop"))
         #expect(PhoneProjectWork(try #require(demo.store[board: "shop"].value)).next.count == next.count)
         try await whole.scroll()
-        try whole.picture().keep("phone-next-end-dark")
+        let picture = try whole.picture()
+        let besideBack = CGRect(x: Space.l + Space.tap, y: Setting.dark.head,
+                                width: Setting.dark.screen.width - Space.l * 2 - Space.tap,
+                                height: Space.tap)
+        #expect(picture.isOnly(.canvas, in: besideBack), "the navigation bar hides scrolled rows")
+        try picture.keep("phone-next-end-dark")
     }
 
     @Test func waitingWorkStaysInNowEvenInADoneOrNextColumn() throws {

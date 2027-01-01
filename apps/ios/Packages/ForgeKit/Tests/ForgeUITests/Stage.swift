@@ -91,6 +91,8 @@ private struct Phone<Screen: View>: View {
                 .dynamicTypeSize(.large)
                 .padding(.horizontal, Space.l)
                 .padding(.top, setting.head)
+                .padding(.bottom, Space.s)
+                .background(Paint.canvas)
                 .accessibilityHidden(true)
             }
             .overlay(alignment: .bottom) {

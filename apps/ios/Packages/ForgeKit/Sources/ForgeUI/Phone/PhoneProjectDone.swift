@@ -14,7 +14,7 @@ struct PhoneProjectDone: View {
     var body: some View {
         let results = PhoneResultList.project(project, in: store)
         if !results.isEmpty {
-            PhoneSection(name: "Done", all: PhoneResultList.isComplete(project, in: store) ? results.count : nil) {
+            PhoneSection(name: "Done", all: results.count > 3 && PhoneResultList.isComplete(project, in: store) ? results.count : nil) {
                 whereabouts.push(.projectResults(project))
             }
             ScrollView(.horizontal) {

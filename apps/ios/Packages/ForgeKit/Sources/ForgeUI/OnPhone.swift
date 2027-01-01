@@ -13,6 +13,17 @@ let isPhone: Bool = {
 }()
 
 extension View {
+    /// The navigation controls have their own solid ground, just as the
+    /// phone's dock does. No scrolled words or faces show through Back.
+    func solidPhoneBar() -> some View {
+        #if os(iOS)
+            toolbarBackground(Paint.canvas, for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        #else
+            self
+        #endif
+    }
+
     /// A bar at an edge of what scrolls. On a phone it's the scroll's own:
     /// what passes under it stays to be seen, softly blurred by the system. A
     /// Mac draws a line along such a bar, so there it only takes its room.

@@ -7,7 +7,7 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct PhoneResults {
-    @Test func doneTilesOpenTheWorkAndAllKeepsTheProject() async throws {
+    @Test func doneTilesOpenTheWorkWithoutARedundantAllLink() async throws {
         let demo = try await Demo(link: FinishedDeskLink())
         demo.store.show([.results, .card(80), .card(97), .card(75)])
         await demo.session.settled()
@@ -23,9 +23,8 @@ import Testing
             tile.press()
             #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(!heard.contains { $0.label == "After, open picture" })
-            let all = try #require(heard.first { $0.label == "All 3" })
-            all.press()
-            #expect(whereAt.open[.projects]?.last == .projectResults("shop"))
+            #expect(!heard.contains { $0.label.hasPrefix("All ") }, "all three results are in the preview")
+            #expect(whereAt.open[.projects]?.last == .card(80))
             #expect(PhoneResultList.project("checkout", in: demo.store).isEmpty)
         }
     }

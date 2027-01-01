@@ -17,7 +17,8 @@ struct PhoneWorkNow: View {
         let reply = chat.replies.last { $0.run == run?.number }
         let message = chat.messages.last { $0.authorKind == .known(.bot) && $0.runId == run?.id }
         let words = reply?.text ?? message?.text ?? run?.said
-        if run?.isActive == true || words != nil || card.waitsForYou {
+        let failure = run?.status == .known(.failed) ? run?.error.map(flowing) : nil
+        if run?.isActive == true || words != nil || failure != nil || card.waitsForYou {
             PhoneSection(name: "Now")
             HStack(alignment: .top, spacing: Phone.workGap) {
                 FaceView(look: PhoneProjectWork.bot(card).flatMap { seen.looks[$0] }, pixel: Pixel.row, isSquare: false)
@@ -28,6 +29,7 @@ struct PhoneWorkNow: View {
                     } else {
                         SecondLineView(line: PhoneProjectWork.second(card))
                     }
+                    if let failure, !failure.isEmpty { FailureLine(words: failure) }
                     if let run, run.isActive { PhoneStopWork(store: store, run: run) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

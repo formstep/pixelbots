@@ -13,6 +13,7 @@ struct PromptQuestions<Prompt: View>: View {
     @State private var wordsAreEmpty = true
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.measures) private var measures
+    @Environment(\.isDesk) private var isDesk
 
     var body: some View {
         let queue = whereabouts.questions(in: context.store)
@@ -143,9 +144,13 @@ struct PromptQuestions<Prompt: View>: View {
             }
         case .work(let left):
             #if os(macOS)
-                DeskLeftRun(left: left, store: context.store, seen: context.seen, isInPrompt: true)
+                if isDesk {
+                    DeskLeftRun(left: left, store: context.store, seen: context.seen, isInPrompt: true)
+                } else {
+                    PhoneLeftWork(left: left, store: context.store, seen: context.seen)
+                }
             #else
-                Text(verbatim: left.words).type(.subheadline).foregroundStyle(Paint.text)
+                PhoneLeftWork(left: left, store: context.store, seen: context.seen)
             #endif
         }
     }
