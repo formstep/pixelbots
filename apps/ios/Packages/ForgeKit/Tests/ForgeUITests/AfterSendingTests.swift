@@ -1,3 +1,4 @@
+import AppKit
 import ForgeText
 import ForgeWire
 import Foundation
@@ -77,6 +78,48 @@ struct AfterSendingTests {
         let both = self.receipt([designer, try run("developer")])
             .resolve(runs: [try run("designer", "completed", "done")], messages: [])
         #expect(both.mark == .working && !both.expires)
+        #expect(both.starts.words == "Waiting for answer from developer")
+    }
+
+    @Test(arguments: [("interrupted", "can_go_on", "can go on"), ("suspended", "waits_for_claude", "waits for Claude")])
+    func aPausedRunUsesChatsStandingAndNeverWaitsForever(_ state: (String, String, String)) throws {
+        let original = try run()
+        let paused = try run("designer", state.0, state.1)
+        let receipt = receipt([original])
+        let line = receipt.resolve(runs: [paused], messages: [])
+        #expect(line.starts.words == "designer \(state.2)")
+        #expect(line.mark == paused.state && line.expires)
+        receipt.seen(line, for: .seconds(15))
+        #expect(receipt.isGone)
+        let mixed = self.receipt([original, try run("developer")]).resolve(runs: [paused], messages: [])
+        #expect(!mixed.expires)
+        // Like a question, the paused work names its real standing, not work in progress.
+        #expect(mixed.starts.words == "designer \(state.2)")
+    }
+
+    @Test func waitingNamesOnlyBotsStillAtWork() throws {
+        for status in ["completed", "cancelled", "rejected"] {
+            let line = receipt([try run(), try run("developer")])
+                .resolve(runs: [try run("designer", status, "stopped")], messages: [])
+            #expect(line.starts.words == "Waiting for answer from developer")
+            #expect(!line.expires && line.mark == .working)
+        }
+    }
+
+    @Test func outsideContentIsSaidBeforeTheAnswerAndChangesTheAnnouncement() throws {
+        let original = try run()
+        var tainted = original
+        tainted.taintSources = ["a web page"]
+        let receipt = receipt([original])
+        let answer = MessageInfo(seq: 11, id: "answer", author: "designer", authorKind: .known(.bot), text: "Ready", runId: original.id, reply: 1)
+        let clean = receipt.resolve(runs: [], messages: [answer])
+        #expect(receipt.announce(clean))
+        let warned = receipt.resolve(runs: [tainted], messages: [answer])
+        #expect(warned.starts.words == "From outside: designer Ready")
+        #expect(warned.isFromOutside && warned.expires && warned.message == "answer")
+        #expect(receipt.announce(warned))
+        #expect(!receipt.announce(warned))
+        #expect(!receipt.resolve(runs: [tainted], messages: []).isFromOutside)
     }
 
     private var postJSON: String {
@@ -202,6 +245,48 @@ struct AfterSendingTests {
         #expect((try await stage.heard()).contains { $0.label == "Talk about shop" })
     }
 
+    @Test(arguments: [false, true])
+    func aRealReplyLandsInChatAndOpensItsFold(folded: Bool) async throws {
+        let channel = folded ? "#83" : "all"
+        let messages = [
+            """
+            {"seq":1,"id":"sent","channel":"\(channel)","author":"you","author_kind":"you","text":"Check this","ts_ms":1},
+            {"seq":2,"id":"answer","channel":"\(channel)","author":"backend-developer","author_kind":"bot","text":"The exact answer we came for.","ts_ms":3,"run_id":"receipt-run","reply":1},
+            {"seq":3,"id":"last-answer","channel":"\(channel)","author":"backend-developer","author_kind":"bot","text":"The later reply.","ts_ms":4,"run_id":"receipt-run","reply":2}
+            """
+        ] + (4...45).map { seq in
+            """
+            {"seq":\(seq),"id":"m\(seq)","channel":"\(channel)","author":"you","author_kind":"you","text":"Later message \(seq), well after the answer.","ts_ms":\(seq + 5)}
+            """
+        }
+        let link = StagedLink(answers: [
+            .channelHistory: "[" + messages.joined(separator: ",") + "]",
+            .approvalList: "[]",
+            .runList: """
+            [{"number":900,"id":"receipt-run","bot":"backend-developer","channel":"\(channel)","status":"completed","standing":"done","created_at_ms":1,"updated_at_ms":4}]
+            """
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        let at = Whereabouts()
+        at.tap(.projects)
+        let talk: Talk = folded ? .card(83) : .lead
+        var answerRun = try run("backend-developer", "completed", "done")
+        answerRun.id = "receipt-run"
+        let sent = AfterSending(
+            message: MessageInfo(seq: 1, id: "sent", author: "you", authorKind: .known(.you), text: "Check this"),
+            runs: [answerRun], talk: talk, isBusy: false)
+        let answer = try Wire.decode([MessageInfo].self, from: Data(("[" + messages[0] + "]").utf8))[1]
+        let line = sent.resolve(runs: [], messages: [answer])
+        #expect(line.message == "answer")
+        at.open(talk, at: line.message)
+        let stage = try await Stage(ChatScreen(session: demo.session, store: demo.store, talk: talk), of: demo.session, .dark, at)
+        let heard = try await stage.heard()
+        let target = try #require(heard.first { $0.label.contains("The exact answer we came for.") })
+        #expect(target.frame.minY >= 0 && target.frame.maxY < Setting.dark.screen.height / 2)
+        #expect(!(heard.contains { $0.label == "This message couldn't be found in the chat." }))
+        if folded { #expect(heard.contains { $0.value == "open" }) }
+    }
+
     @Test func aReceiptFindsItsExactMessageNotTheNearestOneOfYours() async throws {
         let link = HistoryLink(total: 200, yours: [120, 177])
         let demo = try await Demo(link: link)
@@ -215,6 +300,71 @@ struct AfterSendingTests {
         await previous.settled()
         #expect(previous.destination == nil)
         #expect(previous.state == .failed("This message couldn't be found in the chat."))
+    }
+
+    @Test(arguments: [false, true])
+    func aCoveredWindowKeepsItsLastVisibleSecond(sheet: Bool) async throws {
+        let demo = try await Demo(link: StagedLink(isWriting: false))
+        let at = Whereabouts()
+        let ticket = at.beginsSending(in: demo.store)
+        at.sent(try posted(), in: demo.store, ticket: ticket)
+        let receipt = try #require(at.afterSending(in: demo.store))
+        let picture = NSImage(size: CGSize(width: 20, height: 20))
+        let page = ReceiptLine(store: demo.store)
+            .environment(at)
+            .environment(\.scenePhase, .active)
+            .environment(\.appearsActive, true)
+            .overlay {
+                if demo.store.answerInteraction.isEnlarged {
+                    EnlargedView(shown: .constant(Enlarged(before: nil, after: picture, isBefore: false)))
+                }
+            }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: page)
+        defer { window.close() }
+        let covering = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled, backing: .buffered, defer: false)
+        covering.isReleasedWhenClosed = false
+        defer { covering.close() }
+        if sheet { window.beginSheet(covering, completionHandler: nil) }
+        else { demo.store.answerInteraction.isEnlarged = true }
+        try await Task.sleep(for: .milliseconds(200))
+        let answer = MessageInfo(seq: 1001, id: "answer", author: "backend-developer", authorKind: .known(.bot), text: "Ready", runId: "receipt-run", reply: 1)
+        demo.store.chat(.lead).take(posted: answer, note: nil)
+        let ended = receipt.resolve(runs: [], messages: [answer])
+        receipt.seen(ended, for: .seconds(14))
+        // A running countdown would dismiss here, underneath the cover.
+        try await Task.sleep(for: .milliseconds(2200))
+        #expect(!receipt.isGone)
+        if sheet { window.endSheet(covering) }
+        else { demo.store.answerInteraction.isEnlarged = false }
+        try await until { receipt.isGone }
+    }
+
+    @Test(arguments: [Setting.dark, .light])
+    func outsideContentWarningIsVisibleAndSpokenOnTheOneLine(_ setting: Setting) async throws {
+        let link = StagedLink(isWriting: false)
+        let demo = try await Demo(link: link)
+        let at = Whereabouts()
+        let ticket = at.beginsSending(in: demo.store)
+        let posted = try Wire.decode(PostResult.self, from: Data(postJSON.utf8))
+        at.sent(.posted(posted), in: demo.store, ticket: ticket)
+        let run = posted.runs[0]
+        await demo.store.loadChat(.lead)
+        demo.store.chat(.lead).take(posted: MessageInfo(seq: 1001, id: "answer", author: "backend-developer", authorKind: .known(.bot), text: "Ready for you, with an answer long enough to be cut at the end of the line.", runId: run.id, reply: 1), note: nil)
+        let stage = try await Stage(ReceiptLine(store: demo.store), of: demo.session, setting, at)
+        try stage.picture().keep("receipt-outside-before-\(setting.name)")
+        link.answer(.runList, """
+        [{"number":900,"id":"receipt-run","bot":"backend-developer","channel":"all","status":"running","standing":"working","taint_sources":["a web page"],"created_at_ms":1,"updated_at_ms":2}]
+        """)
+        demo.store.retry([.runs])
+        try await until { demo.store.runs.value?.contains { $0.id == run.id && $0.taintSources?.isEmpty == false } == true }
+        try await stage.settle()
+        try stage.picture().keep("receipt-outside-\(setting.name)")
+        let heard = try await stage.heard()
+        let warning = try #require(heard.first { $0.label.hasPrefix("From outside: backend-developer Ready") }, "\(heard.map(\.label))")
+        #expect(warning.frame.height == Space.tap)
+        #expect(try stage.picture().has(.bad, in: warning.frame, setting.scheme))
     }
 
     @Test func lifetimeCountsOnlyVisibleSettledTimeAndAnnouncesOnce() throws {

@@ -115,10 +115,16 @@ up to the prompt's width. Reserve room after the page's end so nothing stays hid
 behind it. The header and its Talk button never change. A question owning this place
 takes precedence (placement decided by the operator). It says who you wait for, then the
 newest answer without Markdown, or who needs you or got stuck, on one truncated line.
-A click pushes Chat at that actual message (yours until it answers); Back returns to
-the same page. There is no close button. It lasts across pages while waiting, then
-about 15 visible seconds after all bots answer, need you or get stuck; hidden and
-background time do not count. Opening it or sending again dismisses it. VoiceOver
+Only bots still awaited are named as waiting. Interrupted and suspended work uses Chat's
+standing and mark (“can go on”, “waits for Claude”, or the Mac's standing), never working.
+An answer whose run has `taint_sources` begins with the warning mark and “From outside:”,
+before its name and words, visibly and for VoiceOver, on that same line.
+A click pushes Chat at that actual message's displayed reply row (`run_id/reply`), opening
+its containing fold if necessary (yours until it answers); Back returns to the same page.
+There is no close button. It lasts across pages while waiting, then about 15 visible seconds
+after all bots answer, end, need you or get stuck, including interrupted or suspended work.
+Hidden, background, question, enlarged-picture and sheet time do not count. A sheet over
+any child page in this window pauses the countdown too. Opening it or sending again dismisses it. VoiceOver
 reads the whole line once per change. The shared grounded recipient/error line
 remains above Chat's prompt, not on pages.
 
