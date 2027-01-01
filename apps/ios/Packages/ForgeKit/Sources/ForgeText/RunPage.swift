@@ -35,9 +35,7 @@ public struct RunPage: Hashable, Sendable {
         self.facts = facts
         let error = run.status == .known(.failed) ? run.error.map(flowing) : nil
         failure = error.flatMap { $0.isEmpty ? nil : $0 }
-        let sources = (run.taintSources ?? []).map(flowing)
-        warning = sources.isEmpty
-            ? nil : "It has read content from outside: \(sources.joined(separator: ", "))."
+        warning = run.outsideWarning
         steps = detail.steps.reversed().compactMap { step in
             guard step.kind == .known(.toolCall) else { return nil }
             return Step(
@@ -48,6 +46,13 @@ public struct RunPage: Hashable, Sendable {
 }
 
 extension RunSummary {
+    /// The run's own warning, independent of whether it wrote on its card.
+    public var outsideWarning: String? {
+        let sources = (taintSources ?? []).map(flowing)
+        return sources.isEmpty
+            ? nil : "It has read content from outside: \(sources.joined(separator: ", "))."
+    }
+
     /// `18k tokens in, 2k out`. None before it used any.
     fileprivate var used: String? {
         guard let tokensIn, let tokensOut, tokensIn + tokensOut > 0 else { return nil }

@@ -10,8 +10,10 @@ public enum Need: Hashable, Sendable {
     case board(project: String)
     /// The newest messages of a chat, for how the newest begins.
     case newest(in: String)
-    /// The newest messages of a chat, to read it.
+    /// An open conversation, including its visible outgoing messages.
     case chat(Talk)
+    /// History on a read-only page, never a destination for automatic sending.
+    case history(Talk)
     case card(Int)
     /// What a run did.
     case run(Int)
@@ -58,7 +60,7 @@ public enum Need: Hashable, Sendable {
     var saysHowCardsStand: Bool {
         switch self {
         case .board, .card: true
-        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .run, .fires,
+        case .bots, .projects, .runs, .asks, .boards, .routines, .usage, .newest, .chat, .history, .run, .fires,
             .documents, .document, .files, .file, .memories, .about, .settings,
             .atOnce, .phones, .secrets, .servers, .snapshots, .workflows, .checks, .status,
             .results, .picture:
@@ -133,7 +135,7 @@ public final class FactoryStore: Identifiable {
     @ObservationIgnored let writes: Writes
     @ObservationIgnored let outbox: Outbox
     /// Those that were opened, or that a bot writes in.
-    @ObservationIgnored var chats: [Talk: ChatStore] = [:]
+    var chats: [Talk: ChatStore] = [:]
     /// The request to stop a run that has no answer yet, by the run's id.
     @ObservationIgnored var stopping: [String: UUID] = [:]
     /// When each was last read, for what's as forged has it.
@@ -422,7 +424,7 @@ public final class FactoryStore: Identifiable {
         let wakes = quietProjects.contains { $0.name == channel }
         // A run's message ends what it did before it.
         let writing = (runs.value ?? []).filter { $0.channel == channel && $0.isActive }
-        return Set([.newest(in: channel), .chat(Talk(place: channel, leader))])
+        return Set([.newest(in: channel), .chat(Talk(place: channel, leader)), .history(Talk(place: channel, leader))])
             .union(wakes ? [.projects] : []).union(writing.map { .run($0.number) })
     }
 
@@ -487,10 +489,10 @@ public final class FactoryStore: Identifiable {
 
         let isIts = { (need: Need) in
             switch need {
-            case .board(let name), .files(let name), .file(let name, _, _), .chat(.project(let name)):
+            case .board(let name), .files(let name), .file(let name, _, _), .chat(.project(let name)), .history(.project(let name)):
                 name == project
             case .newest(let channel): channels.contains(channel)
-            case .card(let number), .chat(.card(let number)), .picture(let number, _):
+            case .card(let number), .chat(.card(let number)), .history(.card(let number)), .picture(let number, _):
                 numbers.contains(number)
             case .run(let number): itsRuns.contains(number)
             default: false
@@ -579,7 +581,7 @@ public final class FactoryStore: Identifiable {
                 try await $0.call(
                     .channelHistory, HistoryParams(factory: id, channel: channel, limit: $1))
             }
-        case .chat(let talk): await loadChat(talk)
+        case .chat(let talk), .history(let talk): await loadChat(talk, as: need)
         case .card(let number):
             let card = CardParams(factory: id, number: number)
             await load(need, \.[card: number]) { try await $0.call(.cardShow, card) }

@@ -85,6 +85,30 @@ import Testing
         #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
     }
 
+    @Test(arguments: [
+        (#", "new_consequence": "not understood""#, "This version of the app can't show all of it. Updating the app may."),
+        (#", "missed": {"onto":"main","why":"gone","at_ms":7,"again":true}"#, "Answer this on your Mac"),
+        (#", "branch":{"name":"work","onto":"main","changed":{"files":1},"comes_in":{"folder":"shop","yours":"along","gone":true}}"#, "It takes no yes until there's a place to bring it."),
+    ])
+    func canonicalDoneRefusalsSurviveTheActualPanel(extra: String, reason: String) async throws {
+        let asks = """
+            [{"id":42,"requested_by":"code-reviewer","channel":"#80","created_at_ms":1,
+              "shown":"ab", "ask":{"kind":"done","card":80,"title":"Refunds",
+              "works_on":"code-reviewer","starts":[]\(extra)}}]
+            """
+        let demo = try await Demo(link: StagedLink(answers: [.approvalList: asks], answerMeans: DemoLink().answerMeans))
+        let stage = try await question(demo, id: 42)
+        let info = try #require(demo.store.asks.value?.first { $0.id == 42 })
+        #expect(info.shown != nil)
+        if extra.contains("new_consequence") { #expect(info.holdsMore) }
+        let heard = try await stage.heard()
+        #expect(!heard.contains { $0.label == "Yes, done, asks for Face ID" })
+        #expect(heard.contains { $0.label.contains(reason) })
+        Giving(info, in: demo.store).give(.once)
+        await demo.session.settled()
+        #expect(demo.store.answers.taken == 0)
+    }
+
     @Test func missingSnapshotAndUnreadPreviewsCannotApproveDone() async throws {
         let missing = """
             [{"id":42,"requested_by":"code-reviewer","channel":"#80","created_at_ms":1,

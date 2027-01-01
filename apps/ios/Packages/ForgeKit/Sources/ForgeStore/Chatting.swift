@@ -22,16 +22,27 @@ extension FactoryStore {
         return (runs.value ?? []).filter { Talk(place: $0.channel, leader) == talk }
     }
 
+    /// Old project/card messages are still owned by their original chat.
+    /// Chat shows these outboxes without moving or silently retargeting them.
+    public var retainedChats: [ChatStore] {
+        chats.values.filter { chat in
+            switch chat.talk {
+            case .card, .project: !chat.outgoing.isEmpty
+            default: false
+            }
+        }.sorted { $0.talk.source < $1.talk.source }
+    }
+
     // MARK: Reading
 
-    func loadChat(_ talk: Talk) async {
+    func loadChat(_ talk: Talk, as need: Need? = nil) async {
         let chat = chat(talk)
         do {
             let newest = try await messages(in: talk)
             chat.take(newest: newest.read, limit: newest.limit)
             chat.problem = nil
             chat.forget(runs.value ?? [])
-            wasRead(.chat(talk))
+            wasRead(need ?? .chat(talk))
         } catch {
             chat.problem = Self.words(for: error) ?? chat.problem
         }
@@ -115,7 +126,7 @@ extension FactoryStore {
             }
             guard !ended.isEmpty else { continue }
             chat.ending.formUnion(ended.map(\.id))
-            ask(.chat(chat.talk))
+            ask(front.contains(.history(chat.talk)) ? .history(chat.talk) : .chat(chat.talk))
         }
     }
 
@@ -165,6 +176,10 @@ extension FactoryStore {
     func sendWaiting(isShown: Bool) {
         for chat in chats.values {
             let isOnScreen = isShown && front.contains(.chat(chat.talk))
+            // A paired phone has only the lead's conversation now. Older
+            // destinations are recovered there, but only an explicit retry
+            // may send them. Reading their work is not opening their outbox.
+            guard isHere || chat.talk == .lead || isOnScreen else { continue }
             for message in chat.outgoing {
                 let goes = switch message.state {
                 case .held: isOnScreen

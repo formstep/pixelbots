@@ -99,15 +99,19 @@ struct ChatScreen: View {
 
     private var runs: [RunSummary] { store.runs(in: talk) }
 
+    private var hasRetainedMessages: Bool {
+        !isDesk && talk == .lead && !store.retainedChats.isEmpty
+    }
+
     /// Nothing stands over what's new, so it begins at the top.
     private var isShort: Bool {
-        chat.messages.isEmpty && chat.outgoing.isEmpty && chat.replies.isEmpty
+        chat.messages.isEmpty && chat.outgoing.isEmpty && chat.replies.isEmpty && !hasRetainedMessages
     }
 
     /// Whether nobody but Forge has said anything to a new factory's lead:
     /// what Forge asks then stands under what the lead is for.
     private var isNew: Bool {
-        talk == .lead && chat.outgoing.isEmpty && chat.replies.isEmpty && !chat.hasOlder
+        talk == .lead && chat.outgoing.isEmpty && chat.replies.isEmpty && !chat.hasOlder && !hasRetainedMessages
             && chat.messages.allSatisfy { $0.authorKind == .known(.forge) }
     }
 
@@ -346,6 +350,11 @@ struct ChatScreen: View {
                 chat.delete(message.id)
             }
             .apart()
+        }
+        if !isDesk, talk == .lead {
+            ForEach(store.retainedChats, id: \.talk) { retained in
+                PhoneRetainedOutbox(store: store, chat: retained, bots: bots).apart()
+            }
         }
         ForEach(atEnd, content: view)
     }

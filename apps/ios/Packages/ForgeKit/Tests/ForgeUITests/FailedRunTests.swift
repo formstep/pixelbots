@@ -15,13 +15,13 @@ import Testing
          "mode": "autonomous", "created_at_ms": 1798105800000, "updated_at_ms": 1798106280000,
          "error": "\(why)", "tokens_in": 52000, "tokens_out": 4000,
          "project": "shop", "card": 84, "card_title": "Retry a failed payment", "tainted": true,
-         "taint_sources": ["a web page"], "routine": null, "asked": null, "said": null}, "steps": []}
+         "taint_sources": ["a web page"], "routine": null, "asked": null, "said": "The payment was not retried."}, "steps": []}
         """
     nonisolated static let why = "the payment sandbox answered 503"
     nonisolated static let outside = "It has read content from outside: a web page."
 
     @Test(arguments: [Setting.dark, .light])
-    func failedWorkAndItsOutsideTitleKeepTheirOwnMarks(_ setting: Setting) async throws {
+    func failedWorkAndItsOutsideRunKeepTheirOwnMarks(_ setting: Setting) async throws {
         let detail = try #require(JSONSerialization.jsonObject(with: Data(Self.answer.utf8)) as? [String: Any])
         let runObject = try #require(detail["run"])
         let run = String(decoding: try JSONSerialization.data(withJSONObject: runObject), as: UTF8.self)
@@ -30,9 +30,9 @@ import Testing
              "project": "shop", "priority": "normal", "assignee": {"bot": "developer"},
              "run": {"number": 145, "bot": "developer", "status": "failed"},
              "description": "Keep the payment safe.", "created_at_ms": 1798100000000,
-             "updated_at_ms": 1798106280000}, "tainted": true, "description_by": "you"}
+             "updated_at_ms": 1798106280000}, "tainted": false, "description_by": "you"}
             """
-        let link = StagedLink(answers: [.runList: "[\(run)]", .cardShow: card], isWriting: false)
+        let link = StagedLink(answers: [.runList: "[\(run)]", .cardShow: card, .channelHistory: "[]"], isWriting: false)
         let demo = try await Demo(link: link)
         let whereabouts = Whereabouts()
         whereabouts.tap(.bots)
@@ -49,7 +49,11 @@ import Testing
                                    of: demo.session, setting, whereabouts, at: .card(84))
         let workHeard = try await work.heard()
         let failure = try #require(workHeard.first { $0.label == Self.why })
-        let warning = try #require(workHeard.first { $0.label == Written.warnsOfTitle })
+        let warning = try #require(workHeard.first { $0.label == Self.outside })
+        #expect(warning.frame.maxY <= failure.frame.minY)
+        let words = try #require(workHeard.first { $0.label == "The payment was not retried." })
+        #expect(warning.frame.maxY <= words.frame.minY)
+        #expect(!workHeard.contains { $0.label == Written.warnsOfTitle })
         let whyMarked = failure.frame.offsetBy(dx: -Space.lead - Space.m, dy: 0).union(failure.frame)
         #expect(try work.picture().has(.failed, in: whyMarked, setting.scheme))
         #expect(try !work.picture().has(.bad, in: whyMarked, setting.scheme))

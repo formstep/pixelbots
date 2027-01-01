@@ -160,7 +160,10 @@ public struct AskPlace: Hashable, Sendable {
 }
 
 extension AskPage {
-    public init(_ info: ApprovalInfo, _ place: AskPlace, _ leader: Leader, _ moment: Moment) {
+    public init(
+        _ info: ApprovalInfo, _ place: AskPlace, _ leader: Leader, _ moment: Moment,
+        doneOnPhone: Bool = false
+    ) {
         let asked = Fact("asked", moment.when(info.createdAtMs))
         let who = Self.name(info.requestedBy)
         bot = info.requestedBy == Self.forge ? nil : info.requestedBy
@@ -200,7 +203,7 @@ extension AskPage {
             self.place = AskPlace(
                 card: done.card, title: done.title, project: place.project
             ).words(sayingNumber: false)
-            ask(done, who, moment)
+            ask(done, who, moment, onPhone: doneOnPhone)
         case .trust(let trust): ask(trust)
         case .proposal(let proposal): ask(proposal)
         case .text(let text): ask(text)

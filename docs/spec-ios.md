@@ -452,6 +452,13 @@ Project and work pages have Talk buttons, not conversations or prompts. Question
 the exact shared question in Chat (§5.6). Result bubbles and in-app name links are supplied by
 #332, not by a second message parser here.
 
+Messages left unsent in a project's or card's former conversation stand in Chat, under
+“To project shop” or “To card #84”, with their original words and refusal. **Send again**
+and **Delete** act on that original outbox, never on the lead's conversation. The recipient
+and request id stay unchanged (apart from the existing explicit `CONFLICT` retry rule).
+Reading a work page reads its history only: it never opens an outgoing conversation or
+sends one of these messages on reconnect. These retained messages always wait for an explicit retry.
+
 | Part | Data |
 |---|---|
 | The messages, oldest at the top, with a line for each day | `channel.history { channel, before, limit }` → `seq`, `id`, `author`, `author_kind`, `text`, `ts_ms`, `run_id`, `reply`, `approval`, `pictures` (R§8.3) |
@@ -1527,7 +1534,8 @@ the phone trusts (R§3.6).
 
 A message gets its `request_id` and is written to the outbox on disk before
 anything is sent. Its bubble is in the chat at once. Under the bubble stands how it's doing,
-while that's anything but "sent":
+while that's anything but "sent". The automatic retry rules below apply to the lead's
+conversation, not to retained project/card outboxes (§5.3), which never send themselves:
 
 | State | Under the bubble | What happens |
 |---|---|---|

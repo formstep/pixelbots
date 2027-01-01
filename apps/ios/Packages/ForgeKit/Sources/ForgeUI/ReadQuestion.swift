@@ -55,7 +55,7 @@ struct ReadQuestion: View {
 
     var body: some View {
         let giving = answerer
-        let page = AskPage(info, store.place(of: info), store.leader, seen.moment)
+        let page = AskPage(info, store.place(of: info), store.leader, seen.moment, doneOnPhone: !isDesk)
             .on(giving.way).withQuotedReasons
         Group {
             if isDesk {

@@ -210,7 +210,7 @@ extension Ask.Done.Edited {
 }
 
 extension AskPage {
-    mutating func ask(_ done: Ask.Done, _ who: String, _ moment: Moment) {
+    mutating func ask(_ done: Ask.Done, _ who: String, _ moment: Moment, onPhone: Bool) {
         let branch = done.branch
         warnings =
             done.missedWords(moment)
@@ -245,6 +245,13 @@ extension AskPage {
             return
         }
         notes += (done.stays ?? []).map { "#\($0.card) stays in Ready: \(inALine($0.why))" }
+        if onPhone, !done.didntComeIn {
+            // Establish the phone's supported signed answer here, before
+            // holdsMore/leftOut and Way apply their canonical refusals.
+            // A view must never erase those refusals to offer a Done yes.
+            answers = .signed("Yes, done", "Not yet")
+            return
+        }
         let along = done.brought?.comesIn.map { $0.yours == .along && ($0.inTheWay ?? []).isEmpty }
         onMac = OnMac(
             head: done.didntComeIn ? Self.answerThere : "Say it's done on your Mac",

@@ -15,28 +15,19 @@ struct PhoneDoneAnswers: View {
 
     @Environment(Whereabouts.self) private var whereabouts
 
-    private var signedPage: AskPage {
-        var page = page
-        page.answers = .signed("Yes, done", "Not yet")
-        page.onMac = nil
-        return page.on(giving.way)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            if done.takesYes, !done.didntComeIn {
-                if giving.way == .all, signedPage.onMac == nil {
+            if let why = page.onMac {
+                OnMacView(onMac: why)
+            } else if done.takesYes, !done.didntComeIn, case .signed = page.answers {
+                if giving.way == .all {
                     AnswerButton(words: "Yes, done", isSigned: true, isGoing: giving.standing.going == .once) {
                         giving.give(.once)
                     }
                     .disabled(!isOn || !giving.standing.takesAnswers || !giving.allows(.button))
-                } else if let why = signedPage.onMac {
-                    OnMacView(onMac: why)
                 } else {
                     Text(AskPage.cantYet).type(.footnote).foregroundStyle(Paint.muted)
                 }
-            } else if let why = page.onMac {
-                OnMacView(onMac: why)
             }
             if done.worksOn != nil {
                 AnswerButton(words: "Not yet") {

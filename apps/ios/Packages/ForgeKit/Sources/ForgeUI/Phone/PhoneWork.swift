@@ -27,7 +27,7 @@ struct PhoneWork: View {
     var body: some View {
         let chat = store.chat(.card(number))
         Page(
-            session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .chat(.card(number))],
+            session, store, tab, needs: [.bots, .projects, .boards, .runs, .asks, .results, .card(number), .history(.card(number))],
             problems: gone ? [] : [store[card: number].problem, chat.problem, store.runs.problem, store.shelf.results.problem],
             isRead: gone || detail != nil, hasPrompt: false
         ) { seen in

@@ -24,6 +24,7 @@ struct PhoneWorkNow: View {
                 FaceView(look: PhoneProjectWork.bot(card).flatMap { seen.looks[$0] }, pixel: Pixel.row, isSquare: false)
                     .frame(width: Space.lead, height: Space.lead)
                 VStack(alignment: .leading, spacing: Space.s) {
+                    if let warning = run?.outsideWarning { WarningLine(words: warning) }
                     if let words, !words.isEmpty {
                         MarkdownView(text: words).equatable()
                     } else {

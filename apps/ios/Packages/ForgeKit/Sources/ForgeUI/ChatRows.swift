@@ -131,6 +131,8 @@ struct OutgoingView: View {
     let isConnected: Bool
     /// Then it can only be deleted.
     let isTooOld: Bool
+    /// An old destination exposed in the one phone Chat: only explicit retry.
+    var isRetained = false
     let showAll: () -> Void
     let send: () -> Void
     let delete: () -> Void
@@ -147,7 +149,7 @@ struct OutgoingView: View {
                 reading: reading, parts: reading.parts.indices, bots: bots, showAll: showAll)
             switch message.state {
             case .going: EmptyView()
-            case .held: under("Not sent yet", sends: "Send", canDelete: isConnected)
+            case .held: under("Not sent yet", sends: isRetained ? "Send again" : "Send", canDelete: isRetained || isConnected)
             case .unconfirmed:
                 under(
                     isTooOld ? device.said(Self.tooOld) : "Not confirmed", sends: "Send again",

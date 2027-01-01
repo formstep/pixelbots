@@ -624,11 +624,26 @@ import Testing
 
     @Test func aWorkPageShowsTheWholeRequestWhoeverWroteIt() async throws {
         for author in [#""you""#, #"{"bot": "lead"}"#] {
-            let stage = try await open(.card(83), try card(Self.log, by: author), .dark)
+            let demo = try await Demo(link: try card(Self.log, by: author))
+            let whereabouts = Whereabouts()
+            let stage = try await Stage(
+                PushedScreen(session: demo.session, place: .card(83), tab: .chats),
+                of: demo.session, .dark, whereabouts, at: .card(83))
             let first = try await stage.heard()
             #expect(first.contains { $0.label.contains("row 1 of") }, "\(author)")
             try await stage.scroll()
-            let heard = try await stage.heard()
+            let cut = try await stage.heard()
+            #expect(!cut.contains { $0.label.contains("row 373 of") }, "the work page cuts the request")
+            #expect(!cut.contains { $0.role == "AXTextField" })
+            let all = try #require(cut.first { $0.label == "Show all 17,400 characters" })
+            #expect(all.role == "AXButton" && all.frame.height >= Space.tap)
+            all.press()
+            #expect(whereabouts.open[.chats] == [.asked(card: 83)])
+            let whole = try await Stage(
+                PushedScreen(session: demo.session, place: .asked(card: 83), tab: .chats),
+                of: demo.session, .dark, whereabouts, at: .asked(card: 83))
+            try await whole.scroll()
+            let heard = try await whole.heard()
             #expect(heard.contains { $0.label.contains("row 373 of") }, "\(author)")
             #expect(!heard.contains { $0.role == "AXTextField" })
         }
