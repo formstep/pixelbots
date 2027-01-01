@@ -10,7 +10,7 @@ struct PhoneProjectNext: View {
 
     var body: some View {
         let board = store[board: name]
-        let gone = store.projects.value != nil && store.project(name) == nil
+        let gone = store.isGone(.project(name))
         Page(
             session, store, tab, needs: gone ? [.projects] : [.bots, .projects, .asks, .board(project: name)],
             writer: gone ? nil : Writer(store, .about(.project(name))), problems: [board.problem, store.projects.problem], isRead: gone || board.value != nil, hasPrompt: !gone

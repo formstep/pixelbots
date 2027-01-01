@@ -45,7 +45,7 @@ struct PhoneProjects: View {
                 }
             }
             if store.projects.value != nil {
-                Button { whereabouts.write("New project: ", in: store) } label: {
+                Button { whereabouts.write("New project:", in: store) } label: {
                     PhoneProjectLine(symbol: .add, paint: .muted, name: "New project", isQuiet: true) { EmptyView() }
                 }
                 .buttonStyle(.plain)

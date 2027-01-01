@@ -13,20 +13,24 @@ struct ResultsScreen: View {
     @State private var pages = ProjectResultPages()
 
     var body: some View {
+        let gone = store.isGone(.project(project))
         let loaded = store.shelf[results: project, before: nil]
-        Page(session, store, tab, needs: pages.needs(project),
-             writer: Writer(store, .about(.project(project))), problems: pages.problems(project, in: store), isRead: loaded.value != nil, hasLead: false
+        Page(session, store, tab, needs: gone ? [.projects] : pages.needs(project).union([.projects]),
+             writer: gone ? nil : Writer(store, .about(.project(project))),
+             problems: gone ? [] : pages.problems(project, in: store), isRead: gone || loaded.value != nil,
+             hasLead: false, hasPrompt: !gone
         ) { _ in
             Color.clear.frame(height: Space.s).accessibilityHidden(true)
         } content: { seen in
             let results = pages.results(project, in: store)
+            if gone { EmptyLine("\(inALine(project)) isn't there any more.") }
             if loaded.value != nil {
-                if results.isEmpty { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
+                if results.isEmpty, !gone { EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.") }
                 ForEach(results, id: \.card) { result in
                     PhoneResultCard(store: store, result: result, seen: seen)
                         .padding(.bottom, Space.l)
                 }
-                if let next = pages.next(project, in: store) {
+                if !gone, let next = pages.next(project, in: store) {
                     Button("Show more") { pages.more(next) }
                         .buttonStyle(AnswerStyle(isQuiet: true))
                         .disabled(!store.isConnected)

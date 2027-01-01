@@ -14,7 +14,7 @@ struct PhoneProject: View {
     var body: some View {
         let board = store[board: name]
         let project = store.project(name)
-        let gone = store.projects.value != nil && project == nil
+        let gone = store.isGone(.project(name))
         Page(
             session, store, tab,
             needs: gone ? [.projects] : PhoneResultList.needs(name, in: store).union([.projects, .asks, .board(project: name)]),

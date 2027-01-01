@@ -22,7 +22,18 @@ struct MessageScreen: View {
         if case .card(let number) = talk { Writer(store, .about(.card(number))) } else { Writer(store) }
     }
 
+    /// What its words would be about.
+    private var card: Int? { if case .card(let number) = talk { number } else { nil } }
+
+    /// A card's chat is only read from here: what waits to be sent there
+    /// goes when you say so.
+    private var needs: Set<Need> {
+        guard let card else { return [.bots, .chat(talk)] }
+        return [.bots, .boards, .card(card), .history(talk)]
+    }
+
     private var hint: Hint? {
+        if let card, store.isGone(.card(card)) { return nil }
         guard let hint = Hint(store.leader, bots: store.bots.value) else { return nil }
         if case .card = talk { return .aboutThis }
         if case .lead(let lead) = hint { return .message(lead) }
@@ -57,6 +68,7 @@ struct MessageScreen: View {
             }
         }
         .modifier(OpensCards())
+        .modifier(KeptUp(store: store, needs: needs))
         .onChange(of: text, initial: true) { if let text { last = text } }
     }
 }

@@ -290,11 +290,16 @@ struct Dock: View {
 
     /// A chat's own, or the one that follows you between the pages.
     private var draft: String {
-        get { chat?.draft ?? own.map { whereabouts[draftFor: $0] } ?? whereabouts.draft }
+        get {
+            if let chat { return chat.draft }
+            guard let factory = writer?.store.id else { return whereabouts.draft }
+            return own.map { whereabouts[draftFor: $0, in: factory] } ?? whereabouts[draftIn: factory]
+        }
         nonmutating set {
+            guard let factory = writer?.store.id else { return whereabouts.draft = newValue }
             if let chat { chat.draft = newValue }
-            else if let own { whereabouts[draftFor: own] = newValue }
-            else { whereabouts.draft = newValue }
+            else if let own { whereabouts[draftFor: own, in: factory] = newValue }
+            else { whereabouts[draftIn: factory] = newValue }
         }
     }
 

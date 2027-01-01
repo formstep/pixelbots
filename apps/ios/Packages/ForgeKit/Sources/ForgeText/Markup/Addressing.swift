@@ -6,28 +6,59 @@ public func addressed(_ text: String, to bot: String) -> String {
     let source = Source(text)
     var reader = Reader(source: source)
     var lines = source.lines[...]
-    var separator = " "
     let hasAt = source.bytes.contains(UInt8(ascii: "@"))
-    while let first = lines.first {
+    while hasAt, let first = lines.first {
         let (block, count) = reader.block(lines, .whole)
         let end = lines[lines.startIndex + count - 1].upperBound
-        // A name on its line would make words of a fence or a table, or take
-        // away the list that a quote further down is placed by.
-        if first.lowerBound == 0,
-            reader.isQuotedCode || reader.isLiteral
-                || block.needsOwnLine(source, first, multiple: lines.count > 1)
-        {
-            separator = "\n"
-        }
-        if hasAt, !reader.isQuotedCode, !block.isFence,
+        if !reader.isQuotedCode, !block.isFence,
             source.hasMention(in: first.lowerBound..<end, outside: block)
         {
             return text
         }
-        if !hasAt { break }
         lines = lines.dropFirst(count)
     }
-    return "@\(bot)\(separator)\(text)"
+    return leading("@\(bot)", text)
+}
+
+/// `words` before `text`, on a line of their own where they'd change what
+/// its first line is: they'd make words of a fence or a table, and wake the
+/// names in it, or take away the list a quote further down is placed by.
+public func leading(_ words: String, _ text: String) -> String {
+    let source = Source(text)
+    let lines = source.lines
+    guard let first = lines.first else { return words + " " }
+    var reader = Reader(source: source)
+    let (block, _) = reader.block(lines[...], .whole)
+    let ownLine = reader.isQuotedCode || reader.isLiteral
+        || block.needsOwnLine(source, first, multiple: lines.count > 1)
+    return words + (ownLine ? "\n" : " ") + text
+}
+
+/// The cards `text` names, in order, as the Mac reads them (spec §6.2): it's
+/// `card_spans` in Rust, and both are held to the same examples.
+public func cardsNamed(in text: String) -> [Int] {
+    let source = Source(text)
+    guard source.bytes.contains(UInt8(ascii: "#")) else { return [] }
+    var reader = Reader(source: source)
+    var lines = source.lines[...]
+    // The Mac keeps a generated final line outside even an unclosed fence
+    // (forge_text::code::before_page_card).
+    var pageCard: Int?
+    if let last = source.pageCardLine {
+        pageCard = source.card(at: last)
+        lines = lines.prefix { $0.upperBound < last }
+    }
+    var found: [Int] = []
+    while let first = lines.first {
+        let (block, count) = reader.block(lines, .whole)
+        let end = lines[lines.startIndex + count - 1].upperBound
+        if !reader.isQuotedCode, !block.isFence {
+            found += source.marks("#", in: first.lowerBound..<end, outside: block).compactMap(source.card)
+        }
+        lines = lines.dropFirst(count)
+    }
+    if let pageCard { found.append(pageCard) }
+    return found
 }
 
 private extension Markup.Block {
@@ -63,19 +94,63 @@ private extension Markup.Block {
 
 private extension Source {
     func hasMention(in range: Range<Int>, outside block: Markup.Block) -> Bool {
-        var code = block.inlineCode[...]
-        for at in range where bytes[at] == UInt8(ascii: "@") {
-            guard at + 1 < range.upperBound, Ascii.isLetter(bytes[at + 1]) else { continue }
-            while let first = code.first, first.upperBound <= at { code.removeFirst() }
-            if code.first?.contains(at) == true { continue }
-
-            // The first letter is enough to know there's a name, which the
-            // stars around it don't set apart from a word before them.
-            var start = at
-            while start > 0, "*_~".utf8.contains(bytes[start - 1]) { start -= 1 }
-            guard let before = last(0..<start) else { return true }
-            if before.scalar == "(" || before.scalar.properties.isWhitespace { return true }
+        // The first letter is enough to know there's a name.
+        marks("@", in: range, outside: block).contains {
+            $0 + 1 < range.upperBound && Ascii.isLetter(bytes[$0 + 1])
         }
-        return false
+    }
+
+    /// Where `mark` stands outside code as the start of a word, which the
+    /// stars around it don't set apart from one before them.
+    func marks(_ mark: Unicode.Scalar, in range: Range<Int>, outside block: Markup.Block) -> [Int] {
+        var code = block.inlineCode[...]
+        return range.filter { at in
+            guard bytes[at] == UInt8(ascii: mark) else { return false }
+            while let first = code.first, first.upperBound <= at { code.removeFirst() }
+            if code.first?.contains(at) == true { return false }
+            guard let before = last(0..<beforeEmphasis(at)) else { return true }
+            return before.scalar == "(" || before.scalar.properties.isWhitespace
+        }
+    }
+
+    /// Byte index of the card marker on a generated final line.
+    var pageCardLine: Int? {
+        let body = trimmedEnd(all)
+        guard let newline = bytes[body].lastIndex(of: Ascii.newline) else { return nil }
+        let line = (newline + 1)..<body.upperBound
+        guard starts(line, with: "from projects · #") || starts(line, with: "from board · #"),
+            let mark = bytes[line].firstIndex(of: UInt8(ascii: "#")),
+            mark + 1 < line.upperBound, bytes[(mark + 1)..<line.upperBound].allSatisfy(Ascii.isDigit)
+        else { return nil }
+        return mark
+    }
+
+    /// The card the `#` at `at` names, if it's one's.
+    func card(at: Int) -> Int? {
+        let digits = count(at + 1..<bytes.count, while: Ascii.isDigit)
+        guard (1...12).contains(digits), !isAfterRun(at) else { return nil }
+        let end = at + 1 + digits
+        let after = end + count(end..<bytes.count) { $0 == UInt8(ascii: "_") }
+        if let next = first(after..<bytes.count)?.scalar, next.isWordly || next == "-" || next == "#" {
+            return nil
+        }
+        return Int(text(at + 1..<end)).flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    /// Whether a number at `at` is a run's: "run #5".
+    private func isAfterRun(_ at: Int) -> Bool {
+        var end = at
+        while let before = last(0..<end), before.scalar.properties.isWhitespace || "*_~".unicodeScalars.contains(before.scalar) {
+            end -= before.length
+        }
+        var start = end
+        while let before = last(0..<start), before.scalar.isWordly { start -= before.length }
+        return end < at && ["run", "runs"].contains(text(start..<end).lowercased())
+    }
+
+    private func beforeEmphasis(_ at: Int) -> Int {
+        var start = at
+        while start > 0, "*_~".utf8.contains(bytes[start - 1]) { start -= 1 }
+        return start
     }
 }

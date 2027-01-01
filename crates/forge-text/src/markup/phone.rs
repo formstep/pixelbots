@@ -270,6 +270,32 @@ fn the_iphone_app_reads_a_message_the_same() {
 /// How many of the texts this crate is tested with are the app's too.
 const ADDRESSED: usize = 900;
 
+/// A page adds its card only when the message doesn't already name it.
+#[test]
+fn the_iphone_app_says_which_cards_a_text_names_the_same() {
+    let fixed = [
+        "#85abc",
+        "run #85",
+        "`#85`",
+        "**#85**, (#86)",
+        "#8 #85 #0",
+        "a#85 #85-1 #85_",
+    ];
+    let texts = fixed.into_iter().map(String::from);
+    let cases = texts
+        .chain(forge_testkit::random::card_texts().take(ADDRESSED))
+        .map(|text| {
+            let found = crate::card_spans(&text);
+            let cards: Vec<u64> = found.into_iter().map(|(_, n)| n).collect();
+            serde_json::json!({ "text": text, "cards": cards })
+        });
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../forge/tests/phone/cards.json"
+    );
+    forge_testkit::phone::fixture(file.as_ref(), &cases.collect());
+}
+
 /// What's written on a bot's page is for that bot unless it names another,
 /// and the app says so before it's sent: it has to find the same names.
 #[test]

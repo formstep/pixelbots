@@ -1,4 +1,5 @@
 import ForgeStore
+import ForgeText
 import SwiftUI
 
 /// The phone's places, in the order its own tabs draw them.
@@ -31,11 +32,13 @@ final class Whereabouts {
     private var draftsAbout: [About: String] = [:]
 
     private struct About: Hashable {
-        let factory: String?
+        let factory: FactoryStore.ID
         let target: Writer.Target
     }
 
-    subscript(draftFor target: Writer.Target) -> String {
+    /// The factory is the one it was written in: words that come back after
+    /// you went to another one must not wait there.
+    subscript(draftFor target: Writer.Target, in factory: FactoryStore.ID) -> String {
         get { draftsAbout[About(factory: factory, target: target)] ?? "" }
         set { draftsAbout[About(factory: factory, target: target)] = newValue.isEmpty ? nil : newValue }
     }
@@ -44,6 +47,11 @@ final class Whereabouts {
     /// that follows you between those screens. Each factory has its own, as
     /// the bots it names are that factory's.
     var draft: String {
+        get { self[draftIn: factory] }
+        set { self[draftIn: factory] = newValue }
+    }
+
+    subscript(draftIn factory: String?) -> String {
         get { drafts[factory] ?? "" }
         set { drafts[factory] = newValue }
     }
@@ -118,13 +126,15 @@ final class Whereabouts {
     /// "Not yet" on a phone begins a message about the card in the one chat.
     /// Words that wait there stay, and another tap doesn't name it twice.
     func write(about card: Int, in store: FactoryStore) {
-        write("#\(card) ", in: store)
+        write("#\(card)", in: store)
     }
 
     /// Opens the one chat with the beginning of a message.
     func write(_ beginning: String, in store: FactoryStore) {
         let chat = store.chat(.lead)
-        if !chat.draft.hasPrefix(beginning) { chat.draft = beginning + chat.draft }
+        if !chat.draft.hasPrefix(beginning + " "), !chat.draft.hasPrefix(beginning + "\n") {
+            chat.draft = leading(beginning, chat.draft)
+        }
         tab = .chats
         open[.chats] = []
         writesOn = .lead

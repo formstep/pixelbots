@@ -14,10 +14,7 @@ struct PhoneWork: View {
     @Environment(Whereabouts.self) private var whereabouts
 
     private var detail: CardDetail? { store[card: number].value }
-    private var gone: Bool {
-        detail == nil && store[card: number].problem != nil
-            && store.boards.value.map { !$0.contains { $0.numbers.contains(number) } } == true
-    }
+    private var gone: Bool { store.isGone(.card(number)) }
 
     private var result: ResultInfo? {
         guard detail?.card.isDone == true else { return nil }
