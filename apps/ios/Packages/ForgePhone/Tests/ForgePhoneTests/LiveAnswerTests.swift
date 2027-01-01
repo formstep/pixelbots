@@ -95,7 +95,7 @@ extension LiveTests {
         _ words: String, of store: FactoryStore, _ isIt: @escaping (Ask) -> Bool
     ) async throws -> ApprovalInfo {
         let before = Set((store.asks.value ?? []).map(\.id))
-        guard case .posted = await store.send("@developer \(words)", to: .lead) else {
+        guard case .posted = await store.send("@backend-developer \(words)", to: .lead) else {
             throw LinkError.unreadable
         }
         let ask = { store.asks.value?.first { !before.contains($0.id) && isIt($0.ask) } }
@@ -107,14 +107,14 @@ extension LiveTests {
     @MainActor
     private func told(in store: FactoryStore) -> Int {
         store.chat(.lead).messages.count {
-            $0.author == "developer" && $0.text.contains("I was told: ")
+            $0.author == "backend-developer" && $0.text.contains("I was told: ")
         }
     }
 
     @MainActor
     private func says(_ words: String, in store: FactoryStore) async throws {
         try await until("\(words) in the chat") {
-            store.chat(.lead).messages.last { $0.author == "developer" }?.text.contains(words) == true
+            store.chat(.lead).messages.last { $0.author == "backend-developer" }?.text.contains(words) == true
         }
     }
 

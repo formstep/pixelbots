@@ -82,7 +82,7 @@ bash apps/ios/scripts/test.sh phone    # the app's ForgePhone; `live` pairs it w
 export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
 cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
 cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots it has only the lead, which proposes the others
-cargo run --bin forge -- say "@developer hi"
+cargo run --bin forge -- say "@backend-developer hi"
 cargo run --bin forge            # how to open this Forge in the Mac app (bash apps/mac/scripts/build.sh makes it)
 cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
 ```

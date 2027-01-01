@@ -63,14 +63,14 @@ until you say yes.
 Just write, and `lead` answers. Or name the bot you want; the line over the prompt says whom your message starts:
 
 ```text
-@developer how do I run the tests here? Run them and tell me what fails.
+@backend-developer how do I run the tests here? Run them and tell me what fails.
 ```
 
 When a bot wants to do something you haven't allowed, it waits. Open Waiting in the sidebar to
 read what it asks and allow it once, choose another scope from its menu, or refuse it.
 
-Write `stop` to end every run in the chat you're in, or `@developer stop` to end only
-developer's.
+Write `stop` to end every run in the chat you're in, or `@backend-developer stop` to end only
+backend-developer's.
 
 `/` lists the app's commands, with a sentence for each. You can close the window at any time: the
 bots keep working.
