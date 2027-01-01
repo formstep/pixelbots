@@ -105,8 +105,9 @@ test rather than the whole suite. Record uncovered refusals and why in PROGRESS.
 Run `scripts/check.sh` on the exact commit, in a clean worktree outside temporary folders,
 and report the result. Finished work, including changes to code that limits bots, goes into
 local `main` after independent review and the whole check passes. Tell Onur plainly what changed.
-Every push still needs Onur's yes. Local integration does not authorize installation, deployment,
-new spending or activation of new authority; ADR 72's separate activation requirements remain.
+Every push still needs Onur's yes. The operator may then
+install it in the dogfood, after a backup. None of this authorizes installing over Onur's own
+Pixelbots, deployment, new spending or activation of new authority; ADR 72's separate activation requirements remain.
 GitHub Actions are off: add checks to `scripts/check.sh`, not `ci.yml`, which only calls it.
 
 ## Conventions

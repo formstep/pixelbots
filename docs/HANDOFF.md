@@ -25,7 +25,9 @@ Report remaining pressure and check active cards before starting more builds.
 Before an install, use `--backup NAME`; it omits generated build output and verifies the live
 database snapshot. Never purge existing backups to free build space.
 
-Installing needs separate authorization. Before replacing a dogfood build, back up its home:
+The operator installs reviewed work in the dogfood by itself, after the whole check passed on that
+commit (Onur, 2026-12-29). Onur's own Pixelbots is installed only when Onur asks. Before replacing
+a dogfood build, back up its home:
 database migrations are one-way. `forge dogfood install` builds the selected work;
 `.dogfood/bin/commit` records the running commit. Do not infer it from a branch name.
 The dogfood has no login item; `forge dogfood` starts it after a restart.
