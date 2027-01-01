@@ -373,17 +373,14 @@ import Testing
         let whereabouts = Whereabouts()
         let stage = try await page(42, demo.session, Self.whole, whereabouts)
         #expect(try await isOn(stage))
-        whereabouts.questions(in: demo.store).later()
-        let card = try await Stage(
-            FirstScreen(session: demo.session, tab: .chats), of: demo.session,
-            Self.whole, whereabouts)
-        try await card.write()
-        // This offscreen phone stand-in has no field editor while the Mac
-        // is locked. Put the person's unsent words in the same draft.
-        demo.store.chat(.lead).draft = "#80 The rounding still needs work"
-        try await card.settle()
+        // No phone's keyboard comes up here while the Mac is locked. That the
+        // prompt says so when it has one: aSavedChatDraftDoesNotLockAnOpenedQuestion.
+        let prompt = UUID()
+        demo.store.answerInteraction.writingPrompt(true, in: prompt)
         #expect(!demo.store.answerInteraction.allows(.button, to: 42))
         #expect(try await !isOn(stage))
+        demo.store.answerInteraction.writingPrompt(false, in: prompt)
+        #expect(try await isOn(stage))
     }
 
     /// The next one moves up under your finger.

@@ -61,7 +61,7 @@ import Testing
         for part in ["Now", "Done", "Next", "Files"] {
             #expect(heard.contains { $0.role == "AXHeading" && $0.label == part }, "\(part)")
         }
-        for link in ["Done, all 3", "Next, all 13", "Files, all 4"] {
+        for link in ["Done, all 3", "Next, all 13", "Files, all 7"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == link }, "\(link)")
         }
         #expect(!heard.contains { $0.role == "AXTextField" })
