@@ -349,7 +349,11 @@ public final class FactoryStore: Identifiable {
         confirmed.removeAll()
         readAt = [:]
         ask(.asks)
-        guard isShown else { return }
+        guard isShown else {
+            // Pre-reconnect replies cannot settle the hidden team either.
+            for need in [Need.bots, .runs] where asking[need] != nil { again.insert(need) }
+            return
+        }
         front.union([.bots, .projects, .runs]).subtracting([.asks]).forEach(ask)
     }
 
@@ -469,7 +473,8 @@ public final class FactoryStore: Identifiable {
         if confirmed.contains(need) { confirmed.remove(need) }
         let wasRead = isWanted(need)
         readAt[need] = nil
-        if need == .asks || need.isResult && asking[need] != nil || isShown && (wasRead || front.contains(need)) {
+        let outstanding = (need.isResult || Self.activity.contains(need)) && asking[need] != nil
+        if need == .asks || outstanding || isShown && (wasRead || front.contains(need)) {
             ask(need)
         }
     }

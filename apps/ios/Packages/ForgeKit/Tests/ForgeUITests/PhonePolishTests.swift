@@ -157,6 +157,34 @@ import Testing
         #expect(try await !stage.heard().contains { $0.label.contains("working right now.") })
     }
 
+    @Test(arguments: [true, false])
+    func anOldReplyCannotConfirmActivityAfterAChangeWhileHidden(_ reconnects: Bool) async throws {
+        let link = StagedLink(isWriting: false)
+        let demo = try await Demo(link: link)
+        await demo.session.settled()
+        let count = { (method: StagedLink.Method) in link.calls.filter { $0 == method }.count }
+        let bots = count(.botList)
+        let runs = count(.runList)
+        link.hold(.botList)
+        link.hold(.runList)
+        demo.store.retry([.bots, .runs])
+        try await until { count(.botList) > bots && count(.runList) > runs }
+        if reconnects {
+            demo.store.startOver(isShown: false)
+        } else {
+            demo.store.changed(.bots, isShown: false)
+            demo.store.changed(.runs, isShown: false)
+        }
+        link.release(.botList)
+        link.release(.runList)
+        await demo.session.settled()
+        demo.store.isShown()
+        await demo.session.settled()
+        #expect(count(.botList) == bots + 2)
+        #expect(count(.runList) == runs + 2)
+        #expect(demo.store.hasCurrentActivity)
+    }
+
     @Test func theLeadIsFirstOnceAndCanBeSelectedAndDeselected() async throws {
         let demo = try await Demo()
         let at = Whereabouts()
