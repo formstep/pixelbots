@@ -13,7 +13,6 @@ public struct DeskView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var chosen: DeskPlace?
-    @State private var lastProject: String?
     @State private var enlarged: Enlarged?
     @State private var pictureAnswers: AnswerInteraction?
     @State private var installing: Installing?
@@ -39,9 +38,7 @@ public struct DeskView: View {
         // Its column can't be put away by accident: what waits is there.
         NavigationSplitView(columnVisibility: $columns) {
             DeskSidebar(
-                session: session, chosen: $chosen, deleting: deleting, project: sidebarProject,
-                chatIsOpen: chosen == .chat && (whereabouts.open[whereabouts.tab]?.isEmpty ?? true),
-                shownBot: sidebarBot)
+                session: session, deleting: deleting, selection: sidebarSelection)
                 .navigationSplitViewColumnWidth(
                     min: Desk.sidebar.least, ideal: Desk.sidebar.ideal, max: Desk.sidebar.most)
         } detail: {
@@ -113,8 +110,7 @@ public struct DeskView: View {
                 whereabouts.writeHere(on: .lead)
             }
         }
-        .onChange(of: chosen) { before, now in
-            if case .bot = now {} else { lastProject = now?.project }
+        .onChange(of: chosen) { before, _ in
             whereabouts.open = [:]
             // Once the first place is there: the stack forgets what's pushed
             // while it's made.
@@ -191,7 +187,8 @@ public struct DeskView: View {
         case .chat: return session.shown?.lead?.id ?? "Chat"
         case .project(let name), .board(let name), .files(let name), .projectResults(let name): return inALine(name)
         case .bot(let name): return inALine(name)
-        case .settings, .knowledge, .memory, .about: return "Settings"
+        case .knowledge: return "Knowledge"
+        case .settings, .memory, .about: return "Settings"
         case .used: return "Used today"
         case .bots, .activity: return "Bots"
         case nil: return "Back"
@@ -213,27 +210,19 @@ public struct DeskView: View {
         }
     }
 
-    private var sidebarBot: String? {
-        if let last = whereabouts.open[whereabouts.tab]?.last {
-            switch last {
-            case .bot(let bot), .old(let bot): return bot
-            default: return nil
-            }
+    /// Match the front page, even when it was opened from a link in Chat.
+    private var sidebarSelection: DeskPlace? {
+        guard let page = whereabouts.open[whereabouts.tab]?.last else { return chosen }
+        switch page {
+        case .bot(let name), .old(let name): return .bot(name)
+        case .project(let name), .chat(let name), .next(let name), .projectResults(let name): return .project(name)
+        case .file(let project, _), .document(let project, _): return .project(project)
+        case .card(let number), .asked(let number):
+            return (session.shown?[card: number].value?.card.project ?? chosen?.project).map(DeskPlace.project)
+        case .factorysChat, .conversation(.lead): return .chat
+        case .activity, .runs: return .bots
+        default: return nil
         }
-        return chosen?.bot
-    }
-
-    private var sidebarProject: String? {
-        for place in (whereabouts.open[whereabouts.tab] ?? []).reversed() {
-            switch place {
-            case .project(let name), .chat(let name), .projectResults(let name): return name
-            case .file(let project, _), .document(let project, _): return project
-            case .card(let number), .asked(let number):
-                if let project = session.shown?[card: number].value?.card.project { return project }
-            default: break
-            }
-        }
-        return chosen?.project ?? lastProject
     }
 
     private var device: Device { session.isHere ? .here : .away }
@@ -399,7 +388,7 @@ private struct DeskRoot: View {
             DeskProject(session: session, store: store, name: name)
         case .files(let name):
             DeskFiles(session: session, store: store, project: name)
-        case .knowledge: DeskKnowledge(session: session, store: store).environment(\.isDeskSettingsChild, true)
+        case .knowledge: DeskKnowledge(session: session, store: store)
         case .settings: DeskSettings(session: session, store: store)
         case .bot(let bot): DeskBot(session: session, store: store, bot: bot)
         case .memory(let bot): DeskMemory(session: session, store: store, bot: bot).onDesk("Memory")
@@ -436,6 +425,11 @@ private struct DeskWaits: View {
 }
 
 extension View {
+    /// The sidebar controls and the page title share a center line.
+    func deskHeaderRow() -> some View {
+        frame(height: Desk.head).padding(.vertical, Space.s)
+    }
+
     /// A phone's screen in the window: no wider than is easy to read, on the
     /// same ground from side to side.
     @ViewBuilder
@@ -522,10 +516,10 @@ private struct DeskHead<Beside: View>: View {
             if let reached {
                 DeskReach(reach: reached.reach, session: reached.session)
                     .padding(.horizontal, Space.l)
+                    .padding(.bottom, Space.s)
                     .transition(.opacity)
             }
         }
-        .padding(.bottom, Space.m)
         .background(Paint.canvas)
         .animation(isStill ? nil : Motion.fade, value: reached == nil)
         .contentShape(.rect)
@@ -533,38 +527,38 @@ private struct DeskHead<Beside: View>: View {
     }
 
     private var line: some View {
-        ZStack {
-            HStack(spacing: Space.s) {
-                if !sidebar.wrappedValue {
-                    SidebarButton().padding(.leading, Desk.lights)
+        HStack(spacing: Space.s) {
+            if !sidebar.wrappedValue {
+                SidebarButton().padding(.leading, Desk.lights)
+            }
+            if whereabouts.open[whereabouts.tab]?.isEmpty == false {
+                Button {
+                    whereabouts.open[whereabouts.tab]?.removeLast()
+                } label: {
+                    Label { Text(verbatim: backName) } icon: { Symbol.back.drawn(Desk.icon) }
                 }
-                if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                    Button {
-                        whereabouts.open[whereabouts.tab]?.removeLast()
-                    } label: {
-                        Label { Text(verbatim: backName) } icon: { Symbol.back.drawn(Desk.icon) }
-                    }
-                    .buttonStyle(AnswerStyle(isQuiet: true))
-                    .keyboardShortcut("[")
+                .buttonStyle(AnswerStyle(isQuiet: true))
+                .keyboardShortcut("[")
+            }
+            if isSettingsChild {
+                Button { destination.does(.settings) } label: {
+                    Label { Text("Settings") } icon: { Symbol.back.drawn(Desk.icon) }
                 }
-                if isSettingsChild {
-                    Button { destination.does(.settings) } label: {
-                        Label { Text("Settings") } icon: { Symbol.back.drawn(Desk.icon) }
-                    }
-                    .buttonStyle(AnswerStyle(isQuiet: true))
-                }
-                if let face { FaceView(look: face, pixel: Pixel.name) }
+                .buttonStyle(AnswerStyle(isQuiet: true))
+            }
+            if let face { FaceView(look: face, pixel: Pixel.name) }
+            if !title.isEmpty {
                 Text(verbatim: title)
                     .type(.headline)
                     .foregroundStyle(Paint.text)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
             }
             beside
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.l)
-        .frame(height: Desk.head)
+        .deskHeaderRow()
     }
 }
 

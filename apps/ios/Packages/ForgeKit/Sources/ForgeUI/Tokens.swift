@@ -272,8 +272,6 @@ enum Desk {
     /// A time at a timeline's side.
     static let clock: CGFloat = 38
     static let moves = Animation.smooth(duration: 0.2)
-    /// With no more bots than that, each stands in the sidebar with its name.
-    static let named = 4
     static let sidebar: (least: CGFloat, ideal: CGFloat, most: CGFloat) = (200, 240, 320)
     static let leastWindow = CGSize(width: 760, height: 480)
     /// A line down a page, and the gap between rows that light up.

@@ -23,9 +23,9 @@ struct DeskBot: View {
         ) { seen in
             if let known {
                 BotHead(bot: known, look: seen.looks[known.id], works: store.works(known))
-                    .padding(.top, Space.xxl)
+                    .padding(.top, Space.l)
             } else {
-                DeskPageHead(title: "Bots") { EmptyView() }.padding(.top, Space.xxl)
+                DeskPageHead(title: "Bots") { EmptyView() }.padding(.top, Space.l)
             }
         } content: { seen in
             DeskTimeline(store: store, seen: seen, bot: bot)

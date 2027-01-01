@@ -13,7 +13,7 @@ struct DeskPageHead<Under: View>: View {
     @ViewBuilder let under: Under
 
     var body: some View {
-        HStack(spacing: Space.xl) {
+        HStack(alignment: .top, spacing: Space.xl) {
             if hasFace {
                 FaceView(look: look, pixel: Pixel.page, works: works, isAwake: true)
             }

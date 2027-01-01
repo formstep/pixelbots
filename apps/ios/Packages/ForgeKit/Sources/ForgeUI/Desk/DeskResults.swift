@@ -39,7 +39,7 @@ struct DeskResults: View {
                 }
             }
             .padding(.horizontal, Space.margin)
-            .padding(.top, Space.xxl)
+            .padding(.top, Space.l)
             .padding(.bottom, Space.xxl)
         }
         .onDesk("", wide: Desk.results, saysName: false) {

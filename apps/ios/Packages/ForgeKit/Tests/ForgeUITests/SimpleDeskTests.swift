@@ -41,17 +41,19 @@ import Testing
         #expect(opening?.words == "")
     }
 
-    @Test func settingsKeepKnowledgeUsageAndBotDetailsWithoutPrompts() async throws {
+    @Test func knowledgeIsIndependentOfSettingsAndNeitherHasAPrompt() async throws {
         let (stage, _) = try await stage("settings")
         try await stage.scroll(widerThan: Desk.sidebar.most)
         let heard = try await stage.heard()
-        for group in ["Knowledge", "What bots may do", "Memory", "Usage"] {
+        for group in ["What bots may do", "Memory", "Usage"] {
             #expect(heard.contains { $0.label == group }, "\(group)")
         }
         #expect(!heard.contains { $0.role == "AXTextField" })
-        try #require(heard.first { $0.role == "AXButton" && $0.label == "Knowledge" }).press()
-        let reading = try await stage.heard()
-        #expect(reading.contains { $0.label == "Settings" && $0.role == "AXButton" })
+        #expect(!heard.contains { $0.label == "Knowledge" })
+        let (knowledge, _) = try await self.stage("knowledge")
+        let reading = try await knowledge.heard()
+        #expect(reading.contains { $0.label == "Knowledge" && $0.role == "AXHeading" })
+        #expect(!reading.contains { $0.label == "Settings" && $0.role == "AXButton" })
         #expect(!reading.contains { $0.role == "AXTextField" && $0.label.hasPrefix("Write") })
     }
 

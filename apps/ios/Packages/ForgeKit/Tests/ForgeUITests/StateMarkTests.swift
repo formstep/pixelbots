@@ -92,11 +92,11 @@ import Testing
     }
 
     /// The others on real pages: each as often as it's said there, and none
-    /// between two pixels. Project names no longer repeat their work's field;
-    /// the old run link opens the work, without its former failure/step marks;
+    /// between two pixels. The lead now has a field on its own row.
+    /// The old run link opens the work, without its former failure/step marks;
     /// Waiting opens the chat's one question, not its old marked heading.
     @MainActor @Test(arguments: [
-        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 5), ("run:145", .crack, 0), ("waiting", .field, 3),
+        ("board:shop", PixelMark.crack, 1), ("board:shop", .field, 6), ("run:145", .crack, 0), ("waiting", .field, 4),
     ])
     func allAreSharpOnTheirPages(_ place: String, _ mark: PixelMark, _ count: Int) async throws {
         let stage = try await desk(place, Self.window, isInFront: true)

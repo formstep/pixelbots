@@ -981,7 +981,9 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 (“Remove file” for VoiceOver). Keep the recipient preview. Only the file’s number goes with the message.
 × leaves it out of this message alone. No selected lines or context from Knowledge, and no file from another factory.
 
-**The page.** One head, `Desk.head` (34), with Back naming the origin (“‹ lead”, using its present name,
+**The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-s` above and below.
+The toggle, Back and page actions share a horizontal stack even with the sidebar hidden. Large project, team,
+pixelbot and work headings start `space-l` below the header. Back names the origin (“‹ lead”, using its present name,
 “‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
 the prompt of [A page's prompt](#a-pages-prompt) at the foot. There is no Chat/Board/Files switcher. The reach line
 is said once in the head, with Start Pixelbots where the local engine can be started. The centered column is
@@ -1018,8 +1020,7 @@ A click on a project's Done thumbnail opens the work instead.
 The work-page Stop uses the system's confirmation dialog: the named work, every active run on the card by its bot, then “Bots they asked for help stop too.” “Keep working” is the default and Escape's safe choice. When the list changes, dismiss the stale dialog and show the new list before Stop is available again. It preserves `run.cancel`'s helper cancellation, not a new scope.
 
 **A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
-every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: sidebar and work
-rows share that column (`lead`). Small sidebar faces are 16 wide. The linked faces beside a project's title are 32, each in the middle of its 44 to tap, side by side. In settings, where the
+every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: work rows use the `lead` column. The sidebar uses 16-point faces in the same column as project icons. The linked faces beside a project's title are 32, each in the middle of its 44 to tap, side by side. In settings, where the
 page is about something else, a small one stands on a symbol's tile.
 
 **Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,
@@ -1035,18 +1036,19 @@ on, so that it's told from one that's off at a glance. Fields stand on the promp
 yet asks one thing in a column of 420, in `title2`.
 
 **The sidebar** is the Mac's own material, made darker, with the grey shade from its top to its foot, `Desk.sidebar`
-(240 ideal). Bots stand above Projects. The lead is first, always large, fixed while the others scroll; its
-name and face open Chat (⌘1). With waiting work its count stands alone, never beside a duplicate needs-you mark.
-No Chat or Results row and no duplicate lead. Large bots have 32-point faces, names and one line on what they do:
-the open project's bots, any working, any needing you or stuck. Others are 16-point faces in 32-point places,
-wrapping without a cutoff or fade, named for hover and VoiceOver. Clicking one opens it without changing the
-sizing context. Resizing moves briefly; with Reduce Motion it is instant. Quiet projects unfold in place.
-The factory's native menu has Pause all work (Resume work while paused), Used today, Settings and other
-factories. The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
+(240 ideal). Chat (⌘1) stays above the scrolling Projects and Bots lists. It opens the factory’s chat
+and carries the waiting count. Each project shows its board icon in the iPhone hue and its last-used time.
+Each pixelbot gets one named row, the lead first. The tooltip gives the current work or purpose.
+Quiet projects start folded and quiet pixelbots start expanded. Each list unfolds independently.
+Chat, projects, pixelbots and disclosures share a `Desk.tile` icon column, `space-s` before the name,
+`space-xs` above and below and `Desk.divide` between rows. The section headings have `space-m` above
+and a separate `Desk.button` add control. The factory menu uses native system images for Pause all work
+(Resume work while paused), Used today, Knowledge on this Mac, Settings and other factories.
+The pause item is absent on an older Mac without factory-pause support. It has no confirmation.
 
 **Bots and Settings.** Bots itself opens everyone's Now and timeline by day. A bot has its face, name and purpose,
 then that timeline, not Work/Memory/About tabs. Activity and its rail are gone. Settings retains the existing
-controls and groups Knowledge, services and keys, phones and other Macs, instructions, skills, permissions and
+controls and groups services and keys, phones and other Macs, instructions, skills, permissions and
 model, memory, routines and usage. Routines have switches, not history destinations. None has a prompt.
 
 **Motion** is `Desk.quick` for the pointer and `Motion.fade` for what comes and goes. With Reduce Motion nothing

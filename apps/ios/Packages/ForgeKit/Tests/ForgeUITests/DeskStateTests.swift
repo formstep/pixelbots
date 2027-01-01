@@ -348,7 +348,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(700))
         try await stage.settle()
         try keep(stage, "waits-opened", bot)
-        #expect(try await stage.heard().contains { $0.label.hasPrefix("lead, chat,") && $0.role == "AXButton" && $0.isSelected })
+        #expect(try await stage.heard().contains { $0.label.hasPrefix("Chat, lead,") && $0.role == "AXButton" && $0.isSelected })
         #expect(try await stage.heard().contains { $0.label.contains(head.spoken) && $0.role != "AXButton" })
         #expect(try await stage.heard().contains { $0.label == "Later" })
     }

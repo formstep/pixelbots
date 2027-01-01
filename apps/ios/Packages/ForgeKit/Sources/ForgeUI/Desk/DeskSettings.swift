@@ -37,8 +37,6 @@ struct DeskSettings: View {
             }
             if let entry, let paired = entry.paired { away(entry, paired) }
             if store.isHere {
-                SectionLabel(name: "Knowledge")
-                DeskSettingsLink(name: "Knowledge", symbol: .book, place: .knowledge)
                 // Keep each repeated bot ID inside its own lazy-row scope.
                 // Flattened sibling ForEachs otherwise reuse permission rows
                 // for memories as Settings scrolls.
