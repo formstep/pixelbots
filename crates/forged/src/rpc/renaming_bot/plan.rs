@@ -15,6 +15,7 @@ pub(super) fn plan(
     bot: Slug,
     to: Slug,
     instructions: Vec<String>,
+    trusted: std::collections::BTreeMap<String, forge_core::trust::FactoryFile>,
 ) -> Result<Pending, Failure> {
     let (parent, new) = crate::inside::folder::parted(new_folder);
     if opened(root, parent, new_folder)?.has(new) {
@@ -46,8 +47,21 @@ pub(super) fn plan(
             capture(root, staged, path)?;
         }
     }
+    let guarded = config::guarded_files(staged);
+    // The trusted side of this union includes refused deletions: absence on
+    // disk must never silently remove a definition still in force.
+    for (path, file) in trusted {
+        if config::is_guarded(&path)
+            && let Some(version) = file.trusted
+            && !matches!(guarded.get(&path), Some(Found::Bytes(bytes)) if bytes == version.content())
+        {
+            return Err(Failure::conflict(format!(
+                "{path} is missing or differs from its trusted version; settle that file before renaming"
+            )));
+        }
+    }
     let mut files = Vec::new();
-    for (path, found) in config::guarded_files(staged) {
+    for (path, found) in guarded {
         let Found::Bytes(bytes) = found else {
             return Err(Failure::conflict(format!(
                 "{path} is too big to rename safely"

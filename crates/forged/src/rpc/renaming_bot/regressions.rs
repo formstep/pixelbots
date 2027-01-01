@@ -19,6 +19,7 @@ fn captured(host: &FactoryHost) -> Pending {
         Slug::new("developer").unwrap(),
         Slug::new("backend-developer").unwrap(),
         Vec::new(),
+        std::collections::BTreeMap::new(),
     )
     .unwrap()
 }
@@ -44,6 +45,67 @@ async fn trust_checks_captured_bytes_even_when_disk_was_restored() {
             .is_none()
     );
     assert!(host.path.join("bots/developer").is_dir());
+}
+
+#[tokio::test]
+async fn refused_deletions_of_trusted_definitions_and_policies_block_before_reservation() {
+    use forge_core::trust::DiskState;
+    use forge_store::factory_files;
+
+    for path in ["bots/developer/bot.toml", "policies/developer.toml"] {
+        let (_home, daemon, host) = crate::testing::forged_with_factory().await;
+        let policy = "policies/developer.toml";
+        let text = "bots = ['developer']\ncommands = [{rule = 'rm …', mode = 'never'}]\n";
+        forge_testkit::write(&host.path, policy, text);
+        host.write(1, move |tx| {
+            trust_yours(tx, &[(policy.into(), text.into())], &[])
+        })
+        .await
+        .unwrap();
+        host.reload(&daemon).await.unwrap();
+        let before = read(&host.path, path).unwrap();
+        std::fs::remove_file(host.path.join(path)).unwrap();
+        host.write(2, move |tx| {
+            factory_files::refuse(tx, path, &DiskState::Deleted)
+        })
+        .await
+        .unwrap();
+        host.reload(&daemon).await.unwrap();
+        assert!(
+            host.loaded()
+                .unwrap()
+                .factory
+                .bots
+                .contains_key(&Slug::new("developer").unwrap())
+        );
+
+        let error = rename(&daemon, params(), Caller::Mac)
+            .await
+            .unwrap_err()
+            .into_rpc();
+        assert_eq!(error.code, code::CONFLICT);
+        assert!(error.message.contains(path), "{}", error.message);
+        assert!(error.message.contains("settle"), "{}", error.message);
+        assert!(host.path.join("bots/developer").is_dir());
+        assert!(!host.path.join("bots/backend-developer").exists());
+        assert!(!host.path.join(path).exists());
+        assert!(
+            host.store
+                .read(renamed_bots::pending)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(host.store.read(renamed_bots::all).await.unwrap().is_empty());
+        let file = host
+            .store
+            .read(move |c| factory_files::get(c, path))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.trusted.unwrap().content(), before.as_bytes());
+        assert_eq!(file.refused, Some(DiskState::Deleted));
+    }
 }
 
 #[tokio::test]

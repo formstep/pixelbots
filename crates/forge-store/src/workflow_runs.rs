@@ -191,7 +191,13 @@ pub fn insert(tx: &mut Tx<'_>, new: NewWorkflowRun<'_>) -> Result<WorkflowRun> {
         let snapshot: Value =
             serde_json::from_str(&body).map_err(|e| StoreError::Corrupt(e.to_string()))?;
         if let Some(workflow) = snapshot.get("workflows").and_then(|w| w.get(new.workflow)) {
-            crate::renamed_bots::references(tx.conn(), workflow)?;
+            let workflow: forge_core::workflow::Workflow = serde_json::from_value(workflow.clone())
+                .map_err(|e| StoreError::Corrupt(format!("a workflow that doesn't read: {e}")))?;
+            for step in workflow.steps {
+                if let forge_core::workflow::Does::Bot { bot, .. } = step.does {
+                    crate::renamed_bots::must_stay(tx.conn(), bot.as_str())?;
+                }
+            }
         }
     }
     let number = new.number;

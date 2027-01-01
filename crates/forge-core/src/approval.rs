@@ -12,6 +12,7 @@ mod permission;
 pub mod plan;
 mod question;
 mod read_code;
+mod references;
 mod via;
 
 pub use bot::{BotChangeAsk, NewBotAsk};
@@ -24,6 +25,7 @@ pub use permission::{AskTarget, AskedWrite, Keep, PermissionAsk, ReadyAsk};
 pub use plan::{PlanAsk, ProjectChangeAsk};
 pub use question::{MAX_IN_A_RUN as MAX_QUESTIONS, QuestionAsk, Said, Unasked};
 pub use read_code::ReadCodeAsk;
+pub use references::References;
 pub use via::{Signed, Via};
 
 use crate::budget::Exhausted;
