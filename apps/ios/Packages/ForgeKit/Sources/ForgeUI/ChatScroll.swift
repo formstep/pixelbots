@@ -184,7 +184,7 @@ final class ChatScroll {
     func measures(_ group: ChatAnchor, frame: CGRect?) {
         groups[group] = frame
         // The scroll can report the bottom before the lazy page appears.
-        if group == .newest, frame != nil, returning, isAtEnd { returning = false }
+        if group == .newest, frame != nil, returning, isAtEnd, !missesNewest { returning = false }
     }
 
     /// Rebuild rank only when reading order changes, not during scrolling.
@@ -536,7 +536,12 @@ final class ChatScroll {
     /// it says it's there with the newest group not laid out, and shows
     /// nothing. Then it's asked for by name, until it is.
     private var missesNewest: Bool {
-        rows?.isEmpty == false && !groups.isEmpty && groups[.newest] == nil
+        // During a jump the previous page may have gone already, and
+        // the destination may be prefetched entirely off screen.
+        if returning, let last = rows?.last, groupOf[last] == .newest {
+            return viewport == nil ? groups[.newest] == nil : !isInView(last)
+        }
+        return rows?.isEmpty == false && !groups.isEmpty && groups[.newest] == nil
     }
 
     private func jumpToEnd() {

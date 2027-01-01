@@ -111,16 +111,22 @@ struct ChatScrollTests {
         #expect(!scroll.showsNewest, "a growing reply is followed silently")
     }
 
-    @Test func aGuessedBottomDoesNotHideTheArrowUntilNewestIsLaidOut() {
+    @Test(arguments: [true, false])
+    func aGuessedBottomDoesNotHideTheArrowUntilNewestIsLaidOut(_ oldPageGone: Bool) {
         let scroll = ChatScroll()
         let history = ChatAnchor.history("first")
         scroll.laysOut(ChatOrder(rows: ["first", "last"], groups: ["first": history, "last": .newest]))
         scroll.measures(history, frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         scroll.browse()
         scroll.stands(geometry(at: 200), startsAtTop: false)
+        scroll.viewport(CGRect(x: 0, y: 0, width: 400, height: 600))
         scroll.toEnd()
+        if oldPageGone { scroll.measures(history, frame: nil) }
         scroll.stands(geometry(at: 600), startsAtTop: false)
         #expect(scroll.showsNewest)
+        #expect(scroll.position.viewID(type: ChatAnchor.self) == .newest)
+        scroll.measures(.newest, frame: CGRect(x: 0, y: 730, width: 400, height: 400))
+        #expect(scroll.showsNewest, "prefetch below the screen is not arrival")
         scroll.measures(.newest, frame: CGRect(x: 0, y: 200, width: 400, height: 400))
         #expect(!scroll.showsNewest)
     }
