@@ -174,10 +174,12 @@ struct Dock: View {
         let free = room - head - height
         // Less than a line between the two fades would only be scraps of one.
         let showsList = free - Space.l - Space.xxl >= measures.line
+        let tabsRoom = hasTabs && !isRaised && whereabouts.answers == nil ? Space.tap + Space.m : 0
+        let questionRoom = max(0, room - Space.xxl - (isDesk ? 0 : head + tabsRoom))
         VStack(spacing: Space.m) {
             if let questionContext {
                 // One that arrives waits beside a saved draft too; opened, it may be answered.
-                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: questionRoom) {
                     if let hint { prompt(hint) }
                 }
             } else if !isDesk, let phoneTalk, let store = writer?.store {

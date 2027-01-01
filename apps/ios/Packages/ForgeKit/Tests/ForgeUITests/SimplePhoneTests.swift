@@ -84,6 +84,33 @@ import Testing
         #expect(!whereAt.takesWords(for: .lead))
     }
 
+    @Test func aBotLinkUsesTheSameTimelineWithinItsCurrentTab() async throws {
+        let demo = try await Demo()
+        let at = Whereabouts()
+        at.tap(.projects)
+        at.push(.project("shop"))
+        at.push(.bot("developer"))
+        let stage = try await Stage(
+            PushedScreen(session: demo.session, place: .bot("developer"), tab: .projects),
+            of: demo.session, .dark, at, at: .bot("developer"))
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.hasPrefix("developer,") && $0.isSelected })
+        #expect(heard.contains { $0.label == "Today" })
+        #expect(heard.contains { $0.label == "Talk to developer" })
+        #expect(!heard.contains { $0.role == "AXTextField" })
+        #expect(at.open[.projects] == [.project("shop"), .bot("developer")])
+        try stage.picture().keep("phone-linked-bot-dark")
+    }
+
+    @Test func anUnknownBotCannotOfferTalkOrPretendToHaveWork() async throws {
+        let demo = try await Demo()
+        let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store, bot: "old-bot"),
+            of: demo.session)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label == "old-bot isn't there any more." })
+        #expect(!heard.contains { $0.label == "Talk to old-bot" || $0.label == "Now" || $0.label == "Today" })
+    }
+
     @Test func talkPrefixesAreExactAndRepeatedTapsKeepDrafts() async throws {
         let demo = try await Demo()
         for (about, beginning) in [(PhoneTalkAbout.project("shop"), "shop "), (.card(83), "#83 ")] {

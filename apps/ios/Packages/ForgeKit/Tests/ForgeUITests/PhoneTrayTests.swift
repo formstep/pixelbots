@@ -120,8 +120,21 @@ import Testing
             try await Task.sleep(for: .seconds(2.2))
             try await stage.settle()
             #expect(whereAt.questions(in: demo.store).shown == .ask(id))
-            #expect(try await stage.heard().contains { $0.label == "Later" })
+            let heard = try await stage.heard()
+            #expect(heard.contains { $0.label == "Later" })
+            let tabs = try #require(heard.first { $0.role == "AXTabGroup" }).frame
+            #expect(tabs.maxY <= Setting.dark.screen.height - Setting.dark.foot + Space.hair)
+            for answer in heard where answer.label == "Not yet" || answer.label == "Yes, done, asks for Face ID" {
+                #expect(answer.frame.maxY < tabs.minY)
+            }
             try stage.picture().keep("phone-tray-\(id)")
+            if id == 42 {
+                #expect(try await !button("Yes, done, asks for Face ID", stage).isOn)
+                try await stage.scroll(narrowerThan: Setting.dark.screen.width - Phone.dockInset * 2)
+                try await stage.settle()
+                #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+                try stage.picture().keep("phone-tray-done-end")
+            }
         }
     }
 }

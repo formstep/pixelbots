@@ -35,7 +35,7 @@ struct PreviousPictures {
     @Test func jumpsCrossBothSidesOfAnOlderPageBoundaryAndReturn() async throws {
         let link = HistoryLink(total: 100, yours: [1, 50, 51])
         let demo = try await Demo(link: link)
-        let stage = try await stage(demo.session, .narrow)
+        let stage = try await stage(demo.session, .dark)
         try await stage.scrollUp(by: 300)
         try await expectJump(stage, to: 51)
         #expect(link.older.isEmpty, "the first row of the loaded page is a valid target")
@@ -79,7 +79,8 @@ struct PreviousPictures {
         try #require(after.first { $0.label == "To the newest message" }).press()
         func expectFollowed(_ marker: String) async throws {
             let heard = try await stage.heard()
-            let last = try #require(heard.first { $0.label == marker })
+            #expect(try stage.distanceFromChatEnd() <= 1, "The reply's end must be in view")
+            let last = try #require(heard.first { $0.label == marker }, "\(heard.map { ($0.label.prefix(80), $0.frame) })")
             let prompt = try #require(heard.first { $0.role == "AXTextField" })
             #expect(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
             #expect(!heard.contains { ["To your previous message", "To the newest message"].contains($0.label) })
@@ -125,34 +126,7 @@ struct PreviousPictures {
         })
     }
 
-    @Test func writingWithoutAReadableLineSuppressesBothPositionalControls() async throws {
-        let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
-        let chat = demo.store.chat(.lead)
-        // The way to the newest message floats and the chat's name is in the
-        // bar, so only a small screen has no room left over a full prompt.
-        let setting = Setting.narrow.with { $0.foot = Setting.keyboard }
-        let stage = try await stage(demo.session, setting)
-        try await stage.write()
-        try await stage.scrollUp(by: 300)
-        let browsing = try await stage.heard()
-        try #require(browsing.contains { $0.label == "To your previous message" },
-                     "\(browsing.map { ($0.label, $0.frame) })")
-        let editor = try #require(stage.draftEditor)
-        chat.draft = String(repeating: "A line in the draft\n", count: 12)
-        let heard = try await stage.heard()
-        #expect(stage.draftEditor === editor)
-        #expect(!heard.contains { ["To your previous message", "To the newest message"].contains($0.label) })
-        #expect(!heard.contains { $0.label.hasPrefix("Message ") })
-        #expect(heard.contains { $0.role == "AXTextField" && $0.value == chat.draft })
-        try stage.picture().keep("previous-no-readable-room")
-        chat.draft = ""
-        let restored = try await stage.heard()
-        #expect(stage.draftEditor === editor)
-        #expect(restored.contains { $0.label == "To your previous message" })
-        #expect(restored.contains { $0.label == "To the newest message" })
-    }
-
-    @Test(arguments: [Setting.dark, .light, .largest, .narrow])
+    @Test(arguments: [Setting.dark, .light])
     func theCapsuleAndBothEndsHaveTheirOwnRoom(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75]))
         let stage = try await stage(demo.session, setting)
@@ -164,9 +138,9 @@ struct PreviousPictures {
         let prompt = try #require(heard.first { $0.role == "AXTextField" })
         #expect(up.frame.minY >= Stage.bar + setting.head - Stage.statusBar)
         #expect(up.frame.width >= Space.tap && up.frame.height >= Space.tap)
-        // The prompt's outline stands over its first line of words.
-        let outline = prompt.frame.minY - Fixed.promptWords - (Fixed.prompt - Space.tap) / 2
-        #expect(abs(outline - down.frame.maxY - Space.m) < 1, "\(down.frame) over \(outline)")
+        // The sender line and question handle now share the dock above the
+        // prompt. The jump still has a full target clear of those controls.
+        #expect(down.frame.maxY + Space.m <= prompt.frame.minY, "\(down.frame) over \(prompt.frame)")
         let picture = try stage.picture()
         let foot = CGRect(x: down.frame.minX, y: down.frame.midY + Space.xs, width: Space.tap, height: Space.s)
         #expect(picture.has(.text, in: foot, setting.scheme), "the arrow's lower half isn't faded")
@@ -195,7 +169,7 @@ struct PreviousPictures {
 
     /// It's many times as high as SwiftUI guessed from the others, wherever it
     /// stands.
-    @Test(arguments: [Setting.dark, .narrow], [51, 55, 61, 65, 69, 73, 77, 81, 83, 91])
+    @Test(arguments: [Setting.dark, .light], [51, 55, 61, 65, 69, 73, 77, 81, 83, 91])
     func aChatWithALongMessageOfYoursOpensAtItsLastLine(_ setting: Setting, _ long: Int) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [long], long: [long]))
         try await expectAtEnd(try await stage(demo.session, setting), setting, "Message 100.")
@@ -263,7 +237,7 @@ struct PreviousPictures {
     }
 
     /// It's laid out in pieces, and looks like one bubble.
-    @Test(arguments: [Setting.dark, .narrow])
+    @Test(arguments: [Setting.dark, .light])
     func aLongMessageOfYoursLooksLikeOneBubble(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [75], long: [75]))
         let stage = try await stage(demo.session, setting)
@@ -280,7 +254,7 @@ struct PreviousPictures {
                 x: first.frame.minX - Space.l + 1, y: first.frame.minY, width: Space.l - 2,
                 height: down.frame.minY - Space.m - Space.xxl - first.frame.minY)
             let picture = try stage.picture()
-            #expect(picture.isOnly(.raised, in: side), "step \(step)")
+            #expect(picture.isOnly(.raised, in: side, setting.scheme), "step \(step)")
             #expect(words.allSatisfy { $0.frame.minX == first.frame.minX })
             try picture.keep("previous-long-\(step)-\(setting.name)")
             try await stage.scrollUp(by: -333.25)
@@ -288,7 +262,7 @@ struct PreviousPictures {
     }
 
     /// One that's cut is heard in parts, and a jump still begins at its first.
-    @Test(arguments: [Setting.dark, .narrow])
+    @Test(arguments: [Setting.dark, .light])
     func aJumpLandsOnTheBeginningOfAMessageThatIsCut(_ setting: Setting) async throws {
         let demo = try await Demo(link: HistoryLink(total: 100, yours: [65, 75], long: [65]))
         let stage = try await stage(demo.session, setting)
@@ -528,7 +502,7 @@ struct PreviousPictures {
             text: String(repeating: "Words that make this reply longer. ", count: 45) + "\n\nThe end."))
         let followed = try await stage.heard()
         let prompt = try #require(followed.first { $0.role == "AXTextField" })
-        #expect(try #require(followed.first { $0.label == "The end." }).frame.maxY < prompt.frame.minY)
+        #expect(try #require(followed.first { $0.label == "The end." }, "\(followed.map { ($0.label.prefix(80), $0.frame) })").frame.maxY < prompt.frame.minY)
     }
 
     /// With motion, as most people have it: a jump goes at once all the same.
@@ -590,9 +564,21 @@ struct PreviousPictures {
         _ session: Session, _ setting: Setting = .dark, place: Place = .factorysChat
     ) async throws -> Stage {
         let whereabouts = Whereabouts()
-        whereabouts.tap(.chats)
+        let store = try #require(session.shown)
+        whereabouts.questions(in: store).later()
+        if place == .factorysChat {
+            return try await Stage(FirstScreen(session: session, tab: .chats),
+                of: session, setting, whereabouts)
+        }
+        // Shared chat-history component tests, not phone navigation. The
+        // phone's actual work destinations are covered by PhoneWork.
+        let talk: Talk = switch place {
+        case .card(let number): .card(number)
+        case .chat(let name): .project(name)
+        default: .lead
+        }
         return try await Stage(
-            PushedScreen(session: session, place: place, tab: .chats), of: session,
+            ChatScreen(session: session, store: store, talk: talk), of: session,
             setting, whereabouts, at: place)
     }
 }

@@ -93,6 +93,11 @@ struct PhonePictureViewer: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.l)
         }
+        .task(id: store.isConnected) {
+            // Paging/accessibility may keep an image page offscreen. The
+            // viewer itself owns loading, including the side selected by VO.
+            for side in sides { store.want(.picture(ofCard: result.card, side)) }
+        }
         .onChange(of: side) { scale = 1; offset = .zero }
         .foregroundStyle(Paint.onStage)
         .background(Paint.stage)

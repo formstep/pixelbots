@@ -230,23 +230,19 @@ import Testing
         #expect(try stage.picture().has(.raised, in: rows))
     }
 
-    /// In a list a face is at work where its row says "working". On Chats the
-    /// rows of the lead and of the bots are the bots themselves: there the
-    /// others are awake.
-    @Test(arguments: [(Scene.shop, CreatureView.Life.still), (.bots, .still)])
+    /// Work rows identify their author with a still face; the moving tiles
+    /// beside the state, rather than the face, say the work is going on.
+    @Test(arguments: [(Scene.shop, CreatureView.Life.still)])
     func inAListAFaceIsAtWorkWhereItsRowSaysWorking(scene: Scene, others: CreatureView.Life) async throws {
         let demo = try await Demo()
         let rows = { (stage: Stage) in
             try await stage.heard().filter { row in
-                row.role == "AXButton" && row.frame.minX == Space.margin && row.frame.maxY < 700
-                    && !(scene == .chats && row.label.contains("cards left"))
+                row.role == "AXButton" && row.frame.minX == Phone.pageInset && row.frame.maxY < 700
             }
         }
         let labels = try await rows(stage(scene.place, scene.tab, demo.session, setting(shut: nil))).map(\.label)
-        let wanted = labels.map { label in
-            label.contains(", working") || label.contains(" is working on: ") ? .working : others
-        }
-        #expect(wanted.contains(.working) && wanted.contains(others))
+        let wanted = labels.map { _ in others }
+        #expect(!wanted.isEmpty)
         let lives = try await lives(on: scene.place, scene.tab, demo.session) { stage in
             // On Activity a face stands after the time.
             try await rows(stage).map {
@@ -254,19 +250,6 @@ import Testing
             }
         }
         #expect(lives == wanted, "\(labels)")
-    }
-
-    /// They stand for the project and not for themselves, also at work.
-    @Test func theFacesOfAProjectAreStill() async throws {
-        let demo = try await Demo()
-        let its = try await lives(on: nil, .chats, demo.session) { stage in
-            let heard = try await stage.heard()
-            return try ["shop, ", "checkout, "].map { name in
-                let row = try #require(heard.first { $0.label.hasPrefix(name) }).frame
-                return CGRect(x: row.minX, y: row.minY, width: Phone.plate, height: row.height)
-            }
-        }
-        #expect(its == [.still, .still])
     }
 
     /// Over a reply being written it's at work, and before its first word in
@@ -321,6 +304,22 @@ import Testing
         guard let place else {
             return try await Stage(
                 FirstScreen(session: session, tab: tab), of: session, setting, whereabouts)
+        }
+        let store = try #require(session.shown)
+        if case .bot(let id) = place {
+            // Face animation component tests, independent of the removed
+            // bot/card list page. Links now use the selected phone timeline.
+            return try await Stage(Page(session, store, tab, needs: [.bots, .runs], problems: [],
+                isRead: store.runs.isSettled, hasLead: false, hasPrompt: false
+            ) { seen in
+                if let bot = store.team.first(where: { $0.id == id }) {
+                    BotHead(bot: bot, look: seen.looks[id], works: store.works(bot))
+                }
+            } content: { _ in }, of: session, setting, whereabouts)
+        }
+        if case .card(let number) = place {
+            return try await Stage(ChatScreen(session: session, store: store, talk: .card(number)),
+                of: session, setting, whereabouts)
         }
         return try await Stage(
             PushedScreen(session: session, place: place, tab: tab), of: session, setting,

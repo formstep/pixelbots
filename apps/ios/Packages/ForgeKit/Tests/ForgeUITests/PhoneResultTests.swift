@@ -105,11 +105,19 @@ import Testing
         let stage = try await Stage(
             PhonePictureViewer(store: demo.store, result: result, initial: .before) { closed = true },
             of: demo.session, .dark, whereAt)
+        await demo.session.settled()
+        for side in PictureSide.allCases {
+            #expect(demo.store.shelf[picture: ResultPictureParams(factory: demo.store.id, card: result.card, side: side)].value != nil)
+        }
         let heard = try await stage.heard()
+        try stage.picture().keep("phone-picture-before-dark")
         let before = try #require(heard.first { $0.role == "AXSlider" && $0.label == "Before" && $0.value == "0" })
         before.increment()
         try await stage.settle()
+        await demo.session.settled()
+        try await stage.settle()
         #expect(try await stage.heard().contains { $0.role == "AXSlider" && $0.label == "After" && $0.value == "1" })
+        try stage.picture().keep("phone-picture-after-dark")
         try #require(try await stage.heard().first { $0.label == "Close" && $0.role == "AXButton" }).press()
         #expect(closed)
         #expect(whereAt.ask == 41)

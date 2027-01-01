@@ -7,12 +7,20 @@ import SwiftUI
 struct PhoneBots: View {
     let session: Session
     let store: FactoryStore
+    let tab: Tabs
 
     @State private var selected: String?
 
+    init(session: Session, store: FactoryStore, tab: Tabs = .bots, bot: String? = nil) {
+        self.session = session
+        self.store = store
+        self.tab = tab
+        _selected = State(initialValue: bot)
+    }
+
     var body: some View {
         Page(
-            session, store, .bots, needs: store.busyBoards.union([.bots, .projects, .boards, .runs, .asks]),
+            session, store, tab, needs: store.busyBoards.union([.bots, .projects, .boards, .runs, .asks]),
             problems: [store.bots.problem, store.runs.problem, store.asks.problem],
             isRead: store.bots.value != nil && store.runs.isSettled && store.asks.isSettled,
             hasPrompt: false
@@ -34,7 +42,11 @@ struct PhoneBots: View {
                     .type(.body).foregroundStyle(Paint.text)
                     .padding(.vertical, Space.s)
             }
-            PhoneBotTimeline(store: store, seen: seen, selected: selected)
+            if let selected, store.bots.value != nil, !store.team.contains(where: { $0.id == selected }) {
+                EmptyLine("\(inALine(selected)) isn't there any more.")
+            } else {
+                PhoneBotTimeline(store: store, seen: seen, selected: selected)
+            }
         }
         .environment(\.phoneTalk, selected.flatMap { id in
             store.bots.value?.contains { $0.id == id } == true ? .bot(id) : nil

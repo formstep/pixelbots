@@ -193,8 +193,8 @@ struct PushedScreen: View {
                         if case .ask(let id) = place { whereabouts.showQuestion(id) }
                         else { whereabouts.showQuestion(nil) }
                     }
-            case .old(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
-            case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
+            case .old(let bot), .bot(let bot):
+                PhoneBots(session: session, store: store, tab: tab, bot: bot)
             case .message(let talk, let id):
                 MessageScreen(
                     session: session, store: store, tab: tab, talk: talk,

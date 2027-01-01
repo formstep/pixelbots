@@ -260,6 +260,15 @@ final class Stage {
         return list.contentView.bounds.minY + list.contentInsets.top
     }
 
+    /// Read-only distance from the document's actual end. Scrolling to
+    /// measure this would conceal a failure to follow a growing reply.
+    func distanceFromChatEnd() throws -> CGFloat {
+        let list = try #require(views(NSScrollView.self).first)
+        let high = try #require(list.documentView).frame.height
+        let bottom = list.contentView.bounds.maxY - list.contentInsets.bottom
+        return max(0, high - bottom)
+    }
+
     func scrollUp(
         by points: CGFloat, byFinger: Bool = true, held: () async throws -> Void = {}
     ) async throws {
