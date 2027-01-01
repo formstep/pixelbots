@@ -36,6 +36,8 @@ struct ChatResultBubble: View {
                         Symbol.done.drawn(beside: .footnote, measures).foregroundStyle(Paint.good)
                         Text(verbatim: inALine(result.project)).type(.footnote).foregroundStyle(Paint.muted)
                         Spacer(minLength: Space.s)
+                        Symbol.brief.drawn(beside: .footnote, measures).foregroundStyle(Paint.muted)
+                        Text(verbatim: "#\(result.card)").type(.footnote).foregroundStyle(Paint.muted)
                         Symbol.opens.drawn(beside: .footnote, measures).foregroundStyle(Paint.muted)
                     }
                 }
@@ -50,7 +52,7 @@ struct ChatResultBubble: View {
         }
         .buttonStyle(.plain)
         .hovered(Corner.bubble)
-        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project))"))
+        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card)"))
         .accessibilityHint("Opens the work")
     }
 }

@@ -89,7 +89,10 @@ public final class FactoryStore: Identifiable {
     public private(set) var routines = Loaded<RoutineList>()
     public private(set) var usage = Loaded<UsageSummary>()
     /// By project.
-    private var shownBoards: [String: Loaded<BoardInfo>] = [:]
+    private var shownBoards: [String: Loaded<BoardInfo>] = [:] {
+        didSet { sortedCards = nil }
+    }
+    @ObservationIgnored private var sortedCards: [CardInfo]?
     /// By chat, the oldest first.
     private var newestIn: [String: Loaded<[MessageInfo]>] = [:]
     /// By number.
@@ -216,7 +219,11 @@ public final class FactoryStore: Identifiable {
     /// Cards already read through board.show, for the prompt's references.
     /// Phones use the same allowed board calls; no search method is added.
     public var referenceCards: [CardInfo] {
-        shownBoards.values.flatMap { $0.value?.cards ?? [] }.sorted { $0.number > $1.number }
+        let boards = shownBoards // Keep observing board changes even on a cache hit.
+        if let sortedCards { return sortedCards }
+        let cards = boards.values.flatMap { $0.value?.cards ?? [] }.sorted { $0.number > $1.number }
+        sortedCards = cards
+        return cards
     }
 
     public func project(_ name: String) -> ProjectInfo? {

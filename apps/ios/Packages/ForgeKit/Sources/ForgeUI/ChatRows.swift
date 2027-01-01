@@ -34,6 +34,7 @@ struct Bubble: View {
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isDesk) private var isDesk
+    @Environment(\.messageNames) private var names
 
     var body: some View {
         // Code and tables need the room.
@@ -41,7 +42,7 @@ struct Bubble: View {
         let bubble = bubble(isWide: isWide)
             .frame(maxWidth: .infinity, alignment: .trailing)
         // What can be tapped or scrolled in it is heard on its own.
-        if isWide || reading.hasLinks || reading.cutFrom != nil {
+        if isWide || reading.hasLinks(in: names) || reading.cutFrom != nil {
             bubble
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Text(verbatim: isFirst ? who : ""))
@@ -113,10 +114,12 @@ struct Bubble: View {
 
 extension Reading {
     /// Whether any of its lines has an address in it, which can be opened.
-    fileprivate var hasLinks: Bool {
+    fileprivate func hasLinks(in names: MessageNames?) -> Bool {
         markup.blocks.contains { block in
             guard case .line(let line) = block else { return false }
-            return line.pieces.contains { [.link, .picture].contains($0.look.voice) }
+            return line.pieces.contains {
+                [.link, .picture].contains($0.look.voice) || names?.links(in: markup, piece: $0).isEmpty == false
+            }
         }
     }
 }
@@ -229,7 +232,8 @@ struct Who: View {
                     .foregroundStyle(look.map { Paint($0.hue) } ?? .muted)
                 if let time {
                     Text(verbatim: time)
-                        .type(.subheadline)
+                        .type(.footnote)
+                        .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
                         .foregroundStyle(Paint.muted)
                 }
             }

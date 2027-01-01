@@ -1,6 +1,29 @@
 import ForgeStore
 import ForgeText
+import ForgeWire
 import SwiftUI
+
+/// One index per open conversation. Typing and scrolling reuse the last
+/// set of names. Replacing or forgetting a board invalidates its targets.
+@MainActor
+final class MessageCatalog {
+    struct Input: Equatable {
+        let projects: [String]
+        let cards: [CardInfo]
+        let bots: [String]
+        let files: [String: MessageDestination]
+    }
+
+    private var last: (Input, MessageNames)?
+
+    func names(for input: Input) -> MessageNames {
+        if let last, last.0 == input { return last.1 }
+        let titles = Dictionary(input.cards.map { ($0.number, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let names = MessageNames(projects: input.projects, cards: titles, bots: input.bots, files: input.files)
+        last = (input, names)
+        return names
+    }
+}
 
 extension EnvironmentValues {
     @Entry var messageNames: MessageNames?
@@ -9,7 +32,7 @@ extension EnvironmentValues {
 extension FactoryStore {
     /// Only data already read through this connection. A phone never gets
     /// a file target; ambiguous file names stay plain text.
-    func messageNames(includingFiles: Bool) -> MessageNames {
+    func messageNames(includingFiles: Bool, catalog: MessageCatalog = MessageCatalog()) -> MessageNames {
         var files: [String: MessageDestination] = [:]
         var ambiguous: Set<String> = []
         if includingFiles, isHere {
@@ -31,9 +54,9 @@ extension FactoryStore {
             }
         }
         for name in ambiguous { files[name] = nil }
-        return MessageNames(projects: (projects.value ?? []).map(\.name),
-                            cards: Dictionary(referenceCards.map { ($0.number, $0.title) }, uniquingKeysWith: { a, _ in a }),
-                            bots: (bots.value ?? []).map(\.id), files: files)
+        return catalog.names(for: .init(
+            projects: (projects.value ?? []).map(\.name), cards: referenceCards,
+            bots: (bots.value ?? []).map(\.id), files: files))
     }
 }
 

@@ -18,6 +18,7 @@ struct ChatScreen: View {
     @AccessibilityFocusState private var focusedMessage: String?
     @State private var isWriting = false
     @State private var readings = Readings()
+    @State private var catalog = MessageCatalog()
     /// What the Mac said of a stop it didn't do.
     @State private var notStopped: String?
 
@@ -250,7 +251,7 @@ struct ChatScreen: View {
         .chatBar(isDesk || isGone ? nil : who(seen), isLead: talk == .lead)
         .watchesAnswers(of: store)
         .modifier(OpensCards())
-        .environment(\.messageNames, store.messageNames(includingFiles: isDesk))
+        .environment(\.messageNames, store.messageNames(includingFiles: isDesk, catalog: catalog))
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
         .onChange(of: chat.outgoing.last?.id) { old, new in
@@ -466,7 +467,7 @@ struct ChatScreen: View {
                     }
                 } else {
                     if let group = results.groups[row.line.id] {
-                        ChatResultGroup(store: store, group: group)
+                        ChatResultGroup(store: store, group: group, moment: seen.moment)
                     } else {
                         view(row.line, lines, seen)
                     }
@@ -531,6 +532,12 @@ struct ChatScreen: View {
                 time: time(message.tsMs, seen)
             ) { whereabouts.push(.message(talk, message.id)) }
             .accessibilityFocused($focusedMessage, equals: row.id)
+            if row.isLast {
+                Text(verbatim: seen.moment.clock(message.tsMs))
+                    .type(.footnote)
+                    .foregroundStyle(Paint.muted)
+                    .accessibilityHidden(true) // The bubble already says when.
+            }
             if row.isLast, let note = chat.notes[message.id], runs.contains(where: \.isActive) {
                 ForgeLine(words: flowing(note))
                     .fixedSize(horizontal: false, vertical: true)
@@ -568,31 +575,27 @@ struct ChatScreen: View {
         }
     }
 
-    /// The Mac app has room for the day over its messages, and says it there.
+    /// The day stands over the messages. Each bubble keeps its own clock.
     private func time(_ ms: Int, _ seen: Seen) -> String {
-        isDesk ? seen.moment.clock(ms) : seen.moment.when(ms)
+        seen.moment.clock(ms)
     }
 
     /// Who wrote it and when, and what it did before.
     @ViewBuilder
     private func head(_ line: ChatLine, _ messages: [MessageInfo], _ seen: Seen) -> some View {
         if case .bots(let message, let earlier) = line {
-            if talk != .lead || message.author != store.lead?.id {
-                Who(
-                    name: inALine(message.author), look: seen.looks[message.author],
-                    time: time(message.tsMs, seen))
-            }
+            Who(
+                name: inALine(message.author), look: seen.looks[message.author],
+                time: time(message.tsMs, seen))
             fold(
                 store.steps(of: message, among: messages), earlier, id: message.replyId
             ) { store.steps(of: $0, among: messages) }
         } else if let reply = reply(in: line) {
-            if talk != .lead || reply.bot != store.lead?.id {
-                Who(
-                    name: inALine(reply.bot), look: seen.looks[reply.bot],
-                    time: run(of: reply).map { time($0.createdAtMs, seen) },
-                    // Nobody knows how a run stands that isn't listed yet.
-                    isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
-            }
+            Who(
+                name: inALine(reply.bot), look: seen.looks[reply.bot],
+                time: run(of: reply).map { time($0.createdAtMs, seen) },
+                // Nobody knows how a run stands that isn't listed yet.
+                isWriting: run(of: reply).map { $0.standing == .known(.working) } ?? true)
             fold(store.steps(of: reply, among: messages), [], id: reply.id) { _ in [] }
         }
     }

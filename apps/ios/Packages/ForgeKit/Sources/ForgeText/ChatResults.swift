@@ -19,6 +19,8 @@ public struct ChatResults: Sendable {
         let accepted = results.filter { done.contains($0.card) && ($0.doneAtMs ?? $0.atMs) >= notBefore }
             .sorted { ($0.doneAtMs ?? $0.atMs, $0.card) < ($1.doneAtMs ?? $1.atMs, $1.card) }
         cards = Set(accepted.map(\.card))
+        guard !accepted.isEmpty else { return }
+        let answers = messages.filter { $0.authorKind == .known(.forge) && $0.approval?.answers != nil }
         struct Event {
             let at: Int
             let id: String
@@ -29,9 +31,8 @@ public struct ChatResults: Sendable {
         var replaced: Set<String> = []
         for result in accepted {
             let at = result.doneAtMs ?? result.atMs
-            let receipt = messages.filter {
-                $0.authorKind == .known(.forge) && $0.approval?.answers != nil
-                    && Self.isAcceptance($0.text, of: result.card) && !replaced.contains($0.id)
+            let receipt = answers.filter {
+                Self.isAcceptance($0.text, of: result.card) && !replaced.contains($0.id)
             }.min { abs($0.tsMs - at) < abs($1.tsMs - at) }
             if let receipt { replaced.insert(receipt.id) }
             events.append(Event(at: at, id: receipt?.id ?? "result \(result.card)", result: result, receipt: receipt != nil))

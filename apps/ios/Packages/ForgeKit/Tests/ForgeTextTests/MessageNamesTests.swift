@@ -36,3 +36,15 @@ import Testing
         #expect(names.destination(for: MessageDestination.file(project: "other", name: "export.md").url) == nil)
     }
 }
+
+@Test func aLargeBoardFindsOnlyWholeCardAndBotNames() {
+    let cards = Dictionary(uniqueKeysWithValues: (1...500).map { ($0, "Work \($0)") })
+    let names = MessageNames(projects: ["shop", "shop orders"], cards: cards, bots: ["qa", "qa-two"])
+    let text = String(repeating: "Read #499 in shop orders with @qa-two. Skip #501, #49a, #499x and @qa-team. ", count: 40)
+    let markup = Markup(text)
+    let found = markup.blocks.flatMap { block -> [MessageNames.Link] in
+        guard case .line(let line) = block else { return [] }
+        return line.pieces.flatMap { names.links(in: markup, piece: $0) }
+    }
+    #expect(found.map(\.destination) == Array(repeating: [MessageDestination.card(499), .project("shop orders"), .bot("qa-two")], count: 40).flatMap { $0 })
+}

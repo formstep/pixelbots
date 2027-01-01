@@ -1,6 +1,12 @@
 import ForgeText
 import SwiftUI
 
+/// Decorative marks travel with their link even across a soft wrap.
+private enum NameIcon: AttributedStringKey {
+    typealias Value = Bool
+    static let name = "pixelbots.nameIcon"
+}
+
 /// How the pieces of a line are drawn.
 @MainActor
 struct Ink {
@@ -28,7 +34,9 @@ struct Ink {
 
     /// The same, as they're read aloud.
     func spoken(_ words: AttributedString) -> String {
-        String(words.characters).replacing("\u{2060}", with: "")
+        words.runs[NameIcon.self].compactMap { icon, range in
+            icon == true ? nil : String(words[range].characters)
+        }.joined().replacing("\u{2060}", with: "")
     }
 
     /// `trims` drops the space after a list item's marker.
@@ -63,10 +71,30 @@ struct Ink {
                         var before = AttributedString(held(markup.text(from..<link.at.lowerBound)))
                         before.mergeAttributes(part.runs.first?.attributes ?? AttributeContainer())
                         linked += before
-                        var label = AttributedString(held(link.label))
+                        let symbol: Symbol
+                        var title = link.label
+                        switch link.destination {
+                        case .card(let number):
+                            symbol = .brief
+                            title = "#\(number)"
+                        case .bot: symbol = .people
+                        case .project: symbol = .projects
+                        case .file, .document: symbol = .document
+                        }
+                        let url = link.destination.url
+                        if let glyph = symbol.glyph {
+                            var icon = AttributedString(String(glyph) + "\u{202f}")
+                            icon.font = measures.icon(symbol.face, face, share: 0.94)
+                            icon.baselineOffset = -measures.scale(face).size * 0.12
+                            icon.link = url
+                            icon.foregroundColor = color(.markLink)
+                            icon[NameIcon.self] = true
+                            linked += icon
+                        }
+                        var label = AttributedString(held(title))
                         label.mergeAttributes(part.runs.first?.attributes ?? AttributeContainer())
                         label.font = measures.strong(face)
-                        label.link = link.destination.url
+                        label.link = url
                         label.underlineStyle = .single
                         label.foregroundColor = color(.markLink)
                         linked += label

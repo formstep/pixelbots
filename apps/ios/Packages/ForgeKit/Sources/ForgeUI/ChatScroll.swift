@@ -160,7 +160,10 @@ final class ChatScroll {
             let goesBack = frame.minY > before.minY
             if showsPrevious != goesBack { showsPrevious = goesBack }
         }
-        locate()
+        // Only a row at or ahead of a leading edge can change that
+        // edge. The two ends also decide whether the entire chat fits.
+        let rank = ranks[id] ?? .max
+        if rank <= firstRank || id == rows?.first || id == rows?.last { locate() }
         onMeasure?(id)
     }
 
@@ -225,31 +228,41 @@ final class ChatScroll {
 
     /// The work of one geometry callback depends only on tracked frames,
     /// never on how many older pages have been loaded.
+    @ObservationIgnored private var firstRank = Int.max
+
     private func locate() {
         guard let viewport else { return }
-        let visible = first(in: viewport, from: viewport.minY + Space.hair).map {
-            VisibleRow(id: $0.key, startsAbove: $0.value.minY < viewport.minY - Space.hair)
+        var top = Int.max
+        var lane = Int.max
+        var visible: VisibleRow?
+        var under: (key: String, value: CGRect)?
+        let edge = viewport.minY + Space.hair
+        let fadeEdge = viewport.minY + Space.l
+        for (id, frame) in frames where frame.maxY > edge && frame.minY < viewport.maxY {
+            guard let rank = ranks[id] else { continue }
+            if rank < top {
+                top = rank
+                visible = VisibleRow(id: id, startsAbove: frame.minY < viewport.minY - Space.hair)
+            }
+            if rank < lane && frame.maxY > fadeEdge {
+                lane = rank
+                under = (id, frame)
+            }
         }
+        firstRank = max(top, lane)
         if firstVisible != visible { firstVisible = visible }
         let isWhole = showsAll(in: viewport)
         if fits != isWhole { fits = isWhole }
-        let fade = fadeUnderLane(in: viewport)
+        let fade = fadeUnderLane(in: viewport, first: under)
         if fadedUnderLane != fade { fadedUnderLane = fade }
-    }
-
-    /// The first row in reading order that ends below `top`.
-    private func first(in viewport: CGRect, from top: CGFloat) -> (key: String, value: CGRect)? {
-        frames.lazy.filter { [ranks] id, frame in
-            ranks[id] != nil && frame.maxY > top && frame.minY < viewport.maxY
-        }.min { ranks[$0.key, default: .max] < ranks[$1.key, default: .max] }
     }
 
     /// How much of the message at the top has gone, of the `space-l` after
     /// which the fade is whole. The room under a message is more than that. So
     /// once only room is left in the fade, the next one counts, and nothing
     /// is seen to change.
-    private func fadeUnderLane(in viewport: CGRect) -> CGFloat {
-        guard let first = first(in: viewport, from: viewport.minY + Space.l),
+    private func fadeUnderLane(in viewport: CGRect, first: (key: String, value: CGRect)?) -> CGFloat {
+        guard let first,
             first.value.minY <= viewport.minY + Space.xxl
         // What isn't tracked stands there: a card's head, or what isn't sent.
         else { return geometry?.faded ?? 0 }

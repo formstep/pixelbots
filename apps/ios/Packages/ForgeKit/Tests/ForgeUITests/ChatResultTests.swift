@@ -10,15 +10,22 @@ import Testing
 @MainActor @Suite(.serialized) struct ChatResultScreens {
     private let window = Setting(name: "dark", screen: CGSize(width: 1_440, height: 900), foot: 0, head: 0)
 
-    @Test func namesUseTitlesAndOnlyCataloguedInternalLinks() throws {
+    @Test func namesKeepCardNumbersAndOnlyCataloguedInternalLinks() throws {
         let markup = Markup("shop #83 @backend-developer `shop` https://shop.test")
         let names = MessageNames(projects: ["shop"], cards: [83: "Refunds"], bots: ["backend-developer"])
         let ink = Ink(markup: markup, cards: [], measures: Measures(.large), scheme: .dark, names: names)
         let line = try #require(markup.blocks.first.flatMap { if case .line(let line) = $0 { line } else { nil } })
         let words = ink.words(of: line)
-        #expect(String(words.characters).contains("Refunds"))
-        #expect(!String(words.characters).contains("#83"))
-        #expect(words.runs.compactMap(\.link).filter(MessageDestination.isInternal).count == 3)
+        #expect(ink.spoken(words).hasPrefix("shop #83 @backend-developer shop"))
+        #expect(!String(words.characters).contains("Refunds"))
+        let links = words.runs[\.link].compactMap { $0.0 }.filter(MessageDestination.isInternal)
+        #expect(links == [MessageDestination.project("shop").url, MessageDestination.card(83).url,
+                          MessageDestination.bot("backend-developer").url])
+        for mark in [Symbol.projects, .brief, .people] {
+            let glyph = try #require(mark.glyph)
+            #expect(String(words.characters).unicodeScalars.contains(glyph))
+            #expect(!ink.spoken(words).unicodeScalars.contains(glyph))
+        }
         #expect(words.addresses.map(\.absoluteString) == ["https://shop.test"])
     }
 

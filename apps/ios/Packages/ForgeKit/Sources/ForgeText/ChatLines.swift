@@ -90,6 +90,10 @@ public struct ChatWords: Sendable {
             }
             return true
         }.map { $0.resolvedNotice() }
+        if spots.isEmpty, writing.isEmpty, !zip(shown, shown.dropFirst()).contains(where: { $0.seq > $1.seq }) {
+            words = shown.map(Word.message)
+            return
+        }
         let all =
             shown.map { (Word.message($0), spots[$0.replyId] ?? Spot(after: $0.seq, place: 0)) }
             + writing.map {
@@ -103,6 +107,7 @@ public struct ChatWords: Sendable {
     /// Place results among the already ordered words, without changing where
     /// streamed replies stand or assigning fabricated server sequence numbers.
     public func showing(_ results: ChatResults) -> ChatWords {
+        if results.inserted.isEmpty && results.removed.isEmpty { return self }
         var changed = words.filter { word in
             if case .message(let message) = word { return !results.removed.contains(message.id) }
             return true
@@ -144,6 +149,7 @@ public func chatLines(
     var earlier: [String: [MessageInfo]] = [:]
     var day: String?
     var newest = Int.min
+    var tomorrow = Int.min
     for word in chat.words {
         guard case .message(let message) = word else {
             if case .writing(let id, let run) = word {
@@ -160,9 +166,12 @@ public func chatLines(
         }
         // Under a reply that kept its place there may be something older.
         newest = max(newest, message.tsMs)
-        let its = moment.heading(newest)
-        if its != day { lines.append(.day(its)) }
-        day = its
+        if newest >= tomorrow {
+            let its = moment.heading(newest)
+            if its != day { lines.append(.day(its)) }
+            day = its
+            tomorrow = moment.nextDay(after: newest)
+        }
         lines.append(line(message, earlier: earlier[message.runId ?? ""] ?? [], waiting))
         if let run = message.runId, lines.last?.isOfItsRun == true { ends[run] = lines.count }
         if let run, isLast, message.authorKind == .known(.bot), run.endedShort,

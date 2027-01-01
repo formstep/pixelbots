@@ -19,11 +19,11 @@ import Testing
         return (stage, session)
     }
 
-    @Test func theLeadIsNamedOnceAndNotOnEachMessage() async throws {
+    @Test func theChatTitleAndTheLeadRepliesEachIdentifyTheLead() async throws {
         let (stage, _) = try await stage("chat")
         let heard = try await stage.heard()
         #expect(heard.filter { $0.role == "AXHeading" && $0.label == "lead" }.count == 1)
-        #expect(!heard.contains { $0.role == "AXHeading" && $0.label.hasPrefix("lead,") })
+        #expect(heard.contains { $0.role == "AXHeading" && $0.label.hasPrefix("lead,") && $0.label.contains(":") })
     }
 
     @Test func aQuestionRowHandsItsExactAskToChat() async throws {

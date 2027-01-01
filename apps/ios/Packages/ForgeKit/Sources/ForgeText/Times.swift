@@ -88,6 +88,13 @@ public struct Moment: Sendable {
         days(to: date(atMs)) == -1
     }
 
+    /// Calendar days may be shorter or longer than 24 hours.
+    func nextDay(after ms: Int) -> Int {
+        guard let day = calendar.dateInterval(of: .day, for: date(ms)),
+              let end = Int(exactly: (day.end.timeIntervalSince1970 * 1_000).rounded()) else { return ms }
+        return end
+    }
+
     private func date(_ ms: Int) -> Date {
         Date(timeIntervalSince1970: Double(ms) / 1_000)
     }

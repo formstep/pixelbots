@@ -5,16 +5,16 @@ import SwiftUI
 struct ChatResultGroup: View {
     let store: FactoryStore
     let group: ChatResults.Group
+    let moment: Moment
 
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            ForEach(Array(group.results.enumerated()), id: \.element.card) { index, result in
+            ForEach(group.results, id: \.card) { result in
                 VStack(alignment: .leading, spacing: Space.m) {
-                    if index == 0 || group.results[index - 1].bot != result.bot {
-                        Who(name: inALine(result.bot), look: store.looks[result.bot], time: nil)
-                    }
+                    Who(name: inALine(result.bot), look: store.looks[result.bot],
+                        time: moment.clock(result.doneAtMs ?? result.atMs))
                     ChatResultBubble(store: store, result: result)
                 }
             }
