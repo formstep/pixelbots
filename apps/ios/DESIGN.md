@@ -991,8 +991,8 @@ along. Above Chat's prompt, in muted Subheadline, “With export.md · Version 3
 **The page.** The header and the sidebar toggle share a `Desk.head` row (34) with `space-l` above and `space-s` below.
 Inset the page header `space-2xl` from both sides so Back clears the divider.
 The toggle, Back and page actions share a horizontal stack even with the sidebar hidden. Large project, team,
-pixelbot and work headings start `space-l` below the header. Back names the origin (“‹ lead”, using its present name,
-“‹ shop”). Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
+pixelbot and work headings start `space-l` below the header. Back uses the system backward chevron in a
+circular `Desk.answer` (32) control. Name the origin on hover and for VoiceOver. Back, Escape and ⌘[ return to the same position and draft. A project's, a bot's and a work page have
 the prompt of [A page's prompt](#a-pages-prompt) at the foot. There is no Chat/Board/Files switcher. The reach line
 is said once in the head, with Start Pixelbots where the local engine can be started. The centered column is
 `Desk.page` (720, including margins); a work page is `Desk.workPage` (800), as in `mac-work-finished.png`.

@@ -535,19 +535,11 @@ private struct DeskHead<Beside: View>: View {
                 SidebarButton().padding(.leading, Desk.lights)
             }
             if whereabouts.open[whereabouts.tab]?.isEmpty == false {
-                Button {
+                DeskBackButton(name: backName) {
                     whereabouts.open[whereabouts.tab]?.removeLast()
-                } label: {
-                    Label { Text(verbatim: backName) } icon: { Symbol.back.drawn(Desk.icon) }
                 }
-                .buttonStyle(AnswerStyle(isQuiet: true))
-                .keyboardShortcut("[")
-            }
-            if isSettingsChild {
-                Button { destination.does(.settings) } label: {
-                    Label { Text("Settings") } icon: { Symbol.back.drawn(Desk.icon) }
-                }
-                .buttonStyle(AnswerStyle(isQuiet: true))
+            } else if isSettingsChild {
+                DeskBackButton(name: "Settings") { destination.does(.settings) }
             }
             if let face { FaceView(look: face, pixel: Pixel.name) }
             if !title.isEmpty {
@@ -568,6 +560,30 @@ private struct DeskHead<Beside: View>: View {
 extension Session {
     /// This moment, as this Mac's clock and calendar have it.
     var moment: Moment { Moment(clock.now(), calendar: clock.calendar) }
+}
+
+/// Like the phone's Back control, with the destination on hover.
+struct DeskBackButton: View {
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.backward")
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(Paint.text)
+                .frame(width: Desk.answer, height: Desk.answer)
+                .background(Paint.raised, in: .circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .lighterWhenOver(in: Circle())
+                .clickable(in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityHint("Go back")
+        .help(Text(verbatim: "Back to \(name)"))
+        .keyboardShortcut("[")
+    }
 }
 
 /// A button of a head: a symbol, as large as is easy to hit.

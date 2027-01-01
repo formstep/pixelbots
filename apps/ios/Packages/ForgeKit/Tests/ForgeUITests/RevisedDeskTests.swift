@@ -104,6 +104,7 @@ import Testing
             $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
         })
         let toggle = try #require(shown.first { $0.label == "Show or hide the sidebar" })
+        #expect(back.frame.size == CGSize(width: Desk.answer, height: Desk.answer))
         #expect(back.frame.minY >= Space.l)
         #expect(back.frame.minX >= Desk.sidebar.ideal + Space.xxl)
         #expect(abs(back.frame.midY - toggle.frame.midY) <= 1)
@@ -114,6 +115,7 @@ import Testing
             $0.role == "AXButton" && $0.label == "shop" && $0.frame.minY < Space.tap
         })
         let show = try #require(hidden.first { $0.label == "Show or hide the sidebar" })
+        #expect(moved.frame.size == back.frame.size)
         #expect(moved.frame.midY == back.frame.midY)
         #expect(moved.frame.minX >= show.frame.maxX + Space.s)
         try stage.picture().keep("mac-back-hidden")
