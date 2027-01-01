@@ -159,7 +159,12 @@ import Testing
         let demo = try await Demo(link: card(Self.long, by: by, tainted: true))
         let whereAt = Whereabouts()
         let stage = try await stage(demo, setting, whereAt: whereAt)
-        #expect(try await stage.heard().contains { $0.label == "It begins here." && $0.frame.minY < 350 })
+        let opening = try await stage.heard()
+        let start = try #require(opening.first { $0.label == "It begins here." })
+        let section = try #require(opening.first { $0.label == "What was asked" })
+        // The author and outside-content warning can wrap under the section.
+        #expect(start.frame.minY >= section.frame.maxY)
+        #expect(start.frame.maxY < setting.screen.height / 2)
         try await stage.scroll()
         let all = "Show all \(Self.long.count.formatted(.number.locale(Forges.english))) characters"
         let button = try #require(try await stage.heard().first { $0.label == all })
@@ -217,12 +222,14 @@ import Testing
         #expect(try await !stage.heard().contains { $0.label.contains("It prints twice now.") })
         link.release(.cardShow)
         try await until { demo.store[card: 99].value != nil }
-        _ = try await stage.heard()
-        try await stage.scroll()
+        // The latest update is above the request, even when the latter
+        // arrived late and fills many screens.
         let heard = try await stage.heard()
         let said = try #require(heard.first { $0.label == "It prints twice now." }, "\(heard.map { ($0.label, $0.frame) })")
         #expect(said.frame.minY > Stage.bar && said.frame.maxY < 760, "\(said.frame)")
-        #expect(said.frame.minX == Phone.pageInset + Space.lead + Phone.workGap)
+        let section = try #require(heard.first { $0.label == "What was asked" })
+        #expect(said.frame.maxY < section.frame.minY)
+        #expect(said.frame.minX == Phone.pageInset + Space.l)
     }
 
     private func under(_ frame: CGRect) -> CGRect {
