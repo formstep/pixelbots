@@ -41,3 +41,22 @@ pinned until their differences have been reviewed.
 A skill conveys no authority. Scripts, supporting files, assignment changes,
 retirement and upstream replacement still require separate review. This
 proposal adds no power to a delegated run and does not activate ADR 72.
+
+## Before a factory can delegate this work
+
+Under [ADR 72](0072-a-factory-runs-under-its-lead-with-an-enforced-edge.md),
+the lead may coordinate review. The person still controls standing routines,
+skill acceptance and changes to worker profiles. Before enabling delegated use,
+verify these cases with the shared controls in place.
+
+- An automatic retrospective, audit or model comparison consumes the same
+  factory allowance as other work. A routine guard cannot replenish it.
+- Card Stop reaches the retrospective and its descendants. Project pause
+  blocks automatic work for that project, including delayed triggers.
+- The approved worker profile identifies the exact skills it uses. A changed
+  skill or local override cannot silently change a delegated worker's instructions.
+- Delegated work retains its origin marks through review. A marked run cannot
+  use the lead or the coach to install arbitrary persistent instructions.
+
+These are integration requirements for the future delegated path. The current
+tests exercise ordinary runs and person-controlled routines with a fake provider.
