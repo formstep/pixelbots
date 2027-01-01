@@ -26,3 +26,13 @@ Pixelbots asks before one runs it; the skill says how to go on without it ("Laun
 
 To update a copied skill, replace its folder from the upstream commit you want and record the
 commit here.
+
+The [core skills](../../crates/forge-core/skills/) ship with Pixelbots.
+See [Improving skills](../../docs/guide/improving-skills.md) for assignments and evaluation.
+The process coach can propose a new procedure and send findings about existing ones to
+their owners. Only assigned, editable entry points can receive a change proposal.
+
+For a read-only comparison of the four public imports above, run
+`python3 -B scripts/skill_sources.py` from the repository root. It checks public repository
+heads without credentials. Review the linked changes for the actual skill and license.
+A different revision alone does not establish a stale skill or justify an update.

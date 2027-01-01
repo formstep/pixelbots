@@ -138,6 +138,9 @@ enum Command {
     /// cancel one.
     #[command(subcommand)]
     Workflow(cmd::workflows::WorkflowCommand),
+    /// Evaluate skills without starting a daemon or a model.
+    #[command(subcommand)]
+    Skill(cmd::skills::SkillCommand),
     /// Templates: see all one would write, install it, list those installed.
     #[command(subcommand)]
     Template(cmd::templates::TemplateCommand),
@@ -196,6 +199,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             );
             Ok(())
         }
+        Some(Command::Skill(c)) => cmd::skills::run(c),
         Some(Command::Daemon(c)) => cmd::admin::daemon(c).await,
         // It waits for programs that take minutes, with nothing beside it.
         Some(Command::Dogfood(c)) => cmd::dogfood::run(c),
@@ -231,7 +235,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 Command::Routine(c) => cmd::routines::routine(&client, factory, c).await,
                 Command::Workflow(c) => cmd::workflows::workflow(&client, factory, c).await,
                 Command::Template(c) => cmd::templates::template(&client, factory, c).await,
-                Command::Daemon(_) | Command::Dogfood(_) | Command::ChromeExtension(_) => {
+                Command::Skill(_)
+                | Command::Daemon(_)
+                | Command::Dogfood(_)
+                | Command::ChromeExtension(_) => {
                     unreachable!("handled above")
                 }
             }
