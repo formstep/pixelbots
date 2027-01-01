@@ -1,4 +1,4 @@
-# Pixelbots
+# Pixelbots · pre-alpha
 
 A team of AI bots for people who work in Git. Check a guide, reconcile two reports or
 build a feature. Follow the work on your Mac and answer questions from your iPhone.
