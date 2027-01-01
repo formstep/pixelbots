@@ -32,6 +32,7 @@ import Testing
         if let start = project.start { #expect(row.label.contains(start)) }
         #expect(row.label.contains(demo.seen().moment.brief(project.lastAtMs)))
         #expect(row.frame.height >= Space.tap)
+        try stage.picture().keep("quiet-icon")
         let reference = try #require(heard.first { $0.label == "Reference project symbol" })
         func icon(_ frame: CGRect) -> CGRect {
             CGRect(x: frame.minX, y: frame.midY - Space.xl / 2, width: Space.xl, height: Space.xl)
@@ -50,6 +51,7 @@ import Testing
         let stage = try await Stage(PhoneProject(session: demo.session, store: demo.store, name: "shop", tab: .projects),
                                     of: demo.session, at: .project("shop"))
         await demo.session.settled()
+        try stage.picture().keep("empty-project")
         #expect(demo.store[board: "shop"].value?.cards.count == 6)
         #expect(try await stage.heard().contains { $0.label == emptyWords })
     }
@@ -110,6 +112,7 @@ import Testing
         at.tap(.bots)
         demo.store.chat(.lead).draft = "Keep my draft"
         let stage = try await Stage(PhoneBots(session: demo.session, store: demo.store), of: demo.session, .dark, at)
+        try stage.picture().keep("bots-lead")
         let lead = try #require(demo.store.lead?.id)
         let choices = try await stage.heard().filter { $0.role == "AXButton" && ($0.label == lead || $0.label.hasPrefix("\(lead),")) }
         #expect(choices.count == 1)
@@ -173,8 +176,8 @@ import Testing
         let request = "First original paragraph.\n\nSecond original paragraph."
         let link = StagedLink(answers: [
             .cardShow: #"{"card":{"number":83,"column":"done","title":"Original title","description":"First original paragraph.\n\nSecond original paragraph.","project":"shop","priority":"normal","updated_at_ms":1},"description_by":{"bot":"lead"},"tainted":true}"#,
-            .runList: "[]", .resultList: #"{"results":[],"total":0}"#,
-            .channelHistory: ##"[{"seq":1,"id":"latest","channel":"#83","ts_ms":1,"author":"lead","author_kind":"bot","text":"Newest update stands here."}]"##,
+            .runList: "[]", .resultList: "[]",
+            .channelHistory: ##"[{"seq":1,"id":"latest","channel":"#83","ts_ms":1798106400000,"author":"lead","author_kind":"bot","text":"Newest update stands here."}]"##,
         ], isWriting: false)
         let demo = try await Demo(link: link)
         let stage = try await Stage(PhoneWork(session: demo.session, store: demo.store, number: 83, tab: .projects),
@@ -184,6 +187,8 @@ import Testing
         #expect(heard.contains { $0.label.contains("#83") })
         #expect(heard.contains { $0.label == "done" })
         #expect(!heard.contains { $0.label == "Now" })
+        #expect(demo.store.shelf.results.problem == nil)
+        try stage.picture().keep("card-update")
         let latest = try #require(heard.first { $0.label == "Latest update" })
         let asked = try #require(heard.first { $0.label == "What was asked" })
         #expect(latest.frame.maxY <= asked.frame.minY)

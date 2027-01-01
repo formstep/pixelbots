@@ -32,12 +32,16 @@ struct ChatResultBubble: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: inALine(result.words)).type(.headline).foregroundStyle(Paint.text)
                         .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Symbol.brief.drawn(beside: .footnote, measures)
+                        Text(verbatim: "#\(result.card) · \(inALine(result.title))")
+                            .type(.footnote).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Paint.muted)
                     HStack(spacing: Space.xs) {
                         Symbol.done.drawn(beside: .footnote, measures).foregroundStyle(Paint.good)
                         Text(verbatim: inALine(result.project)).type(.footnote).foregroundStyle(Paint.muted)
                         Spacer(minLength: Space.s)
-                        Symbol.brief.drawn(beside: .footnote, measures).foregroundStyle(Paint.muted)
-                        Text(verbatim: "#\(result.card)").type(.footnote).foregroundStyle(Paint.muted)
                         Symbol.opens.drawn(beside: .footnote, measures).foregroundStyle(Paint.muted)
                     }
                 }
@@ -52,7 +56,7 @@ struct ChatResultBubble: View {
         }
         .buttonStyle(.plain)
         .hovered(Corner.bubble)
-        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card)"))
+        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card), \(inALine(result.title))"))
         .accessibilityHint("Opens the work")
     }
 }

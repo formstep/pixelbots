@@ -23,11 +23,9 @@ struct PhoneWorkNow: View {
             PhoneSection(name: run?.isActive == true || card.waitsForYou ? "Now" : "Latest update")
             VStack(alignment: .leading, spacing: Space.s) {
                 if let bot {
-                    HStack(spacing: Space.s) {
-                        InlineFace(look: seen.looks[bot], face: .subheadline)
-                        Text(verbatim: inALine(bot)).type(.subheadlineSemibold)
-                            .foregroundStyle(seen.looks[bot].map { Paint($0.hue) } ?? .muted)
-                    }
+                    Who(name: inALine(bot), look: seen.looks[bot],
+                        time: reply == nil ? message.map { seen.moment.when($0.tsMs) } : nil,
+                        isWriting: reply != nil && run?.isActive == true)
                 }
                 if let warning = run?.outsideWarning { WarningLine(words: warning) }
                 if let words, !words.isEmpty {
@@ -39,6 +37,8 @@ struct PhoneWorkNow: View {
                 if let run, run.isActive { PhoneStopWork(store: store, run: run) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.l)
+            .background(Paint.panel, in: .rect(cornerRadius: Corner.field))
             if let ask = store.waitingAsks.first(where: { store.place(of: $0).card == card.number }) {
                 Opening(place: .ask(ask.id), spoken: "Read and answer") {
                     Text("Read and answer").type(.subheadlineSemibold).foregroundStyle(Paint.text)

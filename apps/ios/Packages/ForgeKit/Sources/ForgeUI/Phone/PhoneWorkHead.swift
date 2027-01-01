@@ -17,7 +17,14 @@ struct PhoneWorkHead: View {
         VStack(alignment: .leading, spacing: Space.s) {
             if result?.tainted == true { PhoneResultWarning() }
             if result == nil {
-                HStack(spacing: Space.s) {
+                HStack(spacing: Space.m) {
+                    HStack(spacing: Space.xs) {
+                        Symbol.brief.drawn(Space.l).accessibilityHidden(true)
+                        Text(verbatim: "#\(detail.card.number)")
+                    }
+                    .padding(.horizontal, Space.s)
+                    .padding(.vertical, Space.xs)
+                    .background(Paint.panel, in: .capsule)
                     if let standing, let mark = standing.mark {
                         Symbol(mark).drawn(Space.l)
                             .foregroundStyle(Paint(markOf: standing))
@@ -25,7 +32,6 @@ struct PhoneWorkHead: View {
                             .accessibilityHidden(true)
                     }
                     Text(verbatim: standing?.word ?? inALine(detail.card.shownIn.name))
-                    Text(verbatim: "#\(detail.card.number)")
                 }
                 .type(.subheadline).foregroundStyle(Paint.muted)
             }
