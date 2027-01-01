@@ -1,67 +1,85 @@
 # Pixelbots
 
-A team of AI bots for your code, in a Mac app.
+Pixelbots is a Mac app for working with a team of AI coding bots. Ask the lead to plan a change,
+follow the work on a project board, and review what each bot tried. You can answer questions
+from your Mac or a paired iPhone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mac-project-dark.png">
+  <img alt="The shop project in Pixelbots on Mac. The sidebar lists bots and projects. The board shows work in progress, finished refunds and gift cards, and what comes next." src="docs/screenshots/mac-project-light.png" width="100%">
+</picture>
+
+*The demo shop. The tester needs an answer, two bots are working, and the finished cards show what changed.*
 
 ## Getting started
 
-You need a Mac, [Rust](https://rustup.rs), Apple's command line tools (`xcode-select --install`),
-and a signed-in CLI. Pixelbots defaults to [Claude Code](https://code.claude.com).
-For Codex, put `codex` on your login PATH and sign in with ChatGPT using `codex login`.
-The dogfood build uses isolated dynamic tools in Codex CLI 0.180.0.
+### Try the demo
 
-### 1. Install
-
-From a checkout of this repository:
-
-```sh
-scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"      # put this line in your ~/.zprofile too
-forge doctor
-```
-
-The first build takes a few minutes. `forge doctor` checks your setup and tells you what to fix.
-Pixelbots' background service then starts when you log in.
-
-Build the Mac app (macOS 27, Xcode and `xcodegen` are needed):
+Build from this checkout on an Apple silicon Mac with macOS 27 or later, Xcode with the
+macOS 27 SDK, [Rust](https://rustup.rs) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 bash apps/mac/scripts/build.sh
 open apps/mac/build/Forge.app
 ```
 
-### 2. Make your factory
+Choose **Just look around**. Open **shop** to explore the board, then select a card
+to see the original request and the bot's updates. The demo uses sample data and needs no
+repository access or model sign-in.
 
-On the first page, choose the code the bots work on and the folder for the factory's definitions.
-Then make the factory.
+### Work on your own code
 
-The `forge` command remains available in Terminal. Without a command it explains how to open the
-Mac app and lists the commands; `forge --help` has their options. CLI output honors `NO_COLOR`.
+1. **Sign in to a provider.** Pixelbots defaults to [Claude Code](https://code.claude.com).
+   For Codex, put `codex` on your login `PATH` and run `codex login` with ChatGPT.
+   Bots use the selected provider's account and can send it the code they read.
+2. **Install the background service and command-line tools.** From the repository root, run
 
-### 3. Say what you want
+   ```sh
+   scripts/install.sh
+   export PATH="$HOME/.local/bin:$PATH"
+   forge doctor
+   ```
 
-Your factory starts with one bot, `lead`, which plans the work. Pixelbots asks if it may read your
-code. Read the questions above Chat's prompt. The lead then asks what you want help with and
-proposes the first bots. Nothing is made until you say yes.
+   Add the `export` line to `~/.zprofile` to keep it across logins. The service starts
+   when you log in. `forge doctor` checks your setup. Run `forge --help` to see the commands.
+3. **Choose On this Mac.** To leave the demo, click the factory name in the sidebar
+   and choose **Another factory…** first. Select your code folder, name your **factory**,
+   and choose where to store its bot definitions and rules.
+4. **Meet the lead.** Your factory starts with one bot, `lead`. If you selected a code
+   folder, decide whether the lead may read it. Describe what you want to build.
+   The lead can propose other bots for you to approve.
 
-### 4. Ask for something
+## From a request to a result
 
-Just write, and `lead` answers. Or name the bot you want; the line over the prompt says whom your
-message starts:
+Try a request with a clear way to check the work.
 
-```text
-@backend-developer how do I run the tests here? Run them and tell me what fails.
-```
+> Let customers refund one item from an order. Show me what changes on the receipt
+> and test that the refund never exceeds the amount paid.
 
-When a bot wants to do something you haven't allowed, it waits. Read its question above Chat's
-prompt and allow it once, choose another scope from its menu, or refuse it.
+- **Chat** with the lead or address a bot directly with `@backend-developer`. The line
+  above the prompt shows who will receive your message. Use `#80` to refer to a card.
+- **Review a question** when a bot needs permission. Check the command and folder
+  before choosing **Allow once** or **Deny**. You can also tell the bot what to do instead.
+- **Open the project** to see what needs you, what's running and what's next.
+  When you accept the work, open the result in **Done** to see what the bot tried.
 
-Write `stop` to end every run in the chat you're in, or `@backend-developer stop` to end only
-backend-developer's. `/` lists the app's commands. Closing the window doesn't stop the bots.
+Closing the window leaves the bots running. Send `stop` to stop all runs in the current
+chat, or `@backend-developer stop` to stop just that bot. Type `/` for more commands.
+
+## On your iPhone
+
+Your Mac runs the bots. A paired iPhone lets you follow a conversation, answer a request
+and see what the team is working on. [Set up the relay and pair your phone](docs/guide/phone.md).
+
+<p align="center">
+  <a href="docs/screenshots/iphone-chat.png"><img src="docs/screenshots/iphone-chat.png" width="32%" alt="The lead proposes a gift card project in chat"></a>
+  <a href="docs/screenshots/iphone-approval.png"><img src="docs/screenshots/iphone-approval.png" width="32%" alt="The tester asks to run the workspace tests in the shop folder"></a>
+  <a href="docs/screenshots/iphone-bots.png"><img src="docs/screenshots/iphone-bots.png" width="32%" alt="The Bots tab shows current work and items that need an answer"></a>
+</p>
 
 ## Choosing a model
 
-Send these in the Mac or iPhone app's chat, or use `forge say ':model'` from the command line.
-Quote the other messages the same way.
+Send a command in Mac or iPhone chat, or quote it in Terminal as `forge say ':model'`.
 
 | Chat message | Effect |
 | --- | --- |
@@ -70,15 +88,14 @@ Quote the other messages the same way.
 | `:model claude sonnet` | Use Sonnet through Claude Code. |
 | `:model default` | Restore the factory and bot settings for Claude Code. |
 
-The selection persists across restarts and applies to every bot on its next run or resume.
-Running sessions keep their model. Switching starts no bot. After switching to Codex,
+The selection persists across restarts. It applies when a bot next starts or resumes.
+Switching models starts no work and leaves active sessions alone. After switching to Codex,
 use `forge run resume NUMBER` for each run paused at Claude's usage limit.
-The Claude usage meter still reports Claude's limits.
+On iPhone, open **… → Usage & limits** to see the windows each provider reports.
 
-## Next steps
+## Learn more
 
-- [User guide](docs/guide/README.md) covers bots, asks, the board, routines and connections.
-- [Upgrading, going back and removing Pixelbots](docs/guide/installing.md) covers installation changes.
-- [When something goes wrong](docs/guide/trouble.md) explains recovery.
-- [Where it stands](docs/guide/README.md#where-it-stands) describes 0.x and what's missing.
-- [Working on Pixelbots](AGENTS.md) is for contributors.
+- [User guide](docs/guide/README.md) · [Bots and models](docs/guide/bots.md) · [Permissions](docs/guide/asks.md)
+- [Boards and routines](docs/guide/board-and-routines.md) · [Connections](docs/guide/connections.md)
+- [Upgrade or uninstall](docs/guide/installing.md) · [Troubleshooting](docs/guide/trouble.md)
+- [Current limitations](docs/guide/README.md#where-it-stands) · [Contributing](AGENTS.md)
