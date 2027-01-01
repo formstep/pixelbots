@@ -39,7 +39,7 @@ security-framework.workspace = true
 
 [dev-dependencies]
 forge.workspace = true
-forge-testkit.workspace = true
+forge-testkit = { workspace = true, features = ["servers"] }
 forge-store = { workspace = true, features = ["test-hooks"] }
 tokio-util.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }

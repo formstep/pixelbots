@@ -1,25 +1,24 @@
 //! Test helpers shared by Forge's crates (spec §18).
 //!
-//! Today: factory fixtures, a fake GitHub ([`github`]), git as a test
-//! runs it ([`git`]), the user guide's examples ([`guide`]), numbers for
-//! tests that try many texts ([`random`]), what the lead's overview and the
-//! apps say alike ([`overview`]), Forge Relay in Rust
-//! ([`relay`]) and one that reads only when it's asked to ([`held_relay`]),
-//! a Mac's end and a phone for it ([`fake_mac`], [`fake_phone`]), a
-//! certificate nobody trusts ([`certificate`]) and the fixtures the iPhone
-//! app reads ([`phone`]). Next: git fixtures and a Sentry fake.
-//! (The fake `claude` runs are forged's: `forge-fake-claude`.)
+//! The factory, Git and text fixtures work on their own. The default
+//! `servers` feature adds the fake GitHub, relay, Mac and phone.
 
+#[cfg(feature = "servers")]
 pub mod certificate;
+#[cfg(feature = "servers")]
 pub mod fake_mac;
+#[cfg(feature = "servers")]
 pub mod fake_phone;
 pub mod git;
+#[cfg(feature = "servers")]
 pub mod github;
 pub mod guide;
+#[cfg(feature = "servers")]
 pub mod held_relay;
 pub mod overview;
 pub mod phone;
 pub mod random;
+#[cfg(feature = "servers")]
 pub mod relay;
 
 use std::fs;

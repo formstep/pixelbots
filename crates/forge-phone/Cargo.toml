@@ -31,7 +31,7 @@ tokio-tungstenite = { workspace = true, features = ["handshake"], optional = tru
 
 [dev-dependencies]
 # With it `link` is on, so its tests are never left out.
-forge-testkit.workspace = true
+forge-testkit = { workspace = true, features = ["servers"] }
 futures-util.workspace = true
 # TLS 1.2, for the peer whose offer of it is refused.
 rustls = { workspace = true, features = ["tls12"] }
