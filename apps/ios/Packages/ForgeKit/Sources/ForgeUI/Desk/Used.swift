@@ -22,6 +22,7 @@ struct LimitRings: View {
                             Text(verbatim: resets).type(.footnote).foregroundStyle(Paint.muted)
                         }
                     }
+                    .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, alignment: .top)
                 .accessibilityElement(children: .ignore)

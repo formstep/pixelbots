@@ -26,7 +26,8 @@ struct PhoneProjectHead: View {
     }
 
     private var faces: some View {
-        HStack(spacing: Space.s) {
+        // Each is 44 to tap already, which keeps them apart.
+        HStack(spacing: 0) {
             ForEach(project.bots, id: \.self) { bot in
                 Opening(place: .bot(bot), spoken: inALine(bot)) {
                     FaceView(look: seen.looks[bot], pixel: Phone.projectFace / CGFloat(Pixels.width), isSquare: false)

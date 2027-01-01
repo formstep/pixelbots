@@ -183,11 +183,16 @@ struct ChatScreen: View {
             // Each thing has the room to the next under it, as the pieces of
             // a long message have none between them.
             LazyVStack(alignment: .leading, spacing: 0) {
-                if !isPinned, let card, !isGone { cardHead(card, seen).apart() }
-                content(seen)
+                // Each row has the margin itself. With one around them all, a
+                // short chat that changed height went to the screen's edge:
+                // SwiftUI puts the row it holds at the leading edge.
+                Group {
+                    if !isPinned, let card, !isGone { cardHead(card, seen).apart() }
+                    content(seen)
+                }
+                .padding(.horizontal, Space.margin)
             }
             .scrollTargetLayout()
-            .padding(.horizontal, Space.margin)
             .padding(.top, Space.s)
             .shown(isReadable)
         }

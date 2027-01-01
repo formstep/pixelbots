@@ -320,6 +320,8 @@ public final class DemoLink: DeskLink {
                 throw refused("there's no card #\(asked.number ?? 0)")
             }
             return card
+        case .factoryWorkState:
+            return Data(#"{"paused_at_ms":null}"#.utf8)
         case .approvalList:
             return try JSONSerialization.data(withJSONObject: asks(in: id))
         case .approvalResolve, .questionAnswer:

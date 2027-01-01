@@ -14,7 +14,7 @@ enum Phone {
     static let pageInset: CGFloat = 24
     static let chatInset: CGFloat = 16
     static let dockInset: CGFloat = 12
-    static let projectFace: CGFloat = 16
+    static let projectFace: CGFloat = 32
     static let botChoice: CGFloat = 68
     static let botChoiceHeight: CGFloat = 92
     static let workRow: CGFloat = 58

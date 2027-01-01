@@ -468,7 +468,7 @@ A bot's face looks left and right while the bot works or while that one bot's ow
 | `chatInset` | 16 | Outside edge of a message |
 | `dockInset` | 12 | Outside edge of the prompt, question panel and Talk |
 | `headFace` | 48 | Lead over Chat; a face in the Bots strip |
-| `projectFace` | 16 | A bot beside a project's name |
+| `projectFace` | 32 | A bot beside a project's name |
 | `botChoice` | 68 | Width of one choice in Bots |
 | `botChoiceHeight` | 92 | Its height |
 | `workRow` | 58 | Minimum height of a two-line row of work |
@@ -983,7 +983,7 @@ The work-page Stop uses the system's confirmation dialog: the named work, every 
 
 **A bot's face** is 32 wide in a row and 16 in a line of words, so its pixels are whole points and it's as large on
 every screen. In a row it has `space-s` to the ground's edge all round and `space-m` to the words: sidebar and work
-rows share that column (`lead`). Small sidebar faces and the linked faces beside a project's title are 16 wide. In settings, where the
+rows share that column (`lead`). Small sidebar faces are 16 wide. The linked faces beside a project's title are 32, each in the middle of its 44 to tap, side by side. In settings, where the
 page is about something else, a small one stands on a symbol's tile.
 
 **Under the pointer** a row gets a ground that hangs out 8 at each side, so nothing moves: the text's color at 0.1,

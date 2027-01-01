@@ -72,11 +72,15 @@ public struct RootView: View {
                 .toolbar {
                     if tab != .chats {
                         #if os(iOS)
+                            // Its whole width and no glass: what doesn't fit
+                            // the system's button becomes "…".
                             ToolbarItem(placement: .topBarLeading) {
                                 Text(tab.name).type(.title1).foregroundStyle(Paint.text)
+                                    .fixedSize()
                                     .padding(.leading, Phone.pageInset - Space.l)
                                     .accessibilityAddTraits(.isHeader)
                             }
+                            .sharedBackgroundVisibility(.hidden)
                         #else
                             ToolbarItem(placement: .navigation) {
                                 Text(tab.name).type(.title1).foregroundStyle(Paint.text)
@@ -113,6 +117,9 @@ extension View {
             .toolbar {
                 if let title, !place.hasItsOwnHead {
                     ToolbarItem(placement: .principal) { BarTitleView(title: title) }
+                } else if place.saysItsNameOnThePage {
+                    // Or the system writes the name here a second time.
+                    ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                 }
             }
             .hidesSystemTabs()
@@ -135,6 +142,16 @@ extension Place {
     var hasItsOwnHead: Bool {
         switch self {
         case .chat, .factorysChat, .card, .project, .next: true
+        default: false
+        }
+    }
+}
+
+extension Place {
+    /// Whether the page begins with its own name.
+    fileprivate var saysItsNameOnThePage: Bool {
+        switch self {
+        case .card, .project: true
         default: false
         }
     }
