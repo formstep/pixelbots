@@ -16,16 +16,14 @@ import Testing
         let ink = Ink(markup: markup, cards: [], measures: Measures(.large), scheme: .dark, names: names)
         let line = try #require(markup.blocks.first.flatMap { if case .line(let line) = $0 { line } else { nil } })
         let words = ink.words(of: line)
-        #expect(ink.spoken(words).hasPrefix("shop #83 @backend-developer shop"))
-        #expect(!String(words.characters).contains("Refunds"))
+        #expect(ink.spoken(words).hasPrefix("shop #83 · Refunds @backend-developer shop"))
         let links = words.runs[\.link].compactMap { $0.0 }.filter(MessageDestination.isInternal)
         #expect(links == [MessageDestination.project("shop").url, MessageDestination.card(83).url,
                           MessageDestination.bot("backend-developer").url])
-        for mark in [Symbol.projects, .brief, .people] {
-            let glyph = try #require(mark.glyph)
-            #expect(String(words.characters).unicodeScalars.contains(glyph))
-            #expect(!ink.spoken(words).unicodeScalars.contains(glyph))
-        }
+        let empty = MessageMarks(names: names, looks: Looks([]), measures: Measures(.large), face: .body, scheme: .dark)
+        #expect(empty.icon(for: MessageDestination.card(83).url) != nil)
+        #expect(empty.icon(for: MessageDestination.card(84).url) == nil)
+        #expect(empty.icon(for: MessageDestination.bot("backend-developer").url) == nil)
         #expect(words.addresses.map(\.absoluteString) == ["https://shop.test"])
     }
 

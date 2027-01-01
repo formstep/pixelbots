@@ -257,6 +257,7 @@ struct ChatScreen: View {
         .chatBar(isDesk || isGone ? nil : who(seen), isLead: talk == .lead)
         .watchesAnswers(of: store)
         .modifier(OpensCards())
+        .environment(\.messageLooks, store.looks)
         .environment(\.messageNames, store.messageNames(includingFiles: isDesk, catalog: catalog))
         .environment(\.isMacAway, seen.isAway)
         .animation(isStill ? nil : Motion.fade, value: session.reach == nil)
