@@ -16,6 +16,20 @@ import Testing
         #expect(try Wire.decode(ResultsParams.self, from: Wire.encode(params)) == params)
     }
 
+    @Test func resultsReadAcceptanceWhenPresentAndLeaveLegacyPreviewsAlone() throws {
+        for (field, expected) in [("", nil as Int?), (",\"done_at_ms\":null", nil),
+                                  (",\"done_at_ms\":11", 11)] {
+            let json = """
+                {"card":83,"title":"Export","project":"shop","bot":"developer",
+                 "run":151,"words":"Opens in Excel","tried":[],"tainted":false,"at_ms":7,
+                 "pictures":["after"]\(field)}
+                """
+            let result = try Wire.decode(ResultInfo.self, from: Data(json.utf8))
+            #expect(result.doneAtMs == expected)
+            #expect(result.atMs == 7)
+        }
+    }
+
     @Test func aPageReadsTheTrueTotalAndNextPlaceNotJustItsLength() throws {
         let json = """
             {"results":[{"card":83,"title":"Export","project":"shop","bot":"developer",

@@ -2,8 +2,7 @@ import ForgeStore
 import ForgeText
 import SwiftUI
 
-/// The phone's quiet top-right menu. Pausing joins it with #330; nothing
-/// here claims to pause work before forged supports it.
+/// The phone's quiet top-right menu. Pausing appears only on a Mac that supports it.
 struct PhoneMenu: View {
     let session: Session
     let pairAgain: PairAgain?
@@ -13,6 +12,7 @@ struct PhoneMenu: View {
 
     var body: some View {
         Menu {
+            if let work = session.shownWork { WorkMenuItem(work: work) }
             Button("Used today", systemImage: "chart.pie") { whereabouts.push(.used) }
             Button("Settings", systemImage: "gearshape", action: settings)
             if (session.factories.value?.count ?? 0) > 1 {

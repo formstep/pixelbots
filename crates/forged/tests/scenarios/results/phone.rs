@@ -54,7 +54,17 @@ fn assert_safe_result(result: &Value) {
     assert_eq!(result["card"], 1);
     assert_eq!(result["words"], "The export opens in Excel");
     let allowed = [
-        "card", "title", "project", "bot", "run", "words", "tried", "tainted", "at_ms", "pictures",
+        "card",
+        "title",
+        "project",
+        "bot",
+        "run",
+        "words",
+        "tried",
+        "tainted",
+        "at_ms",
+        "done_at_ms",
+        "pictures",
     ];
     assert!(
         result
@@ -151,6 +161,9 @@ async fn a_phone_previews_a_pending_done_result_and_lists_it_only_after_a_signed
         .await
         .unwrap_err();
     d.stop().await;
+    let accepted_at = accepted_at(&d).await;
+    assert_eq!(results[0]["done_at_ms"], accepted_at);
+    assert_eq!(page["results"][0]["done_at_ms"], accepted_at);
     let id = i64::try_from(asked.id).unwrap();
     let kept = d
         .stopped_store()
@@ -161,6 +174,20 @@ async fn a_phone_previews_a_pending_done_result_and_lists_it_only_after_a_signed
     let via = kept.via.unwrap();
     assert_eq!(via.phone, 1);
     assert_eq!(via.signed.unwrap().shown, ask["shown"].as_str().unwrap());
+}
+
+async fn accepted_at(d: &Daemon) -> i64 {
+    let activity = d
+        .stopped_store()
+        .read(|c| forge_store::events::about(c, "card:1", 100))
+        .await
+        .expect("the stopped store keeps card activity");
+    activity
+        .iter()
+        .rev()
+        .find(|e| e.kind == "card.moved" && e.data["to"] == "done")
+        .expect("the signed yes moved the card to Done")
+        .ts_ms
 }
 
 async fn other_factory_results_stay_separate(d: &mut Daemon, link: &mut Connected) {

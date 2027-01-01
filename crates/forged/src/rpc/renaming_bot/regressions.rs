@@ -238,3 +238,40 @@ async fn unchanged_guarded_files_are_protected_during_recovery_too() {
         Some(pending)
     );
 }
+
+#[tokio::test]
+async fn a_skills_large_data_comes_along_but_no_large_file_is_checked_unread() {
+    use forge_core::config::MAX_GUARDED;
+
+    let (_home, _daemon, host) = crate::testing::forged_with_factory().await;
+    let planned = || {
+        plan(
+            &host.path,
+            "bots/developer",
+            "bots/backend-developer",
+            Slug::new("developer").unwrap(),
+            Slug::new("backend-developer").unwrap(),
+            Vec::new(),
+            std::collections::BTreeMap::new(),
+        )
+    };
+    let sized = |path: &str, bytes: u64| {
+        let path = host.path.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::File::create(path).unwrap().set_len(bytes).unwrap();
+    };
+    let data = "skills/fonts/data/index.json";
+    sized(data, MAX_GUARDED + 1);
+    let plan = planned().unwrap();
+    assert!(!plan.files.iter().any(|file| file.path == data));
+
+    // What decides about bots, and what a rename rewrites, keeps its limit.
+    for path in ["policies/large.toml", "knowledge/large.md"] {
+        sized(path, MAX_GUARDED + 1);
+        assert!(planned().is_err(), "{path}");
+        std::fs::remove_file(host.path.join(path)).unwrap();
+    }
+    sized(data, 32 * 1024 * 1024 + 1);
+    planned().unwrap_err();
+    assert!(host.path.join("bots/developer").is_dir());
+}

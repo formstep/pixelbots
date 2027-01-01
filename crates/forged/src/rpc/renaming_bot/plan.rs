@@ -3,10 +3,15 @@
 
 use super::{Failure, Pending, Rewrite, config, moved, opened, read};
 use forge_core::Slug;
-use forge_core::config::{Found, MAX_GUARDED};
+use forge_core::config::Found;
 use std::collections::BTreeSet;
 use std::io::{Read as _, Write as _};
 use std::path::Path;
+
+/// The most one file may have to be copied into the disposable factory. Those a
+/// rename reads or checks have their own, smaller limit; this one is for what a
+/// skill keeps beside its text, which a rename carries along unread.
+const MAX_COPIED: u64 = 32 * 1024 * 1024;
 
 pub(super) fn plan(
     root: &Path,
@@ -146,10 +151,10 @@ fn capture(root: &Path, staged: &Path, rel: &str) -> Result<(), Failure> {
     } else {
         let file = crate::inside::open_unlinked(root, rel).map_err(unread)?;
         let mut bytes = Vec::new();
-        file.take(MAX_GUARDED + 1)
+        file.take(MAX_COPIED + 1)
             .read_to_end(&mut bytes)
             .map_err(unread)?;
-        if bytes.len() as u64 > MAX_GUARDED {
+        if bytes.len() as u64 > MAX_COPIED {
             return Err(Failure::conflict(format!(
                 "{rel} is too big to rename safely"
             )));

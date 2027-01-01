@@ -17,7 +17,8 @@ import Testing
         #expect(
             asked.sorted() == [
                 "approval.list acme", "approval.list notes-app", "bot.list acme",
-                "factory.list", "project.list acme", "run.list acme",
+                "factory.list", "factory.work_state acme", "factory.work_state notes-app",
+                "project.list acme", "run.list acme",
                 "session.subscribe acme deltas", "session.subscribe notes-app",
             ])
         #expect(world.session.shownFactory?.name == "acme")

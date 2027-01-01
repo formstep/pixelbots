@@ -179,6 +179,7 @@ async fn invalid_pages_are_refused_and_a_phone_still_needs_an_explicit_factory()
             json!({"project":FACTORY,"before":{"at_ms":7,"card":u64::MAX}}),
             json!({"project":"../secret"}),
             json!({"project":FACTORY,"offset":200}),
+            json!({"project":FACTORY,"done_at_ms":11}),
             json!({"project":FACTORY,"path":".env"}),
             json!({"project":FACTORY,"before":{"at_ms":7}}),
             json!({"project":FACTORY,"limit":-1}),
@@ -219,6 +220,55 @@ async fn invalid_pages_are_refused_and_a_phone_still_needs_an_explicit_factory()
                 .code,
             code::INVALID_PARAMS
         );
+    }
+}
+
+#[tokio::test]
+async fn acceptance_reaches_both_existing_lists_but_previews_stay_local() {
+    let (_home, daemon, host) = forged_with_factory().await;
+    host.write(7, |tx| {
+        show(tx, 0, FACTORY)?;
+        show(tx, 1, FACTORY)?;
+        let card = cards::get(tx.conn(), 2)?.unwrap();
+        cards::move_to(tx, 2, card.version, Column::InProgress, cards::By::You)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    host.write(11, |tx| {
+        let card = cards::get(tx.conn(), 1)?.unwrap();
+        let card = cards::move_to(tx, 1, card.version, Column::InProgress, cards::By::You)?;
+        cards::move_to(tx, 1, card.version, Column::Done, cards::By::You)?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    for by in [Caller::Mac, Caller::Phone(1)] {
+        for project in [None, Some(FACTORY)] {
+            let mut p = json!({"factory":FACTORY});
+            if let Some(project) = project {
+                p["project"] = json!(project);
+            }
+            let reply = list(&daemon, p, by).await.unwrap();
+            let rows = if project.is_some() {
+                &reply["results"]
+            } else {
+                &reply
+            };
+            let finished = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["card"] == 1)
+                .unwrap();
+            assert_eq!(finished["at_ms"], 7);
+            assert_eq!(finished["done_at_ms"], 11);
+            let preview = rows.as_array().unwrap().iter().find(|r| r["card"] == 2);
+            match by {
+                Caller::Mac => assert!(preview.unwrap().get("done_at_ms").is_none()),
+                Caller::Phone(_) => assert!(preview.is_none()),
+            }
+        }
     }
 }
 

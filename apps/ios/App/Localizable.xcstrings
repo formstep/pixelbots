@@ -38,6 +38,10 @@
     "No project is quiet now.": {},
     "Nothing is going on.": {},
     "Nothing is going on. Tell %@ what you want built.": {},
+    "Pause all work": {},
+    "Paused since %@": {},
+    "Resume": {},
+    "Resume work": {},
     "Previous message": {},
     "Remove file": {},
     "With %@ · Version %lld": {
