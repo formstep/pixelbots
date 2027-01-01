@@ -73,6 +73,10 @@ pub struct ResultInfo {
     /// Shown by a run that had read untrusted content: shown as `!`.
     pub tainted: bool,
     pub at_ms: i64,
+    /// The last move into Done after this result was shown; absent until
+    /// accepted, or while the card is no longer in Done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_at_ms: Option<i64>,
     /// Which pictures there are to ask for.
     pub pictures: Vec<PictureSide>,
 }
@@ -104,6 +108,7 @@ mod tests {
             json!({"project":"shop","before":{"at_ms":7,"card":-1}}),
             json!({"project":"shop","before":{"at_ms":7,"card":83,"path":".env"}}),
             json!({"project":"shop","offset":200}),
+            json!({"project":"shop","done_at_ms":11}),
             json!({"project":"shop","limit":-1}),
         ] {
             refused::<ResultListParams>(bad);
@@ -134,6 +139,7 @@ mod tests {
                 }],
                 tainted: false,
                 at_ms: 7,
+                done_at_ms: None,
                 pictures: vec![PictureSide::Before, PictureSide::After],
             },
             &json!({
@@ -143,6 +149,30 @@ mod tests {
                 "tainted": false, "at_ms": 7, "pictures": ["before", "after"],
             }),
         );
+    }
+
+    #[test]
+    fn acceptance_is_optional_and_only_a_timestamp_is_added() {
+        let legacy = json!({
+            "card":83,"title":"Export","project":"shop","bot":"developer","run":151,
+            "words":"It opens","tried":[],"tainted":false,"at_ms":7,"pictures":[]
+        });
+        let preview: ResultInfo = read(legacy.clone());
+        assert_eq!(preview.done_at_ms, None);
+        on_the_wire(&preview, &legacy);
+        let mut finished = legacy.clone();
+        finished["done_at_ms"] = json!(11);
+        let accepted: ResultInfo = read(finished.clone());
+        assert_eq!(accepted.done_at_ms, Some(11));
+        on_the_wire(&accepted, &finished);
+        for bad in [json!("11"), json!({"approval":8}), json!([])] {
+            let mut wrong = legacy.clone();
+            wrong["done_at_ms"] = bad;
+            refused::<ResultInfo>(wrong);
+        }
+        let mut wrong = legacy;
+        wrong["approval_id"] = json!(8);
+        refused::<ResultInfo>(wrong);
     }
 
     #[test]

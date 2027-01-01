@@ -32,6 +32,80 @@ fn on_a_card(tx: &mut Tx<'_>, id: &str) -> Result<i64> {
     Ok(card)
 }
 
+/// Acceptance belongs to this result, not an older one or a later card edit.
+#[tokio::test]
+async fn acceptance_is_the_last_move_to_done_after_this_result() {
+    use crate::cards::{self, By};
+
+    let (_dir, store) = store().await;
+    let (card, _) = store
+        .write(5, |tx| {
+            let card = on_a_card(tx, "r")?;
+            show(tx, &result("r", "It opens"))?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, None, "a preview");
+            Ok(card)
+        })
+        .await
+        .unwrap();
+    for (at, column, accepted) in [
+        (10, Column::Done, Some(10)),
+        (20, Column::InProgress, None),
+        (30, Column::Done, Some(30)),
+    ] {
+        store
+            .write(at, move |tx| {
+                let version = cards::get(tx.conn(), card)?.unwrap().version;
+                cards::move_to(tx, card, version, column, By::You)?;
+                let shown = &list(tx.conn(), 1)?[0];
+                assert_eq!(shown.done_at_ms, accepted);
+                assert_eq!(shown.at_ms, 5, "paging still uses when the bot showed it");
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+    store
+        .write(35, move |tx| {
+            use forge_core::board::columns::{ColumnId, Spot};
+
+            let current = cards::get(tx.conn(), card)?.unwrap();
+            let archived = Spot::new(Column::Done, Some(ColumnId::new("archived").unwrap()));
+            cards::move_to(tx, card, current.version, archived, By::You)?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, Some(30));
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store
+        .write(40, move |tx| {
+            let card = cards::get(tx.conn(), card)?.unwrap();
+            cards::edit(
+                tx,
+                card.number,
+                card.version,
+                &cards::Edit {
+                    title: Some("A new title".into()),
+                    ..cards::Edit::default()
+                },
+                By::You,
+            )?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, Some(30));
+            // Replace it in Done, then accept again in the very same millisecond:
+            // event order, not timestamp equality, decides what came after what.
+            show(tx, &result("r", "It also opens in Numbers"))?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, None);
+            let version = cards::get(tx.conn(), card.number)?.unwrap().version;
+            let reopened = cards::move_to(tx, card.number, version, Column::InProgress, By::You)?;
+            cards::move_to(tx, card.number, reopened.version, Column::Done, By::You)?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, Some(40));
+            show(tx, &result("r", "A replacement after acceptance"))?;
+            assert_eq!(list(tx.conn(), 1)?[0].done_at_ms, None);
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 /// A phone's Results excludes work still waiting for yes; only its current
 /// Done ask may preview a result before that yes. Neither surface reads files.
 #[tokio::test]

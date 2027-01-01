@@ -70,6 +70,8 @@ pub struct Shown {
     /// Shown by a run that had read untrusted content.
     pub tainted: bool,
     pub at_ms: i64,
+    /// Last entry into Done after this result, if the card is still there.
+    pub done_at_ms: Option<i64>,
     pub has_before: bool,
     pub has_after: bool,
 }
@@ -138,13 +140,24 @@ fn row(r: &Row<'_>) -> rusqlite::Result<Shown> {
         at_ms: r.get(8)?,
         has_before: r.get(9)?,
         has_after: r.get(10)?,
+        done_at_ms: r.get(11)?,
     })
 }
 
+// Moves and result.shown are already durable card events. Sequence order
+// distinguishes acceptance from a replacement even in the same millisecond;
+// card edits and moves between two Done-like columns are not new acceptances.
 const SELECT_SHOWN: &str = "SELECT r.card, c.title, c.project, u.bot, u.number, r.words, r.tried,
     r.tainted, r.created_at,
     EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'before'),
-    EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'after')
+    EXISTS (SELECT 1 FROM result_pictures WHERE card = r.card AND side = 'after'),
+    CASE WHEN c.column_key = 'done' THEN (
+        SELECT e.ts FROM events e WHERE e.subject = 'card:' || r.card AND e.kind = 'card.moved'
+            AND json_extract(e.data, '$.to') = 'done'
+            AND json_extract(e.data, '$.from') <> 'done'
+            AND e.seq > (SELECT seq FROM events WHERE subject = e.subject AND kind = 'result.shown'
+                ORDER BY seq DESC LIMIT 1)
+        ORDER BY e.seq DESC LIMIT 1) END
     FROM results r JOIN cards c ON c.number = r.card JOIN runs u ON u.id = r.run_id";
 
 /// The newest `limit` results, the last shown first.
