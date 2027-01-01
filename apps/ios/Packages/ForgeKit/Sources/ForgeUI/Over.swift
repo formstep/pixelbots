@@ -83,12 +83,22 @@ struct Writer {
         if case .ask(let asker) = target { asker.card } else { nil }
     }
 
+    func modelRequest(_ text: String) -> ModelRequest? {
+        #if os(macOS)
+            guard store.isHere, file == nil, case .chat(.lead, _) = target else { return nil }
+            return ModelRequest.read(text, bots: store.bots.value ?? [])
+        #else
+            return nil
+        #endif
+    }
+
     /// The text as it's sent, and as the Mac is asked about it before. A
     /// page's bot is named only where you name none outside code, a card's own
     /// bot gets your words unnamed, and what the Mac wouldn't take as words
     /// stays as it's written.
     func whole(_ draft: String) -> String {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let request = modelRequest(text) { return request.command }
         if store.isHere, let file {
             switch target {
             case .project, .chat(.lead, _): return "\(text)\n\(file.line)"
@@ -207,6 +217,7 @@ struct Over: View {
     }
 
     private var offers: Offers? {
+        guard writer.modelRequest(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else { return nil }
         let store = writer.store
         return Offers(
             for: text, bots: (store.bots.value ?? []).map(\.id),
@@ -236,6 +247,10 @@ struct Over: View {
                 sent(landed)
                     .modifier(PromptTab())
                     .padding(.horizontal, Corner.field)
+            } else if let request = writer.modelRequest(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                Text(verbatim: "Model settings · " + request.words)
+                    .type(.subheadline).foregroundStyle(Paint.muted)
+                    .padding(.horizontal, Corner.field).padding(.bottom, Space.m)
             } else if isDesk, text.hasPrefix("/") {
                 CommandLine(text: text)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {

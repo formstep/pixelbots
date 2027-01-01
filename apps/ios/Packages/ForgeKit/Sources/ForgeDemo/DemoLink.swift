@@ -428,13 +428,13 @@ public final class DemoLink: DeskLink {
         let (cards, now) = (cards(of: factory), now)
         let posted = its(factory) { its in
             let plan = its.plan(text, in: channel, cards: cards)
-            if text.hasPrefix(":model ") { its.model = text }
-            let message = its.write(text, by: "you", kind: "you", in: channel, at: now)
+            let status = its.modelStatus(text)
+            let message = its.write(status ?? text, by: "you", kind: "you", in: channel, at: now)
             let runs = plan.runs.map { run in
                 let card = cards.first { $0.number == run.card }
                 return its.start(run.bot, in: channel, card: card, at: now)
             }
-            return DemoPosted(message: message, runs: runs, note: plan.note)
+            return DemoPosted(message: message, runs: runs, note: status ?? plan.note)
         }
         say("message.posted", "channel:\(channel)", in: factory, seq: posted.message.seq)
         for run in posted.runs {

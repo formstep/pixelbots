@@ -261,7 +261,7 @@ struct Dock: View {
                         send()
                     } recall: { older in
                         guard isDesk, isWriting, let chat,
-                            let text = recall.move(older: older, draft: draft, messages: chat.messages)
+                            let text = recall.move(older: older, draft: draft, messages: chat.messages.filter { ModelReceipt($0) == nil })
                         else { return false }
                         draft = text
                         return true
@@ -360,13 +360,14 @@ struct Dock: View {
             return
         }
         draft = ""
+        let outgoing = writer.whole(text)
         let ticket = whereabouts.beginsSending(in: writer.store)
         // The chat you're in shows it: you may go on writing.
         if writer.isPage { isWriting = false }
         went += 1
         Task {
             let sent = await writer.store.send(
-                writer.whole(text), to: writer.talk, fromPage: writer.isPage)
+                outgoing, to: writer.talk, fromPage: writer.isPage)
             if case .refused = sent {
                 cameBack += 1
                 if writer.isPage, draft.isEmpty { draft = text }
