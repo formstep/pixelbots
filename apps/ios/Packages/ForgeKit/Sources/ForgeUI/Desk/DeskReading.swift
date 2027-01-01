@@ -125,9 +125,16 @@ struct DeskText: View {
 
     var body: some View {
         let reading = Reading(isMarkdown ? text.unwrapped : Self.fenced(text, as: kind))
-        ForEach(0..<reading.parts.count, id: \.self) { at in
-            MarkdownPiece(reading: reading, parts: at..<(at + 1))
+        ForEach(reading.parts.indices.map { Place(text: text, at: $0) }, id: \.self) { place in
+            MarkdownPiece(reading: reading, parts: place.at..<(place.at + 1))
         }
+    }
+
+    /// A part belongs to its text. Under its number alone, the lazy page kept
+    /// the first parts of the text read before and drew the two as one.
+    private struct Place: Hashable {
+        let text: String
+        let at: Int
     }
 
     private var kind: String { name.split(separator: ".").last.map(String.init) ?? "" }
