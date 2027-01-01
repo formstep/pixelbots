@@ -72,6 +72,16 @@ public struct AskPage: Hashable, Sendable {
         case keyGone
     }
 
+    /// Local routing is not a substitute for the material being approved.
+    /// The phone keeps its Mac-only guidance; this Mac says what is missing.
+    public func onThisMac(_ info: ApprovalInfo) -> AskPage {
+        var page = self
+        page.onMac = nil
+        page.notes.removeAll { $0 == Self.leftOut(info.ask.leftOut) }
+        if let why = info.approvalRefusal { page.notes.append(why) }
+        return page
+    }
+
     /// What stands under answers that this version of the app can't give.
     public static let cantYet = "Answer this on your Mac. This version of the app can't yet."
     static let connect = "Connect to answer."
@@ -172,12 +182,15 @@ extension AskPage {
         self.place = place.words()
         switch info.ask {
         case .permission(let permission): ask(permission, who)
-        case .budget(let budget): answers = .signed("Go on with \(inALine(budget.more))", "Stop the run")
+        case .budget(let budget):
+            notes = ["A yes lets \(who) go on with \(inALine(budget.more))."]
+            answers = .signed("Go on with \(inALine(budget.more))", "Stop the run")
         case .gate(let gate):
             bot = nil
             if let card = gate.card, card != place.card {
                 self.place = AskPlace(card: card, project: place.project).words()
             }
+            facts = [Fact("covers", "this gate")]
             answers = .signed("Pass it", "Stop it there")
             under = ["Stopped there, it waits for you, and resuming it asks again."]
         case .runStart(let start): ask(start, leader)
@@ -364,6 +377,7 @@ extension AskPage {
         onMac = Self.neverHere
         box = proposal.rules.map { .exact("+ \(inALine($0)) = always") }
         facts = [Fact("file", Self.code(proposal.file))]
+        notes = ["A yes keeps these rules for \(inALine(proposal.bot)) in \(Self.code(proposal.file))."]
     }
 
     private mutating func ask(_ asked: Ask.ReadCode) {
@@ -371,7 +385,8 @@ extension AskPage {
         bot = nil
         place = inALine(asked.folder)
         notes = [
-            "It changes nothing by it. What it reads goes to Claude, as what any bot reads does."
+            "It changes nothing by it. What it reads goes to Claude, as what any bot reads does.",
+            "A yes covers the code of later projects too. Without one, \(inALine(asked.bot)) asks before it reads any."
         ]
     }
 
@@ -381,6 +396,7 @@ extension AskPage {
         if text.stale { warnings.append(text.refusal) }
         box = change(text.diff) + [.facts([Fact("reason", flowing(text.reason), .theirs)])]
         facts = [Fact("file", Self.code(text.file))]
+        notes = ["A yes writes this change to \(Self.code(text.file))."]
     }
 
     private mutating func ask(_ asked: Ask.McpTools) {
@@ -398,6 +414,11 @@ extension AskPage {
                     "\(inALine(tool.name)) (\(takes)): \(flowing(tool.description))", .theirs)
             }
         if !rows.isEmpty { box.append(.facts(rows)) }
+        for tool in asked.tools {
+            if let schema = tool.schema, !schema.allSatisfy(\.isWhitespace) {
+                box += [.title("\(inALine(tool.name)) · input schema"), .exact(schema)]
+            }
+        }
         if asked.isServerOnly {
             warnings = [
                 "Its command line or address is the factory's; OK it only if you know it."
@@ -411,8 +432,7 @@ extension AskPage {
                 "What each tool says it does is the server's, not yours or the factory's."
             ]
             notes = [
-                "Bots are also given each tool's input schema, in the server's words. Your Mac "
-                    + "shows them.",
+                "Bots are also given each tool's input schema, in the server's words.",
                 "Bots are offered only these versions; each call is still ruled by their "
                     + "permissions.",
             ]

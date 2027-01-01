@@ -34,7 +34,8 @@ func whatNoRuleKeepsIsAllowedOnceOnly(keep: String) throws {
     for target in ["file", "card", "comment", "move", "edit", "tool"] {
         for ask in try #require(Asks.all[target]) {
             let its = try answering(ask)
-            #expect(its.edits == nil && its.yes == "Allow once" && its.no == "Deny", "\(target)")
+            #expect(its.edits == nil && its.no == "Deny", "\(target)")
+            #expect((its.yes == "Allow once") == (try Asks.info(ask).approvalRefusal == nil), "\(target)")
         }
     }
 }
@@ -70,8 +71,9 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
     }
     for kind in ["trust", "skill_change", "brief", "decision", "term"] {
         for ask in try #require(Asks.all[kind]) {
-            #expect(try answering(ask).yes != nil, "\(kind)")
-            let its = try answering(stale(ask))
+            let complete = ask.replacing(#""more": 2"#, with: #""more": 0"#)
+            #expect(try answering(complete).yes != nil, "\(kind)")
+            let its = try answering(stale(complete))
             #expect(its.yes == nil && its.no != nil && its.edits == nil, "\(kind)")
         }
     }
@@ -88,9 +90,9 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
 @Test func whatIsLeftOutIsSaidByTheAnswers() throws {
     let write = #"{"new": false, "empty": false, "added": 1, "removed": 0, "diff": [], "more": 12}"#
     let file = #"{"kind": "file", "op": "write", "path": "a", "write": \#(write)}"#
-    #expect(
-        try answering(Asks.permission(file)).under.last
-            == "12 more changed lines aren't shown here. Read the file before you answer.")
+    let info = try Asks.info(Asks.permission(file))
+    #expect(Answering(info).yes == nil && Answering(info).keeps == nil)
+    #expect(info.approvalRefusal?.hasPrefix("12 more changed lines aren't shown here.") == true)
 }
 
 @Test func aFinishedCardTakesAYesOnlyWithAPlaceForIt() throws {
@@ -121,6 +123,7 @@ func anAskThatHoldsMoreTakesNone(kind: String) throws {
     ("brief", "Accept it", "Reject it"), ("read_code", "Yes", "Not now"),
 ])
 func theOthersAreYesOrNo(kind: String, yes: String, no: String) throws {
-    let its = try answering(try #require(Asks.all[kind]?.first))
+    let complete = try #require(Asks.all[kind]?.first).replacing(#""more": 2"#, with: #""more": 0"#)
+    let its = try answering(complete)
     #expect(its.yes == yes && its.no == no && its.words == nil && its.keeps == nil)
 }

@@ -172,6 +172,9 @@ public enum Ask: Hashable, Sendable {
             public var description: String
             /// Their names.
             public var arguments: [String]
+            /// The complete input schema, in the server's words. Missing on
+            /// older Macs: a list of names never substitutes for it.
+            public var schema: String?
             /// Whether you OK'd another version of it.
             public var changed: Bool
         }

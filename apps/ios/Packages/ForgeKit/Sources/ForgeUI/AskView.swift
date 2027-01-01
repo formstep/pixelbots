@@ -29,7 +29,8 @@ struct AskView: View {
             AskHead(page: page, look: look, talk: talk)
             ForEach(page.warnings, id: \.self) { AskWarning(words: $0) }
             if !page.box.isEmpty { AskBox(parts: page.box) }
-            if !page.facts.isEmpty { Facts(facts: page.facts) }
+            let facts = page.facts.filter { $0.name != "asked" }
+            if !facts.isEmpty { Facts(facts: facts) }
             ForEach(page.notes, id: \.self) { words in
                 Text.coded(words, measures, in: .subheadline)
                     .type(.subheadline)
@@ -38,9 +39,7 @@ struct AskView: View {
             }
             if !hasAnswersUnder {
                 AskReplies(page: page, giving: giving, isOn: isOn, takesTaps: takesTaps, isAway: isAway)
-            }
-            if case .mention(let chat) = page.answers, let talk {
-                OpensChat(name: chat, talk: talk)
+                AskDetails(page: page, talk: talk)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -566,7 +565,7 @@ private struct NotTaken: View {
 }
 
 /// The chat somebody mentioned you in.
-private struct OpensChat: View {
+struct OpensChat: View {
     let name: String
     let talk: Talk
 

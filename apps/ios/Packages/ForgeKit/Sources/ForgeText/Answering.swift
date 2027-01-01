@@ -102,17 +102,14 @@ public struct Answering: Hashable, Sendable {
         case .newBot(let asked): takes(asked.stale == nil ? "Make it" : nil, "Make nothing")
         case .botChange(let change):
             takes(change.stale == nil ? "Change it" : nil, "Leave it as it is")
-        case .readCode(let asked):
+        case .readCode:
             takes("Yes", "Not now")
-            under = [
-                "A yes covers the code of later projects too. Without one, "
-                    + "\(inALine(asked.bot)) asks before it reads any."
-            ]
         case .other: return
         }
-        let more = info.ask.leftOut
-        if more > 0, yes != nil {
-            under.append("\(AskPage.leftOut(more)) Read the file before you answer.")
+        if info.approvalRefusal != nil {
+            // A refusal remains possible, but neither a once-only yes nor a
+            // kept rule or edited proposal may approve unseen material.
+            (yes, keeps, edits) = (nil, nil, nil)
         }
     }
 

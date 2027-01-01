@@ -13,6 +13,8 @@ final class QuestionLink: DeskLink {
     private let held = Mutex(false)
     private let history = Mutex<String?>(nil)
     private let runs = Mutex<String?>(nil)
+    private let stopped = Mutex<[Int]>([])
+    var cancellations: [Int] { stopped.withLock { $0 } }
     func showRuns(_ json: String) { runs.withLock { $0 = json } }
     func showHistory(_ json: String) { history.withLock { $0 = json } }
     func hold(_ value: Bool) { held.withLock { $0 = value } }
@@ -31,6 +33,13 @@ final class QuestionLink: DeskLink {
         if method == .approvalList { return list.withLock { Data($0.utf8) } }
         if method == .channelHistory, let json = history.withLock({ $0 }) { return Data(json.utf8) }
         if method == .runList, let json = runs.withLock({ $0 }) { return Data(json.utf8) }
+        if method == .runCancel, let json = runs.withLock({ $0 }) {
+            let params = try Wire.decode(RunParams.self, from: params)
+            stopped.withLock { $0.append(params.run) }
+            let values = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]]
+            let found = values?.first { ($0["number"] as? Int) == params.run } ?? [:]
+            return try JSONSerialization.data(withJSONObject: found)
+        }
         if method == .approvalResolve || method == .questionAnswer {
             given.withLock { $0.append(String(decoding: params, as: UTF8.self)) }
             while held.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }

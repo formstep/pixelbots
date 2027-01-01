@@ -85,6 +85,9 @@ import Testing
     @Test func stoppingWorkUsesTheExistingCancelAndKeepsThePage() async throws {
         let (stage, session) = try await stage("card:83")
         try #require(try await stage.heard().first { $0.label == "Stop" }).press()
+        try await until { stage.dialog != nil }
+        #expect(session.shown?.runs(in: .card(83)).contains { $0.isActive } == true)
+        try #require(try stage.dialogParts().buttons.first { $0.title == "Stop" }).performClick(nil)
         try await until { session.shown?.runs(in: .card(83)).allSatisfy { !$0.isActive } == true }
         let heard = try await stage.heard()
         #expect(heard.contains { $0.label.contains("Semicolons, not commas") })

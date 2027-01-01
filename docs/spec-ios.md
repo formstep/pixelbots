@@ -905,10 +905,10 @@ An ask stands whole in Chat's question panel ([§5.6](#56-what-waits)). Its data
    face's place. The question a bot asks is never the head.
 2. **The box:** what isn't Forge's. The command, the path, the bot's reason, the bot's question.
    Inside it, each part stands under its name (`in`, `reason`).
-3. **The facts,** in Forge's words, each beside its name: as whom it runs, what the answer covers, and last
-   `asked`, when it came. The card isn't one of them: the head has it.
+3. **The facts and scope,** in Forge's words, each beside its name: as whom it runs and what the answer covers. Approval-relevant notes follow them, including “A yes covers the code of later projects too.” The card isn't a fact: the head has it. Scope is never an answer footer or optional detail.
 4. **The answers,** after all of that in the same scroll, so they can't be reached without passing
    what they cover. They aren't pinned over the content.
+5. **The details,** such as `asked`, when it came, after the answers. Both apps use this order for every supported ask, including Mac-only asks shown on a phone. Tool input schemas are part of the question, not a placeholder saying the Mac shows them.
 
 **Rules:**
 
