@@ -33,11 +33,18 @@ use std::sync::Arc;
 pub(super) enum File {
     /// The skill's `SKILL.md`, the factory's or an installed template's,
     /// which must be the version the change was made to.
-    Skill { template: Option<Slug>, id: Slug },
+    Skill {
+        template: Option<Slug>,
+        id: Slug,
+    },
+    NewSkill(Slug),
     /// `knowledge/briefs/<name>.md`, which no file may have yet.
     Brief(Slug),
     /// The term's row in `knowledge/GLOSSARY.md`: the text is its meaning.
-    Term { term: String, avoid: Vec<String> },
+    Term {
+        term: String,
+        avoid: Vec<String>,
+    },
     /// `knowledge/adr/<number>-<name>.md`, numbered when it's made, which
     /// no decision may have the name of yet.
     Decision(Slug),
@@ -48,6 +55,12 @@ impl File {
         let named = |e| Failure::new(code::INTERNAL, format!("the proposal's skill: {e}"));
         // Each a name, never a path of its own.
         let template = ask.template.as_deref().map(Slug::new).transpose();
+        if ask.create {
+            if ask.template.is_some() {
+                return Err(Failure::internal("a new skill cannot target a template"));
+            }
+            return Slug::new(&ask.skill).map(Self::NewSkill).map_err(named);
+        }
         Ok(Self::Skill {
             template: template.map_err(named)?,
             id: Slug::new(&ask.skill).map_err(named)?,
@@ -93,6 +106,7 @@ impl File {
     fn noun(&self) -> &'static str {
         match self {
             Self::Skill { .. } => "a skill change",
+            Self::NewSkill(_) => "a new skill",
             Self::Brief(_) => "a brief",
             Self::Term { .. } => "a glossary term",
             Self::Decision(_) => "a decision",
@@ -102,6 +116,7 @@ impl File {
     /// Why `text` can't be kept for it, if it can't.
     fn check(&self, text: &str, secrets: &Redactor) -> Result<(), String> {
         match self {
+            Self::NewSkill(id) => skills::creation::check(id, text, secrets),
             Self::Skill { id, .. } => skills::check_text(id, text, secrets),
             Self::Brief(_) => briefs::check_text(text, secrets),
             Self::Term { .. } => self
@@ -131,6 +146,7 @@ impl File {
         answering: Answering,
     ) -> Result<(), Failure> {
         match self {
+            Self::NewSkill(id) => factory_edit::make_skill(daemon, host, id, text, answering).await,
             // The skill's own file, whatever the row says.
             Self::Skill { template, id } => {
                 let skill = (template.as_ref(), id);
@@ -309,6 +325,9 @@ mod tests {
             template: template.map(String::from),
             ..SkillChangeAsk::new("retro-bot", skill, "Better.", false)
         };
+        let mut bad = ask(Some("template"), "new");
+        bad.create = true;
+        assert!(File::skill(&bad).is_err());
         let Ok(File::Skill { template, id }) = File::skill(&ask(Some("retro"), "retro")) else {
             panic!("a template's skill");
         };

@@ -166,6 +166,31 @@ pub async fn rewrite_skill(
     .map(drop)
 }
 
+/// Create an unassigned skill after a final name check under the same
+/// factory lock as template installation. Never repurpose an existing folder.
+pub async fn make_skill(
+    daemon: &Daemon,
+    host: &FactoryHost,
+    name: &Slug,
+    text: impl Future<Output = Result<String, Failure>>,
+    answering: Answering,
+) -> Result<(), Failure> {
+    let name = name.clone();
+    let rel = format!("skills/{name}/SKILL.md");
+    let ids = daemon.ids.clone();
+    let key = rel.clone();
+    accept(daemon, host, &rel, text, answering, move |root, text| {
+        use crate::tools::skills::creation::{Publication, publication};
+        match publication(root, &name, &text).map_err(Failure::conflict)? {
+            Publication::Written => Ok(()),
+            Publication::Pending => made(root, "skills", &key)?
+                .create_skill(&name, &text, ids.as_ref())
+                .map_err(|e| unwritten(&key, &e)),
+        }
+    })
+    .await
+}
+
 /// Make the brief `name`, `knowledge/briefs/<name>.md`, with `text`, only
 /// if no file has its name (ADR 19). Its folders are made if they're
 /// missing, and must be plain folders in the factory folder. A plain file

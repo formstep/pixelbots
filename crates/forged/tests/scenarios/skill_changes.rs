@@ -579,3 +579,105 @@ async fn a_skill_forge_wont_read_takes_no_proposal() {
     assert!(waiting(&client).await.is_empty());
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), SKILL);
 }
+
+fn create(name: &str) -> FakeTurn {
+    FakeTurn::call(
+        "",
+        "propose_new_skill",
+        &json!({
+            "skill": name, "content": SKILL.replace("test-design", name), "reason": "Three seed failures."
+        }),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_skill_waits_for_review_and_never_assigns_itself() {
+    let (d, _dir) = daemon(vec![
+        create("seed-tests"),
+        create("seed-tests"),
+        FakeTurn::text("Proposed."),
+        create("seed-tests"),
+        FakeTurn::text("Proposed again."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    let target = d.factory_path().join("skills/seed-tests/SKILL.md");
+    let before = std::fs::read(d.factory_path().join("bots/developer/bot.toml")).unwrap();
+    run_to_end(&client, &mut notes, "@developer propose", "completed").await;
+    let (id, ask) = the_change(&client).await;
+    assert!(last_results(&d)[1].contains("already waits"));
+    assert!(!ask.stale);
+    assert_eq!(ask.file, "skills/seed-tests/SKILL.md");
+    assert!(ask.reason.contains("Create"));
+    assert!(changed(&ask).contains(&"+ name: seed-tests".to_string()));
+    assert!(!target.exists());
+    resolve(&client, id, GrantScope::Deny, None).await.unwrap();
+    assert!(!target.exists());
+    run_to_end(&client, &mut notes, "@developer retry", "completed").await;
+    let (id, _) = the_change(&client).await;
+    assert!(
+        edit_proposal(&client, id, "---\nname: seed-tests\ndescription: test\n")
+            .await
+            .is_err()
+    );
+    let edited = NEW.replace("test-design", "seed-tests");
+    edit_proposal(&client, id, &edited).await.unwrap();
+    resolve(&client, id, GrantScope::Once, None).await.unwrap();
+    assert_eq!(std::fs::read_to_string(target).unwrap(), edited);
+    assert_eq!(
+        std::fs::read(d.factory_path().join("bots/developer/bot.toml")).unwrap(),
+        before
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_skill_cannot_replace_any_folder_or_follow_a_swapped_parent() {
+    let (d, _dir) = daemon(vec![
+        create("../outside"),
+        create("browser"),
+        create("secret-plans"),
+        create("fixture"),
+        FakeTurn::text("Proposed."),
+    ])
+    .await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer propose", "completed").await;
+    let (id, ask) = the_change(&client).await;
+    assert_eq!(ask.skill, "fixture");
+    for result in &last_results(&d)[..3] {
+        assert!(result.contains("Nothing was proposed"), "{result}");
+    }
+    let skills = d.factory_path().join("skills");
+    let target = skills.join("fixture/SKILL.md");
+    forge_testkit::write(d.factory_path(), "skills/fixture/SKILL.md", "keep");
+    assert!(the_change(&client).await.1.stale);
+    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "keep");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::rename(&skills, d.factory_path().join("saved")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &skills).unwrap();
+    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    assert!(!outside.path().join("fixture").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_complete_previously_written_skill_can_finish_a_pending_approval() {
+    let (d, _dir) = daemon(vec![create("fixture"), FakeTurn::text("Proposed.")]).await;
+    let (client, mut notes) = d.watcher().await;
+    run_to_end(&client, &mut notes, "@developer propose", "completed").await;
+    let (id, _) = the_change(&client).await;
+    let text = SKILL.replace("test-design", "fixture");
+    let file = "skills/fixture/SKILL.md";
+    forge_testkit::write(d.factory_path(), file, &text);
+    let extra = d.factory_path().join("skills/fixture/extra.md");
+    std::fs::write(&extra, "other").unwrap();
+    assert!(the_change(&client).await.1.stale);
+    assert!(resolve(&client, id, GrantScope::Once, None).await.is_err());
+    std::fs::remove_file(extra).unwrap();
+    assert!(!the_change(&client).await.1.stale);
+    resolve(&client, id, GrantScope::Once, None).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(d.factory_path().join(file)).unwrap(),
+        text
+    );
+}

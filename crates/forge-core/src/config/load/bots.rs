@@ -232,7 +232,10 @@ fn read_skills(
         let builtin = crate::config::builtin_skill(skill.as_str());
         if let (false, Some(text)) = (root.join(&dir).exists(), builtin) {
             match read_skill(skill, text) {
-                Ok(read) => skills.push(read),
+                Ok(read) => skills.push(Skill {
+                    template: template.cloned(),
+                    ..read
+                }),
                 Err(e) => issues.push(rel, format!("Forge's own `{skill}` skill {e}")),
             }
             continue;

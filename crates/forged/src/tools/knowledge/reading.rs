@@ -112,6 +112,10 @@ fn list(factory: &Factory, secrets: &Redactor) -> Read {
     let skills = skills::all(factory, secrets).into_iter();
     let skills = skills.map(|skill| (format!("{}/SKILL.md", skill.dir()), skill.description));
     groups.push(("Skills", skills.collect()));
+    let core = forge_core::config::CORE_SKILLS
+        .iter()
+        .map(|(id, _)| (format!("core/{id}/SKILL.md"), String::new()));
+    groups.push(("Built into Pixelbots", core.collect()));
     let bots = instructed(factory)
         .map(|bot| (bot.instructions_path(), bot.config.bot.description.clone()));
     groups.push(("What each bot is told", bots.collect()));
@@ -139,6 +143,16 @@ fn list(factory: &Factory, secrets: &Redactor) -> Read {
 /// What is called `name`, or what the model is told if nothing is.
 fn find(factory: &Factory, name: &str, secrets: &Redactor) -> Result<Read, String> {
     let root = factory.root.as_path();
+    if let Some(text) = name
+        .strip_prefix("core/")
+        .and_then(|p| p.strip_suffix("/SKILL.md"))
+        .and_then(forge_core::config::builtin_skill)
+    {
+        return Ok(Read {
+            head: name.to_string(),
+            text: text.to_string(),
+        });
+    }
     if knowledge_kind(name).is_some() {
         let text = inside::read_unlinked(root, name, MAX_SHOWN);
         let text = text.map_err(|e| format!("{name} can't be read: {e}."))?;

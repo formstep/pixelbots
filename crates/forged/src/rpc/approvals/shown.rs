@@ -182,7 +182,14 @@ fn ask_info(ask: &Ask, secrets: &Redactor) -> forge_proto::Ask {
             bot: named(&s.bot),
             skill: named(&s.skill),
             file: named(&s.file()),
-            reason: line(&s.reason),
+            reason: if s.create {
+                format!(
+                    "Create a new factory skill without assigning it. {}",
+                    line(&s.reason)
+                )
+            } else {
+                line(&s.reason)
+            },
             tainted: s.tainted,
             diff: Vec::new(),
             more: 0,

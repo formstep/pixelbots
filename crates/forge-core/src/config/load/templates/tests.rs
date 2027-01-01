@@ -214,3 +214,24 @@ fn a_templates_bot_on_disk_but_untrusted_isnt_one() {
     assert!(!f.bots.contains_key("retro-bot"));
     assert!(!f.routines.contains_key("weekly"));
 }
+
+#[test]
+fn a_template_uses_its_own_builtin_fallback_despite_a_factory_override() {
+    let dir = temp_factory();
+    let root = dir.path();
+    install(root);
+    write(
+        root,
+        "skills/skill-creator/SKILL.md",
+        "---\nname: skill-creator\ndescription: Factory override\n---\nLocal.",
+    );
+    write(
+        root,
+        &format!("{T}/bots/retro-bot/bot.toml"),
+        "[bot]\nid = \"retro-bot\"\nname = \"Retro bot\"\n[context]\nskills = [\"skill-creator\"]\n",
+    );
+    let f = load_factory(root).unwrap();
+    let skill = &f.bots["retro-bot"].skills[0];
+    assert_eq!(skill.dir(), "templates/retro/skills/skill-creator");
+    assert_ne!(skill.description, "Factory override");
+}

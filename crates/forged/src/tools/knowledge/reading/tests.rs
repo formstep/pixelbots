@@ -56,6 +56,7 @@ fn it_lists_all_there_is_by_the_names_that_read_it() {
          Specs:\n- knowledge/briefs/export.md: Export\n\
          Skills:\n- skills/draw/SKILL.md: How to draw.\n\
          - templates/retro/skills/look-back/SKILL.md: How to look-back.\n\
+         Built into Pixelbots:\n- core/browser/SKILL.md\n- core/skill-creator/SKILL.md\n- core/skill-evaluator/SKILL.md\n- core/factory-auditor/SKILL.md\n- core/knowledge-maintainer/SKILL.md\n- core/retrospective/SKILL.md\n- core/automation-advisor/SKILL.md\n\
          What each bot is told:\n- bots/developer/system.md\n- bots/lead/system.md\n"
     );
     let names = names.lines().filter_map(|line| line.strip_prefix("- "));

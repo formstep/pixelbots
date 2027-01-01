@@ -14,6 +14,8 @@
 //! tool needs a permission: reading is the bot's own instructions, and a
 //! proposal is itself the ask.
 
+pub mod creation;
+
 use super::proposals::{Proposed, Proposer, Proposing, plain_text};
 use super::{Outcome, Write};
 use crate::inside;
@@ -33,6 +35,7 @@ use std::path::{Component, Path};
 pub enum SkillCall {
     Read(ReadSkillArgs),
     Propose(ProposeSkillArgs),
+    Create(ProposeSkillArgs),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -58,7 +61,7 @@ impl SkillCall {
     pub fn target(&self) -> String {
         match self {
             Self::Read(a) => format!("{}/{}", a.skill, a.file.as_deref().unwrap_or(SKILL_MD)),
-            Self::Propose(a) => format!("{}/{SKILL_MD}", a.skill),
+            Self::Propose(a) | Self::Create(a) => format!("{}/{SKILL_MD}", a.skill),
         }
     }
 }

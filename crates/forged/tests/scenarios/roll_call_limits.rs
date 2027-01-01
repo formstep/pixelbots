@@ -85,6 +85,7 @@ pub(crate) fn calls_that_do_more() -> Vec<(&'static str, Value)> {
         ("comment_on_card", json!({ "card": 1, "text": "On it." })),
         ("move_card", json!({ "card": 1, "column": "done" })),
         ("edit_card", json!({ "card": 1, "title": "Mine now" })),
+        ("propose_new_skill", change.clone()),
         ("propose_skill_change", change),
         ("propose_brief", brief),
         ("propose_glossary_term", term),

@@ -40,8 +40,8 @@ pub use schema::{
     McpRuleToml, ModelSection, PermissionsSection, PolicyToml, RoutinesSection, Sandbox,
 };
 pub use skills::{
-    MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, after_front_matter, builtin_skill, front_matter,
-    read_skill, read_skill_without,
+    CORE_SKILLS, MAX_DESCRIPTION, MAX_SKILL, Skill, SkillError, after_front_matter, builtin_skill,
+    front_matter, read_skill, read_skill_without,
 };
 pub use team::{LEAD, Team};
 
