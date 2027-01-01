@@ -28,6 +28,11 @@ struct PhoneTalkButton: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .top) {
+            ReceiptLine(store: store, joined: true)
+                .padding(.horizontal, Corner.field)
+                .alignmentGuide(.top) { $0[.bottom] }
+        }
         .padding(.horizontal, Phone.dockInset)
     }
 }

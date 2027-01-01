@@ -116,25 +116,14 @@ struct Landed: Equatable {
     /// None where the chat you're in says it.
     @MainActor
     init?(_ sent: Sent, of writer: Writer) {
-        let leader = writer.store.leader
         switch sent {
-        case .posted(let result):
-            let went = Talk(place: result.message.channel, leader)
-            guard writer.isPage || went != writer.talk else { return nil }
-            // One that names a card may have gone to that card.
-            let at = went == writer.talk ? writer.at : leader.at(result.message.channel)
-            let isBusy = result.runs.contains { writer.store.isBusy($0.bot, but: $0.id) }
-            self.init(
-                starts: .sent(result.runs.map(\.bot), at, isBusy: isBusy), talk: went)
+        case .posted: return nil // The window's receipt follows it onto pages.
         case .refused(let words):
-            guard writer.isPage else { return nil }
             self.init(starts: Starts(.words(flowing(words)), isBad: true))
         case .held:
-            guard writer.isPage else { return nil }
-            self.init(starts: Starts(.words("Not sent yet · it's \(writer.at)")), talk: writer.talk)
+            self.init(starts: Starts(.words("Not sent yet")))
         case .unconfirmed:
-            guard writer.isPage else { return nil }
-            self.init(starts: Starts(.words("Not confirmed · it's \(writer.at)")), talk: writer.talk)
+            self.init(starts: Starts(.words("Not confirmed")))
         }
     }
 
@@ -238,21 +227,22 @@ struct Over: View {
         let bots = mentioned(in: text, bots: (store.bots.value ?? []).map(\.id))
         Group {
             if !bots.isEmpty, !isDesk {
-                chips(bots)
+                chips(bots).padding(.bottom, Space.m)
             } else if let landed {
                 sent(landed)
+                    .modifier(PromptTab())
+                    .padding(.horizontal, Corner.field)
             } else if isDesk, text.hasPrefix("/") {
                 CommandLine(text: text)
             } else if let starts = Starts.writing(text, writer.place, preview, store.leader) {
                 StartsLine(starts: starts, looks: looks)
-                    .padding(.horizontal, Space.xs)
-                    .padding(.bottom, -Space.xs)
+                    .modifier(PromptTab())
+                    .padding(.horizontal, Corner.field)
                     .onChange(of: starts, initial: true) { _, starts in
                         AccessibilityNotification.Announcement(starts.words).post()
                     }
             }
         }
-        .padding(.bottom, Space.m)
     }
 
     private var looks: Looks { writer.store.looks }
@@ -323,8 +313,11 @@ private struct CommandLine: View {
             Text(verbatim: "Now say \(what), then press Return.")
                 .type(.subheadline)
                 .foregroundStyle(Paint.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Space.l)
+                .modifier(PromptTab())
+                .padding(.horizontal, Corner.field)
         }
     }
 }
@@ -367,10 +360,11 @@ extension Whereabouts {
     }
 }
 
-private struct StartsLine: View {
+struct StartsLine: View {
     let starts: Starts
     let looks: Looks
     var opens = false
+    var mark: Standing?
 
     @Environment(\.measures) private var measures
 
@@ -386,7 +380,17 @@ private struct StartsLine: View {
             words
                 .type(.subheadline)
                 .foregroundStyle(starts.isBad ? Paint.text : .muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let mark, let symbol = mark.mark {
+                Symbol(symbol).drawn(marking: .subheadline, measures)
+                    .foregroundStyle(Paint(markOf: mark))
+                    .type(.subheadline)
+                    .livingMarks(mark == .working)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+            }
             if opens { Opens() }
         }
         .accessibilityElement(children: .combine)
@@ -396,7 +400,7 @@ private struct StartsLine: View {
         starts.parts.reduce(Text(verbatim: "")) { line, part in
             switch part {
             case .words(let words): Text("\(line)\(Text(verbatim: words))")
-            case .name(let name): Text("\(line)\(Text(verbatim: name).foregroundStyle(Paint.text))")
+            case .name(let name): Text("\(line)\(Text(verbatim: name).fontWeight(.semibold).foregroundStyle(Paint.text))")
             }
         }
     }

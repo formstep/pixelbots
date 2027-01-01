@@ -54,8 +54,11 @@ struct ChatBrowsing: ViewModifier {
             .onChange(of: top, initial: true) {
                 if $1.isWanted { Task { await store.readOlder(in: talk, once: scroll.awaitsOlder) } }
             }
-            .onChange(of: previous.ready) {
-                previous.goes(in: scroll, isReadable: isReadable)
+            .onChange(of: previous.ready, initial: true) {
+                if isReadable { previous.goes(in: scroll, isReadable: true) }
+            }
+            .onChange(of: isReadable) {
+                if $1 { previous.goes(in: scroll, isReadable: true) }
             }
             // Once, so that nobody who reads on is pulled back.
             .onChange(of: previous.landed) { _, id in
