@@ -40,3 +40,9 @@ This is optional and requires building the iPhone app and running your own relay
   <a href="docs/screenshots/iphone-approval.png"><img src="docs/screenshots/iphone-approval.png" width="32%" alt="The tester asks to run the workspace tests in the shop folder"></a>
   <a href="docs/screenshots/iphone-bots.png"><img src="docs/screenshots/iphone-bots.png" width="32%" alt="The Bots tab shows current work and items that need an answer"></a>
 </p>
+
+## License
+
+Unless otherwise noted, Pixelbots source code is subject to the terms of the
+[Mozilla Public License 2.0](LICENSE) (MPL-2.0). Bundled fonts, icons and skills
+retain their own licenses.
