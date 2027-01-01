@@ -47,6 +47,9 @@ enum Phone {
     static let pinnedTint = 0.6
     /// How much of the canvas lies over what passes the screen's very edge.
     static let edgeShade = 0.9
+    /// The same behind the words of a bar, and how far into the shade they stand.
+    static let barShade = 0.75
+    static let barMiddle = 0.35
     static let promptTint = 0.7
 }
 

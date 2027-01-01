@@ -7,17 +7,25 @@ struct EdgeShade: View {
     let edge: VerticalEdge
 
     var body: some View {
-        LinearGradient(
+        // The room it takes stays within the safe area; only its ground goes
+        // on to the edge.
+        Color.clear
+            .frame(height: edge == .top ? Space.l : nil)
+            .background { shade.ignoresSafeArea(edges: edge == .top ? .top : .bottom) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var shade: some View {
+        let ground = Paint.canvas.color(scheme)
+        return LinearGradient(
             stops: [
-                .init(color: Paint.canvas.color(scheme).opacity(0), location: 0),
-                .init(color: Paint.canvas.color(scheme).opacity(Phone.edgeShade), location: 1),
+                .init(color: ground.opacity(0), location: 0),
+                // Most of it is there by the middle of a bar, where its words are.
+                .init(color: ground.opacity(Phone.barShade), location: Phone.barMiddle),
+                .init(color: ground.opacity(Phone.edgeShade), location: 1),
             ],
-            startPoint: edge == .top ? .bottom : .top, endPoint: edge == .top ? .top : .bottom
-        )
-        .frame(height: edge == .top ? Space.l : nil)
-        .ignoresSafeArea(edges: edge == .top ? .top : .bottom)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+            startPoint: edge == .top ? .bottom : .top, endPoint: edge == .top ? .top : .bottom)
     }
 
     @Environment(\.colorScheme) private var scheme

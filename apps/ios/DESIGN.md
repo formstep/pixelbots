@@ -263,7 +263,7 @@ Lists and work pages begin at the top. Chat opens at the newest message. A short
 rests over the prompt. The last thing on a page can be scrolled `space-2xl` clear of its dock.
 **What scrolls is never cut (Onur, 2027-01-01, in place of the solid grounds).** It runs to the screen's top
 and foot behind the bar, the prompt and the tabs, blurred by the system's soft scroll edge. Over it lies
-`canvas`, from nothing to `edgeShade` (0.9) at the very edge (`EdgeShade`), so that the words on the controls
+`canvas`, from nothing over `barShade` (0.75) behind a bar's words to `edgeShade` (0.9) at the very edge (`EdgeShade`), so that the words on the controls
 win. What floats lies over it and takes no room: To newest, the questions, the receipt.
 
 Every tab keeps its own NavigationStack. A link pushes within the tab you're in. Back and
