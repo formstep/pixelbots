@@ -29,13 +29,10 @@ struct ChatResultBubble: View {
                         .padding(.top, Fixed.resultInset)
                 }
                 VStack(alignment: .leading, spacing: Space.m) {
-                    Text("Result · \(inALine(result.project))")
+                    Text(verbatim: "\(inALine(result.project)) · #\(result.card) · \(inALine(result.title))")
                         .type(.subheadlineSemibold).foregroundStyle(Paint.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: inALine(result.words)).type(.headline).foregroundStyle(Paint.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: "#\(result.card) · \(inALine(result.title))")
-                        .type(.footnote).foregroundStyle(Paint.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     ChatActionLabel(title: "See details")
                 }
@@ -50,7 +47,7 @@ struct ChatResultBubble: View {
         }
         .buttonStyle(.plain)
         .hovered(Corner.bubble)
-        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). See details"))
+        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.project)), card \(result.card), \(inALine(result.title)). \(inALine(result.words)) See details"))
         .accessibilityHint("Opens the work")
     }
 }

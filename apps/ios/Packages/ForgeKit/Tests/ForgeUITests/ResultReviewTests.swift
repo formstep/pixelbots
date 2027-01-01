@@ -26,7 +26,7 @@ import Testing
             let button = try #require(try await stage.heard().first { $0.role == "AXButton" && $0.label.contains(result.words) })
             #expect(button.label.hasPrefix(PhoneResultWarning.words) == tainted)
             #expect(button.label.hasSuffix("See details"))
-            #expect(button.label.contains("card \(result.card), \(result.title)"))
+            #expect(button.label.contains("\(result.project), card \(result.card), \(result.title). \(result.words)"))
             #expect(try await stage.heard().count { $0.role == "AXButton" && $0.label.contains("See details") } == 1)
             if !tainted && !isDesk {
                 try stage.picture().keep(hasPicture ? "result-button-picture" : "result-button-text")
