@@ -35,6 +35,58 @@ import Testing
         return try #require(heard.first { $0.role == "AXButton" && $0.label == name }, "Missing \(name): \(heard.map(\.label))")
     }
 
+    @Test(arguments: ["button", "words"])
+    func aSavedChatDraftDoesNotLockAnOpenedQuestion(_ answer: String) async throws {
+        let ask = try #require(Asks.all["command"]?.first)
+        let (stage, demo, link, whereabouts) = try await stage(ask)
+        try await button("Later", in: stage).press()
+        try await stage.settle()
+        try await stage.write()
+        let editor = try #require(stage.draftEditor)
+        editor.insertText("keep my chat draft", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await stage.settle()
+        #expect(!demo.store.answerInteraction.allows(.button, to: 3))
+        let count = demo.store.waiting
+        try await button("\(count) \(count == 1 ? "question waits" : "questions wait")", in: stage).press()
+        try await Task.sleep(for: Desk.rest * 2)
+        try await stage.settle()
+        #expect(demo.store.answerInteraction.allows(.button, to: 3))
+        #expect(try await button("Allow once", in: stage).isOn)
+        if answer == "words" {
+            try await stage.write()
+            let field = try #require(stage.draftEditor)
+            field.insertText("answer in my own words", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await stage.settle()
+            #expect(try await button("Send", in: stage).isOn)
+            try await button("Send", in: stage).press()
+        } else {
+            try await button("Allow once", in: stage).press()
+        }
+        try await until { whereabouts.questions(in: demo.store).receipts.count == 1 }
+        try await stage.settle()
+        #expect(link.answers.count == 1)
+        #expect(demo.store.chat(.lead).draft == "keep my chat draft")
+        #expect(try await stage.heard().contains { $0.role == "AXTextField" && $0.value == "keep my chat draft" })
+    }
+
+    @Test func anArrivingQuestionLeavesASavedDraftInSight() async throws {
+        let ask = try #require(Asks.all["command"]?.first)
+        let (stage, demo, link, _) = try await stage(ask)
+        link.replace("[]")
+        demo.store.retry([.asks])
+        await demo.store.settled()
+        demo.store.chat(.lead).draft = "keep my chat draft"
+        try await stage.settle()
+        link.replace(json(ask))
+        demo.store.retry([.asks])
+        await demo.store.settled()
+        try await stage.settle()
+        #expect(demo.store.asks.value?.isEmpty == false)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXTextField" && $0.value == "keep my chat draft" })
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "Allow once" })
+    }
+
     @Test func writingDisablesThisQuestionsButtonsAndAnotherMountedQuestionsButtons() async throws {
         let ask = try #require(Asks.all["command"]?.first)
         let (stage, demo, link, _) = try await stage(ask)

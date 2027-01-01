@@ -176,6 +176,7 @@ struct Dock: View {
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let questionContext {
+                // One that arrives waits beside a saved draft too; opened, it may be answered.
                 PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
                     if let hint { prompt(hint) }
                 }
@@ -218,13 +219,7 @@ struct Dock: View {
                 isWriting = true
             }
         }
-        .onChange(of: isWriting || !draft.isEmpty, initial: true) { _, writing in
-            writer?.store.answerInteraction.writingPrompt(writing, in: answerDraft)
-        }
-        .onDisappear {
-            landed = nil
-            writer?.store.answerInteraction.writingPrompt(false, in: answerDraft)
-        }
+        .onDisappear { landed = nil }
         .sensoryFeedback(.impact(weight: .light), trigger: went)
         .sensoryFeedback(.error, trigger: cameBack)
     }
@@ -261,6 +256,14 @@ struct Dock: View {
             .modifier(Previewed(writer: writing, text: draft, preview: $preview))
         }
         .padding(.horizontal, isDesk ? Space.l : Phone.dockInset)
+        // A saved draft isn't writing. When a question replaces the prompt,
+        // it also releases the keyboard's answer lock without losing the draft.
+        .onChange(of: isWriting, initial: true) { _, writing in
+            writer?.store.answerInteraction.writingPrompt(writing, in: answerDraft)
+        }
+        .onDisappear {
+            writer?.store.answerInteraction.writingPrompt(false, in: answerDraft)
+        }
     }
 
     /// A chat's own, or the one that follows you between the pages.
