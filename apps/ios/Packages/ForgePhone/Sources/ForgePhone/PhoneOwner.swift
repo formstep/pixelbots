@@ -24,7 +24,7 @@ public struct PhoneOwner: OwnerCheck {
         nonisolated(unsafe) let context = LAContext()
         return await withTaskCancellationHandler {
             let said = try? await context.evaluatePolicy(
-                .deviceOwnerAuthentication, localizedReason: "Open Forge")
+                .deviceOwnerAuthentication, localizedReason: "Open Pixelbots")
             return said == true
         } onCancel: {
             context.invalidate()
