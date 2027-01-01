@@ -40,10 +40,12 @@ Run this on the Mac hosting the factory. If you have several factories, use
 forge say ':model codex gpt-6.1-sol'
 ```
 
-If you chose a project folder, Pixelbots asks whether the lead may read it.
+If your project folder has anything visible besides the factory folder, Pixelbots
+asks whether the lead may read it.
 **Yes** allows the lead to read files and Git history in this factory’s projects,
 including future ones. **Not now** keeps those reads subject to approval.
-Either answer starts the lead. Your provider may receive what the bot reads.
+Either answer starts the lead. If there’s no question, your first task starts it.
+Your provider may receive what the bot reads.
 
 Describe a task. The lead can propose projects and bots for your approval.
 
@@ -173,14 +175,10 @@ Removing the folder by hand, or pulling a teammate's commit that removes it, wor
 You talk to bots in the factory's chat, in a project's chat and on a card. In the factory's chat is
 every bot; in a project's chat are its bots and the lead.
 
-The Mac app's sidebar has the lead, bots and projects. Choose a project for Now, Done, Next and
-Files; choose a bot for Now and its timeline. Only Chat has a prompt. Talk to a bot, Talk about
-a project and Talk about this work open Chat with the right words begun, keeping your draft.
-Settings holds knowledge, memory, routines and the team's controls.
-
-Mention the bots you want, by id (`@tester`) or by the `name` in their `bot.toml`, and they answer.
-The line over the prompt says whom your message starts; Enter sends it. Talk to a bot begins
-its mention for you.
+On the Mac, projects, cards and bots each have their own prompt and draft.
+The prompt adds the project name or card number for you. A bot’s page sends to
+that bot. In Chat, mention a bot by id (`@tester`) or by its name in `bot.toml`.
+Check the recipient above the prompt before pressing Enter.
 
 A message that names no bot goes to your factory's lead, at once: each one is a run. The lead is
 the bot `lead`, or the one `default_bot` under `[chat]` in `forge.toml` names, and it's in every
@@ -192,8 +190,8 @@ only those with something to tell you write; if none has, Forge says so in one l
 does any work for it or asks you for anything, so mention the bots that should do something by
 name: `@all @docs-writer fix the build` starts docs-writer and only asks the rest.
 
-A message that's only `stop` ends what goes on there: `stop` or `@all stop` every run in the
-chat, `@docs-writer stop` only docs-writer's. `stop guys` and `please stop now` do too, but
+**Closing the Mac window leaves bots running.** Send `stop` or `@all stop` to end every run
+in the current chat. Use `@docs-writer stop` to stop only that bot. `stop guys` and `please stop now` do too, but
 `stop using tabs` is a message like any other. Forge says in one line which runs it stopped.
 
 From a shell:
