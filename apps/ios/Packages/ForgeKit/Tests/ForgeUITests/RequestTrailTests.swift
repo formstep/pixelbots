@@ -113,6 +113,24 @@ import Testing
         #expect(demo.store[card: 80].value?.card.title == title)
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func titleFallbackHasNoInventedAuthorAndStandsOnlyUnderAResult(_ desk: Bool, _ hasResult: Bool) async throws {
+        let title = "The original title without a known author"
+        let demo = try await Demo(link: RequestTrailLink(title: title, hasResult: hasResult))
+        let stage = try await Stage(
+            Group {
+                if desk { DeskPushed(session: demo.session, store: demo.store, place: .card(80)).environment(\.isDesk, true) }
+                else { PhoneWork(session: demo.session, store: demo.store, number: 80, tab: .chats) }
+            }, of: demo.session, desk ? window(1180) : .dark, at: .card(80))
+        try await until { demo.store[card: 80].value != nil && demo.store.shelf.results.value != nil }
+        try await stage.scroll()
+        let heard = try await stage.heard()
+        let titleFrames = Set(heard.filter { $0.label == title }.map { $0.frame.debugDescription })
+        #expect(titleFrames.count == 1, "one drawn title; SwiftUI may expose the same element twice")
+        #expect(!heard.contains { $0.label == "What the card asks for, written by you" })
+        if hasResult { #expect(heard.contains { $0.label == "What the card asks for" }) }
+    }
+
     @Test(arguments: [false, true], [ColorScheme.dark, .light])
     func resultToRequestToWork(_ desk: Bool, _ scheme: ColorScheme) async throws {
         let demo = try await Demo(link: RequestTrailLink(title: "Original long request to refund individual items without losing the rest of the order"))

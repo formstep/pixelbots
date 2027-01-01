@@ -21,6 +21,7 @@ struct AskView: View {
     var hasAnswersUnder = false
 
     @Environment(\.promptQuestionQueue) private var questionQueue
+    @Environment(\.isDesk) private var isDesk
 
     @Environment(\.measures) private var measures
     @Environment(\.device) private var device
@@ -28,7 +29,9 @@ struct AskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            HStack(alignment: .top, spacing: Space.s) {
+            let head = isDesk ? AnyLayout(QuestionHeadLayout(spacing: Space.s, flexible: 0))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s))
+            head {
                 AskHead(page: page, look: look, talk: talk)
                 if let questionQueue { QuestionControls(queue: questionQueue) }
             }
@@ -130,6 +133,7 @@ private struct AskHead: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.isDesk) private var isDesk
     @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
@@ -152,9 +156,11 @@ private struct AskHead: View {
     }
 
     private var line: some View {
-        HStack(alignment: .top, spacing: Space.m) {
+        let row = isDesk ? AnyLayout(QuestionHeadLayout(spacing: Space.m, flexible: 1))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.m))
+        return row {
             if page.bot != nil {
-                FaceView(look: look, pixel: Pixel.row).padding(.top, Space.xs)
+                FaceView(look: look, pixel: Pixel.row).padding(.top, isDesk ? 0 : Space.xs)
             } else {
                 LeadSymbol(symbol: .waits, paint: .accentFill)
                     .frame(height: measures.line + Space.xs + Fixed.askHead)
@@ -169,7 +175,7 @@ private struct AskHead: View {
                         .foregroundStyle(Paint.muted)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: Space.tap, alignment: isDesk ? .leading : .topLeading)
             if talk != nil, !size.isAccessibilitySize {
                 Symbol.opens.drawn(beside: .body, measures)
                     .foregroundStyle(Paint.muted)

@@ -29,6 +29,7 @@ final class FakeLink: Link {
         var closes = 0
         var errors: [ForgeWire.Method: LinkError] = [:]
         var answers: [ForgeWire.Method: String] = [:]
+        var historyPages: [Int: String] = [:]
         var newest: Int?
         var most: [ForgeWire.Method: Int] = [:]
         var limits: [Int] = []
@@ -83,6 +84,8 @@ final class FakeLink: Link {
         if let error { throw error }
         // Nobody waits for it any more.
         if Task.isCancelled { throw LinkError.noAnswer }
+        if method == .channelHistory, let before = json?["before"] as? Int,
+           let page = hand.withLock({ $0.historyPages[before] }) { return Data(page.utf8) }
         if let answer = hand.withLock({ $0.answers[method] }) { return Data(answer.utf8) }
         if method == .subscribe, let newest = hand.withLock(\.newest) {
             return try Wire.encode(SubscribeResult(factory: "acme", lastSeq: newest))
@@ -134,6 +137,10 @@ final class FakeLink: Link {
     /// It answers with this JSON from now on.
     func answer(_ method: ForgeWire.Method, _ json: String) {
         hand.withLock { $0.answers[method] = json }
+    }
+
+    func history(before: Int, _ json: String) {
+        hand.withLock { $0.historyPages[before] = json }
     }
 
     /// An answer with more than `most` of something is longer than a phone

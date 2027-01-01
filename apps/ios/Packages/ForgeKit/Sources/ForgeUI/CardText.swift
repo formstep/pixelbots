@@ -12,9 +12,15 @@ struct Written: Equatable {
     /// wrote on the card. One that says nothing doesn't say it's clean, and
     /// neither does the app.
     let isTainted: Bool
+    let hasKnownAuthor: Bool
+
+    init(by: Actor, isTainted: Bool, hasKnownAuthor: Bool = true) {
+        (self.by, self.isTainted, self.hasKnownAuthor) = (by, isTainted, hasKnownAuthor)
+    }
 
     /// What VoiceOver says before the text.
     var spoken: String {
+        guard hasKnownAuthor else { return "What the card asks for" }
         let who =
             switch by {
             case .you: "you"
@@ -36,7 +42,10 @@ struct Written: Equatable {
 }
 
 extension CardDetail {
-    var written: Written { Written(by: descriptionBy, isTainted: tainted ?? false) }
+    var written: Written {
+        Written(by: asksFor == nil ? .other("") : descriptionBy, isTainted: tainted ?? false,
+                hasKnownAuthor: asksFor != nil)
+    }
 
     /// The warning under its title, where none stands over its text. A text
     /// that a bot wrote any of stays that bot's, so with one of yours or
@@ -52,8 +61,8 @@ extension CardDetail {
 
     /// The request under a finished result. The result's headline is never
     /// a substitute for the card's own title when there is no description.
-    var finishedRequest: String? {
-        asksFor ?? (card.title.allSatisfy(\.isWhitespace) ? nil : card.title)
+    func request(showingResult: Bool) -> String? {
+        asksFor ?? (showingResult && !card.title.allSatisfy(\.isWhitespace) ? card.title : nil)
     }
 
     /// Its text. None if it has none, or nothing but spaces.
@@ -83,6 +92,15 @@ struct WrittenBy: View {
     @Environment(\.measures) private var measures
 
     var body: some View {
+        if !written.hasKnownAuthor {
+            heard(Color.clear.frame(height: measures.line))
+                .padding(.bottom, -measures.line)
+        } else {
+            attribution
+        }
+    }
+
+    @ViewBuilder private var attribution: some View {
         switch written.by {
         case .you:
             // On the text's first line, so that it takes no room.

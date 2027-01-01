@@ -149,7 +149,7 @@ struct OutgoingView: View {
                 reading: reading, parts: reading.parts.indices, bots: bots, showAll: showAll)
             switch message.state {
             case .going: EmptyView()
-            case .held: under("Not sent yet", sends: isRetained ? "Send again" : "Send", canDelete: isRetained || isConnected)
+            case .held: under("Not sent yet", sends: message.hasBeenAttempted ? "Send again" : "Send", canDelete: isRetained || isConnected)
             case .unconfirmed:
                 under(
                     isTooOld ? device.said(Self.tooOld) : "Not confirmed", sends: "Send again",

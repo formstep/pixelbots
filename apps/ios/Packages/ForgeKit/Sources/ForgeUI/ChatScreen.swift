@@ -153,11 +153,9 @@ struct ChatScreen: View {
         let lines = chatLines(
             chat.words, runs: runs, waiting: Set((store.asks.value ?? []).map(\.id)),
             foldsRuns: card != nil, at: Moment(session.clock.now(), calendar: session.clock.calendar))
-        for case .bots(let last, let earlier) in lines where earlier.contains(where: { $0.id == message.id }) {
-            opened.insert(last.replyId)
-            return last.replyId
-        }
-        return message.authorKind == .known(.bot) ? message.replyId : message.id
+        let landing = ReplyLanding(message: message, lines: lines)
+        if landing.opensFold { opened.insert(landing.row) }
+        return landing.row
     }
 
     private func findPrevious() {

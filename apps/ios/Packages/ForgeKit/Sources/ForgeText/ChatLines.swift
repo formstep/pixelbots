@@ -79,7 +79,17 @@ public struct ChatWords: Sendable {
         spots: [String: Spot] = [:]
     ) {
         // Your shell's output is yours, on the Mac.
-        let shown = messages.filter { $0.authorKind != .known(.shell) }
+        let answers = Set(messages.filter { $0.authorKind == .known(.forge) }.compactMap { $0.approval?.answers?.id })
+        let shown = messages.filter { message in
+            guard message.authorKind != .known(.shell), !message.omitsNotice else { return false }
+            // An answer stands in place of its resolved ask, with your
+            // words. A gone ask has no resolution and keeps its whole line.
+            if message.authorKind == .known(.forge), let ended = message.ended, ended.how != .unknown,
+               let id = message.approval?.asks?.id, answers.contains(id) {
+                return false
+            }
+            return true
+        }.map { $0.resolvedNotice() }
         let all =
             shown.map { (Word.message($0), spots[$0.replyId] ?? Spot(after: $0.seq, place: 0)) }
             + writing.map {
@@ -186,7 +196,7 @@ private func line(
     case .known(.you): .yours(message)
     case .known(.bot): .bots(message, earlier: earlier)
     case .known(.forge), .known(.shell), .other:
-        if let ask = message.approval?.asks, waiting.contains(ask.id) {
+        if message.ended == nil, let ask = message.approval?.asks, waiting.contains(ask.id) {
             .asks(message.id, id: ask.id, what: inALine(ask.what))
         } else {
             .forges(message)
