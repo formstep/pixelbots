@@ -169,7 +169,8 @@ struct Dock: View {
         let showsList = free - Space.l - Space.xxl >= measures.line
         VStack(spacing: Space.m) {
             if let questionContext {
-                PromptQuestions(context: questionContext, isWriting: isWriting, room: room - Space.xxl) {
+                // One that arrives waits beside a saved draft too; opened, it may be answered.
+                PromptQuestions(context: questionContext, isWriting: isWriting || !draft.isEmpty, room: room - Space.xxl) {
                     if let hint { prompt(hint) }
                 }
             } else if let hint {
