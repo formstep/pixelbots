@@ -36,7 +36,7 @@ struct PhoneBots: View {
             ScrollViewReader { strip in
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: Space.s) {
-                        ForEach(store.team.filter { $0.id != store.lead?.id }, id: \.id) { bot in
+                        ForEach(store.team, id: \.id) { bot in
                             PhoneBotChoice(
                                 bot: bot, seen: seen, selected: selected,
                                 choose: { selected = selected == bot.id ? nil : bot.id })

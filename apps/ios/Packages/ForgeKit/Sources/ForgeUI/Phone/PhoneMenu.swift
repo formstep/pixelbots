@@ -12,7 +12,9 @@ struct PhoneMenu: View {
 
     var body: some View {
         Menu {
-            if let work = session.shownWork { WorkMenuItem(work: work) }
+            if let work = session.shownWork {
+                WorkMenuItem(work: work, symbol: work.isPaused ? "play.fill" : "pause.fill")
+            }
             Button("Used today", systemImage: "chart.pie") { whereabouts.push(.used) }
             Button("Settings", systemImage: "gearshape", action: settings)
             if (session.factories.value?.count ?? 0) > 1 {

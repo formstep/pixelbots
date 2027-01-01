@@ -37,8 +37,17 @@ struct PhoneProject: View {
                     PhoneSection(name: "Next", all: work.next.count > 3 ? work.next.count : nil, open: { whereabouts.push(.next(name)) })
                     ForEach(work.next.prefix(3), id: \.number) { PhoneWorkRow(card: $0, seen: seen) }
                 }
-                if board.cards.isEmpty {
-                    EmptyLine("No work here yet. Ask the lead in Chat.")
+                // Done cards without accepted results draw no section. Base
+                // emptiness on what can be shown, not the board's card count.
+                // Missing or failed reads must never masquerade as emptiness.
+                let results = store.shelf[results: name, before: nil]
+                if project != nil, work.now.isEmpty, work.next.isEmpty,
+                    results.value?.total == 0, results.value?.results.isEmpty == true,
+                    results.value?.next == nil,
+                    results.problem == nil, store[board: name].problem == nil,
+                    store.projects.problem == nil, store.bots.problem == nil, store.asks.problem == nil
+                {
+                    EmptyLine("Nothing is in progress or planned. Finished work appears here when it has a result.")
                 }
             }
         }
