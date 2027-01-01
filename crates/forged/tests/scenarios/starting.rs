@@ -58,6 +58,21 @@ async fn a_new_factory_has_its_lead_alone_unless_a_script_names_more() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn improvement_routines_do_not_inherit_an_earlier_factory_switch() {
+    use forge_core::routine::Switch;
+    let d = after_an_earlier_factory().await;
+    init(&d, &d.client().await, json!({"bots": ["process-coach"]}))
+        .await
+        .unwrap();
+    let state = d
+        .store()
+        .read(|c| forge_store::routines::state(c, "weekly-audit", Switch::Off))
+        .await
+        .unwrap();
+    assert_eq!(state.switch, Switch::Off);
+}
+
 /// Each reason it isn't made is said, and nothing is written.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_factory_that_cant_be_made_writes_nothing() {
@@ -117,6 +132,12 @@ async fn after_an_earlier_factory() -> Daemon {
     .await;
     keeps_a_rule_for(&mut d, "backend-developer", "always").await;
     kept_by(&d, "backend-developer", "Use npm.").await;
+    d.store()
+        .write(0, |tx| {
+            forge_store::routines::switch(tx, "weekly-audit", forge_core::routine::Switch::On)
+        })
+        .await
+        .unwrap();
     d.stop().await;
     std::fs::remove_file(d.home.path().join("daemon.toml")).expect("forgotten");
     for entry in std::fs::read_dir(d.factory_path()).expect("the factory") {

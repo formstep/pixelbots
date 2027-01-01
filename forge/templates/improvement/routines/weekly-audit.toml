@@ -1,0 +1,13 @@
+[routine]
+name = "weekly-audit"
+
+[trigger]
+on = "schedule"
+cron = "0 9 * * 1"
+
+[action]
+bot = "process-coach"
+instruction = "Read factory-auditor. Use read_knowledge to review the factory's skills and instructions. Check for stale references, overlap, missing checks and repeated corrections. Report evidence, missing data and proposed owners. Do not fetch updates, run code, change files or start evaluations."
+
+[guards]
+daily_tokens = 20000

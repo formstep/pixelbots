@@ -198,3 +198,49 @@ async fn a_comment_from_a_tainted_run_taints_the_retro() {
         retro.taint_sources
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enabled_starter_retro_can_propose_a_skill_but_cannot_publish_it() {
+    let text = "---\nname: export-notes\ndescription: Review an export\n---\nCheck the header.";
+    let d = Daemon::start_with([
+        FakeTurn::call("", "read_skill", &json!({"skill":"retrospective"})),
+        FakeTurn::call("", "read_knowledge", &json!({"name":"core/skill-evaluator/SKILL.md"})),
+        FakeTurn::call("", "propose_new_skill", &json!({"skill":"export-notes","content":text,"reason":"The export lost a header."})),
+        FakeTurn::text("Review pending."),
+    ], |root| {
+        crate::routines::name_host(root, MAC);
+        let (config, system) = forge_core::starter::bot("process-coach").unwrap();
+        forge_testkit::write(root, "bots/process-coach/bot.toml",&format!("{config}\n[context]\nskills = [\"retrospective\"]\n"));
+        forge_testkit::write(root, "bots/process-coach/system.md", system);
+        for (path, body) in forge_core::starter::IMPROVEMENT {
+            forge_testkit::write(root, &format!("templates/improvement/{path}"), body);
+        }
+    }).await;
+    let (client, mut notes) = d.watcher().await;
+    looked(&d).await;
+    let _: forge_proto::RoutineInfo = call(
+        &client,
+        method::ROUTINE_ENABLE,
+        json!({"name":"card-retro"}),
+    )
+    .await;
+    let card: CardInfo = call(
+        &client,
+        method::CARD_CREATE,
+        json!({"title":"Export","description":"Fix a missing header."}),
+    )
+    .await;
+    move_to(&client, card.number, "done").await;
+    let run = started(&client, &mut notes, "card-retro").await;
+    assert_eq!(run.bot, "process-coach");
+    let results = harness::last_results(&d);
+    assert!(results[0].contains("name: retrospective"), "{results:?}");
+    assert!(results[1].contains("name: skill-evaluator"), "{results:?}");
+    let pending = harness::approvals(&client).await;
+    assert!(
+        pending.iter().any(
+            |a| matches!(&a.ask, forge_proto::Ask::SkillChange(s) if s.skill == "export-notes")
+        )
+    );
+    assert!(!d.factory_path().join("skills/export-notes").exists());
+}

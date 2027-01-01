@@ -82,6 +82,23 @@ pub const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The same opt-in routines exercised by the development factory. Installing
+/// them as a template keeps both switches off on each Mac.
+pub const IMPROVEMENT: &[(&str, &str)] = &[
+    (
+        "template.toml",
+        include_str!("../../../forge/templates/improvement/template.toml"),
+    ),
+    (
+        "routines/card-retro.toml",
+        include_str!("../../../forge/templates/improvement/routines/card-retro.toml"),
+    ),
+    (
+        "routines/weekly-audit.toml",
+        include_str!("../../../forge/templates/improvement/routines/weekly-audit.toml"),
+    ),
+];
+
 /// The starter's bots, the lead first.
 pub const BOTS: &[&str] = &[
     "lead",

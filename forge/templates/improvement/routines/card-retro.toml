@@ -1,0 +1,15 @@
+[routine]
+name = "card-retro"
+
+[trigger]
+on = "card"
+events = ["moved"]
+column = "done"
+
+[action]
+bot = "process-coach"
+instruction = "Read retrospective and review the supplied card story. Check earlier corrections against existing skills. If a reusable procedure is missing, use skill-creator to propose it for review. For an existing skill, send the evidence to its owner. Cite the proposal number on this card."
+
+[guards]
+once_per = "card"
+daily_tokens = 30000

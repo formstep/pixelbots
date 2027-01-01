@@ -94,6 +94,11 @@ pub fn write(dir: &Path, new: &New) -> anyhow::Result<()> {
         "knowledge/GLOSSARY.md",
         "# Glossary\n\n| Term | Meaning |\n|---|---|\n",
     )?;
+    if bots.contains(&"process-coach") {
+        for (file, text) in starter::IMPROVEMENT {
+            put(dir, &format!("templates/improvement/{file}"), text)?;
+        }
+    }
     for bot in bots {
         let (toml, system) = starter::bot(bot).context("the starter has no such bot")?;
         let mut config = toml.to_string();
@@ -225,6 +230,12 @@ mod tests {
         write(dir.path(), &all).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.bots.len(), starter::BOTS.len());
+        for name in ["card-retro", "weekly-audit"] {
+            assert_eq!(
+                f.routines[name].first_switch(),
+                forge_core::routine::Switch::Off
+            );
+        }
         let coach = &f.bots["process-coach"];
         let names: Vec<_> = coach.skills.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(
