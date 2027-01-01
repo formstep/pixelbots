@@ -25,7 +25,7 @@ struct DeskAnswers: View {
     /// Re-read at dispatch, including from a popover that was already open.
     var accepts: @MainActor () -> Bool = { true }
     var wordsChanged: (Bool) -> Void = { _ in }
-    var answered: (String) -> Void = { _ in }
+    var answered: (String, Int?) -> Void = { _, _ in }
 
     /// Off for a moment after it came, so that no click meant for another ask
     /// in its place answers it.
@@ -87,7 +87,8 @@ struct DeskAnswers: View {
         Flowing {
             if let yes = takes.yes {
                 Button(command == nil ? yes : "Allow yours once") {
-                    give(said: "You answered \(who): \(yes)") {
+                    let doneCard: Int? = if case .done(let done) = info.ask { done.card } else { nil }
+                    give(said: "You answered \(who): \(yes)", doneCard: doneCard) {
                         await store.answer(info.id, .once, command: edited)
                     }
                 }
@@ -155,7 +156,7 @@ struct DeskAnswers: View {
     }
 
     private func give(
-        said: String, kind: AnswerInteraction.Answer = .button,
+        said: String, kind: AnswerInteraction.Answer = .button, doneCard: Int? = nil,
         _ answer: @escaping @MainActor () async -> String?
     ) {
         // Check again here: accessibility and an already-open More popover
@@ -166,7 +167,7 @@ struct DeskAnswers: View {
         isSending = true
         Task {
             problem = await answer()
-            if problem == nil { answered(said) }
+            if problem == nil { answered(said, doneCard) }
             isSending = false
         }
     }

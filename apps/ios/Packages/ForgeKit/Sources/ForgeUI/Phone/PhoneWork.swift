@@ -21,7 +21,7 @@ struct PhoneWork: View {
 
     private var result: ResultInfo? {
         guard detail?.card.isDone == true else { return nil }
-        return store.shelf.results.value?.first { $0.card == number }
+        return store.shelf.result(ofCard: number)
     }
 
     var body: some View {

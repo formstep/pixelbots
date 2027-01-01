@@ -56,7 +56,17 @@ pub(crate) async fn listing(
     if let Some(project) = project {
         let page = host
             .store
-            .read(move |c| results::pages::list(c, &project, before, limit, visibility))
+            .read(move |c| {
+                // A project's Done list and its total never include previews.
+                // Only the unscoped local list below serves pending Done asks.
+                results::pages::list(
+                    c,
+                    &project,
+                    before,
+                    limit,
+                    results::pages::Visibility::Finished,
+                )
+            })
             .await?;
         let secrets = redaction::for_factory(daemon, &host).await;
         return ok(forge_proto::ResultPage {

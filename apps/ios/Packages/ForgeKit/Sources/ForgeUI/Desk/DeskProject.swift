@@ -43,7 +43,7 @@ struct DeskProject: View {
                     + going.filter { !$0.waitsForYou && $0.state == .working }
                     + going.filter { !$0.waitsForYou && $0.state != .working }
                 let next = columns.filter { [.known(.backlog), .known(.ready)].contains($0.actsAs) }.flatMap(\.cards)
-                let results = store.shelf[results: name, before: nil].value
+                let results = store.shelf[results: name, before: nil].value.map { DeskAcceptedResults($0, cards: board.cards) }
                 let done = results?.results ?? []
                 if !now.isEmpty {
                     DeskProjectPart(name: "Now", isFirst: true)

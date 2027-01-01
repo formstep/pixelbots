@@ -143,6 +143,8 @@ pub const PROTOCOL_VERSION: u32 = 50;
 ///
 /// 50: a result optionally says when it was accepted (`done_at_ms`);
 /// older clients pass over it. Ordering still uses when it was shown.
+/// Project result pages and totals include only accepted work for every
+/// caller; the unscoped local list keeps previews for pending Done asks.
 /// 49: project pages and totals on `result.list`; without a project the
 /// legacy array reply stays unchanged.
 /// 48: `bot.rename`, which older clients never call.

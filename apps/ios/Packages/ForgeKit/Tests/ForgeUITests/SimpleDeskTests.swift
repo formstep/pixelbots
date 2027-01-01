@@ -92,8 +92,11 @@ import Testing
     }
 
     @Test func resultsOmitUnacceptedWork() async throws {
-        let (stage, session) = try await stage("done:shop")
-        try await until { session.shown?.shelf[results: "shop", before: nil].isSettled == true }
+        let demo = try await Demo(link: MixedResultPageLink())
+        let stage = try await Stage(DeskView(session: demo.session, opening: "done:shop"), of: demo.session, window)
+        try await until { demo.store.shelf[results: "shop", before: nil].isSettled && demo.store[board: "shop"].isSettled }
+        #expect(demo.store.shelf[results: "shop", before: nil].value?.results.contains { $0.card == 80 } == true)
+        try await stage.settle()
         #expect(try await !stage.heard().contains { $0.label.contains("You can now refund single things") })
     }
 

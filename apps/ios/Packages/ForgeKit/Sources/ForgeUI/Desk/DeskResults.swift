@@ -21,7 +21,8 @@ struct DeskResults: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.xxxl) {
                 DeskLoaded(results) { store.retry(pages.needs(project)) } content: { _ in
-                    let finished = pages.results(project, in: store)
+                    let done = Set((store[board: project].value?.cards ?? []).filter { $0.isDone && !$0.waitsForYou }.map(\.number))
+                    let finished = pages.results(project, in: store).filter { done.contains($0.card) }
                     if finished.isEmpty {
                         EmptyLine("When a bot finishes something you can see, it shows you here how it was and how it is.")
                     }
@@ -53,7 +54,7 @@ struct DeskResults: View {
                 }
             }
         }
-        .modifier(KeptUp(store: store, needs: pages.needs(project)))
+        .modifier(KeptUp(store: store, needs: pages.needs(project).union([.board(project: project)])))
     }
 }
 
