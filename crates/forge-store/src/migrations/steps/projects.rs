@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 26] = [
+pub(super) const STEPS: [&str; 27] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -478,5 +478,11 @@ pub(super) const STEPS: [&str; 26] = [
         id INTEGER PRIMARY KEY CHECK (id = 1),
         paused_at INTEGER NOT NULL
     );
+    ",
+    // 66: ownership is kept for new brief proposals only. Older specs stay
+    // factory knowledge; deleting a project leaves its disk documents there.
+    r"
+    ALTER TABLE proposals ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
+    ALTER TABLE artifacts ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
     ",
 ];

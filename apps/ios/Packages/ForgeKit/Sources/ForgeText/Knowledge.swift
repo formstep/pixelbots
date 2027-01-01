@@ -10,6 +10,11 @@ public struct Knowledge: Sendable {
 
     public let groups: [Group]
 
+    /// The Mac's factory page excludes documents shown in a project's Files.
+    public init(factory documents: [DocumentInfo]) {
+        self.init(documents.filter { $0.project == nil })
+    }
+
     public init(_ documents: [DocumentInfo]) {
         let rest = documents.filter { !$0.pinned }
         groups = [

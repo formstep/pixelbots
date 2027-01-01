@@ -114,6 +114,10 @@ fn info(
         title: secrets.redact(&a.title).into_owned(),
         path,
         pinned: a.pinned,
+        project: match a.kind.origin() {
+            Origin::Project => Some(homes.main.clone()),
+            Origin::Factory => a.project.clone(),
+        },
         by: commit.map(|c| c.author.clone()),
         run: commit.and_then(|c| c.run),
         at_ms: commit.map(|c| c.at_ms),

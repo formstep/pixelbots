@@ -30,7 +30,7 @@ struct DeskProject: View {
         let read = store[board: name]
         return Page(
             session, store, .chats, needs: Set([Need.bots, .projects, .runs, .asks, .board(project: name)])
-                .union(store.isHere ? [.files(project: name), .results] : []),
+                .union(store.isHere ? [.files(project: name), .documents, .results] : []),
             problems: [read.problem, store.projects.problem, store.isHere ? store.shelf.results.problem : nil],
             isRead: read.value != nil, hasPrompt: false
         ) { _ in
@@ -66,8 +66,14 @@ struct DeskProject: View {
                         work(card, isNext: true)
                     }
                 }
-                if store.isHere, let files = store.shelf[files: name].value, !files.isEmpty {
+                let files = ProjectFiles(
+                    project: name, files: store.shelf[files: name].value ?? [],
+                    documents: store.shelf.documents.value ?? []).entries
+                if store.isHere, !files.isEmpty {
                     DeskProjectPart(name: "Files", count: files.count) { showsFiles = true }
+                }
+                if let problem = store.shelf.documents.problem, store.isHere {
+                    FailureLine(words: flowing(problem)) { store.retry([.documents]) }
                 }
                 if let problem = store.shelf[files: name].problem, store.isHere {
                     FailureLine(words: flowing(problem)) { store.retry([.files(project: name)]) }

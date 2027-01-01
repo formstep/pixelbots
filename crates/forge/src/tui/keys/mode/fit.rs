@@ -625,6 +625,7 @@ fn many_documents() -> App {
         title: format!("document {id}"),
         path: format!("knowledge/briefs/document-{id}.md"),
         pinned: false,
+        project: None,
         by: Some("Onur".into()),
         run: Some(id),
         at_ms: Some(1_765_022_400_000),
