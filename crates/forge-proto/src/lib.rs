@@ -107,7 +107,10 @@ pub use reader::{
     ReaderWhat,
 };
 pub use renamed_bots::{BotRenameParams, BotRenamed};
-pub use results::{PictureSide, ResultInfo, ResultListParams, ResultPictureParams, TriedInfo};
+pub use results::{
+    PictureSide, ResultCursor, ResultInfo, ResultListParams, ResultPage, ResultPictureParams,
+    TriedInfo,
+};
 pub use routines::{
     FiredRun, FiredWorkflowRun, RoutineAction, RoutineFire, RoutineHistoryParams, RoutineInfo,
     RoutineList, RoutineParams, RoutineStarted, RoutinesPaused,
@@ -135,9 +138,11 @@ pub use workflows::{
 
 /// Bumped on any change to methods, params or notifications that a client
 /// or a forged of before can't do without.
-pub const PROTOCOL_VERSION: u32 = 48;
+pub const PROTOCOL_VERSION: u32 = 49;
 /// The protocol of the oldest client this build's forged still serves.
 ///
+/// 49: project pages and totals on `result.list`; without a project the
+/// legacy array reply stays unchanged.
 /// 48: `bot.rename`, which older clients never call.
 /// 47: `factory.work_state`, `factory.pause` and `factory.resume`; older
 /// clients never call them. The pause also defers their run starts.

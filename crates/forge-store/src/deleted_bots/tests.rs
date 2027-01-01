@@ -1,4 +1,7 @@
+mod asks;
+
 use super::*;
+use crate::approvals::{self, NewApproval};
 use crate::cards::create;
 use crate::cards::testing::{bot, new as new_card};
 use crate::projects::{NewProject, make};
@@ -204,37 +207,32 @@ async fn work_of_its_thats_in_the_way_is_said_and_nothing_goes() {
         tx.conn()
             .execute("UPDATE workflow_runs SET status = 'completed'", [])?;
 
-        let about = [
-            ("developer", json!({})),
-            ("lead", json!({ "bot": "developer" })),
-            ("lead", json!({ "bot": "qa", "by": "developer" })),
-            (
-                "lead",
-                json!({ "project": { "bots": ["qa", "developer"] } }),
-            ),
-            ("lead", json!({ "card": { "assignee": "bot:developer" } })),
-            ("forge", json!({ "path": "bots/developer/bot.toml" })),
-        ];
-        for (by, payload) in about {
-            tx.conn().execute(
-                "INSERT INTO approvals (kind, status, requested_by, channel, payload, created_at)
-                 VALUES ('permission', 'pending', ?1, 'all', ?2, 1)",
-                [by, &payload.to_string()],
+        for (by, ask) in asks::about() {
+            let approval = approvals::ask(
+                tx,
+                NewApproval {
+                    ask: &ask,
+                    run_id: None,
+                    call_key: None,
+                    requested_by: by,
+                    channel: Some("all"),
+                },
             )?;
-            let id = tx.conn().last_insert_rowid();
-            assert_eq!(refused(tx)?, InTheWay::Asks { id }, "{payload}");
+            assert_eq!(refused(tx)?, InTheWay::Asks { id: approval.id }, "{ask:?}");
             tx.conn()
                 .execute("UPDATE approvals SET status = 'approved'", [])?;
         }
         // Another bot's, and one that only says its name.
-        for payload in [
-            json!({ "bot": "qa", "text": "developer" }),
-            json!({ "path": "bots/developer-two/bot.toml" }),
-        ] {
-            tx.conn().execute(
-                "INSERT INTO approvals (kind, status, requested_by, channel, payload, created_at)
-                 VALUES ('permission', 'pending', 'qa', 'all', ?1, 1)",
-                [payload.to_string()],
+        for ask in [asks::question(), asks::trust("bots/developer-two/bot.toml")] {
+            approvals::ask(
+                tx,
+                NewApproval {
+                    ask: &ask,
+                    run_id: None,
+                    call_key: None,
+                    requested_by: "qa",
+                    channel: Some("all"),
+                },
             )?;
         }
         delete_developer(tx).map(drop)

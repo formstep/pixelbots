@@ -80,8 +80,9 @@ pub async fn rename(
         .filter(|b| !b.instructions_are_settings() && !b.instructions_linked)
         .map(forge_core::config::Bot::instructions_path)
         .collect();
+    let trusted = host.store.read(forge_store::factory_files::all).await?;
     let mut plan = blocking("bot rename", move || {
-        plan(&root, &old_dir, &new_dir, from, new, instructions)
+        plan(&root, &old_dir, &new_dir, from, new, instructions, trusted)
     })
     .await?;
     trusted_plan(&host, &plan).await?;
@@ -490,6 +491,7 @@ mod tests {
             Slug::new("developer").unwrap(),
             Slug::new("backend-developer").unwrap(),
             vec!["bots/lead/instructions.txt".into()],
+            std::collections::BTreeMap::new(),
         )
         .unwrap();
         let p = pending.clone();
@@ -519,6 +521,7 @@ mod tests {
             Slug::new("developer").unwrap(),
             Slug::new("backend-developer").unwrap(),
             Vec::new(),
+            std::collections::BTreeMap::new(),
         )
         .unwrap();
         let p = pending.clone();

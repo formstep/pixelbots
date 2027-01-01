@@ -7,6 +7,8 @@
 
 ---
 
+> **Accepted future behavior — ADR 72, not built yet.** Onur accepted card #305 revision 5 on 2026-12-31 at 18:57. The additions marked “not built yet” below describe the factory running under its lead; their card numbers name the implementation owners. Accepting this design turns nothing on. Turning on any of #306 to #326 needs Onur's yes each time. Existing factories start with new authority off. Boundary-changing PRs still need positive/refusal proofs, independent review and Onur's yes before main. No installation, new spending, protected-main approval, live trial, push or publication follows from design acceptance. Screens remain separate design work.
+
 ## 1. Goal
 
 Forge runs a team of AI bots that build, test, review, document and repair your software, and that get better at it over time. You talk to the team in a chat. You ask for a feature and a bot interviews you, writes a spec and cards, and the right bots do the work. A production error is noticed, fixed, tested, reviewed and merged by the bots, and the fix is watched after deploy. You step in when a bot asks you something, when a check fails three times, or when you want to.
@@ -239,6 +241,8 @@ A new factory has the lead and no other bot (§13.1). The others are what a bot 
 | **designer** | Makes HTML mocks (kept as files of the project, §10.2), checks them in a browser, reviews UI changes. | create designs, `forge browser` |
 | **process-coach** | Looks back at finished work and suggests how to work better next time. Never acts. | read everything, comment |
 
+**Not built yet — #311/#312/#315.** The lead coordinates scoped local work only after the relevant ADR 72 action classes are built and activated (§8.7). This adds no default permission: outside activation the existing user-rooted/proposal rules remain. Fixed-profile team assembly is later #315; the first fake rehearsal may use an explicitly approved starter team.
+
 Optional: **architect** for design reviews and a weekly architecture check. Existing factories keep their ids until you rename them; old examples below may therefore still say `developer`, `qa`, `reviewer`, `domain-expert` or `retro-bot`. The lead talks with you, plans the work and hands it to the other bots. A factory that builds the Mac and iPhone apps calls those roles **app-developer** and **app-designer**; `designer`, where present, keeps its id.
 
 Besides these permissions, every bot reads its project's files and writes them in its work (§10.2), without a rule: what designer mocks or what a bot found out for one project can be kept there.
@@ -293,6 +297,8 @@ A roll call and an answer to another bot can look memories up and change none.
 
 **Deleting a bot** (§5.6) erases all its memories at once, including those already let go and those for every project. None are kept under `gone lately`, and a new bot with its id gets none of them.
 
+**Not built yet — #318, only ADR 67 point 16.** Keep existing project-private memories, general-memory restrictions, scoring, marks, ownership and knowledge lookup. If fewer than half of the eligible runs given memories have judged them after two weeks, prompt once more in that same run before its final message. An explicit empty judgment counts as participation; merely receiving memories does not. Persist the follow-up so restart cannot repeat it. It creates no new run/session/routine/wake, is charged to the current run/card/day, and is skipped when stop, provider, budget or authority prevents it. A marked run cannot judge an unmarked memory; answer-only/read-only modes acquire no writing or judging powers. Do not rebuild memory to add this follow-up.
+
 ### 5.4 Getting better over time
 
 - **Memories:** each bot keeps its own up, without asking you (§5.3): what you corrected, what a review found, what failed and why. It's told to keep what will help in later work and no record of a run, which on a card its reply already tells, and to prefer a test, a lint or a script where one would catch it, or a change to a skill of its own.
@@ -310,6 +316,10 @@ A roll call and an answer to another bot can look memories up and change none.
   - **It's tried once.** If the lead's run fails or is stopped, if the day's tokens are used up, or if another bot leads by then, the finding is an ordinary note again: the bot it was left for gets it in its next run. Nothing is said of it and nothing waits for you. What that later run passes on says which run and project of the lead's it's from, not who found it.
 - **Asking you:** a bot may ask you a question during a run (`ask_you`): what it's about, the question, up to four choices. It goes to Waiting and the run waits until you answer, with a choice or in your own words, on the Mac or on a paired phone (`docs/spec-relay.md` §7.3). At most 10 in a run, one at a time. A roll call and an answer to another bot ask you nothing. A question is no permission: only you answer it and only once, and your answer allows nothing. It holds no secret and neither does your answer, which is cleared of them first. A question from a run that read content from outside may be asked too, and says so where you answer.
 - **Requests for work** from one bot to another (an @mention written by a bot) go to Waiting, unless they are steps of a workflow. A bot is told its teammates by name, without the `@`, and that writing `@name` asks for that bot's work and puts a request in front of you, so a plain name is how it only talks about one. Written on a card, the request is asked there and, once you approve it, answered there; it never makes the run the card's own. In a roll call (§6.2) a mention is text and asks for nothing.
+
+**Not built yet — #309/#311/#312.** Inside active §8.7 scope, a structured peer request can start an existing scoped card's work without another typed human root. A marked run may ask a scoped read-only peer question; marks propagate to the answer-only child and back with its answer. Both questions and writable peer starts inherit daemon-recorded ancestry, stop/project state and card/day limits before queueing and at slot claim. Questions remain at most three deep; they do not start writable work. A clean lead cannot detach a marked or stopped parent. Arbitrary mentions in external text, program output, reports, roll calls or finding-delivery replies never select or start work. Outside activation the existing tainted-asker/start restrictions and human approval path remain.
+
+**Not built yet — #311, consumed by #310/#313/#324/#326 and edge approvals.** Person questions have the durable chat/answer contract in §8.7. Several may be outstanding, displayed one at a time by separately designed apps; this is not a daemon-global single-question lock. Generic questions remain no permission, and reserved approval kinds keep their exact authorization semantics. The lead cannot answer any as the person.
 
 ### 5.6 Deleting a bot
 
@@ -332,7 +342,7 @@ Only you rename one, on the Mac with the factory: `forge bot rename <id> <new-id
 - Its memories and their scores, face, cards (open and finished), projects, notes, personal grants and individual model pin move with it. Its earlier messages and runs show the new id. Their words and Git commits are not rewritten.
 - Its folder moves, and bot references in trusted settings, policies, routines and workflows change with it, including the lead setting. In prose, only explicit `@id` mentions and backticked ids move; bare words, front matter, URLs and code blocks never do. Files with ambiguous references left are listed for the operator. Command expressions, permission rules and other namespaces such as skill ids stay unchanged. No permission is widened or lost. Linked files and files outside the factory folder, including project `AGENTS.md` files, are left alone and listed for the operator to check.
 - A new message or preview that @mentions an old id is refused with the current one; it never silently forwards work. Old ids stay reserved through later renames.
-- The resulting factory is loaded from the planned texts before any identity changes; if it would not load, the rename refuses with its reason and changes nothing. Trust checks use the captured original bytes, never a second read. The exact file work, original personal grant entry and original pin bytes (including absence) are journaled before it begins. Both ids are barred transactionally from run or workflow admission, new-bot creation, proposals and asks until it finishes. A forged killed in between completes the same plan before loading the factory. Recovery accepts only the exact original or already-moved files, grants and pin; any divergence stops it. Folder and pin moves never replace an intervening destination. The file changes are yours to inspect and commit; Pixelbots never commits or pushes them.
+- The resulting factory is loaded from the planned texts before any identity changes; if it would not load, the rename refuses with its reason and changes nothing. Trust checks use the captured original bytes, never a second read, and include trusted paths missing from disk. Settle any trusted guarded file that is missing or differs before renaming, including a deletion you refused. Pending asks and new asks use the same typed bot and factory-file references; a project's paths never identify factory files. The exact file work, original personal grant entry and original pin bytes (including absence) are journaled before it begins. Both ids are barred transactionally from run or workflow admission, new-bot creation, proposals and asks until it finishes. A forged killed in between completes the same plan before loading the factory. Recovery accepts only the exact original or already-moved files, grants and pin; any divergence stops it. Folder and pin moves never replace an intervening destination. The file changes are yours to inspect and commit; Pixelbots never commits or pushes them.
 
 ## 6. Chat
 
@@ -429,6 +439,8 @@ none.
 
 **Where a run that no chat asked for writes:** on its card if it's about one, else in its project's chat, else in the main project's. That goes for a routine's run, for what a workflow tells you, and for Forge's notices about either: a run that a commit started writes in the chat of the project it's for (§9.1), a retro on the card it looks back on, and one on a schedule that names no project in the main one's. It never writes in the factory's, except for the lead's reports above. What Forge tells and asks you about the factory itself (a changed file, an MCP server's tools) is in the main project's chat too.
 
+**Not built yet — #311/#313/#315/#317.** Verified delegated local arrival can supply a completion fact to existing report batching; a lead's prose claim cannot. A typed supervision condition admits a bounded lead-control work run (§9.6), not a privileged report. Reports stay read-only/batched/optional/silent on failure, findings keep their restricted delivery tools, and the overview remains factual. Their automatic starts/use still count factory/day. Omitting marked words from an overview never clears stored provenance from scheduled descendants. Joining projects/fixed-profile assembly is allowed only within activated §8.7 scope; otherwise membership remains the person's choice.
+
 ### 6.2 Mentions
 
 `@bot <text>` asks a bot to do something. After the `@` comes the bot's id, or its name in upper or lower case: `@qa` and `@Tester` are one bot where qa's `name` is Tester. A name counts in your messages and in bots' alike. What Forge shows is the id, the lead's too: a name only finds a bot and calls it (ADR 58). An id always comes before a name, and a name is no mention if two bots have it, or if it's `all`, `you`, `forge`, your handle or another bot's id. A name with a space isn't one either.
@@ -455,6 +467,8 @@ none.
 - **What came of it:** forge posts one line once they have ended, or after 10 seconds: `Stopped 3 runs: qa #158, ios-developer #153 and #156. developer's #159 had already ended.` It names a run that's still stopping, and in the factory's chat or a project's a workflow that goes on with the command that stops it. With none to stop it says `Nothing is running here.` and where the bots you meant are at work instead, five runs at most: `ios-developer's #137 is running in shop's chat.` In a chat the line always names the cards those bots are at work on, which only a stop on the card ends: `developer is still at work on #83.`
 - **On a card** it ends the runs that talk there, the card's workflow run too, whose name the line then says, and none follows.
 - **Only yours:** a bot's `stop` and one in stored shell output stop nothing.
+
+**Not built yet — #311; #309/#312/#324/#326/#317 consume the same gate.** The existing card Stop closes its work generation and every recorded causal descendant, active or dormant and across cards. It bars their tools, broker actions, continuations, checks, jobs and arrival at one shared ancestry/effect fence and dispatches cancellation. It does not stop independent siblings or ban later independent work on the same subject. For a broader hold a person pauses the project (§8.7). Day renewal, provider reset, fresh sessions/leads and late completion cannot revive a stopped generation. Existing non-card word-stop selection rules remain; there is no wait-specific stop authority. Proven pre-stop arrival is history, handled by a checked take-back, not rewritten as never having happened.
 
 **Writing on a card.** A card is a place like a project's chat: its comments are messages in `#80`, yours, the bots' and Forge's lines, in the order they were written. You write there in the prompt of the open card or with `forge say --card 80 "…"`. A bot asked on a card is given the card and what was said on it, and answers there.
 
@@ -533,6 +547,8 @@ The lines left out, and all of a command, stand in their place by time with the 
 
 ### 7.1 Where a run works
 
+**Not built yet — #306/#308/existing #6.** Automatic work in the ADR 72 local class requires a materialized copy plus the enforced §8.6 boundary, in interactive/card/routine/workflow/check/background modes and both providers. The checkout/fallback descriptions below remain the manual path, never an automatic fallback. No missing copy, unsupported isolation or unproved toolchain silently runs in the person's checkout. A non-Git project may use a safely materialized directory for confined read/build/test; it has no Git arrival absent an approved versioned destination contract. LFS/submodule/filter-dependent copies remain unavailable automatically until safe complete materialization is supported. A chosen arrival destination is not part of command reach.
+
 There is one rule for workspaces:
 - **Work on a card** happens in the card's own copy of the repository, below: its runs, its workflow's steps, and the questions they or you ask on the card. Where there can be no copy it's done in your checkout, and the card says why.
 - **Interactive runs** (you asked in chat) work in your checkout: the folder of the project their place is for, the main one's outside a project (§4.4). There is no repo lock. Every write goes through the file tool, which refuses a write if the file changed since the bot last read it; the bot re-reads and retries.
@@ -545,7 +561,13 @@ There is one rule for workspaces:
 - **There is none** where the folder isn't the top of a Git repository, has no commit yet, or uses Git LFS, submodules or another filter (Forge runs none, so files would be missing), and where `forge folder change shop --copies off` says so. A card stays where its first run worked: what it left is there.
 - **One run at a time writes in it,** however each was started: by the card's move, your message, or a bot's request you approved. Another stays queued, without a slot, until that one has ended, and a line on the card says which run it waits for; one that waits for you, or was cut off, still has its turn. A card's own run is then told what bots said on the card since it was queued. Runs that only answer a question read there beside it. A workflow run has the copy while it runs, and leaves it to others while it waits for you; it starts no step or check while another run works there.
 - **When a run ends, however it ends,** Forge commits what it left on the card's branch, with the card's title, as that run's (ADR 14). If the copy isn't on the card's branch, a merge in it isn't finished, Git can't write the commit, or the branch doesn't take it, nothing is committed: the card says `not committed` and why, and you aren't asked whether it's done until it is. If the branch doesn't take a commit and the copy's folder is gone too, the card names the commit for you to merge, and no work starts there until the branch has it.
+
+  **Not built yet — #326.** Ending the model does not release a live writing background job's writer turn or finalize its working-tree commit. Retain the copy, writer turn and pending commit until terminal reconciliation; seal resulting bytes as data. Unknown work quarantines that execution instead of claiming a successful finished commit. Fresh executable follow-on/review/check copies never reuse an uncertain mutable domain. A continuation retains the originating card/work generation; waking alone neither starts unrelated work nor invalidates its own wait.
+
 - **Your "done" brings the work into that branch** (§10.1, "Coming in"). `forge folder change shop --check "cargo test"` names a command that has to pass first, once for each and in their order, `--check none` for none; it's kept in `local.toml` too. A check runs in the card's copy, on the merge, as the card's own commands do.
+
+  **Not built yet — #316/#317.** An attested delegated acceptance may authorize arrival only through §10.1's exact-candidate independent evidence and activated A/B/C destination. Mandatory checks and explicit criteria are required for automatic arrival; `--check none` means not tested, not eligible. Only the integrator touches authorized destination administration. Preserve the human check/arrival path outside activation.
+
 - **It's removed** once the card is done, or after 7 days in which nothing ran there, with what's in it committed first; a copy whose work can't be committed stays. Once the work is in, the card's branch goes too, as the merge has all of it. Otherwise the branch stays, and the copy is made again from it when work goes on.
 - **Where it is:** `forge card folder 80` prints the copy's folder, and `forge card show 80` says where the card's work is, how much its branch changed, and which of your files aren't in it.
 
@@ -605,6 +627,38 @@ explicitly; writes carry their normal `request_id` and replay protection. The ev
 the factory's stored state and the run's project, in the transaction that claims the run;
 today it considers only the factory pause. Project pause is not implemented or on the wire.
 
+### 7.3.2 Accepted future card/day and run limits
+
+**Not built yet — #310 ledger/provider conformance; narrow #311 activation, run policy and shared stop/pause gates.** ADR 72 uses a durable factory/UTC-day aggregate, not a budget-bearing accepted-goal/lifetime-root issuance or serial goal queue. Every automatic start/use debits it, including replacements/new projects/cards, factory-control, questions, reports/findings, workflows/routines, retries, setup and wait wakes. Card limits are persistent operational loop brakes, not an anti-evasion boundary. A new independently admitted card may use daily remainder even for the same subject; it does not refund/extend the old card or add daily headroom. Record causal ancestry automatically and apply ancestor card brakes where applicable.
+
+Initial finite defaults, requiring instrumentation/review before activation:
+
+| Meter | Each card/work loop brake | Whole factory UTC day / concurrency |
+|---|---:|---:|
+| New tokens: uncached input, cache creation counted once, plus output | 14m | 87m/day |
+| Cached-input reads, separate | 140m | 870m/day |
+| New runs including continuations and descendants | 8 | 360/day |
+| Peer nesting / causal depth | 3 / 6 | within totals |
+| Recovery/check/acceptance retries | 3 per stage; hold at 2 identical failures | within totals |
+| Outstanding waits including retained delivery | 4/card | 8/bot; 64/factory |
+| Background commands and checks, shared slots | 2 concurrent/card | 4 concurrent/factory |
+| Tool calls | 28,000 | 174,000/day |
+| Live model/job/check active time, summed | 14h | 81h/day |
+| Lead run extensions | at most 16/run | never increases aggregate bounds |
+| New spending | zero unless separately authorized | zero unless separately authorized |
+
+The default command deadline is 10 minutes, maximum 60 minutes. Default live model concurrency is three. Cached/tool/card-time sizing is provisional, not measured percentile data: cache approximately 10×, tools two per thousand new tokens, card time proportional to day allowance. Measure/review before activation; there is no unlimited measurement exemption or hidden smaller card/day gate. Existing stricter routine/report ceilings remain disclosed additional ceilings.
+
+**Run-sized checkpoints, not model-internal turns.** A checkpoint grants at most 1m new tokens, 10m cached tokens, 150 calls and 15 active model minutes, clamped to relevant remaining headroom. The activated deterministic lead policy extends only exhausted meters within headroom, at most 16/run, without a paid lead poll or per-run human-budget ask. Persist extensions and usage across resume; resuming the same admitted run is not another start. A wait continuation counts one new start. Held/tool-using sessions that still consume tokens count concurrency; only actually paused/closed sessions release it. Command/check jobs use their shared slots. At aggregate threshold admit no new start/extension; live work consumes only its prior remainder then holds, never repeatedly refills.
+
+**Honest assurance.** With three live model consumers, maximum planned outstanding allowance is +3m new/+30m cached; a 14m/140m card may settle at 17m/170m, and an 87m/870m day at 90m/900m in allowance accounting. One consumer has +1m/+10m. A changed concurrency C must show C×chunk; old very large token settings cannot leak into this class. Starts/tools/waits are daemon-admitted, not token-style overshoot. Planned summed active-time tail is at most 3×15m + 4×60m = 4h45m, plus termination latency; checks share command slots.
+
+These numbers are not hard actual-provider token/cost maxima. Delayed/missing usage, internal calls, retries or compaction have no inspected pre-usage finite ceiling. Record true use/corrections even when beyond a chunk; never clip reports to the planned allowance. A watchdog bounds duration, not tokens. #310 must prove both adapters' run-level meter/hold/watchdog/unknown-correction path with fake sessions and record versioned provider conformance before activation. Unknown usage holds new starts/extensions across restart. Already authorized subscription use needs independent review and explicit Onur acceptance of the lack of a hard unreported-use bound. Automatic metered spending remains off without a separately approved genuine finite provider/account cost bound covering in-flight/unknown use. A new provider/account/tier/paid fallback always asks.
+
+**Durability and extension.** Admission/continuation/slot claim transactionally check card/ancestor brakes, factory/day, current authority, stop/pause and slots. Charge each unique effect once to the day and applicable card/ancestor records, not once for every observation. Persist starts, usage high-water/corrections, grants/extensions and unknowns; no session/bot/card replacement, deletion/reopen, take-back or activation renewal refunds use. Use a nondecreasing UTC-day/high-water: backward clocks/timezones refund nothing. Midnight resets only daily thresholds, not card brakes, stops, pauses, deadlines or grants. Late use charges the original interval; unresolved cross-day use holds admission until reconciled.
+
+Only the person raises finite card/day bounds. Coalesce overlapping holds into one durable chat question per card-bound generation or factory/day, with old use, requested finite increase and scope. Updates change that question, not create a polling/escalation loop. No model is needed to expose factual exhaustion; the lead never answers as Onur. Record accounted use, outstanding allowances and unknown actual use separately. Day renewal/extension cannot revive a stopped or paused action.
+
 ### 7.4 Journal and resume
 
 - Before every step, Forge writes the step as **started**; after it, **finished** with its result. Large outputs go to a blob store; the model sees the first and last 16 KB plus a reference it can page through.
@@ -612,6 +666,10 @@ today it considers only the factory pause. Project pause is not implemented or o
 - At run start the effective configuration (bot definition, instructions, skill texts, permissions, model settings, workflow definition) is saved as a content-addressed **config snapshot**. Resuming offers the original snapshot or the current factory; the run screen shows what changed since (files the run read, factory commit).
 - Suspended runs resume by themselves, unless the factory is paused (§7.3.1). Interrupted interactive runs wait for you. Interrupted automated runs resume once by themselves if their last step was a model call or a read; otherwise they wait for you. A roll call's run (§6.2) that was going on isn't taken up again, as its answer would come too late: it has failed. One that hadn't begun starts when forged is back.
 - What follows a card's run (§6.2) is decided as that run ends, in the same transaction, from the messages and runs that are stored: which of yours came after what the run had read is the event log's order. So a message at that moment, or forged stopping then, gives one run, neither none nor two. A card's interrupted run is still the card's: what you write there waits until you resume or discard it.
+
+- **Not built yet — #311.** Delegated runs record authority/version, provenance, causal ancestry and card/work generations. Resume rechecks current scope, stop/pause, isolation and limits; an old config snapshot cannot restore revoked authority.
+- **Not built yet — #324/#326.** Reconcile the same durable wait continuation/run or background job identity on restart. Never blindly rerun an unknown command launch/outcome. Uncertain writers pin/quarantine their domain; fresh executable follow-on copies are required.
+- **Not built yet — #316/#317.** Exact candidate, independent evidence, acceptance and local ref movement are journaled. Restart inspects real refs before finalizing or retrying; changed candidates cannot reuse evidence.
 
 ### 7.5 Authorization: who may start a run
 
@@ -626,9 +684,39 @@ Every run records exactly one authorization. Bots can never create one.
 | `question` | another bot's question; answer-only | developer asks domain-expert |
 | `system` | forged itself | merge and revert steps |
 
+**Not built yet — #311.** Bots never create authorization or delegation. The daemon may issue a new authorization `delegated` only from a current person-activated §8.7 record, checked transactionally at admission. It covers only the named local worker/peer/control/continuation class and is never `you_confirmed`. Record causal parents, work generations and provenance with authorization. Events are causes, not authority. Workflow/question/report/finding/answer-only restrictions still intersect this scope.
+
 ### 7.6 Reproducibility
 
 Each run records its authorization, config snapshot, factory commit (and *dirty* flag), model, every step, every permission decision and grant, timestamps, tokens and cost. Every run and event also carries a **root id** and a **depth**, so any chain of runs can be traced back to what started it.
+
+### 7.7 One-shot waits
+
+**Not built yet — #324, using #310/#311 limits/shared gates and #309 provenance.** A wait is durable typed database activity, not a routine file, held approval or model session. It registers a one-shot condition, absolute deadline and bounded continuation context/result references for the same bot on the same card. Dormancy holds no model session, tokens or run slot. Persist wait identity, factory/project/card/work identity and generations, originating authority/version, causal ancestry and provenance. Reuse the SQLite writer, transactional events/outbox and consumer offsets.
+
+Allowed conditions are: completion of its own admitted command; Done of an accessible scoped card at the intended work generation; accessible scoped run finished/failed; a named passing check for an exact candidate SHA and check-definition hash; or a wall-clock target. Every condition has a mandatory absolute deadline no more than seven days away and no later than authority expiry. A timer target must be strictly before that deadline. Reject registration at/after deadline, missing deadline, cross-factory/inaccessible/unscoped target, own unfinished Done, cycles with waits/blockers and guessed future generations. Validate and insert transactionally, including racing registrations. A future generation must already be authorized in stored work, not guessed by the bot. A condition cannot select another bot/action/credential, grant access, release its own blocker or declare a check passed. Held person approvals never become lead-answerable waits.
+
+**Condition outcome.** Registration evaluates persisted state/outbox position and ends the active session in one transaction. Eligible already-complete conditions settle there; later matching updates state and offsets transactionally. Pending changes once to satisfied, expired or cancelled. Authoritative persisted occurrence strictly before deadline D satisfies; equality/after expires. External payload timestamps cannot backdate occurrence. Matcher delay, sleep or restart cannot turn recorded before-D success into expiry, and late completion cannot rewrite expiry. Save the terminal result/references immutably.
+
+**Continuation delivery is separate.** Persist one wait/outcome continuation identity and one run admission/start claim. Delivery moves through awaiting admission, queued, running, delivered, or cancelled/closed. Restart reconciles that same identity/run, never another continuation. Provider/card/day/project-pause holds preserve outcome, result and a structured delay reason without model polling. Passing D during a hold changes nothing: a before-noon success delivered at 14:00 after a noon deadline remains satisfied. There is no implicit dispatch deadline or wait refresh. An expired condition likewise remains expired when its one continuation later becomes admissible. Every wake rechecks current authority, ancestry, project state, provenance, run slots and card/day limits. A typed event is only a cause; its prose grants no permission or action.
+
+Outstanding limits are four per card, eight per bot and 64 per factory (§7.3.2); retained delivery consumes capacity. Deadline, caps and wake budget are checked before registration/claim. No admission headroom means a retained factual hold, not repeated model starts. Rejected registration reports the failed scope/limit and that no wait was registered.
+
+**Cancellation/removal.** Existing card Stop cancels a pending outcome; if already settled it cancels delivery only. Active deliveries are ordinary causal descendants. Stop wins races with events, clock, restart, provider reset and renewal. Project pause holds admission, not historical outcomes. Authority expiry/removal/deletion can cancel delivery but never rewrite settled outcome. Removed/re-added ids cannot resurrect work. Deletion erases content, retaining only necessary non-content cancellation/deduplication identity under existing deletion safety. No background job is launched by this card.
+
+Provide the runtime list/cancel contract consumed by the apps: bounded safe current wait/delivery state with existing scope/ownership/current-authority enforcement; cancellation uses existing card/work control, never a new permission or wait-only stop authority. Structured diagnostics remain internal; app layout is separate.
+
+**Required #324 proof, fake models/clocks only.** Exercise every supported condition and timeout, already-complete registration, before-D/equal/after-D occurrence, delayed matching, sleep/restart around match/claim/admission, duplicate/replayed events, completion/deadline and stop/event races. Before-D success stays success through budget/provider/pause holds past D. Show one continuation identity/start claim and same-card/bot context, no held model session/slot or polling, and reconciliation of the same run after crash. Refusal cases cover deadline/expiry, caps, missing headroom, targets/generations/SHA/check hash/cycles/access/cross-factory, marked/external payloads, scope/authority changes, deletion and re-added ids. Break each guard to show its refusal proof fails; restore it. Whole check and independent review precede any authority activation or protected-main yes.
+
+### 7.8 Background commands
+
+**Not built yet — #326 after #324, consuming foreground #306/#307/#308/existing #6 and #310/#311 gates.** A background command is daemon-owned, not a model/provider shell or new command language. Before launch persist job identity/digest, launch intent, authority/version, ancestry/project/card/work generation, copy/writer ownership, deadline, finite limits and bounded output references. Release the model only after durable job ownership and wait registration; the job uses a shared command/check slot, not a model slot.
+
+The foreground filesystem/process/network/secret/current-authority boundary applies throughout the job and all descendants. Writing jobs retain the writer turn, copy and pending commit until terminal/reconciled ownership. Cleanup cannot remove a live job's copy. Read-only overlap requires enforced read-only reach. Deadline/cancellation supervise process groups and descendants; caps/deadlines persist across restart. Capture at most 5 MB, keep bounded redacted excerpts and structured success/failure/timeout/cancelled/unknown status, never infer success from missing data.
+
+Restart uses durable supervisor/process-start identity, not PID alone. Proven live work is supervised again; proven terminal outcome is recorded once. Ambiguous launch or outcome is unknown and never blindly relaunched. Quarantine/pin uncertain mutable domains, block their reuse/new jobs and use fresh executable follow-on copies. An unseen child remains confined but is not claimed dead; a model ending cannot commit beside its writer. Stop/current authority/ancestry gates prevent a cancelled ancestor's job/output from reviving continuation or arrival. Project pause permits already executing confined work to settle historically, but holds follow-on admission/effects.
+
+Minimum stop/restart/unknown safety is required before activation; only exhaustive recovery convenience may be later. Proof with fake commands/models includes no active model session/slot during the job, one redacted terminal result/wake, output flooding, timeout/cancel/stop-completion races, crash before/after launch ownership, PID reuse, reconciliation without duplicate execution, pinned-copy cleanup and writing-turn/commit races. Repeat foreground escape/network/secret refusals and wrong ownership/scope/limits/changed-authority/marked-output cases.
 
 ---
 
@@ -651,6 +739,8 @@ A bot's board actions are `create_card`, `comment`, `move_card`, `edit_card` and
 `bots = "ask"` under `[permissions]` lets a bot read what the factory's bots are told, and propose a new bot or new instructions for one there is, each only in a run your own typed message started (§10.1). It's a rule of its own: `projects` doesn't give it, and a plan that brings a bot needs both. As for `projects`, there's no `always`, no answer keeps a rule, and no policy and no grant gives it. A policy's own `bots` is something else: the bots it's for. No rule lets a bot change what a bot may do. The starter's lead has it, and no bot that a bot proposed can.
 
 A project's own files (§10.2) need no permission and no rule reads them: which runs write them is fixed. *Files* above are those in the folder a run works in.
+
+**Not built yet — #311/#312/#315 and existing #6.** Activation under §8.7 is separate from kept permission answers. It relaxes only the named local/start/Ready/Done/proposal restrictions within current scope, never a `never` or stricter ceiling. Confined command permission is about enforced reach, not a supposedly safe program name. No bot may edit permission files to widen it. Outside activation the existing user-rooted/tainted-start/human-proposal restrictions remain. A delegated run gains no user-rooted general-memory authority.
 
 ### 8.2 The command runner
 
@@ -677,6 +767,8 @@ The app's no has a field for your words. Those words are only the answer to that
 In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a macOS notification, and the run waits. You get one for each finished card too, with its ask (§10.1), whoever started its work: `#80 is finished: done? Open Forge to answer.` And you get one if the work of a card that you put in Done didn't come in, or came in without your files, as nothing asks you about that card.
 
 **Whether a card is done** is asked by Forge and answered by you alone (§10.1): no bot has a tool or a command for it. It's answered `once` (done) or `deny` with what's missing in words, never kept as a rule. It comes once nobody works on the card any more, and no bot can hold it back or bring it on: what a bot says about being done changes nothing. What a bot said is shown as a message, apart from what Forge says, and the ask says so if any run on the card since your last no had read content from outside. For a card with a copy, the ask names the branch its work comes into, each check that runs first or that none does, and whether the files in your checkout change. A paired phone may give a signed `once` after Face ID while `forge phone answers` is on, signing the whole current ask including the outside-content mark, what didn't come in and what a yes brings in. After settling the copy, forged revalidates the signed description, holds its folder/check and copy/checkout state through acceptance, and refuses an intervening store change without accepting the yes or starting anything. Arrival still checks Git changes made outside forged. A branch whose arrival cannot be described gets no `shown` and no phone yes. A phone's no is what you write in the card's chat (`channel.post`), not `approval.resolve` with unsigned words. The phone's switch, signature, stale-ask and replay checks are those of [spec-relay.md](spec-relay.md) §6.
+
+**Not built yet — #316/#317.** The human-only Done paragraph above remains for non-delegated and reserved work, including its paired-phone signature/revalidation/switch rules. Eligible activated ordinary local work instead uses independently attested §10.1 acceptance; it records an attributed lead decision, never an answer to the human ask. Protected/promotion/edge asks still need the person's exact current answer. No bot can answer any human Done/permission question as the person.
 
 **Whether the lead may read your code** is asked by Forge once, with a new factory (§13.1). It's answered `once` or `deny`, on the Mac only, and forged refuses any other answer, words with it, and a phone's.
 
@@ -706,7 +798,75 @@ In automated runs nobody is at the keyboard: the ask goes to Waiting, you get a 
 
 **Automated commands are sandboxed.** In automated runs, commands run under the macOS sandbox (Seatbelt): they can write only to the run's worktree and temporary folders; network is allowed. They can't change git's settings or hooks in the worktree, or make anything git run there outside the sandbox would obey: another repository, a link in `.git` git would write through, another store of objects. They can't move or change the run's folder itself, or set a flag or an ACL on a file (a copy may carry its source's). The file tools write no file named `HEAD`, which would make its folder a repository. What a command moves in whole, past the sandbox's checks of names, Forge moves to a quarantine folder in its data after it, before its own git or the next command runs, and says so; it deletes nothing there. What's new is what wasn't there when Forge made the worktree (in a folder of yours, when the run's first command ran, also once forged started anew or the run was taken up again). If Forge can't read or move something there (a folder whose permissions hide it), it runs no more sandboxed commands in that folder until you've looked: in a worktree it made, in later runs too, until you've deleted the file it names. Forge guarantees its own git around a sandboxed bot's commands, and for every `/git restore` (ADR 11; its git at a project's own path, fetches and `worktree add` among it, isn't walled yet): it runs walled, in a sandbox of its own that keeps the sandbox's rules on git, lets it write only the run's folder and what git writes as it works in its repository, start only git and reach no network; it runs at the run's root, never in the folder the bot chose, and never runs a hook; a sandboxed bot runs git only in the run's own repository, not in a folder inside it that holds a `.git` or a `HEAD` file. For git you run yourself in a run's folder the check is best-effort: a process a command left running can plant while it reads, or after the run's last command, and a folder that already holds a `HEAD` (a test's bare repository) can be written around, so your git there may still obey a plant. Interactive runs are not sandboxed. Per bot: `sandbox = "automated" | "always" | "never"`.
 
-**Credentials stay with Forge** (§16.2).
+#### Accepted future automatic execution boundary
+
+**Not built yet — #306 filesystem/process/Git edge; #307 direct-network denial and broker; #308 SwiftPM/toolchain conformance; existing #6 local-command authorization after those proofs.** Reuse the existing workspace, parser, file checks, Git safety/quarantine and native policy. One mandatory outer policy constructor covers every automatic interactive/card/routine/workflow/check/background launcher, both providers, arbitrary programs/languages and all descendants. No setting, approval, retry or provider-native shell removes it. Deny-default is active before first instruction and inherited through fork/exec/setsid/reparenting. Missing/unverified sandbox, copy or platform refuses automatic launch; unsupported work stays asking through a separate supported reserved contract or unavailable, never unsandboxed fallback.
+
+**Objects and state.** Permit reads only from the materialized copy, pinned read-only OS/toolchain/SDK/library/required-support roots and validated immutable cache objects. Writes stay in the copy and private temporary/cache/output areas. No broad reads of home/global temporary areas, other projects/copies, secrets, live factory definitions, daemon data or shared Git administration. Private HOME/TMPDIR/config/security/cache/output, trusted PATH and minimal environment are required. Strip proxy, agent, provider/credential, loader/Git overrides and shell startup. No bot-chosen loader/startup environment may execute in a trusted launcher before confinement. Close every undeclared descriptor at every exec, including concurrent-open races; no inherited host file, daemon/socket/token, terminal or credential-agent handle. Declare only pipes/domain-private handles. Bound/redact output and admit storage under disk-pressure policy. Passing permitted material through the already authorized model adapter grants no command upload power.
+
+**Network/helpers.** No direct IPv4/IPv6/DNS/UDP/raw/multicast/proxy, arbitrary loopback or listeners. No helper acting outside the domain: launchd/LaunchServices/open, AppleEvents/osascript, Docker/agent/daemon sockets, cross-domain Mach/XPC or global shared memory. Name only OS-support services proven unable to execute, read private data, write or send outside on a child's behalf. Test servers/simulators need proven execution-owned endpoint contracts that refuse rebinding/replacement. Mac/iPhone simulator work keeps asking until proven; library-only tests may qualify sooner. No general localhost/home/service exception is inferred.
+
+**Git and file identity.** Commands cannot access live common `.git`. Reuse narrow mediated walled Git, parser/no-network/safe environment/quarantine and hooks/filters/drivers refusals. Pin canonical repository/common-dir/ref identities; planted config/alternates/hooks/links/nested repositories cannot steer privileged Git. Bounded read-only metadata may be materialized or mediated; unsupported direct Git refuses. Only the separately authorized integrator reaches destination refs; that destination never becomes command reach. Validate opened objects beneath pinned roots without canonicalize/reopen races. Refuse escaping links/hardlinks, root/mount swaps, case/Unicode aliases, special files and Git-admin swaps. Use independent inodes and stale-write checks. Mutable execution supplies sealed commit bytes only, never executable verification input; review/check/integration use fresh isolated copies/private output.
+
+**Toolchains.** SwiftPM `--disable-sandbox` removes only its nested policy. The outer boundary remains with private caches/config/security, broker prefetch and offline builds; refusal probes run from an actual build descendant. npm/Python/Gradle/custom scripts and both adapters get the same contract. Unproven adapters/toolchains stay inactive. Authorized provider auth belongs only to the trusted adapter; no provider-native host/web tools.
+
+**Stop/uncertainty.** Stop/deadline terminates tracked groups/descendants and reconciles. Native polling is not perfect whole-tree kill: an unseen child remains confined but may consume resources. Quarantine uncertain domains, pin copies, block reuse/new jobs there and report uncertainty. Sealed candidates and fresh verification preserve integrity without claiming perfect cleanup. Kernel attacks and hard hostile-code aggregate CPU/memory availability are not promised.
+
+**Required #306 proof, fake commands only.** On macOS run arbitrary scripts and children/grandchildren, including reparented/detached children, in every launcher/provider mode. Prove inside-copy/SDK/immutable-cache/private scratch reads/writes/builds succeed. Refuse outside/home/other-copy/factory/daemon/credential/shared-Git reads/writes; link/hardlink/root/mount/case/Unicode/open races; Git/config/hook/filter/driver/alternate/ref/stash plants; inherited handles and loader/startup/environment/agent/token/socket/helper-service escape. Missing isolation/copy/unsupported platform launches nothing automatically. Exercise cancellation/restart cleanup and uncertain-domain reuse refusal; retain existing Git/quarantine tests. Profiles/roots/services/environment must be explicit and proven, not blanket grants. #307 additionally proves actual-child no-network refusals; #308 proves actual toolchain descendants. For each refusal, breaking its guard must fail the refusal test; restore and pass. Measure launch cleanup cost without weakening the contract. This is enforcement only, no broad command auto-allow, broker implementation, SwiftPM adapter or new UI in #306.
+
+**Incremental permission.** Proven reads/offline builds/tests qualify first; unproved parts still ask/refuse. Existing #6 consumes these proofs to add local-command authorization, not a replacement parser/sandbox. No new orchestration/budget/profile bootstrap is required for this first command-ask reduction. Keep new authority inactive until tests, independent review and Onur's protected-main/activation approvals.
+
+**Credentials stay with Pixelbots** (§16.2).
+
+### 8.7 Delegation and the edge
+
+**Not built yet — #311 authority/shared gates/questions; #309 provenance/questions; #312 structured starts; later #315 bootstrap.** A delegation is Onur's stored scoped revocable lead authority, distinct from rules/grants and run authorization. Record outside bot-writable Git: factory/lead, projects/linked folders, permitted action classes, approved worker hashes, source/package policy, finite card/day/run/slot limits, destinations, expiry/revocation generation and stop/project state. Initial expiry is 30 days. Existing factories start off. Only Onur activates, renews or widens it; Git/config/name/session cannot. Changing lead revokes rather than silently transfers. Every existing `never`/stricter ceiling still wins; reports/roll calls/findings/answers/workflows/routines keep their narrower modes.
+
+**Inside the copy** means permitted objects in the §8.6 enforced domain: materialized copy and pinned read-only OS/toolchain/validated immutable-cache inputs, with writes only there and to private scratch/cache/output. A worktree is not itself the boundary. **The edge** is all other access/effects plus identity/authority/shared-knowledge changes and new spending. Broker reads and integrator destination movements are separately authorized daemon purposes, never ambient command powers.
+
+| Capability | Before external reads, within activation | After external reads, within activation | Primary owner/card |
+|---|---|---|---|
+| Confined local read/edit/command/check | Allow only proven copy/profile/current ceilings | Same reach, keep marks | native/file/permit gates, #306/existing #6 |
+| Scoped read-only peer question | Allow within depth/brakes/day | Same; inherit marks both ways | questions/provenance, #309 |
+| Structured scoped worker/reviewer start | Allow with recorded ancestry/current card work | Same scope, marked child | request/admission, #312 |
+| Lead plan/assign/acyclic blockers/retry/run continuation/local acceptance | Allow within scope/limits/evidence | Same, no clean relabeling | authority/board/budget/evidence, #311/#316 |
+| Fixed approved profile/project in linked scope | Later allow exact hashes, at most eight workers | Fixed profile only; no new persistent instructions | existing proposal/form writers, #315 |
+| Arbitrary persistent instructions/skills/profile powers | Proposal for Onur, no privilege edits | Refuse arbitrary persistent instructions; exact fixed-profile request only | proposals/authority, #311/#315 |
+| New folder/access/authority/routine/workflow activation | Ask Onur | Same, no external-text installation | existing reserved proposal/resolver, #311/#313 |
+| Knowledge/memory | Existing read/private scope; knowledge acceptance stays human | Existing marked-only/general-memory restrictions | existing handlers; #318 only follow-up |
+| Public package/manual object | Proven broker policy and approved opaque identity only | Same, retain provenance | broker/source resolver, #307 |
+| Arbitrary URL/query/upload/DNS/proxy/local helper | Refuse automatic path; separate exact supported edge contract only | Same | kernel/broker/edge resolver, #306/#307 |
+| Secrets/signed-in sites/provider/account/tier/new spending | Reserved Onur decision, no local-command grant | Same | existing edge/adapter, #307/#310/#311 |
+| PR/push/remote merge/publish/install/deploy/outside execution | Separate reserved Onur decision | Same | edge/integrator, #317 |
+| Answer as Onur, raise bounds, remove confinement, delete a project | Refuse bot path | Same | authority/existing deletion gate, #311 |
+
+For every allow, prove a scoped positive and an out-of-scope/refused case; for every ask, prove an exact current person yes and denied/stale/forged/revoked/wrong-question refusal with no prior effect. A refusal never becomes an ask to remove mandatory confinement. Fake models/clocks/commands and independent review are required; remove each guard to demonstrate its refusal proof fails, then restore it. No new authority is active merely because these rows were accepted.
+
+**Lead decisions.** The lead may create/reprioritize/assign scoped cards, maintain acyclic blockers, start permitted teammates/review, retry inside brakes, continue run chunks, accept ordinary checked local work and request safe take-back. It cannot impersonate Onur, answer reserved approvals, raise card/day bounds, widen powers, change provider/account/tier/spending or remove refusals. Card creation adds no daily headroom. No semantic goal matching, accepted-goal issuance or one-goal queue is introduced.
+
+**Shared stop/pause/effect gate.** Admission, resume, wake, slot claim, run extension, broker and irreversible arrival recheck current authority, daemon-recorded causal ancestry/card-work generations and project state. A card Stop closes its generation and invalidates active/dormant causal descendants across cards, even if their own work generation is unchanged; cancellation reaches models/commands/checks/jobs/deliveries. Unrelated independently admitted siblings continue. A clean lead/session cannot detach recorded ancestry. Stop survives restart and wins over next day, provider reset, extension and late completion. A newly independently admitted same-subject card is not semantically refused if project unpaused and daily headroom exists; it never restores stopped intent/evidence.
+
+A person-controlled durable **project pause** prevents automatic run/job/check starts, resumes, wakes, extensions, broker actions and integration in that project until a person resumes it. No lead/event/routine/Git change, new card, control run or day reset releases it; factory-control cannot start/move work there. Already executing confined jobs may settle and record historical outcomes; pause does not rewrite those outcomes. It is a hold, not a new cancellation scope, and resume does not revive stopped generations. Factory-wide pause (§7.3.1) remains independent and stricter; this adds the missing project state to the same admission gate, not another picker. No claim semantically extends project pause to independently admitted work elsewhere.
+
+Proof includes restart between parent Stop and cross-card child's resume/job completion/arrival, stopping a child without stopping its parent/sibling, independent same-subject work below daily cap, and paused-project refusal after restart/new card/clean lead/day reset/provider clearance. Person resume admits only currently eligible unstopped work. Minimum crash/stop/unknown safety is not deferred.
+
+**Provenance.** Record it transitively through every peer/card/commit/artifact/question/note/finding/report/wait/job/event/continuation. An overview leaving out marked words does not make scheduled work clean. Typed persisted conditions grant no new action. Human knowledge acceptance and current memory privacy/general restrictions remain; delegation is not a user-rooted memory run.
+
+**Later bootstrap — #315, not needed for first command/run reductions.** Reuse proposal/form writers and at most eight fixed approved versioned worker profiles, with exact permissions/skills/provider/account and no provisioning power. Refuse stale reused-id grants, wrong hashes/power and partial writes. Marked requests supply no arbitrary persistent instructions. New profiles/skills/routines/workflows/knowledge/authority remain human proposals; new folders and deletion ask the person. Projects may be made only in already linked scope. Preserve first Mac code-read consent. An explicitly approved starter team can serve the first fake dummy; final lead-only rehearsal needs this later assembly.
+
+**Person questions and Results.** Every reserved decision has a durable chat question/answer path with independently idempotent exact question/version/scope. Several may wait; no global single-question daemon lock. One answer cannot approve another. Stop, changed revision or revocation invalidates stale answers. Coalesce card/day exhaustion into its one question, not per-run spam. Existing approval kinds/signatures retain their meaning; generic `ask_you` is not permission. Safe waiting summaries derive from trusted typed state with current pause/stop/delivery status, never raw external output/commands/scripts/event names/run numbers/background-task lists in person-facing projections. Results/completions remain distinct records in their separately designed place. No Activity/inspector/navigation/terminal screen or new wait-only Stop control is specified here.
+
+#### External reads
+
+**Not built yet — #307.** Ship a reviewed versioned policy with proven public-registry adapters for crates.io, npm, PyPI, Maven Central, NuGet and selected public language manuals. Exact endpoint/CDN/redirect/format/resource rules belong to reviewed adapters; unproven adapters stay inactive. SwiftPM without an approved registry uses named public package repositories, never arbitrary GitHub transport. Offline/proven non-Swift/Rust projects need not wait for all adapters.
+
+One activation previews policy version, selected manuals, initial package identities/transitive closure and covers future releases of those same identities from those sources. Preview the resolved identity set before fetching when the lock is incomplete. The lead chooses approved versions. **New package identities, including new transitives, ask once as a set before any probe.** Denial persists across versions/restart. A future release with another identity needs one new-set ask or a supported release. New source/repository/credential/reach/policy still asks. Ordinary approved-version manifest/lock changes are not blanket protected; source/credential/reach/check/authority changes remain protected. Package-source approval is not protected-main approval.
+
+The daemon broker independently resolves canonical metadata/version/digest/artifact; bot URLs/checksums confer no authority. Requests select opaque approved package/release/page ids. Manual pages come from a bounded independently loaded index, not arbitrary paths/search. Only the broker performs fixed public GET/HEAD templates with no body/cookies/authenticated browser/arbitrary Git. No workspace-derived hostname/URL/query/suffix/header; no probe of an unapproved proposed name. Pin public TLS destinations and reject private/loopback/link-local/metadata addresses, rebinding, proxies and redirect escape. Bound bytes/depth/time; metadata links must satisfy reviewed identity/digest/templates. Fixed refresh is independent of workspace prose. Approved-object selection/timing is observable; zero-bit disclosure is not promised. Command trees receive no network/proxy/general GET/broker credential. Artifacts/build scripts retain provenance and execute offline confined.
+
+Authenticated/private reads, arbitrary search and unsupported outside effects remain separately reviewed exact asks or unavailable. Existing browser/MCP/site/extension powers are not inherited. Provider model auth is a separate trusted-adapter purpose, never command network permission; no new provider/account/tier/paid fallback.
+
+Required proof: positive activation preview/canonical approved future-version fetch; new identity set yes once and denial remembered; no pre-approval probe. Refuse workspace-derived request fields, URL/checksum/metadata-link injection, upload/query/DNS/proxy/private-IP/rebinding/redirect/auth escapes. Detached children still have no direct network. Wrong/stale/borrowed source yes cannot widen reach; source yes cannot approve main/publishing.
 
 ---
 
@@ -744,24 +904,31 @@ skip_if_author = ["reviewer"]
 
 **Proposed backlog trigger ([ADR 61](../forge/knowledge/adr/0061-backlog-picks.md)).** A trusted routine with `on = "backlog"`, a project, a label and a bot can claim a matching card when that bot is free. It uses `standing_policy` (§7.5). The routine host checks the current queue on each pass, including after a restart or resume. The routine's switch, failure breaker and budgets still apply. No model call is needed to choose work.
 
+**Not built yet — #311/#312.** Within activation the same picker may accept scoped lead-created/marked work. Keep areas, assignees, acyclic blockers, writer turns, deterministic claims and limits; no second picker and no goal classifier/queue. Outside activation retain the existing user-authored/untainted restrictions. A label or external prose grants no authority.
+
 **Guards:** one run per event key; daily token budget; skip events caused by its own bot; every run started from a routine carries a root id and depth, and the total depth is capped at 3 outside workflows; after the Mac wakes, one catch-up run for the newest missed event; **circuit breaker:** after 5 failures in a row the routine switches itself off and says so where it writes; **kill switch:** `/routines pause-all`.
 
 Automated runs start with read and comment permissions only; anything more must be in the bot's `always` rules.
+
+**Not built yet — #310/#311.** Every automatic workflow/routine descendant and control path shares the factory/day ledger and current stop/project-state gates. No workflow depth exemption creates exemption from aggregate limits. Existing stricter routine/report ceilings remain disclosed; event/timer supervision does not poll a model (§9.6).
 
 ### 9.2 Workflows
 
 A workflow is a file in `workflows/` with typed steps (example in Appendix B). A step is a **bot step** (bot, instruction, inputs from earlier steps, attempts, default 3), a **check step** run by forged (`tests`, `regression_proof`, `glossary_lint`), or a **system step** done by forged itself (`open_pr`, `wait_checks`, `merge`, `wait_deploy`, `watch`, `revert`). Steps pass artifacts and structured outputs, never whole conversations. Pass conditions are checked by forged (§16.3), not taken from a bot's word. A step that fails its attempts pauses the workflow and asks you. What a workflow tells and asks you stands on its card, else in its project's chat, else in the main project's (§6.1). Steps run in order in v1; parallel steps come later. Explicit workflow steps are not subject to the depth cap; each workflow run has its own budget.
 
+**Not built yet — #310/#311.** Every automatic workflow/routine descendant and control path shares the factory/day ledger and current stop/project-state gates. No workflow depth exemption creates exemption from aggregate limits. Existing stricter routine/report ceilings remain disclosed; event/timer supervision does not poll a model (§9.6).
+
 ### 9.3 `build-feature`
 
 1. lead interviews you, writes the spec to `knowledge/briefs/` and creates the cards directly in **Ready**. The workflows inherit the authorization of your request; you can pause any card with `space`. Apart from cards lead makes in Ready or moves there for your own request, only you can put a card in Ready, or move one to Done that a card in Ready waits for, so bots can't start workflows for each other.
+   **Not built yet — #311/#312.** Scoped activated lead-created work need not have a new human-typed root. Outside activation the present rule remains. Design gates, reserved approvals and protected work do not disappear.
 2. A card in Ready starts the workflow for its assigned bot, in a worktree.
 3. (if the card needs design) designer makes an HTML mock; you or reviewer approve it (gate).
 4. developer implements it.
 5. qa runs the tests and adds tests for the new behaviour.
 6. reviewer checks readability, standards, spec match and docs, from a fresh context.
 7. Wording check: forged checks the diff against the glossary's avoid list (deterministic, can block); domain-expert reviews wording on the PR (advisory; a new term becomes a question to you and never blocks).
-8. `open_pr` → `wait_checks` → `merge` under the auto-merge rules (§9.5), otherwise waits for you.
+8. Outside delegation, `open_pr` → `wait_checks` → `merge` under §9.5 and separately authorized remote policy. **Not built yet — #316/#317:** delegated work stops at attested local arrival (§10.1); no remote PR, push or merge follows automatically.
 
 ### 9.4 `heal-incident`
 
@@ -774,7 +941,11 @@ A workflow is a file in `workflows/` with typed steps (example in Appendix B). A
 7. `watch`: forged watches the Sentry issue for 30 minutes; ops writes the verdict. If the error rate rises, forged reverts the merge (once per incident, as a PR merged under the same rules) and tells you.
 8. When the incident closes, retro-bot runs a retro.
 
+**Not built yet — #317.** Delegated descendants acquire none of steps 6–7's remote/deploy/revert-publication authority. Those effects need a separate supported Onur decision; local take-back uses §10.1's checked-revert path.
+
 ### 9.5 Auto-merge
+
+**Not built yet — #311/#317.** Delegation disables earned remote auto-merge for its descendants even when the historic human-merge count and other rules below pass. Local A/B/C arrival is no PR/push/publish/install/deploy authority. Onur must explicitly select a separate remote mode; the lead cannot inherit one. The rules below remain the separately authorized non-delegated remote path.
 
 A workflow's pull request merges without you only when **all** of these hold, checked by forged:
 - auto-merge is enabled and **earned**: at least `after_human_merges` (default 3) earlier workflow PRs were merged by you;
@@ -785,6 +956,14 @@ A workflow's pull request merges without you only when **all** of these hold, ch
 
 Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tells you where the workflow does (§9.2), with keys to revert and to see the diff.
 
+### 9.6 Typed supervision
+
+**Not built yet — #313, incorporating #314 bounded recovery; #311 current-scope/shared gate and #310 accounting are prerequisites.** Reuse routine host, existing transactional outbox/consumer offsets, deterministic keys, overview, findings and reports; no new event bus/workflow language/operator. Conditions are persisted facts: run failed; 15 active minutes without durable progress; question overdue at its shorter deadline or 24 hours; eligible Ready idle 60 seconds; run/card/day exhausted; provider limited/cleared. Intentional wait/approval/writer hold/backoff/pause is not stall.
+
+Persist episode/work identity; match/coalesce lead admission and offset transactionally once. Every control run debits factory/day and applicable card/ancestor brakes, honors inherited Stop/project pause/current authority/provider backoff and cannot spin model polls. With no capacity, keep factual hold only. Reports stay read-only/optional/batched; finding delivery keeps restricted tools. Neither becomes control because prose mentions work.
+
+Recurring work may propose a standing routine through existing proposal/trust infrastructure, adding only the missing bot-facing adapter. Show exact trigger/action/guards. Onur alone approves creation/activation/automatic-start changes; install inactive until yes. No event/wait/output/lead answer installs authority. Test replay/restart/duplicate episodes, intentional-hold exclusion, no-capacity facts without model spin, and stale/wrong/forged routine approvals with no prior activation.
+
 ---
 
 ## 10. Workspace
@@ -792,6 +971,8 @@ Otherwise the PR waits for you with one-key merge. After an auto-merge Forge tel
 ### 10.1 Board
 
 Native Kanban: each project has one board (§4.4) with columns and cards, and every card is in a project. A card has a title, description, priority, labels, assignee, due date, what it's blocked by, a version, what's written on it (its comments, which are messages, §6.2) and its activity. Columns: backlog · ready · in progress · review · done, unless the project has columns of its own (§4.4). Ready, Done and the others below mean every column that acts as that. A card's assignee is its responsible bot. A card in Ready starts its workflow; cards get there by you, or by lead for your own request (§9.3). Every change is an event. In v1 the board lives on your daemon only. Search (`card.search`) finds the newest 50 cards on every board, or on one project's, whose title, description, a label or a message you or a bot wrote on it contains the text, ignoring case and with no wildcards (a search is at most 200 characters); `board.list` lists every project's board, the main one's first, with how many cards each has per column.
+
+**Not built yet — #311/#312/#315/#316/#317.** Within current activation, attributed structured delegated starts and attested local acceptance are scoped exceptions to the user-rooted/human-Done clauses below; their full contract is at the end of this subsection. A board move alone still brings nothing in and no bot answers a person's ask. Scoped blocker changes stay acyclic/versioned. Fixed-profile/project bootstrap uses §8.7; outside scope retain the human path.
 
 **Automatic picks (§9.1, ADR 61).** Only explicitly offered, user-authored Backlog work is eligible. Forge respects assignees and every `blocked_by` dependency, checks declared work areas and allocates idle bots in priority and board order. It records assignment, the move to In progress and an automated run together. The worker receives the result of that check and the numbers of any completed blockers. It asks peers about specific overlaps it finds in the work. Project files require a separate card copy. Cards with workflows keep their normal start path. A reference such as `#41` helps the bot coordinate with its owner. Only an explicit blocker requires #41 to reach Done first.
 
@@ -854,6 +1035,28 @@ Each change a bot makes names its run, so a routine it starts leads on from that
 - **`move_card_to_project`** takes a card to another project, into the first column that acts as the one it's in, so it starts nothing. A card stays if it's in Ready, waits for another card or is waited for, is being worked on, or has work on a branch while the other project works in another folder.
 - **`move_card` and `edit_card`** stay on the run's own board.
 
+#### Accepted future local acceptance, arrival and take-back
+
+**Not built yet — #316 independent exact evidence/protection; #317 arrival/destinations/revert using existing turns/arrival queue/checks/CAS/safety snapshots.** Human Done/coming-in rules above remain outside activation and for reserved decisions; no synthetic human answer. Activation explicitly selects each project's local destination:
+
+- **A:** a Pixelbots-created new folder/repository receives checked work automatically.
+- **B:** an existing repository's factory branch receives checked work; the person's checkout/main is unchanged. Promotion of a checked batch needs one exact yes and final current gates.
+- **C:** an explicitly chosen existing local branch receives whole-gate checked work with approved safe checkout effects.
+
+Onur chose C here on 2026-12-30, as recorded in `AGENTS.md`: reviewed work after `scripts/check.sh` on the exact incoming commit; permission/remote-entry enforcement changes and all pushes still ask. Do not revoke that choice or add ordinary per-arrival yes. Reconcile actual dogfood/operator ref arrangements before activation. The integrator pins canonical repository/common-dir/mode/ref/checkout effects; no command reaches their administration. A chosen destination is a separately authorized daemon purpose, not a broader sandbox. Serialize canonical repositories across projects/factories and hold conflicting authorities. Preserve unrelated dirty files; no stash/tag/other-branch/history rewrites. Dirty conflicts, changed targets, protected/outside/unknown effects hold/ask.
+
+**Seal and attest.** Require explicit criteria, configured mandatory checks, complete immutable card commit and no unresolved finding or unresolved/unknown writer. Walled Git seals the exact candidate from current destination/card tips, never executes planted Git config. Fresh independent review and explicit criteria acceptance cover the exact SHA/work generation/config/check/profile/base/tip; one independent fresh run may give both verdicts for a small card, never author self-acceptance. Daemon checks use another fresh isolated copy/private output, with applicable regression/glossary proofs. Disposable source-writing checks never supply arriving files. Quietness includes jobs that may still write and pending/claimed continuations; ending a model is insufficient. Missing/prose/unknown evidence is not pass. Changed candidate/base/tip/recipe/target invalidates evidence, not “same diff”.
+
+**Protection.** Inspect actual effects including rename/delete/link/case/generated effects against the union: factory/permissions/profiles/knowledge/skills/routines/workflows/MCP; startup/session/trust/commands/process/network/sandbox/secrets/protocol/remote-entry/pairing/approval rendering; CI/check definitions/migrations/deploy-publish; source-policy/credential/reach/authority changes; named project paths. Ordinary approved-version manifests/locks are not blanket protected. Protected exact candidates need Onur's yes; every boundary-changing PR needs his yes before main. Package approval is not that yes.
+
+**Move once.** Record attributed lead acceptance and evidence identities/hashes. Immediately before irreversible movement recheck target/evidence/current authority/quietness/provenance/protection and shared ancestry/project-state gate, including stopped parents on other cards. CAS observed tip to the exact checked candidate, no force, under the same stop/intent fence. Journal intent/evidence/moving/arrived. After crash inspect real refs: finalize proved movement once, recheck an unperformed move, hold ambiguity rather than blind replay. Only verified arrival puts the card in Done and releases dependents, once. B Done means factory-branch arrival only. No whole-goal completion gate/queue is introduced.
+
+**Take-back.** Before movement Stop cancels intent. After proved arrival take-back is a new revert atop current destination, not reset/force. Preserve later/dirty work and apply fresh independent acceptance/checks/protection and serialized CAS. B may auto-revert only its factory branch; promotion asks. A/C ordinary checked revert stays within unchanged scope. A stopped descendant cannot be revived for recovery: separately admit a card/work under current project/day and its own brakes. The lead may request that within unchanged authority. Conflicts/protected/outside/unknown effects ask. Report what was/was not undone; refund no usage. No lifetime-goal recovery issuance.
+
+Local arrival is not PR/push/remote merge/publish/install/deploy. §9.5 earned remote auto-merge is disabled for delegated descendants; Onur must select any separate remote mode. Existing signed-phone human approval safeguards remain for reserved answers.
+
+Proof covers fresh writer/check races, exact-SHA/config/evidence changes, all protected aliases, A/B/C/dirty/ref-authority separation, concurrent canonical-repository intents across projects/factories, Stop/pause/CAS races, restart around intent/move/Done/dependent release, ambiguity, and checked reverts preserving later work. Refuse self/missing/stale/unknown evidence and borrowed package/destination/remote yes; breaking each guard must fail its refusal proof.
+
 ### 10.2 Knowledge and files
 
 **Knowledge** (ADR 55) is what all projects share: the glossary, decisions and specs without a project. On the Mac, a project's documents are instead among its Files (the simpler design's Projects, point 5); each document stands in one place only. `PRODUCT.md` and `DESIGN.md` at the top of the main project's folder belong to that project: they're the only two of its folder's files listed, by exactly these names and never through a link, and they change with a card's work. Newly accepted brief proposals retain the proposing run's card/chat project, recorded when proposed; older specs and proposals have no recorded project and stay in Knowledge. Deleting a project clears that association: its disk documents stay on disk and return to Knowledge. No document moves on disk. `artifact.list` includes optional `project` metadata; it is organization only, not a permission. Knowledge groups its documents by pinned, documents, decisions and specs. The glossary, decisions and specs remain in the factory repo, and a bot changes them only by a proposal you accept. Each disk document shows who last committed it, in which run, and when. The app reads documents in place. To edit one by hand, open its file in the factory's folder.
@@ -896,6 +1099,7 @@ A lazygit-style screen for the current project: branches and worktrees (with the
 - **What it says is the bot's word.** Forge doesn't look at whether a picture shows what the words say. If the run had read untrusted content, the result is marked.
 - **One a card:** shown again, the new one takes its place. When all pictures of a factory pass 40 MB the oldest results go, never the one just shown.
 - **`result.list` and `result.picture`** are yours, never a bot's session's. A paired phone may read them for an explicitly named factory: its list includes only completed runs' results on cards already in Done, not work still waiting for a yes. A picture is available for such a card or as a preview for its current pending Done ask, and only from a completed run's stored result. It is addressed by card and before/after, never by a file path or an attachment id. The phone receives bounded pieces (192 KiB of bytes per reply, 2 MiB in all) with a content hash that keeps successive pieces together; the Mac's socket keeps its existing whole-image reply ([spec-relay.md](spec-relay.md) §5.4). Result events still do not reach a phone.
+- **A project's results, page by page (protocol 49).** On both connections, `result.list` with `project` returns `{results, total, next}`. `total` counts every stored result visible to that connection in that project, not only this page or those before its cursor. Project and phone visibility filtering precede both the count and limit. `limit` defaults to 50 and is capped at 200; zero returns no results or next cursor, with the true total. Results are ordered by `at_ms` descending, then card number descending. Pass `next` as `before` with the same factory and project to continue exclusively before `{at_ms, card}`, including ties; the last page has `next: null`. A cursor remains a position if its result was replaced or removed. Pages are live, not a frozen snapshot: totals reflect current retained results and newer/replaced results above the cursor are read by starting again. An unknown factory or project is not found. A malformed cursor, a zero or out-of-range card number, an invalid project name, or a cursor without a project is refused. The phone still requires an explicit factory and sees no unfinished or pending-Done results or counts. Without `project`, the existing newest-first array reply (and cap) stays unchanged for older clients.
 
 ---
 
@@ -934,6 +1138,8 @@ The first launch is a conversation with the lead. Forge asks for the folder with
 2. **Either answer starts the lead.** A yes is kept as yours on this Mac (§8.5): the lead reads files and Git's history without asking, in this project and in later ones. `never` still wins. After a no it reads nothing in its first run, and asks later when it needs to.
 3. **The lead says what it found** and asks what you want help with. No message of yours started this run, so it can't propose a project or a bot (§10.1): forged refuses both.
 4. **Your reply starts the run that can.** The lead proposes the first bots, only those with work to do, and the first project if the work takes several cards. You say yes to each proposal.
+
+**Not built yet — #311/#315.** Retain the first Mac-only code-read consent and its initial read-only grants. Permitted code goes to the already authorized provider, Claude Code or Codex; code-read consent is not delegation. One separate activation can approve linked project/folder/destination scope, fixed starter profiles, action classes, finite limits and expiry. The lead may later assemble only that approved team and local work without a hidden operator or repeated per-run approval. New factories and existing factories keep delegation off until the daemon stores the person's activation; template/Git reload cannot activate it. Unsupported provider/toolchain isolation is named, not bypassed. This native path requires no VM/guest OS.
 
 If you gave no folder, or nothing but hidden files is in it, there's no ask. The empty chat says what to do, and your first message starts the lead. If you write to the lead before you answer the ask, your message starts it, and your answer then starts nothing.
 
@@ -1077,6 +1283,8 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 - Migrations run with a backup first (`VACUUM INTO`); a daily backup is kept for 7 days. After a project is deleted (§4.4) forged rewrites the database (`VACUUM`), empties its write-ahead log, makes a new daily backup and then removes the older ones and those of before migrations. A copy with a name of your own stays. Events are kept 180 days.
 - Timestamps are UTC milliseconds; ids are UUIDv7; human-readable numbers (run #152, card #61, INC-7, PR numbers come from GitHub) come from counters.
 
+**Not built yet — #310/#311/#313/#324/#326/#317.** Reuse these same writer transactions, outbox and consumer offsets for authority/ancestry/project state, durable use/start records, supervision episodes, wait outcome/delivery identities and arrival intents. Do not introduce a second event system or claim external command execution is exactly once. External processes and refs require real-state reconciliation (§16.4).
+
 ### 15.2 Tables
 
 | Area | Tables |
@@ -1091,6 +1299,8 @@ Main dependencies: tokio, serde, toml_edit (keeps formatting when Forge edits `b
 | Integrations and infrastructure | `mcp_servers`, `mcp_tools`, `processes`, `events`, `consumer_offsets`, `usage_daily` |
 
 Columns are listed in Appendix A. Each bot keeps at most 500 memories, and the one with the lowest score makes room for a new one. One that's replaced, dropped, deleted or let go keeps its row, so that no number is used twice; 30 days later forged's hourly upkeep deletes its text, tags and reasons (§5.3).
+
+**Not built yet — #310/#311/#313/#316/#317/#324/#326.** Persist the contracts below alongside the existing store: authority/revocation/project state and causal generations; durable usage/high-water/start/extension/unknown records; independent immutable evidence/acceptance linked to arrivals; wait outcomes and continuation admission/deduplication; background job ownership/reconciliation; supervision episode identities. These are required records, not a decision to duplicate current tables or prescribe new table names. Deletion erases content under ADR 71; retain only necessary non-content cancellation/deduplication identity.
 
 ---
 
@@ -1110,6 +1320,8 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 - ops passes developer a **structured incident record** (error type, location, counts, first-seen time, a redacted sample), never raw log text.
 - Mentions found in external content go to Waiting; they never start runs directly.
 
+**Not built yet — #309/#311/#312/#315/#324/#326.** Scoped marked peer questions/starts/continuations are the only new exceptions to blanket tainted-start restrictions. Preserve marks and daemon-recorded ancestry through cards, commits, trees/artifacts, questions, notes, findings, reports, waits, jobs, events and continuations. New session, clean lead, sanitized overview or independent review cannot launder either. Marked bootstrap supplies only an exact approved fixed profile, no arbitrary persistent instructions. Knowledge acceptance, private/general memory restrictions and human deletion remain unchanged. External prose selects no bot/action/permission; typed metadata matches only previously authorized scope.
+
 ### 16.2 Credentials
 
 - Secrets live in the macOS Keychain, managed by forged, under the factory's name (`acme/STRIPE_TEST_KEY`), so one factory can't use another's. They never enter model context, chat, memory, logs or the factory repo. Factory files name secrets; each person sets the values on their own Mac.
@@ -1119,6 +1331,8 @@ Forge assumes that anything a bot reads can contain instructions written to stee
 - Pushes, pull requests and merges are performed by forged itself with its own credentials, on the bot's behalf, after the permission check. Bots never hold the GitHub token.
 - Command output and tool results pass through a redaction filter (known key formats, Keychain values, `.env` values) before they reach the model, the chat or the log. Where Forge puts a label or a fence of its own around what a tool read (§16.1), that is filtered first and Forge's words aren't: a bot can write a `.env` file, and no value in it may take them away. In an ask, `.env` values hide no name of what's acted on (§8.4).
 
+**Not built yet — #306/#307/existing #6.** The automatic local-command class gets no secrets, even under an older secret-bearing rule. Credential/signed-in work needs a separate exact supported reserved contract, never a local-command grant or sandbox escape. The lead cannot answer it. Values stay out of model context; redaction alone prevents no exfiltration. Browser/MCP/site powers are not inherited. Authorized model-account auth belongs only to the trusted provider adapter.
+
 ### 16.3 Checks that Forge runs, not the bots
 
 A workflow step's pass condition is checked by forged, not taken from the bot's word:
@@ -1127,15 +1341,21 @@ A workflow step's pass condition is checked by forged, not taken from the bot's 
 - **Review:** reviewer starts with a fresh context (the diff, the card, the spec), not the developer's conversation.
 - **CI:** the PR's required checks must be green on GitHub.
 
+**Not built yet — #316/#317.** Delegated local evidence covers the exact immutable merge candidate, current generation/config/check/profile/base/tip and explicit criteria (§10.1). Fresh independent evidence and disposable checks cannot use earlier mutable writer domains or substitute check-written files. Missing/unknown/prose/self-acceptance is not passing evidence. Protected candidates need Onur's exact approval.
+
 ### 16.4 Doing things exactly once
 
 Every side effect (commit, push, PR, merge, revert, email, MCP call that changes something) is written to the log as *intended* before it runs and *done* after. If the daemon stops in between, the step is marked **outcome unknown** on restart and forged checks the real state (does the commit, PR or merge exist?) before doing anything again. Idempotency keys prevent duplicate side effects.
+
+**Not built yet — #311/#317/#324/#326.** Stop invalidates recorded causal descendants even when a physical process is not proved dead. Each wait has one immutable outcome and one delivery identity; a crash reconciles that same admitted run, not another continuation. A possibly executed command is reconciled, never blindly rerun. Refs are inspected around intent/CAS/arrival; only proved movement is finalized. Pause/stop/current authority are shared effect fences, not prose checks.
 
 ### 16.5 Circuit breakers
 
 - A routine that fails 5 times in a row switches itself off and says so where it writes (§9.1).
 - A factory-wide daily budget (tokens, and optionally a cost limit) stops new automated runs when reached; interactive runs ask first.
 - Repeated identical failures in a workflow step stop the workflow after its attempts.
+
+**Not built yet — #310/#311.** The ADR 72 class uses §7.3.2's card loop brakes, run chunks and one factory/day ledger across every automatic path, including interactive-origin descendants and factory-control without cards. Exhaustion holds once with a durable factual question; no lead/model retry loop or new card increases daily allowance. Lead policy continues run chunks within headroom, but only the person raises card/day bounds. Stops remain usable with no budget.
 
 ### 16.6 Templates and skills from others
 
@@ -1152,6 +1372,8 @@ Text from outside (tool output, emails, model replies) is stripped of ANSI and O
 The apps show what you're asked to OK more strictly, since your answer covers all of it: a mark stands where something would be hidden (`␛` for an escape sequence, `⟨U+202E⟩` for a character that turns text around, `␊` for a line break in a command). Their specs define the readable ask and answer controls. The CLI's `forge approval show` prints the ask without a screen-height limit, with terminal escapes removed; where a file diff is shortened it says how much is left and `forge approval text` prints the full text. `forge approval resolve` answers by ask ID, independently of terminal height.
 
 ### 16.9 Accepted risks in v1
+
+**Not built yet — #306/#307/#310/#311/#317.** For the activated ADR 72 class, the current interactive/open-network/earned-remote descriptions below are replaced by mandatory confinement, no command secrets/network and separately authorized remote effects. Native containment is not protection against kernel exploitation or a hard hostile-code aggregate CPU/memory-availability boundary. Polling cannot prove perfect descendant termination: uncertain domains stay confined/quarantined and fresh immutable copies protect integrity. Actual unreported provider tokens have no established finite maximum; the displayed allowance tail is not a hard provider cap. Automatic metered accounts stay off absent a separate hard finite cost bound. Material sent to the already authorized model grants no other upload/spending. Git/team updates cannot activate, widen or renew delegation. Sleeping-Mac limitations remain; persisted waits catch up once after wake, not while asleep.
 
 - **Interactive commands run as you, without a sandbox.** Allowing `cargo test` effectively lets that bot run any code it just wrote.
 - **A secret given to a command reaches any code that command runs**, including code the bot just wrote, and the sandbox doesn't cut the network (§8.6). Redaction keeps the value out of what the bot reads, not out of what that code sends. Grant bots only test or staging keys you can revoke, never production ones.
@@ -1263,6 +1485,19 @@ Each milestone ends with a test of what "usable" means. Sizes assume 2–3 engin
 3. **ops only reports.** Merges and reverts are forged's system steps, checked by forged. The alternative: the ops bot merges and reverts.
 
 **Later:** mail and Datadog (1.1); argument-level MCP rules (1.1); the shared always-on daemon, cross-person approvals and a shared board (2.0); Linux; parallel workflow steps; a template registry; vector search for memory.
+
+**Accepted future ADR 72 delivery — not built yet.** Keep all new authority inactive; each #306–#326 activation needs Onur's yes, and each boundary-changing PR needs refusal proofs, independent review and his yes before main. #300 precedes #306. One PR/card; serialize shared backend edits and split excess rather than broaden silently.
+
+| Stage | Cards and reuse | What it does not depend on yet |
+|---|---|---|
+| Copy commands stop asking | #306 edge → #307 no-network/proven reads → #308 toolchain proof → existing #6 authorization | new ledger/orchestration/team/waits/arrival; simulators remain reserved |
+| Current runs continue | #310 durable ledger and both-provider conformance; narrow #311 activation/run policy/stop-pause | broad peer control, bootstrap, history or goal queue |
+| Scoped teammates start | #309 provenance/questions; #311 scope; #312 structured starts; approved starter team and existing picker | automatic arrival or profile assembly |
+| Later durable work | #324 waits → #326 jobs; #313 incorporates #314 supervision/recovery/routine proposals | new event bus, model polling or a second operator |
+| Later completion/bootstrap | #316 evidence → #317 existing arrival/revert; #315 fixed profiles; #318 only ADR 67 point 16 | memory rebuild, lifetime-goal machinery |
+| Apps and final proof | #319/#320 separately designed app work; #321/#322 consolidated QA/review; #323 separately approved real-model trial | terminal screens; consolidated review replacing per-PR gates |
+
+Fake models/commands/clocks until a separate exact live-trial yes. First non-Swift/Rust dummy may use an explicitly approved starter team without auto-Done. Final lead-only rehearsal needs later bootstrap and exercises event/deadline/restart/Stop/project pause/background job/wait and a routine inactive until yes. Record interventions as cards. Rich 180-day records, cross-factory moves and exhaustive crash-recovery convenience are later; minimum stop/unknown/restart/limit safety is never deferred. Never touch installed data, login item or Keychain, and no push/publication.
 
 ---
 

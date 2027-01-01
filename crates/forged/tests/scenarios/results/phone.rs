@@ -37,6 +37,17 @@ async fn refuses_non_results(link: &mut Connected, picture: &Value) {
         phone_refusal(link.call(method::RESULT_LIST, json!({})).await).0,
         code::INVALID_PARAMS
     );
+    assert_eq!(
+        phone_refusal(
+            link.call(
+                method::RESULT_LIST,
+                json!({"project":MAIN,"before":{"at_ms":7,"card":1}})
+            )
+            .await
+        )
+        .0,
+        code::INVALID_PARAMS
+    );
 }
 
 fn assert_safe_result(result: &Value) {
@@ -61,6 +72,13 @@ async fn a_phone_previews_a_pending_done_result_and_lists_it_only_after_a_signed
     let (_relay, phone, mut link) = connected(&d).await;
     let asked = next_done(&client, &mut notes).await;
     let listed = json!({"factory": MAIN, "limit":20});
+    let project_page = json!({"factory":MAIN,"project":MAIN,"limit":1});
+    assert_eq!(
+        link.call(method::RESULT_LIST, project_page.clone())
+            .await
+            .unwrap(),
+        json!({"results":[],"total":0,"next":null})
+    );
     assert_eq!(
         link.call(method::RESULT_LIST, listed.clone())
             .await
@@ -114,30 +132,21 @@ async fn a_phone_previews_a_pending_done_result_and_lists_it_only_after_a_signed
         .await
         .unwrap();
     assert_safe_result(&results[0]);
+    let page = link
+        .call(method::RESULT_LIST, project_page.clone())
+        .await
+        .unwrap();
+    assert_safe_result(&page["results"][0]);
+    assert_eq!(page["total"], 1);
+    assert!(page["next"].is_null());
 
-    // A registered factory with no such result is not a route to this one's.
-    let other_dir = tempfile::tempdir().unwrap();
-    let _other = d.another_factory(other_dir.path(), |_| {}).await;
-    assert_eq!(
-        link.call(method::RESULT_LIST, json!({"factory":"zeta"}))
-            .await
-            .unwrap(),
-        json!([])
-    );
-    assert_eq!(
-        phone_refusal(
-            link.call(
-                method::RESULT_PICTURE,
-                json!({"factory":"zeta","card":1,"side":"after"})
-            )
-            .await
-        )
-        .0,
-        code::NOT_FOUND
-    );
+    other_factory_results_stay_separate(&mut d, &mut link).await;
     // Removing a phone closes its existing channel, including the two new reads.
     let _: Value = call(&client, method::PHONE_REMOVE, json!({"number":1})).await;
     link.call(method::RESULT_LIST, listed).await.unwrap_err();
+    link.call(method::RESULT_LIST, project_page)
+        .await
+        .unwrap_err();
     link.call(method::RESULT_PICTURE, picture)
         .await
         .unwrap_err();
@@ -152,4 +161,47 @@ async fn a_phone_previews_a_pending_done_result_and_lists_it_only_after_a_signed
     let via = kept.via.unwrap();
     assert_eq!(via.phone, 1);
     assert_eq!(via.signed.unwrap().shown, ask["shown"].as_str().unwrap());
+}
+
+async fn other_factory_results_stay_separate(d: &mut Daemon, link: &mut Connected) {
+    // A registered factory with no such result is not a route to this one's.
+    let other_dir = tempfile::tempdir().expect("another factory folder");
+    let _other = d.another_factory(other_dir.path(), |_| {}).await;
+    assert_eq!(
+        link.call(method::RESULT_LIST, json!({"factory":"zeta"}))
+            .await
+            .expect("another factory's results"),
+        json!([])
+    );
+    assert_eq!(
+        link.call(
+            method::RESULT_LIST,
+            json!({"factory":"zeta","project":"zeta"})
+        )
+        .await
+        .expect("another project's results"),
+        json!({"results":[],"total":0,"next":null})
+    );
+    assert_eq!(
+        phone_refusal(
+            link.call(
+                method::RESULT_LIST,
+                json!({"factory":"zeta","project":MAIN})
+            )
+            .await
+        )
+        .0,
+        code::NOT_FOUND
+    );
+    assert_eq!(
+        phone_refusal(
+            link.call(
+                method::RESULT_PICTURE,
+                json!({"factory":"zeta","card":1,"side":"after"})
+            )
+            .await
+        )
+        .0,
+        code::NOT_FOUND
+    );
 }

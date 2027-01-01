@@ -219,10 +219,8 @@ fn insert(
     workflow_run_id: Option<&str>,
 ) -> Result<Approval> {
     let payload = payload(new.ask)?;
-    let structured: Value =
-        serde_json::from_str(&payload).map_err(|e| StoreError::Corrupt(e.to_string()))?;
     crate::renamed_bots::must_stay(tx.conn(), new.requested_by)?;
-    crate::renamed_bots::references(tx.conn(), &structured)?;
+    crate::renamed_bots::references(tx.conn(), new.ask)?;
     tx.conn().execute(
         "INSERT INTO approvals (kind, status, run_id, call_key, requested_by, channel, payload, \
          created_at, workflow_run_id) VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -318,6 +316,30 @@ pub fn with_status(conn: &Connection, status: ApprovalStatus, limit: u32) -> Res
     ))?;
     let rows = st.query_map(params![status.as_str(), limit], from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The first pending ask made by or explicitly about this bot. Paths only
+/// count when the ask's type says they belong to the factory, not a project.
+pub(crate) fn pending_about(conn: &Connection, bot: &str, folder: &str) -> Result<Option<i64>> {
+    let mut st = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM approvals WHERE status = 'pending' ORDER BY id"
+    ))?;
+    for row in st.query_map([], from_row)? {
+        let approval = row?;
+        let by_run = if let Some(run) = &approval.run_id {
+            conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND bot = ?2)",
+                [run.as_str(), bot],
+                |r| r.get::<_, bool>(0),
+            )?
+        } else {
+            false
+        };
+        if approval.requested_by == bot || by_run || approval.ask.references().about(bot, folder) {
+            return Ok(Some(approval.id));
+        }
+    }
+    Ok(None)
 }
 
 /// The approvals of `kind` that are `status`, oldest first.

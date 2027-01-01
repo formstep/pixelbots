@@ -3,26 +3,25 @@
 //! Local clients keep their whole-picture result calls.
 
 use crate::daemon::Daemon;
-use crate::redaction;
-use crate::rpc::{Failure, host, results::info};
+use crate::rpc::{Failure, Reply, host};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use forge_core::digest::sha256_hex;
-use forge_proto::{PictureSide, ResultInfo, phone};
+use forge_proto::{PictureSide, ResultListParams, phone};
 use forge_store::results::{self, Picture, Side};
 
-pub(crate) async fn list(
-    daemon: &Daemon,
-    p: phone::ResultListParams,
-) -> Result<Vec<ResultInfo>, Failure> {
-    let host = host(daemon, Some(&p.factory))?;
-    let limit = p.limit.min(200);
-    let shown = host
-        .store
-        .read(move |c| results::finished_list(c, limit))
-        .await?;
-    let secrets = redaction::for_factory(daemon, &host).await;
-    Ok(shown.into_iter().map(|r| info(r, &secrets)).collect())
+pub(crate) async fn list(daemon: &Daemon, p: phone::ResultListParams) -> Reply {
+    crate::rpc::results::listing(
+        daemon,
+        ResultListParams {
+            factory: Some(p.factory),
+            limit: p.limit,
+            project: p.project,
+            before: p.before,
+        },
+        results::pages::Visibility::Finished,
+    )
+    .await
 }
 
 pub(crate) async fn picture(
@@ -134,10 +133,13 @@ mod tests {
                 phone::ResultListParams {
                     factory: FACTORY.into(),
                     limit,
+                    project: None,
+                    before: None,
                 },
             )
             .await
             .unwrap();
+            let found: Vec<forge_proto::ResultInfo> = serde_json::from_value(found).unwrap();
             assert_eq!(found.len(), expected);
             if expected > 0 {
                 assert_eq!(found.first().unwrap().card, 205);

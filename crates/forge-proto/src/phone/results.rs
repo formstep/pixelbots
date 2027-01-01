@@ -16,6 +16,10 @@ pub struct ResultListParams {
     pub factory: String,
     #[serde(default = "crate::methods::default_limit")]
     pub limit: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<crate::ResultCursor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +61,21 @@ mod tests {
         let first: ResultPictureParams = read(json!({"factory":"acme","card":83,"side":"after"}));
         assert_eq!((first.offset, first.sha256), (0, None));
         refused::<ResultListParams>(json!({"limit":20}));
+        refused::<ResultListParams>(json!({"project":"shop","before":{"at_ms":7,"card":83}}));
+        for extra in [
+            json!({"path":".env"}),
+            json!({"offset":200}),
+            json!({"limit":-1}),
+            json!({"before":{"at_ms":7,"card":-1}}),
+            json!({"before":{"at_ms":7,"card":83,"file":".env"}}),
+        ] {
+            let mut params = json!({"factory":"acme","project":"shop"});
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            refused::<ResultListParams>(params);
+        }
         for extra in [
             json!({"path":"/etc/passwd"}),
             json!({"picture":1}),

@@ -13,12 +13,11 @@ use crate::cards::{self, By, Edit, Set};
 use crate::projects::{self, Change};
 use crate::{Connection, Result, StoreError, Tx, faces, factory_files, memories, named};
 use forge_core::Slug;
-use forge_core::approval::ApprovalStatus;
 use forge_core::board::{Column, Who};
 use forge_core::run::RunStatus;
 use forge_core::trust::TrustSource;
 use forge_core::workflow::WorkflowStatus;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde_json::json;
 
 /// What goes with a bot, and what goes on without it.
@@ -106,20 +105,10 @@ pub fn in_the_way(conn: &Connection, bot: &Slug, folder: &str) -> Result<Option<
     if let Some(workflow) = workflow.optional()? {
         return Ok(Some(workflow));
     }
-    // One it asked, or that names it: to start it, to put it in a project, to
-    // give it a card or to change its files.
-    let sql = "SELECT id FROM approvals
-         WHERE status = ?2 AND (requested_by = ?1
-             OR run_id IN (SELECT id FROM runs WHERE bot = ?1)
-             OR EXISTS (SELECT 1 FROM json_tree(approvals.payload) AS said
-                 WHERE said.atom = ?1 AND (said.key IN ('bot', 'by') OR said.path LIKE '%.bots')
-                     OR said.atom = 'bot:' || ?1
-                     OR said.key IN ('path', 'file')
-                         AND substr(said.atom, 1, length(?3) + 1) = ?3 || '/'))
-         ORDER BY id LIMIT 1";
-    let of = params![bot.as_str(), ApprovalStatus::Pending.as_str(), folder];
-    let asks = conn.query_row(sql, of, |r| Ok(InTheWay::Asks { id: r.get(0)? }));
-    Ok(asks.optional()?)
+    Ok(
+        crate::approvals::pending_about(conn, bot.as_str(), folder)?
+            .map(|id| InTheWay::Asks { id }),
+    )
 }
 
 /// Delete `bot`, whose files are in `folder` in the factory, announced as

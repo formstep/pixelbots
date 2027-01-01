@@ -10,6 +10,8 @@ use crate::{Result, Tx, json as list_of, runs};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
+pub mod pages;
+
 /// What the pictures of all a factory's results may take: about a hundred
 /// of them. Each daily copy of the database has them too.
 const MAX_ALL_BYTES: i64 = 40 * 1024 * 1024;
@@ -154,13 +156,15 @@ pub fn list(conn: &Connection, limit: u32) -> Result<Vec<Shown>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+const FINISHED: &str = "c.column_key = 'done' AND u.status = 'completed'
+    AND NOT EXISTS (SELECT 1 FROM approvals WHERE kind = 'done' AND status = 'pending'
+        AND json_extract(payload, '$.card') = r.card)";
+
 /// Results of completed runs on cards in Done, not still waiting for a yes.
 /// Filtering precedes the limit, so unfinished newer work hides nothing.
 pub fn finished_list(conn: &Connection, limit: u32) -> Result<Vec<Shown>> {
     let mut st = conn.prepare_cached(&format!(
-        "{SELECT_SHOWN} WHERE c.column_key = 'done' AND u.status = 'completed'
-         AND NOT EXISTS (SELECT 1 FROM approvals WHERE kind = 'done' AND status = 'pending'
-             AND json_extract(payload, '$.card') = r.card)
+        "{SELECT_SHOWN} WHERE {FINISHED}
          ORDER BY r.created_at DESC, r.card DESC LIMIT ?1"
     ))?;
     let rows = st.query_map([limit], row)?;

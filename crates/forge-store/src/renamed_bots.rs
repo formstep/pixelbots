@@ -130,48 +130,15 @@ pub fn must_stay(conn: &Connection, bot: &str) -> Result<()> {
     Ok(())
 }
 
-/// Check structured bot references, never arbitrary instruction text. This is
-/// used at the transactional admission boundaries for captured configurations.
-pub(crate) fn references(conn: &Connection, value: &serde_json::Value) -> Result<()> {
-    match value {
-        serde_json::Value::Object(fields) => {
-            for (key, value) in fields {
-                match (key.as_str(), value) {
-                    ("bot" | "by", serde_json::Value::String(bot)) => must_stay(conn, bot)?,
-                    ("bot", serde_json::Value::Object(bot)) => {
-                        if let Some(id) = bot.get("id").and_then(serde_json::Value::as_str) {
-                            must_stay(conn, id)?;
-                        }
-                    }
-                    ("bots", serde_json::Value::Array(bots)) => {
-                        for bot in bots.iter().filter_map(serde_json::Value::as_str) {
-                            must_stay(conn, bot)?;
-                        }
-                    }
-                    ("new_bots", serde_json::Value::Array(bots)) => {
-                        for bot in bots {
-                            if let Some(id) = bot.get("id").and_then(serde_json::Value::as_str) {
-                                must_stay(conn, id)?;
-                            }
-                        }
-                    }
-                    ("assignee" | "created_by", serde_json::Value::String(who)) => {
-                        if let Some(bot) = who.strip_prefix("bot:") {
-                            must_stay(conn, bot)?;
-                        }
-                    }
-                    ("path" | "file", serde_json::Value::String(path)) => file(conn, path)?,
-                    _ => {}
-                }
-                references(conn, value)?;
-            }
-        }
-        serde_json::Value::Array(values) => {
-            for value in values {
-                references(conn, value)?;
-            }
-        }
-        _ => {}
+/// Check only identities and factory files the ask's type explicitly names.
+/// Pending-ask checks use that same domain method before reservation.
+pub(crate) fn references(conn: &Connection, ask: &forge_core::approval::Ask) -> Result<()> {
+    let refs = ask.references();
+    for bot in refs.bots {
+        must_stay(conn, bot)?;
+    }
+    for path in refs.factory_files {
+        file(conn, &path)?;
     }
     Ok(())
 }
@@ -242,6 +209,9 @@ pub fn finish(tx: &mut Tx<'_>, plan: &Pending) -> Result<()> {
 }
 
 #[cfg(test)]
+mod asks;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::{insert_run, store};
@@ -273,8 +243,12 @@ mod tests {
             );
         };
         check(faces::settle(tx, &[bot.into()]).unwrap_err());
-        let body =
-            json!({"workflows": {"build": {"step": [{"kind": "bot", "bot": bot}]}}}).to_string();
+        let body = json!({"workflows": {"build": {
+            "id": "build", "version": 1, "input": "none", "workspace": "none", "budget_tokens": null,
+            "steps": [{"key": "work", "needs": [], "does": {"Bot": {
+                "bot": bot, "instruction": "Work", "attempts": 1
+            }}}]
+        }}}).to_string();
         snapshots::put(tx, bot, &body)?;
         check(
             workflow_runs::insert(
