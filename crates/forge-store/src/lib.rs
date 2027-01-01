@@ -165,8 +165,10 @@ fn open_database(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
-/// Seed a new test directory with the empty schema. Migrate once per test
-/// binary and close SQLite before copying, so no pages live only in the WAL.
+/// Seed a new test directory with the empty schema.
+///
+/// Migrate once per test binary and close SQLite before copying, so no
+/// pages live only in the WAL.
 /// Tests of creation and upgrades use `Store::open` directly.
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn seed_empty_store(dir: &Path) -> Result<()> {
