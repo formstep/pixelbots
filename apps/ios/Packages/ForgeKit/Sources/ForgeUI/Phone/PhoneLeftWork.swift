@@ -7,6 +7,7 @@ struct PhoneLeftWork: View {
     let left: LeftRun
     let store: FactoryStore
     let seen: Seen
+    @Environment(\.promptQuestionQueue) private var questionQueue
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -18,6 +19,8 @@ struct PhoneLeftWork: View {
                     Text(verbatim: "\(left.title) · \(seen.moment.when(left.run.updatedAtMs))")
                         .type(.footnote).foregroundStyle(Paint.muted)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let questionQueue { QuestionControls(queue: questionQueue) }
             }
             Text(verbatim: left.words).type(.subheadline).foregroundStyle(Paint.text)
             if left.run.standing == .known(.canGoOn) { GoesOnThere() }

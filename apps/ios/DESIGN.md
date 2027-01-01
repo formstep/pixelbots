@@ -551,6 +551,8 @@ the system's confirmation dialog.
 Finished: the result sentence is the title. Then Before and After, What was tried and
 What was asked. A thing tried has `checkmark` in `good` if it worked, `crack` in
 `bad-soft` and words if not. Keep attribution and the warning about outside content.
+What was asked uses the original description, or the card's original title when the
+description is empty, never the result sentence. If both are empty, omit the section.
 Without a result don't invent a sentence, a test or a picture.
 
 ### Pictures
@@ -788,6 +790,12 @@ One question over the prompt, in place of it. The oldest first, with the positio
 previous and next, and Later. Later restores the prompt and leaves the question-count
 button above it: `field` and “1 question waits” in `on-accent` on `accent-fill`.
 Nothing in the prompt is lost. A new question doesn't displace words being written.
+
+The question's head reserves its right edge for Later; its words end before the controls.
+On the Mac, the position and both arrows share that row too. On the iPhone only, when
+more than one question waits, the controls have their own right-aligned row above the
+head, with `space-s` below it, so a long head keeps its width. With one question Later
+stays beside the head. Every iPhone control keeps its `tap` target (operator, #348).
 
 The question has a `panel` ground. A long approval scrolls within its panel. Answers
 don't work before its end has been seen. An answer and a refusal have the same size,

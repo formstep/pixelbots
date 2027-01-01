@@ -49,8 +49,10 @@ struct DeskWorkPage: View {
                         }
                     }
                 }
-                DeskWorkLabel(name: "What was asked")
-                asked
+                if detail.finishedRequest != nil {
+                    DeskWorkLabel(name: "What was asked")
+                    asked
+                }
             } else {
                 asked
                 now
@@ -60,7 +62,7 @@ struct DeskWorkPage: View {
     }
 
     @ContentBuilder private var asked: some View {
-        if let text = detail.asksFor {
+        if let text = card.isDone ? detail.finishedRequest : detail.asksFor {
             WrittenBy(written: detail.written, looks: store.looks)
             MarkdownView(text: text, style: .asked(by: detail.descriptionBy, naming: Set(store.team.map(\.id))))
                 .equatable()
