@@ -86,9 +86,6 @@ private struct Phone<Screen: View>: View {
                         let title = barTitle(place, factory: session.shownFactory?.name ?? "")
                     {
                         BarTitleView(title: title)
-                    } else if place == nil, whereabouts.tab == .chats, let store = session.shown {
-                        let seen = Seen(store, at: Moment(session.clock.now(), calendar: session.clock.calendar), isAway: session.reach != nil)
-                        ChatTitle(who: ChatWho(.lead, store, seen, card: nil))
                     }
                 }
                 .dynamicTypeSize(.large)

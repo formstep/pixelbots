@@ -59,6 +59,13 @@ struct PromptQuestions<Prompt: View>: View {
             let who = taken.ask.requestedBy == "forge" ? "Pixelbots" : inALine(taken.ask.requestedBy)
             record("You answered \(who): \(how)", ask: taken.ask.id)
         }
+        .onChange(of: whereabouts.wantsQuestions, initial: true) { _, wants in
+            if wants {
+                queue.open(whereabouts.ask.map(QuestionID.ask))
+                whereabouts.ask = nil
+                whereabouts.wantsQuestions = false
+            }
+        }
         .onChange(of: whereabouts.ask, initial: true) { _, ask in
             if let ask { queue.open(.ask(ask)); whereabouts.ask = nil }
         }

@@ -1,0 +1,101 @@
+import AskSamples
+import ForgeLink
+import SwiftUI
+import Testing
+
+@testable import ForgeStore
+@testable import ForgeText
+@testable import ForgeUI
+@testable import ForgeWire
+
+@MainActor @Suite(.serialized) struct PhoneTray {
+    private func question(_ demo: Demo, id: Int, room: CGFloat = 1_300, whereabouts: Whereabouts = Whereabouts()) async throws -> Stage {
+        let info = try #require(demo.store.asks.value?.first { $0.id == id })
+        let stage = try await Stage(
+            QuestionAsk(info: info, store: demo.store, seen: demo.seen(), room: room)
+                .padding(Space.l), of: demo.session,
+            .dark.with { $0.screen.height = 1_600 }, whereabouts)
+        try await Task.sleep(for: .seconds(2.2))
+        try await stage.settle()
+        return stage
+    }
+
+    private func button(_ name: String, _ stage: Stage) async throws -> Stage.Heard {
+        try #require(try await stage.heard().first { $0.label == name && $0.role == "AXButton" })
+    }
+
+    @Test func anEnlargedPictureRefusesHeldAndVisibleAnswersThenRestoresThem() async throws {
+        let demo = try await Demo()
+        let stage = try await question(demo, id: 41)
+        let allow = try await button("Allow once, asks for Face ID", stage)
+        let info = try #require(demo.store.asks.value?.first { $0.id == 41 })
+        let held = Giving(info, in: demo.store).give
+        #expect(allow.isOn)
+        demo.store.answerInteraction.isEnlarged = true
+        try await stage.settle()
+        #expect(try await !button("Allow once, asks for Face ID", stage).isOn)
+        allow.press()
+        held(.once)
+        try await stage.settle()
+        #expect(demo.store.answers.taken == 0)
+        demo.store.answerInteraction.isEnlarged = false
+        try await stage.settle()
+        #expect(try await button("Allow once, asks for Face ID", stage).isOn)
+    }
+
+    @Test func doneSignsOnlyYesAndNotYetBeginsChatWithoutSending() async throws {
+        let demo = try await Demo()
+        let whereAt = Whereabouts()
+        whereAt.tap(.projects)
+        whereAt.push(.project("shop"))
+        let stage = try await question(demo, id: 42, whereabouts: whereAt)
+        #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+        let no = try await button("Not yet", stage)
+        #expect(no.isOn)
+        demo.store.chat(.lead).draft = "keep the rounding"
+        no.press()
+        #expect(whereAt.tab == .chats)
+        #expect(whereAt.open[.projects] == [.project("shop")])
+        #expect(demo.store.chat(.lead).draft == "#80 keep the rounding")
+        #expect(demo.store.chat(.lead).outgoing.isEmpty && demo.store.answers.taken == 0)
+    }
+
+    @Test func doneCannotBeAnsweredWithoutSigningOrWhileWriting() async throws {
+        for means in [AnswerMeans.none, .unsigned, .keyGone] {
+            let demo = try await Demo(link: StagedLink(answerMeans: means))
+            let stage = try await question(demo, id: 42)
+            #expect(try await !stage.heard().contains { $0.label == "Yes, done, asks for Face ID" && $0.isOn })
+            #expect(demo.store.answers.taken == 0)
+        }
+        let demo = try await Demo()
+        let stage = try await question(demo, id: 42)
+        let yes = try await button("Yes, done, asks for Face ID", stage)
+        let info = try #require(demo.store.asks.value?.first { $0.id == 42 })
+        let held = Giving(info, in: demo.store).give
+        demo.store.answerInteraction.writing(true, on: 43)
+        try await stage.settle()
+        #expect(try await !button("Yes, done, asks for Face ID", stage).isOn)
+        #expect(try await !button("Not yet", stage).isOn)
+        yes.press(); held(.once)
+        try await stage.settle()
+        #expect(demo.store.answers.taken == 0)
+        demo.store.answerInteraction.writing(false, on: 43)
+        try await stage.settle()
+        #expect(try await button("Yes, done, asks for Face ID", stage).isOn)
+    }
+
+    @Test func thePhoneDrawsEachQuestionInChat() async throws {
+        let demo = try await Demo()
+        for id in [41, 42, 43] {
+            let whereAt = Whereabouts()
+            whereAt.ask = id
+            let stage = try await Stage(
+                FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereAt)
+            try await Task.sleep(for: .seconds(2.2))
+            try await stage.settle()
+            #expect(whereAt.questions(in: demo.store).shown == .ask(id))
+            #expect(try await stage.heard().contains { $0.label == "Later" })
+            try stage.picture().keep("phone-tray-\(id)")
+        }
+    }
+}

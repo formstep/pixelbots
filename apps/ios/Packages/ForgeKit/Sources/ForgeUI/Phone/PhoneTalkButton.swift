@@ -12,7 +12,7 @@ struct PhoneTalkButton: View {
     var body: some View {
         Button { whereabouts.talk(about: about, in: store) } label: {
             HStack(spacing: Space.s) {
-                Symbol.chat.drawn(beside: .headline, measures)
+                Symbol.phoneChat.drawn(beside: .headline, measures)
                 switch about {
                 case .bot(let bot): Text("Talk to \(inALine(bot))")
                 case .project(let project): Text("Talk about \(inALine(project))")

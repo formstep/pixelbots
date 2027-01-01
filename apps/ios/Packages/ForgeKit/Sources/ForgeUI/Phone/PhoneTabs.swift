@@ -42,7 +42,7 @@ extension Tabs {
     /// An outline, and the same shape filled when it's the one in front.
     func symbol(isChosen: Bool) -> Symbol {
         switch self {
-        case .chats: isChosen ? .chatChosen : .chat
+        case .chats: isChosen ? .phoneChatChosen : .phoneChat
         case .projects: isChosen ? .projectsChosen : .projects
         // The Bots button draws its pixel face, not this fallback symbol.
         case .bots: .noBot

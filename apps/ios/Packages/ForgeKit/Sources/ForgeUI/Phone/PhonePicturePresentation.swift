@@ -4,7 +4,7 @@ import SwiftUI
 
 struct PhonePicturePresentation: ViewModifier {
     let store: FactoryStore
-    let result: ResultInfo
+    let result: PhonePictureSubject
     @Binding var side: PictureSide?
     let closed: (PictureSide) -> Void
 
@@ -19,12 +19,18 @@ struct PhonePicturePresentation: ViewModifier {
         let selection = Binding(
             get: { side.map(Selection.init) }, set: { side = $0?.side })
         #if os(iOS)
-            content.fullScreenCover(item: selection, onDismiss: { closed(last) }) { chosen in
+            content.fullScreenCover(item: selection, onDismiss: {
+                store.answerInteraction.isEnlarged = false
+                closed(last)
+            }) { chosen in
                 viewer(chosen.side)
             }
             .onChange(of: side) { _, side in if let side { last = side } }
         #else
-            content.sheet(item: selection, onDismiss: { closed(last) }) { chosen in
+            content.sheet(item: selection, onDismiss: {
+                store.answerInteraction.isEnlarged = false
+                closed(last)
+            }) { chosen in
                 viewer(chosen.side)
             }
             .onChange(of: side) { _, side in if let side { last = side } }
@@ -32,6 +38,6 @@ struct PhonePicturePresentation: ViewModifier {
     }
 
     private func viewer(_ chosen: PictureSide) -> some View {
-        PhonePictureViewer(store: store, result: result, initial: chosen) { side = nil }
+        PhonePictureViewer(store: store, subject: result, initial: chosen) { side = nil }
     }
 }

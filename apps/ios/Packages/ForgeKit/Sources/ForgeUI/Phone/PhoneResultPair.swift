@@ -5,7 +5,17 @@ import SwiftUI
 /// Before and After beside each other. The picture opens, not the work.
 struct PhoneResultPair: View {
     let store: FactoryStore
-    let result: ResultInfo
+    let result: PhonePictureSubject
+
+    init(store: FactoryStore, result: ResultInfo) {
+        self.store = store
+        self.result = PhonePictureSubject(result)
+    }
+
+    init(store: FactoryStore, subject: PhonePictureSubject) {
+        self.store = store
+        self.result = subject
+    }
 
     @State private var shown: PictureSide?
     @AccessibilityFocusState private var focused: PictureSide?
@@ -16,8 +26,11 @@ struct PhoneResultPair: View {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text(side == .before ? "Before" : "After").type(.footnote).foregroundStyle(Paint.muted)
                         .accessibilityHidden(true)
-                    Button { shown = side } label: {
-                        PhoneResultImage(store: store, result: result, side: side)
+                    Button {
+                        store.answerInteraction.isEnlarged = true
+                        shown = side
+                    } label: {
+                        PhoneResultImage(store: store, subject: result, side: side)
                             .frame(maxWidth: .infinity)
                             .frame(height: Phone.resultHeight)
                             .clipShape(.rect(cornerRadius: Corner.box))

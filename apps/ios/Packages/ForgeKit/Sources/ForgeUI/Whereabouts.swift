@@ -97,8 +97,23 @@ final class Whereabouts {
     }
 
     func push(_ place: Place) {
-        open[tab, default: []].append(place)
+        // Notifications and old links still name an ask. There is only one
+        // place to answer it now; never push a second answering screen.
+        switch place {
+        case .ask(let id): showQuestion(id)
+        case .questions: showQuestion(nil)
+        default: open[tab, default: []].append(place)
+        }
     }
+
+    func showQuestion(_ id: Int?) {
+        ask = id
+        tab = .chats
+        open[.chats] = []
+        wantsQuestions = true
+    }
+
+    var wantsQuestions = false
 
     /// Another tab comes to the front as it was left. The one in front goes
     /// to its first screen, and from there to its top.

@@ -2,8 +2,7 @@ import ForgeText
 import ForgeWire
 import SwiftUI
 
-/// A project's own description is the only summary available from this Mac;
-/// never invent a sentence about its progress from a count.
+/// No standing sentence is sent yet. Instructions aren't progress.
 struct PhoneProjectRow: View {
     let project: ProjectInfo
     let seen: Seen
@@ -20,14 +19,14 @@ struct PhoneProjectRow: View {
     }
 
     var body: some View {
-        let words = project.start
+        let words: String? = nil
         Opening(
             place: .project(project.name),
             spoken: [inALine(project.name), words, standing?.word].compactMap(\.self).joined(separator: ", ")
         ) {
             HStack(spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(verbatim: inALine(project.name)).type(.headline).foregroundStyle(Paint.text)
+                    Text(verbatim: inALine(project.name)).type(.title3).foregroundStyle(Paint.text)
                     if let words {
                         Text(verbatim: words).type(.subheadline).foregroundStyle(Paint.muted).lineLimit(2)
                     }

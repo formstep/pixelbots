@@ -14,6 +14,7 @@ enum Typeface: CaseIterable {
     case title1
     /// A page's name.
     case title2
+    case title3
     case headline
     case body
     /// A command in an ask, which a machine reads.
@@ -33,6 +34,7 @@ enum Typeface: CaseIterable {
         case .largeTitle: .largeTitle
         case .title1: .title
         case .title2: .title2
+        case .title3: .title3
         case .headline: .headline
         case .body, .reading: .body
         case .callout: .callout
@@ -45,7 +47,7 @@ enum Typeface: CaseIterable {
     fileprivate var weight: Font.Weight {
         switch self {
         case .largeTitle, .title1, .title2: .bold
-        case .headline, .subheadlineSemibold, .caption: .semibold
+        case .title3, .headline, .subheadlineSemibold, .caption: .semibold
         case .body, .callout, .subheadline, .footnote, .reading: .regular
         }
     }
@@ -390,6 +392,7 @@ struct Measures: Equatable {
         case .largeTitle: largeTitle
         case .title1: title1
         case .title2: title2
+        case .title3: Scale(size: 20, line: 25)
         case .headline, .body: body
         case .reading: Scale(size: body.size, line: body.line + Fixed.chatLeading)
         case .callout: callout

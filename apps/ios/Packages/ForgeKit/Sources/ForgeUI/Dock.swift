@@ -112,7 +112,7 @@ private struct Docked: ViewModifier {
     }
 
     @ViewBuilder private var dock: some View {
-        if isDesk || whereabouts.answers == nil {
+        if isDesk || whereabouts.answers == nil || writer?.talk == .lead {
             Dock(
                 hint: hint, writer: writer, room: room, head: head, fades: fades,
                 hasSafeFoot: hasSafeFoot, isRaised: $isWriting)
@@ -182,14 +182,11 @@ struct Dock: View {
             } else if !isDesk, let phoneTalk, let store = writer?.store {
                 PhoneTalkButton(about: phoneTalk, store: store)
             } else {
-                if isLeadHome, !isDesk, marks.waiting > 0 {
-                    PhoneQuestionsButton(count: marks.waiting)
-                }
                 if let hint { prompt(hint) }
             }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
-            if hasTabs, !isRaised, !isDesk {
+            if hasTabs, !isRaised, whereabouts.answers == nil, !isDesk {
                 PhoneTabs().transition(.opacity.animation(Motion.fade))
             }
         }
@@ -198,6 +195,7 @@ struct Dock: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background {
             if isDesk { BottomEdge(over: !showsList ? max(0, free) : fades ? nil : 0) }
+            else { Paint.canvas.ignoresSafeArea(edges: .bottom) }
         }
         .onChange(of: isWriting) {
             if isWriting { isAtRest = false }

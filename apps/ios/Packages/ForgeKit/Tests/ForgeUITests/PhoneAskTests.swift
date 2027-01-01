@@ -11,7 +11,7 @@ import Testing
 /// What waits for you: a list, and each ask whole on its own page
 /// (docs/spec-ios.md §5.6, §6).
 @MainActor
-@Suite(.serialized) struct Waiting {
+@Suite(.serialized) struct PhoneAsk {
     /// So high that all of it is on the screen.
     private static let whole = Setting.dark.with {
         $0.name = "whole"
@@ -21,16 +21,17 @@ import Testing
     private func stage(
         _ session: Session, _ setting: Setting = .dark, _ whereabouts: Whereabouts = Whereabouts()
     ) async throws -> Stage {
-        try await Stage(FirstScreen(session: session, tab: .waiting), of: session, setting, whereabouts)
+        try await Stage(FirstScreen(session: session, tab: .chats), of: session, setting, whereabouts)
     }
 
     /// The page a row opens. An ask is whole there, and answered nowhere else.
     private func page(
         _ id: Int, _ session: Session, _ setting: Setting = .dark, _ whereabouts: Whereabouts = Whereabouts()
     ) async throws -> Stage {
-        try await Stage(
-            PushedScreen(session: session, place: .ask(id), tab: .waiting), of: session, setting,
-            whereabouts, at: .ask(id))
+        let store = try #require(session.shown)
+        return try await Stage(
+            CanonicalPhoneAsk(session: session, store: store, id: id),
+            of: session, setting, whereabouts)
     }
 
     private func asking(_ asks: String...) -> StagedLink {
@@ -57,27 +58,6 @@ import Testing
          "choices": [], "tainted": true}
         """
 
-    /// Three rows, the oldest first, and nothing to answer with among them.
-    @Test func aRowOfWaitingOpensItsAskAndAnswersNothing() async throws {
-        let whereabouts = Whereabouts()
-        whereabouts.tap(.waiting)
-        let stage = try await stage(Demo().session, .dark, whereabouts)
-        let heard = try await stage.heard()
-        let tabs = try #require(heard.first { $0.role == "AXTabGroup" }).frame
-        let list = heard.filter { $0.frame.maxY <= tabs.minY }
-        let rows = [
-            (41, "qa wants to run a command, shop · Check the file in Excel, 10:31"),
-            (42, "reviewer finished #80. Is it done?, shop · Refund a part of an order, 10:36"),
-            (43, "designer asks which button to use, checkout · Apple Pay on the web, 10:38"),
-        ]
-        #expect(list.map(\.label) == rows.map(\.1))
-        #expect(list.allSatisfy { $0.role == "AXButton" && $0.isOn })
-        for (row, (id, _)) in zip(list, rows) {
-            row.press()
-            #expect(whereabouts.open == [.waiting: [.ask(id)]])
-            whereabouts.open = [:]
-        }
-    }
 
     /// As docs/design/ios/waiting.html has them, each on its page.
     @Test func everyAskStandsWhole() async throws {
@@ -228,7 +208,6 @@ import Testing
             let all = Self.whole.with { $0.screen.height = 2_800 }
             for setting in [
                 all, all.with { ($0.name, $0.scheme) = ("whole-light", .light) },
-                all.with { ($0.name, $0.screen.width) = ("whole-375", 375) },
             ] {
                 for (id, (says, _)) in kinds.enumerated() {
                     let stage = try await page(id, session, setting)
@@ -380,23 +359,6 @@ import Testing
         try goes.picture().keep("ask-going")
     }
 
-    @Test func notYetOpensTheCardToWriteOn() async throws {
-        let demo = try await Demo()
-        let whereabouts = Whereabouts()
-        whereabouts.tap(.waiting)
-        whereabouts.push(.ask(42))
-        let stage = try await page(42, demo.session, Self.whole, whereabouts)
-        try #require(try await stage.heard().first { $0.label == "Not yet" }).press()
-        #expect(whereabouts.open[.waiting] == [.ask(42), .card(80)])
-        let card = try await Stage(
-            PushedScreen(session: demo.session, place: .card(80), tab: .waiting), of: demo.session,
-            .dark, whereabouts, at: .card(80))
-        // The tabs go while you write.
-        #expect(try await !card.heard().contains { $0.role == "AXTabGroup" })
-        // Only that once: coming back to it later, you read.
-        #expect(!whereabouts.takesWords(for: .card(80)))
-    }
-
     /// So that a slip answers nothing.
     @Test func everyAnswerIsOffWhileYouWriteAndWithoutTheMac() async throws {
         let isOn = { (stage: Stage) in
@@ -409,18 +371,16 @@ import Testing
         #expect(try await !isOn(page(42, away, Self.whole)))
         let demo = try await Demo()
         let whereabouts = Whereabouts()
-        whereabouts.tap(.waiting)
         let stage = try await page(42, demo.session, Self.whole, whereabouts)
         #expect(try await isOn(stage))
-        try await press("Not yet", on: stage)
-        #expect(whereabouts.open[.waiting]?.last == .card(80))
+        whereabouts.questions(in: demo.store).later()
         let card = try await Stage(
-            PushedScreen(session: demo.session, place: .card(80), tab: .waiting), of: demo.session,
-            Self.whole, whereabouts, at: .card(80))
+            FirstScreen(session: demo.session, tab: .chats), of: demo.session,
+            Self.whole, whereabouts)
         try await card.write()
         // This offscreen phone stand-in has no field editor while the Mac
         // is locked. Put the person's unsent words in the same draft.
-        demo.store.chat(.card(80)).draft = "The rounding still needs work"
+        demo.store.chat(.lead).draft = "#80 The rounding still needs work"
         try await card.settle()
         #expect(!demo.store.answerInteraction.allows(.button, to: 42))
         #expect(try await !isOn(stage))

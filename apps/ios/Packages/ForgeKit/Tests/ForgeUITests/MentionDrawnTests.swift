@@ -30,8 +30,7 @@ import Testing
     /// The ask's page: it's answered nowhere else.
     private func page(_ id: Int, _ demo: Demo) async throws -> Stage {
         try await Stage(
-            PushedScreen(session: demo.session, place: .ask(id), tab: .waiting), of: demo.session,
-            at: .ask(id))
+            CanonicalPhoneAsk(session: demo.session, store: demo.store, id: id), of: demo.session)
     }
 
     private func find(_ label: String, on stage: Stage) async throws -> Stage.Heard {

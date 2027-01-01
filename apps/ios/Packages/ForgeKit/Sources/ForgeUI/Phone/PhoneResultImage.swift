@@ -6,14 +6,24 @@ import SwiftUI
 /// A whole, validated result image, never a partially received picture.
 struct PhoneResultImage: View {
     let store: FactoryStore
-    let result: ResultInfo
+    let result: PhonePictureSubject
     let side: PictureSide
+
+    init(store: FactoryStore, result: ResultInfo, side: PictureSide) {
+        self.init(store: store, subject: PhonePictureSubject(result), side: side)
+    }
+
+    init(store: FactoryStore, subject: PhonePictureSubject, side: PictureSide) {
+        self.store = store
+        self.result = subject
+        self.side = side
+    }
 
     @State private var image: CGImage?
 
     private struct Wanted: Hashable {
         let factory: String
-        let result: ResultInfo
+        let result: PhonePictureSubject
         let connected: Bool
     }
 

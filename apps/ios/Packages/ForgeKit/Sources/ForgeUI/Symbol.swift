@@ -13,6 +13,8 @@ import SwiftUI
 /// is swapped in here, in `Faces` and in DESIGN.md's table.
 enum Symbol: String, CaseIterable {
     case chat = "chat-multiple"
+    case phoneChat = "chat"
+    case phoneChatChosen = "chat-filled"
     /// A project's cards.
     case projects = "board"
     case projectsChosen = "board-filled"
@@ -120,7 +122,7 @@ enum Symbol: String, CaseIterable {
     /// against its square, a tab and a button the one for 24 or 20.
     var cut: Int {
         switch self {
-        case .chat, .projects, .projectsChosen, .asks, .results, .activity, .used, .chatChosen, .asksChosen,
+        case .phoneChat, .phoneChatChosen, .chat, .projects, .projectsChosen, .asks, .results, .activity, .used, .chatChosen, .asksChosen,
             .resultsChosen, .activityChosen, .usedChosen:
             24
         case .noBot, .project, .offline, .add, .talk, .send, .newest, .onMac, .scan: 20
@@ -146,6 +148,7 @@ enum Symbol: String, CaseIterable {
         switch self {
         case .works, .failed, .waits, .warns: nil
         case .chat: "\u{F8D3}"
+        case .phoneChat, .phoneChatChosen: "\u{F287}"
         case .projects, .projectsChosen: "\u{F1E3}"
         case .asks: "\u{F515}"
         case .results: "\u{F489}"

@@ -6,17 +6,21 @@ import SwiftUI
 /// including any question and draft, untouched behind the presentation.
 struct PhonePictureViewer: View {
     let store: FactoryStore
-    let result: ResultInfo
+    let result: PhonePictureSubject
     let close: () -> Void
 
     @State private var side: PictureSide
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     init(store: FactoryStore, result: ResultInfo, initial: PictureSide, close: @escaping () -> Void) {
+        self.init(store: store, subject: PhonePictureSubject(result), initial: initial, close: close)
+    }
+
+    init(store: FactoryStore, subject: PhonePictureSubject, initial: PictureSide, close: @escaping () -> Void) {
         self.store = store
-        self.result = result
+        self.result = subject
         self.close = close
-        _side = State(initialValue: result.has(initial) ? initial : .after)
+        _side = State(initialValue: subject.has(initial) ? initial : subject.pictures.first ?? initial)
     }
 
     private var sides: [PictureSide] { PictureSide.allCases.filter(result.has) }
@@ -76,7 +80,7 @@ struct PhonePictureViewer: View {
     }
 
     private func picture(_ side: PictureSide) -> some View {
-        PhoneResultImage(store: store, result: result, side: side)
+        PhoneResultImage(store: store, subject: result, side: side)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

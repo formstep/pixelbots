@@ -81,8 +81,8 @@ public struct RootView: View {
                                     .accessibilityAddTraits(.isHeader)
                             }
                         #endif
-                        ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                     }
+                    ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
                     ToolbarItem(placement: .primaryAction) {
                         PhoneMenu(session: session, pairAgain: pairAgain) {
                             showsSettings = true
@@ -154,7 +154,7 @@ struct FirstScreen: View {
                     .environment(\.isLeadHome, true)
             case .projects: PhoneProjects(session: session, store: store)
             case .bots: PhoneBots(session: session, store: store)
-            case .waiting: WaitingScreen(session: session, store: store)
+            case .waiting: ChatScreen(session: session, store: store, talk: .lead)
             case .results: NotBuilt()
             case .activity: ActivityScreen(session: session, store: store, tab: tab)
             case .used: UsedScreen(session: session, store: store, tab: tab)
@@ -167,6 +167,7 @@ struct FirstScreen: View {
 
 /// What a row opens.
 struct PushedScreen: View {
+    @Environment(Whereabouts.self) private var whereabouts
     let session: Session
     let place: Place
     let tab: Tabs
@@ -189,8 +190,12 @@ struct PushedScreen: View {
             case .factorysChat: chat(.lead, store)
             case .card(let number):
                 PhoneWork(session: session, store: store, number: number, tab: tab)
-            case .ask(let id): AskScreen(session: session, store: store, id: id, tab: tab)
-            case .questions: WaitingScreen(session: session, store: store)
+            case .ask, .questions:
+                ChatScreen(session: session, store: store, talk: .lead)
+                    .onAppear {
+                        if case .ask(let id) = place { whereabouts.showQuestion(id) }
+                        else { whereabouts.showQuestion(nil) }
+                    }
             case .old(let bot): chat(.bot(bot), store)
             case .bot(let bot): BotScreen(session: session, store: store, bot: bot, tab: tab)
             case .message(let talk, let id):

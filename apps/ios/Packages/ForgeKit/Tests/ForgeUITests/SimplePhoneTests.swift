@@ -39,7 +39,7 @@ import Testing
         #expect(StartsAt("project:shop")?.places == [.project("shop")])
     }
 
-    @Test func theExistingAskPagesAreReachableWithoutLosingADraft() async throws {
+    @Test func questionsOpenOverThePromptWithoutLosingADraft() async throws {
         let demo = try await Demo()
         let whereAt = Whereabouts()
         demo.store.chat(.lead).draft = "Keep these words"
@@ -47,17 +47,22 @@ import Testing
             FirstScreen(session: demo.session, tab: .chats), of: demo.session, .dark, whereAt)
         let button = try #require(try await stage.heard().first { $0.label == "3 questions wait" })
         button.press()
-        #expect(whereAt.open[.chats] == [.questions])
+        try await stage.settle()
+        #expect(whereAt.open[.chats, default: []].isEmpty)
+        #expect(whereAt.questions(in: demo.store).shown == .ask(41))
         #expect(demo.store.chat(.lead).draft == "Keep these words")
-        let list = try await Stage(
-            PushedScreen(session: demo.session, place: .questions, tab: .chats),
-            of: demo.session, .dark, whereAt, at: .questions)
-        let heard = try await list.heard()
-        #expect(!heard.contains { $0.role == "AXTabGroup" })
-        let rows = heard.filter { $0.role == "AXButton" }
-        try #require(rows.count == demo.store.waitingAsks.count)
-        rows[0].press()
-        #expect(whereAt.open[.chats]?.last == .ask(demo.store.waitingAsks[0].id))
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.hasPrefix("qa wants to run a command") })
+        #expect(heard.filter { $0.label.hasSuffix("asks for Face ID") }.allSatisfy { !$0.isOn })
+        try #require(heard.first { $0.label == "Later" }).press()
+        try await stage.settle()
+        #expect(demo.store.chat(.lead).draft == "Keep these words")
+        whereAt.tap(.projects)
+        whereAt.push(.project("shop"))
+        whereAt.push(.ask(43))
+        #expect(whereAt.tab == .chats && whereAt.open[.projects] == [.project("shop")])
+        try await stage.settle()
+        #expect(whereAt.questions(in: demo.store).shown == .ask(43))
     }
 
     @Test func talkingToABotBeginsWordsInTheSingleChatWithoutSending() async throws {
@@ -176,8 +181,10 @@ import Testing
     @Test func theChatHasThreeTabsAndTheQuestionCount() async throws {
         let demo = try await Demo()
         for setting in [Setting.dark, .light] {
+            let whereAt = Whereabouts()
+            whereAt.questions(in: demo.store).later()
             let stage = try await Stage(
-                FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting)
+                FirstScreen(session: demo.session, tab: .chats), of: demo.session, setting, whereAt)
             let heard = try await stage.heard()
             let bar = try #require(heard.first { $0.role == "AXTabGroup" })
             let tabs = heard.filter { $0.role == "AXButton" && bar.frame.contains($0.frame) }

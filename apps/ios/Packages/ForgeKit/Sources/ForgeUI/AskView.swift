@@ -378,7 +378,7 @@ private struct AskAnswers: View {
 }
 
 /// One that's signed asks for your face, and says so before you tap.
-private struct AnswerButton: View {
+struct AnswerButton: View {
     let words: String
     var isSigned = false
     var isGoing = false
@@ -591,7 +591,7 @@ private struct OpensChat: View {
 }
 
 /// What's answered on the Mac only, and why.
-private struct OnMacView: View {
+struct OnMacView: View {
     let onMac: AskPage.OnMac
 
     @Environment(\.measures) private var measures

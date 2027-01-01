@@ -18,7 +18,7 @@ extension Ask.Done {
 
     /// Whether the Mac offers a yes: there's somewhere to bring its work, or
     /// nothing to bring.
-    var takesYes: Bool { brought?.comesIn?.hasPlace ?? true }
+    public var takesYes: Bool { brought?.comesIn?.hasPlace ?? true }
 
     /// The branch whose work a yes brings in.
     fileprivate var brought: Ask.Branch? {
