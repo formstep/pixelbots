@@ -45,7 +45,16 @@ repository access or model sign-in.
 3. **Choose On this Mac.** To leave the demo, click the factory name in the sidebar
    and choose **Another factory…** first. Select your code folder, name your **factory**,
    and choose where to store its bot definitions and rules.
-4. **Meet the lead.** Your factory starts with one bot, `lead`. If you selected a code
+4. **If you use Codex, select it now.** Signing in leaves Claude Code as the default.
+   Before answering the first question or sending a task, run this in Terminal for
+   the new factory. With multiple factories, replace `forge say` with
+   `forge --factory YOUR_FACTORY_ID say`.
+
+   ```sh
+   forge say ':model codex gpt-6.1-sol'
+   ```
+
+5. **Meet the lead.** Your factory starts with one bot, `lead`. If you selected a code
    folder, decide whether the lead may read it. Describe what you want to build.
    The lead can propose other bots for you to approve.
 
