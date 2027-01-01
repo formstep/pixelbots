@@ -1,16 +1,16 @@
 ---
 name: forge-rust-style
-description: The house rules for Forge's Rust workspace (layout, modules, types, errors, async, logging, tests, lints) and the checks to run before committing. Use whenever writing, refactoring or reviewing Rust in the Forge repository.
+description: The house rules for Pixelbots's Rust workspace (layout, modules, types, errors, async, logging, tests, lints) and the checks to run before committing. Use whenever writing, refactoring or reviewing Rust in the Pixelbots repository.
 license: MIT
 metadata:
   owner: forge-dev
   applies_to: "crates/**"
 ---
 
-# Forge Rust style
+# Pixelbots Rust style
 
 These rules are binding for every change to `crates/`. They are short on purpose: each one is
-here because it keeps Forge easy to read and safe to change. When sources disagree, the order is:
+here because it keeps Pixelbots easy to read and safe to change. When sources disagree, the order is:
 
 1. this file
 2. [pragmatic-rust-guidelines](../pragmatic-rust-guidelines/SKILL.md) (Microsoft)
@@ -30,13 +30,13 @@ Before merging, review the diff with
   |---|---|
   | `forge-proto` | serde, serde_json |
   | `forge-text` | nothing: shared reading of names, card numbers, code and Markdown, and a reply's first sentence; no colors, layout or I/O |
-  | `forge-core` | `forge-text`, serde, thiserror, toml, uuid. No tokio, SQL, network or clock reads |
+  | `forge-core` | `forge-text`, jiff, serde, serde_json, sha2, similar, thiserror, toml, toml_edit, parsing-only url, uuid. No tokio, SQL, network or clock reads |
   | `forge-store` | `forge-core`, rusqlite, tokio (`sync` only) |
-  | `forge-llm` | reqwest, tokio |
+  | `forge-llm` | `forge-core`, async-trait, serde, serde_json, thiserror, tokio; test fake only |
   | `forge-mcp` | `forge-core` |
-  | `forge-phone` | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with `link`: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Forge; without `link` no clock and no I/O |
+  | `forge-phone` | rustls, aws-lc-rs, sha2, serde, serde_json, thiserror; with `link`: tokio, tokio-tungstenite, futures-util, tokio-rustls, rustls-platform-verifier. No crate of Pixelbots; without `link` no clock and no I/O |
   | `forged` | everything above |
-  | `forge` | `forge-proto` and `forge-text` only among Forge crates, never the daemon's internals |
+  | `forge` | `forge-proto` and `forge-text` only among Pixelbots crates, never the daemon's internals |
   | `forge-testkit` | dev-only helpers |
 
 - Every dependency and its version is declared once in the root `[workspace.dependencies]`.
@@ -74,9 +74,9 @@ Before merging, review the diff with
   (`StoreError::NotFound` → RPC `NOT_FOUND`, `LlmError::RateLimited` → retry).
 - Binaries (`forged`, `forge`) use `anyhow` and add `.context(...)` at every I/O boundary.
 - Messages start lowercase, have no trailing period, and say what to do next when there is
-  something to do: `no API key for xai; set one with forge secret set xai`.
+  something to do: `project folder is not linked; link it with forge folder link`.
 - No `unwrap()` outside tests (enforced by clippy). `expect("...")` only where a failure is a bug
-  in Forge; the message names the broken invariant.
+  in Pixelbots; the message names the broken invariant.
 - Don't silently drop a `Result`. Best-effort sends (`let _ = tx.send(..)`) carry a comment if
   it isn't obvious why losing the value is fine.
 - Panics are bugs. Run tasks catch them at the task boundary and fail the run, nothing more.
@@ -105,7 +105,8 @@ Before merging, review the diff with
   nobody writes any there by hand (`unsafe_code = "deny"` there).
 - The code that limits bots (spec §22.2: permissions, command parser, platform, trust, secrets,
   protocol) changes only with a test for every case it refuses. Deny tests are never removed or
-  weakened, and these paths are never auto-merged.
+  weakened. Independent review and local integration follow [AGENTS.md](../../../AGENTS.md);
+  runtime remote-auto-merge exclusions remain.
 
 ## Tests
 
@@ -119,11 +120,8 @@ Before merging, review the diff with
 
 ## Before you commit
 
-```sh
-cargo fmt --all
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-```
+Run the checks required by [AGENTS.md](../../../AGENTS.md) and report their results;
+follow any narrower check scope explicitly assigned to the card.
 
 Commits follow Conventional Commits (`feat(store): ...`, `fix(forged): ...`) with a body that
 says why. Then run the thermo-nuclear review on the branch before asking for a merge.

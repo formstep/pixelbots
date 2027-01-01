@@ -1,121 +1,118 @@
 # Working on Pixelbots
 
-Pixelbots is a Mac app where a team of AI bots builds, tests, reviews and repairs software.
-It was called Forge until 2026-12-31. Say **Pixelbots** for the product and **factory** for where its
-bots work, in everything a person reads. Commands, crates, files and `FORGE_*` keep the old name until
-card #300 renames them all at once: rename none of it before.
-The spec is [docs/spec.md](docs/spec.md); it's the source of truth for behavior. This file is
-for anyone changing the code: people, coding agents, and from milestone M1 Pixelbots' own bots.
-
-**Start here:** [docs/HANDOFF.md](docs/HANDOFF.md) (state, how to work, what needs Onur) and
-[docs/PROGRESS.md](docs/PROGRESS.md) (the checklist to 1.0).
+Pixelbots is the app; a factory is the software factory as a whole; each bot is a pixelbot.
+Use those words in new prose ([glossary](forge/knowledge/GLOSSARY.md)). Commands, crates,
+files and `FORGE_*` keep their names until card #300; rename none before it.
+[docs/spec.md](docs/spec.md) decides behavior. Start with [HANDOFF](docs/HANDOFF.md) for
+operational precautions and [PROGRESS](docs/PROGRESS.md) for remaining work.
 
 ## Rules
 
-Read and follow these skills; they're in [forge/skills](forge/skills/) and linked from
-`.claude/skills`:
+Read the applicable [skills](forge/skills/), also linked from `.claude/skills`:
 
-- **forge-rust-style**: binding house rules for all Rust in `crates/`. Read it before writing code.
-- **thermo-nuclear-code-quality-review**: run it on your branch before asking for a merge.
-- **pragmatic-rust-guidelines** (Microsoft) and **rust-best-practices** (Apollo): references
-  behind the house rules. Open the parts that matter for the change.
-- **ios-design** and **ios-design-review**: for whoever changes a screen of the iPhone app, to
-  design it and to check it once it's built.
+- `forge-rust-style` binds all Rust in `crates/` and decides disagreements.
+- `thermo-nuclear-code-quality-review` applies before requesting a merge.
+- `pragmatic-rust-guidelines` and `rust-best-practices` supply Rust references.
+- `ios-design` and `ios-design-review` govern app screen design and verification.
 
-The code that decides what bots may do (permissions, command parser, git safety net and
-command runner, how bots' Claude Code sessions start and what their tokens reach
-(`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`), `forged/src/platform`, trust,
-secrets, `forge-proto`, and what reaches forged from outside the Mac (`relay/`,
-`crates/forge-phone`, `apps/ios/phone`, `apps/ios/Packages/ForgePhone`)) changes only with a test
-for every case it refuses, and is never auto-merged. So do the iPhone app's ask screens and
-`marked` in its `ForgeText`, which decide what you see before you answer a bot, and its pairing
-(`ForgeStore/Entry.swift` and `ForgeUI/Entry/` in ForgeKit).
+The code that limits bots changes only with a test for every refusal. Never remove or weaken
+a deny test to pass a check. This includes permissions, command parsing, Git safety, command
+execution, session startup and tokens (`forged/src/{server,sessions,bridge}.rs`, `runs/claude.rs`),
+platform isolation, browser gates, trust, secrets, protocol and external access (`relay/`,
+`crates/forge-phone`, `apps/ios/phone`, `apps/ios/Packages/ForgePhone`). It also includes app ask
+screens, `marked` in `ForgeText` and pairing (`ForgeStore/Entry.swift`, `ForgeUI/Entry/`).
+Runtime remote-auto-merge exclusions remain; local integration follows the rule below.
 
-## Layout
+## Layout and boundaries
 
-```text
-crates/
-  forge-proto/    protocol types, JSON-RPC over a Unix socket (serde only)
-  forge-text/     reading names, card numbers, code and Markdown in messages (no dependencies or I/O)
-  forge-core/     domain: ids, config files, command parser, permissions, run states
-  forge-store/    SQLite: one writer thread, migrations, event log
-  forge-llm/      the fake model a fake `claude` runs in tests (Pixelbots calls no model API)
-  forge-mcp/      MCP client (M3)
-  forged/         the daemon
-  forge/          the `forge` command; extension/ is the Pixelbots extension for Chrome
-  forge-phone/    the connection between a paired phone and the Mac
-  forge-testkit/  test fixtures
-forge/            the factory whose bots develop Pixelbots, `forge-dev` by its id (spec §22): bots,
-                  skills, glossary, ADRs. The client is crates/forge/
-relay/            Pixelbots Relay: a Cloudflare Worker (TypeScript), also run on workerd
-apps/ios/         the iPhone app: SwiftUI over the Swift packages ForgeKit and ForgePhone (the
-                  way to the Mac); PRODUCT.md and DESIGN.md are `app-designer`'s; phone/ is
-                  forge-phone for Swift, a Cargo workspace of its own
-apps/mac/         the Mac app, Forge's window: over the same ForgeKit, its own screens in ForgeUI/Desk
-docs/             spec.md, spec-ios.md (the iPhone app), spec-mac.md (the Mac app), HANDOFF.md, PROGRESS.md,
-                  design/ios/ (mockups of the iPhone app)
-scripts/          check.sh (every check, the relay's tests among them, for what goes into main),
-                  git_options.py (the git option table in forge-core), try_reader.py (the Pixelbots
-                  extension in a throwaway Chrome)
-```
+| Path | Responsibility |
+|---|---|
+| `crates/forge-proto` | Protocol types and Unix-socket JSON-RPC. |
+| `crates/forge-text` | Shared message reading, without dependencies or I/O (ADR 60). |
+| `crates/forge-core` | Domain rules, configuration, command parsing and permissions. |
+| `crates/forge-store` | SQLite's single writer, migrations and events. |
+| `crates/forge-llm` | The fake model behind tests' fake `claude`, not a model API. |
+| `crates/forge-mcp` | The MCP client. |
+| `crates/forged` | Pixelbots' background service. |
+| `crates/forge` | The command-line client; `extension/` holds the Chrome extension. |
+| `crates/forge-phone` | The paired-device connection. |
+| `crates/forge-testkit` | Test fixtures. |
+| `forge/` | This factory's definitions, skills, glossary and ADRs, under id `forge-dev`. |
+| `relay/` | The Cloudflare Worker, tested in workerd. |
+| `apps/ios/` | The iPhone app over ForgeKit and ForgePhone; `phone/` is a separate Cargo workspace. |
+| `apps/mac/` | Pixelbots' Mac window over ForgeKit, with screens in `ForgeUI/Desk`. |
+| `docs/` | Specs, current handoff, remaining work and designs. |
+| `scripts/` | Checks, generated Git-option tables and development tools. |
 
-`forge` and `forge-core` both depend on `forge-text` for how messages are read (ADR 60).
-The client otherwise depends on `forge-proto` alone among Pixelbots crates; `forge-core` does
-not depend on protocol types. Who a name calls stays in the domain and client, not `forge-text`.
+Keep these implementation invariants:
 
-## Commands
+- State changes and events commit together through `FactoryHost::write`; subscribers read the log.
+- Tool results and provenance marks commit together; required restrictions follow immediately.
+- Store rows become protocol types only at the RPC boundary.
+- Core time and ids are injected. `forge-core` does not depend on protocol types.
+- An approval shows every field its acceptance covers.
+- `forge` depends only on `forge-proto` and `forge-text` among product crates; routing stays out of `forge-text`.
+
+## Development safety
+
+Always isolate development with `FORGE_HOME`, `FORGE_NO_LAUNCHD=1` and a fake provider
+(`FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude` after `cargo build --bins`). Never read or
+change Onur's real data, login item or Keychain entries, or run `forge secret` against that daemon.
+A development home stores its own secrets in files, not the Keychain. Stop the development
+daemons you started, and only those.
+
+Real Claude Code spends Onur's subscription and needs Onur's OK, as do model API calls.
+Live tests are opt-in (`FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`). Never use
+`claude --chrome` for bots. Never deploy the relay or change its secrets without Onur's OK.
+`/Users/onur/git/formstep` may be read but never changed. Tests must not write to Onur's folders
+or open a personal browser; browser tests use headless Chrome with throwaway profiles.
+Never commit Onur's email, credentials or account details from authentication commands.
+
+The dogfood lives in ignored `.dogfood/` (ADR 66): `forge dogfood` starts it,
+`forge dogfood install` builds it, and `forge dogfood <command>` runs a command there.
+Never run `git clean -x` in this clone: it would delete the factory's data.
+Keep each checkout's build cache separate. Never purge backups as build-cache cleanup.
+Development builds omit debuginfo; set `CARGO_PROFILE_DEV_DEBUG=true` when debugging.
+
+## Checks and trials
 
 ```sh
 cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-bash scripts/check.sh            # all of these, the Pixelbots extension in Google Chrome, the oldest Rust and
-                                 # cargo-deny; from a clean worktree
-(cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)   # the relay, in workerd on this Mac
-bash apps/ios/scripts/test.sh    # the iPhone app's ForgeKit, on this Mac: no Xcode project, no simulator
-cargo test --manifest-path apps/ios/phone/Cargo.toml --locked    # forge-phone for Swift: `--workspace` doesn't see it
-bash apps/ios/scripts/build-phone.sh   # the framework of it that ForgePhone needs (`mac`: for this Mac alone)
-bash apps/mac/scripts/live.sh          # the Mac app's calls against a throwaway forged
-bash apps/ios/scripts/test.sh phone    # the app's ForgePhone; `live` pairs it with a throwaway forged
-
-# Try it without Claude Code (the fake `claude`), in a throwaway daemon:
-export FORGE_HOME=/tmp/forge-dev-home FORGE_NO_LAUNCHD=1
-cargo build --bins && export FORGE_CLAUDE=$PWD/target/debug/forge-fake-claude
-cargo run --bin forge -- factory init /tmp/acme --bots all   # without --bots it has only the lead, which proposes the others
-cargo run --bin forge -- say "@backend-developer hi"
-cargo run --bin forge            # how to open this Forge in the Mac app (bash apps/mac/scripts/build.sh makes it)
-cargo run -p forge-testkit --bin forge-fake-phone    # a paired phone without an iPhone (forged pairs none yet)
+bash scripts/check.sh
+(cd relay && pnpm install --frozen-lockfile && pnpm run check && pnpm test)
+bash apps/ios/scripts/test.sh
+cargo test --manifest-path apps/ios/phone/Cargo.toml --locked
+bash apps/ios/scripts/build-phone.sh
+bash apps/mac/scripts/live.sh
+bash apps/ios/scripts/test.sh phone
 ```
 
-The factory whose bots develop this repository is in `.dogfood/` at its top (Git ignores it; spec
-§22.1, ADR 66): `forge dogfood` starts it and says how to open it, `forge dogfood install` builds what its bots brought in,
-and `forge dogfood <command>` runs any other command there. It runs bots in the real Claude Code, so
-only with Onur's OK. Never run `git clean -x` in the clone: it would delete that factory's data.
+`check.sh` owns the whole gate, including Chrome, the relay, oldest Rust and cargo-deny.
+For text fixtures, use `FORGE_WRITE_FIXTURES=1 cargo test -p forge-text the_iphone_app_says --locked`.
+The fake phone is `cargo run -p forge-testkit --bin forge-fake-phone`.
 
-`FORGE_HOME` keeps a development daemon apart from the Pixelbots you use every day;
-`FORGE_NO_LAUNCHD=1` starts it in the background instead of installing a login item;
-`FORGE_CLAUDE` makes its bots run in the fake `claude`. Always set all three when developing,
-never touch the real Pixelbots data, login item or Keychain entries, and don't run bots in the real
-Claude Code (it spends Onur's subscription) or call model APIs without Onur's OK. Tests with
-the real Claude Code are ignored unless asked for: `FORGE_LIVE_CLAUDE=1 cargo test -- --ignored live_`.
-Never deploy the relay or change its secrets without Onur's OK.
-Development builds carry no debuginfo, so `target/` stays small (`Cargo.toml` says why);
-`CARGO_PROFILE_DEV_DEBUG=true` brings it back when you need a debugger.
+Never test in a worktree under `/tmp` or `/private/tmp`: program resolution refuses temporary
+folders and may run real Git instead of a stand-in. After moving a worktree, clean its build
+output because test binaries retain old paths. Do not edit crates while checks build them.
+Before calling a flaky test fixed, run its test binary under load: four instances, twenty rounds.
+For each refusal change, break the check, observe its test fail, then restore it; target a hanging
+test rather than the whole suite. Record uncovered refusals and why in PROGRESS.
 
-## Before a merge into main
+## Local integration and publishing
 
-Run `scripts/check.sh` on the exact commit that goes in, in a clean worktree outside the
-temporary folders (`git worktree add --detach <dir> <sha> && bash <dir>/scripts/check.sh`), and
-say whether it passed. Then finished, reviewed work goes into the local `main` by itself, as Onur decided
-on 2026-12-30. What limits bots, or decides who reaches them (the list under "Rules"), waits for Onur's yes
-each time, and so does every push. GitHub Actions are off for the repository, as Onur decided: `ci.yml` calls the same
-script, but nothing on GitHub checks a commit. A check that's added goes in the script, not in
-`ci.yml`.
+Run `scripts/check.sh` on the exact commit, in a clean worktree outside temporary folders,
+and report the result. Finished work, including changes to code that limits bots, goes into
+local `main` after independent review and the whole check passes. Tell Onur plainly what changed.
+Every push still needs Onur's yes. Local integration does not authorize installation, deployment,
+new spending or activation of new authority; ADR 72's separate activation requirements remain.
+GitHub Actions are off: add checks to `scripts/check.sh`, not `ci.yml`, which only calls it.
 
 ## Conventions
 
-- Commits: Conventional Commits (`feat(store): …`, `fix(forged): …`), with a body that says why.
-- Commit locally after each verified step. Never push, force-push or rewrite history unless
-  Onur asks. Never commit secrets.
-- New domain terms go in [forge/knowledge/GLOSSARY.md](forge/knowledge/GLOSSARY.md);
-  decisions in `forge/knowledge/adr/`.
+Work in small slices: show the behavior with a test, make it pass, then simplify.
+Commit each verified step locally with explicit paths and a Conventional Commit whose body says
+why. Never push, force-push, amend or rewrite history unless Onur asks. Never commit secrets.
+New terms go in the glossary; decisions go in `forge/knowledge/adr/`. Propose behavioral spec
+changes rather than silently making them. New dependencies need permissive licenses unless Onur agrees otherwise.

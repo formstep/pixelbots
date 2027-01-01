@@ -1,10 +1,8 @@
 # Product
 
-What Pixelbots is and who it's for, for whoever designs its screens. Until 2026-12-31 it was called
-Forge, and its commands, code and files still are until card #300 renames them; what people read
-says Pixelbots, and where its bots work is a factory. A draft from the spec
+This file explains Pixelbots for whoever designs its screens. It follows the spec
 ([docs/spec.md](docs/spec.md) §1, §2 and §17),
-[ADR 27](forge/knowledge/adr/0027-every-page-shows-the-work-and-folds-the-machinery.md) and
+[ADR 63](forge/knowledge/adr/0063-only-a-runs-steps-fold.md) and
 [ADR 38](forge/knowledge/adr/0038-bots-make-the-changes-and-you-ask-see-answer-and-stop.md); where
 they differ, the spec decides. How it looks is in [DESIGN.md](DESIGN.md).
 
@@ -20,16 +18,17 @@ projects they work on together. You follow what happens and step in where they n
 **Pixelbots is meant to run on its own: less input from people, more work by bots.** Every change to
 the product is judged by that. A person asks, sees how it's going, answers when a bot needs their
 yes, and stops what should stop. Everything else is a bot's job, and a change to the factory or
-the work is made by a bot that was asked in chat, from whatever screen the person is on (ADR 38).
+the work normally goes through chat (ADR 38). Talk controls return to Chat with the relevant
+words begun and send nothing.
 
-So a screen shows; it doesn't edit. What stays a person's own key is short: writing to a bot,
-answering an ask, the stops (a routine's on/off, pause all, cancel a run), a comment on a
-card, a secret's value, and this Mac's display.
+The spec names the controls reserved to the person: messages and comments, answers, stops,
+routine switches, pause and resume, secret values, display settings, and confirmed project or
+bot deletion. A bot cannot perform those deletions.
 
-This is where Pixelbots is going, not all of what's built. The board is there: no key moves, adds,
-edits or assigns a card, and you ask a bot for it in the prompt at the foot of the screen. A
-project is still made and changed in the shell, and bots, their instructions and permissions still
-have their commands and forms; each stays until asking a bot does the same.
+This is a direction, not a claim that all authority is built or active. ADR 72 remains inactive
+until separately authorized. The board has no controls to move, add, edit or assign cards;
+ask a bot in Chat. A project is made or changed through supported commands or an accepted bot
+proposal. Other commands and forms remain until asking a bot does the same.
 
 ## Users
 
@@ -47,8 +46,6 @@ Job to be done: "Let the bots do the work, show me how it's going at a glance, a
 matters, with all I need to decide."
 
 ## What each screen is for
-
-Every screen is in impeccable's **Operate** mode: the person completes a task.
 
 The chosen layout is [the simpler apps](docs/design/simple/README.md).
 
@@ -87,16 +84,13 @@ person read machinery to find the work.
 3. **An approval is the most careful thing on screen.** The exact command, where it runs and what
    each answer keeps, whole. What a bot says never passes for what Pixelbots says or what you said, with
    color or without.
-4. **One glance, one answer.** The eye lands first on what needs the person, and the next key is
-   in the footer.
+4. **One glance, one answer.** The eye lands first on what needs the person. The next action is
+   clear where it is needed.
 5. **Same thing, same look.** A status, a bot, a card number and a command look alike on every
    screen, with the same space around them.
-6. **Nothing is lost without a word.** What doesn't fit says so, or a key the footer shows
-   reaches it.
+6. **Nothing is lost without a word.** What doesn't fit says so and has a clear way to reach it.
 
 ## Accessibility
 
-Every status has a glyph and a word, never color alone, and `NO_COLOR` is honored. The keyboard
-does everything; the mouse does the harmless part of it: it goes to things, scrolls and
-copies, and answers or starts nothing. Every screen works at 80×24, and
-the layout holds from 60×20 up. Only what is moving is animated.
+Every status has a glyph and a word, never color alone. The Mac app supports keyboard and
+pointer controls without changing what an answer authorizes. Only what is moving is animated.

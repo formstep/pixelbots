@@ -1,6 +1,6 @@
 # Thermo-nuclear review: Rust specifics
 
-The review's rules are language-neutral. In Forge's Rust code, read them like this:
+The review's rules are language-neutral. In Pixelbots' Rust code, read them like this:
 
 | The rule talks about | In Rust, look for |
 |---|---|

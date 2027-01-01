@@ -22,8 +22,8 @@ Read this when you write or change a page in `docs/design/ios/`.
 | `theme=` | `data-theme` | `dark` (the default), `light` |
 | `size=` | `data-size` | `large` (the default), `xxxl`, `ax3`, `ax5`: Apple's Dynamic Type sizes |
 
-`bots.html?w=375&theme=light&size=ax3` is the Bots tab on the smallest phone, in light, at the
-third accessibility size. A page whose name ends in `-light` has `data-theme="light"` written on
+`bots.html?w=402&theme=light&size=large` shows Bots at the current phone baseline, in light
+at normal text size. A page whose name ends in `-light` has `data-theme="light"` written on
 its `<html>` and exists only because the spec links it.
 
 ## A page
@@ -70,13 +70,13 @@ Copy the nearest page and change its content. The parts of a screen, outside in:
 | `.statusbar`, `.home` | Stand-ins for the system's status bar and home indicator |
 | `.bar` with `.bar-button`, `.bar-title`, `.factory-button` with `.elsewhere`, `.bar-gap` | The top bar. Nothing stands at its trailing side: `.bar-gap` keeps the title centered |
 | `.content` | What scrolls. `.above-dock` over the dock, `.no-bar` without a top bar, `.newest` for a chat, anchored at the bottom, with `.under-bar` when it runs on under the bar, `.with-line` for a chat under a reach line or a failure, `.scrolled` with a `.list` for a list drawn at its end, `.wide` for first run |
-| `.edge-top` | The fade under the top bar, for a page that runs on under it |
-| `.dock` with `.field` and `.tabs` | The prompt and the three tabs, with their own fade: `ph-tray` with `.count`, `ph-kanban`, a `.face`, with `.unread` for something new. The chosen one is `.on`, with the `-fill` icon. `.writing` with the keyboard up, then without `.tabs` and with `.keyboard` after it. `.starts` over the field says what sending does, `.starts.sent` what it did |
+| `.edge-top` | This is a historical fade stand-in; the current phone uses system scroll-edge treatment. |
+| `.dock` with `.field` and `.tabs` | Chat, Projects and Bots are the current tabs; only Chat has a prompt and its question count. Historical pages may still draw the old dock. Talk returns to Chat without sending. |
 | `.scrim` and `.sheet` with `.grabber`, `.sheet-bar` | A sheet, as tall as what it holds, over the screen it came from, which the page draws first |
 
 Inside `.content` and `.sheet` use the components DESIGN.md names: `.page-name`,
 `.section-label`, `.row`, `.status`, `.reach`, `.empty`, `.failure`, `.skeleton`, `.chat` and its
-parts, `.ask` and its parts, `.ask-list` for the asks on Waiting, `.button`, `.choice`, `.facts`,
+parts, `.ask` and its parts, historical `.ask-list`, `.button`, `.choice`, `.facts`,
 `.page-head`, `.block`, `.group`, `.faces` around the list of bots.
 
 ## Rules
@@ -85,10 +85,9 @@ parts, `.ask` and its parts, `.ask-list` for the asks on Waiting, `.button`, `.c
 - Text gets its style from a component, or from a text-style class (`.body`, `.subheadline`,
   `.footnote`, `.mono`, `.strong`) and a color class (`.muted`, `.accent`, `.good`, `.bad`,
   `.bot-violet`).
-- An icon of the app: `<i class="sym ph-caret-right"></i>`, a character of Phosphor's own font, in a
-  class with Phosphor's name; the filled cut ends in `-fill`. It takes the color and size of the text
-  around it. Adding one means a line in `ios.css` with its character from Phosphor's `style.css`, a
-  line in DESIGN.md's table of symbols, and the same character in `Symbol.swift`.
+- Historical mockups use Phosphor classes such as `<i class="sym ph-caret-right"></i>`;
+  these are stand-ins, not instructions to extend the app's retired font. Current app icons
+  follow DESIGN.md's Fluent mapping and `Symbol.swift`.
 - A symbol the system draws (back, close, Face ID, a menu's rows): `<i class="sym sf-faceid"></i>`, a
   mask in a class named after the SF Symbol, dots written as dashes. Draw the mask yourself, simply;
   never copy Apple's artwork.
@@ -106,7 +105,6 @@ parts, `.ask` and its parts, `.ask-list` for the asks on Waiting, `.button`, `.c
 ```sh
 docs/design/ios/render.sh <out-dir> <width> <theme> <size> <page>...
 docs/design/ios/render.sh apps/ios/build/402-dark 402 dark large bots chat
-docs/design/ios/render.sh apps/ios/build/375-light-ax3 375 light ax3 all
 ```
 
 It needs Google Chrome on the Mac and writes only in `<out-dir>`: one `<page>.png` each at twice
@@ -138,5 +136,5 @@ in that column alone is allowed for the other roles.
 and lists what breaks a rule: a tap target under 44 points, something left of the margin, a
 hairline that doesn't start at the row's text, a symbol off the center of a round button, an icon in a
 row's lead off its first line, and text cut by its box. It works on a copy in a temporary folder, with
-the app's own fonts. Run it at 375, 402 and 440, and at `ax5`. It measures boxes, not the ink of a
-glyph, so look at the picture too.
+the app's own fonts. Run current phone checks at 402 points and normal text size, in dark and
+light. It measures boxes, not ink, so inspect the picture too.
