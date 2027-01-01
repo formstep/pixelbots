@@ -7,7 +7,7 @@ import Testing
 @testable import ForgeUI
 
 @MainActor @Suite(.serialized) struct PhoneReview {
-    @Test func outsideResultsWarnBeforeTheirWordsInDoneAndTheCompleteList() async throws {
+    @Test func donePreviewsOmitTheWarningButFullResultsStillWarnBeforeTheWords() async throws {
         let json = #"{"results":[{"card":75,"title":"Receipts","project":"shop","bot":"backend-developer","run":1,"words":"Receipts reach your mail.","tried":[],"tainted":true,"at_ms":1,"pictures":[]}],"total":1}"#
         let demo = try await Demo(link: StagedLink(answers: [.resultList: json]))
         demo.store.show([.projectResults("shop", before: nil), .card(75)])
@@ -16,7 +16,10 @@ import Testing
             let tile = try await Stage(PhoneProjectDone(store: demo.store, project: "shop", seen: demo.seen()), of: demo.session, setting)
             let heard = try await tile.heard()
             let warning = "Written after reading something from outside. Check it before you rely on it."
-            #expect(heard.contains { $0.role == "AXButton" && $0.label.hasPrefix(warning) && $0.label.contains("Receipts reach") })
+            #expect(!heard.contains { $0.label.contains(warning) })
+            #expect(heard.contains {
+                $0.role == "AXButton" && $0.label.hasPrefix("Receipts reach your mail.") && $0.label.hasSuffix("Opens the work")
+            })
             try tile.picture().keep("review-done-outside-\(setting.name)")
             let list = try await Stage(ResultsScreen(session: demo.session, store: demo.store, project: "shop", tab: .projects), of: demo.session, setting, at: .projectResults("shop"))
             let rows = try await list.heard()

@@ -666,8 +666,8 @@ Done has up to three accepted results from the project's `result.list` page, new
 Each tile is a card with its whole picture, 173 × 119, sentence and day, pushed sideways. A tap opens
 the work, not the enlarged picture. **All N** uses the reply's true total (§2), and appears when
 more than three exist. No factory-wide results page exists.
-An outside-content warning precedes a tainted result's words and pictures, in both Done and
-the project's full results list. VoiceOver reads that warning before the tile's sentence.
+Compact Done previews omit the outside-content warning, including in VoiceOver. The full
+results list and work details keep the warning before the result's words and pictures.
 
 A missing project says so and cannot write. Failed reads retain known content and a retry;
 being away retains the reach line. The prompt writes about the project (§5.4).

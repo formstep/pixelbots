@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// This warning precedes a result wherever its words or pictures are read.
+/// Used in chat and full results. Compact Done previews omit the warning.
 struct PhoneResultWarning: View {
     static let words = "Written after reading something from outside. Check it before you rely on it."
 
