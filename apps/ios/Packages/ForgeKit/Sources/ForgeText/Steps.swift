@@ -65,6 +65,7 @@ public struct Step: Hashable, Sendable {
         case "read_knowledge" where on.isEmpty: return ("list", "the factory's knowledge")
         case "read_knowledge" where on.contains("/"): return ("read", on)
         case "read_knowledge": return ("read", "term \(on)")
+        case "propose_new_skill": return ("propose", "new skill \(on)")
         case "propose_skill_change": return ("propose", "change to skill \(on)")
         case "propose_brief": return ("propose", "brief \(on)")
         case "propose_glossary_term":

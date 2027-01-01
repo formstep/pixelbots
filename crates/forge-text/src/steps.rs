@@ -45,6 +45,7 @@ pub fn words(tool: &str, summary: &str) -> (String, String) {
         "read_knowledge" if on.is_empty() => ("list", "the factory's knowledge".to_string()),
         "read_knowledge" if on.contains('/') => ("read", on.to_string()),
         "read_knowledge" => ("read", format!("term {on}")),
+        "propose_new_skill" => ("propose", format!("new skill {on}")),
         "propose_skill_change" => ("propose", format!("change to skill {on}")),
         "propose_brief" => ("propose", format!("brief {on}")),
         // The journal has the glossary's path before the term.
