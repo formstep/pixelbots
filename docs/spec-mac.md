@@ -107,6 +107,21 @@ precedence over earlier screen descriptions. The iPhone changes are separate fro
 open Chat with `@developer `, `shop ` and `#83 ` begun, respectively, preserving an existing draft after that
 prefix and focusing the prompt. No project, bot, work, usage or Settings page has a prompt.
 
+**After sending** uses the shared receipt of I§5.4, never another prompt. It follows a
+message sent in Chat to the factory's other pages and never appears in Chat itself.
+It is always a standalone `panel` pill with the prompt's hairline edge, centered at
+the bottom of the page where Chat's prompt stands. It is as wide as its words need,
+up to the prompt's width. Reserve room after the page's end so nothing stays hidden
+behind it. The header and its Talk button never change. A question owning this place
+takes precedence (placement decided by the operator). It says who you wait for, then the
+newest answer without Markdown, or who needs you or got stuck, on one truncated line.
+A click pushes Chat at that actual message (yours until it answers); Back returns to
+the same page. There is no close button. It lasts across pages while waiting, then
+about 15 visible seconds after all bots answer, need you or get stuck; hidden and
+background time do not count. Opening it or sending again dismisses it. VoiceOver
+reads the whole line once per change. The shared grounded recipient/error line
+remains above Chat's prompt, not on pages.
+
 **Accepted work and names** ([the drawing](design/simple/mac-chat-result.png), #332). The shared ForgeUI
 result bubble appears in the lead chat at `done_at_ms`, falling back to `at_ms` on an older factory, only
 for a card known to be Done. It replaces the durable Done answer notice naming that card, and the local

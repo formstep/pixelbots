@@ -136,15 +136,14 @@ extension Starts {
     public static func sent(_ bots: [String], _ place: String, isBusy: Bool = false) -> Starts {
         guard let first = bots.first else { return Starts(.words("It's \(place)")) }
         var starts = Starts(bot: first)
+        if !isBusy {
+            starts.parts.append(.words(bots.count > 1 ? "Waiting for answers from " : "Waiting for answer from "))
+        }
         for (at, bot) in bots.enumerated() {
             if at > 0 { starts.parts.append(.words(at == bots.count - 1 ? " and " : ", ")) }
             starts.parts.append(.name(inALine(bot)))
         }
-        let rest =
-            bots.count > 1
-            ? "are on it · their answers are"
-            : isBusy ? "reads it when its run ends · its answer is" : "is on it · its answer is"
-        starts.parts.append(.words(" \(rest) \(place)"))
+        if isBusy { starts.parts.append(.words(" answers when its run ends")) }
         return starts
     }
 }

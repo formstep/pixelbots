@@ -35,6 +35,41 @@ final class Whereabouts {
         set { drafts[factory] = newValue }
     }
 
+    /// The latest send belongs to this window and factory, never to one page.
+    private var sentLines: [String: AfterSending] = [:]
+    private var sending: [String: UUID] = [:]
+
+    func afterSending(in store: FactoryStore) -> AfterSending? {
+        sentLines[store.id].flatMap { $0.isGone ? nil : $0 }
+    }
+
+    /// Clear at send time, not when the network eventually answers. An older
+    /// delivery must never replace the line for a newer message.
+    func beginsSending(in store: FactoryStore) -> UUID {
+        let ticket = UUID()
+        sending[store.id] = ticket
+        sentLines[store.id] = nil
+        return ticket
+    }
+
+    func sent(_ sent: Sent, in store: FactoryStore, ticket: UUID) {
+        guard sending[store.id] == ticket, case .posted(let result) = sent else { return }
+        sentLines[store.id] = AfterSending(
+            message: result.message, runs: result.runs, talk: Talk(place: result.message.channel, store.leader),
+            isBusy: result.runs.contains { store.isBusy($0.bot, but: $0.id) })
+    }
+
+    struct MessageOpening: Equatable {
+        let talk: Talk
+        let id: String
+    }
+    var messageOpening: MessageOpening?
+
+    func open(_ talk: Talk, at message: String) {
+        messageOpening = MessageOpening(talk: talk, id: message)
+        push(.conversation(talk))
+    }
+
     /// Question navigation lasts for this window, not for a chat view's life.
     @ObservationIgnored private var questionQueues: [String: Questions] = [:]
 
@@ -128,6 +163,7 @@ final class Whereabouts {
     /// Another factory is shown: each tab is at its first screen.
     func show(_ shown: String?) {
         open = [:]
+        messageOpening = nil
         #if os(macOS)
             deskFile = nil
         #endif
@@ -153,6 +189,8 @@ enum Place: Hashable {
     /// And its chat.
     case chat(String)
     case factorysChat
+    /// A receipt opens the actual conversation, not its project's work page.
+    case conversation(Talk)
     case quiet
     case card(Int)
     /// What waits for you, whole and with its answers, by its number.

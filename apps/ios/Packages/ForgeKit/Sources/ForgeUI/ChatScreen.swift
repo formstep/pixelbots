@@ -41,6 +41,12 @@ struct ChatScreen: View {
         }
         .modifier(KeptUp(store: store, needs: needs))
         .onChange(of: news, initial: true) { store.opened(talk) }
+        .task(id: isRead ? whereabouts.messageOpening : nil) {
+            guard isRead, let opening = whereabouts.messageOpening, opening.talk == talk else { return }
+            whereabouts.messageOpening = nil
+            scroll.browse()
+            previous.find(message: opening.id, in: store, talk: talk, once: scroll.awaitsOlder)
+        }
     }
 
     // MARK: What it's made of

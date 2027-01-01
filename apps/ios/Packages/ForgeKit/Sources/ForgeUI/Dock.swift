@@ -186,6 +186,10 @@ struct Dock: View {
                 PhoneTalkButton(about: phoneTalk, store: store)
             } else {
                 if let hint { prompt(hint) }
+                else if !isDesk, let writer, writer.isPage {
+                    ReceiptLine(store: writer.store)
+                        .padding(.horizontal, Phone.dockInset)
+                }
             }
             // Under the prompt, and gone while you write. The Mac app has
             // its sidebar for them.
@@ -231,6 +235,8 @@ struct Dock: View {
         return VStack(spacing: 0) {
             // Always there, so that its height is known to be none, too.
             VStack(spacing: 0) {
+                WorkProblemLine()
+                WorkPauseLine()
                 if let writer = writing {
                     if let file = writer.file {
                         FileContextLine(file: file) { omittedFile = file }
@@ -247,8 +253,6 @@ struct Dock: View {
                         return true
                     }
                 }
-                WorkProblemLine()
-                WorkPauseLine()
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { over = $0 }
             Prompt(
@@ -325,6 +329,7 @@ struct Dock: View {
             return
         }
         draft = ""
+        let ticket = whereabouts.beginsSending(in: writer.store)
         // The chat you're in shows it: you may go on writing.
         if writer.isPage { isWriting = false }
         went += 1
@@ -337,6 +342,7 @@ struct Dock: View {
             } else {
                 omittedFile = nil
             }
+            whereabouts.sent(sent, in: writer.store, ticket: ticket)
             landed = Landed(sent, of: writer)
         }
     }

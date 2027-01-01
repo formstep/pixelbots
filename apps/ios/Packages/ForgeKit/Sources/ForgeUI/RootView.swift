@@ -188,6 +188,7 @@ struct PushedScreen: View {
             case .chat(let name):
                 PhoneProject(session: session, store: store, name: name, tab: tab)
             case .factorysChat: chat(.lead, store)
+            case .conversation(let talk): chat(talk, store)
             case .card(let number):
                 PhoneWork(session: session, store: store, number: number, tab: tab)
             case .ask, .questions:

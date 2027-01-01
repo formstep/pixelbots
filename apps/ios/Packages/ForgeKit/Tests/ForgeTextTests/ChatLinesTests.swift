@@ -238,16 +238,16 @@ func whatWritingToACardDoesComesFromHowItStands(column: CardColumn, standing: St
     #expect(says(long, .factorysChat) == "A message is at most 100,000 characters.")
 }
 
-@Test func whatWasSentSaysWhereItsAnswerIs() {
+@Test func whatWasSentSaysWhoseAnswerWaits() {
     #expect(
         Starts.sent(["lead"], "in the factory's chat").words
-            == "lead is on it · its answer is in the factory's chat")
+            == "Waiting for answer from lead")
     #expect(
         Starts.sent(["developer"], "on #85", isBusy: true).words
-            == "developer reads it when its run ends · its answer is on #85")
+            == "developer answers when its run ends")
     #expect(
         Starts.sent(["qa", "ops"], "in the chat").words
-            == "qa and ops are on it · their answers are in the chat")
+            == "Waiting for answers from qa and ops")
     #expect(Starts.sent([], "in the chat").words == "It's in the chat")
 }
 

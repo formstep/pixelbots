@@ -555,6 +555,32 @@ its place, restoring the exact draft on Later. Sending pictures is not built.
 - **Over 100,000 characters** the send button is off and the line says "A message is at most
   100,000 characters."
 
+**After sending** (#341; placement decided by the operator). Writing stays in Chat. On another page of this factory, the last sent
+message has one quiet receipt: the bot's face, “Waiting for answer from **designer**”,
+and the moving working mark at the end. A busy bot says “**designer** answers when its
+run ends”. Once a message from that run arrives it shows the face, **designer** and the
+start of the answer, without Markdown. A bot asking says “**designer** needs you”, with
+its needs-you mark; a failed bot says “**designer** got stuck”, with the failure mark.
+Several bots begin with “Waiting for answers from **designer** and **developer**”, then
+show the newest answer. Unknown content never supplies a guessed answer.
+
+On a page with Talk the receipt stands above it, a slightly narrower solid `panel` tab
+with rounded top corners and the control's hairline edge, joined without a gap. On the
+Projects and Bots lists, without Talk, it is a standalone pill on the same ground and
+edge in Talk's place, just above the tabs. A question occupying this place wins: the
+receipt waits. It never shows in Chat, where the message itself is read. Recipient
+previews, “Not sent yet” and posting errors remain over Chat's prompt on the same new
+ground. Neither a tab arriving nor leaving moves its prompt or Talk button.
+
+Tapping opens the actual conversation at the answer's message, or your sent message
+while there is no answer. Back returns to the same page and position. No ×. The receipt
+goes when opened or when another message is sent. While still awaiting a bot it stays,
+including across pages. Once every bot has answered, needs you or got stuck, it goes
+after about 15 seconds of being visible: hidden, background and question time do not
+count. It is one line, truncated at the end; VoiceOver reads the whole line once per
+change, not again on changing pages. This state is kept only in this window's memory,
+separately for each factory.
+
 **Talk** is the only writing control on another page: “Talk to developer”, “Talk about shop”
 or “Talk about this”. It selects Chat, prefixes `@developer `, `shop ` or `#83 ` to the existing
 draft once, puts the insertion point after the prefix and requests the keyboard. It sends

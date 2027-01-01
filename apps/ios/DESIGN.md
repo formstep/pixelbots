@@ -582,6 +582,19 @@ are centered, `space-s` apart. No accent.
 draft after it. Don't repeat a prefix already there. Focus the prompt with the cursor
 after the prefix. Nothing is sent. No other page has a prompt.
 
+**After sending, both apps (#341; placement decided by the operator).** A sent message's
+receipt follows you to other pages of this factory, never into Chat. On iPhone it
+stands directly above Talk on the tab ground described under Chat, with no gap.
+The receipt and Talk remain separate controls. On the Projects and Bots lists it
+stands alone as a `tap`-high capsule with fully round ends where Talk would be,
+above the tabs. On Mac it is always the standalone bottom pill described below. A question takes precedence. One Subheadline line in
+`muted`, bot names semibold in `text`, a face at the start and the state's mark at
+the end; truncate at the end. Fade without moving Talk. No close button. VoiceOver
+reads it once per change and names its message destination when focused. It stays
+while awaiting a bot; after all bots answer, need you or get stuck, it lasts about
+15 visible seconds. Opening it or sending again dismisses it. Offscreen time doesn't
+count. A tap pushes the actual message in Chat; Back returns to the page.
+
 ### Used today
 
 - **Used** has a ring for each limit (`ring`, `ringLine`): the track in `raised`, the part used in
@@ -746,6 +759,16 @@ The prompt is a vertical TextField on the system's glass with a `hair` edge in
 `muted`. The microphone and Send are at its trailing end, 36-point discs in `tap` squares.
 Send is `muted` on `raised` until there's something to send, then `on-accent` on
 `accent-fill`. No attachment button until attaching works.
+
+Recipient previews and errors keep their own readable ground above the prompt. They are not sent receipts and stay in Chat.
+
+The tab stands 32 points high, flush with the prompt. Continue the prompt’s `hair` outline in `field-edge` around the tab’s top and sides, with no line across their join. On iPhone, reserve `space-m` of transparent tappable room above the tab, making its Button at least `tap` (44) each way. The prompt keeps its whole hit area.
+
+The tab's ground is solid `panel`, inset `r-field` from each side of the prompt or Talk.
+Round its top corners with `r-box`; its bottom is square. Use one leading Subheadline
+line, `muted`, `space-m` horizontal padding, vertically centered in `space-3xl`.
+Truncate at the end; the whole words remain available to VoiceOver. No × or shadow.
+All other notices, including the pause line, stand above the tab. The prompt doesn't move.
 
 Grow to six lines, then scroll within the field. With the keyboard up hide the tabs.
 Keep the recipient preview when another bot is addressed and the choices after @.
@@ -912,6 +935,14 @@ is said once in the head, with Start Forge where the local engine can be started
 `Desk.page` (720, including margins); a work page is `Desk.workPage` (800), as in `mac-work-finished.png`.
 Unfinished work follows `iphone-work.png` in that column (operator, #327). Knowledge and Files retain their list
 and reader. A page's name is `title1`, with one line under it and a face before it on a bot's page.
+
+**The Mac receipt (operator, #341).** Always a standalone `tap`-high capsule in `panel`,
+with the prompt's `hair` edge in `field-edge`, at the bottom center where Chat's prompt
+stands. Fit its words up to the prompt's width (`Desk.page`, inset `space-l` each side),
+with `space-m` horizontal padding inside. Reserve room under the page's end so its last
+content can scroll above the pill. Its bottom margin is `space-l`. The header and Talk
+never change. The phone's Projects and Bots receipt capsules have the same fully round
+ends as Talk.
 
 **One work row.** A face, its work's name in `body`, and how it stands in `footnote`. On one bot's page no face
 is repeated. Parts are small and muted (`footnote`), not bold. No card numbers, runs, steps, facts or boxed board

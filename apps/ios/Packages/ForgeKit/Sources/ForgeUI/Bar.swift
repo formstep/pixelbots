@@ -47,6 +47,7 @@ func barTitle(_ place: Place, factory: String) -> String? {
     #endif
     case .project(let name), .chat(let name), .next(let name), .projectResults(let name): inALine(name)
     case .factorysChat: inALine(factory)
+    case .conversation: "Chat"
     case .card(let number), .asked(let number): "#\(number)"
     case .ask: nil
     case .questions: "Questions"

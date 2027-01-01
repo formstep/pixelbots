@@ -61,6 +61,11 @@ public struct DeskView: View {
                 }
             }
             .asLargeAsTheWindow()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let store = receiptStore, whereabouts.afterSending(in: store) != nil {
+                    DeskReceipt(store: store)
+                }
+            }
         }
         .monospacedDigit()
         .tint(Paint.accentFill)
@@ -191,6 +196,16 @@ public struct DeskView: View {
         case .bots, .activity: return "Bots"
         case nil: return "Back"
         }
+    }
+
+    private var receiptStore: FactoryStore? {
+        if let place = whereabouts.open[whereabouts.tab]?.last {
+            switch place {
+            case .conversation, .factorysChat, .ask, .questions: return nil
+            default: return session.shown
+            }
+        }
+        return chosen == .chat ? nil : session.shown
     }
 
     private var sidebarBot: String? {

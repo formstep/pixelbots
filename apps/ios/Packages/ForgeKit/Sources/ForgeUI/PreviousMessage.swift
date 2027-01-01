@@ -111,6 +111,28 @@ final class PreviousMessage {
         job = Task { [weak self] in await self?.search(in: store, talk: talk, ticket, once: isReady) }
     }
 
+    /// A receipt names one exact message. The same measured jump is used,
+    /// but never substitute a nearby message if history couldn't be read.
+    func find(message id: String, in store: FactoryStore, talk: Talk, once isReady: @escaping () async -> Void) {
+        cancel()
+        let chat = store.chat(talk)
+        if chat.messages.contains(where: { $0.id == id }) { return finds(id) }
+        state = .looking
+        let ticket = generation
+        job = Task { [weak self] in
+            for _ in 0..<Self.mostPages {
+                let page = await store.readOlder(in: talk, quietly: true, once: isReady)
+                guard let self, generation == ticket else { return }
+                if case .failed(let why) = page { state = .failed(why); return }
+                if case .cancelled = page { state = .idle; return }
+                if chat.messages.contains(where: { $0.id == id }) { finds(id); return }
+                if !chat.hasOlder { break }
+            }
+            guard let self, generation == ticket else { return }
+            state = .failed(String(localized: "This message couldn't be found in the chat."))
+        }
+    }
+
     private func search(
         in store: FactoryStore, talk: Talk, _ ticket: Int, once isReady: @escaping () async -> Void
     ) async {
