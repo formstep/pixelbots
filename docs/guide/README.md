@@ -1,6 +1,9 @@
 # Using Pixelbots
 
-[Try the demo](../../README.md#try-the-demo) · [Install on Mac](installing.md) · [Pair an iPhone](phone.md)
+[Build the Mac app and try the demo](../../README.md#try-the-demo) · [Use your own project](installing.md#install) · [Pair an iPhone](phone.md)
+
+A **factory** is the team of bots you direct, its projects and its rules.
+For commands that start with `forge`, install the [optional Terminal tools](installing.md#optional-terminal-tools).
 
 | I want to… | Guide |
 | --- | --- |
@@ -13,7 +16,7 @@
 
 ## Where it stands
 
-Pixelbots is a 0.x release for one person on a Mac. Work pauses while the Mac sleeps.
+Pixelbots is a pre-alpha release for one person on a Mac. Work pauses while the Mac sleeps.
 Run bots only for yourself. Use trusted templates, supervise important work and
 check what your model provider may receive. Back up before upgrading.
 

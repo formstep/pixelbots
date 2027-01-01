@@ -1,11 +1,14 @@
-# Your iPhone, and a Forge on another Mac
+# Pair an iPhone or another Mac
 
-Follow your bots and answer them from your iPhone, or from the Mac app on another Mac. Three things are
-needed, in this order: a relay of your own, the app on the other device, and one minute to pair the two.
+You only need this setup to use Pixelbots away from your main Mac.
+[Set up the Mac](installing.md#install) first and keep it awake while you work.
 
-Forge runs on one Mac, and only there: that's where your code and your bots are. The other device and that
-Mac each connect out to the relay, which passes bytes between them. They're encrypted from one end to the
-other, and the relay has no key to read them.
+1. Run a relay in your own Cloudflare account.
+2. Build the app for your iPhone or second Mac.
+3. Pair the devices.
+
+Your bots run on the main Mac. Both devices connect to the relay and encrypt
+messages end to end. The relay has no key to read them.
 
 ## 1. The relay, once
 
@@ -13,13 +16,10 @@ It's a small program on your own Cloudflare account. The free plan is enough for
 [100,000 requests a day](https://developers.cloudflare.com/durable-objects/platform/pricing/), and past that
 the relay refuses until 00:00 UTC instead of costing something.
 
-In the repository, on the Mac that runs Forge, with Node 24 and pnpm:
+From the `pixelbots` folder on your main Mac, with Node 24 and pnpm installed, run
 
 ```sh
-cd relay
-```
-
-```sh
+cd relay &&
 pnpm install --frozen-lockfile
 ```
 
@@ -63,26 +63,25 @@ Your factory, your chats and your code aren't touched by any of these.
 
 ## 2. The app
 
-**On an iPhone.** The app isn't in the App Store yet, so you build it. Connect the phone with a cable. Your
-team and an id for the app go into a file that Git ignores, `apps/ios/Config/Local.xcconfig`:
+**On an iPhone.** Connect the phone to your Mac. From `relay/`, run `cd ..`
+to return to the `pixelbots` folder. Create `apps/ios/Config/Local.xcconfig`
+with your own bundle ID and Apple team ID. Git ignores this file.
 
 ```text
 FORGE_BUNDLE_ID = com.yours.forge
 DEVELOPMENT_TEAM = ABCDE12345
 ```
 
-The team is in Xcode's settings, under Accounts. A free Apple Account works too; an app it puts on a phone stops
-opening after 7 days, and is then built again. Then:
+Find your team in Xcode under **Settings** and **Accounts**. To build the app, run
 
 ```sh
-bash apps/ios/scripts/build-phone.sh
-```
-
-```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim &&
+bash apps/ios/scripts/build-phone.sh &&
 cd apps/ios && xcodegen generate && open Forge.xcodeproj
 ```
 
-In Xcode, choose your phone at the top and press Run.
+In Xcode, choose your phone and press **Run**. Enable Developer Mode if prompted.
+With a free Apple Account, rebuild the app after seven days.
 
 **On another Mac.** Build the Mac app there with `bash apps/mac/scripts/build.sh`, or copy `Forge.app` to it.
 On its first screen choose **On another Mac**.

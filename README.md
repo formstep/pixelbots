@@ -1,9 +1,10 @@
 # Pixelbots · pre-alpha
 
-A team of AI bots for people who work in Git. Check a guide, reconcile two reports or
-build a feature. Follow the work on your Mac and answer questions from your iPhone.
+Pixelbots runs a team of AI bots on your Mac. Ask the lead to compare reports,
+check a guide or build a feature. Follow several projects in one chat and
+review changes in Git.
 
-[Get started](docs/guide/installing.md) · [User guide](docs/guide/README.md) · [Why Git?](PRODUCT.md#why-git) · [Contributing](AGENTS.md)
+[Website](https://pixelbots.dev/) · [User guide](docs/guide/README.md) · [Why Git?](PRODUCT.md#why-git) · [Contributing](AGENTS.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mac-project-dark.png">
@@ -12,18 +13,27 @@ build a feature. Follow the work on your Mac and answer questions from your iPho
 
 ## Try the demo
 
-On a Mac with the [build tools](docs/guide/installing.md#requirements), run
+You’ll need an Apple silicon Mac running macOS 27 or later, Xcode with the
+macOS 27 SDK, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Rust](https://rustup.rs).
+
+Run these commands in Terminal.
 
 ```sh
-bash apps/mac/scripts/build.sh
+git clone https://github.com/formstep/pixelbots.git &&
+cd pixelbots &&
+bash apps/mac/scripts/build.sh &&
 open apps/mac/build/Forge.app
 ```
 
-Choose **Just look around** to explore the sample factory without signing in.
+When **Forge.app** opens, choose **Just look around** to explore Pixelbots
+without signing in.
+
+[Use your own project](docs/guide/installing.md#install) with Claude Code or the Codex CLI.
 
 ## On iPhone
 
-[Pair your iPhone](docs/guide/phone.md) to chat, review requests and see who’s working.
+[Pair an iPhone](docs/guide/phone.md) to answer questions away from your Mac.
+This is optional and requires building the iPhone app and running your own relay.
 
 <p align="center">
   <a href="docs/screenshots/iphone-chat.png"><img src="docs/screenshots/iphone-chat.png" width="32%" alt="The lead proposes a gift card project in chat"></a>

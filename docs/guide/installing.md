@@ -2,13 +2,31 @@
 
 ## Requirements
 
-- Apple silicon, macOS 27 or later, Xcode with the macOS 27 SDK, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Rust](https://rustup.rs).
-- For real work, sign in to [Claude Code](https://code.claude.com) or run `codex login` with ChatGPT. Put the chosen CLI on your login `PATH`. Bots may send the material they read to that provider.
+First, [build and open the Mac app](../../README.md#try-the-demo). Stop there for the demo.
 
 ## Install
 
-[Build and open the Mac app](../../README.md#try-the-demo). For your own projects, also run
-these commands from the repository root.
+To work with your own files, install **one** command-line tool on your Mac.
+
+| Existing account | Tool | Sign in from Terminal |
+| --- | --- | --- |
+| Claude | [Claude Code](https://code.claude.com/docs/en/quickstart) | Run `claude` and follow the prompts. |
+| ChatGPT | [Codex CLI](https://developers.openai.com/codex/cli/) | Run `codex login` and choose ChatGPT. |
+
+The provider may receive files a bot reads. Your plan’s usage limits apply.
+
+1. Choose **On this Mac**. If you’re in the demo, click the name at the top of the sidebar and select **Another factory…** first.
+2. If prompted, click **Start Forge**. This starts the background service and sets it to start at login.
+3. Under **Your code**, choose your project folder. Check where the team’s instructions will go and click **Make it**.
+4. **Using Codex?** Before answering the lead or sending a task, click the factory name, open **Settings**, and choose a Codex model under **Model**. Claude Code is the default.
+5. [Review the lead’s first question](bots.md#your-first-conversation). Try asking, “Summarize the README and flag any missing setup steps. Don’t change files.”
+
+Pixelbots calls your team, projects and rules a *factory*. [Pair an iPhone](phone.md) for remote access.
+
+## Optional Terminal tools
+
+The Mac app includes its own service. To use the `forge` commands in this guide
+from Terminal, run these in the `pixelbots` checkout.
 
 ```sh
 scripts/install.sh
@@ -16,53 +34,56 @@ export PATH="$HOME/.local/bin:$PATH"
 forge doctor
 ```
 
-The script installs `forge` and `forged` in `~/.local/bin` (override with `FORGE_BIN`)
-and starts the service at login. Add the export to `~/.zprofile`. Run `forge --help`
-for command-line options.
+This installs `forge` and `forged` in `~/.local/bin` and starts the service at
+login. Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zprofile` for future sessions. Check the
+[troubleshooting guide](trouble.md) if Pixelbots can’t find your provider.
 
-If you’re in the demo, open the factory menu in the sidebar and choose **Another factory…**.
-Choose **On this Mac**. Select your project folder, name the factory and
-choose where to store its definitions. **Using Codex?** Follow [first conversation](bots.md#your-first-conversation)
-before answering the lead.
+Pixelbots uses your login `PATH`. Paths set only in `~/.zshrc` may be missing.
 
-## Installation details
+<details>
+<summary>Separate development installs and code signing</summary>
 
-Pixelbots finds commands and MCP servers on your login `PATH`. With zsh, put paths
-in `~/.zprofile`. Paths set only in `~/.zshrc` may be missing. Run `forge doctor` after edits.
-
-To try Forge apart from the one you use, give it a home and a folder of its own, and no login
-item:
+For an isolated test installation, use separate data and binary folders and disable the login item.
 
 ```sh
 export FORGE_HOME=/tmp/forge-try FORGE_BIN=/tmp/forge-try/bin FORGE_NO_LAUNCHD=1
 scripts/install.sh
 ```
 
-To work on Forge itself with Forge's own bots, run `forge dogfood` in your clone of the repository.
-It keeps another Forge there, in `.dogfood/`, with a build, a data folder and a checkout of its own;
-the first time takes some minutes, since it builds one. `forge dogfood install` builds what the bots
-have brought in since, and any other command goes to that Forge: `forge dogfood status`. Git ignores
-the folder, so `git clean -x` deletes it, with that Forge's board and chats.
+For development, `forge dogfood` creates a separate build, checkout and data folder
+in `.dogfood/`. Use `forge dogfood status` to inspect it and `forge dogfood install`
+to rebuild. **Never run `git clean -x` here.** It deletes that folder, board and chats.
 
-**The Keychain.** macOS keeps a secret for the program that stored it, and to macOS each build
-you make yourself is another program. After an upgrade it may ask whether `forged` may use what's
-stored under `forge`: "Always Allow" keeps it quiet until the next build. If you have a code
-signing identity (`security find-identity -v -p codesigning` lists yours), sign with it and it
-asks only once:
+After a rebuild, macOS may ask whether `forged` can read existing Keychain
+items. To keep a consistent signing identity, set `FORGE_SIGN_AS` when running
+`scripts/install.sh`. Use `FORGE_BIN` to choose a different installation folder.
 
-```sh
-FORGE_SIGN_AS="Apple Development: …" scripts/install.sh
-```
+</details>
 
 ## Upgrade
 
+Back up your work and quit Pixelbots. In the `pixelbots` checkout, run
+
 ```sh
-git pull
-scripts/install.sh
+git pull --ff-only &&
+bash apps/mac/scripts/build.sh
 ```
 
-Running runs are suspended at the end of their step and go on by themselves on the new build. The
-builds you had stay beside the new ones, as `forge.previous` and `forged.previous`.
+Before reopening the app, update the service you use.
+
+| Setup | What to do |
+| --- | --- |
+| Demo only | Skip this step. |
+| **On this Mac** with the bundled service | Run `apps/mac/build/Forge.app/Contents/Helpers/forge daemon install`. |
+| Separate Terminal tools | Run `scripts/install.sh`. |
+
+Then run `open apps/mac/build/Forge.app`.
+
+<details>
+<summary>Background service and database upgrades</summary>
+
+Active runs pause after their current step and resume on the new build.
+The Terminal installer saves the old binaries as `forge.previous` and `forged.previous`.
 
 A new build may change how Forge's database is laid out. It does that the first time it opens
 each factory, after copying the database as it was to `backups/before-schema-<n>.db` in that
@@ -74,13 +95,20 @@ Until the new forged runs, `forge status` and `forge doctor` say that another bu
 The app reconnects to the new forged. If their protocol versions no longer agree, rebuild the app
 with the same checkout as the daemon and open it again.
 
+</details>
+
 ## Go back
+
+For the Terminal tools installed with `scripts/install.sh`, run
 
 ```sh
 scripts/install.sh --back
 ```
 
-This puts the build you had before in place and starts it; the same command again undoes that.
+This starts the previous build. Run it again to switch back.
+
+<details>
+<summary>If the older build cannot open a newer database</summary>
 
 If the newer build changed the database, the older forged refuses to open it and says that it's
 "newer than this build". Nothing is lost: go forward again with `--back`, or go on with the copy
@@ -109,7 +137,14 @@ as in `[projects.shop]`, and put `default_project = "shop"` on the first line if
 
 Your factory's own files, your code and your secrets aren't in the database, and stay as they are.
 
+</details>
+
 ## Remove
+
+Quit the Mac app. To stop its login service, run
+`apps/mac/build/Forge.app/Contents/Helpers/forge daemon uninstall` from the checkout
+before removing `apps/mac/build/Forge.app`. If you installed the Terminal tools,
+you can use the following commands instead.
 
 ```sh
 forge daemon uninstall
@@ -117,4 +152,4 @@ rm ~/.local/bin/{forge,forged,forge.previous,forged.previous}
 ```
 
 Your chats, board and settings stay in `~/Library/Application Support/forge/`, and secrets in the
-Keychain under `forge`, for when you install Forge again.
+Keychain under `forge`, for when you install Pixelbots again.

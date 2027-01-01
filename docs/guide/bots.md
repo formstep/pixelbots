@@ -33,7 +33,11 @@ too.
 
 A new factory starts with one bot, `lead`. **If you use Codex, select it before answering
 the first question or sending a task.** Signing in leaves Claude Code as the default.
-Run this on the Mac hosting the factory. If you have several factories, use
+On your Mac, open the factory menu at the top of the sidebar, then **Settings**
+and **Model**. Choose a model under **Codex**.
+
+If you use the [Terminal tools](installing.md#optional-terminal-tools), you can
+also choose the model with the command below. If you have several factories, use
 `forge --factory YOUR_FACTORY_ID say` in place of `forge say`.
 
 ```sh
