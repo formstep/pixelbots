@@ -1,8 +1,9 @@
 # Pixelbots
 
-Pixelbots is a Mac app for working with a team of AI coding bots. Ask the lead to plan a change,
-follow the work on a project board, and review what each bot tried. You can answer questions
-from your Mac or a paired iPhone.
+**Pixelbots is a Mac app for people who use Git to manage technical work.** Give a team
+of AI bots a goal, like preparing a release. One bot can check the examples in your docs,
+another can fix a failing import, and a third can draft release notes from the Git history.
+Follow their work on a project board and answer questions from your Mac or iPhone.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/mac-project-dark.png">
@@ -10,6 +11,21 @@ from your Mac or a paired iPhone.
 </picture>
 
 *The demo shop. The tester needs an answer, two bots are working, and the finished cards show what changed.*
+
+## Why Git?
+
+The instructions you give a bot can matter as much as the files it produces. If a
+release note describes a feature that never shipped, you can fix that sentence today.
+For the next release, you can also change the writer's instructions in
+`bots/writer/system.md` to require a commit from the release range for every feature.
+
+That change is a diff you can review. Commit it and a teammate can reuse the rule.
+If the rule turns out to be too strict, you can see when it changed and revert it.
+
+Pixelbots calls the team and its setup a **factory**. You can keep its
+[definitions](docs/guide/bots.md) in Git, including roles, skills, permissions and
+routines. Each person runs the factory on their own Mac. Sharing the definitions
+leaves chats, run history and the project board in each Mac's local database.
 
 ## Getting started
 
@@ -27,11 +43,11 @@ Choose **Just look around**. Open **shop** to explore the board, then select a c
 to see the original request and the bot's updates. The demo uses sample data and needs no
 repository access or model sign-in.
 
-### Work on your own code
+### Connect your project
 
 1. **Sign in to a provider.** Pixelbots defaults to [Claude Code](https://code.claude.com).
    For Codex, put `codex` on your login `PATH` and run `codex login` with ChatGPT.
-   Bots use the selected provider's account and can send it the code they read.
+   Bots use the selected provider's account and can send it the material they read.
 2. **Install the background service and command-line tools.** From the repository root, run
 
    ```sh
@@ -43,7 +59,7 @@ repository access or model sign-in.
    Add the `export` line to `~/.zprofile` to keep it across logins. The service starts
    when you log in. `forge doctor` checks your setup. Run `forge --help` to see the commands.
 3. **Choose On this Mac.** To leave the demo, click the factory name in the sidebar
-   and choose **Another factory…** first. Select your code folder, name your **factory**,
+   and choose **Another factory…** first. Select your project folder, name your factory,
    and choose where to store its bot definitions and rules.
 4. **If you use Codex, select it now.** Signing in leaves Claude Code as the default.
    Before answering the first question or sending a task, run this in Terminal for
@@ -54,18 +70,19 @@ repository access or model sign-in.
    forge say ':model codex gpt-6.1-sol'
    ```
 
-5. **Meet the lead.** Your factory starts with one bot, `lead`. If you selected a code
-   folder, decide whether the lead may read it. Describe what you want to build.
+5. **Meet the lead.** Your factory starts with one bot, `lead`. If you selected a project
+   folder, decide whether the lead may read it. Describe the outcome you want.
    The lead can propose other bots for you to approve.
 
 ## From a request to a result
 
-Try a request with a clear way to check the work.
+Try asking the lead for a result you can check. For the shop above, you might write
 
-> Let customers refund one item from an order. Show me what changes on the receipt
-> and test that the refund never exceeds the amount paid.
+> Compare the refund policy with the examples in our help center. Flag any differences,
+> then draft a corrected example using a three-item order with one item refunded.
+> Link each correction to the policy it follows.
 
-- **Chat** with the lead or address a bot directly with `@backend-developer`. The line
+- **Chat** with the lead or address a bot directly by name, like `@tester`. The line
   above the prompt shows who will receive your message. Use `#80` to refer to a card.
 - **Review a question** when a bot needs permission. Check the command and folder
   before choosing **Allow once** or **Deny**. You can also tell the bot what to do instead.
@@ -73,7 +90,7 @@ Try a request with a clear way to check the work.
   When you accept the work, open the result in **Done** to see what the bot tried.
 
 Closing the window leaves the bots running. Send `stop` to stop all runs in the current
-chat, or `@backend-developer stop` to stop just that bot. Type `/` for more commands.
+chat, or `@tester stop` to stop just that bot. Type `/` for more commands.
 
 ## On your iPhone
 
