@@ -67,22 +67,23 @@ import Testing
             (41, [
                 "tester wants to run a command, shop · #85 Check the file in Excel",
                 "cargo test --workspace --locked", "in, ~/code/shop", "reason, check the export",
-                "as, you, on your Mac", "covers, this one call", "asked, 10:31",
-                "Allow once, asks for Face ID", "Deny, asks for Face ID", AskPage.cantYet,
+                "as, you, on your Mac", "covers, this one call",
+                "Allow once, asks for Face ID", "Deny, asks for Face ID", AskPage.cantYet, "asked, 10:31",
             ]),
             (42, [
                 "code-reviewer finished #80. Is it done?, shop · Refund a part of an order",
                 "It reads well and its tests pass.\n\nOne note on rounding is on the card.",
                 "changed, src/refund.rs +84 −3\ntests/refund.rs +41 −2",
                 "done, brings it into main if cargo test passes; your files in ~/code/shop change with it",
-                "asked, 10:36", "Not yet", "Say what's missing, and code-reviewer works on.",
+                "Not yet", "Say what's missing, and code-reviewer works on.",
                 "Say it's done on your Mac, That brings its changes into your files.",
+                "asked, 10:36",
             ]),
             (43, [
                 "designer asks which button to use, checkout · #40 Apple Pay on the web",
-                "Which button goes on the cart page?", "holds, #40, until you answer", "asked, 10:38",
+                "Which button goes on the cart page?", "holds, #40, until you answer",
                 "Black, as Apple's guide shows it", "White with an outline, as the other buttons",
-                "Answer in words", AskPage.cantYet,
+                "Answer in words", AskPage.cantYet, "asked, 10:38",
             ]),
         ]
         var heard: [Stage.Heard] = []
