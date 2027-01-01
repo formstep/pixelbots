@@ -6,16 +6,16 @@ import SwiftUI
 struct PhoneMenu: View {
     let session: Session
     let pairAgain: PairAgain?
+    let usage: () -> Void
     let settings: () -> Void
-
-    @Environment(Whereabouts.self) private var whereabouts
 
     var body: some View {
         Menu {
             if let work = session.shownWork {
                 WorkMenuItem(work: work, symbol: work.isPaused ? "play.fill" : "pause.fill")
             }
-            Button("Used today", systemImage: "chart.pie") { whereabouts.push(.used) }
+            Button("Usage & limits", systemImage: "chart.pie", action: usage)
+                .disabled(session.shown == nil)
             Button("Settings", systemImage: "gearshape", action: settings)
             if (session.factories.value?.count ?? 0) > 1 {
                 Section("Factories") {

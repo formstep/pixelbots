@@ -35,7 +35,7 @@ private func parts(
 @Test func aLimitSaysHowMuchAndWhenItResets() throws {
     let part = try #require(parts([limit(47), limit(3, "week, Fable", resets: nil)]).first)
     #expect(part.label == "Your Claude limits")
-    #expect(part.about == "All your use of Claude counts, also outside Forge.")
+    #expect(part.about == "All your use of Claude counts, also outside Pixelbots.")
     #expect(part.failure == nil && part.instead == nil && part.note == nil)
     #expect(part.lines.map(\.percent) == [47, 3])
     let at = thursday.clock(thursday.ms + 3 * hour)
@@ -63,8 +63,8 @@ private func parts(
     }
     #expect(note(true, [152]) == "Run #152 goes on by itself once the limit resets.")
     #expect(note(true, [152, 150]) == "2 runs go on by themselves once the limit resets.")
-    #expect(note(false, [152]) == "Forge asks you about run #152 once the limit resets.")
-    #expect(note(false, [152, 150]) == "Forge asks you about 2 runs once the limit resets.")
+    #expect(note(false, [152]) == "Pixelbots asks you about run #152 once the limit resets.")
+    #expect(note(false, [152, 150]) == "Pixelbots asks you about 2 runs once the limit resets.")
     #expect(note(nil, [152]) == nil, "the setting isn't known, and nothing is guessed")
     #expect(note(true, []) == nil)
     #expect(parts([limit(99)], waiting: [152])[0].note == nil)

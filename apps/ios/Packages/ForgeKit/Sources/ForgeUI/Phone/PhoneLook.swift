@@ -32,9 +32,6 @@ enum Phone {
     static let bubbleShare: CGFloat = 0.86
     /// Between the bubbles of one message.
     static let bubbleGap: CGFloat = 3
-    /// The ring of the limit in the top bar.
-    static let limit: CGFloat = 30
-    static let limitLine: CGFloat = 3
     /// The ring of a limit.
     static let ring: CGFloat = 84
     static let ringLine: CGFloat = 5

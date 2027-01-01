@@ -20,7 +20,7 @@ import Testing
         "The bots needed you 3 times today. You answered in 4 min on average.",
         "1 thing went wrong today.",
     ]
-    private static let about = "All your use of Claude counts, also outside Forge."
+    private static let about = "All your use of Claude counts, also outside Pixelbots."
     private static let weeks = [
         "week, 49 percent, resets Tuesday 10:00", "week, Fable, 41 percent, resets Tuesday 10:00",
     ]
@@ -82,6 +82,56 @@ import Testing
             try stage.picture().keep("used\(name)-\(setting.name)")
         }
         return said
+    }
+
+    @Test(arguments: [Setting.dark, .light, .ax5])
+    func theLimitsSheetKeepsProvidersAndTheirWindowsApart(_ setting: Setting) async throws {
+        let limits = """
+            {"providers":[
+              {"name":"Claude","read":{"at_ms":\(Self.at(10, 42)),"limits":[
+                {"name":"session","percent":7,"resets_at_ms":\(Self.at(13, 0))},
+                {"name":"week","percent":100,"resets_at_ms":1798538400000},
+                {"name":"week, Fable","percent":17,"resets_at_ms":1798538400000}]}},
+              {"name":"Codex","read":{"at_ms":\(Self.at(10, 42)),"limits":[
+                {"name":"week","percent":19,"resets_at_ms":1798538400000}]}}]}
+            """
+        let preview = #"{"mentioned":false,"channel":"all","runs":[],"note":":model codex gpt-6.1-sol","unknown_mentions":[]}"#
+        let link = StagedLink(answers: [.usageLimits: limits, .channelPreview: preview], isWriting: false)
+        let demo = try await Demo(link: link)
+        demo.store.chat(.lead).draft = "Keep my message"
+        let stage = try await Stage(
+            UsedScreen(session: demo.session, store: demo.store, tab: .chats, isSheet: true),
+            of: demo.session, setting)
+        try await until { demo.session.limits.value?.limits.providers.count == 2 }
+        await demo.session.settled()
+        try await stage.settle()
+        try stage.picture().keep("phone-usage-\(setting.name)")
+        let heard = try await stage.heard().map(\.label)
+        #expect(!heard.contains { $0.contains("Message lead") })
+        #expect(heard.first?.hasPrefix("Your Codex limits") == true, "\(heard.prefix(4))")
+        #expect(heard.contains { $0.contains("Selected for this factory") })
+        #expect(heard.contains { $0.contains("19% used") && $0.contains("Week") })
+        if !setting.size.isAccessibilitySize {
+            #expect(heard.contains { $0.contains("5-hour session") && $0.contains("7% used") })
+            #expect(heard.contains { $0.contains("100% used") && $0.contains("Week") })
+            #expect(heard.contains { $0.contains("17% used") && $0.contains("Fable") })
+        }
+        #expect(try link.posts.isEmpty)
+        #expect(demo.store.chat(.lead).draft == "Keep my message")
+    }
+
+    @Test func anUnavailableOrUnrecognizedSelectionMakesNoClaim() async throws {
+        let link = StagedLink(isWriting: false)
+        let demo = try await Demo(link: link)
+        for note in [":model default", "unknown", ":model claude gpt"] {
+            link.answer(.channelPreview, """
+                {"mentioned":false,"channel":"all","runs":[],"note":"\(note)","unknown_mentions":[]}
+                """)
+            #expect(await demo.store.selectedProvider() == nil)
+        }
+        link.refuse(.channelPreview, "unknown method")
+        #expect(await demo.store.selectedProvider() == nil)
+        #expect(try link.posts.isEmpty)
     }
 
     @Test func theLimitsStandOverTheDays() async throws {

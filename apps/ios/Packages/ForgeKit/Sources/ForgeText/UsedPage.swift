@@ -49,18 +49,14 @@ public struct LimitsPart: Hashable, Sendable {
 
     /// `Your Claude limits · as of 10:02`
     public var label: String
+    public let provider: String
     public var lines: [Line] = []
     public var instead: Instead?
     /// What becomes of the runs that wait for a limit.
     public var note: String?
     public var failure: String?
-    /// `All your use of Claude counts, also outside Forge.`
+    /// `All your use of Claude counts, also outside Pixelbots.`
     public var about: String?
-
-    /// The one that's nearest its end, of all that are known.
-    public static func nearest(_ lines: [Line]) -> Line? {
-        lines.filter { $0.percent != nil }.max { ($0.percent ?? 0) < ($1.percent ?? 0) }
-    }
 
     /// How old the numbers get before they say of when they are.
     private static let old = 10 * 60 * 1_000
@@ -78,7 +74,7 @@ public struct LimitsPart: Hashable, Sendable {
             } ?? [LimitsPart("Claude", nil, unread: problem, isAway: isAway, at: moment)]
         return parts.map { part in
             var part = part
-            if part.lines.contains(where: { $0.standing == .reached }) {
+            if part.provider == "Claude", part.lines.contains(where: { $0.standing == .reached }) {
                 part.note = waiting(runs, goesOn: known?.goesOn, plainly: plainly)
             }
             if says { part.failure = nil }
@@ -91,9 +87,10 @@ public struct LimitsPart: Hashable, Sendable {
     private init(
         _ provider: String, _ read: LimitsRead?, unread: String?, isAway: Bool, at moment: Moment
     ) {
+        self.provider = provider
         let name = inALine(provider)
         label = "Your \(name) limits"
-        about = "All your use of \(name) counts, also outside Forge."
+        about = "All your use of \(name) counts, also outside Pixelbots."
         guard let read else {
             failure = unread.map { "can't be read: \(flowing($0))" }
             if failure == nil { (instead, about) = (.loading, nil) }
@@ -122,7 +119,7 @@ public struct LimitsPart: Hashable, Sendable {
             let who = bots == 1 ? inALine(first.bot) : "\(bots) bots"
             let does =
                 if !goesOn {
-                    "Forge asks you whether \(who) \(bots == 1 ? "goes" : "go") on"
+                    "Pixelbots asks you whether \(who) \(bots == 1 ? "goes" : "go") on"
                 } else {
                     bots == 1 ? "\(who) goes on by itself" : "\(who) go on by themselves"
                 }
@@ -131,7 +128,7 @@ public struct LimitsPart: Hashable, Sendable {
         let what = isOne ? "run #\(first.number)" : "\(waiting.count) runs"
         let does =
             if !goesOn {
-                "Forge asks you about \(what)"
+                "Pixelbots asks you about \(what)"
             } else if isOne {
                 "Run #\(first.number) goes on by itself"
             } else {

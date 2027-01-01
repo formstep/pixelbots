@@ -16,6 +16,7 @@ public struct RootView: View {
 
     @State private var whereabouts = Whereabouts()
     @State private var showsSettings = false
+    @State private var showsUsage = false
 
     /// `opening` is what shows first, for a script that takes pictures.
     public init(session: Session, opening: String? = nil) {
@@ -37,11 +38,18 @@ public struct RootView: View {
         }
         .monospacedDigit()
         .tint(Paint.text)
+        .sheet(isPresented: $showsUsage) {
+            if let store = session.shown {
+                PhoneUsageSheet(session: session, store: store, tab: whereabouts.tab)
+                    .id(store.id)
+            }
+        }
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
         .environment(whereabouts)
         .environment(\.factoryWorkSession, session)
         .environment(\.tabMarks, TabMarks(session.shown))
         .onChange(of: session.shown?.id, initial: true) { old, shown in
+            if old != shown { showsUsage = false }
             whereabouts.show(shown)
             if old == nil, shown != nil, let opening {
                 whereabouts.start(at: opening)
@@ -50,8 +58,6 @@ public struct RootView: View {
         }
         .onChange(of: session.reach) { _, reach in say(reach) }
         .task { session.start() }
-        // For the ring at the top right.
-        .task(id: session.reach == nil) { await session.keepLimitsRead() }
     }
 
     /// The reach line is read when it comes.
@@ -87,10 +93,8 @@ public struct RootView: View {
                         #endif
                     }
                     ToolbarItem(placement: .principal) { Color.clear.accessibilityHidden(true) }
-                    // One capsule of glass holds both.
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        PhoneLimit(session: session)
-                        PhoneMenu(session: session, pairAgain: pairAgain) {
+                    ToolbarItem(placement: .primaryAction) {
+                        PhoneMenu(session: session, pairAgain: pairAgain, usage: { showsUsage = true }) {
                             showsSettings = true
                         }
                     }

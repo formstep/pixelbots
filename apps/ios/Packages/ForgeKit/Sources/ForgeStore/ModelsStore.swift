@@ -174,7 +174,7 @@ public final class ModelsStore {
 
     private static let unconfirmed = "Save wasn't confirmed. Reload the setting before trying again."
 
-    private static func setting(_ preview: PostPreview) -> ModelSetting? {
+    static func setting(_ preview: PostPreview) -> ModelSetting? {
         guard preview.channel == "all", preview.runs.isEmpty else { return nil }
         return ModelSetting(note: preview.note)
     }
@@ -188,6 +188,21 @@ public final class ModelsStore {
         case LinkError.refused(let refusal): refusal.message
         case LinkError.unreadable: FactoryStore.cantRead
         default: FactoryStore.noAnswer
+        }
+    }
+}
+
+extension FactoryStore {
+    /// The same read-only preview as Settings, independent of its edit draft.
+    /// Unknown settings and the default make no claim about a provider.
+    public func selectedProvider() async -> String? {
+        guard isConnected, let preview: PostPreview = try? await link.call(
+            .channelPreview, PostParams(factory: id, channel: "all", text: ":model")
+        ), !Task.isCancelled, isConnected else { return nil }
+        switch ModelsStore.setting(preview)?.provider {
+        case .codex: return "Codex"
+        case .claude: return "Claude"
+        case nil: return nil
         }
     }
 }

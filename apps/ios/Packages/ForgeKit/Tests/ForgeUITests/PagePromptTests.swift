@@ -72,13 +72,4 @@ import Testing
         #expect(at[draftFor: .about(.card(85)), in: "acme"] == "skip this")
         #expect(at[draftFor: .about(.card(85)), in: "other"].isEmpty)
     }
-
-    @Test func theRingShowsTheLimitNearestItsEnd() {
-        let line = { (name: String, percent: Int?) in
-            LimitsPart.Line(name: name, percent: percent)
-        }
-        let lines = [line("Session", 47), line("Week", 99), line("Other", nil)]
-        #expect(LimitsPart.nearest(lines)?.name == "Week")
-        #expect(LimitsPart.nearest([line("Other", nil)]) == nil)
-    }
 }
