@@ -83,22 +83,66 @@ pub async fn unused_bot(daemon: &Daemon, factory: &str, bot: &str) -> io::Result
     }
 }
 
-/// Move an individual model pin with its bot; retrying after a crash is a
-/// no-op. The destination was checked before the rename journal was made.
-pub async fn rename_bot(daemon: &Daemon, factory: &str, old: &str, new: &str) -> io::Result<()> {
-    let old = daemon.cfg.data_dir.join(format!("model-{factory}@{old}"));
-    let new = daemon.cfg.data_dir.join(format!("model-{factory}@{new}"));
-    match tokio::fs::symlink_metadata(&old).await {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(metadata) if metadata.is_file() => {
-            if tokio::fs::symlink_metadata(&new).await.is_ok() {
-                return Err(io::Error::other("the new bot id already has a model pin"));
-            }
-            tokio::fs::rename(old, new).await
-        }
-        Ok(_) => Err(io::Error::other("the bot model pin isn't a plain file")),
+/// Capture exact pin bytes, including an explicit default and absence.
+pub async fn rename_pin(daemon: &Daemon, factory: &str, bot: &str) -> io::Result<Option<String>> {
+    let root = daemon.cfg.data_dir.clone();
+    let name = format!("model-{factory}@{bot}");
+    tokio::task::spawn_blocking(move || pin(&root, &name))
+        .await
+        .map_err(io::Error::other)?
+}
+
+fn pin(root: &std::path::Path, name: &str) -> io::Result<Option<String>> {
+    match crate::inside::read_unlinked(root, name, 4096) {
+        Ok(text) => Ok(Some(text)),
+        Err(crate::inside::ReadError::NotFound) => Ok(None),
+        Err(e) => Err(io::Error::other(e)),
     }
+}
+
+/// Recovery accepts exactly the original or moved pin, never a new identity's.
+pub async fn rename_bot(
+    daemon: &Daemon,
+    factory: &str,
+    old: &str,
+    new: &str,
+    expected: Option<&str>,
+) -> io::Result<()> {
+    let root = daemon.cfg.data_dir.clone();
+    let (old, new) = (
+        format!("model-{factory}@{old}"),
+        format!("model-{factory}@{new}"),
+    );
+    let expected = expected.map(str::to_owned);
+    tokio::task::spawn_blocking(move || move_pin(&root, &old, &new, expected.as_deref()))
+        .await
+        .map_err(io::Error::other)?
+}
+
+fn move_pin(
+    root: &std::path::Path,
+    old: &str,
+    new: &str,
+    expected: Option<&str>,
+) -> io::Result<()> {
+    let (from, to) = (pin(root, old)?, pin(root, new)?);
+    if from.is_none() && to.as_deref() == expected {
+        return Ok(());
+    }
+    if from.as_deref() != expected || to.is_some() {
+        return Err(io::Error::other(
+            "model pins changed since the rename was planned; restore the planned entries before recovery",
+        ));
+    }
+    if from.is_some() {
+        let parent = fs::File::open(root)?;
+        crate::platform::rename::exclusive(&parent, old.as_ref(), new.as_ref())?;
+        parent.sync_all()?;
+        if pin(root, old)?.is_some() || pin(root, new)?.as_deref() != expected {
+            return Err(io::Error::other("model pin changed during the move"));
+        }
+    }
+    Ok(())
 }
 
 /// The provider remains a factory decision. A pin for a different provider
@@ -160,6 +204,36 @@ pub async fn bot_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pin_recovery_refuses_new_changed_and_missing_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("new"), ":model claude opus").unwrap();
+        assert!(move_pin(root, "old", "new", None).is_err());
+        fs::remove_file(root.join("new")).unwrap();
+        let expected = Some(":model default");
+        assert!(move_pin(root, "old", "new", expected).is_err());
+        fs::write(root.join("old"), ":model claude opus").unwrap();
+        assert!(move_pin(root, "old", "new", expected).is_err());
+        fs::write(root.join("old"), ":model default").unwrap();
+        // A pin appearing after capture must never be replaced.
+        fs::write(root.join("new"), ":model claude sonnet").unwrap();
+        assert!(move_pin(root, "old", "new", expected).is_err());
+        assert_eq!(
+            pin(root, "new").unwrap().as_deref(),
+            Some(":model claude sonnet")
+        );
+        fs::remove_file(root.join("new")).unwrap();
+        move_pin(root, "old", "new", expected).unwrap();
+        move_pin(root, "old", "new", expected).unwrap();
+        assert_eq!(pin(root, "new").unwrap().as_deref(), expected);
+        fs::write(root.join("new"), ":model claude opus").unwrap();
+        assert!(move_pin(root, "old", "new", expected).is_err());
+        fs::remove_file(root.join("new")).unwrap();
+        std::os::unix::fs::symlink("missing", root.join("new")).unwrap();
+        assert!(move_pin(root, "old", "new", None).is_err());
+    }
+
     #[test]
     fn requires_one_matching_model_or_reset() {
         for bad in [

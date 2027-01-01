@@ -161,9 +161,8 @@ impl Folder {
     }
 
     /// Move a child directory to a fresh name in this same opened parent.
-    /// An existing destination is refused. Like `put_whole`, the directory
-    /// rename cannot replace a file, link or populated directory, even if one
-    /// appeared after the check. Names must be single components.
+    /// An existing destination is atomically refused, including an empty
+    /// directory that appeared after the check. Names must be single components.
     pub fn rename_folder(&self, old: &str, new: &str) -> io::Result<()> {
         for name in [old, new] {
             let mut parts = Path::new(name).components();
@@ -185,7 +184,7 @@ impl Folder {
                 "the new bot folder already exists",
             ));
         }
-        Ok(renameat(&self.0, old, &self.0, new)?)
+        crate::platform::rename::exclusive(&self.0, Path::new(old), Path::new(new))
     }
 
     /// Remove what a crash in [`Self::put_whole`] left beside `name`.

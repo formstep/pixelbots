@@ -219,6 +219,10 @@ fn insert(
     workflow_run_id: Option<&str>,
 ) -> Result<Approval> {
     let payload = payload(new.ask)?;
+    let structured: Value =
+        serde_json::from_str(&payload).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+    crate::renamed_bots::must_stay(tx.conn(), new.requested_by)?;
+    crate::renamed_bots::references(tx.conn(), &structured)?;
     tx.conn().execute(
         "INSERT INTO approvals (kind, status, run_id, call_key, requested_by, channel, payload, \
          created_at, workflow_run_id) VALUES (?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7, ?8)",

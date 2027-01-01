@@ -17,6 +17,9 @@ use std::collections::BTreeMap;
 ///
 /// No event says so: the bots changed, which `factory.loaded` tells.
 pub fn settle(tx: &mut Tx<'_>, bots: &[String]) -> Result<BTreeMap<String, Face>> {
+    for bot in bots {
+        crate::renamed_bots::must_stay(tx.conn(), bot)?;
+    }
     let bots_json = serde_json::json!(bots).to_string();
     tx.conn().execute(
         "DELETE FROM bot_faces

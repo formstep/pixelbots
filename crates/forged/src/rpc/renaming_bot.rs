@@ -2,16 +2,20 @@
 //! reserve both ids, journal the exact file changes, then move the identity.
 //! Recovery finishes that same plan before loading any factory configuration.
 
-use super::factory_edit::{blocking, in_force, load, opened, rewrite_from, text_of, trust_yours};
+mod plan;
+#[cfg(test)]
+mod regressions;
+
+use super::factory_edit::{blocking, in_force, load, opened, rewrite_from, trust_yours};
 use super::{Failure, host};
 use crate::daemon::Daemon;
 use crate::host::FactoryHost;
 use forge_core::Slug;
 use forge_core::caller::Caller;
-use forge_core::config::{self, Found, MAX_GUARDED};
+use forge_core::config::{self, MAX_GUARDED};
 use forge_proto::{BotRenameParams, BotRenamed, code};
 use forge_store::renamed_bots::{self, Pending, Rewrite};
-use std::collections::BTreeSet;
+use plan::plan;
 use std::path::Path;
 
 /// Rename only through the local human socket, never a paired device.
@@ -76,18 +80,16 @@ pub async fn rename(
         .filter(|b| !b.instructions_are_settings() && !b.instructions_linked)
         .map(forge_core::config::Bot::instructions_path)
         .collect();
-    let plan = blocking("bot rename", move || {
+    let mut plan = blocking("bot rename", move || {
         plan(&root, &old_dir, &new_dir, from, new, instructions)
     })
     .await?;
-    // Check every guarded file, including unchanged ones in the old folder.
-    // A refused/unseen policy must not accidentally become trusted by rename.
-    let root = host.path.clone();
-    let guarded = blocking("factory files", move || Ok(config::guarded_files(&root))).await?;
-    for (path, _) in guarded {
-        let text = text_of(&host, &path).await?;
-        in_force(&host, &path, text.as_deref()).await?;
-    }
+    trusted_plan(&host, &plan).await?;
+    plan.local.grants = host.local.rename_grants(&old, &to)?;
+    plan.local.pin = crate::models::rename_pin(daemon, &host.id, old.as_str())
+        .await
+        .map_err(|e| Failure::conflict(format!("can't capture the model pin: {e}")))?;
+    let check = checklist(&plan);
     let no_loads = host.hold_loads().await;
     let pending = plan.clone();
     host.write(daemon.now_ms(), move |tx| renamed_bots::begin(tx, &pending))
@@ -106,14 +108,44 @@ pub async fn rename(
     Ok(BotRenamed {
         old: old.to_string(),
         bot: to.to_string(),
-        check: vec![
-            format!(
-                "check project AGENTS.md files and other files outside the factory folder for references to `{old}`; update them to `{to}`"
-            ),
-            "check linked instruction or skill files by hand; the rename never follows links"
-                .into(),
-        ],
+        check,
     })
+}
+
+fn checklist(plan: &Pending) -> Vec<String> {
+    let (old, to) = (&plan.bot, &plan.to);
+    let mut check = vec![
+        format!(
+            "check project AGENTS.md files and other files outside the factory folder for references to `{old}`; update them to `{to}`"
+        ),
+        "check linked instruction or skill files by hand; the rename never follows links".into(),
+    ];
+    let identifier = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    for file in &plan.files {
+        if file.after.match_indices(old.as_str()).any(|(at, word)| {
+            !file.after[..at].chars().next_back().is_some_and(identifier)
+                && !file.after[at + word.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(identifier)
+        }) {
+            check.push(format!(
+                "check {} by hand: ambiguous `{old}` references remain",
+                file.path
+            ));
+        }
+    }
+    check
+}
+
+async fn trusted_plan(host: &FactoryHost, plan: &Pending) -> Result<(), Failure> {
+    for file in &plan.files {
+        let source = moved(&file.path, &plan.new_folder, &plan.folder);
+        if config::is_guarded(&source) {
+            in_force(host, &source, Some(&file.before)).await?;
+        }
+    }
+    Ok(())
 }
 
 fn id(text: &str) -> Result<Slug, Failure> {
@@ -126,64 +158,6 @@ fn id(text: &str) -> Result<Slug, Failure> {
     Ok(slug)
 }
 
-fn plan(
-    root: &Path,
-    folder: &str,
-    new_folder: &str,
-    bot: Slug,
-    to: Slug,
-    instructions: Vec<String>,
-) -> Result<Pending, Failure> {
-    let (parent, new) = crate::inside::folder::parted(new_folder);
-    if opened(root, parent, new_folder)?.has(new) {
-        return Err(Failure::conflict(format!(
-            "{new_folder} already exists; choose another name"
-        )));
-    }
-    opened(root, folder, folder)?;
-    let mut files = Vec::new();
-    for (path, found) in config::guarded_files(root) {
-        let Found::Bytes(_) = found else {
-            return Err(Failure::conflict(format!(
-                "{path} is too big to rename safely"
-            )));
-        };
-        let before = read(root, &path)?;
-        let after = config::renamed_bot_file(&before, &bot, &to).map_err(Failure::conflict)?;
-        if after != before {
-            files.push(Rewrite {
-                path: moved(&path, folder, new_folder),
-                before,
-                after,
-            });
-        }
-    }
-    // Instructions and skills carry prose references too. Never follow links
-    // into another repository or let a rename change any command/permission TOML.
-    let mut markdown: BTreeSet<String> = instructions.into_iter().collect();
-    for top in ["bots", "skills", "templates", "knowledge"] {
-        markdown_under(root, top, &mut markdown)?;
-    }
-    for path in markdown {
-        let before = read(root, &path)?;
-        let after = config::renamed_mentions(&before, &bot, &to);
-        if after != before {
-            files.push(Rewrite {
-                path: moved(&path, folder, new_folder),
-                before,
-                after,
-            });
-        }
-    }
-    Ok(Pending {
-        bot,
-        to,
-        folder: folder.into(),
-        new_folder: new_folder.into(),
-        files,
-    })
-}
-
 fn moved(path: &str, folder: &str, new_folder: &str) -> String {
     path.strip_prefix(&format!("{folder}/"))
         .map_or_else(|| path.to_string(), |rest| format!("{new_folder}/{rest}"))
@@ -194,37 +168,6 @@ fn read(root: &Path, path: &str) -> Result<String, Failure> {
         .map_err(|e| Failure::conflict(format!("can't rename references in {path}: {e}")))
 }
 
-fn markdown_under(root: &Path, rel: &str, found: &mut BTreeSet<String>) -> Result<(), Failure> {
-    let path = root.join(rel);
-    let metadata = match std::fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(Failure::conflict(format!("can't read {rel}: {e}"))),
-    };
-    if metadata.file_type().is_symlink() {
-        return Ok(());
-    }
-    if metadata.is_dir() {
-        // Open with the same beneath checks as writes before descending.
-        opened(root, rel, rel)?;
-        let entries = std::fs::read_dir(path)
-            .map_err(|e| Failure::conflict(format!("can't list {rel}: {e}")))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| Failure::conflict(format!("can't list {rel}: {e}")))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.starts_with('.') {
-                markdown_under(root, &format!("{rel}/{name}"), found)?;
-            }
-        }
-    } else if Path::new(rel)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
-    {
-        found.insert(rel.into());
-    }
-    Ok(())
-}
-
 /// Finish the journal before a startup load, or immediately after reserving
 /// the names. A changed file stops recovery, rather than trusting unseen text.
 pub(crate) async fn finish(daemon: &Daemon, host: &FactoryHost) -> Result<(), Failure> {
@@ -233,10 +176,17 @@ pub(crate) async fn finish(daemon: &Daemon, host: &FactoryHost) -> Result<(), Fa
     };
     let (root, pending) = (host.path.clone(), plan.clone());
     blocking("bot rename", move || apply(&root, &pending)).await?;
-    host.local.rename_bot(&plan.bot, &plan.to)?;
-    crate::models::rename_bot(daemon, &host.id, plan.bot.as_str(), plan.to.as_str())
-        .await
-        .map_err(|e| Failure::conflict(format!("can't move the bot's model pin: {e}")))?;
+    host.local
+        .rename_bot(&plan.bot, &plan.to, plan.local.grants.as_deref())?;
+    crate::models::rename_bot(
+        daemon,
+        &host.id,
+        plan.bot.as_str(),
+        plan.to.as_str(),
+        plan.local.pin.as_deref(),
+    )
+    .await
+    .map_err(|e| Failure::conflict(format!("can't move the bot's model pin: {e}")))?;
     host.write_projects(daemon.now_ms(), move |tx| {
         let wrote = plan
             .files
@@ -255,7 +205,28 @@ fn apply(root: &Path, plan: &Pending) -> Result<(), Failure> {
     let (parent, old) = crate::inside::folder::parted(&plan.folder);
     let (_, new) = crate::inside::folder::parted(&plan.new_folder);
     let parent = opened(root, parent, &plan.folder)?;
-    if parent.has(old) {
+    let original = parent.has(old);
+    if original && parent.has(new) {
+        return Err(Failure::conflict(
+            "both bot folders exist; restore the planned folder before recovery",
+        ));
+    }
+    // Check every captured file before the first write, including unchanged
+    // guarded files. Never bless unrelated edits in a moved directory.
+    for file in &plan.files {
+        let path = if original {
+            moved(&file.path, &plan.new_folder, &plan.folder)
+        } else {
+            file.path.clone()
+        };
+        let now = read(root, &path)?;
+        if now != file.before && now != file.after {
+            return Err(Failure::conflict(format!(
+                "{path} changed since the rename was planned; restore its planned text before recovery"
+            )));
+        }
+    }
+    if original {
         parent.rename_folder(old, new).map_err(|e| {
             Failure::conflict(format!(
                 "can't move {} to {}: {e}",
@@ -398,10 +369,7 @@ mod tests {
             ("routines/nightly.toml", "backend-developer"),
             ("workflows/build.toml", "backend-developer"),
             ("policies/limits.toml", "backend-developer"),
-            (
-                "bots/lead/system.md",
-                "Ask backend-developer, not developer-two.",
-            ),
+            ("bots/lead/system.md", "Ask developer, not developer-two."),
             ("skills/coding/SKILL.md", "@backend-developer"),
             ("bots/lead/instructions.txt", "@backend-developer"),
         ] {
@@ -529,7 +497,9 @@ mod tests {
             .await
             .unwrap();
         apply(&host.path, &pending).unwrap();
-        host.local.rename_bot(&pending.bot, &pending.to).unwrap();
+        host.local
+            .rename_bot(&pending.bot, &pending.to, pending.local.grants.as_deref())
+            .unwrap();
         finish(&daemon, &host).await.unwrap();
         finish(&daemon, &host).await.unwrap();
         host.reload(&daemon).await.unwrap();

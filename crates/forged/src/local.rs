@@ -325,15 +325,44 @@ impl Local {
         })
     }
 
-    /// Move a bot's personal grants, unchanged. Retrying after a crash is
-    /// harmless; another identity's grants are never merged into these.
-    pub fn rename_bot(&self, old: &Slug, new: &Slug) -> anyhow::Result<()> {
+    /// Capture the actual entry, preserving the difference between no entry
+    /// and an empty one. Never plan from a stale in-memory local file.
+    pub fn rename_grants(&self, bot: &Slug, new: &Slug) -> anyhow::Result<Option<Vec<Grant>>> {
+        let state = self.lock();
+        self.unchanged(&state)?;
+        anyhow::ensure!(
+            !state.grants.contains_key(new),
+            "`{new}` already has personal grants"
+        );
+        Ok(state.grants.get(bot).cloned())
+    }
+
+    fn unchanged(&self, state: &LocalToml) -> anyhow::Result<()> {
+        let parent = self.path.parent().context("local file has no parent")?;
+        let (disk, _) = Self::open(parent)?;
+        anyhow::ensure!(
+            disk.snapshot() == *state,
+            "local.toml changed outside Pixelbots; restart forged before renaming"
+        );
+        Ok(())
+    }
+
+    /// Recovery accepts only the captured original or exactly moved entry.
+    pub fn rename_bot(
+        &self,
+        old: &Slug,
+        new: &Slug,
+        expected: Option<&[Grant]>,
+    ) -> anyhow::Result<()> {
         self.update(|state| {
+            self.unchanged(state)?;
+            let from = state.grants.get(old).map(Vec::as_slice);
+            let to = state.grants.get(new).map(Vec::as_slice);
+            if from.is_none() && to == expected {
+                return Ok(());
+            }
+            anyhow::ensure!(from == expected && to.is_none(), "personal grants changed since the rename was planned; restore the planned entries before recovery");
             if let Some(grants) = state.grants.remove(old) {
-                anyhow::ensure!(
-                    !state.grants.contains_key(new),
-                    "`{new}` already has personal grants; choose another name"
-                );
                 state.grants.insert(new.clone(), grants);
             }
             Ok(())
@@ -607,14 +636,64 @@ mod tests {
         };
         local.grant(&old, grant.clone()).unwrap();
         local.grant(&new, grant.clone()).unwrap();
-        local.rename_bot(&old, &new).unwrap_err();
+        local
+            .rename_bot(&old, &new, Some(std::slice::from_ref(&grant)))
+            .unwrap_err();
         assert_eq!(local.grants(&old), std::slice::from_ref(&grant));
         local.forget_grants(&[new.to_string()]).unwrap();
-        local.rename_bot(&old, &new).unwrap();
+        local
+            .rename_bot(&old, &new, Some(std::slice::from_ref(&grant)))
+            .unwrap();
         let again = open(dir.path());
-        again.rename_bot(&old, &new).unwrap();
+        again
+            .rename_bot(&old, &new, Some(std::slice::from_ref(&grant)))
+            .unwrap();
         assert!(again.grants(&old).is_empty());
         assert_eq!(again.grants(&new), [grant]);
+    }
+
+    #[test]
+    fn recovery_never_inherits_new_or_changed_grants() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = open(dir.path());
+        let (old, new) = (slug("old"), slug("new"));
+        let grant = Grant::Command {
+            rule: "cargo test …".into(),
+            mode: forge_core::permissions::Mode::Always,
+        };
+        let absent = local.rename_grants(&old, &new).unwrap();
+        local.grant(&new, grant.clone()).unwrap();
+        assert!(local.rename_bot(&old, &new, absent.as_deref()).is_err());
+        local.forget_grants(&[new.to_string()]).unwrap();
+        local.grant(&old, grant.clone()).unwrap();
+        let expected = local.rename_grants(&old, &new).unwrap();
+        local
+            .grant(
+                &old,
+                Grant::Command {
+                    rule: "git push …".into(),
+                    mode: forge_core::permissions::Mode::Always,
+                },
+            )
+            .unwrap();
+        assert!(local.rename_bot(&old, &new, expected.as_deref()).is_err());
+        assert!(local.grants(&new).is_empty());
+        local.forget_grants(&[old.to_string()]).unwrap();
+        assert!(local.rename_bot(&old, &new, expected.as_deref()).is_err());
+        local.grant(&new, grant).unwrap();
+        local.rename_bot(&old, &new, expected.as_deref()).unwrap();
+        // Disk changes after planning must not be overwritten by the cache.
+        let (external, _) = Local::open(dir.path()).unwrap();
+        external
+            .grant(
+                &new,
+                Grant::Command {
+                    rule: "rm …".into(),
+                    mode: forge_core::permissions::Mode::Always,
+                },
+            )
+            .unwrap();
+        assert!(local.rename_bot(&old, &new, expected.as_deref()).is_err());
     }
 
     #[test]

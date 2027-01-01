@@ -15,15 +15,18 @@ Choose an unused lowercase id. Finish the bot's queued, working and waiting runs
 runs and open asks first. A bot session and a paired device cannot rename it.
 
 Inspect the factory's Git diff afterwards. Pixelbots moved its folder, changed the bot
-references in trusted settings, policies, routines and workflows, and carried whole-id
-references in plain instructions, skills and knowledge along. It did not change command
-expressions, permission rules, skill ids, earlier message text or Git commits, and did not
-commit or push the change. Links are never followed. Check linked files separately.
+references in trusted settings, policies, routines and workflows, and carried explicit
+@mentions and backticked ids in prose along. Bare words, front matter, URLs and code
+blocks stay unchanged; the output lists files with references to check by hand. It did not
+change command expressions, permission rules, skill ids, earlier message text or Git
+commits, and did not commit or push the change. Links are never followed. Check linked files separately.
 
-A rename interrupted by a daemon crash finishes before the factory loads again. If a file
-changed meanwhile, recovery stops instead of trusting unseen text. Restore the named file
-to the version in the pending rename, then restart forged. Both ids stay barred from work
-until the rename finishes.
+The planned factory must load before anything changes. A rename interrupted by a daemon
+crash finishes before the factory loads again. Recovery requires the exact original or
+already-moved files, personal grants and model pin, including their planned absence. If
+any changed meanwhile, recovery stops: restore the named entry to its planned version,
+then restart forged. Both ids stay barred from work, creation, proposals and asks until
+the rename finishes. An intervening folder or pin is never replaced.
 
 ## This factory: operator's checklist for card 335
 
