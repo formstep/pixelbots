@@ -11,7 +11,29 @@ final class MessageCatalog {
         let projects: [String]
         let cards: [CardInfo]
         let bots: [String]
-        let files: [String: MessageDestination]
+        var files: [String: [FileInfo]] = [:]
+        var documents: [DocumentInfo] = []
+
+        /// Build the lookup only when the source lists change. Display
+        /// order and pinning have no bearing on a name's uniqueness.
+        var destinations: [String: MessageDestination] {
+            var found: [String: MessageDestination] = [:]
+            var ambiguous: Set<String> = []
+            func add(_ name: String, _ target: MessageDestination) {
+                if found.updateValue(target, forKey: name) != nil { ambiguous.insert(name) }
+            }
+            let byProject = Dictionary(grouping: documents, by: \.project)
+            for project in projects {
+                for file in files[project] ?? [] where file.project == project {
+                    add(file.name, .file(project: project, name: file.name))
+                }
+                for document in byProject[project] ?? [] {
+                    add(document.path, .document(project: project, id: document.id))
+                }
+            }
+            for name in ambiguous { found[name] = nil }
+            return found
+        }
     }
 
     private var last: (Input, MessageNames)?
@@ -19,7 +41,7 @@ final class MessageCatalog {
     func names(for input: Input) -> MessageNames {
         if let last, last.0 == input { return last.1 }
         let titles = Dictionary(input.cards.map { ($0.number, $0.title) }, uniquingKeysWith: { a, _ in a })
-        let names = MessageNames(projects: input.projects, cards: titles, bots: input.bots, files: input.files)
+        let names = MessageNames(projects: input.projects, cards: titles, bots: input.bots, files: input.destinations)
         last = (input, names)
         return names
     }
@@ -33,30 +55,16 @@ extension FactoryStore {
     /// Only data already read through this connection. A phone never gets
     /// a file target; ambiguous file names stay plain text.
     func messageNames(includingFiles: Bool, catalog: MessageCatalog = MessageCatalog()) -> MessageNames {
-        var files: [String: MessageDestination] = [:]
-        var ambiguous: Set<String> = []
+        var input = MessageCatalog.Input(
+            projects: (projects.value ?? []).map(\.name), cards: referenceCards,
+            bots: (bots.value ?? []).map(\.id))
         if includingFiles, isHere {
-            for project in projects.value ?? [] {
-                let entries = ProjectFiles(project: project.name, files: shelf[files: project.name].value ?? [],
-                                           documents: shelf.documents.value ?? []).entries
-                for entry in entries {
-                    let name: String
-                    let destination: MessageDestination
-                    switch entry {
-                    case .file(let file):
-                        name = file.name; destination = .file(project: project.name, name: file.name)
-                    case .document(let document):
-                        name = document.path; destination = .document(project: project.name, id: document.id)
-                    }
-                    if files[name] != nil { ambiguous.insert(name) }
-                    files[name] = destination
-                }
+            input.documents = shelf.documents.value ?? []
+            for project in input.projects {
+                input.files[project] = shelf[files: project].value ?? []
             }
         }
-        for name in ambiguous { files[name] = nil }
-        return catalog.names(for: .init(
-            projects: (projects.value ?? []).map(\.name), cards: referenceCards,
-            bots: (bots.value ?? []).map(\.id), files: files))
+        return catalog.names(for: input)
     }
 }
 
