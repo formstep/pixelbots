@@ -170,6 +170,11 @@ struct ChatScreen: View {
         .defaultScrollAnchor(startsAtTop || !scroll.follows ? .top : .bottom)
         // One that fits starts under the bar, with the room at its foot.
         .defaultScrollAnchor(.top, for: .alignment)
+        // The phone's eager newest page changes height as a reply streams.
+        // A bottom size-change anchor compensates for that growth a second
+        // time after ChatScroll has found the end, leaving an empty viewport.
+        // Keep its measured top; ChatScroll alone follows the growing end.
+        .defaultScrollAnchor(isDesk && !startsAtTop && scroll.follows ? .bottom : .top, for: .sizeChanges)
         .scrollPosition($scroll.position)
         .scrollDismissesKeyboard(.immediately)
         // A phone has the system's soft blur where they pass under the bar and

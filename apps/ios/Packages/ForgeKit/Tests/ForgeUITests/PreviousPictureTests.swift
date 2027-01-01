@@ -85,6 +85,7 @@ struct PreviousPictures {
             #expect(last.frame.minY > Stage.bar && last.frame.maxY < prompt.frame.minY)
             #expect(!heard.contains { ["To your previous message", "To the newest message"].contains($0.label) })
             #expect(try stage.picture().has(.text, in: last.frame))
+            try stage.picture().keep("phone-chat-followed-\(part)")
         }
         try await expectFollowed(newest)
         try await expectFollowed(writeMore())
@@ -501,6 +502,7 @@ struct PreviousPictures {
             factory: "acme", run: 901, runId: "stream", reply: 0, bot: "lead", channel: "all",
             text: String(repeating: "Words that make this reply longer. ", count: 45) + "\n\nThe end."))
         let followed = try await stage.heard()
+        #expect(try stage.distanceFromChatEnd() <= 1, "The growing reply's actual end stays in view")
         let prompt = try #require(followed.first { $0.role == "AXTextField" })
         #expect(try #require(followed.first { $0.label == "The end." }, "\(followed.map { ($0.label.prefix(80), $0.frame) })").frame.maxY < prompt.frame.minY)
     }
