@@ -16,6 +16,11 @@ struct ChatResultBubble: View {
     var body: some View {
         Button { whereabouts.push(.card(result.card)) } label: {
             VStack(alignment: .leading, spacing: 0) {
+                if result.tainted {
+                    PhoneResultWarning()
+                        .padding(.horizontal, Space.l)
+                        .padding(.top, Space.m)
+                }
                 if result.has(.after) {
                     PhoneResultImage(store: store, result: result, side: .after, retries: false)
                         .frame(width: Fixed.resultPreview.width)
@@ -45,7 +50,7 @@ struct ChatResultBubble: View {
         }
         .buttonStyle(.plain)
         .hovered(Corner.bubble)
-        .accessibilityLabel(Text(verbatim: "\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project))"))
+        .accessibilityLabel(Text(verbatim: "\(result.tainted ? PhoneResultWarning.words + " " : "")\(inALine(result.bot)), \(inALine(result.words)), \(inALine(result.project))"))
         .accessibilityHint("Opens the work")
     }
 }

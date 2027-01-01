@@ -18,7 +18,7 @@ struct DeskWorkPage: View {
     private var card: CardInfo { detail.card }
     private var result: ResultInfo? {
         guard card.isDone else { return nil }
-        return store.shelf.results.value?.first { $0.card == card.number }
+        return store.shelf.result(ofCard: card.number)
     }
 
     var body: some View {

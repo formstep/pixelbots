@@ -107,7 +107,7 @@ async fn both_clients_page_a_project_older_than_the_factory_window_with_exact_to
 }
 
 #[tokio::test]
-async fn pages_keep_the_phone_visibility_rules_in_both_results_and_totals() {
+async fn project_pages_keep_only_accepted_work_in_both_results_and_totals() {
     use forge_core::approval::{AfterDone, DoneAsk};
     let (_home, daemon, host) = forged_with_factory().await;
     host.write(7, |tx| {
@@ -142,10 +142,7 @@ async fn pages_keep_the_phone_visibility_rules_in_both_results_and_totals() {
     })
     .await
     .unwrap();
-    for (by, total, expected) in [
-        (Caller::Mac, 5, vec![5, 4, 3, 2, 1]),
-        (Caller::Phone(1), 2, vec![2, 1]),
-    ] {
+    for by in [Caller::Mac, Caller::Phone(1)] {
         let mut found = Vec::new();
         let mut before = None;
         loop {
@@ -157,7 +154,7 @@ async fn pages_keep_the_phone_visibility_rules_in_both_results_and_totals() {
             .await
             .unwrap();
             let page: ResultPage = serde_json::from_value(page).unwrap();
-            assert_eq!(page.total, total);
+            assert_eq!(page.total, 2);
             found.extend(page.results.iter().map(|r| r.card));
             before = page.next;
             if before.is_none() {
@@ -165,7 +162,7 @@ async fn pages_keep_the_phone_visibility_rules_in_both_results_and_totals() {
             }
             assert!(found.len() <= 5);
         }
-        assert_eq!(found, expected);
+        assert_eq!(found, [2, 1]);
     }
 }
 
@@ -264,9 +261,9 @@ async fn acceptance_reaches_both_existing_lists_but_previews_stay_local() {
             assert_eq!(finished["at_ms"], 7);
             assert_eq!(finished["done_at_ms"], 11);
             let preview = rows.as_array().unwrap().iter().find(|r| r["card"] == 2);
-            match by {
-                Caller::Mac => assert!(preview.unwrap().get("done_at_ms").is_none()),
-                Caller::Phone(_) => assert!(preview.is_none()),
+            match (by, project) {
+                (Caller::Mac, None) => assert!(preview.unwrap().get("done_at_ms").is_none()),
+                _ => assert!(preview.is_none()),
             }
         }
     }

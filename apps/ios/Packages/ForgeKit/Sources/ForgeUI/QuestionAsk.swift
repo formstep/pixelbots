@@ -10,7 +10,7 @@ struct QuestionAsk: View {
     let seen: Seen
     let room: CGFloat
     var wordsChanged: @MainActor (Bool) -> Void = { _ in }
-    var answered: (String) -> Void = { _ in }
+    var answered: (String, Int?) -> Void = { _, _ in }
     @State private var hasChanged = false
 
     var body: some View {

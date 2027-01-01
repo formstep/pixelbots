@@ -12,7 +12,7 @@ struct ReadQuestion: View {
     let room: CGFloat
     let hasChanged: Bool
     let wordsChanged: @MainActor (Bool) -> Void
-    let answered: (String) -> Void
+    let answered: (String, Int?) -> Void
 
     @State private var reading = QuestionReading()
     @State private var isAtEnd = false

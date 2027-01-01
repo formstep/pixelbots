@@ -153,8 +153,8 @@ struct PromptQuestions<Prompt: View>: View {
             QuestionAsk(info: ask, store: context.store, seen: context.seen,
                         room: max(0, room - workNoticeHeight - Space.tap - Space.l * 3)) {
                 wordsAreEmpty = $0
-            } answered: { line in
-                record(line, ask: ask.id)
+            } answered: { line, doneCard in
+                record(line, ask: ask.id, doneCard: doneCard)
             }
         case .work(let left):
             #if os(macOS)

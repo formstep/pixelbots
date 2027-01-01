@@ -41,6 +41,14 @@ public struct Shelf {
         set { pages[Page(project: project, before: cursor)] = newValue }
     }
 
+    /// A work opened from All may be older than the factory's newest window.
+    /// Prefer the latest replacement if already-loaded pages overlap it.
+    public func result(ofCard card: Int) -> ResultInfo? {
+        ((results.value ?? []) + pages.values.flatMap { $0.value?.results ?? [] })
+            .filter { $0.card == card }
+            .max { ($0.atMs, $0.run) < ($1.atMs, $1.run) }
+    }
+
     private var pictures: [ResultPictureParams: Loaded<PictureData>] = [:]
     private var texts: [Int: Loaded<DocumentDetail>] = [:]
     private var lists: [String: Loaded<[FileInfo]>] = [:]
