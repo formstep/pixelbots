@@ -22,13 +22,11 @@ struct PhoneBotTimeline: View {
         }
         // The strip and timeline refresh separately. A bot can already
         // show work before its run or question arrives.
-        let isIdle = store.isConnected && !seen.isAway
-            && store.bots.problem == nil && store.bots.value?.contains {
+        let isIdle = store.hasCurrentActivity && !seen.isAway
+            && store.bots.value?.contains {
                 (selected == nil || $0.id == selected) && ($0.run != nil || $0.standing != nil)
             } == false
             && !runs.contains(where: \.isActive)
-            && store.runs.value != nil && store.runs.problem == nil
-            && store.asks.value != nil && store.asks.problem == nil
         if !asks.isEmpty || !now.isEmpty || isIdle {
             PhoneSection(name: "Now")
             if asks.isEmpty && now.isEmpty {

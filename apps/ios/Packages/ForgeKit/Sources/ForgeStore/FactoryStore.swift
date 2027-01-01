@@ -142,6 +142,12 @@ public final class FactoryStore: Identifiable {
     var chats: [Talk: ChatStore] = [:]
     /// The request to stop a run that has no answer yet, by the run's id.
     @ObservationIgnored var stopping: [String: UUID] = [:]
+    // Retain the last rows while reading, but only confirm inactivity
+    // once all three lists have answered since their last change.
+    private static let activity: Set<Need> = [.bots, .runs, .asks]
+    private var confirmed: Set<Need> = []
+    public var hasCurrentActivity: Bool { isConnected && confirmed == Self.activity }
+
     /// When each was last read, for what's as forged has it.
     @ObservationIgnored private var readAt: [Need: Date] = [:]
     @ObservationIgnored private var asking: [Need: Task<Void, Never>] = [:]
@@ -340,6 +346,7 @@ public final class FactoryStore: Identifiable {
     /// loaded again. The shown factory reads what its tabs need; the others
     /// only what waits for you.
     func startOver(isShown: Bool) {
+        confirmed.removeAll()
         readAt = [:]
         ask(.asks)
         guard isShown else { return }
@@ -459,6 +466,7 @@ public final class FactoryStore: Identifiable {
     /// Asks again for what has been read before; the rest isn't shown yet.
     /// A factory that isn't shown reads it once it is.
     func changed(_ need: Need, isShown: Bool) {
+        if confirmed.contains(need) { confirmed.remove(need) }
         let wasRead = isWanted(need)
         readAt[need] = nil
         if need == .asks || need.isResult && asking[need] != nil || isShown && (wasRead || front.contains(need)) {
@@ -545,6 +553,7 @@ public final class FactoryStore: Identifiable {
     /// One request of a kind at a time, with one more after it if something
     /// changed meanwhile.
     func ask(_ need: Need) {
+        if confirmed.contains(need) { confirmed.remove(need) }
         guard asking[need] == nil else {
             again.insert(need)
             return
@@ -651,6 +660,7 @@ public final class FactoryStore: Identifiable {
     ) async -> Bool {
         do {
             self[keyPath: path] = Loaded(value: try await call(link))
+            if Self.activity.contains(need), !again.contains(need) { confirmed.insert(need) }
             readAt[need] = clock.now()
             return true
         } catch {

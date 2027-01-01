@@ -91,6 +91,7 @@ final class StagedLink: Link {
     func lose(_ why: Why) { state.yield(.closed(why)) }
     /// From now on forged answers it with this.
     func answer(_ method: Method, _ json: String) { answers.withLock { $0[method] = json } }
+    func hold(_ method: Method) { held.withLock { _ = $0.insert(method) } }
     /// What was held back is answered, and from now on at once.
     func release(_ method: Method) { held.withLock { _ = $0.remove(method) } }
     /// From now on forged refuses it, in these words.
