@@ -317,12 +317,9 @@ final class Stage {
         // command equivalent through its actual window before the global
         // dispatcher, which otherwise silently drops it in a test host.
         if !inDialog, (held.contains(.command) || key == 53), its.performKeyEquivalent(with: try #require(event)) { return }
-        if inDialog {
-            NSApplication.shared.sendEvent(try #require(event))
-        } else {
-            its.makeKey()
-            its.sendEvent(try #require(event))
-        }
+        // Through the application, where what listens for a key hears it first.
+        if !inDialog { its.makeKey() }
+        NSApplication.shared.sendEvent(try #require(event))
         // A test's app isn't in front, so no window has the keys: what nobody
         // took is given to the dialog's buttons here.
         if inDialog, dialog != nil { _ = its.performKeyEquivalent(with: try #require(event)) }
