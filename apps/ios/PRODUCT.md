@@ -26,8 +26,8 @@ they installed nothing but the app.
    with one tap and a look at the phone.
 2. **Talk.** They write to the lead, or address another bot in that same chat, and read the reply
    as it's written. A project's or a piece of work's button begins the words there.
-3. **See.** What the bots finished, what each is doing, what went on, and how much of their Claude
-   limits is used.
+3. **See.** What the bots finished, what each is doing, what went on, and how much of their
+   supported subscription limits is used.
 
 Job to be done: "When a bot needs me and I'm not at my Mac, show me exactly what it asks, let me
 answer in a moment, and let me put the phone away."
@@ -57,8 +57,7 @@ answer in a moment, and let me put the phone away."
   this” return to Chat with the words begun. They preserve what you wrote and send nothing.
 - **Keep the rest under …** Used today and Settings are there. Pause all work joins them
   when the Mac supports it. Other factories and pairing again remain in reach when needed.
-- Show the limits of the person's Claude subscription by name, percent and reset time, and never whose
-  account it is.
+- Show supported subscription limits by name, percent and reset time, without account details.
 - Tell the person when a bot needs them or answered them, in a notification that names no bot and
   quotes nothing.
 - Say plainly when the Mac can't be reached, and go on showing how things stood.
@@ -67,8 +66,8 @@ answer in a moment, and let me put the phone away."
 ## What it must not do
 
 - No payment, no account, no sign-in. Nothing is read aloud.
-- No screen that sets anything up or changes the factory. Changes are asked of a bot or made on the
-  Mac; so is choosing a model.
+- The phone cannot edit factory definitions or set up a factory. Supported human-only controls
+  may pause or resume work. Choosing a model remains on the Mac.
 - No page of runs, routines, steps or tokens. They're the Mac's.
 - No answer that keeps a rule, and no edited command. Those are the Mac's.
 - No answer that's easier to tap than the other one, and no answer from a notification or a swipe.
@@ -95,10 +94,8 @@ that can't supply results says so. Sending pictures isn't built.
 
 The root file's voice, on a smaller screen: calm, plain, exact. Besides that:
 
-- **The Mac's words for the Mac's things.** A state, a fact's name, an ask's sentence and a
-  refusal read as they do in the terminal, so the two can be compared.
-- **One sentence where the terminal has a footer.** The phone has no key hints. What you can do
-  next is a button that says it.
+- **Use the Mac's words.** States, facts, asks and refusals follow the Mac app and shared domain rules.
+- **Buttons say what happens next.** The phone has no keyboard hints.
 - **A reason with every "no".** "Connect to answer", "Answer this on your Mac", and why.
 - **No greeting, no praise, no exclamation mark, no "oops".**
 

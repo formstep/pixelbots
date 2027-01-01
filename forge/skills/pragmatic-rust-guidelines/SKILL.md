@@ -28,11 +28,11 @@ for the change in front of you:
 | code meant to be read and changed by agents | `ai/` |
 | the `forge` and `forged` binaries | `apps/` |
 
-Where these rules and Forge's own [forge-rust-style](../forge-rust-style/SKILL.md) differ, Forge's
+Where these rules and Pixelbots's own [forge-rust-style](../forge-rust-style/SKILL.md) differ, Pixelbots's
 rules win. Known differences:
 
-- `M-MIMALLOC-APPS` and `M-TARGET-CPU`: not adopted; Forge's binaries aren't throughput-bound.
-- `M-ERRORS-CANONICAL-STRUCTS`: Forge's internal library crates use `thiserror` enums, as allowed
+- `M-MIMALLOC-APPS` and `M-TARGET-CPU`: not adopted; Pixelbots's binaries aren't throughput-bound.
+- `M-ERRORS-CANONICAL-STRUCTS`: Pixelbots's internal library crates use `thiserror` enums, as allowed
   by `M-APP-ERROR` for crates used only by one application.
 - `missing_docs` isn't enforced yet; module docs (`M-MODULE-DOCS`) are.
 

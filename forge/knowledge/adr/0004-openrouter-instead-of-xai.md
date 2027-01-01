@@ -2,6 +2,9 @@
 
 Date: 2026-12-15 · Status: accepted (Onur)
 
+**Replaced by [ADR 6](0006-claude-code-runs-the-bots.md).** The model API adapter is retired;
+this record preserves the decision as it was.
+
 ## Context
 
 The spec (§12) shipped one OpenAI-compatible adapter configured for xAI's Grok, with other
