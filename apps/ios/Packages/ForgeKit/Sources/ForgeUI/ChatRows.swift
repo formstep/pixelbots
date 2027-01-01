@@ -34,7 +34,6 @@ struct Bubble: View {
 
     @Environment(\.measures) private var measures
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.isDesk) private var isDesk
     @Environment(\.messageNames) private var names
 
     var body: some View {
@@ -69,7 +68,7 @@ struct Bubble: View {
             VStack(alignment: .leading, spacing: 0) {
                 MarkdownPiece(
                     reading: reading, parts: parts,
-                    style: .yours(naming: bots, hasMenu: true, code: isDesk ? .raised : .canvas),
+                    style: .yours(naming: bots, hasMenu: true, code: .canvas),
                     // The pieces of a high one are all as wide.
                     isWide: isWide || reading.isHigh
                 )
@@ -87,8 +86,8 @@ struct Bubble: View {
             // Between two pixels their edges would let the canvas through, so
             // each reaches under the next.
             .background {
-                // On a phone a bot's words have the panel: yours are a step lighter.
-                shape.fill(isDesk ? Paint.panel : .raised).padding(.bottom, isLast ? 0 : -Space.hair)
+                // A bot's words have the panel: yours are a step lighter.
+                shape.fill(Paint.raised).padding(.bottom, isLast ? 0 : -Space.hair)
             }
             .lifts(as: shape)
             .contextMenu {
@@ -434,9 +433,13 @@ struct AskInChat: View {
                 whereabouts.ask = id
                 whereabouts.questions(in: store).open(.ask(id))
                 _ = run.does(Called(.waiting), store)
-            } label: { AskNotice(what: what) }
-            .buttonStyle(.plain)
-            .hovered()
+            } label: {
+                AskNotice(what: what, isBare: true)
+                    .padding(.vertical, Space.m)
+                    .padding(.horizontal, Space.l)
+                    .frame(minHeight: Space.control)
+            }
+            .buttonStyle(ChatPanelStyle())
         } else {
             card
         }

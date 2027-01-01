@@ -201,7 +201,6 @@ enum Desk {
     static let page: CGFloat = 720
     /// Two pictures beside each other need more.
     static let results: CGFloat = page
-    static let resultText: CGFloat = 320
     static let resultPicture: CGFloat = 332
     static let workPage: CGFloat = 800
     /// How wide a picture that isn't there yet is for its height.

@@ -529,16 +529,10 @@ struct ChatScreen: View {
                     .padding(.top, Space.s)
                     .padding(.bottom, Space.m)
             }
-            if isDesk {
-                MarkdownPiece(reading: reading, parts: row.parts)
-                    .equatable()
+            BotBubbles(reading: reading, parts: row.parts, cards: []) {
                 if row.isLast { foot(row.line, reading, seen) }
-            } else {
-                BotBubbles(reading: reading, parts: row.parts, cards: []) {
-                    if row.isLast { foot(row.line, reading, seen) }
-                }
-                .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
             }
+            .padding(.bottom, row.isLast ? 0 : Phone.bubbleGap)
         }
         .onScrollVisibilityChange(threshold: Self.glimpse) { isSeen in
             if isSeen { wantSteps(of: row.line) }
@@ -552,11 +546,7 @@ struct ChatScreen: View {
         let reading = Reading(receipt.answer)
         return VStack(alignment: .leading, spacing: Space.m) {
             Who(name: lead.map(inALine) ?? "Pixelbots", look: lead.flatMap { seen.looks[$0] }, time: "Model settings")
-            if isDesk {
-                MarkdownPiece(reading: reading, parts: reading.parts.indices)
-            } else {
-                BotBubbles(reading: reading, parts: reading.parts.indices, cards: []) { EmptyView() }
-            }
+            BotBubbles(reading: reading, parts: reading.parts.indices, cards: []) { EmptyView() }
         }
     }
 

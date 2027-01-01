@@ -177,7 +177,7 @@ extension Reading {
     }
 }
 
-/// Some of what a bot wrote, on a phone: each paragraph a bubble of its own.
+/// Each paragraph of a pixelbot’s reply gets a bubble on both devices.
 struct BotBubbles<Foot: View>: View {
     let reading: Reading
     let parts: Range<Int>
