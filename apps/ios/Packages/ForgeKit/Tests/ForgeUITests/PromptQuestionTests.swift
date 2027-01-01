@@ -69,6 +69,24 @@ import Testing
         #expect(try await stage.heard().contains { $0.role == "AXTextField" && $0.value == "keep my chat draft" })
     }
 
+    @Test func anArrivingQuestionLeavesASavedDraftInSight() async throws {
+        let ask = try #require(Asks.all["command"]?.first)
+        let (stage, demo, link, _) = try await stage(ask)
+        link.replace("[]")
+        demo.store.retry([.asks])
+        await demo.store.settled()
+        demo.store.chat(.lead).draft = "keep my chat draft"
+        try await stage.settle()
+        link.replace(json(ask))
+        demo.store.retry([.asks])
+        await demo.store.settled()
+        try await stage.settle()
+        #expect(demo.store.asks.value?.isEmpty == false)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.role == "AXTextField" && $0.value == "keep my chat draft" })
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "Allow once" })
+    }
+
     @Test func writingDisablesThisQuestionsButtonsAndAnotherMountedQuestionsButtons() async throws {
         let ask = try #require(Asks.all["command"]?.first)
         let (stage, demo, link, _) = try await stage(ask)

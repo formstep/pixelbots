@@ -414,16 +414,14 @@ import Testing
         #expect(try await isOn(stage))
         try await press("Not yet", on: stage)
         #expect(whereabouts.open[.waiting]?.last == .card(80))
-        let card = try await Stage(
-            PushedScreen(session: demo.session, place: .card(80), tab: .waiting), of: demo.session,
-            Self.whole, whereabouts, at: .card(80))
-        try await card.write()
-        // This offscreen phone stand-in has no field editor while the Mac
-        // is locked. Put the person's unsent words in the same draft.
-        demo.store.chat(.card(80)).draft = "The rounding still needs work"
-        try await card.settle()
+        // No phone's keyboard comes up here while the Mac is locked. That the
+        // prompt says so when it has one: aSavedChatDraftDoesNotLockAnOpenedQuestion.
+        let prompt = UUID()
+        demo.store.answerInteraction.writingPrompt(true, in: prompt)
         #expect(!demo.store.answerInteraction.allows(.button, to: 42))
         #expect(try await !isOn(stage))
+        demo.store.answerInteraction.writingPrompt(false, in: prompt)
+        #expect(try await isOn(stage))
     }
 
     /// The next one moves up under your finger.
