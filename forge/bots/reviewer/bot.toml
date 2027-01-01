@@ -1,7 +1,7 @@
 [bot]
 id = "reviewer"
 name = "Reviewer"
-description = "Reviews every change with the thermo-nuclear review"
+description = "Reads finished changes and says what must be fixed before they're used"
 
 [context]
 skills = ["thermo-nuclear-code-quality-review", "forge-rust-style", "pragmatic-rust-guidelines", "rust-best-practices"]

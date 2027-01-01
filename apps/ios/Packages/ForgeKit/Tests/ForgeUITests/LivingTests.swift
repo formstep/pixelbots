@@ -165,13 +165,13 @@ import Testing
                 [try await self.face(of: bot, on: $0)]
             }
         }
-        for (bot, its) in [("developer", Life.working), ("mobile", .working), ("qa", .awake), ("lead", .awake)] {
+        for (bot, its) in [("backend-developer", Life.working), ("mobile", .working), ("tester", .awake), ("lead", .awake)] {
             #expect(try await life(bot, false) == [its], "\(bot)")
         }
-        #expect(try await life("developer", true) == [.still], "Reduce Motion")
+        #expect(try await life("backend-developer", true) == [.still], "Reduce Motion")
         link.lose(.macAway)
         try await until { demo.session.reach != nil }
-        #expect(try await life("developer", false) == [.still], "nobody knows now")
+        #expect(try await life("backend-developer", false) == [.still], "nobody knows now")
     }
 
     /// While its page is open. It's how the run stands that says so, whatever

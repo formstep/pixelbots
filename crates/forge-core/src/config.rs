@@ -14,6 +14,7 @@ mod load;
 mod naming;
 mod narrowing;
 mod read;
+mod renaming;
 mod said;
 mod schema;
 mod skills;
@@ -31,6 +32,7 @@ pub use load::{Verified, load_factory, load_factory_with};
 pub use naming::NeededBy;
 pub use narrowing::{narrowed, taken as narrowing_taken, widenings};
 pub use read::{Unread, read_bytes, read_text};
+pub use renaming::{renamed_bot_file, renamed_mentions};
 pub use said::{Said, grant_said, said};
 pub use schema::{
     AutoMerge, BoardModes, BotBudgets, BotSection, BotToml, Budgets, ChatSection, CommandRuleToml,

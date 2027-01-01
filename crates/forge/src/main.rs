@@ -88,8 +88,7 @@ enum Command {
     /// What waits on you: permission asks and other approvals.
     #[command(subcommand)]
     Approval(cmd::approvals::ApprovalCommand),
-    /// Delete one of the factory's bots; you make and change one by asking a
-    /// bot.
+    /// Rename or delete one of the factory's bots; only you may do either.
     #[command(subcommand)]
     Bot(cmd::bots::BotCommand),
     /// A bot's memories: see and search them, and those that went lately.

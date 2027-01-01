@@ -178,7 +178,7 @@ projects = "ask"                     # may propose projects, each for your yes (
 bots = "ask"                         # may propose bots and new instructions for them, each for your yes (§10.1); no "always" either
 ```
 
-The bot ID is stable; renaming changes only `name`. Unknown keys are an error, not a warning.
+The bot ID identifies its history and private data. Change it only with `forge bot rename` (§5.7), which carries those along; editing `id` or moving its folder by hand does not rename its identity. Unknown keys are an error, not a warning.
 
 ### 4.3 A factory from before projects
 
@@ -231,15 +231,15 @@ A new factory has the lead and no other bot (§13.1). The others are what a bot 
 | Bot | Job | Default permissions |
 |---|---|---|
 | **lead** | Is in every project, and answers there what names no bot (§6.1). Knows how the whole factory is (§6.1). Interviews you about requests (grill-me), writes a spec and creates cards in Ready, which start the work. Proposes projects and carries what you tell it to the cards it concerns, in any project (§10.1). Proposes bots, and new instructions for them. | ask before reading files and Git's history, propose specs, board, propose projects and bots |
-| **domain-expert** | Owns the shared vocabulary. Maps the code, interviews you, proposes glossary terms and ADRs, reviews wording on PRs. | read everything, propose to `knowledge/` |
-| **developer** | Implements cards and fixes. | files, git, project build/test commands |
-| **qa** | Runs tests, writes regression tests, drives a browser for end-to-end checks. | files, git, test commands, `forge browser` |
-| **reviewer** | Reviews every change for readability, standards, spec match and docs. | read files, read git, comment |
+| **glossary-keeper** | Keeps words and decisions clear, so everyone means the same thing. | read everything, propose to `knowledge/` |
+| **backend-developer** | Builds what runs behind the apps: the factory itself, the shell commands and the relay. | files, git, project build/test commands |
+| **tester** | Tries out finished work and adds tests so that it keeps working. | files, git, test commands, `forge browser` |
+| **code-reviewer** | Reads finished changes and says what must be fixed before they're used. | read files, read git, comment |
 | **ops** | Watches production, writes structured incident records, verifies fixes after deploy. Reports only: merging and reverting are done by forged (§9.4). | Sentry (read), board, comment |
 | **designer** | Makes HTML mocks (kept as files of the project, §10.2), checks them in a browser, reviews UI changes. | create designs, `forge browser` |
-| **retro-bot** | Looks back after finished work and proposes improvements. Never acts. | read everything, comment |
+| **process-coach** | Looks back at finished work and suggests how to work better next time. Never acts. | read everything, comment |
 
-Optional: **architect** for design reviews and a weekly architecture check.
+Optional: **architect** for design reviews and a weekly architecture check. Existing factories keep their ids until you rename them; old examples below may therefore still say `developer`, `qa`, `reviewer`, `domain-expert` or `retro-bot`. The lead talks with you, plans the work and hands it to the other bots. A factory that builds the Mac and iPhone apps calls those roles **app-developer** and **app-designer**; `designer`, where present, keeps its id.
 
 Besides these permissions, every bot reads its project's files and writes them in its work (§10.2), without a rule: what designer mocks or what a bot found out for one project can be kept there.
 
@@ -323,6 +323,16 @@ Only you delete a bot, on the Mac that has the factory: in the Mac app ([docs/sp
 - **A folder deleted by hand, or by a teammate's commit,** works as before: only the bot goes from the loaded team. This Mac's memories, grants and card assignments stay, and the bot gets them back if its folder returns. A delete through Forge on one Mac doesn't erase another Mac's local data.
 
 ---
+
+### 5.7 Renaming a bot
+
+Only you rename one, on the Mac with the factory: `forge bot rename <id> <new-id>`. `bot.rename` is refused from a bot's session or a paired phone or Mac. There is no bot tool and no proposal for it.
+
+- The new id must be a valid, unused bot id, not `you` or `all`. An existing bot, its earlier history or personal grants, a reserved old id, or an existing destination folder makes the name taken. Finish its queued, working or waiting runs, workflow runs and open asks first; a rename stops nothing.
+- Its memories and their scores, face, cards (open and finished), projects, notes, personal grants and individual model pin move with it. Its earlier messages and runs show the new id. Their words and Git commits are not rewritten.
+- Its folder moves, and bot references in trusted settings, policies, routines and workflows change with it, including the lead setting. Plain Markdown instructions, skills and knowledge inside the factory carry whole-id references along. Command expressions, permission rules and other namespaces such as skill ids stay unchanged. No permission is widened or lost. Linked files and files outside the factory folder, including project `AGENTS.md` files, are left alone and listed for the operator to check.
+- A new message or preview that @mentions an old id is refused with the current one; it never silently forwards work. Old ids stay reserved through later renames.
+- The exact file work is journaled before it begins. Both ids are barred from starting until it finishes. A forged killed in between completes the same plan before loading the factory. A file changed in between stops recovery instead of trusting unseen text. The file changes are yours to inspect and commit; Pixelbots never commits or pushes them.
 
 ## 6. Chat
 

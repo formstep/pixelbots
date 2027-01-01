@@ -24,6 +24,7 @@ mod phone;
 mod project_files;
 mod projects;
 mod reader;
+pub(crate) mod renaming_bot;
 pub(crate) mod results;
 mod routines;
 mod runs;
@@ -153,6 +154,7 @@ pub async fn handle(daemon: &Arc<Daemon>, name: &str, params_json: Value, by: Ca
         method::BOT_ABOUT => ok(about::bot(daemon, params(p)?).await?),
         method::BOT_DELETION => ok(deleting_bot::deletion(daemon, params(p)?).await?),
         method::BOT_DELETE => ok(deleting_bot::delete(daemon, params(p)?).await?),
+        method::BOT_RENAME => ok(renaming_bot::rename(daemon, params(p)?, by).await?),
         method::ME_GET => ok(me::get(daemon)),
         method::ME_SET => ok(me::set(daemon, params(p)?).await?),
 

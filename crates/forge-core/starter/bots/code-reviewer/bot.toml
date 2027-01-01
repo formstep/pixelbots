@@ -1,7 +1,7 @@
 [bot]
-id = "reviewer"
-name = "Reviewer"
-description = "Reviews every change"
+id = "code-reviewer"
+name = "Code reviewer"
+description = "Reads finished changes and says what must be fixed before they're used"
 
 [permissions]
 files = { read = "always", write = "ask", delete = "never" }

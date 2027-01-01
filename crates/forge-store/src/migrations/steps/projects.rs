@@ -2,7 +2,7 @@
 //! chats, files and cards, each card's copy and its way in, and what you're
 //! asked and told about those.
 
-pub(super) const STEPS: [&str; 27] = [
+pub(super) const STEPS: [&str; 28] = [
     // 40: a card is a place to write in (ADR 46), so each has its row in
     // `channels`, and what was a comment on it is a message there. The log's
     // `card.commented` goes with the table: the message says the same. A
@@ -484,5 +484,10 @@ pub(super) const STEPS: [&str; 27] = [
     r"
     ALTER TABLE proposals ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
     ALTER TABLE artifacts ADD COLUMN project TEXT REFERENCES projects(name) ON DELETE SET NULL;
+    ",
+    // 67: old bot names stay reserved; a rename's file work survives a crash.
+    r"
+    CREATE TABLE renamed_bots (old TEXT PRIMARY KEY, bot TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE bot_rename_pending (id INTEGER PRIMARY KEY CHECK (id = 1), plan TEXT NOT NULL);
     ",
 ];

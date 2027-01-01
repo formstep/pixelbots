@@ -38,6 +38,7 @@ pub mod projects;
 pub mod proposals;
 pub mod pulls;
 pub mod questions;
+pub mod renamed_bots;
 pub mod reports;
 pub mod results;
 pub mod routines;

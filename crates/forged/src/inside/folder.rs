@@ -160,6 +160,34 @@ impl Folder {
         Ok(())
     }
 
+    /// Move a child directory to a fresh name in this same opened parent.
+    /// An existing destination is refused. Like `put_whole`, the directory
+    /// rename cannot replace a file, link or populated directory, even if one
+    /// appeared after the check. Names must be single components.
+    pub fn rename_folder(&self, old: &str, new: &str) -> io::Result<()> {
+        for name in [old, new] {
+            let mut parts = Path::new(name).components();
+            if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "not a child name",
+                ));
+            }
+        }
+        let source = beneath::inner(self.0.as_fd(), old.as_ref())?;
+        let source = File::from(source);
+        if !source.metadata()?.is_dir() {
+            return Err(io::Error::other("the bot folder isn't a plain directory"));
+        }
+        if self.has(new) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "the new bot folder already exists",
+            ));
+        }
+        Ok(renameat(&self.0, old, &self.0, new)?)
+    }
+
     /// Remove what a crash in [`Self::put_whole`] left beside `name`.
     pub fn remove_unfinished(&self, name: &str) -> io::Result<()> {
         self.remove_whole(&beside(name))

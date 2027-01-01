@@ -1,7 +1,7 @@
 [bot]
 id = "qa"
 name = "QA"
-description = "Runs and writes tests, guards against regressions"
+description = "Tries out finished work and adds tests so that it keeps working"
 
 [context]
 skills = ["forge-rust-style"]

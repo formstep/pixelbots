@@ -22,25 +22,25 @@ import Testing
     @Test func aQuietBotIsSmallAndOpeningItKeepsTheListAsItWas() async throws {
         let (stage, _) = try await stage("chat")
         let before = try await stage.heard()
-        let quiet = try #require(before.first { $0.role == "AXButton" && $0.label == "reviewer" })
+        let quiet = try #require(before.first { $0.role == "AXButton" && $0.label == "code-reviewer" })
         #expect(quiet.frame.width <= Space.tap)
-        let busy = try #require(before.first { $0.role == "AXButton" && $0.label.hasPrefix("developer,") })
+        let busy = try #require(before.first { $0.role == "AXButton" && $0.label.hasPrefix("backend-developer,") })
         #expect(busy.frame.width > Space.tap)
         quiet.press()
         try await stage.settle()
         let after = try await stage.heard()
-        let same = try #require(after.first { $0.role == "AXButton" && $0.label == "reviewer" && $0.frame.minX < Desk.sidebar.most })
+        let same = try #require(after.first { $0.role == "AXButton" && $0.label == "code-reviewer" && $0.frame.minX < Desk.sidebar.most })
         #expect(same.frame == quiet.frame)
-        #expect(after.contains { $0.label.hasPrefix("developer,") && $0.frame == busy.frame })
+        #expect(after.contains { $0.label.hasPrefix("backend-developer,") && $0.frame == busy.frame })
     }
 
     @Test func aBotOfAnotherProjectThatNeedsYouIsStillLarge() async throws {
         let (stage, _) = try await stage("project:mobile till")
-        let qa = try #require(try await stage.heard().first {
-            $0.role == "AXButton" && $0.label.hasPrefix("qa,") && $0.frame.maxX <= Desk.sidebar.most
+        let tester = try #require(try await stage.heard().first {
+            $0.role == "AXButton" && $0.label.hasPrefix("tester,") && $0.frame.maxX <= Desk.sidebar.most
         })
-        #expect(qa.label.contains("needs you"))
-        #expect(qa.frame.width > Space.tap)
+        #expect(tester.label.contains("needs you"))
+        #expect(tester.frame.width > Space.tap)
     }
 
     @Test func theRenamedLeadStaysFixedWhileProjectsScroll() async throws {
@@ -77,7 +77,7 @@ import Testing
         var heard = try await stage.heard()
         #expect(heard.contains { $0.role == "AXButton" && $0.label == "shop" && $0.frame.minX >= Desk.sidebar.ideal })
         let bot = try #require(heard.first {
-            $0.role == "AXButton" && $0.label == "developer" && $0.frame.minX >= Desk.sidebar.ideal
+            $0.role == "AXButton" && $0.label == "backend-developer" && $0.frame.minX >= Desk.sidebar.ideal
         })
         bot.press()
         heard = try await stage.heard()

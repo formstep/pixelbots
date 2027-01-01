@@ -15,7 +15,7 @@ import Testing
         ("factory-chat", .factorysChat, [.botSky, .markLink]),
         ("project-chat", .chat("shop"), [.botSky, .markLink]),
         ("card", .card(83), [.botLime, .good]), ("card-asks", .card(85), [.botRose]),
-        ("card-waiting", .card(88), [.botSky]), ("bot-old", .old("qa"), []),
+        ("card-waiting", .card(88), [.botSky]), ("bot-old", .old("tester"), []),
     ] as [(String, Place, [Paint])])
     func eachIsDrawnInItsColors(name: String, place: Place, paints: [Paint]) async throws {
         let session = try await Demo().session
@@ -61,21 +61,21 @@ import Testing
     @Test func aCardsHeadStaysAndTheAskStandsWhereItArose() async throws {
         let demo = try await Demo()
         let going = try await stage(.card(83), demo.session).heard()
-        let head = "Semicolons, not commas, In progress, developer, then #88 and #91 start"
+        let head = "Semicolons, not commas, In progress, backend-developer, then #88 and #91 start"
         // Who answers is in the bar. Right under it the card's head, on its
         // panel.
         let its = try #require(going.first { $0.label == head }).frame
         #expect(its.minY == Stage.bar + Space.s, "\(its)")
 
         let heard = try await stage(.card(85), demo.session).heard()
-        #expect(heard.contains { $0.label == "qa asks to run cargo test --workspace --locked" })
-        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write to qa" })
+        #expect(heard.contains { $0.label == "tester asks to run cargo test --workspace --locked" })
+        #expect(heard.contains { $0.role == "AXTextField" && $0.label == "Write to tester" })
         #expect(!heard.contains { $0.label.contains("working") }, "the notice says it")
 
         // One nothing works on opens at what it asks for.
         let waiting = try await stage(.card(88), demo.session).heard()
         #expect(
-            waiting.contains { $0.label == "Tax rates for 2026, Ready, developer, waits for #83" })
+            waiting.contains { $0.label == "Tax rates for 2026, Ready, backend-developer, waits for #83" })
         #expect(waiting.contains { $0.label == "What the card asks for, written by lead" })
         #expect(!waiting.contains { $0.label.hasPrefix("lead, ") }, "it's no message of lead's")
         #expect(waiting.contains { $0.role == "AXTextField" && $0.label == "Leave a note" })
@@ -85,7 +85,7 @@ import Testing
     /// that opens the ask's page. It's answered there only.
     @Test func anAskInAChatOpensItsPageAndAnswersNothing() async throws {
         let demo = try await Demo()
-        let what = "qa asks to run cargo test --workspace --locked"
+        let what = "tester asks to run cargo test --workspace --locked"
         for (place, setting) in [(Place.card(85), Setting.dark), (.chat("shop"), .light)] {
             let whereabouts = Whereabouts()
             let stage = try await stage(place, demo.session, setting, whereabouts)
@@ -102,7 +102,7 @@ import Testing
             let under = heard.filter {
                 $0.role == "AXButton" && (said.frame.minY..<prompt.minY).contains($0.frame.minY)
             }
-            #expect(under.allSatisfy { ["Read and answer", "Stop qa"].contains($0.label) }, "\(place)")
+            #expect(under.allSatisfy { ["Read and answer", "Stop tester"].contains($0.label) }, "\(place)")
             for answer in ["Allow", "Deny", "Not yet", "Answer in words", "Seen", "Dismiss"] {
                 #expect(!heard.contains { $0.label.hasPrefix(answer) }, "\(place), \(answer)")
             }
@@ -142,11 +142,11 @@ import Testing
                 #""mentioned": false"#, with: #""mentioned": true"#)
         }
         let demo = try await Demo(link: StagedLink(answers: answers, isWriting: false))
-        demo.store.chat(.card(83)).draft = (isNamed ? "@developer " : "") + "Name the header row"
+        demo.store.chat(.card(83)).draft = (isNamed ? "@backend-developer " : "") + "Name the header row"
         let stage = try await stage(
             .card(83), demo.session, .dark.with { $0.foot = Setting.keyboard })
         try await stage.write()
-        let line = "\(begins): developer works on with what you write"
+        let line = "\(begins): backend-developer works on with what you write"
         var heard = try await stage.heard()
         // The Mac is asked once you've stopped for a moment.
         for _ in 0..<40 where !heard.contains(where: { $0.label == line }) {
@@ -161,7 +161,7 @@ import Testing
     /// you write it.
     @Test(arguments: [
         ("backlog", "Leave a note", "Leave a note"), ("ready", "Leave a note", "Leave a note"),
-        ("in_progress", "Write to developer", "Write to lead, or to another bot with @"),
+        ("in_progress", "Write to backend-developer", "Write to lead, or to another bot with @"),
         ("review", "Say what's missing", "Write to lead, or to another bot with @"),
         ("done", "Leave a note", "Leave a note"),
     ])
@@ -171,9 +171,9 @@ import Testing
         let card = try #require(StagedLink.finished[.cardShow])
             .replacing(#""standing": "finished","#, with: "")
             .replacing("in_progress", with: column)
-        for (assignee, hint) in [(#"{"bot": "developer"}"#, itsBot), ("null", nobodys)] {
+        for (assignee, hint) in [(#"{"bot": "backend-developer"}"#, itsBot), ("null", nobodys)] {
             let answers: [ForgeWire.Method: String] = [
-                .cardShow: card.replacing(#"{"bot": "developer"}"#, with: assignee),
+                .cardShow: card.replacing(#"{"bot": "backend-developer"}"#, with: assignee),
                 .approvalList: "[]", .channelHistory: "[]", .runList: "[]",
             ]
             let demo = try await Demo(link: StagedLink(answers: answers, isWriting: false))
@@ -212,7 +212,7 @@ import Testing
     @Test func anOldChatIsReadOnlyAndCutsLongCode() async throws {
         let demo = try await Demo()
         for setting in Setting.all {
-            let stage = try await stage(.old("qa"), demo.session, setting)
+            let stage = try await stage(.old("tester"), demo.session, setting)
             let heard = try await stage.heard()
             #expect(!heard.contains { $0.role == "AXTextField" })
             #expect(heard.contains { $0.label == "Show all 63 lines" }, "\(setting.name)")
@@ -223,7 +223,7 @@ import Testing
     /// covers it there: it has its whole color under the bar and behind it.
     @Test func aChatThatOpensAtItsEndRunsBehindTheBar() async throws {
         let demo = try await Demo()
-        let drawn = try await stage(.old("qa"), demo.session).picture()
+        let drawn = try await stage(.old("tester"), demo.session).picture()
         try drawn.keep("old-chat-opened")
         let wide = Setting.dark.screen.width - 2 * Space.margin
         for y in [Stage.bar, Stage.bar - Space.s] {
@@ -236,7 +236,7 @@ import Testing
     /// project's page.
     @Test func aChatOpensAtWhatYouJustSent() async throws {
         let demo = try await Demo()
-        _ = await demo.store.send("Look at the header row @developer", to: .project("shop"))
+        _ = await demo.store.send("Look at the header row @backend-developer", to: .project("shop"))
         for setting in [Setting.dark, .light, .narrow] {
             let heard = try await stage(.chat("shop"), demo.session, setting).heard()
             let yours = try #require(heard.last { $0.label.contains("Look at the header row") })
@@ -323,8 +323,8 @@ import Testing
             let some = at.isMultiple(of: 3) ? 1 : 15 * (at % 7 + 1)
             let text = String(repeating: words, count: hasOneLong ? (at == 12 ? 200 : 1) : some)
             return """
-                {"seq": \(at), "id": "m\(at)", "channel": "@qa", "ts_ms": 1798109000000,
-                 "author": "qa", "author_kind": "bot", "approval": null,
+                {"seq": \(at), "id": "m\(at)", "channel": "@tester", "ts_ms": 1798109000000,
+                 "author": "tester", "author_kind": "bot", "approval": null,
                  "text": "\(text)\(at == 16 ? "\\n\\nThe very last line." : "")"}
                 """
         }
@@ -334,7 +334,7 @@ import Testing
         ], isWriting: false)
         let demo = try await Demo(link: link)
         for setting in [Setting.dark, .narrow, .largest] {
-            let stage = try await stage(.old("qa"), demo.session, setting)
+            let stage = try await stage(.old("tester"), demo.session, setting)
             try await expectAtEnd(stage, setting, "opened")
             for points in [900, 40_000] as [CGFloat] {
                 try await stage.scrollUp(by: points)
@@ -413,8 +413,8 @@ import Testing
                 "Line \(at).\(part). " + String(repeating: words, count: part % 4) + "\\n\\n- one\\n- two"
             }.joined(separator: "\\n\\n")
             return """
-                {"seq": \(at), "id": "m\(at)", "channel": "@qa", "ts_ms": 1798109000000,
-                 "author": "qa", "author_kind": "bot", "approval": null, "text": "\(text)"}
+                {"seq": \(at), "id": "m\(at)", "channel": "@tester", "ts_ms": 1798109000000,
+                 "author": "tester", "author_kind": "bot", "approval": null, "text": "\(text)"}
                 """
         }
         let link = StagedLink(answers: [
@@ -422,7 +422,7 @@ import Testing
             .runList: "[]",
         ], isWriting: false)
         let demo = try await Demo(link: link)
-        let stage = try await stage(.old("qa"), demo.session)
+        let stage = try await stage(.old("tester"), demo.session)
         let screen = Setting.dark.screen.height
         for step in 1...12 {
             let before = try await stage.heard().filter {
@@ -453,20 +453,20 @@ import Testing
     /// A tap on a bot that's offered writes its name whole.
     @Test func aTapOnABotWritesItsName() async throws {
         let demo = try await Demo()
-        demo.store.chat(.project("shop")).draft = "Look at the header row @de"
+        demo.store.chat(.project("shop")).draft = "Look at the header row @ba"
         let stage = try await stage(.chat("shop"), demo.session)
-        try #require(try await stage.heard().first { $0.label == "developer" }).press()
+        try #require(try await stage.heard().first { $0.label == "backend-developer" }).press()
         let heard = try await stage.heard()
         let prompt = heard.first { $0.role == "AXTextField" }
-        #expect(prompt?.value == "Look at the header row @developer ")
-        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "developer" })
+        #expect(prompt?.value == "Look at the header row @backend-developer ")
+        #expect(!heard.contains { $0.role == "AXButton" && $0.label == "backend-developer" })
     }
 
     @Test func whatIsntSentStaysAndSaysWhy() async throws {
         let link = StagedLink()
         let demo = try await Demo(link: link)
         link.refuse(.channelPost, "the factory acme is being loaded again; try in a moment")
-        _ = await demo.store.send("Then the @developer builds it.", to: .project("shop"))
+        _ = await demo.store.send("Then the @backend-developer builds it.", to: .project("shop"))
         for setting in Setting.drawn {
             let stage = try await stage(.chat("shop"), demo.session, setting)
             let heard = try await stage.heard()
@@ -496,8 +496,8 @@ import Testing
     /// Over the prompt: the bots you may mean, who starts, and what came of
     /// it.
     @Test(arguments: [
-        ("project-mention", "Ask @de", ["developer", "designer"]),
-        ("project-writing", "@developer look at #83", ["Sending starts developer"]),
+        ("project-mention", "Ask @", ["backend-developer", "designer"]),
+        ("project-writing", "@backend-developer look at #83", ["Sending starts backend-developer"]),
         ("project-nobody", "@nobody look", ["nobody"]),
     ])
     func theLineOverThePromptSaysWhoStarts(name: String, text: String, says: [String]) async throws {
@@ -525,7 +525,7 @@ import Testing
         ]
         for setting in settings.map({ $0.with { $0.foot = 291 } }) {
             demo.store.chat(.project("shop")).draft =
-                "@developer " + String(repeating: "one line of words\n", count: 12)
+                "@backend-developer " + String(repeating: "one line of words\n", count: 12)
             let stage = try await stage(.chat("shop"), demo.session, setting)
             try await stage.write()
             try await Task.sleep(for: .milliseconds(400))
@@ -544,7 +544,7 @@ import Testing
     @Test func aBotsPageIsNoChat() async throws {
         let demo = try await Demo()
         for (bot, says) in [
-            ("qa", "Sending starts qa, in the factory's chat"),
+            ("tester", "Sending starts tester, in the factory's chat"),
             ("lead", "Sending starts lead, in the factory's chat"),
         ] {
             for setting in Setting.all.map({ $0.with { $0.foot = Setting.keyboard } }) {

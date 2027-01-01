@@ -80,7 +80,7 @@ import Testing
         name: "desk", screen: CGSize(width: 1_180, height: 780), foot: 0, head: 0)
     private nonisolated static let places = [
         "chat", "waiting", "done:shop", "bots", "used", "knowledge", "settings", "project:shop", "files:shop",
-        "bot:developer", "memory:developer", "about:developer",
+        "bot:backend-developer", "memory:backend-developer", "about:backend-developer",
     ]
 
     private func stage(_ place: String, _ link: any DeskLink, _ setting: Setting = window) async throws
@@ -130,7 +130,7 @@ import Testing
     /// What a page is made of, by its place.
     private nonisolated static let reads = [
         "waiting": "approval.list", "knowledge": "artifact.list", "files:shop": "file.list",
-        "memory:developer": "memory.list", "about:developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
+        "memory:backend-developer": "memory.list", "about:backend-developer": "bot.about", "project:shop": "board.show", "settings": "settings.get",
         "bots": "run.list", "done:shop": "result.list",
     ]
 
@@ -151,8 +151,8 @@ import Testing
         "waiting": ("approval.list", "[]", "Shall I make it"),
         "knowledge": ("artifact.list", "[]", "Nothing is written down yet"),
         "files:shop": ("file.list", "[]", "What the bots write for this project"),
-        "memory:developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
-        "about:developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
+        "memory:backend-developer": ("memory.list", #"{"memories": [], "gone": [], "count": 0, "max": 200}"#, "hasn't noted anything yet"),
+        "about:backend-developer": ("bot.about", #"{"told": "", "skills": [], "rules": [], "policies": []}"#, "Nothing of its own"),
         "done:shop": ("result.list", "[]", "When a bot finishes something you can see"),
         "bots": ("run.list", "[]", "Nothing has happened yet"),
     ]
@@ -202,10 +202,10 @@ import Testing
     @Test(arguments: [ColorScheme.dark, .light])
     func aRunThatWasCutOffWaitsForYou(_ scheme: ColorScheme) async throws {
         let runs = """
-            [{"number": 7, "id": "r7", "bot": "qa", "channel": "#85", "status": "interrupted",
+            [{"number": 7, "id": "r7", "bot": "tester", "channel": "#85", "status": "interrupted",
               "standing": "interrupted", "created_at_ms": 1798108260000, "updated_at_ms": 1798108300000,
               "card": 85, "card_title": "Check the file in Excel"},
-             {"number": 8, "id": "r8", "bot": "developer", "channel": "#83", "status": "waiting",
+             {"number": 8, "id": "r8", "bot": "backend-developer", "channel": "#83", "status": "waiting",
               "standing": "can_go_on", "created_at_ms": 1798108260000, "updated_at_ms": 1798108400000,
               "card": 83, "card_title": "Semicolons, not commas"}]
             """
@@ -214,7 +214,7 @@ import Testing
         #expect(session.shown?.waiting == 2)
         try keep(stage, "left-\(scheme)", "waiting")
         let heard = try await stage.heard()
-        #expect(heard.contains { $0.label.contains("qa was interrupted") })
+        #expect(heard.contains { $0.label.contains("tester was interrupted") })
         for button in ["Go on", "Give it up…", "See what it did", "Open card"] {
             #expect(heard.contains { $0.role == "AXButton" && $0.label == button }, "\(button)")
         }
@@ -331,7 +331,7 @@ import Testing
 
     /// A bot the sidebar marks as waiting for you says on its page with what,
     /// and a click opens that.
-    @Test(arguments: [("qa", 41), ("reviewer", 42), ("designer", 43)])
+    @Test(arguments: [("tester", 41), ("code-reviewer", 42), ("designer", 43)])
     func aBotThatNeedsYouSaysWithWhat(bot: String, ask: Int) async throws {
         let (stage, session) = try await stage("bot:\(bot)", Changed())
         let store = try #require(session.shown)
@@ -369,7 +369,7 @@ import Testing
     private nonisolated static let long = [
         "Semicolons, not commas": "Write semicolons and not commas between the columns of every export that Excel opens",
         "mobile till": "the till that runs on a phone at the market on Saturdays",
-        "developer": "the-one-who-writes-all-of-the-code",
+        "backend-developer": "the-one-who-writes-all-of-the-code",
         "Nightly e2e": "Every night from one end to the other",
     ]
 

@@ -19,7 +19,7 @@ import Testing
     private nonisolated static let places =
         said["FORGE_PLACES"]?.split(separator: " ").map(String.init)
         ?? [
-            "chat", "project:shop", "done:shop", "bot:developer", "card:83", "card:80",
+            "chat", "project:shop", "done:shop", "bot:backend-developer", "card:83", "card:80",
         ]
 
     @Test(.enabled(if: said["FORGE_SHOTS"] != nil), arguments: places, [ColorScheme.dark, .light])

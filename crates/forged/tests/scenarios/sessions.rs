@@ -253,6 +253,10 @@ fn projects_and_folders() -> Vec<(&'static str, Value)> {
         // Another bot, or itself.
         (method::BOT_DELETION, json!({ "bot": "developer" })),
         (method::BOT_DELETE, json!({ "bot": "developer" })),
+        (
+            method::BOT_RENAME,
+            json!({ "bot": "developer", "to": "backend-developer" }),
+        ),
         (method::FOLDER_LIST, Value::Null),
         (
             method::FOLDER_LINK,

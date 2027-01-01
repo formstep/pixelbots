@@ -1,7 +1,7 @@
 [bot]
-id = "domain-expert"
-name = "Domain expert"
-description = "Keeps the glossary"
+id = "glossary-keeper"
+name = "Glossary keeper"
+description = "Keeps words and decisions clear, so everyone means the same thing"
 
 [permissions]
 files = { read = "always", write = "ask", delete = "never" }
