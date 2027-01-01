@@ -19,14 +19,14 @@ extension Pictures {
         let drawn = try Drawn(#require(renderer.cgImage))
         let end = CGRect(x: width - 20, y: 0, width: 20, height: Measures(.large).subheadline.line)
         #expect(drawn.has(.text, in: end))
-        #expect(drawn.has(.accentFill, .dark))
+        #expect(drawn.has(.attention, .dark))
     }
 
     @Test func aMarkNeverPartsFromItsWord() throws {
         let size = DynamicTypeSize.large
         let line = Measures(size).subheadline.line
         let width = 402 - 2 * Phone.pageInset - Space.lead - Space.m
-        for (word, paint, isWhole) in [(Stands.asksYou, Paint.accentFill, true), (.notStarting, .badSoft, false)] {
+        for (word, paint, isWhole) in [(Stands.asksYou, Paint.attention, true), (.notStarting, .badSoft, false)] {
             let standing = Standing.of(.known(word))
             for bot in ["qa", "designer"] {
                 let words = SecondLineView(line: SecondLine(.words(bot), .status(standing)))
