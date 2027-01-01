@@ -20,10 +20,6 @@ import Testing
         let links = words.runs[\.link].compactMap { $0.0 }.filter(MessageDestination.isInternal)
         #expect(links == [MessageDestination.project("shop").url, MessageDestination.card(83).url,
                           MessageDestination.bot("backend-developer").url])
-        let empty = MessageMarks(names: names, looks: Looks([]), measures: Measures(.large), face: .body, scheme: .dark)
-        #expect(empty.icon(for: MessageDestination.card(83).url) != nil)
-        #expect(empty.icon(for: MessageDestination.card(84).url) == nil)
-        #expect(empty.icon(for: MessageDestination.bot("backend-developer").url) == nil)
         #expect(words.addresses.map(\.absoluteString) == ["https://shop.test"])
     }
 

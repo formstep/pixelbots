@@ -724,7 +724,7 @@ anchored at the bottom.
 | A picture not kept | `.picture.gone` | `image` and "no longer kept" on `raised` |
 | To the newest | `.to-newest` | A round glass button, in the Mac app over a solid `raised` circle, with `arrow-down` in `text`, `tap` wide and high, centered, `space-m` over the prompt, only when you've scrolled up. Prose and table cells never show through its symbol |
 
-- **Decision** uses a certificate mark, the question when known, your answer and a Change decision
+- **Decision** shows the question when known, your answer and a Change decision
   button. The button prepares another message in the prompt. Only Send delivers it.
 - A card's original request stands without a bubble. On work without a result, use a compact
   state and number above a Headline title and place the latest update above the request.
@@ -788,11 +788,11 @@ Place Change instruction beside it for a single known card. Your words stand at
 the trailing edge on `raised`, a bot's at the leading edge on `panel`. Keep the author's
 identity, Markdown, previous-message navigation and the states of a message being sent.
 
-An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The sentence is Headline `text`, wrapping whole, inset `space-l` horizontally and `space-m` vertically around the text group. After `space-xs`, a `checkmark` in `good`, project, card number and title in Footnote `muted`, and trailing `chevron-right` in `muted`. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, card number, title, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
+An accepted result is one leading Button under its bot’s name. Its ground is `panel`, corners `r-bubble`, outline `hair` in `field-edge`. Width `Fixed.resultBubble` (300); without a picture on Mac, `Desk.resultText` (320). Fit After whole in `Fixed.resultPreview` (288 × 198), inset `Fixed.resultInset` (6), corners `r-picture`. The sentence is Headline `text`, wrapping whole, inset `space-l` horizontally and `space-m` vertically around the text group. After `space-xs`, show the card number, title and project in Footnote `muted`. Without After omit only the picture. Separate results by `space-s`. The whole bubble opens the work; VoiceOver reads bot, sentence, project, card number, title, “Opens the work”. Replace the acceptance line. Show at most three together, then “4 more in shop” opening that project’s Done.
 
 The preview's height is a maximum, not a reserved letterbox: its visible bottom to the sentence is `space-m` (12), with `Fixed.resultInset` only above and at its sides. Project result lists show the date alone under each title, not the project again. Use “Today” for the same day on both apps; a standalone date begins with a capital. On the phone, start the list `space-2xl` below the head. Leave `space-m` above the picture pair in addition to the text group's `space-s`, and put each Before/After label `space-xs` from its top-aligned picture (Onur, #332).
 
-Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Put the clipboard, board and document icons in small circles beside their links. Use the named bot’s pixel face for @mentions. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
+Existing project, work, file and @bot names in messages are semibold and underlined, including your own. Keep a card’s number and full title. Use `#83 · Title` and `@bot` as text links. Keep faces outside bubbles. Link only destinations this app can open. Push in the current stack; Back restores position, focus and draft. On Mac mark the work’s project in the sidebar.
 
 The prompt is a vertical TextField on the system's glass with a `hair` edge in
 `field-edge`. At rest one line is `promptHeight` high. “Message lead · @ a bot” is Body

@@ -81,8 +81,6 @@ struct ChatDecision: View {
     var time: String?
     let revise: (ChatRevision) -> Void
 
-    @Environment(\.measures) private var measures
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             ViewThatFits(in: .horizontal) {
@@ -110,11 +108,8 @@ struct ChatDecision: View {
     }
 
     @ViewBuilder private var heading: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Symbol.decision.drawn(beside: .subheadline, measures)
-            Text("Decision").type(.subheadlineSemibold).accessibilityAddTraits(.isHeader)
-        }
-        .foregroundStyle(Paint.text)
+        Text("Decision").type(.subheadlineSemibold).accessibilityAddTraits(.isHeader)
+            .foregroundStyle(Paint.text)
         if let time { Text(verbatim: time).type(.footnote).foregroundStyle(Paint.muted) }
     }
 }

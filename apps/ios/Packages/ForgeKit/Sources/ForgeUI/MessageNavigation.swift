@@ -27,7 +27,6 @@ final class MessageCatalog {
 
 extension EnvironmentValues {
     @Entry var messageNames: MessageNames?
-    @Entry var messageLooks = Looks([])
 }
 
 extension FactoryStore {

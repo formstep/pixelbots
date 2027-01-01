@@ -465,10 +465,10 @@ a session-only acknowledgment yields too. Today's forged emits no durable Done a
 an in-memory row occupies that time. Only a complete “You said #83 is done” notice can yield, never a
 card mentioned in another answer. Older results wait for the corresponding history page. Consecutive results
 of one project show at most three, then “4 more in shop” opening its results. The shared bubble is
-one button with the whole After picture when present, sentence, card number and title, check, project and chevron. It opens the work,
+one button with the whole After picture when present, sentence, card number and title, and project. It opens the work,
 not the picture viewer. A result without After omits only the picture.
 
-Existing project names, card numbers with a round card icon and the complete title, and @bot names with their own face (hyphens included)
+Existing project names, card numbers with the complete title and @bot names (hyphens included)
 are semibold underlined links in messages, including yours. Only known destinations in the current
 factory link. ForgeText reads them outside code, Markdown links and web addresses; unknown numbers
 and hidden characters never create a link. The phone has no file links. Navigation pushes in the

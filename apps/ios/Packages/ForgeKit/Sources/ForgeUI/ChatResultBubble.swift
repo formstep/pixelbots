@@ -11,7 +11,6 @@ struct ChatResultBubble: View {
 
     @Environment(Whereabouts.self) private var whereabouts
     @Environment(\.isDesk) private var isDesk
-    @Environment(\.measures) private var measures
 
     var body: some View {
         Button { whereabouts.push(.card(result.card)) } label: {
@@ -32,18 +31,10 @@ struct ChatResultBubble: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: inALine(result.words)).type(.headline).foregroundStyle(Paint.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        Symbol.brief.drawn(beside: .footnote, measures)
-                        Text(verbatim: "#\(result.card) · \(inALine(result.title))")
-                            .type(.footnote).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .foregroundStyle(Paint.muted)
-                    HStack(spacing: Space.xs) {
-                        Symbol.done.drawn(beside: .footnote, measures).foregroundStyle(Paint.good)
-                        Text(verbatim: inALine(result.project)).type(.footnote).foregroundStyle(Paint.muted)
-                        Spacer(minLength: Space.s)
-                        Symbol.opens.drawn(beside: .footnote, measures).foregroundStyle(Paint.muted)
-                    }
+                    Text(verbatim: "#\(result.card) · \(inALine(result.title))")
+                        .type(.footnote).foregroundStyle(Paint.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: inALine(result.project)).type(.footnote).foregroundStyle(Paint.muted)
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.vertical, Space.m)

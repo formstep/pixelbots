@@ -224,12 +224,6 @@ private struct LineView: View {
     @Environment(\.messageNames) private var names
     @Environment(\.isDesk) private var isDesk
 
-    @Environment(\.messageLooks) private var looks
-
-    private var marks: MessageMarks {
-        MessageMarks(names: names, looks: looks, measures: measures, face: style.face, scheme: scheme)
-    }
-
     var body: some View {
         let ink = Ink(
             markup: markup, cards: cards, measures: measures, scheme: scheme, style: style, names: names)
@@ -252,7 +246,7 @@ private struct LineView: View {
             } else if hasCaret {
                 // What's still being written can't be selected: the caret
                 // would be copied, and heard, with it.
-                Text(tapping: words, marks: marks).withCaret(measures.scale(style.face).size)
+                Text(words).withCaret(measures.scale(style.face).size)
                     .foregroundStyle(style.paint)
                     .accessibilityRepresentation { Text(words) }
             } else {
@@ -266,7 +260,7 @@ private struct LineView: View {
 
     @ViewBuilder
     private func still(_ words: AttributedString) -> some View {
-        let text = Text(tapping: words, marks: marks).foregroundStyle(style.paint)
+        let text = Text(tapping: words).foregroundStyle(style.paint)
         if style.hasMenu {
             text.reached(words, isDesk: isDesk)
         } else {
@@ -450,12 +444,6 @@ private struct TableView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.messageNames) private var names
 
-    @Environment(\.messageLooks) private var looks
-
-    private var marks: MessageMarks {
-        MessageMarks(names: names, looks: looks, measures: measures, face: .subheadline, scheme: scheme)
-    }
-
     var body: some View {
         ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: Space.l, verticalSpacing: 0) {
@@ -503,7 +491,7 @@ private struct TableView: View {
     @ViewBuilder
     private func cell(_ words: AttributedString, spoken: String) -> some View {
         let cell = Narrowed(width: wide) {
-            Text(tapping: words, marks: marks).fixedSize(horizontal: false, vertical: true)
+            Text(words).fixedSize(horizontal: false, vertical: true)
         }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: spoken))

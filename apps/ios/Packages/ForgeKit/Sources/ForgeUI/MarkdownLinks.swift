@@ -25,19 +25,14 @@ extension AttributedString {
 
 extension Text {
     /// `words`, with each link marked where it's laid out.
-    @MainActor
-    init(tapping words: AttributedString, marks: MessageMarks? = nil) {
+    init(tapping words: AttributedString) {
         guard words.runs.contains(where: { $0.link != nil }) else {
             self.init(words)
             return
         }
         let parts = words.runs[\.link].map { url, range in
-            var part = Text(AttributedString(words[range]))
-            guard let url else { return part }
-            if let mark = marks?.icon(for: url) {
-                part = Text("\(mark)\u{202f}\(part)")
-            }
-            return part.customAttribute(LinkMark(url: url))
+            let part = Text(AttributedString(words[range]))
+            return url.map { part.customAttribute(LinkMark(url: $0)) } ?? part
         }
         self = Self.joined(parts[...])
     }
