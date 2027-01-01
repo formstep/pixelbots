@@ -45,6 +45,9 @@ final class PreviousMessage {
     /// that nothing moves when the button goes.
     private(set) var hasLane = false
     private var order = ChatOrder()
+    /// Predecessors change with history, never with the scroll offset.
+    @ObservationIgnored private var indices: [String: Int] = [:]
+    @ObservationIgnored private var earlier: [String?] = []
     @ObservationIgnored private var first: VisibleRow?
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -64,6 +67,15 @@ final class PreviousMessage {
 
     func laysOut(_ order: ChatOrder) {
         guard self.order != order else { return }
+        indices.removeAll(keepingCapacity: true)
+        earlier.removeAll(keepingCapacity: true)
+        var last: String?
+        for (index, id) in order.rows.enumerated() {
+            indices[id] = index
+            earlier.append(last)
+            if order.yours.contains(id) { last = id }
+        }
+        earlier.append(last)
         self.order = order
         if destination != nil, let requested, let showing {
             destination = showing(requested)
@@ -85,12 +97,12 @@ final class PreviousMessage {
 
     private func updateCandidate() {
         var found: String?
-        if let first, var before = order.rows.firstIndex(of: first.id) {
+        if let first, var before = indices[first.id] {
             if first.startsAbove { before += 1 }
             // A second tap goes on from here even before the viewport has
             // told where it stands.
-            if let landed, let at = order.rows.firstIndex(of: landed) { before = min(before, at) }
-            found = order.rows.prefix(before).last { order.yours.contains($0) }
+            if let landed, let at = indices[landed] { before = min(before, at) }
+            found = earlier[before]
         }
         if candidate != found { candidate = found }
     }

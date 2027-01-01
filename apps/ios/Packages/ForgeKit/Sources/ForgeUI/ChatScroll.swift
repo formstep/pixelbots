@@ -26,6 +26,9 @@ final class ChatScroll {
     private(set) var follows = true
     let motion = ChatMotion()
     private var isManual = false
+    /// Track one row per gesture. A tiny correction or a reply growing
+    /// below it must not hide the button just as it becomes tappable.
+    @ObservationIgnored private var direction: (id: String, y: CGFloat)?
 
     /// What the app does with the chat's place. Until it's over, or somebody
     /// scrolls, the chat's position may be held.
@@ -154,9 +157,15 @@ final class ChatScroll {
         frames[id] = frame
         // The rows tell which way a finger moves them. The scroll's offset
         // doesn't, as it changes with the guessed heights too.
-        if isManual, let before, let frame, abs(frame.minY - before.minY) > Space.hair {
-            let goesBack = frame.minY > before.minY
-            if showsPrevious != goesBack { showsPrevious = goesBack }
+        if isManual, let before, let frame, firstVisible == nil || firstVisible?.id == id {
+            let origin = direction.flatMap { $0.id == id ? $0.y : nil } ?? before.minY
+            let delta = frame.minY - origin
+            if abs(delta) >= Space.s {
+                if showsPrevious != (delta > 0) { showsPrevious = delta > 0 }
+                direction = (id, frame.minY)
+            } else {
+                direction = (id, origin)
+            }
         }
         // Only a row at or ahead of a leading edge can change that
         // edge. The two ends also decide whether the entire chat fits.
@@ -453,10 +462,12 @@ final class ChatScroll {
         isManual = phase == .tracking || phase == .interacting || phase == .decelerating
         switch phase {
         case .interacting:
+            direction = nil
             placed = nil
             if !browses { showsPrevious = true }
             takesOver()
         case .idle:
+            direction = nil
             if isReaders, geometry.isAtEnd { resumes() }
             keepsEnd(geometry.offEnd, startsAtTop: startsAtTop)
             onMeasure?(nil)

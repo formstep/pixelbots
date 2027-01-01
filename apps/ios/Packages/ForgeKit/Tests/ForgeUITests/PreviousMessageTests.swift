@@ -85,6 +85,18 @@ extension PreviousMessage {
         #expect(previous.candidate == "second", "manual scrolling uses the viewport again")
     }
 
+    @Test func earlierMessagesAreReindexedAfterPrependingAndRemovingPages() {
+        let previous = PreviousMessage()
+        previous.sees(["bot", "last"], yours: ["last"], first: "bot", startsAbove: true)
+        #expect(previous.candidate == nil)
+        previous.laysOut(ChatOrder(rows: ["old", "bot", "last"], yours: ["old", "last"]))
+        #expect(previous.candidate == "old")
+        previous.sees(VisibleRow(id: "last", startsAbove: true))
+        #expect(previous.candidate == "last")
+        previous.laysOut(ChatOrder(rows: ["bot"]))
+        #expect(previous.candidate == nil)
+    }
+
     @Test func aPendingLandingCannotAdvanceASecondTap() async throws {
         let demo = try await Demo(link: HistoryLink(total: 20, yours: [5, 10]))
         await demo.store.loadChat(.lead)

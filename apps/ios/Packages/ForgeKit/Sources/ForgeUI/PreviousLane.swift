@@ -76,6 +76,9 @@ struct PreviousLane: View {
             .contentShape(.rect)
         }
         .buttonStyle(FaintWhenOff())
+        // The phone scrolls behind this button. At equal priority its
+        // full-screen scroll view wins the accessibility hit test.
+        .accessibilitySortPriority(isPhone ? -1 : 0)
         .accessibilityLabel(label)
         .accessibilityHint(isAway && !canFind ? "Connect to look further back" : "Shows the earlier message you wrote")
     }

@@ -96,6 +96,27 @@ struct ChatScrollTests {
         #expect(scroll.showsPrevious, "nobody moved it")
     }
 
+    @Test func smallCorrectionsDoNotFlashThePreviousControl() {
+        let scroll = ChatScroll()
+        scroll.laysOut(ChatOrder(rows: ["a", "b"]))
+        scroll.viewport(CGRect(x: 0, y: 0, width: 400, height: 600))
+        func row(_ id: String, _ y: CGFloat) {
+            scroll.measures(id, frame: CGRect(x: 0, y: y, width: 400, height: 100))
+        }
+        row("a", 0)
+        row("b", 100)
+        scroll.moves(.interacting, in: geometry(at: 300), startsAtTop: false)
+        row("b", 80)
+        for y in [-1, 1, -3, -6] { row("a", CGFloat(y)) }
+        #expect(scroll.showsPrevious)
+        row("a", -8)
+        #expect(!scroll.showsPrevious, "small steps in one direction still add up")
+        row("a", -7)
+        #expect(!scroll.showsPrevious)
+        row("a", 0)
+        #expect(scroll.showsPrevious)
+    }
+
     /// The guessed heights go on changing while the chat opens.
     @Test func aFingerWhileTheChatOpensIsntPulledBack() {
         let scroll = ChatScroll()
