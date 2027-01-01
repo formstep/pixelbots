@@ -26,6 +26,9 @@ final class ChatScroll {
     private(set) var follows = true
     let motion = ChatMotion()
     private var isManual = false
+    /// A tap can interrupt a coasting scroll before its last geometry
+    /// callbacks. Only a fresh interaction can reclaim a deliberate jump.
+    private var isBrowsingByHand: Bool { isManual && !follows && isReaders }
     /// Track one row per gesture. A tiny correction or a reply growing
     /// below it must not hide the button just as it becomes tappable.
     @ObservationIgnored private var direction: (id: String, y: CGFloat)?
@@ -157,7 +160,7 @@ final class ChatScroll {
         frames[id] = frame
         // The rows tell which way a finger moves them. The scroll's offset
         // doesn't, as it changes with the guessed heights too.
-        if isManual, let before, let frame, firstVisible == nil || firstVisible?.id == id {
+        if isBrowsingByHand, let before, let frame, firstVisible == nil || firstVisible?.id == id {
             let origin = direction.flatMap { $0.id == id ? $0.y : nil } ?? before.minY
             let delta = frame.minY - origin
             if abs(delta) >= Space.s {
@@ -374,7 +377,7 @@ final class ChatScroll {
 
     /// Told at each step of a scroll, so it writes only what's new.
     func stands(_ now: ScrollGeometry, startsAtTop: Bool) {
-        if isManual, !now.isAtEnd, !browses { browses = true }
+        if isBrowsingByHand, !now.isAtEnd, !browses { browses = true }
         if let geometry, !isManual { reads(from: geometry, to: now, startsAtTop: startsAtTop) }
         geometry = now
         locate()

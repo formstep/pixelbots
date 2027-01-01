@@ -50,18 +50,31 @@ struct ChatScrollTests {
         #expect(scroll.position.viewID(type: ChatAnchor.self) == page)
     }
 
-    @Test func newestCancelsAPendingJumpEvenWhileCoasting() {
+    @Test(arguments: [false, true])
+    func newestCancelsAPendingJumpEvenWhileCoasting(_ idleBeforeLanding: Bool) {
         let scroll = ChatScroll()
         scroll.moves(.decelerating, in: geometry(at: 200), startsAtTop: false)
         scroll.toMessage("first")
         var measurements = 0
         scroll.onMeasure = { _ in measurements += 1 }
         scroll.toEnd()
+        if idleBeforeLanding {
+            // The old gesture reports one more movement, then stops
+            // before the new bottom position has been measured.
+            scroll.measures("first", frame: CGRect(x: 0, y: 10, width: 400, height: 60))
+            scroll.stands(geometry(at: 240), startsAtTop: false)
+            scroll.measures("first", frame: CGRect(x: 0, y: 40, width: 400, height: 60))
+            #expect(!scroll.browses && !scroll.showsPrevious)
+            scroll.moves(.idle, in: geometry(at: 240), startsAtTop: false)
+        }
         scroll.stands(geometry(at: 600), startsAtTop: false)
-        scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false)
+        if !idleBeforeLanding { scroll.moves(.idle, in: geometry(at: 600), startsAtTop: false) }
         #expect(measurements == 0)
         #expect(scroll.follows && !scroll.browses && !scroll.showsPrevious)
         #expect(scroll.position.edge == .bottom)
+        scroll.moves(.interacting, in: geometry(at: 600), startsAtTop: false)
+        scroll.stands(geometry(at: 450), startsAtTop: false)
+        #expect(!scroll.follows && scroll.browses && scroll.showsPrevious)
     }
 
     @Test func onlyAReaderAtTheEndResumesFollowing() {
