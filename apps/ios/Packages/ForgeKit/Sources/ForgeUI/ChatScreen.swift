@@ -685,11 +685,15 @@ struct ChatScreen: View {
 
     /// Keep following live runs. Earlier replies open from history alone.
     private func wantLiveRun(of line: ChatLine) {
-        if let reply = reply(in: line) { store.want(.run(reply.run)) }
-        guard case .bots(let message, _) = line, let id = message.runId,
+        if let reply = reply(in: line) {
+            // A stopped reply stays in history. A new one can arrive
+            // before its run appears in the list.
+            if run(of: reply)?.hasEnded != true { store.want(.run(reply.run)) }
+        } else if case .bots(let message, _) = line, let id = message.runId,
             let run = store.runs.value?.first(where: { $0.id == id }), !run.hasEnded
-        else { return }
-        store.want(.run(run.number))
+        {
+            store.want(.run(run.number))
+        }
     }
 
     /// `isSaid` is whether a notice over it says already that it asks you.

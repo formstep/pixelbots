@@ -313,6 +313,24 @@ struct AfterSendingTests {
         #expect(!link.calls.contains(.runGet), "Reading completed replies needs only their messages")
     }
 
+    @Test(arguments: [false, true])
+    func onlyLivePartialRepliesNeedRunUpdates(stopped: Bool) async throws {
+        let runs = stopped ? Self.listed.replacing("running", with: "cancelled")
+            .replacing("working", with: "stopped") : Self.listed
+        let link = StagedLink(answers: [
+            .runList: runs, .channelHistory: "[]", .approvalList: "[]"
+        ], isWriting: false)
+        let demo = try await Demo(link: link)
+        let chat = demo.store.chat(.lead)
+        _ = chat.take(RunDelta(factory: "acme", run: 900, runId: "receipt-run", reply: 0,
+                               bot: "backend-developer", channel: "all", text: "Partial answer"))
+        let stage = try await Stage(ChatScreen(session: demo.session, store: demo.store, talk: .lead),
+                                    of: demo.session, .dark)
+        let heard = try await stage.heard()
+        #expect(heard.contains { $0.label.contains("Partial answer") })
+        #expect(link.calls.contains(.runGet) == !stopped)
+    }
+
     @Test func aReceiptFindsItsExactMessageNotTheNearestOneOfYours() async throws {
         let link = HistoryLink(total: 200, yours: [120, 177])
         let demo = try await Demo(link: link)
