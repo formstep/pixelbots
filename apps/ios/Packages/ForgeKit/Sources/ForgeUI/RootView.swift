@@ -39,6 +39,7 @@ public struct RootView: View {
         .tint(Paint.text)
         .sheet(isPresented: $showsSettings) { SettingsSheet(session: session) }
         .environment(whereabouts)
+        .environment(\.factoryWorkSession, session)
         .environment(\.tabMarks, TabMarks(session.shown))
         .onChange(of: session.shown?.id, initial: true) { old, shown in
             whereabouts.show(shown)

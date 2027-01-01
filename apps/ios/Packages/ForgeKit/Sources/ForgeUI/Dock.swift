@@ -247,6 +247,8 @@ struct Dock: View {
                         return true
                     }
                 }
+                WorkProblemLine()
+                WorkPauseLine()
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { over = $0 }
             Prompt(

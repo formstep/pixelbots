@@ -63,8 +63,13 @@ then to its top. Projects lists the active projects and one row of quiet ones, o
 pages rather than project conversations. Bots has a row of faces (without the lead), a filter
 that toggles off on a second tap, and one timeline; questions are under Now, not in its history.
 
-The top-right **…** menu opens **Used today** and **Settings**. Other factories and pairing again
-remain available when applicable. Pause all work's menu wiring is separate from #331. The shared
+The top-right **…** menu opens **Pause all work** (**Resume work** while paused), **Used today**
+and **Settings**. Other factories and pairing again remain available when applicable. An older Mac
+without factory pause shows no switch. Pausing and resuming need no confirmation. Immediately over
+Chat's prompt, including when a question replaces it, stands “Paused since 14:05”, or
+“Paused since 31 December, 14:05” when not today, and **Resume** at the right. Other prompt notices
+stand above it. Writing and answering remain available while paused. The paired phone already has
+permission to pause and resume. The shared
 question tray replaces the prompt: one exact question, oldest first, with Later, previous and next.
 Later restores the same draft and a question-count button. A new question never replaces a focused
 prompt or a saved draft. All existing read-to-end, revision, cooldown, Mac-away and signing

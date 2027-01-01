@@ -67,6 +67,12 @@ public struct Moment: Sendable {
         return day(atMs)
     }
 
+    /// A pause keeps its clock time, with the date once it isn't today.
+    public func pauseTime(_ atMs: Int) -> String {
+        let time = clock(atMs)
+        return isSameDay(atMs, ms) ? time : "\(day(atMs)), \(time)"
+    }
+
     /// `10:46`
     public func clock(_ atMs: Int) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date(atMs))

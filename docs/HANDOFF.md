@@ -28,12 +28,12 @@ board, are in SQLite (ADR 46).
 
 **Pause all work** (card #330, `forge/card-330`): durable factory pause, `forge pause` / `forge resume`,
 human-only local and paired-device RPCs, and one transactional admission gate for every run claim.
-Protocol 47 (minimum 45), database 65. Swift's wire calls are now present. Card #339 has the shared
-`FactoryWork` controller and Session lifecycle wiring, with targeted store/session tests passing.
-Its app menus and paused-since line are not wired yet: designer still needs to specify the line's
-words/time format, notice order, and visibility while a question replaces the prompt. The paired
-phone's existing allowlist permits both pause and resume; it wasn't changed. Onur's yes is required
-for #330 before `main`.
+Protocol 47 (minimum 45), database 65. Card #339 wires the shared `FactoryWork` controller to both
+apps' factory menus and the muted paused-since line directly above the prompt or its question.
+The operator supplied the exact line and placement. Targeted store, text and UI tests pass, as do
+workspace fmt, clippy and tests. Dark/light offscreen renders cover both layouts; no Simulator check.
+The paired phone's existing allowlist permits both pause and resume; it wasn't changed. Onur's yes
+is required for #330 before `main`.
 
 **Phone Results / Done** (card #329, `forge/card-329`): backend plus Swift wire/store only; no screens. A phone lists completed results in Done and previews pending Done pictures in bounded pieces, with explicit factory scope. A Done yes is Face ID signed under the existing answers switch; not-done remains card chat. Review fixes revalidate the signed arrival after settlement through acceptance, expire/invalidate phone caches, and cover overflow/count limits. `dogfood-run` is merged; #304's descriptor tests and the full Rust gate now pass in three parts. Re-review is requested; Onur's yes is still required before `main`. The operator, not Onur, allowed updating the obsolete Swift `ShelfTests.overAPhonesLinkNothingIsAsked` refusal test for exactly the two newly permitted calls, on this branch only. The attribution to Onur in commit `9dbaaca6` and its run report was incorrect; Onur has not approved that change.
 

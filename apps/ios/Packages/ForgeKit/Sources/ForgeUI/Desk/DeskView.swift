@@ -65,6 +65,7 @@ public struct DeskView: View {
         .monospacedDigit()
         .tint(Paint.accentFill)
         .environment(whereabouts)
+        .environment(\.factoryWorkSession, session)
         .environment(\.isDesk, true)
         .environment(\.device, device)
         .environment(\.reached, session.reach.map { Reached(reach: $0, session: session) })
