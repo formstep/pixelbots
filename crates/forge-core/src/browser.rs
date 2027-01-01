@@ -24,11 +24,6 @@ use std::fmt;
 /// its own.
 pub const SKILL: &str = include_str!("browser/SKILL.md");
 
-/// The text of a skill built into Forge, by its id.
-pub fn builtin_skill(id: &str) -> Option<&'static str> {
-    (id == "browser").then_some(SKILL)
-}
-
 /// The longest text `fill` types or `eval` runs, in bytes.
 pub const MAX_TEXT: usize = 64 * 1024;
 /// The smallest and largest a viewport's side may be, in pixels.

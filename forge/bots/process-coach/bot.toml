@@ -4,6 +4,7 @@ name = "process-coach"
 description = "Looks back at finished work and suggests how to work better next time"
 
 [context]
+skills = ["retrospective", "skill-creator", "factory-auditor", "automation-advisor"]
 knowledge = ["glossary", "adr"]
 
 [permissions]

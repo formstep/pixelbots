@@ -11,6 +11,20 @@ use crate::ids::Slug;
 use crate::redact::Redactor;
 use crate::text::hides;
 
+/// Shipped entry points. A factory folder of the same name takes precedence.
+pub fn builtin_skill(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "browser" => crate::browser::SKILL,
+        "skill-creator" => include_str!("../../skills/skill-creator/SKILL.md"),
+        "skill-evaluator" => include_str!("../../skills/skill-evaluator/SKILL.md"),
+        "factory-auditor" => include_str!("../../skills/factory-auditor/SKILL.md"),
+        "knowledge-maintainer" => include_str!("../../skills/knowledge-maintainer/SKILL.md"),
+        "retrospective" => include_str!("../../skills/retrospective/SKILL.md"),
+        "automation-advisor" => include_str!("../../skills/automation-advisor/SKILL.md"),
+        _ => return None,
+    })
+}
+
 /// The largest `SKILL.md` Forge reads, in bytes.
 pub const MAX_SKILL: u64 = 64 * 1024;
 

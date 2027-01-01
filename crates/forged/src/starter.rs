@@ -96,7 +96,15 @@ pub fn write(dir: &Path, new: &New) -> anyhow::Result<()> {
     )?;
     for bot in bots {
         let (toml, system) = starter::bot(bot).context("the starter has no such bot")?;
-        put(dir, &format!("bots/{bot}/bot.toml"), toml)?;
+        let mut config = toml.to_string();
+        let skills = starter::skills(bot);
+        if !skills.is_empty() {
+            config.push_str(&format!(
+                "\n[context]\nskills = {}\n",
+                toml::Value::try_from(skills)?
+            ));
+        }
+        put(dir, &format!("bots/{bot}/bot.toml"), &config)?;
         put(dir, &format!("bots/{bot}/system.md"), system)?;
     }
     Ok(())
@@ -217,6 +225,34 @@ mod tests {
         write(dir.path(), &all).unwrap();
         let f = forge_core::config::load_factory(dir.path()).unwrap();
         assert_eq!(f.bots.len(), starter::BOTS.len());
+        let coach = &f.bots["process-coach"];
+        let names: Vec<_> = coach.skills.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "retrospective",
+                "skill-creator",
+                "factory-auditor",
+                "automation-advisor"
+            ]
+        );
+        for (role, name) in [
+            ("tester", "skill-evaluator"),
+            ("glossary-keeper", "knowledge-maintainer"),
+        ] {
+            assert!(f.bots[role].skills.iter().any(|s| s.id.as_str() == name));
+        }
+        for bot in f.bots.values() {
+            for skill in &bot.skills {
+                let text = crate::tools::skills::whole(dir.path(), skill).unwrap();
+                crate::tools::skills::check_text(
+                    &skill.id,
+                    &text,
+                    &forge_core::redact::Redactor::default(),
+                )
+                .unwrap();
+            }
+        }
     }
 
     /// Bots never change files in a factory: one made among code would

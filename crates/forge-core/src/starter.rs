@@ -95,6 +95,23 @@ pub const BOTS: &[&str] = &[
     "architect",
 ];
 
+/// Only explicit factory initialization assigns these. A proposed pixelbot
+/// inherits its reference role's permissions alone (ADR 51).
+pub fn skills(role: &str) -> &'static [&'static str] {
+    match role {
+        "lead" => &["factory-auditor", "automation-advisor"],
+        "process-coach" => &[
+            "retrospective",
+            "skill-creator",
+            "factory-auditor",
+            "automation-advisor",
+        ],
+        "tester" | "code-reviewer" => &["skill-evaluator"],
+        "glossary-keeper" => &["knowledge-maintainer"],
+        _ => &[],
+    }
+}
+
 /// The starter's file at `path`.
 fn file(path: &str) -> Option<&'static str> {
     FILES

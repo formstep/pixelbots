@@ -204,7 +204,7 @@ pub fn read(root: &Path, skills: &[Skill], args: &ReadSkillArgs, secrets: &Redac
     let file = args.file.as_deref().unwrap_or(SKILL_MD);
     if let (true, Some(text)) = (
         is_builtin(root, skill),
-        forge_core::browser::builtin_skill(skill.id.as_str()),
+        forge_core::config::builtin_skill(skill.id.as_str()),
     ) {
         return if file == SKILL_MD {
             Outcome::done(format!("{SKILL_MD} (built into Pixelbots):\n{text}"), None)
@@ -243,7 +243,7 @@ pub fn text_of(root: &Path, skill: &Skill, file: &str) -> Result<String, String>
 /// Blocking: file system work.
 pub fn whole(root: &Path, skill: &Skill) -> Option<String> {
     if is_builtin(root, skill) {
-        return forge_core::browser::builtin_skill(skill.id.as_str()).map(ToString::to_string);
+        return forge_core::config::builtin_skill(skill.id.as_str()).map(ToString::to_string);
     }
     text_of(root, skill, SKILL_MD).ok()
 }
@@ -289,7 +289,7 @@ fn folders(dir: &Path) -> Vec<Slug> {
 /// Whether `skill` is Forge's own: one built in, which the factory at
 /// `root` has no folder for.
 fn is_builtin(root: &Path, skill: &Skill) -> bool {
-    forge_core::browser::builtin_skill(skill.id.as_str()).is_some()
+    forge_core::config::builtin_skill(skill.id.as_str()).is_some()
         && !root.join(skill.dir()).exists()
 }
 
